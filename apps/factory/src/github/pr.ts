@@ -2,6 +2,13 @@ import type { Finding } from '@ai-factory/shared';
 
 export interface PrBodyInput {
   issueNumber: number;
+  /**
+   * The issue in the main repository, for example "owner/main#12", for a PR in a "with" repository.
+   * This PR does not close the issue. The PR of the main repository closes it.
+   */
+  partOf?: string;
+  /** The PRs of the same task in the "with" repositories. */
+  related?: { repo: string; number: number; url: string }[];
   taskUrl: string;
   draft: boolean;
   /**
@@ -29,7 +36,7 @@ export function prBody(p: PrBodyInput): string {
   const notes = p.findings.filter((f) => f.severity !== 'blocking');
   const parts: string[] = [];
 
-  parts.push(`Closes #${p.issueNumber}.`);
+  parts.push(p.partOf ? `Part of ${p.partOf}. The PR of the main repository closes the issue.` : `Closes #${p.issueNumber}.`);
   parts.push(`Task page: ${p.taskUrl}`);
   if (p.draft) {
     parts.push('> [!WARNING]\n> The review round limit is reached. The PR is a draft. A person must decide about the open findings.');
@@ -37,6 +44,9 @@ export function prBody(p: PrBodyInput): string {
   if (p.spec) {
     const file = p.spec.url ? `[\`${p.spec.path}\`](${p.spec.url})` : `\`${p.spec.path}\``;
     parts.push(`Approved spec: ${file} (version ${p.spec.version}). History and comments: ${p.spec.historyUrl}`);
+  }
+  if (p.related?.length) {
+    parts.push(`## Related pull requests\n\n${p.related.map((r) => `- ${r.repo}#${r.number}: ${r.url}`).join('\n')}`);
   }
   const [main, ...fixes] = p.codeSummaries.filter((c) => c.summary.trim());
   if (main) parts.push(`## Summary\n\n${main.summary}`);

@@ -176,6 +176,7 @@ export class GitHubClient {
   async check(
     r: RepoSettings,
     validatePipeline?: (text: string, read: (path: string) => Promise<string | null>) => Promise<string | null>,
+    withRepos: { repo: string; tokenEnv: string }[] = [],
   ): Promise<RepoCheck[]> {
     const checks: RepoCheck[] = [
       { id: 'token_valid', title: 'The token is valid', status: 'unknown', detail: '' },
@@ -256,7 +257,32 @@ export class GitHubClient {
         folder.detail = errorMessage(err);
       }
     }
+    if (withRepos.length) checks.push(await this.checkWith(withRepos, r.label));
     return checks;
+  }
+
+  /** The tokens of the "with" repositories can read and push each repository. */
+  private async checkWith(withRepos: { repo: string; tokenEnv: string }[], label: string): Promise<RepoCheck> {
+    const check: RepoCheck = { id: 'with_access', title: 'The tokens have access to the "with" repositories', status: 'ok', detail: '' };
+    const lines: string[] = [];
+    for (const w of withRepos) {
+      if (!this.env[w.tokenEnv]) {
+        check.status = 'fail';
+        lines.push(`${w.repo}: the environment variable ${w.tokenEnv} is not set.`);
+        continue;
+      }
+      try {
+        const { data } = await this.client({ ...w, label }).repos.get(this.split(w.repo));
+        const push = data.permissions?.push;
+        if (this.write && push === false) check.status = 'fail';
+        lines.push(`${w.repo}: ${push === false ? 'read only' : 'access'}.`);
+      } catch (err) {
+        check.status = 'fail';
+        lines.push(`${w.repo}: ${httpStatus(err) === 404 ? 'not found, or the token has no access' : errorMessage(err)}.`);
+      }
+    }
+    check.detail = lines.join(' ');
+    return check;
   }
 }
 

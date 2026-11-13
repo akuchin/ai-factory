@@ -28,6 +28,8 @@ export interface PromptContext {
   hasCheck: boolean;
   instructions?: string;
   extraInstructions?: string;
+  /** More repositories of the task, in /work/repo/<path>. */
+  with?: { repo: string; path: string; defaultBranch: string }[];
 }
 
 const COMMON = `You are an agent of AI Factory. AI Factory moves a GitHub issue to a pull request.
@@ -63,6 +65,28 @@ function inputList(c: PromptContext): string {
   if (c.hasInstruction) lines.push('- /work/in/instruction.md: an instruction of a person that solves a problem of the spec. It has priority over the spec.');
   if (c.hasCheck) lines.push('- /work/in/check.sh: the check of the project. The factory runs the same script after your run.');
   return `Input:\n${lines.join('\n')}`;
+}
+
+/** The "with" repositories of the task. Empty text if the task has only one repository. */
+function withText(c: PromptContext): string {
+  if (!c.with?.length) return '';
+  const lines = c.with.map((w) => `- /work/repo/${w.path}: ${w.repo}. The base branch is origin/${w.defaultBranch}.`);
+  const rules =
+    c.role === 'code'
+      ? [
+          'Change a repository only if the task needs it. Run git in the folder of the repository that you change,',
+          `and commit there on the branch ${c.branch}. The factory opens a PR in each repository that has new commits.`,
+        ]
+      : c.role === 'spec'
+        ? ['Examine the repositories that the issue touches. In the spec, write which repository each change goes to.']
+        : [
+            'See the change in each repository:',
+            ...c.with.map((w) => `  git -C /work/repo/${w.path} diff origin/${w.defaultBranch}...HEAD`),
+          ];
+  return `More repositories of this task. Each one is a separate Git checkout on the branch ${c.branch}.
+They are not files of the main repository in /work/repo.
+${lines.join('\n')}
+${rules.join('\n')}`;
 }
 
 /** The part of the prompt that a project cannot change. */
@@ -148,6 +172,8 @@ export function defaultRoleText(role: StepRole): string {
 
 export function buildPrompt(c: PromptContext): string {
   const parts = [COMMON, c.instructions?.trim() || defaultRoleText(c.role), inputList(c), contract(c)];
+  const more = withText(c);
+  if (more) parts.push(more);
   if (c.role === 'spec' || c.role === 'code') parts.push(NOTES);
   if (c.extraInstructions?.trim()) parts.push(`Project rules:\n${c.extraInstructions.trim()}`);
   return parts.join('\n\n');

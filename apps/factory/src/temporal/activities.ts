@@ -18,7 +18,7 @@ import {
   ZERO_USAGE,
 } from '@ai-factory/shared';
 import { simulatedCheck } from '../agent/simulated';
-import type { Agent, AgentInput, AgentResult, RepositoryInput } from '../agent/types';
+import type { Agent, AgentInput, AgentResult, RepositoryInput, WithCheckoutInput } from '../agent/types';
 import { buildPipeline, PIPELINE_PATH, PipelineError, specPathFor } from '../pipeline/load';
 import { checkMermaid } from '../pipeline/mermaid';
 import type { Runner, Workspace } from '../runner/types';
@@ -223,8 +223,10 @@ export function createActivities(deps: Deps) {
       const task = await store.getTask(input.taskId);
       if (!task) throw ApplicationFailure.nonRetryable(`Task ${input.taskId} does not exist.`);
 
-      if (!github.write || !task.branch) {
-        const why = !task.branch ? 'no task branch' : 'GitHub writes are off';
+      const withBranches = await store.listTaskRepos(task.id);
+      const branch = task.branch ?? withBranches[0]?.branch ?? null;
+      if (!github.write || !branch) {
+        const why = !branch ? 'no task branch' : 'GitHub writes are off';
         const note = input.draft
           ? `Simulated draft PR (${why}). Open findings: ${blocking}. Review notes: ${notes}.`
           : `Simulated PR (${why}). Review notes: ${notes}.`;
@@ -235,43 +237,95 @@ export function createActivities(deps: Deps) {
       }
 
       const repo = repoOf(task.repo);
-      const { defaultBranch } = await mirror.fetch(repo);
-      await mirror.push(repo, task.branch);
-      const commits = await mirror.log(repo.repo, `refs/remotes/origin/${defaultBranch}`, task.branch);
       const runs = await store.listRuns(task.id);
-      const codeRuns = runs.filter((r) => r.role === 'code' && r.state === 'succeeded');
-      const pr = await github.upsertPullRequest(repo, {
-        head: task.branch,
-        base: defaultBranch,
-        title: task.title,
-        draft: input.draft,
-        body: prBody({
-          issueNumber: task.issueNumber,
-          taskUrl: taskUrl(task.id),
+      const codeSummaries = runs.filter((r) => r.role === 'code' && r.state === 'succeeded').map((r) => ({ round: r.round, summary: r.summary ?? '' }));
+      const spec = await approvedSpecLink(task.id, task.repo, task.branch);
+      const instructions = (await store.listProblems(task.id)).filter((p) => p.action === 'continue' && p.instruction).map((p) => p.instruction!);
+      const opened: { repo: string; number: number; url: string; created: boolean }[] = [];
+
+      // First the "with" repositories, so the PR of the main repository can list them.
+      for (const w of repo.with) {
+        if (!withBranches.some((x) => x.repo === w.repo)) continue;
+        const settings = { repo: w.repo, tokenEnv: w.tokenEnv, label: repo.label };
+        const { defaultBranch } = await mirror.fetch(settings);
+        const commits = await mirror.log(w.repo, `refs/remotes/origin/${defaultBranch}`, branch);
+        if (!commits.length) continue;
+        await mirror.push(settings, branch);
+        const pr = await github.upsertPullRequest(settings, {
+          head: branch,
+          base: defaultBranch,
+          title: task.title,
           draft: input.draft,
-          codeSummaries: codeRuns.map((r) => ({ round: r.round, summary: r.summary ?? '' })),
-          findings: input.findings,
-          spec: await approvedSpecLink(task.id, task.repo, task.branch),
-          instructions: (await store.listProblems(task.id)).filter((p) => p.action === 'continue' && p.instruction).map((p) => p.instruction!),
-          commits,
-        }),
-      });
-      await store.setTaskPr(task.id, pr.number, pr.url);
+          body: prBody({
+            issueNumber: task.issueNumber,
+            partOf: `${task.repo}#${task.issueNumber}`,
+            taskUrl: taskUrl(task.id),
+            draft: input.draft,
+            codeSummaries,
+            findings: [],
+            spec,
+            instructions,
+            commits,
+          }),
+        });
+        await store.setTaskRepoPr(task.id, w.repo, pr.number, pr.url);
+        opened.push({ repo: w.repo, ...pr });
+      }
+
+      let main: { number: number; url: string; created: boolean } | null = null;
+      if (task.branch) {
+        const { defaultBranch } = await mirror.fetch(repo);
+        const commits = await mirror.log(repo.repo, `refs/remotes/origin/${defaultBranch}`, task.branch);
+        await mirror.push(repo, task.branch);
+        main = await github.upsertPullRequest(repo, {
+          head: task.branch,
+          base: defaultBranch,
+          title: task.title,
+          draft: input.draft,
+          body: prBody({
+            issueNumber: task.issueNumber,
+            taskUrl: taskUrl(task.id),
+            draft: input.draft,
+            codeSummaries,
+            findings: input.findings,
+            spec,
+            instructions,
+            commits,
+            related: opened.map((o) => ({ repo: o.repo, number: o.number, url: o.url })),
+          }),
+        });
+      }
+      // The task links to the PR of the main repository, or to the first other PR.
+      const first = main ?? opened[0];
+      if (!first) {
+        const note = 'No PR: the task branches have no new commits.';
+        log('pr', `task ${task.id}: ${note}`);
+        await publishStatus(input.taskId, 'pr_ready');
+        return { note };
+      }
+      await store.setTaskPr(task.id, first.number, first.url);
+      const all = [...(main ? [{ repo: task.repo, ...main }] : []), ...opened];
       try {
         await github.setStatusLabel(repo, task.issueNumber, TASK_STATE_INFO.pr_ready.label);
         await store.setStatusLabel(task.id, TASK_STATE_INFO.pr_ready.label);
-        if (pr.created) {
+        const created = all.filter((x) => x.created);
+        if (created.length) {
+          const kind = input.draft ? 'draft PR' : 'PR';
+          const list = created.map((x) => `- ${x.repo}: ${x.url}`).join('\n');
           await github.comment(
             repo,
             task.issueNumber,
-            `AI Factory opened ${input.draft ? 'a draft PR' : 'a PR'}: ${pr.url}\n\nTask page: ${taskUrl(task.id)}`,
+            created.length === 1 && created[0]!.repo === task.repo
+              ? `AI Factory opened ${input.draft ? 'a draft PR' : 'a PR'}: ${created[0]!.url}\n\nTask page: ${taskUrl(task.id)}`
+              : `AI Factory opened a ${kind} in each changed repository:\n\n${list}\n\nTask page: ${taskUrl(task.id)}`,
           );
         }
       } catch (err) {
         log('github', `task ${task.id}: cannot publish the PR status: ${errorMessage(err)}`);
       }
-      const note = `${input.draft ? 'Draft PR' : 'PR'} #${pr.number}. Open findings: ${input.draft ? blocking : 0}. Review notes: ${notes}.`;
-      log('pr', `task ${task.id}: ${note} ${pr.url}`);
+      const prs = all.map((x) => `${x.repo}#${x.number}`).join(', ');
+      const note = `${input.draft ? 'Draft PR' : 'PR'} ${prs}. Open findings: ${input.draft ? blocking : 0}. Review notes: ${notes}.`;
+      log('pr', `task ${task.id}: ${note}`);
       return { note };
     },
 
@@ -338,7 +392,22 @@ export function createActivities(deps: Deps) {
           const branchTip = await mirror.tip(repo.repo, branch);
           const refs = [`refs/remotes/origin/${defaultBranch}`, ...(branchTip ? [`refs/heads/${branch}`] : [])];
           const bundle = await mirror.bundle(repo.repo, refs);
-          repository = { bundle, defaultBranch, baseSha, branch, branchTip, gitAuthor: repo.gitAuthor ?? config.gitAuthor };
+          const withCheckouts: WithCheckoutInput[] = [];
+          for (const w of repo.with) {
+            const f = await mirror.fetch(w);
+            const tip = await mirror.tip(w.repo, branch);
+            const wRefs = [`refs/remotes/origin/${f.defaultBranch}`, ...(tip ? [`refs/heads/${branch}`] : [])];
+            const wBundle = await mirror.bundle(w.repo, wRefs);
+            withCheckouts.push({ repo: w.repo, path: w.path, bundle: wBundle, defaultBranch: f.defaultBranch, baseSha: f.baseSha, branchTip: tip });
+            emit('factory', {
+              type: 'log',
+              level: 'info',
+              text: `With ${w.repo} in /work/repo/${w.path}: ${f.defaultBranch} at ${f.baseSha.slice(0, 7)}, branch ${branch} ${
+                tip ? `at ${tip.slice(0, 7)}` : '(new)'
+              }. Bundle: ${(wBundle.length / 1024 / 1024).toFixed(1)} MB.`,
+            });
+          }
+          repository = { bundle, defaultBranch, baseSha, branch, branchTip, gitAuthor: repo.gitAuthor ?? config.gitAuthor, with: withCheckouts };
           currentBase = baseSha;
           emit('factory', {
             type: 'log',
@@ -480,24 +549,33 @@ export function createActivities(deps: Deps) {
       let specVersion: number | undefined;
       let mermaidErrors: MermaidError[] = [];
       try {
-        if (keepsWork && result.branchBundle) {
+        // The main repository and each "with" repository that has new commits.
+        const imports = keepsWork
+          ? [
+              { m: repo as { repo: string; tokenEnv: string }, prefix: '', bundle: result.branchBundle, main: true },
+              ...repo.with.map((w) => ({ m: w, prefix: `${w.path}/`, bundle: result.withBundles?.[w.repo], main: false })),
+            ].filter((x) => x.bundle)
+          : [];
+        const bad: string[] = [];
+        for (const x of imports) {
           const branch = branchFor(task.issueNumber);
-          const head = await mirror.importBranch(task.repo, result.branchBundle, branch);
-          await store.setTaskBranch(taskId, branch, head);
-          emit('factory', { type: 'log', level: 'info', text: `Took the commits of the agent: ${branch} is at ${head.slice(0, 7)}.` });
-          const { defaultBranch } = await mirror.fetch(repo);
-          const changed = await mirror.changedFiles(task.repo, `refs/remotes/origin/${defaultBranch}`, branch);
-          const bad = changed.filter((f) => PROTECTED_PATHS.some((p) => f.startsWith(p)));
-          if (bad.length) {
-            const f: Finding = {
-              source: 'factory',
-              severity: 'blocking',
-              title: 'The agent changed protected files',
-              detail: `Remove the changes in these files from the branch: ${bad.join(', ')}. The agents must not change ${PROTECTED_PATHS.join(' or ')}.`,
-            };
-            findings.push(f);
-            emit('factory', { type: 'finding', finding: f });
-          }
+          const head = await mirror.importBranch(x.m.repo, x.bundle!, branch);
+          if (x.main) await store.setTaskBranch(taskId, branch, head);
+          else await store.setTaskRepoBranch(taskId, x.m.repo, branch, head);
+          emit('factory', { type: 'log', level: 'info', text: `Took the commits of the agent: ${branch} of ${x.m.repo} is at ${head.slice(0, 7)}.` });
+          const { defaultBranch } = await mirror.fetch(x.m);
+          const changed = await mirror.changedFiles(x.m.repo, `refs/remotes/origin/${defaultBranch}`, branch);
+          bad.push(...changed.filter((f) => PROTECTED_PATHS.some((p) => f.startsWith(p))).map((f) => `${x.prefix}${f}`));
+        }
+        if (bad.length) {
+          const f: Finding = {
+            source: 'factory',
+            severity: 'blocking',
+            title: 'The agent changed protected files',
+            detail: `Remove the changes in these files from the branch: ${bad.join(', ')}. The agents must not change ${PROTECTED_PATHS.join(' or ')}.`,
+          };
+          findings.push(f);
+          emit('factory', { type: 'finding', finding: f });
         }
         if (checkResult && !checkResult.passed) findings.push(...checkResult.findings);
 

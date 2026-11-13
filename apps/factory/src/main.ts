@@ -108,7 +108,7 @@ async function main() {
               if (err instanceof PipelineError) return err.message;
               throw err;
             }
-          }),
+          }, r.with),
         );
       } catch (err) {
         log('checks', `${r.repo}: ${errorMessage(err)}`);

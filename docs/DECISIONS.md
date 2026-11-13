@@ -648,7 +648,7 @@ sequenceDiagram
   - Tools with fixed versions: uv, Python 3.12, Terraform, shellcheck, netcat, Java 17, and the Akamai CLI. The versions are the same as in the `mise.toml` files of these repositories. The Terraform archive and the Akamai CLI binary have a SHA-256 check.
   - The build adds the Akamai CLI packages (`sandbox`, `property-manager`, `edgeworkers`, `dns`) and the Sandbox Client. They come from public repositories of Akamai.
   - The image contains only public tools. It contains no code of the private repositories, and the build needs no GitHub token. Reason: the author does not want private code in an image.
-  - `sbx`, the skill `akamai-sandbox`, and the second checkout come from the factory at the start of a run, as the task repository does. The factory has the token. The agent container gets no token. This part is not implemented.
+  - `sbx`, the skill `akamai-sandbox`, and the other checkouts come from the factory at the start of a run, as the task repository does. See "Tasks in more than one repository". The factory has the token. The agent container gets no token.
   - The image contains no Akamai secrets. `~/.edgerc` and the API token come with the project secrets.
 - The command `pnpm images` builds the images. A remote runner host needs the same images.
 
@@ -667,6 +667,24 @@ Date: 2026-11-13.
 - A repository in `factory.yaml` can set its own `gitAuthor`. The factory uses it for the spec commit and for the commits of the agent in this repository.
 - If the repository has no `gitAuthor`, the factory uses `gitAuthor` from the top level.
 - Reason: a corporate repository needs the corporate email of the author. A personal repository keeps the personal email.
+
+### Tasks in more than one repository
+
+Date: 2026-11-13.
+
+The Akamai workspace has a wrapper repository and three project repositories. A task can change one or more of them, for example a property and an EdgeWorker. The tool `sbx` also can have bugs.
+
+- A repository in `factory.yaml` can list more repositories in `with`. The main repository has the issues, the label, `.ai-factory/`, and the spec.
+- All repositories of a task can change. A list "only for reading" is not necessary.
+- Each repository in `with` is a checkout in `/work/repo/<path>`. This is the layout of `install.sh` of the Akamai wrapper, so `sbx` finds the other checkouts with no settings.
+- The factory writes `/<path>/` in `.git/info/exclude` of the main checkout. The main repository never takes the files of a checkout.
+- The task branch has the same name in all repositories: `factory/<issue>`.
+- The factory keeps a mirror of each repository. The container gets a bundle of each repository and no token. After a code run, the factory takes a bundle from each repository with new commits.
+- The protected folders `.ai-factory/` and `.github/workflows/` apply in each repository.
+- The PR step opens a PR in each repository with new commits. The PR of the main repository closes the issue and lists the other PRs. The other PRs say "Part of <main>#<issue>".
+- The database keeps the branch and the PR of each `with` repository in `task_repos`. The task page shows them.
+- A repository can be in one place only. Two places give two tasks with the same branch name in one mirror.
+- The "Repositories" page has one more check: the tokens have access to the `with` repositories.
 
 ### Claude Code agent
 

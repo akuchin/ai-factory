@@ -35,47 +35,85 @@ const FindingsFile = z.array(
   }),
 );
 
-/** Prepares /work/repo from the bundle. The values come from environment variables, not from the script text. */
+/**
+ * Prepares /work/repo from the bundle, and each "with" repository in /work/repo/<path>.
+ * The values come from environment variables and from /work/in/with.tsv, not from the script text.
+ * with.tsv has one line for each repository: path, owner/name, base branch, branch tip or "-", start commit.
+ */
 const SETUP_SCRIPT = `set -eu
 mkdir -p /work/out
-git init -q /work/repo
-cd /work/repo
-git config user.name "$FACTORY_GIT_NAME"
-git config user.email "$FACTORY_GIT_EMAIL"
-git remote add origin "$FACTORY_REPO_URL"
-if [ -n "$FACTORY_BRANCH_TIP" ]; then
-  git fetch -q --no-tags /work/in/repo.bundle "+refs/remotes/origin/$FACTORY_BASE:refs/remotes/origin/$FACTORY_BASE" "+refs/heads/$FACTORY_BRANCH:refs/heads/$FACTORY_BRANCH"
-  git checkout -q "$FACTORY_BRANCH"
-else
-  git fetch -q --no-tags /work/in/repo.bundle "+refs/remotes/origin/$FACTORY_BASE:refs/remotes/origin/$FACTORY_BASE"
-  git checkout -q -b "$FACTORY_BRANCH" "origin/$FACTORY_BASE"
+# checkout <folder> <bundle> <base branch> <branch tip or empty> <remote address>
+checkout() {
+  git init -q "$1"
+  cd "$1"
+  git config user.name "$FACTORY_GIT_NAME"
+  git config user.email "$FACTORY_GIT_EMAIL"
+  git remote add origin "$5"
+  if [ -n "$4" ]; then
+    git fetch -q --no-tags "$2" "+refs/remotes/origin/$3:refs/remotes/origin/$3" "+refs/heads/$FACTORY_BRANCH:refs/heads/$FACTORY_BRANCH"
+    git checkout -q "$FACTORY_BRANCH"
+  else
+    git fetch -q --no-tags "$2" "+refs/remotes/origin/$3:refs/remotes/origin/$3"
+    git checkout -q -b "$FACTORY_BRANCH" "origin/$3"
+  fi
+  rm -f "$2"
+  echo "Repository ready in $1: $(git log -1 --format='%h %s') on $FACTORY_BRANCH"
+}
+checkout /work/repo /work/in/repo.bundle "$FACTORY_BASE" "$FACTORY_BRANCH_TIP" "$FACTORY_REPO_URL"
+if [ -f /work/in/with.tsv ]; then
+  tab=$(printf '\\t')
+  while IFS="$tab" read -r path repo base tip start; do
+    [ -n "$path" ] || continue
+    [ "$tip" != "-" ] || tip=""
+    if [ -e "/work/repo/$path" ]; then
+      echo "The main repository already has /work/repo/$path. Set another path for $repo in factory.yaml." >&2
+      exit 1
+    fi
+    # The main repository must not take the checkout as its own files.
+    echo "/$path/" >> /work/repo/.git/info/exclude
+    checkout "/work/repo/$path" "/work/in/with/$path.bundle" "$base" "$tip" "https://github.com/$repo.git" </dev/null
+  done < /work/in/with.tsv
 fi
-rm -f /work/in/repo.bundle
-echo "Repository ready: $(git log -1 --format='%h %s') on $FACTORY_BRANCH"
 `;
 
-/** Commits what the agent left and puts the new commits of the task branch in a bundle. */
+/** Commits what the agent left and puts the new commits of the task branch in a bundle, for each repository. */
 const FINISH_SCRIPT = `set -eu
-cd /work/repo
-git add -A
-if ! git diff --cached --quiet; then
-  git commit -q -m "Add the changes that the agent did not commit"
-  echo "Committed the changes that the agent left."
-fi
-tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
-# The commits must not name a co-author. Remove such lines from the new commits.
-if [ "$tip" != "$FACTORY_START" ] && git log --format=%B "$FACTORY_START..$tip" | grep -qi '^co-authored-by:'; then
-  FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter "sed '/^[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:/d'" "$FACTORY_START..refs/heads/$FACTORY_BRANCH" >/dev/null
-  echo "Removed co-author lines from the commit messages."
+# collect <folder> <start commit> <bundle>
+collect() {
+  if [ ! -d "$1/.git" ]; then
+    echo "The checkout $1 does not exist any more." >&2
+    return 1
+  fi
+  cd "$1"
+  git add -A
+  if ! git diff --cached --quiet; then
+    git commit -q -m "Add the changes that the agent did not commit"
+    echo "Committed the changes that the agent left in $1."
+  fi
   tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
+  # The commits must not name a co-author. Remove such lines from the new commits.
+  if [ "$tip" != "$2" ] && git log --format=%B "$2..$tip" | grep -qi '^co-authored-by:'; then
+    FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter "sed '/^[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:/d'" "$2..refs/heads/$FACTORY_BRANCH" >/dev/null
+    echo "Removed co-author lines from the commit messages in $1."
+    tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
+  fi
+  if [ "$tip" = "$2" ]; then
+    echo "No new commits on $FACTORY_BRANCH in $1."
+    return 0
+  fi
+  git bundle create -q "$3" "refs/heads/$FACTORY_BRANCH" "^$2"
+  echo "New commits on $FACTORY_BRANCH in $1:"
+  git log --format='%h %s' "$2..$tip"
+}
+if [ -f /work/in/with.tsv ]; then
+  mkdir -p /work/out/with
+  tab=$(printf '\\t')
+  while IFS="$tab" read -r path repo base tip start; do
+    [ -n "$path" ] || continue
+    collect "/work/repo/$path" "$start" "/work/out/with/$path.bundle" </dev/null
+  done < /work/in/with.tsv
 fi
-if [ "$tip" = "$FACTORY_START" ]; then
-  echo "No new commits on $FACTORY_BRANCH."
-  exit 0
-fi
-git bundle create -q /work/out/branch.bundle "refs/heads/$FACTORY_BRANCH" "^$FACTORY_START"
-echo "New commits on $FACTORY_BRANCH:"
-git log --format='%h %s' "$FACTORY_START..$tip"
+collect /work/repo "$FACTORY_START" /work/out/branch.bundle
 `;
 
 export function issueMarkdown(issue: IssueSnapshot): string {
@@ -133,6 +171,7 @@ export class ClaudeCodeAgent implements Agent {
       hasCheck: input.check !== null,
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
+      with: repo.with.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
     });
     emit('factory', { type: 'log', level: 'info', text: `Prompt:\n${prompt}` });
     const files: FileBundle = {
@@ -153,6 +192,11 @@ export class ClaudeCodeAgent implements Agent {
     if (input.specBase) files['in/spec-base.txt'] = enc.encode(`last spec version: ${input.specBase.old}\ncurrent base: ${input.specBase.current}\n`);
     if (input.instruction !== null) files['in/instruction.md'] = enc.encode(input.instruction);
     if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
+    if (repo.with.length) {
+      const lines = repo.with.map((w) => [w.path, w.repo, w.defaultBranch, w.branchTip ?? '-', w.branchTip ?? w.baseSha].join('\t'));
+      files['in/with.tsv'] = enc.encode(`${lines.join('\n')}\n`);
+      for (const w of repo.with) files[`in/with/${w.path}.bundle`] = w.bundle;
+    }
     await runner.copyIn(workspace, files);
     emit('runner', { type: 'log', level: 'info', text: `Copied the input: ${Object.keys(files).join(', ')}.` });
 
@@ -262,9 +306,16 @@ export class ClaudeCodeAgent implements Agent {
     const problemFile = out['out/problem.md'];
 
     const branchBundle = out['out/branch.bundle'];
+    const withBundles: Record<string, Uint8Array> = {};
+    for (const w of repo.with) {
+      const b = out[`out/with/${w.path}.bundle`];
+      if (b) withBundles[w.repo] = b;
+    }
+    const hasWork =
+      !!branchBundle || !!repo.branchTip || Object.keys(withBundles).length > 0 || repo.with.some((w) => w.branchTip);
     let outcome: RunOutcome = declared?.outcome ?? 'succeeded';
     let error = declared?.error;
-    if (role === 'code' && outcome === 'succeeded' && !branchBundle && !repo.branchTip) {
+    if (role === 'code' && outcome === 'succeeded' && !hasWork) {
       outcome = 'failed';
       error = 'The agent made no commits.';
     }
@@ -278,6 +329,7 @@ export class ClaudeCodeAgent implements Agent {
       findings,
       usage,
       branchBundle,
+      withBundles,
       replies,
       problem: outcome === 'blocked' ? (problemFile ? dec.decode(problemFile) : (error ?? declared?.summary ?? 'The agent gave no report.')) : undefined,
     };

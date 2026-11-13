@@ -32,6 +32,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | "Cancel" only in `needs_spec_change` | Approach, stage 3 cancel | Not selected |
 | `patched()` or a second workflow type for stage 2 tasks | Approach, stage 3 deployment | Not selected |
 | mise in the agent image, one image for each Akamai repository, `install.sh` at run time | Approach, Akamai image | Not selected |
+| `with` only for reading, one task for each project repository, a branch name for each repository | Approach, tasks in more than one repository | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -207,3 +208,11 @@ Date: 2026-11-13. Source: the `mise.toml` files of the Akamai repositories.
 - The workspace in the image: `install.sh` of the wrapper clones the four repositories during the build, with a token as a BuildKit secret or with SSH. Rejected by the author: the image then contains private code, and the build needs access to GitHub.
 - A separate image with `sbx` for the terraform and edgeworkers repositories. Not selected: the author wants one image with the common tools. The wrapper gets the same image, but no secrets.
 - `install.sh` in the agent container at the start of each run. Not selected: the container has no GitHub token and no SSH key, each run installs Java and the Akamai CLI again, and the factory takes commits only from `/work/repo`. The changes in the other checkouts are lost.
+
+## Tasks in more than one repository
+
+Date: 2026-11-13.
+
+- `with` only for reading. The agent reads the other checkouts, but changes only the main repository. Rejected by the author: a bug in a tool repository, for example `sbx`, also needs a fix in the same task.
+- One task for each project repository, with no `with`. Not selected for the Akamai workspace: the issues are in different places, and a change of a property and an EdgeWorker needs two tasks.
+- A different branch name in each `with` repository, for example with the name of the main repository. Not selected now: one branch name is easier to read and to find. The factory refuses a repository in two places instead. If two main repositories need the same `with` repository, this can change.

@@ -134,10 +134,14 @@ function runMs(r: TaskDetailDto['runs'][number]) {
     <p v-if="task.error && TASK_STATE_INFO[task.state].column === 'attention'" class="error-box">{{ task.error }}</p>
     <p v-if="task.note" class="card note">{{ task.note }}</p>
     <p v-if="!task.labelPresent" class="badge warn">The issue no longer has the label. The task continues.</p>
-    <p v-if="task.branch || task.prUrl" class="card git">
+    <p v-if="task.branch || task.prUrl || task.withRepos.length" class="card git">
       <span v-if="task.branch">Branch <code>{{ task.branch }}</code> at <code>{{ task.headSha?.slice(0, 7) }}</code></span>
       <a v-if="task.prUrl" :href="task.prUrl" target="_blank" rel="noopener">Pull request #{{ task.prNumber }} ↗</a>
       <span v-else class="sub small">No PR yet. The branch stays in the factory until the PR step.</span>
+      <span v-for="w in task.withRepos" :key="w.repo">
+        <code>{{ w.repo }}</code> at <code>{{ w.headSha.slice(0, 7) }}</code>
+        <a v-if="w.prUrl" :href="w.prUrl" target="_blank" rel="noopener">PR #{{ w.prNumber }} ↗</a>
+      </span>
     </p>
     <ProblemPanel :task="task" @changed="load" />
     <SpecReview v-if="task.specVersions.length || task.state === 'spec_running'" :task="task" @changed="load" />
