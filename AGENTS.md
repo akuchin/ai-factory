@@ -7,6 +7,7 @@ Status: stage 1. The dashboard and the control plane work with a simulated agent
 ## Read first
 
 - `docs/DECISIONS.md` contains all design decisions and open questions. Read it before you propose a change.
+- `docs/ALTERNATIVES.md` contains the tools and the approaches that were not selected, with the reasons. Read it before you propose a tool.
 
 ## Rules for agents
 
@@ -14,3 +15,4 @@ Status: stage 1. The dashboard and the control plane work with a simulated agent
 - Skills stay in `.agents/skills/`. `.claude/skills` is a symbolic link to that folder.
 - Write documents in Simplified Technical English.
 - Record each new decision in `docs/DECISIONS.md`.
+- Record each tool or approach that was examined and not selected in `docs/ALTERNATIVES.md`. Do not add it to `docs/DECISIONS.md`.

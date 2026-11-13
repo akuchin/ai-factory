@@ -673,9 +673,4 @@ sequenceDiagram
 
 ## Alternatives considered
 
-| Option | Result |
-|---|---|
-| Claude Code GitHub Action or Copilot coding agent | Rejected. No Jira, no own VMs, no complex pipelines. |
-| OpenHands | Not selected. It has no VM fleet control and no project steps. |
-| Own state table in place of a workflow engine | Rejected. The 100-task target needs a workflow engine. Temporal is selected from the first version. |
-| Agent and sandbox from zero | Rejected. Claude Code gives the agent, skills, hooks, and tool connections. |
+The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the author examined and did not select. It contains the reason for each one.
