@@ -43,6 +43,16 @@ export interface AgentInput {
   findings: Finding[];
   /** The last spec version, or null before the spec step. */
   spec: string | null;
+  /** Spec step: the open review comments. */
+  comments: { id: number; blockText: string; body: string; author: string }[];
+  /** Spec step: the problem report of "Change the spec". */
+  problem: string | null;
+  /** Spec step: the commit of the last spec version and the current base commit, if they are different. */
+  specBase: { old: string; current: string } | null;
+  /** Code step: the instruction of a person after "Continue". */
+  instruction: string | null;
+  /** Code step: the check of the project. The agent can run it. The factory runs its own copy after the run. */
+  check: { script: string } | null;
   /** Only for agents with needsRepository. */
   repository?: RepositoryInput;
 }
@@ -67,6 +77,10 @@ export interface AgentResult {
   error?: string;
   /** The new commits of the task branch as a git bundle. The factory imports them. */
   branchBundle?: Uint8Array;
+  /** Spec step: one reply for each review comment. */
+  replies?: { id: number; reply: string }[];
+  /** Code step with the outcome "blocked": the problem report. */
+  problem?: string;
 }
 
 /**

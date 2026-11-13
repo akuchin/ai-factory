@@ -6,14 +6,22 @@ import {
   type EventBody,
   type EventSource,
   type Finding,
+  type MermaidError,
+  type Pipeline,
+  type PipelineCheck,
   type PipelineStep,
   type RunOutcome,
+  type SpecProblemAction,
   TASK_STATE_INFO,
   type TaskState,
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
-import type { Agent, AgentResult, RepositoryInput } from '../agent/types';
+import { simulatedCheck } from '../agent/simulated';
+import type { Agent, AgentInput, AgentResult, RepositoryInput } from '../agent/types';
+import { buildPipeline, PIPELINE_PATH, PipelineError, specPathFor } from '../pipeline/load';
+import { checkMermaid } from '../pipeline/mermaid';
+import type { Runner, Workspace } from '../runner/types';
 import type { Config } from '../config';
 import type { Store } from '../db/store';
 import { Redactor, RunEventLog, runLogPath } from '../events/log';
@@ -22,6 +30,7 @@ import type { GitHubClient } from '../github/github';
 import { prBody } from '../github/pr';
 import type { RunnerPool } from '../runner/pool';
 import { errorMessage, log } from '../util';
+import { splitBlocks } from '@ai-factory/shared';
 
 export interface StepResult {
   step: string;
@@ -29,7 +38,33 @@ export interface StepResult {
   summary: string;
   findings: Finding[];
   error?: string;
+  /** Code step: the project check failed. The findings contain its output. */
+  checkFailed?: boolean;
+  /** Spec step: the saved version and the number of Mermaid errors in it. */
+  specVersion?: number;
+  mermaidErrors?: number;
 }
+
+/** What a spec run works from. */
+export type SpecMode = 'new' | 'revise' | 'problem';
+
+export interface StepInput {
+  taskId: number;
+  step: PipelineStep;
+  round: number;
+  findings: Finding[];
+  specMode?: SpecMode;
+  /** Code step after "Continue". */
+  instruction?: string | null;
+  /** Code step: the check of the project from the pipeline. */
+  check?: PipelineCheck | null;
+}
+
+/** Folders in which a change of the agent is a blocking finding. */
+export const PROTECTED_PATHS = ['.ai-factory/', '.github/workflows/'];
+
+/** The last lines of a failed check that go to the finding. */
+const CHECK_TAIL_LINES = 200;
 
 export interface Deps {
   config: Config;
@@ -84,16 +119,19 @@ export function createActivities(deps: Deps) {
         await github.setStatusLabel(repo, task.issueNumber, label);
         await store.setStatusLabel(taskId, label);
       }
-      if (state === 'failed') {
-        await github.comment(
-          repo,
-          task.issueNumber,
-          `AI Factory: the task failed.\n\n> ${(error ?? 'No detail.').replace(/\n/g, '\n> ')}\n\nThe task page has the log and a "Retry" button: ${taskUrl(taskId)}`,
-        );
-      }
+      const comment = statusComment(state, error, taskUrl(taskId));
+      if (comment) await github.comment(repo, task.issueNumber, comment);
     } catch (err) {
       log('github', `task ${taskId}: cannot publish the status "${state}": ${errorMessage(err)}`);
     }
+  }
+
+  /** The link to the approved spec file for the PR description. */
+  async function approvedSpecLink(taskId: number, repo: string, branch: string | null) {
+    const { approvedSpec } = await store.getTaskExtra(taskId);
+    if (!approvedSpec) return null;
+    const url = branch ? `https://github.com/${repo}/blob/${branch}/${approvedSpec.path}` : null;
+    return { version: approvedSpec.version, path: approvedSpec.path, url, historyUrl: `${taskUrl(taskId)}#spec` };
   }
 
   return {
@@ -108,6 +146,71 @@ export function createActivities(deps: Deps) {
       await store.setTaskState(input.taskId, { ...input, final: TASK_STATE_INFO[input.state].final });
       // The PR activity publishes "pr_ready" with the PR link.
       if (input.state !== 'pr_ready') await publishStatus(input.taskId, input.state, input.error);
+    },
+
+    /**
+     * Reads .ai-factory/pipeline.yaml from the default branch and saves the pipeline of the task.
+     * A file that is not correct is a result, not an error: the workflow shows it and waits for "Retry".
+     */
+    async loadPipeline(input: { taskId: number }): Promise<{ ok: true; pipeline: Pipeline } | { ok: false; error: string }> {
+      const task = await store.getTask(input.taskId);
+      if (!task) throw ApplicationFailure.nonRetryable(`Task ${input.taskId} does not exist.`);
+      const repo = repoOf(task.repo);
+      const reader = await github.defaultBranchReader(repo);
+      const text = await reader.read(PIPELINE_PATH);
+      try {
+        const pipeline = await buildPipeline(text, {
+          defaultAgent: config.agent,
+          agents: Object.keys(agents),
+          readFile: reader.read,
+          source: text === null ? 'default' : `${PIPELINE_PATH}@${reader.sha.slice(0, 7)}`,
+        });
+        await store.setTaskPipeline(task.id, pipeline);
+        log('pipeline', `task ${task.id}: pipeline from ${pipeline.source}.`);
+        return { ok: true, pipeline };
+      } catch (err) {
+        if (err instanceof PipelineError) return { ok: false, error: err.message };
+        throw err;
+      }
+    },
+
+    /** Commits the approved spec to the task branch. The agent does not do this. */
+    async commitSpec(input: { taskId: number; version: number }): Promise<{ path: string; sha: string }> {
+      const task = await store.getTask(input.taskId);
+      if (!task) throw ApplicationFailure.nonRetryable(`Task ${input.taskId} does not exist.`);
+      const latest = await store.latestSpec(task.id);
+      if (!latest || latest.version !== input.version) {
+        throw ApplicationFailure.nonRetryable(`Spec v${input.version} is not the last version (v${latest?.version ?? 0}).`);
+      }
+      const { pipeline } = await store.getTaskExtra(task.id);
+      const path = specPathFor(pipeline?.specPath ?? '', task.issueNumber, task.title);
+      const codeAgent = agents[pipeline?.code.agent ?? config.agent];
+      if (!codeAgent?.needsRepository) {
+        // The simulated agent has no repository. Only record the approval.
+        await store.setApprovedSpec(task.id, input.version, path, 'simulated');
+        return { path, sha: 'simulated' };
+      }
+      const repo = repoOf(task.repo);
+      const { defaultBranch } = await mirror.fetch(repo);
+      const branch = branchFor(task.issueNumber);
+      const sha = await mirror.commitFile(repo.repo, {
+        branch,
+        baseRef: `refs/remotes/origin/${defaultBranch}`,
+        path,
+        content: latest.content.endsWith('\n') ? latest.content : `${latest.content}\n`,
+        message: `Add the approved spec v${input.version} for #${task.issueNumber}\n\nTask page: ${taskUrl(task.id)}`,
+        author: config.gitAuthor,
+      });
+      await store.setTaskBranch(task.id, branch, sha);
+      await store.setApprovedSpec(task.id, input.version, path, sha);
+      log('spec', `task ${task.id}: committed spec v${input.version} to ${branch} as ${path} (${sha.slice(0, 7)}).`);
+      return { path, sha };
+    },
+
+    /** Saves the decision of a person about a problem report and the number of spec changes. */
+    async recordDecision(input: { taskId: number; action: SpecProblemAction; instruction: string | null; specChanges: number }): Promise<void> {
+      await store.resolveProblem(input.taskId, input.action, input.instruction);
+      await store.setSpecChanges(input.taskId, input.specChanges);
     },
 
     /**
@@ -146,7 +249,8 @@ export function createActivities(deps: Deps) {
           draft: input.draft,
           codeSummary: lastCode?.summary ?? null,
           findings: input.findings,
-          spec: await store.latestSpec(task.id),
+          spec: await approvedSpecLink(task.id, task.repo, task.branch),
+          instructions: (await store.listProblems(task.id)).filter((p) => p.action === 'continue' && p.instruction).map((p) => p.instruction!),
           commits,
         }),
       });
@@ -170,7 +274,7 @@ export function createActivities(deps: Deps) {
     },
 
     /** One agent run in one workspace. */
-    async runAgentStep(input: { taskId: number; step: PipelineStep; round: number; findings: Finding[] }): Promise<StepResult> {
+    async runAgentStep(input: StepInput): Promise<StepResult> {
       const ctx = Context.current();
       const { taskId, step, round } = input;
 
@@ -218,6 +322,9 @@ export function createActivities(deps: Deps) {
       };
 
       let result: AgentResult | null = null;
+      let checkResult: { passed: boolean; findings: Finding[] } | null = null;
+      let currentBase: string | null = null;
+      let sentComments: number[] = [];
       let thrown: unknown = null;
       let lease: Awaited<ReturnType<RunnerPool['acquire']>> | null = null;
       try {
@@ -230,6 +337,7 @@ export function createActivities(deps: Deps) {
           const refs = [`refs/remotes/origin/${defaultBranch}`, ...(branchTip ? [`refs/heads/${branch}`] : [])];
           const bundle = await mirror.bundle(repo.repo, refs);
           repository = { bundle, defaultBranch, baseSha, branch, branchTip, gitAuthor: config.gitAuthor };
+          currentBase = baseSha;
           emit('factory', {
             type: 'log',
             level: 'info',
@@ -250,13 +358,29 @@ export function createActivities(deps: Deps) {
         emit('factory', { type: 'run.started', step: step.name, role: step.role, agent: agent.id, runner: runner.name, round, attempt });
 
         const checkpoint = await store.latestCheckpoint(taskId);
-        const spec = step.role === 'spec' ? null : await store.latestSpec(taskId);
+        const specs = await store.listSpecVersions(taskId);
+        const lastSpec = specs.at(-1) ?? null;
+        // A new spec run gets no spec. A revision gets the last version. Other steps get the approved spec.
+        const spec = step.role === 'spec' && (input.specMode ?? 'new') === 'new' ? null : lastSpec;
+        const comments = step.role === 'spec' && input.specMode === 'revise' ? await store.openComments(taskId) : [];
+        sentComments = comments.map((c) => c.id);
+        await store.markCommentsSent(sentComments, runId);
+        const problem = step.role === 'spec' && input.specMode === 'problem' ? ((await store.latestProblem(taskId))?.content ?? null) : null;
+        const specBase =
+          step.role === 'spec' && spec && lastSpec?.baseSha && currentBase && lastSpec.baseSha !== currentBase
+            ? { old: lastSpec.baseSha, current: currentBase }
+            : null;
+        const check = step.role === 'code' ? (input.check ?? null) : null;
         emit('factory', {
           type: 'log',
           level: 'info',
           text: `Input: issue text, ${checkpoint ? `checkpoint v${checkpoint.version}` : 'no checkpoint'}, ${
             spec ? `spec v${spec.version}` : 'no spec'
-          }${input.findings.length ? `, ${input.findings.length} findings` : ''}.`,
+          }${input.findings.length ? `, ${input.findings.length} findings` : ''}${comments.length ? `, ${comments.length} comments` : ''}${
+            problem ? ', problem report' : ''
+          }${input.instruction ? ', instruction of a person' : ''}${check ? `, check (${check.source})` : ''}${
+            specBase ? `, base moved from ${specBase.old.slice(0, 7)}` : ''
+          }.`,
         });
 
         const workspace = await runner.start(
@@ -270,22 +394,37 @@ export function createActivities(deps: Deps) {
           emit,
         );
         try {
-          result = await agent.run(
-            {
-              taskId,
-              runId,
-              step,
+          const agentInput: AgentInput = {
+            taskId,
+            runId,
+            step,
+            round,
+            attempt,
+            previousOutcomes,
+            issue,
+            checkpoint: checkpoint?.content ?? null,
+            findings: input.findings,
+            spec: spec?.content ?? null,
+            comments: comments.map((c) => ({ id: c.id, blockText: c.blockText, body: c.body, author: c.author })),
+            problem,
+            specBase,
+            instruction: input.instruction ?? null,
+            check: check ? { script: check.script } : null,
+            repository,
+          };
+          result = await agent.run(agentInput, { runner, workspace, emit, signal: abort.signal });
+          if (check && result.outcome === 'succeeded' && !abort.signal.aborted) {
+            checkResult = await runCheck(runner, workspace, check, {
+              baseSha: currentBase ?? '',
+              branch: branchFor(task.issueNumber),
               round,
-              attempt,
-              previousOutcomes,
-              issue,
-              checkpoint: checkpoint?.content ?? null,
-              findings: input.findings,
-              spec: spec?.content ?? null,
-              repository,
-            },
-            { runner, workspace, emit, signal: abort.signal },
-          );
+              issueBody: issue.body,
+              signal: abort.signal,
+              emit,
+            });
+          } else if (step.role === 'code' && !check && result.outcome === 'succeeded') {
+            emit('factory', { type: 'log', level: 'info', text: 'The pipeline has no check. The factory uses the result of the agent.' });
+          }
         } finally {
           await runner.remove(workspace).catch((err) => log('runner', `remove failed: ${errorMessage(err)}`));
           emit('runner', { type: 'log', level: 'info', text: `Removed workspace ${workspace.id}.` });
@@ -335,36 +474,206 @@ export function createActivities(deps: Deps) {
 
       // A blocked code run keeps its commits: the person decides about the spec later.
       const keepsWork = result.outcome === 'succeeded' || result.outcome === 'blocked';
+      const findings = [...result.findings];
+      let specVersion: number | undefined;
+      let mermaidErrors: MermaidError[] = [];
       try {
         if (keepsWork && result.branchBundle) {
           const branch = branchFor(task.issueNumber);
           const head = await mirror.importBranch(task.repo, result.branchBundle, branch);
           await store.setTaskBranch(taskId, branch, head);
           emit('factory', { type: 'log', level: 'info', text: `Took the commits of the agent: ${branch} is at ${head.slice(0, 7)}.` });
+          const { defaultBranch } = await mirror.fetch(repo);
+          const changed = await mirror.changedFiles(task.repo, `refs/remotes/origin/${defaultBranch}`, branch);
+          const bad = changed.filter((f) => PROTECTED_PATHS.some((p) => f.startsWith(p)));
+          if (bad.length) {
+            const f: Finding = {
+              source: 'factory',
+              severity: 'blocking',
+              title: 'The agent changed protected files',
+              detail: `Remove the changes in these files from the branch: ${bad.join(', ')}. The agents must not change ${PROTECTED_PATHS.join(' or ')}.`,
+            };
+            findings.push(f);
+            emit('factory', { type: 'finding', finding: f });
+          }
         }
+        if (checkResult && !checkResult.passed) findings.push(...checkResult.findings);
+
         const specFile = result.outputs['out/spec.md'];
         if (result.outcome === 'succeeded' && step.role === 'spec' && specFile) {
-          const version = await store.saveSpec(taskId, runId, dec.decode(specFile));
-          emit('factory', { type: 'log', level: 'info', text: `Saved spec v${version}.` });
+          const content = dec.decode(specFile);
+          try {
+            mermaidErrors = await checkMermaid(content);
+          } catch (err) {
+            emit('factory', { type: 'log', level: 'warn', text: `Cannot check the Mermaid diagrams: ${errorMessage(err)}` });
+          }
+          specVersion = await store.saveSpec(taskId, runId, content, { baseSha: currentBase, mermaidErrors });
+          const replies = new Map((result.replies ?? []).map((r) => [r.id, r.reply]));
+          await store.applyReplies(runId, specVersion, replies);
+          for (const e of mermaidErrors) {
+            const block = splitBlocksSafe(content).find((b) => b.id === e.blockId);
+            await store.addComment({
+              taskId,
+              version: specVersion,
+              blockId: e.blockId,
+              blockText: block?.text ?? '',
+              body: `Diagram ${e.index} is not correct Mermaid. Fix the syntax.\n\n${e.message}`,
+              author: 'factory',
+            });
+          }
+          emit('factory', {
+            type: 'log',
+            level: mermaidErrors.length ? 'warn' : 'info',
+            text: `Saved spec v${specVersion}.${mermaidErrors.length ? ` ${mermaidErrors.length} Mermaid diagrams are not correct. The factory added comments.` : ''}`,
+          });
+        }
+        if (result.outcome === 'blocked' && step.role === 'code') {
+          await store.addProblem(taskId, runId, result.problem ?? result.error ?? 'The agent gave no report.');
+          emit('factory', { type: 'log', level: 'warn', text: 'Saved the problem report. The task needs a decision about the spec.' });
         }
       } catch (err) {
         await finish('failed', 'failed', { error: `Cannot save the result: ${errorMessage(err)}` });
         throw err;
       }
 
-      if (result.outcome === 'succeeded' && result.checkpoint) {
+      if (keepsWork && result.checkpoint) {
         const version = await store.saveCheckpoint(taskId, runId, result.checkpoint);
         emit('factory', { type: 'log', level: 'info', text: `Saved checkpoint v${version}.` });
       }
       await finish(result.outcome === 'succeeded' ? 'succeeded' : 'failed', result.outcome, {
         summary: result.summary,
         error: result.error,
-        findings: result.findings,
+        findings,
         usage: result.usage,
       });
-      return { step: step.name, outcome: result.outcome, summary: result.summary, findings: result.findings, error: result.error };
+      return {
+        step: step.name,
+        outcome: result.outcome,
+        summary: result.summary,
+        findings,
+        error: result.error,
+        checkFailed: checkResult ? !checkResult.passed : undefined,
+        specVersion,
+        mermaidErrors: specVersion !== undefined ? mermaidErrors.length : undefined,
+      };
     },
   };
 }
 
 export type Activities = ReturnType<typeof createActivities>;
+
+/** The comment on the issue for a new state, or null. */
+function statusComment(state: TaskState, error: string | undefined, url: string): string | null {
+  switch (state) {
+    case 'failed':
+      return `AI Factory: the task failed.\n\n> ${(error ?? 'No detail.').replace(/\n/g, '\n> ')}\n\nThe task page has the log and a "Retry" button: ${url}`;
+    case 'spec_review':
+      return `AI Factory: the spec waits for a review. Open the task page to comment and approve: ${url}#spec`;
+    case 'needs_spec_change':
+      return `AI Factory: the developer agent found a problem in the approved spec. A person must decide: ${url}#problem`;
+    case 'cancelled':
+      return `AI Factory: the task is cancelled. The branch stays. Task page: ${url}`;
+    default:
+      return null;
+  }
+}
+
+function splitBlocksSafe(markdown: string) {
+  try {
+    return splitBlocks(markdown);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Runs the check of the project in the workspace of the code run.
+ * The factory copies its own copy of the script from the default branch. It does not run a file of the task branch.
+ */
+async function runCheck(
+  runner: Runner,
+  workspace: Workspace,
+  check: PipelineCheck,
+  o: { baseSha: string; branch: string; round: number; issueBody: string; signal: AbortSignal; emit: (s: EventSource, b: EventBody) => void },
+): Promise<{ passed: boolean; findings: Finding[] }> {
+  const { emit } = o;
+  emit('factory', { type: 'log', level: 'info', text: `Running the check of the project (${check.source}, limit ${check.maxSeconds} s).` });
+  await runner.copyIn(workspace, { 'check/check.sh': new TextEncoder().encode(check.script) });
+  const lines: string[] = [];
+  const keep = (level: 'info' | 'warn') => (line: string) => {
+    emit('runner', { type: 'log', level, text: `[check] ${line}` });
+    lines.push(line);
+    if (lines.length > CHECK_TAIL_LINES) lines.shift();
+  };
+  const ac = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ac.abort();
+  }, check.maxSeconds * 1000);
+  const onParent = () => ac.abort();
+  o.signal.addEventListener('abort', onParent, { once: true });
+  let exitCode: number;
+  const started = Date.now();
+  try {
+    const sim = runner.type === 'simulated' ? simulatedCheck(o.issueBody, o.round) : null;
+    ({ exitCode } = await runner.exec(
+      workspace,
+      ['sh', '-c', 'rm -f /work/out/check.json; mkdir -p /work/out; cd /work/repo && exec sh /work/check/check.sh'],
+      {
+        signal: ac.signal,
+        env: { FACTORY_BASE_SHA: o.baseSha, FACTORY_BRANCH: o.branch, FACTORY_ROUND: String(o.round) },
+        onStdout: keep('info'),
+        onStderr: keep('warn'),
+        ...(sim ? { simulate: { durationMs: 1500, stdout: sim.stdout, exitCode: sim.exitCode } } : {}),
+      },
+    ));
+  } catch (err) {
+    if (o.signal.aborted) throw err;
+    if (!timedOut) throw err;
+    exitCode = -1;
+  } finally {
+    clearTimeout(timer);
+    o.signal.removeEventListener('abort', onParent);
+  }
+  const seconds = Math.round((Date.now() - started) / 1000);
+  if (timedOut) exitCode = -1;
+  if (exitCode === 0) {
+    emit('factory', { type: 'log', level: 'info', text: `The check passed in ${seconds} s.` });
+    return { passed: true, findings: [] };
+  }
+
+  const findings: Finding[] = [];
+  if (!timedOut) {
+    const out = await runner.copyOut(workspace, ['out/check.json']).catch(() => ({}) as Record<string, Uint8Array>);
+    const raw = out['out/check.json'];
+    if (raw) {
+      try {
+        const list = JSON.parse(new TextDecoder().decode(raw)) as Partial<Finding>[];
+        for (const f of Array.isArray(list) ? list : []) {
+          if (typeof f.title !== 'string') continue;
+          findings.push({
+            source: 'check',
+            severity: f.severity === 'major' || f.severity === 'minor' || f.severity === 'info' ? f.severity : 'blocking',
+            title: f.title,
+            detail: typeof f.detail === 'string' ? f.detail : undefined,
+            file: typeof f.file === 'string' ? f.file : undefined,
+            line: typeof f.line === 'number' ? f.line : undefined,
+          });
+        }
+      } catch {
+        emit('factory', { type: 'log', level: 'warn', text: 'out/check.json is not correct JSON. The factory ignores it.' });
+      }
+    }
+  }
+  const summary: Finding = {
+    source: 'check',
+    severity: 'blocking',
+    title: timedOut ? `The check went above the time limit of ${check.maxSeconds} s` : `The check failed with exit code ${exitCode}`,
+    detail: `The last lines of the output:\n${lines.join('\n')}`,
+  };
+  findings.unshift(summary);
+  for (const f of findings) emit('factory', { type: 'finding', finding: f });
+  emit('factory', { type: 'log', level: 'warn', text: `${summary.title} after ${seconds} s.` });
+  return { passed: false, findings };
+}

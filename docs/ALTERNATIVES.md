@@ -187,3 +187,12 @@ Date: 2026-11-13.
 - Manual spec approval with no setting. Not selected: each small task and each simulated test waits for a person. Only the owners of the repository can set `specApproval: auto`, because the factory reads `pipeline.yaml` only from the default branch.
 - "Cancel" only in `needs_spec_change`. Not selected: a task in `spec_review` or `failed` cannot end.
 - The Temporal function `patched()`, or a second workflow type, for the active tasks of stage 2. Not selected: the code keeps a branch for old workflows. For a pet project, the author finishes the old tasks before the deployment.
+
+## Board layout
+
+Date: 2026-11-13.
+
+The author compared four layouts as mock-ups and selected "Inbox" with a switch to "Table".
+
+- A kanban with groups of phases and narrow empty columns. Not selected: the tasks that wait for a person are still one column among many.
+- A split view: a task list on the left and the selected task on the right. Not selected for the board: the task page already shows the details. It can come back as the task page layout.

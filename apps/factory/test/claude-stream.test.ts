@@ -86,7 +86,8 @@ describe('prBody', () => {
       { source: 'review', severity: 'blocking' as const, title: 'Bug', file: 'a.rs', line: 3 },
       { source: 'qa', severity: 'minor' as const, title: 'Note' },
     ];
-    const base = { issueNumber: 14, taskUrl: 'http://localhost:8080/tasks/1', codeSummary: 'Done.', findings, spec: null, commits: [] };
+    const base = { issueNumber: 14, taskUrl: 'http://localhost:8080/tasks/1', codeSummary: 'Done.', findings, spec: null,
+      instructions: [], commits: [] };
     expect(prBody({ ...base, draft: true })).toContain('## Open findings');
     const ready = prBody({ ...base, draft: false });
     expect(ready).not.toContain('## Open findings');

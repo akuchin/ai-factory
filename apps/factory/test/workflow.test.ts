@@ -4,11 +4,18 @@ import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Runtime, DefaultLogger, Worker } from '@temporalio/worker';
 import { Context } from '@temporalio/activity';
 import { CancelledFailure } from '@temporalio/common';
-import { defaultPipeline, type Finding, type TaskState } from '@ai-factory/shared';
-import type { StepResult } from '../src/temporal/activities';
-import { retrySignal, stopSignal, taskWorkflow } from '../src/temporal/workflows';
+import { defaultPipeline, type Finding, type Pipeline, type TaskState } from '@ai-factory/shared';
+import type { StepInput, StepResult } from '../src/temporal/activities';
+import {
+  approveSpecSignal,
+  cancelSignal,
+  requestChangesSignal,
+  resolveProblemSignal,
+  retrySignal,
+  stopSignal,
+  taskWorkflow,
+} from '../src/temporal/workflows';
 
-type StepInput = { taskId: number; step: { name: string }; round: number; findings: Finding[] };
 type Behavior = (input: StepInput, call: number) => Promise<StepResult> | StepResult;
 
 let env: TestWorkflowEnvironment;
@@ -22,23 +29,45 @@ afterAll(async () => {
   await env?.teardown();
 });
 
-const ok = (step: string, findings: Finding[] = []): StepResult => ({
+const ok = (step: string, findings: Finding[] = [], extra: Partial<StepResult> = {}): StepResult => ({
   step,
   outcome: 'succeeded',
   summary: 'ok',
   findings,
+  ...extra,
 });
 const blocking: Finding = { source: 'review', severity: 'blocking', title: 'bug' };
+const checkFinding: Finding = { source: 'check', severity: 'blocking', title: 'The check failed with exit code 1' };
+
+type Signal =
+  | 'stop'
+  | 'retry'
+  | 'cancel'
+  | 'requestChanges'
+  | { approve: number }
+  | { resolve: 'change_spec' | 'continue'; instruction?: string };
+
+interface Driver {
+  signal: (s: Signal) => Promise<void>;
+  /** Waits until the state comes the n-th time. */
+  waitState: (s: TaskState, n?: number) => Promise<void>;
+}
 
 /** Runs one workflow with fake activities. Returns the recorded states and the step calls. */
 async function runWorkflow(
   behaviors: Partial<Record<string, Behavior>>,
-  drive?: (h: { signal: (s: 'stop' | 'retry') => Promise<void>; waitState: (s: TaskState) => Promise<void> }) => Promise<void>,
+  drive?: (h: Driver) => Promise<void>,
+  opts: { pipeline?: Partial<Pipeline>; pipelineErrors?: number } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number }[] = [];
   const calls: StepInput[] = [];
   const counts: Record<string, number> = {};
+  const commits: number[] = [];
+  const decisions: { action: string; instruction: string | null; specChanges: number }[] = [];
   const taskQueue = `test-${Math.random().toString(36).slice(2)}`;
+  let specVersion = 0;
+  let pipelineErrors = opts.pipelineErrors ?? 0;
+  const pipeline: Pipeline = { ...defaultPipeline('simulated'), specApproval: 'auto', ...opts.pipeline };
 
   const worker = await Worker.create({
     connection: env.nativeConnection,
@@ -53,47 +82,68 @@ async function runWorkflow(
       async openPullRequest(i: { draft: boolean }) {
         return { note: i.draft ? 'draft' : 'pr' };
       },
+      async loadPipeline() {
+        if (pipelineErrors > 0) {
+          pipelineErrors--;
+          return { ok: false, error: 'pipeline.yaml is not correct' };
+        }
+        return { ok: true, pipeline };
+      },
+      async commitSpec(i: { version: number }) {
+        commits.push(i.version);
+        return { path: 'docs/specs/1-t.md', sha: 'abc' };
+      },
+      async recordDecision(d: { action: string; instruction: string | null; specChanges: number }) {
+        decisions.push(d);
+      },
       async runAgentStep(input: StepInput) {
         calls.push(input);
         const n = (counts[input.step.name] = (counts[input.step.name] ?? 0) + 1);
         const b = behaviors[input.step.name];
-        return b ? b(input, n) : ok(input.step.name);
+        const r = b ? await b(input, n) : ok(input.step.name);
+        if (input.step.role === 'spec' && r.outcome === 'succeeded') return { mermaidErrors: 0, ...r, specVersion: ++specVersion };
+        return r;
       },
     },
   });
 
   const workflowId = `wf-${taskQueue}`;
   const result = await worker.runUntil(async () => {
-    const handle = await env.client.workflow.start(taskWorkflow, {
-      taskQueue,
-      workflowId,
-      args: [{ taskId: 1, pipeline: defaultPipeline('simulated') }],
-    });
+    const handle = await env.client.workflow.start(taskWorkflow, { taskQueue, workflowId, args: [{ taskId: 1 }] });
     if (drive) {
       await drive({
-        signal: (s) => handle.signal(s === 'stop' ? stopSignal : retrySignal),
-        waitState: async (s) => {
-          for (let i = 0; i < 400 && !states.some((x) => x.state === s); i++) await new Promise((r) => setTimeout(r, 25));
-          if (!states.some((x) => x.state === s)) throw new Error(`State ${s} did not come`);
+        signal: async (s) => {
+          if (s === 'stop') return handle.signal(stopSignal);
+          if (s === 'retry') return handle.signal(retrySignal);
+          if (s === 'cancel') return handle.signal(cancelSignal);
+          if (s === 'requestChanges') return handle.signal(requestChangesSignal);
+          if ('approve' in s) return handle.signal(approveSpecSignal, { version: s.approve });
+          return handle.signal(resolveProblemSignal, { action: s.resolve, instruction: s.instruction ?? null });
+        },
+        waitState: async (s, n = 1) => {
+          const seen = () => states.filter((x) => x.state === s).length >= n;
+          for (let i = 0; i < 400 && !seen(); i++) await new Promise((r) => setTimeout(r, 25));
+          if (!seen()) throw new Error(`State ${s} did not come ${n} times. States: ${states.map((x) => x.state).join(', ')}`);
         },
       });
     }
     return handle.result();
   });
-  return { result, states: states.map((s) => s.state), calls, counts };
+  return { result, states: states.map((s) => s.state), calls, counts, commits, decisions };
 }
 
 describe('taskWorkflow', () => {
-  it('goes spec → code → review and QA → PR', async () => {
-    const { result, states, counts } = await runWorkflow({});
+  it('goes spec → code → review and QA → PR with automatic approval', async () => {
+    const { result, states, counts, commits } = await runWorkflow({});
     expect(states).toEqual(['queued', 'spec_running', 'coding', 'reviewing', 'pr_ready']);
     expect(counts).toEqual({ spec: 1, code: 1, review: 1, qa: 1 });
+    expect(commits).toEqual([1]);
     expect(result).toEqual({ draft: false, rounds: 0, openFindings: 0 });
   });
 
   it('sends blocking findings back to the code step', async () => {
     const { result, calls, counts } = await runWorkflow({
-      review: (i, n) => ok('review', n === 1 ? [blocking] : []),
+      review: (_i, n) => ok('review', n === 1 ? [blocking] : []),
     });
     expect(counts.code).toBe(2);
     const secondCode = calls.filter((c) => c.step.name === 'code')[1]!;
@@ -148,5 +198,162 @@ describe('taskWorkflow', () => {
     );
     expect(states).toEqual(['queued', 'spec_running', 'coding', 'stopped', 'coding', 'reviewing', 'pr_ready']);
     expect(counts.code).toBe(2);
+  });
+
+  it('shows a pipeline error and reads the pipeline again after retry', async () => {
+    const { states } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('failed');
+        await signal('retry');
+      },
+      { pipelineErrors: 1 },
+    );
+    expect(states.slice(0, 3)).toEqual(['queued', 'failed', 'spec_running']);
+    expect(states.at(-1)).toBe('pr_ready');
+  });
+});
+
+describe('spec review', () => {
+  const manual = { pipeline: { specApproval: 'manual' as const } };
+
+  it('waits for the approval and commits the approved version', async () => {
+    const { states, commits, counts } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal({ approve: 1 });
+      },
+      manual,
+    );
+    expect(states).toEqual(['queued', 'spec_running', 'spec_review', 'coding', 'reviewing', 'pr_ready']);
+    expect(commits).toEqual([1]);
+    expect(counts.spec).toBe(1);
+  });
+
+  it('starts a revision run after "Request changes"', async () => {
+    const { calls, commits } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal('requestChanges');
+        await waitState('spec_review', 2);
+        await signal({ approve: 2 });
+      },
+      manual,
+    );
+    const specs = calls.filter((c) => c.step.role === 'spec');
+    expect(specs.map((c) => c.specMode)).toEqual(['new', 'revise']);
+    expect(commits).toEqual([2]);
+  });
+
+  it('starts one automatic run for a Mermaid error', async () => {
+    const { calls, states } = await runWorkflow(
+      // Each version has an error. The factory starts only one automatic run, then the person decides.
+      { spec: () => ok('spec', [], { mermaidErrors: 1 }) },
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal({ approve: 2 });
+      },
+      manual,
+    );
+    expect(calls.filter((c) => c.step.role === 'spec').map((c) => c.specMode)).toEqual(['new', 'revise']);
+    expect(states.filter((s) => s === 'spec_review')).toHaveLength(1);
+  });
+
+  it('ends the task after "Cancel" in the review', async () => {
+    const { result, states } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal('cancel');
+      },
+      manual,
+    );
+    expect(result.cancelled).toBe(true);
+    expect(states.at(-1)).toBe('cancelled');
+  });
+});
+
+describe('wrong spec during the code step', () => {
+  const blocked = (_i: StepInput, n: number): StepResult =>
+    n === 1 ? { step: 'code', outcome: 'blocked', summary: 'R2 and R3 conflict', findings: [] } : ok('code');
+
+  it('continues with the instruction of a person', async () => {
+    const { calls, states, decisions } = await runWorkflow({ code: blocked }, async ({ signal, waitState }) => {
+      await waitState('needs_spec_change');
+      await signal({ resolve: 'continue', instruction: 'Keep R2. Ignore the position.' });
+    });
+    expect(states).toContain('needs_spec_change');
+    const codes = calls.filter((c) => c.step.role === 'code');
+    expect(codes[1]!.instruction).toBe('Keep R2. Ignore the position.');
+    expect(decisions).toEqual([{ taskId: 1, action: 'continue', instruction: 'Keep R2. Ignore the position.', specChanges: 0 }]);
+    expect(states.at(-1)).toBe('pr_ready');
+  });
+
+  it('changes the spec, waits for the approval, and starts the code step again', async () => {
+    const { calls, commits, decisions } = await runWorkflow(
+      { code: blocked },
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal({ approve: 1 });
+        await waitState('needs_spec_change');
+        await signal({ resolve: 'change_spec' });
+        await waitState('spec_review', 2);
+        await signal({ approve: 2 });
+      },
+      { pipeline: { specApproval: 'manual' } },
+    );
+    expect(calls.filter((c) => c.step.role === 'spec').map((c) => c.specMode)).toEqual(['new', 'problem']);
+    expect(commits).toEqual([1, 2]);
+    expect(decisions[0]).toMatchObject({ action: 'change_spec', specChanges: 1 });
+    expect(calls.filter((c) => c.step.role === 'code').at(-1)!.round).toBe(0);
+  });
+
+  it('refuses "Change the spec" at the limit', async () => {
+    const { decisions, counts } = await runWorkflow(
+      { code: blocked },
+      async ({ signal, waitState }) => {
+        await waitState('needs_spec_change');
+        await signal({ resolve: 'change_spec' });
+        await new Promise((r) => setTimeout(r, 300));
+        await signal({ resolve: 'continue', instruction: 'Do it as you can.' });
+      },
+      { pipeline: { maxSpecChanges: 0 } },
+    );
+    expect(decisions).toEqual([{ taskId: 1, action: 'continue', instruction: 'Do it as you can.', specChanges: 0 }]);
+    expect(counts.spec).toBe(1);
+  });
+});
+
+describe('check of the project', () => {
+  it('skips review and QA after a failed check and starts a fix round', async () => {
+    const { calls, counts } = await runWorkflow({
+      code: (_i, n) => (n === 1 ? ok('code', [checkFinding], { checkFailed: true }) : ok('code')),
+    });
+    expect(counts).toMatchObject({ code: 2, review: 1, qa: 1 });
+    const second = calls.filter((c) => c.step.role === 'code')[1]!;
+    expect(second.round).toBe(1);
+    expect(second.findings).toEqual([checkFinding]);
+  });
+
+  it('fails at the round limit and gives one more round after retry', async () => {
+    const { states, counts } = await runWorkflow(
+      { code: (_i, n) => (n <= 2 ? ok('code', [checkFinding], { checkFailed: true }) : ok('code')) },
+      async ({ signal, waitState }) => {
+        await waitState('failed');
+        await signal('retry');
+      },
+      { pipeline: { maxFixRounds: 1 } },
+    );
+    expect(counts.code).toBe(3);
+    expect(states.filter((s) => s === 'failed')).toHaveLength(1);
+    expect(states.at(-1)).toBe('pr_ready');
+  });
+
+  it('gives the check to the code step', async () => {
+    const check = { script: 'exit 0', source: 'command', maxSeconds: 60 };
+    const { calls } = await runWorkflow({}, undefined, { pipeline: { check } });
+    expect(calls.find((c) => c.step.role === 'code')!.check).toEqual(check);
   });
 });

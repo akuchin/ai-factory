@@ -23,6 +23,8 @@ const ResultFile = z.object({
   error: z.string().optional(),
 });
 
+const RepliesFile = z.array(z.object({ id: z.number().int(), reply: z.string() }));
+
 const FindingsFile = z.array(
   z.object({
     severity: z.enum(['blocking', 'major', 'minor', 'info']).catch('info'),
@@ -124,7 +126,15 @@ export class ClaudeCodeAgent implements Agent {
       hasSpec: input.spec !== null,
       hasNotes: input.checkpoint !== null,
       hasFindings: input.findings.length > 0,
+      comments: input.comments.length,
+      hasProblem: input.problem !== null,
+      specBase: input.specBase,
+      hasInstruction: input.instruction !== null,
+      hasCheck: input.check !== null,
+      instructions: input.step.instructions,
+      extraInstructions: input.step.extraInstructions,
     });
+    emit('factory', { type: 'log', level: 'info', text: `Prompt:\n${prompt}` });
     const files: FileBundle = {
       'in/issue.md': enc.encode(issueMarkdown(input.issue)),
       'in/prompt.md': enc.encode(prompt),
@@ -135,6 +145,14 @@ export class ClaudeCodeAgent implements Agent {
     if (input.spec !== null) files['in/spec.md'] = enc.encode(input.spec);
     if (input.checkpoint) files['in/notes.md'] = input.checkpoint;
     if (input.findings.length) files['in/findings.json'] = enc.encode(JSON.stringify(input.findings, null, 2));
+    if (input.comments.length) {
+      const list = input.comments.map((c) => ({ id: c.id, author: c.author, block: c.blockText, comment: c.body }));
+      files['in/comments.json'] = enc.encode(JSON.stringify(list, null, 2));
+    }
+    if (input.problem !== null) files['in/problem.md'] = enc.encode(input.problem);
+    if (input.specBase) files['in/spec-base.txt'] = enc.encode(`last spec version: ${input.specBase.old}\ncurrent base: ${input.specBase.current}\n`);
+    if (input.instruction !== null) files['in/instruction.md'] = enc.encode(input.instruction);
+    if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
     await runner.copyIn(workspace, files);
     emit('runner', { type: 'log', level: 'info', text: `Copied the input: ${Object.keys(files).join(', ')}.` });
 
@@ -234,6 +252,14 @@ export class ClaudeCodeAgent implements Agent {
       for (const f of findings) emit('agent', { type: 'finding', finding: f });
     }
     if (role === 'spec' && !out['out/spec.md']) return fail('The agent did not write out/spec.md.');
+    let replies: { id: number; reply: string }[] | undefined;
+    if (role === 'spec' && input.comments.length) {
+      const raw = out['out/replies.json'];
+      const parsed = raw ? RepliesFile.safeParse(safeJson(dec.decode(raw))) : null;
+      if (parsed?.success) replies = parsed.data;
+      else emit('factory', { type: 'log', level: 'warn', text: 'out/replies.json is missing or not correct. The comments get no reply.' });
+    }
+    const problemFile = out['out/problem.md'];
 
     const branchBundle = out['out/branch.bundle'];
     let outcome: RunOutcome = declared?.outcome ?? 'succeeded';
@@ -247,11 +273,13 @@ export class ClaudeCodeAgent implements Agent {
       outcome,
       summary: declared?.summary || parser.result.text.slice(0, 300) || `${role} finished.`,
       error: outcome === 'succeeded' ? undefined : (error ?? declared?.summary ?? 'The agent did not finish the work.'),
-      checkpoint: keepsNotes && outcome === 'succeeded' ? (out['out/notes.md'] ?? null) : null,
+      checkpoint: keepsNotes && (outcome === 'succeeded' || outcome === 'blocked') ? (out['out/notes.md'] ?? null) : null,
       outputs: out,
       findings,
       usage,
       branchBundle,
+      replies,
+      problem: outcome === 'blocked' ? (problemFile ? dec.decode(problemFile) : (error ?? declared?.summary ?? 'The agent gave no report.')) : undefined,
     };
   }
 }

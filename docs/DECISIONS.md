@@ -151,6 +151,20 @@ The dashboard is necessary for the demo. Development starts with the dashboard. 
 - stop and retry buttons;
 - the state of each runner.
 
+### Board layout
+
+Date: 2026-11-13.
+
+The board has two views. A switch at the top of the board selects the view. The URL keeps the view (`?view=inbox` or `?view=table`). The browser keeps the last view.
+
+- "Inbox" is the default view. It has three sections:
+  1. "Needs you": the tasks in `spec_review`, `needs_spec_change`, `failed` and `stopped`. Each card shows the reason and the next action ("Review spec", "Decide", "Retry").
+  2. "In progress": four lanes, "Queued", "Spec", "Coding" and "Review & QA". The cards are small. A live task shows its run time and cost.
+  3. "Done": a table of the tasks in `pr_ready`. The table shows 5 rows first. The cancelled tasks are hidden. A check box shows them.
+- "Table" shows all tasks in one list. Filter tabs select a group: "All", "Needs you", "In progress", "PR ready", "Cancelled". Each row shows the pipeline stage as a bar with 6 parts and one action button. The tasks that wait for a person are at the top.
+
+Reason: the old board had 8 columns of the same width. Most columns were empty, and the tasks that wait for a person looked the same as the other tasks.
+
 ### User login
 
 - The corporate version uses single sign-on (SSO) through Keycloak. SSO lets a person use one company account for many tools.

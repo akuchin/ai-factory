@@ -1,4 +1,5 @@
 import type { Finding, Usage } from './events';
+import type { Pipeline } from './pipeline';
 import type { RunState, TaskState } from './states';
 
 export interface TaskDto {
@@ -50,11 +51,70 @@ export interface RunDto {
   finishedAt: string | null;
 }
 
+export type SpecCommentState = 'open' | 'answered' | 'resolved';
+
+/** A comment on one Markdown block of one spec version. */
+export interface SpecCommentDto {
+  id: number;
+  version: number;
+  blockId: string;
+  blockText: string;
+  body: string;
+  /** "you" in the login mode "none", or "factory" for an automatic comment. */
+  author: string;
+  state: SpecCommentState;
+  reply: string | null;
+  /** The spec version that the agent wrote with the reply. */
+  replyVersion: number | null;
+  createdAt: string;
+}
+
+export interface SpecVersionDto {
+  version: number;
+  content: string;
+  /** The commit of the default branch that the agent examined. null for the simulated agent. */
+  baseSha: string | null;
+  runId: string;
+  createdAt: string;
+  /** The Mermaid errors that the factory found in this version. */
+  mermaidErrors: MermaidError[];
+}
+
+export interface MermaidError {
+  /** The block ID of the diagram. */
+  blockId: string;
+  /** The number of the diagram in the spec, from 1. */
+  index: number;
+  message: string;
+}
+
+export type SpecProblemAction = 'change_spec' | 'continue' | 'cancel';
+
+/** The report of a code run with the outcome "blocked". */
+export interface SpecProblemDto {
+  id: number;
+  runId: string;
+  content: string;
+  action: SpecProblemAction | null;
+  instruction: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
 export interface TaskDetailDto extends TaskDto {
   runs: RunDto[];
   checkpointVersion: number;
   /** The last spec version. */
   spec: { version: number; content: string } | null;
+  specVersions: SpecVersionDto[];
+  comments: SpecCommentDto[];
+  problems: SpecProblemDto[];
+  /** The pipeline of the task. null before the first activity reads it. */
+  pipeline: Pipeline | null;
+  /** The number of returns to "needs_spec_change" that changed the spec. */
+  specChanges: number;
+  /** The approved version that the factory committed to the task branch. */
+  approvedSpec: { version: number; path: string; sha: string } | null;
 }
 
 /** The small state answer for status badges and other tools. */

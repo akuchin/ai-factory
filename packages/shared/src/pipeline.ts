@@ -12,11 +12,24 @@ export interface PipelineStep {
   state: TaskState;
   maxSeconds: number;
   maxCostUsd: number;
+  /** Replaces the role text of the factory prompt. The contract part stays. */
+  instructions?: string;
+  /** The factory adds this text at the end of the prompt. */
+  extraInstructions?: string;
+}
+
+/** The check of the project. The factory runs it after each successful code run. */
+export interface PipelineCheck {
+  /** The text of the script from the default branch. The factory runs this copy, not the file in the task branch. */
+  script: string;
+  /** Where the script came from, for example ".ai-factory/check.sh" or "command". */
+  source: string;
+  maxSeconds: number;
 }
 
 /**
  * The pipeline that the workflow follows.
- * The factory gives it to the workflow as input, so the workflow stays deterministic.
+ * An activity reads it from .ai-factory/pipeline.yaml at the start, so the workflow stays deterministic.
  */
 export interface Pipeline {
   spec: PipelineStep;
@@ -24,7 +37,18 @@ export interface Pipeline {
   /** These steps run at the same time after each code step. */
   checks: PipelineStep[];
   maxFixRounds: number;
+  /** "auto" approves each spec version with no person. */
+  specApproval: 'manual' | 'auto';
+  /** The path of the approved spec in the task branch. {issue} and {slug} are replaced. */
+  specPath: string;
+  /** The maximum number of returns to "needs_spec_change" with a new spec. */
+  maxSpecChanges: number;
+  check: PipelineCheck | null;
+  /** "default" or ".ai-factory/pipeline.yaml@<commit>". */
+  source: string;
 }
+
+export const DEFAULT_SPEC_PATH = 'docs/specs/{issue}-{slug}.md';
 
 export function defaultPipeline(agent: string): Pipeline {
   return {
@@ -35,5 +59,10 @@ export function defaultPipeline(agent: string): Pipeline {
       { name: 'qa', role: 'qa', agent, state: 'reviewing', maxSeconds: 1800, maxCostUsd: 2 },
     ],
     maxFixRounds: 3,
+    specApproval: 'manual',
+    specPath: DEFAULT_SPEC_PATH,
+    maxSpecChanges: 3,
+    check: null,
+    source: 'default',
   };
 }
