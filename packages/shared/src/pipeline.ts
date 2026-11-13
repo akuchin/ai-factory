@@ -18,7 +18,9 @@ export interface PipelineStep {
   extraInstructions?: string;
 }
 
-/** The check of the project. The factory runs it after each successful code run. */
+/**
+ * A script of the project: the check after each successful code run, or the preparation before each run.
+ */
 export interface PipelineCheck {
   /** The text of the script from the default branch. The factory runs this copy, not the file in the task branch. */
   script: string;
@@ -44,6 +46,11 @@ export interface Pipeline {
   /** The maximum number of returns to "needs_spec_change" with a new spec. */
   maxSpecChanges: number;
   check: PipelineCheck | null;
+  /**
+   * The preparation of the workspace. The factory runs it in each run after the repositories are ready
+   * and before the agent starts. It uses the time limit of the step.
+   */
+  prepare: PipelineCheck | null;
   /** "default" or ".ai-factory/pipeline.yaml@<commit>". */
   source: string;
 }
@@ -64,6 +71,7 @@ export function defaultPipeline(agent: string): Pipeline {
     specPath: DEFAULT_SPEC_PATH,
     maxSpecChanges: 3,
     check: null,
+    prepare: null,
     source: 'default',
   };
 }

@@ -1,4 +1,4 @@
-import { type Finding, type FindingSeverity, type RunOutcome } from '@ai-factory/shared';
+import { type Finding, type FindingSeverity, type RunOutcome, ZERO_USAGE } from '@ai-factory/shared';
 import { z } from 'zod';
 import type { FileBundle } from '../runner/types';
 import { AbortError } from '../util';
@@ -72,6 +72,40 @@ if [ -f /work/in/with.tsv ]; then
     # The main repository must not take the checkout as its own files.
     echo "/$path/" >> /work/repo/.git/info/exclude
     checkout "/work/repo/$path" "/work/in/with/$path.bundle" "$base" "$tip" "https://github.com/$repo.git" </dev/null
+  done < /work/in/with.tsv
+fi
+`;
+
+/**
+ * Runs the prepare script of the project in /work/repo. Then, in each repository:
+ * - a change of a file that Git tracks stops the run: the preparation must not change the code;
+ * - the new files that Git does not ignore go to .git/info/exclude, so the commits of the agent do not take them.
+ */
+const PREPARE_SCRIPT = `set -eu
+cd /work/repo
+sh /work/in/prepare.sh
+# guard <folder>
+guard() {
+  cd "$1"
+  changed=$(git status --porcelain --untracked-files=no)
+  if [ -n "$changed" ]; then
+    echo "The prepare script changed files that Git tracks in $1. Change the script, for example use a frozen lock file:" >&2
+    printf '%s\\n' "$changed" >&2
+    exit 3
+  fi
+  new=$(git ls-files --others --exclude-standard --directory)
+  if [ -n "$new" ]; then
+    printf '%s\\n' "$new" | sed 's#^#/#' >> .git/info/exclude
+    echo "The commits will not take the new files of the prepare script in $1:"
+    printf '%s\\n' "$new" | sed 's/^/  /'
+  fi
+}
+guard /work/repo
+if [ -f /work/in/with.tsv ]; then
+  tab=$(printf '\\t')
+  while IFS="$tab" read -r path repo base tip start; do
+    [ -n "$path" ] || continue
+    guard "/work/repo/$path" </dev/null
   done < /work/in/with.tsv
 fi
 `;
@@ -169,6 +203,7 @@ export class ClaudeCodeAgent implements Agent {
       specBase: input.specBase,
       hasInstruction: input.instruction !== null,
       hasCheck: input.check !== null,
+      hasPrepare: input.prepare !== null,
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
       with: repo.with.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
@@ -192,6 +227,10 @@ export class ClaudeCodeAgent implements Agent {
     if (input.specBase) files['in/spec-base.txt'] = enc.encode(`last spec version: ${input.specBase.old}\ncurrent base: ${input.specBase.current}\n`);
     if (input.instruction !== null) files['in/instruction.md'] = enc.encode(input.instruction);
     if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
+    if (input.prepare) {
+      files['in/prepare.sh'] = enc.encode(input.prepare.script);
+      files['in/prepare-run.sh'] = enc.encode(PREPARE_SCRIPT);
+    }
     if (repo.with.length) {
       const lines = repo.with.map((w) => [w.path, w.repo, w.defaultBranch, w.branchTip ?? '-', w.branchTip ?? w.baseSha].join('\t'));
       files['in/with.tsv'] = enc.encode(`${lines.join('\n')}\n`);
@@ -228,6 +267,58 @@ export class ClaudeCodeAgent implements Agent {
     });
     if (signal.aborted) throw new AbortError();
     if (setup.exitCode !== 0) throw new Error(`The repository setup failed with exit code ${setup.exitCode}${tail()}`);
+
+    if (input.prepare) {
+      const p = input.prepare;
+      emit('factory', { type: 'log', level: 'info', text: `Running the prepare script of the project (${p.source}, limit ${p.maxSeconds} s).` });
+      const lines: string[] = [];
+      const keep = (level: 'info' | 'warn') => (line: string) => {
+        if (!line.trim()) return;
+        emit('runner', { type: 'log', level, text: `[prepare] ${line}` });
+        lines.push(line);
+        if (lines.length > 20) lines.shift();
+      };
+      const ac = new AbortController();
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        ac.abort();
+      }, p.maxSeconds * 1000);
+      const onParent = () => ac.abort();
+      signal.addEventListener('abort', onParent, { once: true });
+      const started = Date.now();
+      let exitCode = -1;
+      try {
+        ({ exitCode } = await runner.exec(workspace, ['sh', '/work/in/prepare-run.sh'], {
+          signal: ac.signal,
+          // No credentials: the preparation gets only the facts of the run.
+          env: { FACTORY_BASE_SHA: repo.baseSha, FACTORY_BRANCH: repo.branch, FACTORY_ROUND: String(input.round), FACTORY_STEP: role },
+          onStdout: keep('info'),
+          onStderr: keep('warn'),
+        }));
+      } catch (err) {
+        if (signal.aborted || !timedOut) throw err;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', onParent);
+      }
+      if (signal.aborted) throw new AbortError();
+      const seconds = Math.round((Date.now() - started) / 1000);
+      if (timedOut || exitCode !== 0) {
+        const why = timedOut ? `went above its limit of ${p.maxSeconds} s` : `failed with exit code ${exitCode}`;
+        const last = lines.slice(-5).join(' | ');
+        return {
+          outcome: 'failed',
+          summary: 'The prepare script of the project failed. The agent did not start.',
+          error: `The prepare script ${p.source} ${why}${last ? `: ${last}` : '.'}`,
+          checkpoint: null,
+          outputs: {},
+          findings: [],
+          usage: ZERO_USAGE,
+        };
+      }
+      emit('factory', { type: 'log', level: 'info', text: `The prepare script finished in ${seconds} s.` });
+    }
 
     // The prompt goes through stdin, so its size has no limit of the command line.
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions'];

@@ -68,6 +68,8 @@ export interface AgentInput {
   instruction: string | null;
   /** Code step: the check of the project. The agent can run it. The factory runs its own copy after the run. */
   check: { script: string } | null;
+  /** The preparation of the workspace. The agent runs it after the repository setup, before the work. */
+  prepare: { script: string; source: string; maxSeconds: number } | null;
   /** Only for agents with needsRepository. */
   repository?: RepositoryInput;
 }

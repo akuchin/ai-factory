@@ -686,6 +686,18 @@ The Akamai workspace has a wrapper repository and three project repositories. A 
 - A repository can be in one place only. Two places give two tasks with the same branch name in one mirror.
 - The "Repositories" page has one more check: the tokens have access to the `with` repositories.
 
+### Preparation of the workspace
+
+Date: 2026-11-13.
+
+- `pipeline.yaml` can set `prepare`: a script or one command. The factory runs it in each run, after the repositories are ready and before the agent starts.
+- Reason: the agent decided itself how to install the dependencies, so two runs could have different workspaces. The script makes the workspace the same in each run.
+- The preparation runs in all steps. Review and QA can run the tests, so they need the same workspace. The script can read `FACTORY_STEP` to skip work.
+- The factory uses its copy of the script from the default branch, as for the check. A PR cannot change the commands.
+- The preparation gets no credentials. It must not change a file that Git tracks. The new files that Git does not ignore go to `.git/info/exclude`.
+- A failed preparation fails the run. It is not an infrastructure error, so Temporal does not repeat it. A person uses **Retry**.
+- The time of the preparation is a part of the time limit of the step. The workflow did not change.
+
 ### Claude Code agent
 
 - The command is `claude -p --output-format stream-json --verbose --dangerously-skip-permissions --max-budget-usd <step limit>`. The prompt goes through stdin.

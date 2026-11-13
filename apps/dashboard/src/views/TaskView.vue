@@ -151,6 +151,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
         <tbody>
           <tr><th>Spec approval</th><td>{{ task.pipeline.specApproval }}</td></tr>
           <tr><th>Spec path</th><td><code>{{ task.pipeline.specPath }}</code></td></tr>
+          <tr><th>Prepare</th><td>{{ task.pipeline.prepare ? `${task.pipeline.prepare.source}, limit ${task.pipeline.prepare.maxSeconds} s` : 'none' }}</td></tr>
           <tr><th>Check</th><td>{{ task.pipeline.check ? `${task.pipeline.check.source}, limit ${task.pipeline.check.maxSeconds} s` : 'none: the factory uses the result of the agent' }}</td></tr>
           <tr><th>Limits</th><td>{{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes</td></tr>
           <tr v-for="s in [task.pipeline.spec, task.pipeline.code, ...task.pipeline.checks]" :key="s.name">

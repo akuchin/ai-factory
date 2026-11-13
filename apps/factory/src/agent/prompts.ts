@@ -26,6 +26,8 @@ export interface PromptContext {
   hasInstruction: boolean;
   /** Code step: the check of the project is in /work/in/check.sh. */
   hasCheck: boolean;
+  /** The factory ran the prepare script of the project before the run. */
+  hasPrepare?: boolean;
   instructions?: string;
   extraInstructions?: string;
   /** More repositories of the task, in /work/repo/<path>. */
@@ -64,6 +66,9 @@ function inputList(c: PromptContext): string {
   if (c.specBase) lines.push('- /work/in/spec-base.txt: the commit of the last spec version and the current commit of the base branch.');
   if (c.hasInstruction) lines.push('- /work/in/instruction.md: an instruction of a person that solves a problem of the spec. It has priority over the spec.');
   if (c.hasCheck) lines.push('- /work/in/check.sh: the check of the project. The factory runs the same script after your run.');
+  if (c.hasPrepare) {
+    lines.push('- /work/in/prepare.sh: the preparation of the project. The factory ran it before your run: the tools and dependencies are ready. Do not run it again.');
+  }
   return `Input:\n${lines.join('\n')}`;
 }
 
