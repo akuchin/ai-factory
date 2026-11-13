@@ -1,0 +1,33 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { TASK_STATE_INFO, type RunState, type TaskState } from '@ai-factory/shared';
+
+const props = defineProps<{ state: TaskState | RunState }>();
+
+const TONE: Record<string, string> = {
+  queued: '',
+  spec_running: 'info',
+  spec_review: 'warn',
+  coding: 'info',
+  reviewing: 'accent',
+  needs_spec_change: 'warn',
+  pr_ready: 'ok',
+  stopped: 'warn',
+  failed: 'bad',
+  cancelled: '',
+  running: 'info',
+  succeeded: 'ok',
+  interrupted: 'warn',
+};
+const LIVE = new Set(['spec_running', 'coding', 'reviewing', 'running']);
+
+const title = computed(() =>
+  props.state in TASK_STATE_INFO ? TASK_STATE_INFO[props.state as TaskState].title : props.state,
+);
+</script>
+
+<template>
+  <span class="badge" :class="TONE[state]">
+    <span class="dot" :class="{ live: LIVE.has(state) }"></span>{{ title }}
+  </span>
+</template>

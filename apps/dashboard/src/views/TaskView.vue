@@ -1,0 +1,196 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { RETRYABLE_STATES, STOPPABLE_STATES, TASK_STATE_INFO, type TaskDetailDto, type Usage } from '@ai-factory/shared';
+import { api, uiConfig, useChanges } from '../api';
+import { cost, duration, time, tokens } from '../format';
+import StateBadge from '../components/StateBadge.vue';
+import LogView from '../components/LogView.vue';
+
+const props = defineProps<{ id: number }>();
+
+const task = ref<TaskDetailDto | null>(null);
+const error = ref<string | null>(null);
+const busy = ref(false);
+const selectedRun = ref<string | null>(null);
+const pinned = ref(false);
+const liveUsage = ref<Usage | null>(null);
+const temporalLink = ref<string | null>(null);
+const now = ref(Date.now());
+let tick: ReturnType<typeof setInterval>;
+onMounted(() => (tick = setInterval(() => (now.value = Date.now()), 1000)));
+onBeforeUnmount(() => clearInterval(tick));
+
+async function load() {
+  try {
+    task.value = await api.task(props.id);
+    error.value = null;
+    const runs = task.value.runs;
+    // Follow the newest run, unless the person selected an older run.
+    if (!pinned.value || !runs.some((r) => r.id === selectedRun.value)) {
+      const newest = runs[runs.length - 1]?.id ?? null;
+      if (newest !== selectedRun.value) liveUsage.value = null;
+      selectedRun.value = newest;
+    }
+    const cfg = await uiConfig();
+    temporalLink.value = `${cfg.temporalUiUrl}/namespaces/${cfg.temporalNamespace}/workflows/${encodeURIComponent(task.value.workflowId)}`;
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+useChanges(['tasks'], load);
+watch(() => props.id, load);
+
+function selectRun(id: string, isNewest: boolean) {
+  pinned.value = !isNewest;
+  liveUsage.value = null;
+  selectedRun.value = id;
+}
+
+async function act(action: 'stop' | 'retry') {
+  if (!task.value) return;
+  busy.value = true;
+  try {
+    await (action === 'stop' ? api.stop(task.value.id) : api.retry(task.value.id));
+    pinned.value = false;
+    await load();
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+
+const canStop = computed(() => !!task.value && STOPPABLE_STATES.includes(task.value.state));
+const canRetry = computed(() => !!task.value && RETRYABLE_STATES.includes(task.value.state));
+const activeRun = computed(() => task.value?.runs.find((r) => r.state === 'running') ?? null);
+const workMs = computed(() => {
+  const t = task.value;
+  if (!t) return 0;
+  return t.runMs + (t.activeRunStartedAt ? now.value - Date.parse(t.activeRunStartedAt) : 0);
+});
+/** The task cost plus the cost of the active run, which the database adds only at the end of the run. */
+const totalCost = computed(() => {
+  const t = task.value;
+  if (!t) return 0;
+  const live = activeRun.value && selectedRun.value === activeRun.value.id ? (liveUsage.value?.costUsd ?? 0) : 0;
+  return t.costUsd + live;
+});
+const wallMs = computed(() => {
+  const t = task.value;
+  if (!t) return 0;
+  return (t.finishedAt ? Date.parse(t.finishedAt) : now.value) - Date.parse(t.createdAt);
+});
+function runMs(r: TaskDetailDto['runs'][number]) {
+  return (r.finishedAt ? Date.parse(r.finishedAt) : now.value) - Date.parse(r.startedAt);
+}
+</script>
+
+<template>
+  <p v-if="error" class="error-box">{{ error }}</p>
+  <template v-if="task">
+    <div class="page-head">
+      <div>
+        <div class="sub mono">
+          <RouterLink to="/">Board</RouterLink> /
+          <a :href="task.issueUrl" target="_blank" rel="noopener">{{ task.repo }}#{{ task.issueNumber }}</a>
+        </div>
+        <h1>{{ task.title }}</h1>
+      </div>
+      <div class="actions">
+        <button class="danger" :disabled="!canStop || busy" @click="act('stop')">Stop</button>
+        <button class="primary" :disabled="!canRetry || busy" @click="act('retry')">Retry</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="card stat">
+        <span class="sub">State</span>
+        <StateBadge :state="task.state" />
+        <span class="sub small">label <code>{{ TASK_STATE_INFO[task.state].label }}</code></span>
+      </div>
+      <div class="card stat">
+        <span class="sub">Step</span>
+        <b>{{ task.step ?? '—' }}</b>
+        <span class="sub small">fix round {{ task.round }} · checkpoint v{{ task.checkpointVersion }}</span>
+      </div>
+      <div class="card stat">
+        <span class="sub">Agent time</span>
+        <b>{{ duration(workMs) }}</b>
+        <span class="sub small">wall time {{ duration(wallMs) }}</span>
+      </div>
+      <div class="card stat">
+        <span class="sub">Cost <span class="small">(test values)</span></span>
+        <b>{{ cost(totalCost) }}</b>
+        <span class="sub small">{{ tokens(task.inputTokens) }} in · {{ tokens(task.outputTokens) }} out</span>
+      </div>
+    </div>
+
+    <p v-if="task.error && TASK_STATE_INFO[task.state].column === 'attention'" class="error-box">{{ task.error }}</p>
+    <p v-if="task.note" class="card note">{{ task.note }}</p>
+    <p v-if="!task.labelPresent" class="badge warn">The issue no longer has the label. The task continues.</p>
+
+    <div class="grid">
+      <section class="card runs">
+        <h2>Runs</h2>
+        <div v-if="task.runs.length === 0" class="empty">No runs yet.</div>
+        <button
+          v-for="(r, i) in [...task.runs].reverse()"
+          :key="r.id"
+          class="run"
+          :class="{ selected: r.id === selectedRun }"
+          @click="selectRun(r.id, i === 0)"
+        >
+          <div class="run-top">
+            <b>{{ r.step }}</b>
+            <StateBadge :state="r.state" />
+          </div>
+          <div class="sub small">
+            round {{ r.round }} · attempt {{ r.attempt }} · {{ r.runner ?? 'waiting' }} · {{ time(r.startedAt) }}
+          </div>
+          <div class="sub small">{{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }}</div>
+          <div v-if="r.summary" class="small">{{ r.summary }}</div>
+          <div v-if="r.error" class="small bad">{{ r.error }}</div>
+          <div v-if="r.findings.length" class="small">
+            <span v-for="(f, k) in r.findings" :key="k" class="badge" :class="f.severity === 'blocking' ? 'bad' : ''">
+              {{ f.severity }}: {{ f.title }}
+            </span>
+          </div>
+        </button>
+      </section>
+      <section class="card">
+        <h2>Live log</h2>
+        <LogView v-if="selectedRun" :run-id="selectedRun" @usage="(u) => (liveUsage = u)" />
+        <div v-else class="empty">The log starts with the first run.</div>
+      </section>
+    </div>
+
+    <p class="sub small footer">
+      Workflow <code>{{ task.workflowId }}</code>
+      <template v-if="temporalLink"> · <a :href="temporalLink" target="_blank" rel="noopener">open in Temporal UI ↗</a></template>
+    </p>
+  </template>
+</template>
+
+<style scoped>
+.actions { display: flex; gap: 8px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+.stat { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.stat b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.small { font-size: 12.5px; }
+.bad { color: var(--bad); }
+.note { margin: 0 0 14px; }
+.grid { display: grid; grid-template-columns: 340px 1fr; gap: 14px; margin-top: 14px; }
+.runs { display: flex; flex-direction: column; gap: 6px; max-height: 560px; overflow: auto; }
+.run {
+  text-align: left; display: flex; flex-direction: column; gap: 3px;
+  border-radius: 6px; padding: 8px 10px;
+}
+.run.selected { border-color: var(--accent); background: var(--accent-soft); }
+.run-top { display: flex; justify-content: space-between; align-items: center; }
+.run .badge { margin: 2px 4px 0 0; white-space: normal; }
+.footer { margin-top: 14px; }
+@media (max-width: 900px) {
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .grid { grid-template-columns: 1fr; }
+}
+</style>

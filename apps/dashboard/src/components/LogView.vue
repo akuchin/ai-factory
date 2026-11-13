@@ -1,0 +1,131 @@
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import type { RunEvent, Usage } from '@ai-factory/shared';
+import { cost, duration, time, tokens } from '../format';
+
+const props = defineProps<{ runId: string }>();
+const emit = defineEmits<{ usage: [Usage]; finished: [] }>();
+
+const events = ref<RunEvent[]>([]);
+const status = ref<'connecting' | 'live' | 'ended' | 'reconnecting'>('connecting');
+const follow = ref(true);
+const box = ref<HTMLElement | null>(null);
+let source: EventSource | null = null;
+
+function connect(runId: string) {
+  source?.close();
+  events.value = [];
+  status.value = 'connecting';
+  // EventSource sends Last-Event-ID after a lost connection. The server continues from there.
+  source = new EventSource(`/api/runs/${runId}/events`);
+  source.onopen = () => (status.value = 'live');
+  source.onmessage = (e) => {
+    const ev = JSON.parse(e.data) as RunEvent;
+    const last = events.value[events.value.length - 1];
+    if (last && ev.seq <= last.seq) return;
+    events.value.push(ev);
+    if (ev.type === 'usage') emit('usage', ev.usage);
+    if (follow.value) void nextTick(() => box.value?.scrollTo({ top: box.value.scrollHeight }));
+  };
+  source.addEventListener('end', () => {
+    status.value = 'ended';
+    source?.close();
+    emit('finished');
+  });
+  source.onerror = () => {
+    if (status.value !== 'ended') status.value = 'reconnecting';
+  };
+}
+
+watch(() => props.runId, connect, { immediate: true });
+onBeforeUnmount(() => source?.close());
+
+function onScroll() {
+  const el = box.value;
+  if (el) follow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+}
+
+function text(e: RunEvent): string {
+  switch (e.type) {
+    case 'run.started':
+      return `Run started: step ${e.step} (${e.role}), agent ${e.agent}, runner ${e.runner}, round ${e.round}, attempt ${e.attempt}`;
+    case 'log':
+      return e.text;
+    case 'message':
+      return e.text;
+    case 'tool.call':
+      return `${e.name}  ${e.input}`;
+    case 'tool.result':
+      return `${e.ok ? '✓' : '✗'} ${e.name}: ${e.output}`;
+    case 'usage':
+      return `tokens in ${tokens(e.usage.inputTokens)} · out ${tokens(e.usage.outputTokens)} · cache ${tokens(e.usage.cacheReadTokens)} · ${cost(e.usage.costUsd)}`;
+    case 'artifact':
+      return `artifact ${e.name} (${e.bytes} bytes)`;
+    case 'finding':
+      return `[${e.finding.severity}] ${e.finding.title}${e.finding.file ? ` — ${e.finding.file}:${e.finding.line ?? ''}` : ''}${e.finding.detail ? `\n${e.finding.detail}` : ''}`;
+    case 'run.finished':
+      return `Run finished: ${e.outcome} in ${duration(e.durationMs)} · ${cost(e.usage.costUsd)}${e.error ? ` — ${e.error}` : ''}`;
+  }
+}
+
+function kind(e: RunEvent): string {
+  if (e.type === 'log') return `log ${e.level}`;
+  if (e.type === 'message') return `message ${e.role}`;
+  if (e.type === 'tool.result') return `tool-result ${e.ok ? '' : 'bad'}`;
+  if (e.type === 'finding') return `finding ${e.finding.severity}`;
+  if (e.type === 'run.finished') return `finished ${e.outcome}`;
+  return e.type.replace('.', '-');
+}
+</script>
+
+<template>
+  <div class="log-wrap">
+    <div class="log-head">
+      <span class="badge" :class="{ info: status === 'live', warn: status === 'reconnecting', ok: status === 'ended' }">
+        <span class="dot" :class="{ live: status === 'live' }"></span>{{ status }}
+      </span>
+      <span class="sub">{{ events.length }} events</span>
+      <label class="sub follow"><input v-model="follow" type="checkbox" /> follow</label>
+    </div>
+    <div ref="box" class="logbox" @scroll="onScroll">
+      <div v-if="events.length === 0" class="line muted">Waiting for events…</div>
+      <div v-for="e in events" :key="e.seq" class="line" :class="kind(e)">
+        <span class="ts">{{ time(e.ts) }}</span>
+        <span class="src">{{ e.source }}</span>
+        <span class="type">{{ e.type }}</span>
+        <span class="text">{{ text(e) }}</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.log-wrap { display: flex; flex-direction: column; gap: 8px; }
+.log-head { display: flex; align-items: center; gap: 12px; }
+.follow { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.logbox {
+  background: var(--log-bg); color: var(--log-text);
+  font-family: var(--mono); font-size: 12.5px;
+  border-radius: var(--radius); padding: 10px 0;
+  height: 460px; overflow: auto;
+}
+.line { display: grid; grid-template-columns: 72px 58px 92px 1fr; gap: 8px; padding: 1px 12px; white-space: pre-wrap; }
+.line:hover { background: rgba(255, 255, 255, 0.04); }
+.ts, .src, .type { color: #6c7a8b; }
+.muted { color: #6c7a8b; display: block; }
+.message.assistant .text { color: #e9eef5; }
+.message.system .text { color: #9fb3c8; font-style: italic; }
+.tool-call .text { color: #8fb8ff; }
+.tool-result .text { color: #9fd7a5; }
+.tool-result.bad .text, .log.error .text, .finished.failed .text { color: #ff8787; }
+.log.warn .text, .finished.interrupted .text, .finished.cancelled .text { color: #ffc078; }
+.usage .text { color: #b197fc; }
+.finding .text { color: #ffd43b; }
+.finding.blocking .text { color: #ff8787; font-weight: 600; }
+.run-started .text, .finished.succeeded .text { color: #69db7c; font-weight: 600; }
+.src:empty { display: none; }
+@media (max-width: 640px) {
+  .line { grid-template-columns: 64px 1fr; }
+  .src, .type { display: none; }
+}
+</style>
