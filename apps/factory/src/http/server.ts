@@ -4,6 +4,7 @@ import fastifyStatic from '@fastify/static';
 import type { Client } from '@temporalio/client';
 import pg from 'pg';
 import {
+  CANCELLABLE_STATES,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
   TASK_STATE_INFO,
@@ -12,11 +13,19 @@ import {
   type TaskDetailDto,
   type TaskStateDto,
   type UiConfigDto,
+  splitBlocks,
 } from '@ai-factory/shared';
 import type { Config } from '../config';
 import { CHANGES_CHANNEL, type Store } from '../db/store';
 import { LogTail } from '../events/log';
-import { retrySignal, stopSignal } from '../temporal/workflows';
+import {
+  approveSpecSignal,
+  cancelSignal,
+  requestChangesSignal,
+  resolveProblemSignal,
+  retrySignal,
+  stopSignal,
+} from '../temporal/workflows';
 import { errorMessage, log } from '../util';
 
 export interface ServerDeps {
@@ -122,6 +131,10 @@ export async function startHttpServer(deps: ServerDeps) {
       runs: await store.listRuns(task.id),
       checkpointVersion: await store.checkpointVersion(task.id),
       spec: await store.latestSpec(task.id),
+      specVersions: await store.listSpecVersions(task.id),
+      comments: await store.listComments(task.id),
+      problems: await store.listProblems(task.id),
+      ...(await store.getTaskExtra(task.id)),
     };
     return detail;
   });
@@ -159,6 +172,93 @@ export async function startHttpServer(deps: ServerDeps) {
       return reply.code(409).send({ error: `A task in the state "${task.state}" cannot retry.` });
     }
     await temporal.workflow.getHandle(task.workflowId).signal(retrySignal);
+    return { ok: true };
+  });
+
+  app.post('/api/tasks/:id/cancel', async (req, reply) => {
+    const task = await store.getTask(taskId(req));
+    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+    if (!CANCELLABLE_STATES.includes(task.state)) {
+      return reply.code(409).send({ error: `A task in the state "${task.state}" cannot be cancelled.` });
+    }
+    await temporal.workflow.getHandle(task.workflowId).signal(cancelSignal);
+    return { ok: true };
+  });
+
+  // Spec review. The login mode "none" has one user: "you".
+  const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
+
+  app.post('/api/tasks/:id/comments', async (req, reply) => {
+    const task = await store.getTask(taskId(req));
+    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+    if (task.state !== 'spec_review') return reply.code(409).send({ error: 'Comments are possible only during the spec review.' });
+    const b = body(req);
+    const text = typeof b.body === 'string' ? b.body.trim() : '';
+    const version = Number(b.version);
+    const blockId = typeof b.blockId === 'string' ? b.blockId : '';
+    if (!text || !blockId) return reply.code(400).send({ error: 'Write the comment text and select a block.' });
+    const spec = await store.getSpecVersion(task.id, version);
+    if (!spec) return reply.code(400).send({ error: `Spec v${version} does not exist.` });
+    const block = splitBlocks(spec.content).find((x) => x.id === blockId);
+    if (!block) return reply.code(400).send({ error: 'The block does not exist in this version.' });
+    return store.addComment({ taskId: task.id, version, blockId, blockText: block.text, body: text.slice(0, 10000), author: 'you' });
+  });
+
+  app.delete('/api/tasks/:id/comments/:commentId', async (req, reply) => {
+    const id = Number((req.params as { commentId: string }).commentId);
+    const ok = await store.removeOpenComment(taskId(req), id);
+    if (!ok) return reply.code(409).send({ error: 'Only an open comment that no run used can be removed.' });
+    return { ok: true };
+  });
+
+  app.post('/api/tasks/:id/comments/:commentId/resolve', async (req, reply) => {
+    const id = Number((req.params as { commentId: string }).commentId);
+    const ok = await store.resolveComment(taskId(req), id);
+    if (!ok) return reply.code(409).send({ error: 'The comment is already resolved.' });
+    return { ok: true };
+  });
+
+  app.post('/api/tasks/:id/spec/approve', async (req, reply) => {
+    const task = await store.getTask(taskId(req));
+    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+    if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
+    const version = Number(body(req).version);
+    const latest = await store.latestSpec(task.id);
+    if (!latest || latest.version !== version) {
+      return reply.code(409).send({ error: `Only the last version (v${latest?.version ?? 0}) can be approved. Reload the page.` });
+    }
+    await temporal.workflow.getHandle(task.workflowId).signal(approveSpecSignal, { version });
+    return { ok: true };
+  });
+
+  app.post('/api/tasks/:id/spec/request-changes', async (req, reply) => {
+    const task = await store.getTask(taskId(req));
+    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+    if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
+    if ((await store.openComments(task.id)).length === 0) {
+      return reply.code(409).send({ error: 'Add one or more comments first.' });
+    }
+    await temporal.workflow.getHandle(task.workflowId).signal(requestChangesSignal);
+    return { ok: true };
+  });
+
+  app.post('/api/tasks/:id/problem/resolve', async (req, reply) => {
+    const task = await store.getTask(taskId(req));
+    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+    if (task.state !== 'needs_spec_change') return reply.code(409).send({ error: 'The task does not wait for a decision.' });
+    const b = body(req);
+    const action = b.action;
+    const instruction = typeof b.instruction === 'string' ? b.instruction.trim() : '';
+    if (action !== 'change_spec' && action !== 'continue') return reply.code(400).send({ error: 'Use the action "change_spec" or "continue".' });
+    if (action === 'continue' && !instruction) return reply.code(400).send({ error: 'Write the instruction for the agent.' });
+    const { pipeline, specChanges } = await store.getTaskExtra(task.id);
+    if (action === 'change_spec' && pipeline && specChanges >= pipeline.maxSpecChanges) {
+      return reply.code(409).send({ error: `The spec changed ${specChanges} times. The limit is ${pipeline.maxSpecChanges}.` });
+    }
+    await temporal.workflow.getHandle(task.workflowId).signal(resolveProblemSignal, {
+      action,
+      instruction: action === 'continue' ? instruction.slice(0, 10000) : null,
+    });
     return { ok: true };
   });
 

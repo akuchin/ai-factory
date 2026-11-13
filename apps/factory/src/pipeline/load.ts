@@ -1,0 +1,138 @@
+import { parse } from 'yaml';
+import { z } from 'zod';
+import { defaultPipeline, type Pipeline, type PipelineStep, type StepRole } from '@ai-factory/shared';
+
+export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
+
+const Step = z
+  .object({
+    agent: z.string().min(1).optional(),
+    maxMinutes: z.number().positive().max(24 * 60).optional(),
+    maxCostUsd: z.number().positive().max(1000).optional(),
+    instructions: z.string().min(1).optional(),
+    extraInstructions: z.string().min(1).optional(),
+  })
+  .strict();
+
+const FileSchema = z
+  .object({
+    version: z.literal(1),
+    specApproval: z.enum(['manual', 'auto']).optional(),
+    specPath: z
+      .string()
+      .min(1)
+      .refine((p) => !p.startsWith('/') && !p.split('/').includes('..'), 'use a relative path in the repository')
+      .refine((p) => !p.startsWith('.ai-factory/') && !p.startsWith('.github/'), 'the agents must not change this folder')
+      .optional(),
+    maxFixRounds: z.number().int().min(0).max(10).optional(),
+    maxSpecChanges: z.number().int().min(0).max(10).optional(),
+    check: z
+      .object({
+        /** A script in .ai-factory/ or one shell command. */
+        run: z.string().min(1),
+        maxSeconds: z.number().int().positive().max(4 * 3600).default(900),
+      })
+      .strict()
+      .optional(),
+    steps: z
+      .object({ spec: Step.optional(), code: Step.optional(), review: Step.optional(), qa: Step.optional() })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export class PipelineError extends Error {}
+
+/** True if check.run names a script file, not a shell command. */
+export function isScriptPath(run: string): boolean {
+  return /^\.ai-factory\/[A-Za-z0-9._/-]+$/.test(run) && !run.includes('..');
+}
+
+export interface LoadOptions {
+  /** The agent from factory.yaml. Steps with no agent use it. */
+  defaultAgent: string;
+  /** The IDs of the agents that the factory has. */
+  agents: string[];
+  /** Reads a file of the default branch at the same commit. Returns null if the file does not exist. */
+  readFile: (path: string) => Promise<string | null>;
+  /** "default" or ".ai-factory/pipeline.yaml@<commit>". */
+  source: string;
+}
+
+/**
+ * Builds the pipeline of a task from the text of pipeline.yaml. null text gives the default pipeline.
+ * It throws a PipelineError with a clear message if the file is not correct.
+ */
+export async function buildPipeline(text: string | null, o: LoadOptions): Promise<Pipeline> {
+  const base = defaultPipeline(o.defaultAgent);
+  if (text === null) return base;
+
+  let raw: unknown;
+  try {
+    raw = parse(text);
+  } catch (err) {
+    throw new PipelineError(`${PIPELINE_PATH} is not correct YAML: ${(err as Error).message}`);
+  }
+  const parsed = FileSchema.safeParse(raw);
+  if (!parsed.success) throw new PipelineError(`${PIPELINE_PATH} is not correct:\n${z.prettifyError(parsed.error)}`);
+  const f = parsed.data;
+
+  const step = (s: PipelineStep): PipelineStep => {
+    const over = f.steps?.[s.role as StepRole];
+    if (!over) return s;
+    const agent = over.agent ?? s.agent;
+    if (!o.agents.includes(agent)) {
+      throw new PipelineError(`${PIPELINE_PATH}: the agent "${agent}" of the step ${s.name} does not exist. Use one of: ${o.agents.join(', ')}.`);
+    }
+    return {
+      ...s,
+      agent,
+      maxSeconds: over.maxMinutes ? Math.round(over.maxMinutes * 60) : s.maxSeconds,
+      maxCostUsd: over.maxCostUsd ?? s.maxCostUsd,
+      ...(over.instructions ? { instructions: over.instructions } : {}),
+      ...(over.extraInstructions ? { extraInstructions: over.extraInstructions } : {}),
+    };
+  };
+
+  let check: Pipeline['check'] = null;
+  if (f.check) {
+    if (isScriptPath(f.check.run)) {
+      const script = await o.readFile(f.check.run);
+      if (script === null) throw new PipelineError(`${PIPELINE_PATH}: the check script ${f.check.run} does not exist on the default branch.`);
+      check = { script, source: f.check.run, maxSeconds: f.check.maxSeconds };
+    } else {
+      check = { script: `#!/bin/sh\nset -e\n${f.check.run}\n`, source: 'command', maxSeconds: f.check.maxSeconds };
+    }
+  }
+
+  return {
+    spec: step(base.spec),
+    code: step(base.code),
+    checks: base.checks.map(step),
+    maxFixRounds: f.maxFixRounds ?? base.maxFixRounds,
+    specApproval: f.specApproval ?? base.specApproval,
+    specPath: f.specPath ?? base.specPath,
+    maxSpecChanges: f.maxSpecChanges ?? base.maxSpecChanges,
+    check,
+    source: o.source,
+  };
+}
+
+/** The issue title in lowercase ASCII with dashes, 40 characters or less. */
+export function slugify(title: string): string {
+  const slug = title
+    .normalize('NFKD')
+    .replace(/[^\x00-\x7f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (slug.length <= 40) return slug || 'task';
+  // Cut at the last full word.
+  const cut = slug.slice(0, 41);
+  const end = cut.lastIndexOf('-');
+  return (end > 0 ? cut.slice(0, end) : slug.slice(0, 40)) || 'task';
+}
+
+export function specPathFor(template: string, issueNumber: number, title: string): string {
+  return template.replaceAll('{issue}', String(issueNumber)).replaceAll('{slug}', slugify(title));
+}

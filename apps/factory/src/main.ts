@@ -11,6 +11,7 @@ import { Redactor } from './events/log';
 import { GitMirror } from './git/mirror';
 import { GitHubClient } from './github/github';
 import { startHttpServer } from './http/server';
+import { buildPipeline, PipelineError } from './pipeline/load';
 import { Poller } from './poller';
 import { RunnerPool } from './runner/pool';
 import { DockerRunner } from './runner/docker';
@@ -97,7 +98,18 @@ async function main() {
   const checkRepositories = async () => {
     for (const r of config.repositories) {
       try {
-        await store.setRepoChecks(r.repo, await github.check(r));
+        await store.setRepoChecks(
+          r.repo,
+          await github.check(r, async (text, read) => {
+            try {
+              await buildPipeline(text, { defaultAgent: config.agent, agents: Object.keys(agents), readFile: read, source: 'check' });
+              return null;
+            } catch (err) {
+              if (err instanceof PipelineError) return err.message;
+              throw err;
+            }
+          }),
+        );
       } catch (err) {
         log('checks', `${r.repo}: ${errorMessage(err)}`);
       }

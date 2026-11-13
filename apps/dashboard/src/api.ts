@@ -1,6 +1,7 @@
 import type {
   RepositoryDto,
   RunnerDto,
+  SpecCommentDto,
   StreamMessage,
   TaskDetailDto,
   TaskDto,
@@ -8,11 +9,16 @@ import type {
 } from '@ai-factory/shared';
 import { onBeforeUnmount, onMounted } from 'vue';
 
-async function request<T>(method: string, path: string): Promise<T> {
-  const res = await fetch(path, { method, headers: method === 'POST' ? { 'content-type': 'application/json' } : {}, body: method === 'POST' ? '{}' : undefined });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error ?? `${res.status} ${res.statusText}`);
-  return body as T;
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const send = method === 'POST';
+  const res = await fetch(path, {
+    method,
+    headers: send ? { 'content-type': 'application/json' } : {},
+    body: send ? JSON.stringify(body ?? {}) : undefined,
+  });
+  const answer = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((answer as { error?: string }).error ?? `${res.status} ${res.statusText}`);
+  return answer as T;
 }
 
 export const api = {
@@ -21,6 +27,16 @@ export const api = {
   task: (id: number) => request<TaskDetailDto>('GET', `/api/tasks/${id}`),
   stop: (id: number) => request<{ ok: true }>('POST', `/api/tasks/${id}/stop`),
   retry: (id: number) => request<{ ok: true }>('POST', `/api/tasks/${id}/retry`),
+  cancel: (id: number) => request<{ ok: true }>('POST', `/api/tasks/${id}/cancel`),
+  addComment: (id: number, c: { version: number; blockId: string; body: string }) =>
+    request<SpecCommentDto>('POST', `/api/tasks/${id}/comments`, c),
+  removeComment: (id: number, commentId: number) => request<{ ok: true }>('DELETE', `/api/tasks/${id}/comments/${commentId}`),
+  resolveComment: (id: number, commentId: number) =>
+    request<{ ok: true }>('POST', `/api/tasks/${id}/comments/${commentId}/resolve`),
+  approveSpec: (id: number, version: number) => request<{ ok: true }>('POST', `/api/tasks/${id}/spec/approve`, { version }),
+  requestChanges: (id: number) => request<{ ok: true }>('POST', `/api/tasks/${id}/spec/request-changes`),
+  resolveProblem: (id: number, action: 'change_spec' | 'continue', instruction?: string) =>
+    request<{ ok: true }>('POST', `/api/tasks/${id}/problem/resolve`, { action, instruction }),
   runners: () => request<RunnerDto[]>('GET', '/api/runners'),
   repositories: () => request<RepositoryDto[]>('GET', '/api/repositories'),
   recheck: () => request<{ ok: true }>('POST', '/api/repositories/recheck'),

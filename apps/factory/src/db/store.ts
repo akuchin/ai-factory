@@ -1,6 +1,12 @@
 import pg from 'pg';
 import type {
   Finding,
+  MermaidError,
+  Pipeline,
+  SpecCommentDto,
+  SpecProblemAction,
+  SpecProblemDto,
+  SpecVersionDto,
   RepoCheck,
   RepositoryDto,
   RunDto,
@@ -285,14 +291,163 @@ export class Store {
     return rows[0] ? { version: rows[0].version, content: rows[0].content } : null;
   }
 
-  async saveSpec(taskId: number, runId: string, content: string): Promise<number> {
+  async saveSpec(
+    taskId: number,
+    runId: string,
+    content: string,
+    extra: { baseSha?: string | null; mermaidErrors?: MermaidError[] } = {},
+  ): Promise<number> {
     const { rows } = await this.pool.query(
-      `insert into spec_versions (task_id, version, run_id, content)
-       select $1, coalesce(max(version), 0) + 1, $2, $3 from spec_versions where task_id = $1
+      `insert into spec_versions (task_id, version, run_id, content, base_sha, mermaid_errors)
+       select $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5 from spec_versions where task_id = $1
        returning version`,
+      [taskId, runId, content, extra.baseSha ?? null, JSON.stringify(extra.mermaidErrors ?? [])],
+    );
+    await this.notify('tasks');
+    return rows[0].version;
+  }
+
+  async listSpecVersions(taskId: number): Promise<SpecVersionDto[]> {
+    const { rows } = await this.pool.query('select * from spec_versions where task_id = $1 order by version', [taskId]);
+    return rows.map((r) => ({
+      version: r.version,
+      content: r.content,
+      baseSha: r.base_sha,
+      runId: r.run_id,
+      createdAt: iso(r.created_at)!,
+      mermaidErrors: r.mermaid_errors,
+    }));
+  }
+
+  async getSpecVersion(taskId: number, version: number): Promise<SpecVersionDto | null> {
+    return (await this.listSpecVersions(taskId)).find((v) => v.version === version) ?? null;
+  }
+
+  // Spec comments
+
+  async listComments(taskId: number): Promise<SpecCommentDto[]> {
+    const { rows } = await this.pool.query('select * from spec_comments where task_id = $1 order by id', [taskId]);
+    return rows.map(toComment);
+  }
+
+  async addComment(c: { taskId: number; version: number; blockId: string; blockText: string; body: string; author: string }): Promise<SpecCommentDto> {
+    const { rows } = await this.pool.query(
+      `insert into spec_comments (task_id, version, block_id, block_text, body, author)
+       values ($1, $2, $3, $4, $5, $6) returning *`,
+      [c.taskId, c.version, c.blockId, c.blockText, c.body, c.author],
+    );
+    await this.notify('tasks');
+    return toComment(rows[0]);
+  }
+
+  /** Removes an open comment that no run used yet. */
+  async removeOpenComment(taskId: number, id: number): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `delete from spec_comments where task_id = $1 and id = $2 and state = 'open' and sent_run_id is null`,
+      [taskId, id],
+    );
+    await this.notify('tasks');
+    return (rowCount ?? 0) > 0;
+  }
+
+  async resolveComment(taskId: number, id: number): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `update spec_comments set state = 'resolved', updated_at = now() where task_id = $1 and id = $2 and state <> 'resolved'`,
+      [taskId, id],
+    );
+    await this.notify('tasks');
+    return (rowCount ?? 0) > 0;
+  }
+
+  async openComments(taskId: number): Promise<SpecCommentDto[]> {
+    const { rows } = await this.pool.query(`select * from spec_comments where task_id = $1 and state = 'open' order by id`, [taskId]);
+    return rows.map(toComment);
+  }
+
+  /** Marks the comments that a spec run got as its input. */
+  async markCommentsSent(ids: number[], runId: string): Promise<void> {
+    if (ids.length) await this.pool.query('update spec_comments set sent_run_id = $2 where id = any($1)', [ids, runId]);
+  }
+
+  /** Saves the replies of a successful spec run. Each comment that the run got is then "answered". */
+  async applyReplies(runId: string, version: number, replies: Map<number, string>): Promise<void> {
+    const { rows } = await this.pool.query(`select id from spec_comments where sent_run_id = $1 and state = 'open'`, [runId]);
+    for (const r of rows) {
+      await this.pool.query(
+        `update spec_comments set state = 'answered', reply = $2, reply_version = $3, updated_at = now() where id = $1`,
+        [r.id, replies.get(r.id) ?? 'The agent gave no reply to this comment.', version],
+      );
+    }
+  }
+
+  // Problem reports
+
+  async addProblem(taskId: number, runId: string, content: string): Promise<number> {
+    const { rows } = await this.pool.query(
+      'insert into spec_problems (task_id, run_id, content) values ($1, $2, $3) returning id',
       [taskId, runId, content],
     );
-    return rows[0].version;
+    await this.notify('tasks');
+    return rows[0].id;
+  }
+
+  async listProblems(taskId: number): Promise<SpecProblemDto[]> {
+    const { rows } = await this.pool.query('select * from spec_problems where task_id = $1 order by id', [taskId]);
+    return rows.map(toProblem);
+  }
+
+  /** The last problem report. The spec run of "Change the spec" uses it. */
+  async latestProblem(taskId: number): Promise<SpecProblemDto | null> {
+    const list = await this.listProblems(taskId);
+    return list.at(-1) ?? null;
+  }
+
+  async resolveProblem(taskId: number, action: SpecProblemAction, instruction: string | null): Promise<void> {
+    await this.pool.query(
+      `update spec_problems set action = $2, instruction = $3, resolved_at = now()
+       where id = (select max(id) from spec_problems where task_id = $1) and resolved_at is null`,
+      [taskId, action, instruction],
+    );
+    await this.notify('tasks');
+  }
+
+  // Pipeline and approval
+
+  async setTaskPipeline(taskId: number, pipeline: Pipeline): Promise<void> {
+    await this.pool.query('update tasks set pipeline = $2, updated_at = now() where id = $1', [taskId, JSON.stringify(pipeline)]);
+    await this.notify('tasks');
+  }
+
+  async getTaskExtra(taskId: number): Promise<{
+    pipeline: Pipeline | null;
+    specChanges: number;
+    approvedSpec: { version: number; path: string; sha: string } | null;
+  }> {
+    const { rows } = await this.pool.query(
+      'select pipeline, spec_changes, approved_spec_version, approved_spec_path, approved_spec_sha from tasks where id = $1',
+      [taskId],
+    );
+    const r = rows[0];
+    return {
+      pipeline: r?.pipeline ?? null,
+      specChanges: r?.spec_changes ?? 0,
+      approvedSpec:
+        r?.approved_spec_version != null
+          ? { version: r.approved_spec_version, path: r.approved_spec_path, sha: r.approved_spec_sha }
+          : null,
+    };
+  }
+
+  async setSpecChanges(taskId: number, n: number): Promise<void> {
+    await this.pool.query('update tasks set spec_changes = $2 where id = $1', [taskId, n]);
+  }
+
+  async setApprovedSpec(taskId: number, version: number, path: string, sha: string): Promise<void> {
+    await this.pool.query(
+      'update tasks set approved_spec_version = $2, approved_spec_path = $3, approved_spec_sha = $4, updated_at = now() where id = $1',
+      [taskId, version, path, sha],
+    );
+    await this.notify('tasks');
   }
 
   // Branch, PR, and status label
@@ -394,6 +549,35 @@ function toTask(r: any): TaskDto {
     prNumber: r.pr_number,
     prUrl: r.pr_url,
     statusLabel: r.status_label,
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toComment(r: any): SpecCommentDto {
+  return {
+    id: r.id,
+    version: r.version,
+    blockId: r.block_id,
+    blockText: r.block_text,
+    body: r.body,
+    author: r.author,
+    state: r.state,
+    reply: r.reply,
+    replyVersion: r.reply_version,
+    createdAt: iso(r.created_at)!,
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toProblem(r: any): SpecProblemDto {
+  return {
+    id: r.id,
+    runId: r.run_id,
+    content: r.content,
+    action: r.action,
+    instruction: r.instruction,
+    createdAt: iso(r.created_at)!,
+    resolvedAt: iso(r.resolved_at),
   };
 }
 

@@ -11,6 +11,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/factory/package.json apps/factory/
 COPY apps/dashboard/package.json apps/dashboard/
 COPY packages/shared/package.json packages/shared/
+COPY packages/mermaid-check/package.json packages/mermaid-check/
 RUN pnpm install --frozen-lockfile
 
 COPY . .

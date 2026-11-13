@@ -1,5 +1,4 @@
 import { WorkflowExecutionAlreadyStartedError, WorkflowIdReusePolicy, type Client } from '@temporalio/client';
-import { defaultPipeline } from '@ai-factory/shared';
 import type { Config } from './config';
 import type { Store } from './db/store';
 import type { GitHubClient } from './github/github';
@@ -65,7 +64,8 @@ export class Poller {
           workflowId,
           // The database keeps one task for each issue. A closed workflow of a removed task can start again.
           workflowIdReusePolicy: WorkflowIdReusePolicy.ALLOW_DUPLICATE,
-          args: [{ taskId: task.id, pipeline: defaultPipeline(this.config.agent) }],
+          // The workflow reads the pipeline of the repository in its first activity.
+          args: [{ taskId: task.id }],
         });
         log('poller', `Started task ${task.id} for ${repo.repo}#${issue.number}`);
       } catch (err) {

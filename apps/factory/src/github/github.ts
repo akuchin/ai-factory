@@ -91,6 +91,31 @@ export class GitHubClient {
     };
   }
 
+  /**
+   * Gives a reader of files of the default branch at one commit. All files then come from the same commit.
+   * The reader returns null for a file that does not exist.
+   */
+  async defaultBranchReader(r: RepoSettings): Promise<{ sha: string; read: (path: string) => Promise<string | null> }> {
+    const gh = this.client(r);
+    const where = this.split(r.repo);
+    const { data: repo } = await gh.repos.get(where);
+    const { data: branch } = await gh.repos.getBranch({ ...where, branch: repo.default_branch });
+    const sha = branch.commit.sha;
+    return {
+      sha,
+      read: async (path) => {
+        try {
+          const { data } = await gh.repos.getContent({ ...where, path, ref: sha });
+          if (Array.isArray(data) || data.type !== 'file' || !('content' in data)) return null;
+          return Buffer.from(data.content, 'base64').toString('utf8');
+        } catch (err) {
+          if (httpStatus(err) === 404) return null;
+          throw err;
+        }
+      },
+    };
+  }
+
   // Writes. Each one needs github.write: true.
 
   /** Sets one status label on the issue and removes the other status labels of the factory. */
@@ -144,13 +169,19 @@ export class GitHubClient {
     return { number: data.number, url: data.html_url, created: true };
   }
 
-  /** The four checks of the "Repositories" page. */
-  async check(r: RepoSettings): Promise<RepoCheck[]> {
+  /**
+   * The four checks of the "Repositories" page.
+   * validatePipeline gets the text of pipeline.yaml and the reader, and returns an error text or null.
+   */
+  async check(
+    r: RepoSettings,
+    validatePipeline?: (text: string, read: (path: string) => Promise<string | null>) => Promise<string | null>,
+  ): Promise<RepoCheck[]> {
     const checks: RepoCheck[] = [
       { id: 'token_valid', title: 'The token is valid', status: 'unknown', detail: '' },
       { id: 'token_access', title: 'The token has access to the repository', status: 'unknown', detail: '' },
       { id: 'label_exists', title: `The label "${r.label}" exists`, status: 'unknown', detail: '' },
-      { id: 'config_folder', title: 'The .ai-factory/ folder exists', status: 'unknown', detail: '' },
+      { id: 'config_folder', title: 'The .ai-factory/ folder and pipeline.yaml', status: 'unknown', detail: '' },
     ];
     const [valid, access, label, folder] = checks as [RepoCheck, RepoCheck, RepoCheck, RepoCheck];
 
@@ -202,6 +233,20 @@ export class GitHubClient {
       const { data } = await gh.repos.getContent({ owner, repo, path: '.ai-factory' });
       folder.status = 'ok';
       folder.detail = Array.isArray(data) ? `${data.length} entries on the default branch.` : 'Found.';
+      const reader = await this.defaultBranchReader(r);
+      const text = await reader.read('.ai-factory/pipeline.yaml');
+      if (text === null) {
+        folder.status = 'note';
+        folder.detail += ' No pipeline.yaml: the repository uses the default pipeline.';
+      } else if (validatePipeline) {
+        const error = await validatePipeline(text, reader.read);
+        if (error) {
+          folder.status = 'fail';
+          folder.detail = error;
+        } else {
+          folder.detail += ' pipeline.yaml is correct.';
+        }
+      }
     } catch (err) {
       if (httpStatus(err) === 404) {
         folder.status = 'note';

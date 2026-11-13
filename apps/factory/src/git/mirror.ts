@@ -54,13 +54,14 @@ export class GitMirror {
     };
   }
 
-  private git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<string> {
+  private git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}, stdin?: string): Promise<string> {
     return new Promise((resolve, reject) => {
-      const child = spawn('git', args, { cwd, env: { ...this.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn('git', args, { cwd, env: { ...this.env, ...env }, stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+      if (stdin !== undefined) child.stdin!.end(stdin);
       let out = '';
       let err = '';
-      child.stdout.on('data', (c: Buffer) => (out += c.toString('utf8')));
-      child.stderr.on('data', (c: Buffer) => (err += c.toString('utf8')));
+      child.stdout!.on('data', (c: Buffer) => (out += c.toString('utf8')));
+      child.stderr!.on('data', (c: Buffer) => (err += c.toString('utf8')));
       child.on('error', (e) => reject(new Error(`Cannot start git: ${e.message}`)));
       child.on('close', (code) => {
         if (code === 0) resolve(out.trim());
@@ -145,6 +146,57 @@ export class GitMirror {
           const [sha, ...rest] = l.split('\t');
           return { sha: sha!, subject: rest.join('\t') };
         });
+    });
+  }
+
+  /**
+   * Commits one file to a branch of the mirror with Git plumbing commands. The mirror has no work tree.
+   * If the branch does not exist, it starts from the base ref. Returns the new commit.
+   */
+  commitFile(
+    repo: string,
+    c: { branch: string; baseRef: string; path: string; content: string; message: string; author: { name: string; email: string } },
+  ): Promise<string> {
+    return this.serial(repo, async () => {
+      const dir = this.path(repo);
+      let parent: string;
+      let old = '';
+      try {
+        parent = await this.git(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${c.branch}`]);
+        old = parent;
+      } catch {
+        parent = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
+      }
+      const index = join(dir, `tmp-${randomUUID()}.index`);
+      try {
+        const env = { GIT_INDEX_FILE: index };
+        await this.git(dir, ['read-tree', parent], env);
+        const blob = await this.git(dir, ['hash-object', '-w', '--stdin'], {}, c.content);
+        await this.git(dir, ['update-index', '--add', '--cacheinfo', `100644,${blob},${c.path}`], env);
+        const tree = await this.git(dir, ['write-tree'], env);
+        const parentTree = await this.git(dir, ['rev-parse', `${parent}^{tree}`]);
+        if (tree === parentTree && old) return old;
+        const who = {
+          GIT_AUTHOR_NAME: c.author.name,
+          GIT_AUTHOR_EMAIL: c.author.email,
+          GIT_COMMITTER_NAME: c.author.name,
+          GIT_COMMITTER_EMAIL: c.author.email,
+        };
+        const commit = await this.git(dir, ['commit-tree', tree, '-p', parent, '-F', '-'], who, `${c.message}\n`);
+        // The old value guards against a parallel change of the branch.
+        await this.git(dir, ['update-ref', `refs/heads/${c.branch}`, commit, old || '0'.repeat(40)]);
+        return commit;
+      } finally {
+        await rm(index, { force: true });
+      }
+    });
+  }
+
+  /** The files that the branch changed after its merge base with the base ref. */
+  changedFiles(repo: string, baseRef: string, branch: string): Promise<string[]> {
+    return this.serial(repo, async () => {
+      const out = await this.git(this.path(repo), ['diff', '--name-only', `${baseRef}...refs/heads/${branch}`]);
+      return out.split('\n').filter(Boolean);
     });
   }
 

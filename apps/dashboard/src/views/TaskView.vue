@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { RETRYABLE_STATES, STOPPABLE_STATES, TASK_STATE_INFO, type TaskDetailDto, type Usage } from '@ai-factory/shared';
+import { CANCELLABLE_STATES, RETRYABLE_STATES, STOPPABLE_STATES, TASK_STATE_INFO, type TaskDetailDto, type Usage } from '@ai-factory/shared';
 import { api, uiConfig, useChanges } from '../api';
 import { cost, duration, time, tokens } from '../format';
 import StateBadge from '../components/StateBadge.vue';
 import LogView from '../components/LogView.vue';
+import SpecReview from '../components/SpecReview.vue';
+import ProblemPanel from '../components/ProblemPanel.vue';
 
 const props = defineProps<{ id: number }>();
 
@@ -46,11 +48,12 @@ function selectRun(id: string, isNewest: boolean) {
   selectedRun.value = id;
 }
 
-async function act(action: 'stop' | 'retry') {
+async function act(action: 'stop' | 'retry' | 'cancel') {
   if (!task.value) return;
+  if (action === 'cancel' && !window.confirm('Cancel the task? The current run stops, and the task cannot continue. The branch stays.')) return;
   busy.value = true;
   try {
-    await (action === 'stop' ? api.stop(task.value.id) : api.retry(task.value.id));
+    await (action === 'stop' ? api.stop(task.value.id) : action === 'retry' ? api.retry(task.value.id) : api.cancel(task.value.id));
     pinned.value = false;
     await load();
   } catch (e) {
@@ -63,6 +66,7 @@ async function act(action: 'stop' | 'retry') {
 const simulated = computed(() => !!task.value?.runs.some((r) => r.agent === 'simulated'));
 const canStop = computed(() => !!task.value && STOPPABLE_STATES.includes(task.value.state));
 const canRetry = computed(() => !!task.value && RETRYABLE_STATES.includes(task.value.state));
+const canCancel = computed(() => !!task.value && CANCELLABLE_STATES.includes(task.value.state));
 const activeRun = computed(() => task.value?.runs.find((r) => r.state === 'running') ?? null);
 const workMs = computed(() => {
   const t = task.value;
@@ -100,6 +104,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       <div class="actions">
         <button class="danger" :disabled="!canStop || busy" @click="act('stop')">Stop</button>
         <button class="primary" :disabled="!canRetry || busy" @click="act('retry')">Retry</button>
+        <button class="danger" :disabled="!canCancel || busy" @click="act('cancel')">Cancel</button>
       </div>
     </div>
 
@@ -134,9 +139,26 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       <a v-if="task.prUrl" :href="task.prUrl" target="_blank" rel="noopener">Pull request #{{ task.prNumber }} ↗</a>
       <span v-else class="sub small">No PR yet. The branch stays in the factory until the PR step.</span>
     </p>
-    <details v-if="task.spec" class="card spec">
-      <summary>Spec v{{ task.spec.version }}</summary>
-      <pre>{{ task.spec.content }}</pre>
+    <ProblemPanel :task="task" @changed="load" />
+    <SpecReview v-if="task.specVersions.length || task.state === 'spec_running'" :task="task" @changed="load" />
+    <details v-if="task.pipeline" class="card pipeline">
+      <summary>Pipeline <span class="sub small">from {{ task.pipeline.source }}</span></summary>
+      <table>
+        <tbody>
+          <tr><th>Spec approval</th><td>{{ task.pipeline.specApproval }}</td></tr>
+          <tr><th>Spec path</th><td><code>{{ task.pipeline.specPath }}</code></td></tr>
+          <tr><th>Check</th><td>{{ task.pipeline.check ? `${task.pipeline.check.source}, limit ${task.pipeline.check.maxSeconds} s` : 'none: the factory uses the result of the agent' }}</td></tr>
+          <tr><th>Limits</th><td>{{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes</td></tr>
+          <tr v-for="s in [task.pipeline.spec, task.pipeline.code, ...task.pipeline.checks]" :key="s.name">
+            <th>Step {{ s.name }}</th>
+            <td>
+              {{ s.agent }} · {{ Math.round(s.maxSeconds / 60) }} min · ${{ s.maxCostUsd }}
+              <span v-if="s.instructions" class="badge accent">own instructions</span>
+              <span v-if="s.extraInstructions" class="badge">extra instructions</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </details>
 
     <div class="grid">
@@ -182,7 +204,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
 </template>
 
 <style scoped>
-.actions { display: flex; gap: 8px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
 .stat { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .stat b { font-size: 18px; font-variant-numeric: tabular-nums; }
@@ -190,9 +212,10 @@ function runMs(r: TaskDetailDto['runs'][number]) {
 .bad { color: var(--bad); }
 .note { margin: 0 0 14px; }
 .git { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; }
-.spec { margin: 0 0 14px; }
-.spec summary { cursor: pointer; font-weight: 600; }
-.spec pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 480px; overflow: auto; margin: 10px 0 0; font-size: 13px; }
+.pipeline { margin: 0 0 14px; }
+.pipeline summary { cursor: pointer; font-weight: 600; }
+.pipeline table { margin-top: 8px; }
+.pipeline th { width: 160px; }
 .grid { display: grid; grid-template-columns: 340px 1fr; gap: 14px; margin-top: 14px; }
 .runs { display: flex; flex-direction: column; gap: 6px; max-height: 560px; overflow: auto; }
 .run {

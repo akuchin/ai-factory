@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+import { splitBlocks } from '@ai-factory/shared';
+import { buildPrompt } from '../src/agent/prompts';
+import { buildPipeline, PipelineError, slugify, specPathFor } from '../src/pipeline/load';
+import { checkMermaid } from '../src/pipeline/mermaid';
+
+const files: Record<string, string> = { '.ai-factory/check.sh': 'cargo test\n' };
+const opts = {
+  defaultAgent: 'simulated',
+  agents: ['simulated', 'claude-code'],
+  readFile: async (p: string) => files[p] ?? null,
+  source: '.ai-factory/pipeline.yaml@abc1234',
+};
+
+describe('buildPipeline', () => {
+  it('gives the default pipeline with no file', async () => {
+    const p = await buildPipeline(null, opts);
+    expect(p.source).toBe('default');
+    expect(p.specApproval).toBe('manual');
+    expect(p.check).toBeNull();
+    expect(p.code.agent).toBe('simulated');
+  });
+
+  it('reads the settings, the step overrides, and the check script', async () => {
+    const p = await buildPipeline(
+      `version: 1
+specApproval: auto
+specPath: specs/{issue}.md
+maxFixRounds: 2
+check:
+  run: .ai-factory/check.sh
+  maxSeconds: 600
+steps:
+  code:
+    agent: claude-code
+    maxMinutes: 10
+    extraInstructions: Use clippy.
+`,
+      opts,
+    );
+    expect(p.specApproval).toBe('auto');
+    expect(p.specPath).toBe('specs/{issue}.md');
+    expect(p.maxFixRounds).toBe(2);
+    expect(p.code).toMatchObject({ agent: 'claude-code', maxSeconds: 600, extraInstructions: 'Use clippy.' });
+    expect(p.spec.agent).toBe('simulated');
+    expect(p.check).toEqual({ script: 'cargo test\n', source: '.ai-factory/check.sh', maxSeconds: 600 });
+  });
+
+  it('makes a script from a shell command', async () => {
+    const p = await buildPipeline('version: 1\ncheck:\n  run: cargo test --workspace\n', opts);
+    expect(p.check?.source).toBe('command');
+    expect(p.check?.script).toContain('cargo test --workspace');
+  });
+
+  it('refuses a file that is not correct', async () => {
+    await expect(buildPipeline('version: 2\n', opts)).rejects.toThrow(PipelineError);
+    await expect(buildPipeline('version: 1\nunknown: 1\n', opts)).rejects.toThrow(/unknown/);
+    await expect(buildPipeline('version: 1\nsteps:\n  code:\n    agent: nope\n', opts)).rejects.toThrow(/agent "nope"/);
+    await expect(buildPipeline('version: 1\ncheck:\n  run: .ai-factory/missing.sh\n', opts)).rejects.toThrow(/does not exist/);
+    await expect(buildPipeline('version: 1\nspecPath: .ai-factory/specs/x.md\n', opts)).rejects.toThrow(/must not change/);
+    await expect(buildPipeline('version: [\n', opts)).rejects.toThrow(/YAML/);
+  });
+});
+
+describe('spec path', () => {
+  it('makes a short ASCII slug', () => {
+    expect(slugify('Parse an empty input: «edge» case!')).toBe('parse-an-empty-input-edge-case');
+    expect(slugify('Полностью кириллица')).toBe('task');
+    expect(slugify('[sim] Stage 3: spec review with a broken diagram')).toBe('sim-stage-3-spec-review-with-a-broken');
+    expect(specPathFor('docs/specs/{issue}-{slug}.md', 14, 'Add Hello')).toBe('docs/specs/14-add-hello.md');
+  });
+});
+
+describe('splitBlocks', () => {
+  const spec = `# Title
+
+Text of the goal.
+
+1. **R1** first
+2. **R2** second
+   - nested
+
+\`\`\`mermaid
+graph TD
+  A-->B
+\`\`\`
+
+| a | b |
+|---|---|
+| 1 | 2 |
+`;
+
+  it('gives one block for each heading, paragraph, list item, diagram, and table', () => {
+    const blocks = splitBlocks(spec);
+    expect(blocks.map((b) => b.kind)).toEqual(['heading', 'paragraph', 'list_item', 'list_item', 'mermaid', 'table']);
+    expect(blocks[3]!.text).toBe('2. **R2** second\n   - nested');
+  });
+
+  it('keeps the hash of a block that did not change', () => {
+    const a = splitBlocks(spec);
+    const b = splitBlocks(spec.replace('Text of the goal.', 'New goal.'));
+    expect(a[0]!.hash).toBe(b[0]!.hash);
+    expect(a[1]!.hash).not.toBe(b[1]!.hash);
+    expect(a[2]!.id).toBe(b[2]!.id);
+  });
+});
+
+describe('checkMermaid', () => {
+  it('finds the diagram that is not correct and its block', async () => {
+    const text = '# T\n\n```mermaid\ngraph TD\n  A-->B\n```\n\n```mermaid\nsequenceDiagram\n  A->>B hi\n```\n';
+    const errors = await checkMermaid(text);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.index).toBe(2);
+    expect(errors[0]!.blockId).toBe(splitBlocks(text)[2]!.id);
+  }, 30_000);
+
+  it('gives no errors for a text with no diagrams', async () => {
+    expect(await checkMermaid('# No diagrams\n')).toEqual([]);
+  });
+});
+
+describe('buildPrompt', () => {
+  const base = {
+    branch: 'factory/1',
+    defaultBranch: 'main',
+    round: 0,
+    hasSpec: true,
+    hasNotes: false,
+    hasFindings: false,
+    comments: 0,
+    hasProblem: false,
+    specBase: null,
+    hasInstruction: false,
+    hasCheck: true,
+  };
+
+  it('keeps the contract when the project replaces the role text', () => {
+    const p = buildPrompt({ ...base, role: 'code', instructions: 'Project role text.', extraInstructions: 'Use clippy.' });
+    expect(p).toContain('Project role text.');
+    expect(p).not.toContain('Your role: developer.');
+    expect(p).toContain('/work/out/result.json');
+    expect(p).toContain('sh /work/in/check.sh');
+    expect(p.trim().endsWith('Use clippy.')).toBe(true);
+  });
+
+  it('asks the spec agent for replies and a Mermaid check', () => {
+    const p = buildPrompt({ ...base, role: 'spec', comments: 2, specBase: { old: 'a'.repeat(40), current: 'b'.repeat(40) } });
+    expect(p).toContain('/work/out/replies.json');
+    expect(p).toContain('mermaid-check /work/out/spec.md');
+    expect(p).toContain('git diff aaaaaaaaaaaa origin/main');
+  });
+});

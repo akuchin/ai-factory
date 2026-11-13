@@ -1,6 +1,6 @@
 # AI Factory: decisions and open questions
 
-Date: 2026-11-13. Status: stage 2 in progress.
+Date: 2026-11-13. Status: stage 3 in progress.
 
 ## Goal
 
@@ -150,6 +150,20 @@ The dashboard is necessary for the demo. Development starts with the dashboard. 
 - the cost and the time of each task;
 - stop and retry buttons;
 - the state of each runner.
+
+### Board layout
+
+Date: 2026-11-13.
+
+The board has two views. A switch at the top of the board selects the view. The URL keeps the view (`?view=inbox` or `?view=table`). The browser keeps the last view.
+
+- "Inbox" is the default view. It has three sections:
+  1. "Needs you": the tasks in `spec_review`, `needs_spec_change`, `failed` and `stopped`. Each card shows the reason and the next action ("Review spec", "Decide", "Retry").
+  2. "In progress": four lanes, "Queued", "Spec", "Coding" and "Review & QA". The cards are small. A live task shows its run time and cost.
+  3. "Done": a table of the tasks in `pr_ready`. The table shows 5 rows first. The cancelled tasks are hidden. A check box shows them.
+- "Table" shows all tasks in one list. Filter tabs select a group: "All", "Needs you", "In progress", "PR ready", "Cancelled". Each row shows the pipeline stage as a bar with 6 parts and one action button. The tasks that wait for a person are at the top.
+
+Reason: the old board had 8 columns of the same width. Most columns were empty, and the tasks that wait for a person looked the same as the other tasks.
 
 ### User login
 
@@ -671,6 +685,169 @@ sequenceDiagram
 - The first runs use one slot: all runs share the limits of one subscription.
 - A "blocked" code run keeps its commits. In stage 2 the task then goes to the state `failed`. The state `needs_spec_change` comes in stage 3.
 - `pnpm up` is the pnpm command `update`. Start the factory with `pnpm run up`.
+
+## Stage 3 decisions
+
+Date: 2026-11-13. Status: decision. The author approved the plan of stage 3. The alternatives that the author did not select are in `docs/ALTERNATIVES.md`.
+
+### Pipeline file
+
+- The workflow reads `.ai-factory/pipeline.yaml` in its first activity. The activity reads the file only from the default branch through the GitHub API. Temporal keeps the result in the history, so the workflow stays deterministic.
+- The factory saves the pipeline of each task in the database. The task page shows it.
+- If the folder or the file does not exist, the task uses the default pipeline.
+- If the file is not correct, the task goes to the state `failed` with the validation error. "Retry" reads the file again.
+- The check `config_folder` on the "Repositories" page also validates the file.
+
+Example:
+
+```yaml
+version: 1
+specApproval: manual          # manual | auto
+specPath: docs/specs/{issue}-{slug}.md
+maxFixRounds: 3
+maxSpecChanges: 3
+check:
+  run: .ai-factory/check.sh   # a script in .ai-factory/, or one shell command
+  maxSeconds: 900
+steps:
+  spec:
+    agent: claude-code        # optional. The default is the agent in factory.yaml.
+    maxMinutes: 30
+    maxCostUsd: 2
+    instructions: |           # optional. It replaces the role text of the factory.
+      ...
+    extraInstructions: |      # optional. The factory adds it at the end.
+      ...
+  code: { maxMinutes: 60, maxCostUsd: 5 }
+  review: { maxMinutes: 30, maxCostUsd: 2 }
+  qa: { maxMinutes: 30, maxCostUsd: 2 }
+```
+
+### Prompts
+
+The prompt of a step has two parts:
+
+- The contract. It contains the folders `/work/in` and `/work/out`, the result files, and the rules: no push, no GitHub access, no change of protected files. Only the factory writes the contract. A project cannot change it.
+- The role text. It tells how to do the work of the role. `instructions` replaces the role text of the factory. `extraInstructions` adds text at the end.
+
+The factory writes the full prompt of each run to the run log. Nothing in the prompt is hidden from the project.
+
+### Spec review
+
+```mermaid
+stateDiagram-v2
+    [*] --> SpecRunning
+    SpecRunning --> SpecReview: spec vN saved
+    SpecReview --> SpecRunning: "Request changes"
+    SpecReview --> CommitSpec: "Approve vN"
+    CommitSpec --> Coding
+    Coding --> NeedsSpecChange: outcome "blocked"
+    NeedsSpecChange --> SpecRunning: "Change the spec"
+    NeedsSpecChange --> Coding: "Continue" with an instruction
+```
+
+- The setting `specApproval: auto` approves each spec version automatically, as in stage 2. The default is `manual`.
+- "Approve" contains the version number. The factory refuses an approval of a version that is not the last one.
+- "Request changes" needs one or more open comments.
+- After the approval, the factory commits the spec file to the task branch. The agent does not do it. The path comes from `specPath`. `{issue}` is the issue number. `{slug}` is the issue title in lowercase ASCII with dashes, 40 characters or less.
+- The factory makes the commit in the bare mirror with Git plumbing commands. The author is `gitAuthor` from `factory.yaml`.
+- A new approved version after "Change the spec" adds one more commit. The factory does not rewrite the branch.
+- The PR description contains a link to the spec file and to the task page. It does not contain the spec text.
+- Each spec version keeps the commit of the default branch that the agent examined. If the default branch has new commits, the next spec run gets the old commit and examines only the changes.
+
+### Spec comments
+
+- A comment belongs to one Markdown block of one spec version. A block is a heading, a paragraph, one list item, a table, a code block, a Mermaid diagram, or a quote.
+- The dashboard splits the spec into blocks. The block ID is the block number and a hash of the block text. The comment keeps the block text.
+- The comment states are `open`, `answered`, and `resolved`.
+- "Request changes" sends all open comments to the spec agent in one run. The input file is `/work/in/comments.json`. It contains the ID, the block text, and the comment text of each comment.
+- The agent writes `/work/out/replies.json` with one reply for each comment. The factory saves the replies, and the comments get the state `answered`.
+- The person can resolve an answered comment, or add a new comment to the block in the new version.
+- The dashboard marks the blocks of a new version as "changed" or "new". It compares the block hashes.
+- The author of a comment is `you` in the login mode `none`. The author of an automatic comment is `factory`.
+
+### Mermaid check
+
+- The base image contains the command `mermaid-check`. The spec prompt tells the agent to run it on `/work/out/spec.md` before the end of the run.
+- After the run, the factory checks the diagrams again with the same code. The code is the `mermaid` library with `jsdom` in Node.js.
+- If a diagram is not correct, the factory adds an automatic comment to the block of the diagram with the parse error. Then it starts one more spec run automatically.
+- The factory does this one time for each spec version. If the next version also has an error, the task goes to the review with the open automatic comments. The person decides.
+
+### Wrong spec during the code step
+
+The flow is in the section "Wrong spec during the code step". Stage 3 implements it with these details:
+
+- The agent writes `/work/out/problem.md` and the outcome `blocked`. The factory saves the report and keeps the commits.
+- The task goes to the state `needs_spec_change`. The factory adds a comment with the link to the issue.
+- "Change the spec" starts a spec run. The input is the last spec, the problem report, and the checkpoint. The usual review follows.
+- "Continue" starts the code step with the instruction of the person in `/work/in/instruction.md`. The PR shows the instruction in the "Differences from the spec" section.
+- `maxSpecChanges` limits the returns to `needs_spec_change`. At the limit, "Change the spec" is not available. The person can only select "Continue" or "Cancel".
+- After a new spec approval, the fix round counter starts again from 0.
+
+### Check script
+
+- `check.run` in `pipeline.yaml` is the check of the project. It is a path to a script in `.ai-factory/` or one shell command.
+- The factory reads the script from the default branch. It copies the script to `/work/in/check.sh` and runs this copy. It does not run the file in `/work/repo`. The reason: the agent can change files in the task branch.
+- The factory runs the check after each successful code run, in the same container. The build output of the agent stays, so the check is fast.
+- The code prompt tells the agent to run `sh /work/in/check.sh` before the end of its work.
+
+Contract of the script:
+
+| Item | Rule |
+|---|---|
+| Folder | `/work/repo` with the task branch |
+| Variables | `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND` |
+| Result | Exit code 0: the check passed. Other exit code: the check failed. |
+| Output | stdout and stderr go to the live log. The last 200 lines of a failed check go to the finding. |
+| Findings | Optional. The script can write `/work/out/check.json` in the format of `findings.json`. |
+| Time | `check.maxSeconds`. A check above the limit failed. |
+
+Results:
+
+- A failed check gives one blocking finding with the source `check`. Review and QA do not start. The next fix round starts.
+- A failed check at the round limit sends the task to the state `failed`. The factory adds the label `factory-failed` and opens no PR. "Retry" gives one more fix round.
+- Blocking findings of review or QA at the round limit still give a draft PR.
+- If `pipeline.yaml` has no `check`, the factory writes a note to the log and uses the result of the agent.
+
+### PR description
+
+- The "Summary" section contains the summary of the first successful code run. It lists the differences from the spec.
+- The section "Fix rounds" lists the summaries of the next code runs, one line for each round.
+- The reason: in the first real run, the summary of a fix round replaced the main summary, and the differences from the spec went away.
+
+### Protected files
+
+- After each code run, the factory compares the task branch with the default branch.
+- A change in `.ai-factory/` or `.github/workflows/` is a blocking finding with the source `factory`. The prompt already forbids these changes.
+
+### Cancel
+
+- The "Cancel" button works in all states that are not final. The dashboard asks for a confirmation.
+- "Cancel" stops the current run and ends the workflow. The task state is `cancelled`. The branch stays.
+- The factory sets the label `factory-cancelled`.
+
+### New run inputs and outputs
+
+| File | Step | Meaning |
+|---|---|---|
+| `in/comments.json` | spec | Open comments with their blocks |
+| `in/problem.md` | spec | The problem report for "Change the spec" |
+| `in/spec-base.txt` | spec | The old and the new commit of the default branch |
+| `in/instruction.md` | code | The instruction of the person for "Continue" |
+| `in/check.sh` | code | The check script from the default branch |
+| `out/replies.json` | spec | One reply for each comment |
+| `out/problem.md` | code | The problem report of a "blocked" run |
+
+### Simulation triggers of stage 3
+
+- `sim:blocked`: the first code run returns the outcome `blocked` with a problem report.
+- `sim:mermaid`: spec version 1 has a diagram that is not correct.
+- `sim:check`: the check fails in the first round.
+
+### Deployment of stage 3
+
+- The workflow code of stage 3 is not compatible with the workflows of stage 2. Before the deployment, finish or cancel all active tasks.
+- The factory does not use the Temporal version function `patched()` for this change.
 
 ## Alternatives considered
 

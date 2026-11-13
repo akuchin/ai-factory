@@ -1,7 +1,11 @@
 import type { StepRole } from '@ai-factory/shared';
 
 /**
- * The default prompts of the four roles. Stage 3 reads prompts from .ai-factory/pipeline.yaml.
+ * The prompt of a step has two parts:
+ * - the contract: the folders, the result files, and the rules. Only the factory writes it.
+ * - the role text: how to do the work. `instructions` in .ai-factory/pipeline.yaml replaces it.
+ * `extraInstructions` goes at the end.
+ *
  * The agent works in /work/repo. The factory puts the input in /work/in and takes the result from /work/out.
  */
 export interface PromptContext {
@@ -12,6 +16,18 @@ export interface PromptContext {
   hasSpec: boolean;
   hasNotes: boolean;
   hasFindings: boolean;
+  /** Spec step: the number of open comments in /work/in/comments.json. */
+  comments: number;
+  /** Spec step: a problem report of the code step is in /work/in/problem.md. */
+  hasProblem: boolean;
+  /** Spec step: the default branch moved after the last spec version. */
+  specBase: { old: string; current: string } | null;
+  /** Code step: the instruction of a person is in /work/in/instruction.md. */
+  hasInstruction: boolean;
+  /** Code step: the check of the project is in /work/in/check.sh. */
+  hasCheck: boolean;
+  instructions?: string;
+  extraInstructions?: string;
 }
 
 const COMMON = `You are an agent of AI Factory. AI Factory moves a GitHub issue to a pull request.
@@ -24,7 +40,7 @@ Files:
 
 Rules:
 - You have no GitHub access. Do not push, do not open a PR, and do not call the GitHub API. The factory does this.
-- Do not change files in .ai-factory/ or .github/workflows/.
+- Do not change files in .ai-factory/ or .github/workflows/. The factory refuses a change in these folders.
 - Do not print secrets or environment variables.
 - At the end, write /work/out/result.json:
   {"outcome": "succeeded" | "failed" | "blocked", "summary": "one or two sentences", "error": "only if not succeeded"}
@@ -36,83 +52,103 @@ The next run gets it as /work/in/notes.md.`;
 
 function inputList(c: PromptContext): string {
   const lines = ['- /work/in/issue.md: the issue text and its comments.'];
-  if (c.hasSpec) lines.push('- /work/in/spec.md: the approved spec.');
+  if (c.hasSpec) {
+    lines.push(c.role === 'spec' ? '- /work/in/spec.md: the last spec version.' : '- /work/in/spec.md: the approved spec.');
+  }
   if (c.hasNotes) lines.push('- /work/in/notes.md: the notes of the earlier runs of this task.');
-  if (c.hasFindings) lines.push('- /work/in/findings.json: the blocking findings of the review round. Fix each one.');
+  if (c.hasFindings) lines.push('- /work/in/findings.json: the blocking findings of the last round. Fix each one.');
+  if (c.comments) lines.push(`- /work/in/comments.json: ${c.comments} review comments on the spec. Each one has an id, the block text, and the comment.`);
+  if (c.hasProblem) lines.push('- /work/in/problem.md: a problem that the developer found in the approved spec, with a proposed change.');
+  if (c.specBase) lines.push('- /work/in/spec-base.txt: the commit of the last spec version and the current commit of the base branch.');
+  if (c.hasInstruction) lines.push('- /work/in/instruction.md: an instruction of a person that solves a problem of the spec. It has priority over the spec.');
+  if (c.hasCheck) lines.push('- /work/in/check.sh: the check of the project. The factory runs the same script after your run.');
   return `Input:\n${lines.join('\n')}`;
 }
 
-export function buildPrompt(c: PromptContext): string {
+/** The part of the prompt that a project cannot change. */
+function contract(c: PromptContext): string {
   switch (c.role) {
+    case 'spec': {
+      const out = [
+        '- /work/out/spec.md: the full spec in Markdown. You can add Mermaid diagrams in ```mermaid blocks.',
+        '  Before the end of the run, run: mermaid-check /work/out/spec.md. Fix each diagram that it reports.',
+      ];
+      if (c.comments) {
+        out.push(
+          '- /work/out/replies.json: one reply for each comment: [{"id": 12, "reply": "Changed R2: ..." }].',
+          '  Write what you changed, or why you did not change the spec.',
+        );
+      }
+      const base = c.specBase
+        ? `\nThe base branch moved after the last spec version. Examine only the changes: git diff ${c.specBase.old.slice(0, 12)} origin/${c.defaultBranch}\n`
+        : '';
+      return `Output:\n${out.join('\n')}\n- Do not change the code. Do not commit.\n${base}`;
+    }
+    case 'code': {
+      const lines = [
+        `You are on the branch ${c.branch}. The base branch is origin/${c.defaultBranch}.`,
+        '- Commit your work on the branch with clear commit messages. Do not change the Git author. Do not add a Co-Authored-By line.',
+        '- Do not rewrite the commits of earlier runs.',
+        '- If a requirement is not possible, or two requirements conflict, stop and write "blocked" in result.json.',
+        '  Explain the problem and propose a spec change in /work/out/problem.md. Commit the work that you have.',
+        '- In the "summary" of result.json, list the differences from the spec, if there are any.',
+      ];
+      if (c.hasCheck) {
+        lines.push('- Before the end of your work, run: sh /work/in/check.sh. It must exit with code 0. The factory runs it again after your run.');
+      }
+      if (c.round > 0) lines.push(`This is fix round ${c.round}. Fix the findings in /work/in/findings.json. Do not change other things.`);
+      return lines.join('\n');
+    }
+    case 'review':
+    case 'qa':
+      return `You are on the branch ${c.branch}. See the change with: git diff origin/${c.defaultBranch}...HEAD
+- Do not change the code. Do not commit.
+- Write /work/out/findings.json: a JSON array. Each item:
+  {"severity": "blocking" | "major" | "minor" | "info", "title": "...", "detail": "...", "file": "path", "line": 1}
+  Write [] if you have no findings.`;
+  }
+}
+
+/** The default role text. A project can replace it with `instructions`. */
+export function defaultRoleText(role: StepRole): string {
+  switch (role) {
     case 'spec':
-      return `${COMMON}
+      return `Your role: spec writer.
 
-Your role: spec writer.
-
-${inputList(c)}
-
-Task:
 1. Read the issue. Examine the code that the issue touches.
-2. Write the spec to /work/out/spec.md in Markdown. Use these sections: Goal, Current behavior, Required behavior,
+2. Write the spec. Use these sections: Goal, Current behavior, Required behavior,
    Requirements (numbered R1, R2, ...; each one can be tested), Design, Tests, Out of scope.
-   You can add Mermaid diagrams in \`\`\`mermaid blocks.
-3. Do not change the code. Do not commit.
-
-${NOTES}`;
-
+3. If there are review comments, change the spec for each one, or explain why not in the reply.
+4. If there is a problem report, change the spec to solve the problem. Keep the other requirements.`;
     case 'code':
-      return `${COMMON}
+      return `Your role: developer.
 
-Your role: developer.
-
-${inputList(c)}
-
-You are on the branch ${c.branch}. The base branch is origin/${c.defaultBranch}.
-${c.round > 0 ? `This is fix round ${c.round}. Fix the findings in /work/in/findings.json. Do not change other things.\n` : ''}
-Task:
 1. Implement the spec. Keep the change small and in the style of the project.
 2. Add or change tests for each requirement of the spec.
 3. Find the build and test commands of the project (README, CLAUDE.md or AGENTS.md, CI files). Run the tests that the change touches.
    If the tests fail, fix the code. If you cannot fix them, write "failed" in result.json.
-4. Commit your work on ${c.branch} with clear commit messages. Do not change the Git author. Do not add a Co-Authored-By line.
-   Do not rewrite the commits of earlier runs.
-5. If a requirement is not possible, or two requirements conflict, stop and write "blocked" in result.json.
-   Explain the problem and propose a spec change in /work/out/problem.md. Commit the work that you have.
-6. In the "summary" of result.json, list the differences from the spec, if there are any.
-
-${NOTES}`;
-
+4. A small difference from the spec is not a problem: the spec does not define a detail, or a detail needs a small change.
+   Continue, and list the difference in the summary.
+   A blocking problem: a requirement is not possible, or two requirements conflict. Then write "blocked".`;
     case 'review':
-      return `${COMMON}
+      return `Your role: code reviewer. You have no context from the developer.
 
-Your role: code reviewer. You have no context from the developer.
-
-${inputList(c)}
-
-You are on the branch ${c.branch}. See the change with: git diff origin/${c.defaultBranch}...HEAD
-Task:
 1. Compare the change with the spec and the issue.
 2. Look for bugs, missing error handling, security problems, and code that does not follow the project style.
-3. Do not change the code. Do not commit.
-4. Write /work/out/findings.json: a JSON array. Each item:
-   {"severity": "blocking" | "major" | "minor" | "info", "title": "...", "detail": "...", "file": "path", "line": 1}
-   Use "blocking" only for a bug or a requirement of the spec that the change does not meet.
-   Write [] if you have no findings.`;
-
+3. Use "blocking" only for a bug or a requirement of the spec that the change does not meet.`;
     case 'qa':
-      return `${COMMON}
+      return `Your role: QA engineer. You do not write code.
 
-Your role: QA engineer. You do not write code.
-
-${inputList(c)}
-
-You are on the branch ${c.branch}. See the change with: git diff origin/${c.defaultBranch}...HEAD
-Task:
 1. List the requirements of the spec and the issue.
 2. For each requirement, find the tests that check it.
-3. Do not change the code. Do not commit.
-4. Write /work/out/findings.json: a JSON array with one item for each requirement that has no test:
-   {"severity": "blocking" | "major" | "minor" | "info", "title": "No test for R2: ...", "detail": "the cases to test", "file": "path"}
-   Use "blocking" only for a main requirement with no test. Write [] if each requirement has a test.`;
+3. Write one finding for each requirement that has no test, with the cases to test in "detail".
+4. Use "blocking" only for a main requirement with no test.`;
   }
+}
+
+export function buildPrompt(c: PromptContext): string {
+  const parts = [COMMON, c.instructions?.trim() || defaultRoleText(c.role), inputList(c), contract(c)];
+  if (c.role === 'spec' || c.role === 'code') parts.push(NOTES);
+  if (c.extraInstructions?.trim()) parts.push(`Project rules:\n${c.extraInstructions.trim()}`);
+  return parts.join('\n\n');
 }

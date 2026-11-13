@@ -4,14 +4,18 @@ export interface PrBodyInput {
   issueNumber: number;
   taskUrl: string;
   draft: boolean;
-  /** The summary of the last code run. It lists the differences from the spec. */
-  codeSummary: string | null;
+  /**
+   * The summaries of the successful code runs, oldest first. The first one describes the change and lists
+   * the differences from the spec. The next ones are the fix rounds.
+   */
+  codeSummaries: { round: number; summary: string }[];
   findings: Finding[];
-  spec: { version: number; content: string } | null;
+  /** The approved spec file in the task branch. */
+  spec: { version: number; path: string; url: string | null; historyUrl: string } | null;
+  /** The instructions of a person after "Continue". They are differences from the spec. */
+  instructions: string[];
   commits: { sha: string; subject: string }[];
 }
-
-const MAX_SPEC = 40_000;
 
 function findingLine(f: Finding): string {
   const where = f.file ? ` (\`${f.file}${f.line ? `:${f.line}` : ''}\`)` : '';
@@ -30,15 +34,23 @@ export function prBody(p: PrBodyInput): string {
   if (p.draft) {
     parts.push('> [!WARNING]\n> The review round limit is reached. The PR is a draft. A person must decide about the open findings.');
   }
-  if (p.codeSummary) parts.push(`## Summary\n\n${p.codeSummary}`);
+  if (p.spec) {
+    const file = p.spec.url ? `[\`${p.spec.path}\`](${p.spec.url})` : `\`${p.spec.path}\``;
+    parts.push(`Approved spec: ${file} (version ${p.spec.version}). History and comments: ${p.spec.historyUrl}`);
+  }
+  const [main, ...fixes] = p.codeSummaries.filter((c) => c.summary.trim());
+  if (main) parts.push(`## Summary\n\n${main.summary}`);
+  if (fixes.length) {
+    parts.push(`## Fix rounds\n\n${fixes.map((c) => `- Round ${c.round}: ${c.summary.replace(/\s+/g, ' ').trim()}`).join('\n')}`);
+  }
+  if (p.instructions.length) {
+    const items = p.instructions.map((t) => `- Instruction of a person: ${t.replace(/\s+/g, ' ').trim()}`).join('\n');
+    parts.push(`## Differences from the spec\n\n${items}`);
+  }
   if (p.draft && blocking.length) parts.push(`## Open findings\n\n${blocking.map(findingLine).join('\n')}`);
   if (notes.length) parts.push(`## Review notes\n\n${notes.map(findingLine).join('\n')}`);
   if (p.commits.length) {
     parts.push(`## Commits\n\n${p.commits.map((c) => `- ${c.sha.slice(0, 7)} ${c.subject}`).join('\n')}`);
-  }
-  if (p.spec) {
-    const content = p.spec.content.length > MAX_SPEC ? `${p.spec.content.slice(0, MAX_SPEC)}\n\n… (cut, see the task page)` : p.spec.content;
-    parts.push(`<details>\n<summary>Spec, version ${p.spec.version}</summary>\n\n${content}\n\n</details>`);
   }
   parts.push('---\nOpened by AI Factory.');
   return parts.join('\n\n');

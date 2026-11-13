@@ -95,6 +95,21 @@ export class SimulatedAgent implements Agent {
       emit('agent', { type: 'usage', usage: { ...usage } });
     }
 
+    if (input.step.role === 'code' && this.blocked(input, markers)) {
+      const problem = `# Problem in the spec\n\nRequirement: R2 says that the parser keeps the old error format.\n\nReason: R3 needs a new field in the same error object. The two requirements conflict.\n\nRelated code: src/main/kotlin/ParseError.kt:12\n\nProposed spec change: add R5 "The error object has the field 'position'", and change R2 to keep only the message text.\n`;
+      emit('agent', { type: 'message', role: 'assistant', text: 'R2 and R3 conflict. I stop and write a problem report.' });
+      return {
+        outcome: 'blocked',
+        summary: 'R2 and R3 of the spec conflict.',
+        error: 'The spec cannot be done as written (sim:blocked).',
+        checkpoint: enc.encode(`${notesIn}${notesIn ? '\n' : ''}- code: blocked by a conflict of R2 and R3.`),
+        outputs: {},
+        findings: [],
+        usage,
+        problem,
+      };
+    }
+
     const failNow =
       input.step.role === 'code' && markers.has('fail') && !input.previousOutcomes.includes('failed');
     if (failNow) {
@@ -115,9 +130,10 @@ export class SimulatedAgent implements Agent {
     // The agent writes its notes and results in the workspace. The factory copies them out.
     const notes = `${notesIn}${notesIn ? '\n' : ''}- ${input.step.name} (round ${input.round}): ${this.summary(input, findings)}`;
     const resultPath = input.step.role === 'spec' ? 'out/spec.md' : `out/${input.step.name}.md`;
+    const resultText = input.step.role === 'spec' ? simulatedSpec(input, markers) : `# ${input.step.name}\n\nSimulated result.\n`;
     if ('writeFile' in runner && typeof runner.writeFile === 'function') {
       runner.writeFile(workspace, 'out/notes.md', enc.encode(notes));
-      runner.writeFile(workspace, resultPath, enc.encode(`# ${input.step.name}\n\nSimulated result.\n`));
+      runner.writeFile(workspace, resultPath, enc.encode(resultText));
     }
     const out = await runner.copyOut(workspace, ['out/notes.md', resultPath]);
     for (const [name, content] of Object.entries(out)) emit('agent', { type: 'artifact', name, bytes: content.length });
@@ -129,14 +145,25 @@ export class SimulatedAgent implements Agent {
       outputs: out,
       findings,
       usage,
+      replies:
+        input.step.role === 'spec'
+          ? input.comments.map((c) => ({ id: c.id, reply: `Changed the spec: "${c.body.slice(0, 60)}". See the section "Changes".` }))
+          : undefined,
     };
+  }
+
+  /** sim:blocked: the code step stops until the spec has R5 or a person gives an instruction. */
+  private blocked(input: AgentInput, markers: Set<string>): boolean {
+    return markers.has('blocked') && input.instruction === null && !(input.spec ?? '').includes('**R5**');
   }
 
   private summary(input: AgentInput, findings: Finding[]): string {
     const blocking = findings.filter((f) => f.severity === 'blocking').length;
     switch (input.step.role) {
       case 'spec':
-        return 'Wrote spec version 1 with 2 diagrams.';
+        if (input.problem) return 'Changed the spec for the problem report: added R5.';
+        if (input.comments.length) return `Changed the spec for ${input.comments.length} comments.`;
+        return 'Wrote the first spec version with 2 diagrams.';
       case 'code':
         return input.findings.length
           ? `Fixed ${input.findings.length} findings from round ${input.round - 1}.`
@@ -238,3 +265,71 @@ export class SimulatedAgent implements Agent {
 }
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
+
+/** The result of the project check in a simulation. sim:check fails in the first round. */
+export function simulatedCheck(issueBody: string, round: number): { exitCode: number; stdout: string[] } {
+  if (/sim:check/.test(issueBody) && round === 0) {
+    return {
+      exitCode: 1,
+      stdout: ['> Task :test', 'ParserTest > unicodeInput() FAILED', '    expected: <[é]> but was: <[]>', '1 test failed', 'BUILD FAILED in 7s'],
+    };
+  }
+  return { exitCode: 0, stdout: ['> Task :test', '15 tests completed', 'BUILD SUCCESSFUL in 6s'] };
+}
+
+/** A spec text for the dashboard tests. Each run gives a new version with the changes. */
+function simulatedSpec(input: AgentInput, markers: Set<string>): string {
+  const first = input.spec === null;
+  const brokenDiagram = markers.has('mermaid') && first;
+  const changes: string[] = [];
+  for (const c of input.comments) changes.push(`- Comment ${c.id}: ${c.body.replace(/\s+/g, ' ').slice(0, 80)}`);
+  if (input.problem) changes.push('- The problem report of the code step: added R5, changed R2.');
+  const r5 = input.problem || (input.spec ?? '').includes('**R5**');
+  return `# Spec: ${input.issue.title}
+
+## Goal
+
+Parse an empty input and an input with only spaces with no error.
+
+## Current behavior
+
+\`parse("")\` returns \`null\`. The CLI then fails with a NullPointerException.
+
+## Required behavior
+
+The parser returns an empty list for an empty input.
+
+## Requirements
+
+1. **R1** \`parse("")\` returns an empty list.
+2. **R2** ${r5 ? 'The error object keeps the message text.' : 'The parser keeps the old error format.'}
+3. **R3** \`parse("   ")\` returns an empty list, and the error object has the position of the first bad character.
+4. **R4** The CLI prints "No records" for an empty input.
+${r5 ? `5. **R5** The error object has the field \`position\`.\n` : ''}
+## Design
+
+\`\`\`mermaid
+${brokenDiagram ? 'sequenceDiagram\n  CLI->>Parser parse(text)' : 'sequenceDiagram\n  CLI->>Parser: parse(text)\n  Parser-->>CLI: list of records'}
+\`\`\`
+
+\`\`\`mermaid
+flowchart LR
+  input --> trim{"blank?"}
+  trim -- yes --> empty["empty list"]
+  trim -- no --> parse["parse lines"]
+\`\`\`
+
+| File | Change |
+|---|---|
+| src/main/kotlin/Parser.kt | Check for a blank input first |
+| src/main/kotlin/Cli.kt | Print "No records" |
+
+## Tests
+
+- ParserTest: one test for each requirement.
+
+## Out of scope
+
+- Other input formats.
+${changes.length ? `\n## Changes\n\n${changes.join('\n')}\n` : ''}`;
+}
