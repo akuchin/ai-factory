@@ -239,7 +239,7 @@ export function createActivities(deps: Deps) {
       await mirror.push(repo, task.branch);
       const commits = await mirror.log(repo.repo, `refs/remotes/origin/${defaultBranch}`, task.branch);
       const runs = await store.listRuns(task.id);
-      const lastCode = runs.filter((r) => r.role === 'code' && r.state === 'succeeded').at(-1);
+      const codeRuns = runs.filter((r) => r.role === 'code' && r.state === 'succeeded');
       const pr = await github.upsertPullRequest(repo, {
         head: task.branch,
         base: defaultBranch,
@@ -249,7 +249,7 @@ export function createActivities(deps: Deps) {
           issueNumber: task.issueNumber,
           taskUrl: taskUrl(task.id),
           draft: input.draft,
-          codeSummary: lastCode?.summary ?? null,
+          codeSummaries: codeRuns.map((r) => ({ round: r.round, summary: r.summary ?? '' })),
           findings: input.findings,
           spec: await approvedSpecLink(task.id, task.repo, task.branch),
           instructions: (await store.listProblems(task.id)).filter((p) => p.action === 'continue' && p.instruction).map((p) => p.instruction!),

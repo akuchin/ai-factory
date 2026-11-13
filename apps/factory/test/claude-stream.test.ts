@@ -86,12 +86,23 @@ describe('prBody', () => {
       { source: 'review', severity: 'blocking' as const, title: 'Bug', file: 'a.rs', line: 3 },
       { source: 'qa', severity: 'minor' as const, title: 'Note' },
     ];
-    const base = { issueNumber: 14, taskUrl: 'http://localhost:8080/tasks/1', codeSummary: 'Done.', findings, spec: null,
+    const base = { issueNumber: 14, taskUrl: 'http://localhost:8080/tasks/1', codeSummaries: [{ round: 0, summary: 'Done. Differences: none.' }], findings, spec: null,
       instructions: [], commits: [] };
     expect(prBody({ ...base, draft: true })).toContain('## Open findings');
     const ready = prBody({ ...base, draft: false });
     expect(ready).not.toContain('## Open findings');
     expect(ready).toContain('Closes #14.');
     expect(ready).toContain('**minor**, qa: Note');
+    expect(ready).toContain('## Summary\n\nDone. Differences: none.');
+    expect(ready).not.toContain('## Fix rounds');
+  });
+
+  it('keeps the first code summary and lists the fix rounds', () => {
+    const body = prBody({
+      issueNumber: 22, taskUrl: 'u', findings: [], spec: null, instructions: [], commits: [], draft: false,
+      codeSummaries: [{ round: 0, summary: 'Added X. Differences: Y.' }, { round: 1, summary: 'Fixed a flaky test.' }],
+    });
+    expect(body).toContain('## Summary\n\nAdded X. Differences: Y.');
+    expect(body).toContain('## Fix rounds\n\n- Round 1: Fixed a flaky test.');
   });
 });

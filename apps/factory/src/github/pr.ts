@@ -4,8 +4,11 @@ export interface PrBodyInput {
   issueNumber: number;
   taskUrl: string;
   draft: boolean;
-  /** The summary of the last code run. It lists the differences from the spec. */
-  codeSummary: string | null;
+  /**
+   * The summaries of the successful code runs, oldest first. The first one describes the change and lists
+   * the differences from the spec. The next ones are the fix rounds.
+   */
+  codeSummaries: { round: number; summary: string }[];
   findings: Finding[];
   /** The approved spec file in the task branch. */
   spec: { version: number; path: string; url: string | null; historyUrl: string } | null;
@@ -35,7 +38,11 @@ export function prBody(p: PrBodyInput): string {
     const file = p.spec.url ? `[\`${p.spec.path}\`](${p.spec.url})` : `\`${p.spec.path}\``;
     parts.push(`Approved spec: ${file} (version ${p.spec.version}). History and comments: ${p.spec.historyUrl}`);
   }
-  if (p.codeSummary) parts.push(`## Summary\n\n${p.codeSummary}`);
+  const [main, ...fixes] = p.codeSummaries.filter((c) => c.summary.trim());
+  if (main) parts.push(`## Summary\n\n${main.summary}`);
+  if (fixes.length) {
+    parts.push(`## Fix rounds\n\n${fixes.map((c) => `- Round ${c.round}: ${c.summary.replace(/\s+/g, ' ').trim()}`).join('\n')}`);
+  }
   if (p.instructions.length) {
     const items = p.instructions.map((t) => `- Instruction of a person: ${t.replace(/\s+/g, ' ').trim()}`).join('\n');
     parts.push(`## Differences from the spec\n\n${items}`);

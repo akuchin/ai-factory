@@ -809,6 +809,12 @@ Results:
 - Blocking findings of review or QA at the round limit still give a draft PR.
 - If `pipeline.yaml` has no `check`, the factory writes a note to the log and uses the result of the agent.
 
+### PR description
+
+- The "Summary" section contains the summary of the first successful code run. It lists the differences from the spec.
+- The section "Fix rounds" lists the summaries of the next code runs, one line for each round.
+- The reason: in the first real run, the summary of a fix round replaced the main summary, and the differences from the spec went away.
+
 ### Protected files
 
 - After each code run, the factory compares the task branch with the default branch.
