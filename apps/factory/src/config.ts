@@ -6,6 +6,16 @@ import { z } from 'zod';
 const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
 const EnvName = z.string().regex(/^[A-Z_][A-Z0-9_]*$/, 'use the name of an environment variable');
 const GitAuthor = z.object({ name: z.string().min(1), email: z.string().email() });
+/** A folder name in /work/repo. Not ".", "..", ".git", or a folder that the agents must not change. */
+const WithPath = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'use one folder name')
+  .refine((p) => !['.git', '.github', '.ai-factory'].includes(p), 'this folder name is reserved');
+/** A second repository of a task: "owner/name", or an object with the folder and the token. */
+const WithRepo = z.union([
+  RepoName.transform((repo) => ({ repo, path: undefined, tokenEnv: undefined })),
+  z.object({ repo: RepoName, path: WithPath.optional(), tokenEnv: EnvName.optional() }).strict(),
+]);
 
 const FileSchema = z.object({
   publicUrl: z.string().url(),
@@ -59,6 +69,11 @@ const FileSchema = z.object({
         environment: z.string().optional(),
         /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
         gitAuthor: GitAuthor.optional(),
+        /**
+         * More repositories of the task. Each one is a checkout in /work/repo/<path>, on the same task branch.
+         * The agent can change them. The factory opens a PR in each repository that has new commits.
+         */
+        with: z.array(WithRepo).default([]),
       }),
     )
     .min(1),
@@ -84,7 +99,19 @@ const FileSchema = z.object({
 
 export type FileConfig = z.infer<typeof FileSchema>;
 
-export interface Config extends FileConfig {
+/** A second repository of a task, with all values set. */
+export interface WithRepoConfig {
+  repo: string;
+  /** The folder in /work/repo. Default: the name of the repository. */
+  path: string;
+  /** Default: tokenEnv of the main repository. */
+  tokenEnv: string;
+}
+
+export type RepoConfig = Omit<FileConfig['repositories'][number], 'with'> & { with: WithRepoConfig[] };
+
+export interface Config extends Omit<FileConfig, 'repositories'> {
+  repositories: RepoConfig[];
   databaseUrl: string;
   temporalAddress: string;
   listenHost: string;
@@ -108,9 +135,29 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!parsed.success) {
     throw new Error(`The configuration file ${path} is not correct:\n${z.prettifyError(parsed.error)}`);
   }
-  for (const r of parsed.data.repositories) {
+  const bad = (text: string) => new Error(`The configuration file ${path} is not correct: ${text}`);
+  const repositories: RepoConfig[] = parsed.data.repositories.map((r) => {
     if (r.environment && !parsed.data.environments[r.environment]) {
-      throw new Error(`The configuration file ${path} is not correct: the environment "${r.environment}" of ${r.repo} does not exist.`);
+      throw bad(`the environment "${r.environment}" of ${r.repo} does not exist.`);
+    }
+    const withRepos = r.with.map((w) => ({ repo: w.repo, path: w.path ?? w.repo.split('/')[1]!, tokenEnv: w.tokenEnv ?? r.tokenEnv }));
+    for (const w of withRepos) {
+      if (w.repo === r.repo) throw bad(`${r.repo} is in its own "with" list.`);
+      if (!WithPath.safeParse(w.path).success) throw bad(`the folder "${w.path}" of ${w.repo} is not correct. Set "path".`);
+    }
+    const dup = (key: 'repo' | 'path') => withRepos.find((w, i) => withRepos.findIndex((x) => x[key] === w[key]) !== i);
+    if (dup('repo')) throw bad(`${dup('repo')!.repo} is two times in the "with" list of ${r.repo}.`);
+    if (dup('path')) throw bad(`two repositories in the "with" list of ${r.repo} use the folder "${dup('path')!.path}".`);
+    return { ...r, with: withRepos };
+  });
+  // The task branch is factory/<issue> in each repository of the task. Two places of one repository give
+  // two tasks with the same branch, for example issue 5 of the main repository and issue 5 of the other one.
+  const places = new Map<string, string>();
+  for (const r of repositories) {
+    for (const [name, where] of [[r.repo, 'a repository'], ...r.with.map((w) => [w.repo, `in "with" of ${r.repo}`])] as [string, string][]) {
+      const first = places.get(name);
+      if (first) throw bad(`${name} is ${first} and also ${where}. Use each repository in one place only.`);
+      places.set(name, where);
     }
   }
   if (parsed.data.agent === 'claude-code' && parsed.data.runners.every((r) => r.type !== 'docker')) {
@@ -121,6 +168,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   return {
     ...parsed.data,
+    repositories,
     databaseUrl,
     temporalAddress: env.TEMPORAL_ADDRESS ?? 'localhost:7233',
     listenHost: env.FACTORY_LISTEN_HOST ?? '127.0.0.1',
@@ -129,7 +177,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dashboardDir: resolve(env.FACTORY_DASHBOARD_DIR ?? '../dashboard/dist'),
     secretEnvNames: [
       ...new Set([
-        ...parsed.data.repositories.map((r) => r.tokenEnv),
+        ...repositories.flatMap((r) => [r.tokenEnv, ...r.with.map((w) => w.tokenEnv)]),
         'CLAUDE_CODE_OAUTH_TOKEN',
         ...parsed.data.claude.credentialEnv,
       ]),

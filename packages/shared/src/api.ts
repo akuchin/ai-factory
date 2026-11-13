@@ -101,7 +101,18 @@ export interface SpecProblemDto {
   resolvedAt: string | null;
 }
 
+/** The task branch and the PR in a "with" repository of a task. */
+export interface TaskRepoDto {
+  repo: string;
+  branch: string;
+  headSha: string;
+  prNumber: number | null;
+  prUrl: string | null;
+}
+
 export interface TaskDetailDto extends TaskDto {
+  /** The "with" repositories in which the task has a branch. The main repository is in the fields of TaskDto. */
+  withRepos: TaskRepoDto[];
   runs: RunDto[];
   checkpointVersion: number;
   /** The last spec version. */
@@ -142,7 +153,7 @@ export interface RunnerDto {
 export type CheckStatus = 'ok' | 'fail' | 'note' | 'unknown';
 
 export interface RepoCheck {
-  id: 'token_valid' | 'token_access' | 'label_exists' | 'config_folder';
+  id: 'token_valid' | 'token_access' | 'label_exists' | 'config_folder' | 'with_access';
   title: string;
   status: CheckStatus;
   detail: string;

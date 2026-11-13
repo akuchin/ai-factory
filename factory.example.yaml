@@ -51,6 +51,11 @@ repositories:
   # - repo: your-org/edge-tools
   #   tokenEnv: AKAMAI_TOOLS_GITHUB_TOKEN
   #   environment: akamai-tools
+  #   # More repositories of a task: checkouts in /work/repo/<name>. A PR in each changed repository.
+  #   with:
+  #     - your-org/edge-terraform
+  #     - your-org/edge-workers
+  #     - your-org/edge-sandboxes
   #   # The Git author of this repository. No value: gitAuthor above.
   #   gitAuthor:
   #     name: Your Name

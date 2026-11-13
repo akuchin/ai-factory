@@ -128,6 +128,7 @@ export async function startHttpServer(deps: ServerDeps) {
     if (!task) return reply.code(404).send({ error: 'Task not found.' });
     const detail: TaskDetailDto = {
       ...task,
+      withRepos: await store.listTaskRepos(task.id),
       runs: await store.listRuns(task.id),
       checkpointVersion: await store.checkpointVersion(task.id),
       spec: await store.latestSpec(task.id),

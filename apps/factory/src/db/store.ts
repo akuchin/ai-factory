@@ -14,6 +14,7 @@ import type {
   RunnerDto,
   StreamMessage,
   TaskDto,
+  TaskRepoDto,
   TaskState,
   Usage,
 } from '@ai-factory/shared';
@@ -455,6 +456,34 @@ export class Store {
   async setTaskBranch(taskId: number, branch: string, headSha: string): Promise<void> {
     await this.pool.query('update tasks set branch = $2, head_sha = $3, updated_at = now() where id = $1', [taskId, branch, headSha]);
     await this.notify('tasks');
+  }
+
+  /** The task branch in a "with" repository of the task. */
+  async setTaskRepoBranch(taskId: number, repo: string, branch: string, headSha: string): Promise<void> {
+    await this.pool.query(
+      `insert into task_repos (task_id, repo, branch, head_sha) values ($1, $2, $3, $4)
+       on conflict (task_id, repo) do update set branch = $3, head_sha = $4, updated_at = now()`,
+      [taskId, repo, branch, headSha],
+    );
+    await this.notify('tasks');
+  }
+
+  async setTaskRepoPr(taskId: number, repo: string, prNumber: number, prUrl: string): Promise<void> {
+    await this.pool.query('update task_repos set pr_number = $3, pr_url = $4, updated_at = now() where task_id = $1 and repo = $2', [
+      taskId,
+      repo,
+      prNumber,
+      prUrl,
+    ]);
+    await this.notify('tasks');
+  }
+
+  /** The "with" repositories in which the task has a branch. */
+  async listTaskRepos(taskId: number): Promise<TaskRepoDto[]> {
+    const { rows } = await this.pool.query('select repo, branch, head_sha, pr_number, pr_url from task_repos where task_id = $1 order by repo', [
+      taskId,
+    ]);
+    return rows.map((r) => ({ repo: r.repo, branch: r.branch, headSha: r.head_sha, prNumber: r.pr_number, prUrl: r.pr_url }));
   }
 
   async setTaskPr(taskId: number, prNumber: number, prUrl: string): Promise<void> {

@@ -24,6 +24,21 @@ export interface RepositoryInput {
   /** The commit of the task branch before the run, or null if the branch does not exist yet. */
   branchTip: string | null;
   gitAuthor: { name: string; email: string };
+  /** More repositories of the task. Each one is a checkout in /work/repo/<path> on the same task branch. */
+  with: WithCheckoutInput[];
+}
+
+/** A second repository of the task, as a git bundle. */
+export interface WithCheckoutInput {
+  /** owner/name */
+  repo: string;
+  /** The folder in /work/repo. */
+  path: string;
+  bundle: Uint8Array;
+  defaultBranch: string;
+  baseSha: string;
+  /** The commit of the task branch before the run, or null. */
+  branchTip: string | null;
 }
 
 export interface AgentInput {
@@ -77,6 +92,8 @@ export interface AgentResult {
   error?: string;
   /** The new commits of the task branch as a git bundle. The factory imports them. */
   branchBundle?: Uint8Array;
+  /** The new commits of the task branch in the "with" repositories, by owner/name. */
+  withBundles?: Record<string, Uint8Array>;
   /** Spec step: one reply for each review comment. */
   replies?: { id: number; reply: string }[];
   /** Code step with the outcome "blocked": the problem report. */

@@ -32,6 +32,11 @@ if env | grep -q GITHUB; then echo "a GitHub variable is in the container" >&2; 
 echo '{"type":"system","subtype":"init","model":"fake-model"}'
 case "$prompt" in
   *"Your role: developer"*)
+    if [ -d tools/.git ]; then
+      echo "tool" > tools/tool.txt
+      git -C tools add tool.txt && git -C tools commit -q -m "Add tool.txt" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
+      echo "left" > tools/left.txt
+    fi
     echo "hello" > hello.txt
     git add hello.txt && git commit -q -m "Add hello.txt" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
     echo "left" > left.txt
@@ -53,6 +58,8 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   const runner = new DockerRunner('test', 'local', 1, env);
   let mirror: GitMirror;
   const repoSettings = { repo: 'owner/demo', tokenEnv: 'TEST_GITHUB_TOKEN' };
+  const toolsSettings = { repo: 'owner/tools', tokenEnv: 'TEST_GITHUB_TOKEN' };
+  let toolsOrigin: string;
   const agent = new ClaudeCodeAgent({ credentialEnv: ['TEST_CLAUDE_TOKEN'], image: IMAGE }, env);
 
   beforeAll(() => {
@@ -68,18 +75,30 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     writeFileSync(join(origin, 'README.md'), '# Demo\n');
     git('add', '.');
     git('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'Initial commit');
-    mirror = new GitMirror(join(dir, 'data'), env, () => origin);
+    toolsOrigin = join(dir, 'tools-origin');
+    execFileSync('git', ['init', '-q', '-b', 'trunk', toolsOrigin]);
+    writeFileSync(join(toolsOrigin, 'README.md'), '# Tools\n');
+    execFileSync('git', ['add', '.'], { cwd: toolsOrigin });
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'Tools'], { cwd: toolsOrigin });
+    mirror = new GitMirror(join(dir, 'data'), env, (repo) => (repo === 'owner/tools' ? toolsOrigin : origin));
   }, 120_000);
 
   afterAll(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function runStep(role: 'code' | 'review') {
+  async function runStep(role: 'code' | 'review', opts: { branch?: string; withTools?: boolean } = {}) {
     const p = defaultPipeline('claude-code');
     const step = role === 'code' ? p.code : p.checks[0]!;
     const { defaultBranch, baseSha } = await mirror.fetch(repoSettings);
-    const branch = 'factory/14';
+    const branch = opts.branch ?? 'factory/14';
+    const withCheckouts = [];
+    if (opts.withTools) {
+      const f = await mirror.fetch(toolsSettings);
+      const tip = await mirror.tip(toolsSettings.repo, branch);
+      const refs = [`refs/remotes/origin/${f.defaultBranch}`, ...(tip ? [`refs/heads/${branch}`] : [])];
+      withCheckouts.push({ repo: toolsSettings.repo, path: 'tools', bundle: await mirror.bundle(toolsSettings.repo, refs), ...f, branchTip: tip });
+    }
     const branchTip = await mirror.tip(repoSettings.repo, branch);
     const refs = [`refs/remotes/origin/${defaultBranch}`, ...(branchTip ? [`refs/heads/${branch}`] : [])];
     const repository: RepositoryInput = {
@@ -89,6 +108,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       branch,
       branchTip,
       gitAuthor: { name: 'Factory Test', email: 'factory@example.com' },
+      with: withCheckouts,
     };
     const input: AgentInput = {
       taskId: 1,
@@ -147,6 +167,32 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(result.checkpoint).toBeNull();
     // The diff on stderr shows that the container has the task branch with the commits of the code step.
     expect(events.some((e) => e.type === 'log' && e.text.includes('hello.txt'))).toBe(true);
+  }, 120_000);
+
+  it('gives the "with" repositories as checkouts and returns their commits', async () => {
+    const branch = 'factory/15';
+    const { result, events } = await runStep('code', { branch, withTools: true });
+    expect(result.error).toBeUndefined();
+    expect(result.outcome).toBe('succeeded');
+    expect(events.some((e) => e.type === 'log' && e.text.includes('Repository ready in /work/repo/tools'))).toBe(true);
+
+    // The main repository does not take the files of the checkout.
+    const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
+    const mainFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/main...${head}`], { cwd: mirror.path(repoSettings.repo) })
+      .toString()
+      .split('\n')
+      .filter(Boolean);
+    expect(mainFiles.sort()).toEqual(['hello.txt', 'left.txt']);
+
+    // The checkout has its own commits on the same branch, with no co-author line.
+    const toolsBundle = result.withBundles?.['owner/tools'];
+    expect(toolsBundle).toBeDefined();
+    const toolsHead = await mirror.importBranch(toolsSettings.repo, toolsBundle!, branch);
+    const commits = await mirror.log(toolsSettings.repo, 'refs/remotes/origin/trunk', branch);
+    expect(commits.map((c) => c.subject)).toEqual(['Add tool.txt', 'Add the changes that the agent did not commit']);
+    expect(commits.at(-1)!.sha).toBe(toolsHead);
+    const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/trunk..${toolsHead}`], { cwd: mirror.path(toolsSettings.repo) }).toString();
+    expect(messages).not.toMatch(/co-authored-by/i);
   }, 120_000);
 
   it('removes the containers of the runs', async () => {

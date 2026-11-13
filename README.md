@@ -100,6 +100,30 @@ To add a repository:
 
 6. Optional: add `.ai-factory/pipeline.yaml` to the repository. See [Configure a repository](#configure-a-repository).
 
+### A task in more than one repository
+
+A repository can list more repositories in `with`. The issues and `.ai-factory/` stay in the main repository. The agent can change all repositories of the task.
+
+```yaml
+repositories:
+  - repo: your-org/edge-tools        # the main repository: issues, label, pipeline, spec
+    tokenEnv: AKAMAI_TOOLS_GITHUB_TOKEN
+    environment: akamai-tools
+    with:
+      - your-org/edge-terraform      # in /work/repo/edge-terraform
+      - your-org/edge-workers
+      - repo: your-org/edge-sandboxes
+        path: edge-sandboxes            # optional: the folder in /work/repo. Default: the repository name
+        tokenEnv: SANDBOXES_GITHUB_TOKEN         # optional. Default: tokenEnv of the main repository
+```
+
+- Each repository in `with` is a separate Git checkout in `/work/repo/<path>`, on the same task branch `factory/<issue>`.
+- The main repository ignores these folders. The factory writes them in `.git/info/exclude` of the main checkout.
+- The factory opens a PR in each repository that has new commits. The PR of the main repository closes the issue and lists the other PRs.
+- A repository can be in one place only: in `repositories` or in one `with` list. Two places give two tasks with the same branch name.
+- The token of each repository needs the same permissions as the token of the main repository.
+- The check of the pipeline runs in `/work/repo`. The file `/work/in/with.tsv` lists the checkouts: path, repository, base branch, branch tip, and start commit.
+
 ### Other settings in `factory.yaml`
 
 | Setting | Meaning |
