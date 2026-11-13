@@ -644,8 +644,12 @@ sequenceDiagram
 
 - `factory/agent-base:1` contains Node.js, Git, and Claude Code with a fixed version. The user `agent` (uid 1000) runs the agent, because Claude Code refuses to skip the permission checks for root.
 - Project images start from the base image. `factory/agent-rust-tauri:1` adds Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
-- `factory/agent-akamai:1` is one image for all Akamai repositories of `your-org`: the wrapper `edge-tools`, `edge-terraform`, and `edge-workers`. It adds uv, Python 3.12, Terraform, and shellcheck. The versions are the same as in the `mise.toml` files of these repositories. The Terraform archive has a SHA-256 check. Date: 2026-11-13.
-- The Akamai image does not contain Java and the Akamai CLI. The command `sbx` needs them and `~/.edgerc`. They come with the project secrets.
+- `factory/agent-akamai:1` is one image for all Akamai repositories of `your-org`: the wrapper `edge-tools`, `edge-terraform`, `edge-workers`, and `edge-sandboxes`. Date: 2026-11-13.
+  - Tools with fixed versions: uv, Python 3.12, Terraform, shellcheck, Java 17, and the Akamai CLI. The versions are the same as in the `mise.toml` files of these repositories. The Terraform archive and the Akamai CLI binary have a SHA-256 check.
+  - The workspace is in `/opt/akamai`. `install.sh` of the wrapper makes it during the build, as on the machine of an engineer: the checkouts, the Akamai CLI packages, and `sbx`. The build also adds the Sandbox Client and the skill `akamai-sandbox` in `~/.claude/skills`.
+  - The build needs read access to the four repositories. The token goes to the build as a BuildKit secret. It is not in a layer and not in `.git/config`.
+  - The task repository is in `/work/repo`. The variable `AKAMAI_TF_REPO` or `AKAMAI_EW_REPO` points `sbx` to it. The other checkouts are the default branches from the time of the build. `pnpm images` sets the date in `WORKSPACE_REV`, so a build on the next day gets new checkouts.
+  - The image contains no Akamai secrets. `~/.edgerc` and the API token come with the project secrets.
 - The command `pnpm images` builds the images. A remote runner host needs the same images.
 
 ### Environment templates
