@@ -1,6 +1,6 @@
 # The base image of an agent container: Node.js, Git, and Claude Code.
 # Project images start FROM this image and add their tools.
-# Build: pnpm images
+# Build: pnpm images. The build context is the repository root, for the mermaid-check command.
 FROM node:24.22.2-bookworm
 
 ARG CLAUDE_CODE_VERSION=2.1.323
@@ -13,6 +13,17 @@ RUN usermod -l agent -d /home/agent -m node && groupmod -n agent node \
  && npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
  && npm cache clean --force \
  && mkdir -p /work /cache && chown agent:agent /work /cache
+
+# mermaid-check: the spec agent checks its Mermaid diagrams. The factory runs the same script after the run.
+ARG MERMAID_VERSION=11.17.2
+ARG JSDOM_VERSION=30.1.3
+ARG MARKDOWN_IT_VERSION=15.0.3
+COPY packages/mermaid-check/check.mjs /opt/mermaid-check/check.mjs
+RUN cd /opt/mermaid-check \
+ && echo '{"type":"module","private":true}' > package.json \
+ && npm install --no-audit --no-fund mermaid@${MERMAID_VERSION} jsdom@${JSDOM_VERSION} markdown-it@${MARKDOWN_IT_VERSION} \
+ && npm cache clean --force \
+ && chmod 755 check.mjs && ln -s /opt/mermaid-check/check.mjs /usr/local/bin/mermaid-check
 
 ENV DISABLE_AUTOUPDATER=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
