@@ -7,17 +7,46 @@ gitAuthor:
   email: you@example.com
 
 pollIntervalSeconds: 30
-agent: simulated
+
+# The agent of all steps: "simulated" (test events, no containers) or "claude-code".
+agent: claude-code
 simulation:
   stepSeconds: 12
+
+claude:
+  # A model alias or a full model name. Remove the line to use the default model of Claude Code.
+  # model: sonnet
+  # The first variable that is set goes to the agent container. ANTHROPIC_API_KEY also works.
+  credentialEnv: [CLAUDE_CODE_OAUTH_TOKEN]
+  # The image for repositories with no environment.
+  image: factory/agent-base:1
+
+github:
+  # false: the factory only reads GitHub. The task branch stays in the factory.
+  # true: the factory pushes the branch, opens the PR, and sets the status labels and comments.
+  # The token then needs Contents, Pull requests, and Issues with write access.
+  write: false
+
+# Environment templates. "pnpm images" builds the images. The volumes keep the build caches on the runner host.
+environments:
+  rust-tauri:
+    image: factory/agent-rust-tauri:1
+    volumes:
+      - name: factory-cache-rust-tauri
+        path: /cache
+      - name: factory-cargo-registry
+        path: /usr/local/cargo/registry
 
 repositories:
   - repo: akuchin/kknow
     tokenEnv: KKNOW_GITHUB_TOKEN
     label: factory
+    environment: rust-tauri
 
 runners:
-  - name: sim-1
-    type: simulated
+  # host: "local" or "ssh://user@host". A remote host needs Docker and the same images.
+  - name: local-docker
+    type: docker
     host: local
-    slots: 3
+    # All runs share the limits of one subscription. Start with one run at a time.
+    slots: 1

@@ -60,6 +60,7 @@ async function act(action: 'stop' | 'retry') {
   }
 }
 
+const simulated = computed(() => !!task.value?.runs.some((r) => r.agent === 'simulated'));
 const canStop = computed(() => !!task.value && STOPPABLE_STATES.includes(task.value.state));
 const canRetry = computed(() => !!task.value && RETRYABLE_STATES.includes(task.value.state));
 const activeRun = computed(() => task.value?.runs.find((r) => r.state === 'running') ?? null);
@@ -119,7 +120,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
         <span class="sub small">sum of runs · wall time {{ duration(wallMs) }}</span>
       </div>
       <div class="card stat">
-        <span class="sub">Cost <span class="small">(test values)</span></span>
+        <span class="sub">Cost <span v-if="simulated" class="small">(test values)</span></span>
         <b>{{ cost(totalCost) }}</b>
         <span class="sub small">{{ tokens(task.inputTokens) }} in · {{ tokens(task.outputTokens) }} out</span>
       </div>
@@ -128,6 +129,15 @@ function runMs(r: TaskDetailDto['runs'][number]) {
     <p v-if="task.error && TASK_STATE_INFO[task.state].column === 'attention'" class="error-box">{{ task.error }}</p>
     <p v-if="task.note" class="card note">{{ task.note }}</p>
     <p v-if="!task.labelPresent" class="badge warn">The issue no longer has the label. The task continues.</p>
+    <p v-if="task.branch || task.prUrl" class="card git">
+      <span v-if="task.branch">Branch <code>{{ task.branch }}</code> at <code>{{ task.headSha?.slice(0, 7) }}</code></span>
+      <a v-if="task.prUrl" :href="task.prUrl" target="_blank" rel="noopener">Pull request #{{ task.prNumber }} ↗</a>
+      <span v-else class="sub small">No PR yet. The branch stays in the factory until the PR step.</span>
+    </p>
+    <details v-if="task.spec" class="card spec">
+      <summary>Spec v{{ task.spec.version }}</summary>
+      <pre>{{ task.spec.content }}</pre>
+    </details>
 
     <div class="grid">
       <section class="card runs">
@@ -179,6 +189,10 @@ function runMs(r: TaskDetailDto['runs'][number]) {
 .small { font-size: 12.5px; }
 .bad { color: var(--bad); }
 .note { margin: 0 0 14px; }
+.git { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; }
+.spec { margin: 0 0 14px; }
+.spec summary { cursor: pointer; font-weight: 600; }
+.spec pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 480px; overflow: auto; margin: 10px 0 0; font-size: 13px; }
 .grid { display: grid; grid-template-columns: 340px 1fr; gap: 14px; margin-top: 14px; }
 .runs { display: flex; flex-direction: column; gap: 6px; max-height: 560px; overflow: auto; }
 .run {

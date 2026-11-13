@@ -29,6 +29,8 @@ type Action =
  */
 export class SimulatedAgent implements Agent {
   readonly id = 'simulated';
+  readonly needsRepository = false;
+  readonly defaultImage = 'factory/agent:simulated';
 
   constructor(private readonly stepSeconds: number) {}
 
@@ -112,18 +114,18 @@ export class SimulatedAgent implements Agent {
 
     // The agent writes its notes and results in the workspace. The factory copies them out.
     const notes = `${notesIn}${notesIn ? '\n' : ''}- ${input.step.name} (round ${input.round}): ${this.summary(input, findings)}`;
-    const resultPath = input.step.role === 'spec' ? 'output/spec.md' : `output/${input.step.name}.md`;
+    const resultPath = input.step.role === 'spec' ? 'out/spec.md' : `out/${input.step.name}.md`;
     if ('writeFile' in runner && typeof runner.writeFile === 'function') {
-      runner.writeFile(workspace, 'output/notes.md', enc.encode(notes));
+      runner.writeFile(workspace, 'out/notes.md', enc.encode(notes));
       runner.writeFile(workspace, resultPath, enc.encode(`# ${input.step.name}\n\nSimulated result.\n`));
     }
-    const out = await runner.copyOut(workspace, ['output/notes.md', resultPath]);
+    const out = await runner.copyOut(workspace, ['out/notes.md', resultPath]);
     for (const [name, content] of Object.entries(out)) emit('agent', { type: 'artifact', name, bytes: content.length });
 
     return {
       outcome: 'succeeded',
       summary: this.summary(input, findings),
-      checkpoint: out['output/notes.md'] ?? null,
+      checkpoint: out['out/notes.md'] ?? null,
       outputs: out,
       findings,
       usage,
@@ -191,7 +193,7 @@ export class SimulatedAgent implements Agent {
           { kind: 'tool', name: 'Glob', input: '**/*.kt', output: '37 files' },
           { kind: 'tool', name: 'Read', input: 'src/main/kotlin/Parser.kt', output: '212 lines' },
           { kind: 'think', text: 'The change touches the parser and the CLI. I write the spec with a sequence diagram.' },
-          { kind: 'tool', name: 'Write', input: 'output/spec.md', output: 'Wrote 84 lines' },
+          { kind: 'tool', name: 'Write', input: 'out/spec.md', output: 'Wrote 84 lines' },
           { kind: 'think', text: 'I write the notes for the next runs.' },
         ];
       case 'code': {
@@ -227,7 +229,7 @@ export class SimulatedAgent implements Agent {
       case 'qa':
         return [
           { kind: 'think', text: 'I list the requirements of the spec and the issue.' },
-          { kind: 'tool', name: 'Read', input: 'output/spec.md', output: 'R1..R4' },
+          { kind: 'tool', name: 'Read', input: 'out/spec.md', output: 'R1..R4' },
           { kind: 'tool', name: 'Grep', input: '@Test src/test', output: '14 tests' },
           { kind: 'think', text: 'I map each requirement to the tests.' },
         ];

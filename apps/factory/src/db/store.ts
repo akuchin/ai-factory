@@ -275,6 +275,42 @@ export class Store {
     return rows[0].v;
   }
 
+  // Spec versions
+
+  async latestSpec(taskId: number): Promise<{ version: number; content: string } | null> {
+    const { rows } = await this.pool.query(
+      'select version, content from spec_versions where task_id = $1 order by version desc limit 1',
+      [taskId],
+    );
+    return rows[0] ? { version: rows[0].version, content: rows[0].content } : null;
+  }
+
+  async saveSpec(taskId: number, runId: string, content: string): Promise<number> {
+    const { rows } = await this.pool.query(
+      `insert into spec_versions (task_id, version, run_id, content)
+       select $1, coalesce(max(version), 0) + 1, $2, $3 from spec_versions where task_id = $1
+       returning version`,
+      [taskId, runId, content],
+    );
+    return rows[0].version;
+  }
+
+  // Branch, PR, and status label
+
+  async setTaskBranch(taskId: number, branch: string, headSha: string): Promise<void> {
+    await this.pool.query('update tasks set branch = $2, head_sha = $3, updated_at = now() where id = $1', [taskId, branch, headSha]);
+    await this.notify('tasks');
+  }
+
+  async setTaskPr(taskId: number, prNumber: number, prUrl: string): Promise<void> {
+    await this.pool.query('update tasks set pr_number = $2, pr_url = $3, updated_at = now() where id = $1', [taskId, prNumber, prUrl]);
+    await this.notify('tasks');
+  }
+
+  async setStatusLabel(taskId: number, label: string): Promise<void> {
+    await this.pool.query('update tasks set status_label = $2 where id = $1', [taskId, label]);
+  }
+
   // Runners
 
   async syncRunners(runners: { name: string; type: string; host: string; slots: number }[]): Promise<void> {
@@ -353,6 +389,11 @@ function toTask(r: any): TaskDto {
     createdAt: iso(r.created_at)!,
     updatedAt: iso(r.updated_at)!,
     finishedAt: iso(r.finished_at),
+    branch: r.branch,
+    headSha: r.head_sha,
+    prNumber: r.pr_number,
+    prUrl: r.pr_url,
+    statusLabel: r.status_label,
   };
 }
 

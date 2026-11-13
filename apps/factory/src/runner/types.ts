@@ -10,6 +10,8 @@ export interface WorkspaceSpec {
   image: string;
   /** The environment variables of the workspace. The factory gives only the granted secrets. */
   env: Record<string, string>;
+  /** Named volumes on the runner host, for example build caches. They are not factory folders. */
+  volumes?: { name: string; path: string }[];
 }
 
 export interface Workspace {
@@ -20,6 +22,8 @@ export interface Workspace {
 }
 
 export interface ExecOptions {
+  /** Environment variables for this command only. */
+  env?: Record<string, string>;
   onStdout?: (line: string) => void;
   onStderr?: (line: string) => void;
   signal: AbortSignal;

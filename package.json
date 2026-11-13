@@ -9,6 +9,7 @@
   "scripts": {
     "up": "docker compose up -d --build --wait",
     "down": "docker compose down",
+    "images": "docker build -t factory/agent-base:1 infra/images/agent-base && docker build -t factory/agent-rust-tauri:1 infra/images/agent-rust-tauri",
     "logs": "docker compose logs -f factory",
     "restart:factory": "docker compose restart factory",
     "dev:dashboard": "pnpm --filter @ai-factory/dashboard dev",

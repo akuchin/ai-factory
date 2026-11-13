@@ -2,7 +2,7 @@ import { WorkflowExecutionAlreadyStartedError, WorkflowIdReusePolicy, type Clien
 import { defaultPipeline } from '@ai-factory/shared';
 import type { Config } from './config';
 import type { Store } from './db/store';
-import type { GitHubReader } from './github/github';
+import type { GitHubClient } from './github/github';
 import { taskWorkflow } from './temporal/workflows';
 import { errorMessage, log } from './util';
 
@@ -19,7 +19,7 @@ export class Poller {
   constructor(
     private readonly config: Config,
     private readonly store: Store,
-    private readonly github: GitHubReader,
+    private readonly github: GitHubClient,
     private readonly temporal: Client,
   ) {}
 
@@ -63,7 +63,8 @@ export class Poller {
         await this.temporal.workflow.start(taskWorkflow, {
           taskQueue: this.config.temporal.taskQueue,
           workflowId,
-          workflowIdReusePolicy: WorkflowIdReusePolicy.REJECT_DUPLICATE,
+          // The database keeps one task for each issue. A closed workflow of a removed task can start again.
+          workflowIdReusePolicy: WorkflowIdReusePolicy.ALLOW_DUPLICATE,
           args: [{ taskId: task.id, pipeline: defaultPipeline(this.config.agent) }],
         });
         log('poller', `Started task ${task.id} for ${repo.repo}#${issue.number}`);
