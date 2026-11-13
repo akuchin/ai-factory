@@ -644,6 +644,8 @@ sequenceDiagram
 
 - `factory/agent-base:1` contains Node.js, Git, and Claude Code with a fixed version. The user `agent` (uid 1000) runs the agent, because Claude Code refuses to skip the permission checks for root.
 - Project images start from the base image. `factory/agent-rust-tauri:1` adds Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
+- `factory/agent-akamai:1` is one image for all Akamai repositories of `your-org`: the wrapper `edge-tools`, `edge-terraform`, and `edge-workers`. It adds uv, Python 3.12, Terraform, and shellcheck. The versions are the same as in the `mise.toml` files of these repositories. The Terraform archive has a SHA-256 check. Date: 2026-11-13.
+- The Akamai image does not contain Java and the Akamai CLI. The command `sbx` needs them and `~/.edgerc`. They come with the project secrets.
 - The command `pnpm images` builds the images. A remote runner host needs the same images.
 
 ### Environment templates
@@ -652,6 +654,15 @@ sequenceDiagram
 - The volumes keep the build caches on the runner host, for example the Cargo registry, the Cargo target folder, and the pnpm store. They are not factory folders, so the copy rule stays.
 - All containers of a template share its volumes. Cargo locks its target folder, so two parallel builds wait for each other.
 - The secrets of the templates come later. The design is in the section "Secrets and tools in containers".
+- The template `akamai-tools` uses the volume `factory-cache-akamai` on `/cache`. The image sets the caches of uv, Terraform plugins, and npm in this folder.
+
+### Git author of a repository
+
+Date: 2026-11-13.
+
+- A repository in `factory.yaml` can set its own `gitAuthor`. The factory uses it for the spec commit and for the commits of the agent in this repository.
+- If the repository has no `gitAuthor`, the factory uses `gitAuthor` from the top level.
+- Reason: a corporate repository needs the corporate email of the author. A personal repository keeps the personal email.
 
 ### Claude Code agent
 

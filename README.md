@@ -41,7 +41,13 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
    pnpm images
    ```
 
-   The images are `factory/agent-base:1` (Node.js, Git, Claude Code, and `mermaid-check`) and `factory/agent-rust-tauri:1` (Rust, pnpm, and the Tauri libraries for `akuchin/kknow`). A remote runner host needs the same images.
+   The images are:
+
+   - `factory/agent-base:1`: Node.js, Git, Claude Code, and `mermaid-check`.
+   - `factory/agent-rust-tauri:1`: Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
+   - `factory/agent-akamai:1`: Python 3.12 with uv, Terraform, and shellcheck for the Akamai repositories of `your-org`.
+
+   A remote runner host needs the same images.
 
 ### Add a repository
 
@@ -53,6 +59,9 @@ repositories:
     tokenEnv: KKNOW_GITHUB_TOKEN   # the NAME of the variable with the GitHub token, not the token
     label: factory                 # the factory takes the issues with this label. Default: factory
     environment: rust-tauri        # a template from "environments". No value: the image from claude.image
+    gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
+      name: Your Name
+      email: you@example.com
 
 environments:
   rust-tauri:

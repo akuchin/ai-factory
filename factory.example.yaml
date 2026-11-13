@@ -36,12 +36,25 @@ environments:
         path: /cache
       - name: factory-cargo-registry
         path: /usr/local/cargo/registry
+  # Python 3.12 with uv, Terraform, shellcheck: the Akamai repositories of your-org.
+  akamai-tools:
+    image: factory/agent-akamai:1
+    volumes:
+      - name: factory-cache-akamai
+        path: /cache
 
 repositories:
   - repo: akuchin/kknow
     tokenEnv: KKNOW_GITHUB_TOKEN
     label: factory
     environment: rust-tauri
+  # - repo: your-org/edge-tools
+  #   tokenEnv: AKAMAI_TOOLS_GITHUB_TOKEN
+  #   environment: akamai-tools
+  #   # The Git author of this repository. No value: gitAuthor above.
+  #   gitAuthor:
+  #     name: Your Name
+  #     email: you@company.example
 
 runners:
   # host: "local" or "ssh://user@host". A remote host needs Docker and the same images.

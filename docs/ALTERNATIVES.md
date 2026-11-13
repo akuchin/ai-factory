@@ -31,6 +31,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | Manual spec approval with no setting | Approach, stage 3 HITL | Not selected |
 | "Cancel" only in `needs_spec_change` | Approach, stage 3 cancel | Not selected |
 | `patched()` or a second workflow type for stage 2 tasks | Approach, stage 3 deployment | Not selected |
+| mise in the agent image, one image for each Akamai repository | Approach, Akamai image | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -196,3 +197,11 @@ The author compared four layouts as mock-ups and selected "Inbox" with a switch 
 
 - A kanban with groups of phases and narrow empty columns. Not selected: the tasks that wait for a person are still one column among many.
 - A split view: a task list on the left and the selected task on the right. Not selected for the board: the task page already shows the details. It can come back as the task page layout.
+
+## Akamai agent image
+
+Date: 2026-11-13. Source: the `mise.toml` files of the Akamai repositories.
+
+- mise in the agent image. The agent runs `mise install` from the `mise.toml` of the repository. Not selected: each run downloads the tools again or needs one more cache. The run also needs `mise trust` for a file from the task branch. The image has fixed versions, and `pnpm images` builds them one time.
+- One image for each Akamai repository. Not selected: the tools of the three repositories are small, and they are the same for most tasks. One image is easier to build and to keep on a runner host.
+- Java and the Akamai CLI in the image now. Not selected now: without `~/.edgerc` the agent cannot use them. They come with the project secrets.

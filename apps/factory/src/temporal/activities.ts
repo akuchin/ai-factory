@@ -199,7 +199,7 @@ export function createActivities(deps: Deps) {
         path,
         content: latest.content.endsWith('\n') ? latest.content : `${latest.content}\n`,
         message: `Add the approved spec v${input.version} for #${task.issueNumber}\n\nTask page: ${taskUrl(task.id)}`,
-        author: config.gitAuthor,
+        author: repo.gitAuthor ?? config.gitAuthor,
       });
       await store.setTaskBranch(task.id, branch, sha);
       await store.setApprovedSpec(task.id, input.version, path, sha);
@@ -338,7 +338,7 @@ export function createActivities(deps: Deps) {
           const branchTip = await mirror.tip(repo.repo, branch);
           const refs = [`refs/remotes/origin/${defaultBranch}`, ...(branchTip ? [`refs/heads/${branch}`] : [])];
           const bundle = await mirror.bundle(repo.repo, refs);
-          repository = { bundle, defaultBranch, baseSha, branch, branchTip, gitAuthor: config.gitAuthor };
+          repository = { bundle, defaultBranch, baseSha, branch, branchTip, gitAuthor: repo.gitAuthor ?? config.gitAuthor };
           currentBase = baseSha;
           emit('factory', {
             type: 'log',
