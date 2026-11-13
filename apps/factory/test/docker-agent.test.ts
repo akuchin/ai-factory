@@ -1,0 +1,148 @@
+/**
+ * An integration test with the real Docker runner and a fake "claude" command.
+ * It checks the full file and Git flow of a run with no model and no network.
+ * It is skipped if Docker or the image factory/agent-base:1 is not available ("pnpm images" builds it).
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { defaultPipeline, type EventBody } from '@ai-factory/shared';
+import { ClaudeCodeAgent } from '../src/agent/claude-code';
+import type { AgentInput, RepositoryInput } from '../src/agent/types';
+import { GitMirror } from '../src/git/mirror';
+import { DockerRunner } from '../src/runner/docker';
+
+const IMAGE = 'factory/agent-test:1';
+
+function dockerReady(): boolean {
+  try {
+    execFileSync('docker', ['image', 'inspect', 'factory/agent-base:1'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const FAKE_CLAUDE = `#!/bin/sh
+prompt=$(cat)
+[ -n "$TEST_CLAUDE_TOKEN" ] || { echo "no credentials" >&2; exit 3; }
+if env | grep -q GITHUB; then echo "a GitHub variable is in the container" >&2; exit 4; fi
+echo '{"type":"system","subtype":"init","model":"fake-model"}'
+case "$prompt" in
+  *"Your role: developer"*)
+    echo "hello" > hello.txt
+    git add hello.txt && git commit -q -m "Add hello.txt"
+    echo "left" > left.txt
+    printf -- '- code: added hello.txt\\n' > /work/out/notes.md
+    echo '{"outcome":"succeeded","summary":"Added hello.txt."}' > /work/out/result.json ;;
+  *"Your role: code reviewer"*)
+    git diff --stat origin/main...HEAD >&2
+    echo '[{"severity":"blocking","title":"No test","file":"hello.txt","line":1},{"severity":"strange","title":"Odd"}]' > /work/out/findings.json ;;
+esac
+echo '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git commit"}}],"usage":{"input_tokens":5,"output_tokens":2}}}'
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Finished.","total_cost_usd":0.01,"num_turns":1}'
+`;
+
+describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
+  let dir: string;
+  let origin: string;
+  const env = { ...process.env, TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin', TEST_CLAUDE_TOKEN: 'fake-token' };
+  const runner = new DockerRunner('test', 'local', 1, env);
+  let mirror: GitMirror;
+  const repoSettings = { repo: 'owner/demo', tokenEnv: 'TEST_GITHUB_TOKEN' };
+  const agent = new ClaudeCodeAgent({ credentialEnv: ['TEST_CLAUDE_TOKEN'], image: IMAGE }, env);
+
+  beforeAll(() => {
+    const b64 = Buffer.from(FAKE_CLAUDE).toString('base64');
+    execFileSync('docker', ['build', '-q', '-t', IMAGE, '-'], {
+      input: `FROM factory/agent-base:1\nUSER root\nRUN echo ${b64} | base64 -d > /usr/local/bin/claude && chmod 755 /usr/local/bin/claude\nUSER agent\n`,
+      stdio: ['pipe', 'ignore', 'inherit'],
+    });
+    dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
+    origin = join(dir, 'origin');
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: origin, stdio: 'ignore' });
+    execFileSync('git', ['init', '-q', '-b', 'main', origin]);
+    writeFileSync(join(origin, 'README.md'), '# Demo\n');
+    git('add', '.');
+    git('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'Initial commit');
+    mirror = new GitMirror(join(dir, 'data'), env, () => origin);
+  }, 120_000);
+
+  afterAll(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function runStep(role: 'code' | 'review') {
+    const p = defaultPipeline('claude-code');
+    const step = role === 'code' ? p.code : p.checks[0]!;
+    const { defaultBranch, baseSha } = await mirror.fetch(repoSettings);
+    const branch = 'factory/14';
+    const branchTip = await mirror.tip(repoSettings.repo, branch);
+    const refs = [`refs/remotes/origin/${defaultBranch}`, ...(branchTip ? [`refs/heads/${branch}`] : [])];
+    const repository: RepositoryInput = {
+      bundle: await mirror.bundle(repoSettings.repo, refs),
+      defaultBranch,
+      baseSha,
+      branch,
+      branchTip,
+      gitAuthor: { name: 'Factory Test', email: 'factory@example.com' },
+    };
+    const input: AgentInput = {
+      taskId: 1,
+      runId: `00000000-0000-0000-0000-00000000000${role === 'code' ? 1 : 2}`,
+      step,
+      round: 0,
+      attempt: 1,
+      previousOutcomes: [],
+      issue: { repo: 'owner/demo', number: 14, title: 'Add hello', body: 'Add hello.txt', url: 'https://example.com/14', comments: [], readAt: '' },
+      checkpoint: null,
+      findings: [],
+      spec: '# Spec\n\nR1: hello.txt exists.\n',
+      repository,
+    };
+    const events: EventBody[] = [];
+    const ws = await runner.start({ taskId: 1, runId: input.runId, image: IMAGE, env: {} }, (_s, e) => events.push(e));
+    try {
+      const result = await agent.run(input, { runner, workspace: ws, emit: (_s, e) => events.push(e), signal: new AbortController().signal });
+      return { result, events, branch };
+    } finally {
+      await runner.remove(ws);
+    }
+  }
+
+  it('runs the code step and returns the commits as a bundle', async () => {
+    const { result, events, branch } = await runStep('code');
+    expect(result.error).toBeUndefined();
+    expect(result.outcome).toBe('succeeded');
+    expect(result.summary).toBe('Added hello.txt.');
+    expect(new TextDecoder().decode(result.checkpoint!)).toContain('added hello.txt');
+    expect(result.usage.costUsd).toBe(0.01);
+    expect(events.some((e) => e.type === 'tool.call' && e.name === 'Bash')).toBe(true);
+
+    const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
+    const commits = await mirror.log(repoSettings.repo, 'refs/remotes/origin/main', branch);
+    expect(commits.map((c) => c.subject)).toEqual(['Add hello.txt', 'Add the changes that the agent did not commit']);
+    expect(commits.at(-1)!.sha).toBe(head);
+    const author = execFileSync('git', ['log', '-1', '--format=%an <%ae>', head], { cwd: mirror.path(repoSettings.repo) }).toString().trim();
+    expect(author).toBe('Factory Test <factory@example.com>');
+  }, 120_000);
+
+  it('runs the review step on the task branch and reads the findings', async () => {
+    const { result, events } = await runStep('review');
+    expect(result.outcome).toBe('succeeded');
+    expect(result.findings).toEqual([
+      { source: 'review', severity: 'blocking', title: 'No test', file: 'hello.txt', line: 1 },
+      { source: 'review', severity: 'info', title: 'Odd' },
+    ]);
+    expect(result.checkpoint).toBeNull();
+    // The diff on stderr shows that the container has the task branch with the commits of the code step.
+    expect(events.some((e) => e.type === 'log' && e.text.includes('hello.txt'))).toBe(true);
+  }, 120_000);
+
+  it('removes the containers of the runs', async () => {
+    expect(await runner.listOrphans(new Set())).toEqual([]);
+  });
+});

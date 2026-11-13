@@ -26,10 +26,11 @@ export class RunnerPool {
   }
 
   /** Waits for a free slot. The callback runs while the run waits, for example to send a heartbeat. */
-  async acquire(signal: AbortSignal, onWait: () => void): Promise<Lease> {
+  async acquire(signal: AbortSignal, onWait: () => void, accepts: (r: Runner) => boolean = () => true): Promise<Lease> {
+    if (!this.runners.some(accepts)) throw new Error('No runner in factory.yaml can run this agent.');
     for (;;) {
       const runner = this.runners
-        .filter((r) => (this.busy.get(r.name) ?? 0) < r.slots)
+        .filter((r) => accepts(r) && (this.busy.get(r.name) ?? 0) < r.slots)
         .sort((a, b) => (this.busy.get(a.name) ?? 0) - (this.busy.get(b.name) ?? 0))[0];
       if (runner) {
         const n = (this.busy.get(runner.name) ?? 0) + 1;

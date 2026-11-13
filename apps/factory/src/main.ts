@@ -1,16 +1,19 @@
 import { fileURLToPath } from 'node:url';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
+import { ClaudeCodeAgent } from './agent/claude-code';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
 import { loadConfig } from './config';
 import { migrate } from './db/migrations';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
-import { GitHubReader } from './github/github';
+import { GitMirror } from './git/mirror';
+import { GitHubClient } from './github/github';
 import { startHttpServer } from './http/server';
 import { Poller } from './poller';
 import { RunnerPool } from './runner/pool';
+import { DockerRunner } from './runner/docker';
 import { SimulatedRunner } from './runner/simulated';
 import type { Runner } from './runner/types';
 import { closeInterruptedLogs, createActivities } from './temporal/activities';
@@ -40,18 +43,35 @@ async function main() {
   await store.syncRepositories(config.repositories);
 
   const redactor = new Redactor(config.secretEnvNames);
-  const github = new GitHubReader();
-  const runners: Runner[] = config.runners.map((r) => new SimulatedRunner(r.name, r.host, r.slots));
+  const github = new GitHubClient(config.github.write);
+  log('main', `Agent: ${config.agent}. GitHub writes: ${config.github.write ? 'on' : 'off'}.`);
+  const mirror = new GitMirror(config.dataDir);
+  const runners: Runner[] = config.runners.map((r) =>
+    r.type === 'docker' ? new DockerRunner(r.name, r.host, r.slots) : new SimulatedRunner(r.name, r.host, r.slots),
+  );
+  for (const r of runners) {
+    const h = await r.health();
+    log('main', `Runner ${r.name} (${r.type}, ${r.host}): ${h.ok ? 'ok' : 'not available'}. ${h.detail}`);
+  }
   await store.syncRunners(runners.map((r) => ({ name: r.name, type: r.type, host: r.host, slots: r.slots })));
   const pool = new RunnerPool(runners, store);
-  const agents: Record<string, Agent> = { simulated: new SimulatedAgent(config.simulation.stepSeconds) };
+  const agents: Record<string, Agent> = {
+    simulated: new SimulatedAgent(config.simulation.stepSeconds),
+    'claude-code': new ClaudeCodeAgent({ ...config.claude }),
+  };
 
   // This process runs no agent now. All "running" runs belong to a stopped process.
   const interrupted = await store.markAllInterrupted();
   if (interrupted.length) log('main', `Marked ${interrupted.length} runs as interrupted.`);
   closeInterruptedLogs(interrupted, redactor);
   for (const r of runners) {
-    for (const ws of await r.listOrphans(new Set())) await r.remove(ws);
+    try {
+      const orphans = await r.listOrphans(new Set());
+      for (const ws of orphans) await r.remove(ws);
+      if (orphans.length) log('main', `Removed ${orphans.length} orphan workspaces on ${r.name}.`);
+    } catch (err) {
+      log('main', `Cannot remove the orphan workspaces on ${r.name}: ${errorMessage(err)}`);
+    }
   }
 
   const connection = await retry('Temporal', () => Connection.connect({ address: config.temporalAddress }));
@@ -64,7 +84,7 @@ async function main() {
     namespace: config.temporal.namespace,
     taskQueue: config.temporal.taskQueue,
     workflowsPath: fileURLToPath(new URL('./temporal/workflows.ts', import.meta.url)),
-    activities: createActivities({ config, store, github, pool, agents, redactor }),
+    activities: createActivities({ config, store, github, mirror, pool, agents, redactor }),
     // Runs wait for a runner slot inside the activity, so this limit can be above the slot count.
     maxConcurrentActivityTaskExecutions: 50,
     shutdownGraceTime: '3 seconds',

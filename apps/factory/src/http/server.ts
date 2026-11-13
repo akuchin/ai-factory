@@ -121,6 +121,7 @@ export async function startHttpServer(deps: ServerDeps) {
       ...task,
       runs: await store.listRuns(task.id),
       checkpointVersion: await store.checkpointVersion(task.id),
+      spec: await store.latestSpec(task.id),
     };
     return detail;
   });

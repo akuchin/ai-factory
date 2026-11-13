@@ -23,6 +23,13 @@ export interface TaskDto {
   createdAt: string;
   updatedAt: string;
   finishedAt: string | null;
+  /** The task branch, for example factory/14. null before the first code step. */
+  branch: string | null;
+  headSha: string | null;
+  prNumber: number | null;
+  prUrl: string | null;
+  /** The status label that the factory set on the issue last. */
+  statusLabel: string | null;
 }
 
 export interface RunDto {
@@ -46,6 +53,8 @@ export interface RunDto {
 export interface TaskDetailDto extends TaskDto {
   runs: RunDto[];
   checkpointVersion: number;
+  /** The last spec version. */
+  spec: { version: number; content: string } | null;
 }
 
 /** The small state answer for status badges and other tools. */

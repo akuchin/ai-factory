@@ -12,6 +12,20 @@ export interface IssueSnapshot {
   readAt: string;
 }
 
+/** The repository of the task. The factory gives it as a git bundle, so the container needs no GitHub token. */
+export interface RepositoryInput {
+  /** The full history of the base branch and of the task branch, if it exists. */
+  bundle: Uint8Array;
+  defaultBranch: string;
+  /** The commit of the base branch that this run uses. */
+  baseSha: string;
+  /** The task branch, for example factory/14. */
+  branch: string;
+  /** The commit of the task branch before the run, or null if the branch does not exist yet. */
+  branchTip: string | null;
+  gitAuthor: { name: string; email: string };
+}
+
 export interface AgentInput {
   taskId: number;
   runId: string;
@@ -27,6 +41,10 @@ export interface AgentInput {
   checkpoint: Uint8Array | null;
   /** The blocking findings of the last review round. Only the code step gets them. */
   findings: Finding[];
+  /** The last spec version, or null before the spec step. */
+  spec: string | null;
+  /** Only for agents with needsRepository. */
+  repository?: RepositoryInput;
 }
 
 export interface AgentContext {
@@ -47,13 +65,19 @@ export interface AgentResult {
   findings: Finding[];
   usage: Usage;
   error?: string;
+  /** The new commits of the task branch as a git bundle. The factory imports them. */
+  branchBundle?: Uint8Array;
 }
 
 /**
- * A coding agent. Claude Code is the first real implementation (stage 2).
+ * A coding agent. Claude Code is the first real implementation.
  * The agent copies its input into the workspace, runs there, and copies the result out.
  */
 export interface Agent {
   readonly id: string;
+  /** true: the factory gives the agent the repository as a bundle. */
+  readonly needsRepository: boolean;
+  /** The container image when the repository has no environment in factory.yaml. */
+  readonly defaultImage: string;
   run(input: AgentInput, ctx: AgentContext): Promise<AgentResult>;
 }

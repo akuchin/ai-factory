@@ -13,11 +13,13 @@ import {
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
-import type { Agent, AgentResult } from '../agent/types';
+import type { Agent, AgentResult, RepositoryInput } from '../agent/types';
 import type { Config } from '../config';
 import type { Store } from '../db/store';
 import { Redactor, RunEventLog, runLogPath } from '../events/log';
-import type { GitHubReader } from '../github/github';
+import type { GitMirror } from '../git/mirror';
+import type { GitHubClient } from '../github/github';
+import { prBody } from '../github/pr';
 import type { RunnerPool } from '../runner/pool';
 import { errorMessage, log } from '../util';
 
@@ -32,11 +34,17 @@ export interface StepResult {
 export interface Deps {
   config: Config;
   store: Store;
-  github: GitHubReader;
+  github: GitHubClient;
+  mirror: GitMirror;
   pool: RunnerPool;
   agents: Record<string, Agent>;
   redactor: Redactor;
 }
+
+/** The task branch of an issue. */
+export const branchFor = (issueNumber: number) => `factory/${issueNumber}`;
+
+const dec = new TextDecoder();
 
 type AbortReason = 'stop' | 'shutdown' | 'time_limit' | 'cost_limit';
 
@@ -56,7 +64,37 @@ export function closeInterruptedLogs(paths: string[], redactor: Redactor): void 
 }
 
 export function createActivities(deps: Deps) {
-  const { config, store, github, pool, agents, redactor } = deps;
+  const { config, store, github, mirror, pool, agents, redactor } = deps;
+  const taskUrl = (taskId: number) => `${config.publicUrl.replace(/\/$/, '')}/tasks/${taskId}`;
+  const repoOf = (repo: string) => {
+    const r = config.repositories.find((x) => x.repo === repo);
+    if (!r) throw ApplicationFailure.nonRetryable(`The repository ${repo} is not in factory.yaml.`);
+    return r;
+  };
+
+  /** Sets the status label and adds a comment on a failure. A GitHub error does not stop the task. */
+  async function publishStatus(taskId: number, state: TaskState, error?: string): Promise<void> {
+    if (!github.write) return;
+    const task = await store.getTask(taskId);
+    if (!task) return;
+    const repo = repoOf(task.repo);
+    const label = TASK_STATE_INFO[state].label;
+    try {
+      if (task.statusLabel !== label) {
+        await github.setStatusLabel(repo, task.issueNumber, label);
+        await store.setStatusLabel(taskId, label);
+      }
+      if (state === 'failed') {
+        await github.comment(
+          repo,
+          task.issueNumber,
+          `AI Factory: the task failed.\n\n> ${(error ?? 'No detail.').replace(/\n/g, '\n> ')}\n\nThe task page has the log and a "Retry" button: ${taskUrl(taskId)}`,
+        );
+      }
+    } catch (err) {
+      log('github', `task ${taskId}: cannot publish the status "${state}": ${errorMessage(err)}`);
+    }
+  }
 
   return {
     async recordState(input: {
@@ -68,16 +106,66 @@ export function createActivities(deps: Deps) {
       error?: string;
     }): Promise<void> {
       await store.setTaskState(input.taskId, { ...input, final: TASK_STATE_INFO[input.state].final });
+      // The PR activity publishes "pr_ready" with the PR link.
+      if (input.state !== 'pr_ready') await publishStatus(input.taskId, input.state, input.error);
     },
 
-    /** Stage 1 opens no PR. It records what a real run would do. */
+    /**
+     * Pushes the task branch and opens the PR. With github.write: false, or with no branch
+     * (the simulated agent), it only records what a real run would do.
+     */
     async openPullRequest(input: { taskId: number; draft: boolean; findings: Finding[] }): Promise<{ note: string }> {
       const blocking = input.findings.filter((f) => f.severity === 'blocking').length;
       const notes = input.findings.length - blocking;
-      const note = input.draft
-        ? `Simulated draft PR. Open findings: ${blocking}. Review notes: ${notes}.`
-        : `Simulated PR. Review notes: ${notes}.`;
-      log('pr', `task ${input.taskId}: ${note}`);
+      const task = await store.getTask(input.taskId);
+      if (!task) throw ApplicationFailure.nonRetryable(`Task ${input.taskId} does not exist.`);
+
+      if (!github.write || !task.branch) {
+        const why = !task.branch ? 'no task branch' : 'GitHub writes are off';
+        const note = input.draft
+          ? `Simulated draft PR (${why}). Open findings: ${blocking}. Review notes: ${notes}.`
+          : `Simulated PR (${why}). Review notes: ${notes}.`;
+        log('pr', `task ${input.taskId}: ${note}`);
+        return { note };
+      }
+
+      const repo = repoOf(task.repo);
+      const { defaultBranch } = await mirror.fetch(repo);
+      await mirror.push(repo, task.branch);
+      const commits = await mirror.log(repo.repo, `refs/remotes/origin/${defaultBranch}`, task.branch);
+      const runs = await store.listRuns(task.id);
+      const lastCode = runs.filter((r) => r.role === 'code' && r.state === 'succeeded').at(-1);
+      const pr = await github.upsertPullRequest(repo, {
+        head: task.branch,
+        base: defaultBranch,
+        title: task.title,
+        draft: input.draft,
+        body: prBody({
+          issueNumber: task.issueNumber,
+          taskUrl: taskUrl(task.id),
+          draft: input.draft,
+          codeSummary: lastCode?.summary ?? null,
+          findings: input.findings,
+          spec: await store.latestSpec(task.id),
+          commits,
+        }),
+      });
+      await store.setTaskPr(task.id, pr.number, pr.url);
+      try {
+        await github.setStatusLabel(repo, task.issueNumber, TASK_STATE_INFO.pr_ready.label);
+        await store.setStatusLabel(task.id, TASK_STATE_INFO.pr_ready.label);
+        if (pr.created) {
+          await github.comment(
+            repo,
+            task.issueNumber,
+            `AI Factory opened ${input.draft ? 'a draft PR' : 'a PR'}: ${pr.url}\n\nTask page: ${taskUrl(task.id)}`,
+          );
+        }
+      } catch (err) {
+        log('github', `task ${task.id}: cannot publish the PR status: ${errorMessage(err)}`);
+      }
+      const note = `${input.draft ? 'Draft PR' : 'PR'} #${pr.number}. Open findings: ${input.draft ? blocking : 0}. Review notes: ${notes}.`;
+      log('pr', `task ${task.id}: ${note} ${pr.url}`);
       return { note };
     },
 
@@ -88,8 +176,8 @@ export function createActivities(deps: Deps) {
 
       const task = await store.getTask(taskId);
       if (!task) throw ApplicationFailure.nonRetryable(`Task ${taskId} does not exist.`);
-      const repo = config.repositories.find((r) => r.repo === task.repo);
-      if (!repo) throw ApplicationFailure.nonRetryable(`The repository ${task.repo} is not in factory.yaml.`);
+      const repo = repoOf(task.repo);
+      const environment = repo.environment ? config.environments[repo.environment] : undefined;
       const agent = agents[step.agent];
       if (!agent) throw ApplicationFailure.nonRetryable(`The agent "${step.agent}" does not exist.`);
 
@@ -133,20 +221,54 @@ export function createActivities(deps: Deps) {
       let thrown: unknown = null;
       let lease: Awaited<ReturnType<RunnerPool['acquire']>> | null = null;
       try {
+        // The factory gets the repository from GitHub. The container gets only a bundle and no GitHub token.
+        let repository: RepositoryInput | undefined;
+        if (agent.needsRepository) {
+          const { defaultBranch, baseSha } = await mirror.fetch(repo);
+          const branch = branchFor(task.issueNumber);
+          const branchTip = await mirror.tip(repo.repo, branch);
+          const refs = [`refs/remotes/origin/${defaultBranch}`, ...(branchTip ? [`refs/heads/${branch}`] : [])];
+          const bundle = await mirror.bundle(repo.repo, refs);
+          repository = { bundle, defaultBranch, baseSha, branch, branchTip, gitAuthor: config.gitAuthor };
+          emit('factory', {
+            type: 'log',
+            level: 'info',
+            text: `Repository: ${defaultBranch} at ${baseSha.slice(0, 7)}, branch ${branch} ${
+              branchTip ? `at ${branchTip.slice(0, 7)}` : '(new)'
+            }. Bundle: ${(bundle.length / 1024 / 1024).toFixed(1)} MB.`,
+          });
+        }
+
         emit('factory', { type: 'log', level: 'info', text: `Waiting for a free runner slot.` });
-        lease = await pool.acquire(abort.signal, () => ctx.heartbeat({ runId }));
+        lease = await pool.acquire(
+          abort.signal,
+          () => ctx.heartbeat({ runId }),
+          (r) => (agent.needsRepository ? r.type === 'docker' : true),
+        );
         const runner = lease.runner;
         await store.setRunRunner(runId, runner.name);
         emit('factory', { type: 'run.started', step: step.name, role: step.role, agent: agent.id, runner: runner.name, round, attempt });
 
         const checkpoint = await store.latestCheckpoint(taskId);
+        const spec = step.role === 'spec' ? null : await store.latestSpec(taskId);
         emit('factory', {
           type: 'log',
           level: 'info',
-          text: checkpoint ? `Input: issue text, checkpoint v${checkpoint.version}.` : 'Input: issue text, no checkpoint.',
+          text: `Input: issue text, ${checkpoint ? `checkpoint v${checkpoint.version}` : 'no checkpoint'}, ${
+            spec ? `spec v${spec.version}` : 'no spec'
+          }${input.findings.length ? `, ${input.findings.length} findings` : ''}.`,
         });
 
-        const workspace = await runner.start({ taskId, runId, image: 'factory/agent:simulated', env: {} }, emit);
+        const workspace = await runner.start(
+          {
+            taskId,
+            runId,
+            image: environment?.image ?? agent.defaultImage,
+            env: {},
+            volumes: environment?.volumes ?? [],
+          },
+          emit,
+        );
         try {
           result = await agent.run(
             {
@@ -159,6 +281,8 @@ export function createActivities(deps: Deps) {
               issue,
               checkpoint: checkpoint?.content ?? null,
               findings: input.findings,
+              spec: spec?.content ?? null,
+              repository,
             },
             { runner, workspace, emit, signal: abort.signal },
           );
@@ -207,6 +331,25 @@ export function createActivities(deps: Deps) {
         // An infrastructure error. Temporal starts the step again.
         await finish('failed', 'failed', { error: `Infrastructure error: ${errorMessage(thrown)}` });
         throw thrown;
+      }
+
+      // A blocked code run keeps its commits: the person decides about the spec later.
+      const keepsWork = result.outcome === 'succeeded' || result.outcome === 'blocked';
+      try {
+        if (keepsWork && result.branchBundle) {
+          const branch = branchFor(task.issueNumber);
+          const head = await mirror.importBranch(task.repo, result.branchBundle, branch);
+          await store.setTaskBranch(taskId, branch, head);
+          emit('factory', { type: 'log', level: 'info', text: `Took the commits of the agent: ${branch} is at ${head.slice(0, 7)}.` });
+        }
+        const specFile = result.outputs['out/spec.md'];
+        if (result.outcome === 'succeeded' && step.role === 'spec' && specFile) {
+          const version = await store.saveSpec(taskId, runId, dec.decode(specFile));
+          emit('factory', { type: 'log', level: 'info', text: `Saved spec v${version}.` });
+        }
+      } catch (err) {
+        await finish('failed', 'failed', { error: `Cannot save the result: ${errorMessage(err)}` });
+        throw err;
       }
 
       if (result.outcome === 'succeeded' && result.checkpoint) {

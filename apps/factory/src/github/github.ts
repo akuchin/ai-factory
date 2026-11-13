@@ -1,5 +1,5 @@
 import { Octokit } from '@octokit/rest';
-import type { RepoCheck } from '@ai-factory/shared';
+import { type RepoCheck, TASK_STATE_INFO } from '@ai-factory/shared';
 import type { IssueSnapshot } from '../agent/types';
 import type { IssueRef } from '../db/store';
 import { errorMessage } from '../util';
@@ -10,14 +10,33 @@ export interface RepoSettings {
   label: string;
 }
 
+/** The status labels of the factory. The label "factory" that starts a task is not in this list. */
+export const STATUS_LABELS = [...new Set(Object.values(TASK_STATE_INFO).map((s) => s.label))];
+
 /**
- * Read-only access to GitHub. In stage 1 the factory sends only GET requests:
- * no comments, labels, branches, or PRs.
+ * The only write requests that the factory can send. The branch push goes through Git, not through this client.
+ * The keys are the URL templates of Octokit.
  */
-export class GitHubReader {
+const ALLOWED_WRITES = new Set([
+  'POST /repos/{owner}/{repo}/labels',
+  'POST /repos/{owner}/{repo}/issues/{issue_number}/labels',
+  'DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}',
+  'POST /repos/{owner}/{repo}/issues/{issue_number}/comments',
+  'POST /repos/{owner}/{repo}/pulls',
+  'PATCH /repos/{owner}/{repo}/pulls/{pull_number}',
+]);
+
+/**
+ * Access to GitHub. With write=false the factory sends only GET requests, as in stage 1.
+ * With write=true it can also send the requests in ALLOWED_WRITES and no others.
+ */
+export class GitHubClient {
   private readonly clients = new Map<string, { token: string; octokit: Octokit }>();
 
-  constructor(private readonly env: NodeJS.ProcessEnv = process.env) {}
+  constructor(
+    readonly write: boolean,
+    private readonly env: NodeJS.ProcessEnv = process.env,
+  ) {}
 
   private client(r: RepoSettings): Octokit {
     const token = this.env[r.tokenEnv];
@@ -29,11 +48,12 @@ export class GitHubReader {
       // A 404 is a normal answer for the checks. Do not write each request to the log.
       log: { debug: () => {}, info: () => {}, warn: console.warn, error: console.error },
     });
-    // Guard: stage 1 is read-only.
+    // Guard: only GET, and the allowed write requests when writes are on.
     octokit.hook.before('request', (options) => {
-      if (options.method !== 'GET' && options.method !== 'HEAD') {
-        throw new Error(`Stage 1 is read-only. The factory refused ${options.method} ${options.url}.`);
-      }
+      if (options.method === 'GET' || options.method === 'HEAD') return;
+      const route = `${options.method} ${options.url}`;
+      if (!this.write) throw new Error(`GitHub writes are off (github.write: false). The factory refused ${route}.`);
+      if (!ALLOWED_WRITES.has(route)) throw new Error(`The factory does not send this request: ${route}.`);
     });
     this.clients.set(r.repo, { token, octokit });
     return octokit;
@@ -69,6 +89,59 @@ export class GitHubReader {
       comments: comments.map((c) => ({ author: c.user?.login ?? 'unknown', body: c.body ?? '', createdAt: c.created_at })),
       readAt: new Date().toISOString(),
     };
+  }
+
+  // Writes. Each one needs github.write: true.
+
+  /** Sets one status label on the issue and removes the other status labels of the factory. */
+  async setStatusLabel(r: RepoSettings, issueNumber: number, label: string): Promise<void> {
+    const gh = this.client(r);
+    const where = { ...this.split(r.repo), issue_number: issueNumber };
+    const { data: current } = await gh.issues.get(where);
+    const names = current.labels.map((l) => (typeof l === 'string' ? l : (l.name ?? '')));
+    for (const old of names.filter((n) => n !== label && STATUS_LABELS.includes(n))) {
+      await gh.issues.removeLabel({ ...where, name: old }).catch((err) => {
+        if (httpStatus(err) !== 404) throw err;
+      });
+    }
+    if (names.includes(label)) return;
+    try {
+      await gh.issues.addLabels({ ...where, labels: [label] });
+    } catch (err) {
+      if (httpStatus(err) !== 422 && httpStatus(err) !== 404) throw err;
+      await this.ensureLabel(r, label);
+      await gh.issues.addLabels({ ...where, labels: [label] });
+    }
+  }
+
+  private async ensureLabel(r: RepoSettings, name: string): Promise<void> {
+    const color = name === 'factory-failed' ? 'd73a4a' : name === 'factory-pr-ready' ? '0e8a16' : 'c5def5';
+    await this.client(r)
+      .issues.createLabel({ ...this.split(r.repo), name, color, description: 'Status of the AI Factory task' })
+      .catch((err) => {
+        if (httpStatus(err) !== 422) throw err;
+      });
+  }
+
+  async comment(r: RepoSettings, issueNumber: number, body: string): Promise<void> {
+    await this.client(r).issues.createComment({ ...this.split(r.repo), issue_number: issueNumber, body });
+  }
+
+  /** Opens a PR for the branch, or updates the description of the open PR of the branch. */
+  async upsertPullRequest(
+    r: RepoSettings,
+    pr: { head: string; base: string; title: string; body: string; draft: boolean },
+  ): Promise<{ number: number; url: string; created: boolean }> {
+    const gh = this.client(r);
+    const { owner, repo } = this.split(r.repo);
+    const { data: open } = await gh.pulls.list({ owner, repo, state: 'open', head: `${owner}:${pr.head}`, per_page: 1 });
+    const existing = open[0];
+    if (existing) {
+      await gh.pulls.update({ owner, repo, pull_number: existing.number, title: pr.title, body: pr.body });
+      return { number: existing.number, url: existing.html_url, created: false };
+    }
+    const { data } = await gh.pulls.create({ owner, repo, ...pr });
+    return { number: data.number, url: data.html_url, created: true };
   }
 
   /** The four checks of the "Repositories" page. */

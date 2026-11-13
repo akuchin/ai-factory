@@ -67,6 +67,7 @@ describe('SimulatedAgent', () => {
         issue: issue(body),
         checkpoint: extra.checkpoint ?? null,
         findings: [],
+        spec: null,
       },
       { runner, workspace: ws, emit: (_s, b) => events.push(b.type), signal: new AbortController().signal },
     );
@@ -101,7 +102,7 @@ describe('SimulatedAgent', () => {
     const ac = new AbortController();
     const p = defaultPipeline('simulated');
     const promise = new SimulatedAgent(5).run(
-      { taskId: 1, runId: 'r', step: p.code, round: 0, attempt: 1, previousOutcomes: [], issue: issue(''), checkpoint: null, findings: [] },
+      { taskId: 1, runId: 'r', step: p.code, round: 0, attempt: 1, previousOutcomes: [], issue: issue(''), checkpoint: null, findings: [], spec: null },
       { runner, workspace: ws, emit: () => undefined, signal: ac.signal },
     );
     setTimeout(() => ac.abort(), 50);
