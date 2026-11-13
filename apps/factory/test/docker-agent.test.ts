@@ -87,7 +87,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function runStep(role: 'code' | 'review', opts: { branch?: string; withTools?: boolean } = {}) {
+  async function runStep(role: 'code' | 'review', opts: { branch?: string; withTools?: boolean; prepare?: string } = {}) {
     const p = defaultPipeline('claude-code');
     const step = role === 'code' ? p.code : p.checks[0]!;
     const { defaultBranch, baseSha } = await mirror.fetch(repoSettings);
@@ -124,6 +124,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       specBase: null,
       instruction: null,
       check: null,
+      prepare: opts.prepare ? { script: opts.prepare, source: '.ai-factory/prepare.sh', maxSeconds: 60 } : null,
       findings: [],
       spec: '# Spec\n\nR1: hello.txt exists.\n',
       repository,
@@ -193,6 +194,40 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(commits.at(-1)!.sha).toBe(toolsHead);
     const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/trunk..${toolsHead}`], { cwd: mirror.path(toolsSettings.repo) }).toString();
     expect(messages).not.toMatch(/co-authored-by/i);
+  }, 120_000);
+
+  it('runs the prepare script before the agent and keeps its files out of the commits', async () => {
+    const branch = 'factory/16';
+    const prepare = [
+      'mkdir -p deps tools/deps && echo x > deps/a.txt && echo y > tools/deps/b.txt',
+      'echo "$FACTORY_STEP $FACTORY_BRANCH" > /work/out/prepared.txt',
+      'echo "prepared"',
+    ].join('\n');
+    const { result, events } = await runStep('code', { branch, withTools: true, prepare });
+    expect(result.error).toBeUndefined();
+    expect(result.outcome).toBe('succeeded');
+    expect(new TextDecoder().decode(result.outputs['out/prepared.txt']!)).toBe(`code ${branch}\n`);
+    expect(events.some((e) => e.type === 'log' && e.text === '[prepare] prepared')).toBe(true);
+
+    const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
+    const mainFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/main...${head}`], { cwd: mirror.path(repoSettings.repo) }).toString();
+    expect(mainFiles).not.toContain('deps/');
+    const toolsHead = await mirror.importBranch(toolsSettings.repo, result.withBundles!['owner/tools']!, branch);
+    const toolsFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/trunk...${toolsHead}`], { cwd: mirror.path(toolsSettings.repo) }).toString();
+    expect(toolsFiles).not.toContain('deps/');
+  }, 120_000);
+
+  it('stops the run when the prepare script changes a file that Git tracks', async () => {
+    const { result } = await runStep('code', { branch: 'factory/17', prepare: 'echo changed >> README.md' });
+    expect(result.outcome).toBe('failed');
+    expect(result.error).toMatch(/prepare script .* failed with exit code 3/);
+    expect(result.error).toContain('README.md');
+  }, 120_000);
+
+  it('stops the run when the prepare script fails', async () => {
+    const { result } = await runStep('code', { branch: 'factory/18', prepare: 'echo "no network" >&2\nexit 7' });
+    expect(result.outcome).toBe('failed');
+    expect(result.error).toBe('The prepare script .ai-factory/prepare.sh failed with exit code 7: no network');
   }, 120_000);
 
   it('removes the containers of the runs', async () => {

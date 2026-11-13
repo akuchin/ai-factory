@@ -442,6 +442,8 @@ export function createActivities(deps: Deps) {
             ? { old: lastSpec.baseSha, current: currentBase }
             : null;
         const check = step.role === 'code' ? (input.check ?? null) : null;
+        // The pipeline of the task, as loadPipeline saved it. A task from before the prepare setting has no value.
+        const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
         emit('factory', {
           type: 'log',
           level: 'info',
@@ -450,6 +452,8 @@ export function createActivities(deps: Deps) {
           }${input.findings.length ? `, ${input.findings.length} findings` : ''}${comments.length ? `, ${comments.length} comments` : ''}${
             problem ? ', problem report' : ''
           }${input.instruction ? ', instruction of a person' : ''}${check ? `, check (${check.source})` : ''}${
+            prepare ? `, prepare (${prepare.source})` : ''
+          }${
             specBase ? `, base moved from ${specBase.old.slice(0, 7)}` : ''
           }.`,
         });
@@ -481,6 +485,7 @@ export function createActivities(deps: Deps) {
             specBase,
             instruction: input.instruction ?? null,
             check: check ? { script: check.script } : null,
+            prepare: agent.needsRepository ? prepare : null,
             repository,
           };
           result = await agent.run(agentInput, { runner, workspace, emit, signal: abort.signal });

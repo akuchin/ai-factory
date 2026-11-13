@@ -35,6 +35,14 @@ const FileSchema = z
       })
       .strict()
       .optional(),
+    prepare: z
+      .object({
+        /** A script in .ai-factory/ or one shell command. */
+        run: z.string().min(1),
+        maxSeconds: z.number().int().positive().max(3600).default(600),
+      })
+      .strict()
+      .optional(),
     steps: z
       .object({ spec: Step.optional(), code: Step.optional(), review: Step.optional(), qa: Step.optional() })
       .strict()
@@ -44,7 +52,7 @@ const FileSchema = z
 
 export class PipelineError extends Error {}
 
-/** True if check.run names a script file, not a shell command. */
+/** True if check.run or prepare.run names a script file, not a shell command. */
 export function isScriptPath(run: string): boolean {
   return /^\.ai-factory\/[A-Za-z0-9._/-]+$/.test(run) && !run.includes('..');
 }
@@ -95,16 +103,16 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     };
   };
 
-  let check: Pipeline['check'] = null;
-  if (f.check) {
-    if (isScriptPath(f.check.run)) {
-      const script = await o.readFile(f.check.run);
-      if (script === null) throw new PipelineError(`${PIPELINE_PATH}: the check script ${f.check.run} does not exist on the default branch.`);
-      check = { script, source: f.check.run, maxSeconds: f.check.maxSeconds };
-    } else {
-      check = { script: `#!/bin/sh\nset -e\n${f.check.run}\n`, source: 'command', maxSeconds: f.check.maxSeconds };
-    }
-  }
+  // The factory keeps the text of the script from the default branch. A change in the task branch has no effect.
+  const script = async (kind: 'check' | 'prepare', s: { run: string; maxSeconds: number } | undefined) => {
+    if (!s) return null;
+    if (!isScriptPath(s.run)) return { script: `#!/bin/sh\nset -e\n${s.run}\n`, source: 'command', maxSeconds: s.maxSeconds };
+    const text = await o.readFile(s.run);
+    if (text === null) throw new PipelineError(`${PIPELINE_PATH}: the ${kind} script ${s.run} does not exist on the default branch.`);
+    return { script: text, source: s.run, maxSeconds: s.maxSeconds };
+  };
+  const check = await script('check', f.check);
+  const prepare = await script('prepare', f.prepare);
 
   return {
     spec: step(base.spec),
@@ -115,6 +123,7 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     specPath: f.specPath ?? base.specPath,
     maxSpecChanges: f.maxSpecChanges ?? base.maxSpecChanges,
     check,
+    prepare,
     source: o.source,
   };
 }

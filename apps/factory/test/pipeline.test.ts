@@ -4,7 +4,7 @@ import { buildPrompt } from '../src/agent/prompts';
 import { buildPipeline, PipelineError, slugify, specPathFor } from '../src/pipeline/load';
 import { checkMermaid } from '../src/pipeline/mermaid';
 
-const files: Record<string, string> = { '.ai-factory/check.sh': 'cargo test\n' };
+const files: Record<string, string> = { '.ai-factory/check.sh': 'cargo test\n', '.ai-factory/prepare.sh': 'npm ci\n' };
 const opts = {
   defaultAgent: 'simulated',
   agents: ['simulated', 'claude-code'],
@@ -18,6 +18,7 @@ describe('buildPipeline', () => {
     expect(p.source).toBe('default');
     expect(p.specApproval).toBe('manual');
     expect(p.check).toBeNull();
+    expect(p.prepare).toBeNull();
     expect(p.code.agent).toBe('simulated');
   });
 
@@ -44,6 +45,23 @@ steps:
     expect(p.code).toMatchObject({ agent: 'claude-code', maxSeconds: 600, extraInstructions: 'Use clippy.' });
     expect(p.spec.agent).toBe('simulated');
     expect(p.check).toEqual({ script: 'cargo test\n', source: '.ai-factory/check.sh', maxSeconds: 600 });
+  });
+
+  it('reads the prepare script with its default limit', async () => {
+    const p = await buildPipeline('version: 1\nprepare:\n  run: .ai-factory/prepare.sh\n', opts);
+    expect(p.prepare).toEqual({ script: 'npm ci\n', source: '.ai-factory/prepare.sh', maxSeconds: 600 });
+    const cmd = await buildPipeline('version: 1\nprepare:\n  run: uv sync --frozen\n  maxSeconds: 120\n', opts);
+    expect(cmd.prepare).toMatchObject({ source: 'command', maxSeconds: 120 });
+    expect(cmd.prepare?.script).toContain('uv sync --frozen');
+    await expect(buildPipeline('version: 1\nprepare:\n  run: .ai-factory/none.sh\n', opts)).rejects.toThrow(/prepare script .* does not exist/);
+    await expect(buildPipeline('version: 1\nprepare:\n  run: x\n  maxSeconds: 7200\n', opts)).rejects.toThrow(PipelineError);
+  });
+
+  it('tells the agent that the factory prepared the workspace', () => {
+    const c = { role: 'code' as const, branch: 'factory/1', defaultBranch: 'main', round: 0, hasSpec: true, hasNotes: false, hasFindings: false,
+      comments: 0, hasProblem: false, specBase: null, hasInstruction: false, hasCheck: false };
+    expect(buildPrompt({ ...c, hasPrepare: true })).toContain('/work/in/prepare.sh');
+    expect(buildPrompt(c)).not.toContain('prepare.sh');
   });
 
   it('makes a script from a shell command', async () => {

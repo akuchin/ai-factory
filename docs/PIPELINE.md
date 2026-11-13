@@ -44,6 +44,7 @@ Each step uses the agent from `agent` in `factory.yaml`.
 | `maxFixRounds` | An integer from 0 to 10 | `3` | The maximum number of fix rounds. A fix round is one more code run after a blocking finding. See [Round limits](#round-limits). |
 | `maxSpecChanges` | An integer from 0 to 10 | `3` | The maximum number of spec changes after the code agent reports a blocking problem in the spec. After the last change, only **Continue** or **Cancel** is possible. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
+| `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
 | `steps` | An object | — | The settings of the steps. See [steps](#steps). |
 
 ### Round limits
@@ -81,6 +82,25 @@ The check runs in `/work/repo` after each successful code run:
 - The script can write `/work/out/check.json` with findings in the format of the review findings.
 - The factory runs its own copy of the script from the default branch. A change of the script in the task branch has no effect.
 
+### prepare
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `prepare.run` | A script path in `.ai-factory/`, or one shell command | — | Necessary if `prepare` is set. |
+| `prepare.maxSeconds` | An integer from 1 to 3600 | `600` | The time limit of the preparation. |
+
+The preparation makes the workspace the same in each run, so the agent does not install the tools and the dependencies itself.
+
+It runs in `/work/repo` in each run of each step (spec, code, review, and QA), after the repositories are ready and before the agent starts:
+
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, or `qa`. The script gets no credentials.
+- The file `/work/in/with.tsv` lists the checkouts of the `with` repositories, if the task has them.
+- Exit code 0 means that the preparation is done. Another exit code, or the time limit, stops the run: the run fails, and the agent does not start. **Retry** starts the step again.
+- The preparation must not change a file that Git tracks, for example a lock file. Then the run fails with the list of the files. Use the frozen mode of the package manager, for example `npm ci` or `uv sync --frozen`.
+- The new files that Git does not ignore, for example `node_modules/`, go to `.git/info/exclude`. The commits of the agent do not take them.
+- The time of the preparation is a part of the time limit of the step.
+- The factory runs its own copy of the script from the default branch, as for the check.
+
 ### steps
 
 The keys of `steps` are `spec`, `code`, `review`, and `qa`. Each step can set these keys:
@@ -99,7 +119,7 @@ The role texts of the factory are in `apps/factory/src/agent/prompts.ts`.
 
 - The set of steps and their order. You cannot add or remove a step. The `review` step and the `qa` step always run at the same time.
 - The contract part of the prompt: the files, the result format, and the rules. `instructions` replaces only the role text.
-- The source of the check script. The factory always uses the copy from the default branch.
+- The source of the check script and of the prepare script. The factory always uses the copy from the default branch.
 - The settings of `factory.yaml`, for example the container image, the runners, and `github.write`.
 
 ## Example
@@ -113,6 +133,9 @@ maxSpecChanges: 3
 check:
   run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command
   maxSeconds: 900
+prepare:
+  run: .ai-factory/prepare.sh   # before each run: tools and dependencies
+  maxSeconds: 600
 steps:
   code:
     maxMinutes: 60

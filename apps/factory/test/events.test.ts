@@ -71,6 +71,7 @@ describe('SimulatedAgent', () => {
         specBase: null,
         instruction: null,
         check: null,
+        prepare: null,
         findings: [],
         spec: null,
       },
@@ -108,7 +109,7 @@ describe('SimulatedAgent', () => {
     const p = defaultPipeline('simulated');
     const promise = new SimulatedAgent(5).run(
       { taskId: 1, runId: 'r', step: p.code, round: 0, attempt: 1, previousOutcomes: [], issue: issue(''), checkpoint: null, findings: [], spec: null,
-        comments: [], problem: null, specBase: null, instruction: null, check: null },
+        comments: [], problem: null, specBase: null, instruction: null, check: null, prepare: null },
       { runner, workspace: ws, emit: () => undefined, signal: ac.signal },
     );
     setTimeout(() => ac.abort(), 50);

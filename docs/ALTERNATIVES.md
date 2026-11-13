@@ -33,6 +33,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | `patched()` or a second workflow type for stage 2 tasks | Approach, stage 3 deployment | Not selected |
 | mise in the agent image, one image for each Akamai repository, `install.sh` at run time | Approach, Akamai image | Not selected |
 | `with` only for reading, one task for each project repository, a branch name for each repository | Approach, tasks in more than one repository | Not selected |
+| Preparation in the image, in `factory.yaml`, only in the code step, or by the agent | Approach, preparation of the workspace | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -216,3 +217,12 @@ Date: 2026-11-13.
 - `with` only for reading. The agent reads the other checkouts, but changes only the main repository. Rejected by the author: a bug in a tool repository, for example `sbx`, also needs a fix in the same task.
 - One task for each project repository, with no `with`. Not selected for the Akamai workspace: the issues are in different places, and a change of a property and an EdgeWorker needs two tasks.
 - A different branch name in each `with` repository, for example with the name of the main repository. Not selected now: one branch name is easier to read and to find. The factory refuses a repository in two places instead. If two main repositories need the same `with` repository, this can change.
+
+## Preparation of the workspace
+
+Date: 2026-11-13.
+
+- The preparation in the image. Not selected: the dependencies come from the lock files of the task branch, and the image does not contain private code.
+- The preparation in the environment template of `factory.yaml`. Not selected: the commands belong to the project, and the developers of the project change them with the code. The environment template keeps the image and the secrets.
+- The preparation only in the code step. Not selected: review and QA also run the tests.
+- The preparation by the agent, with an instruction in the prompt. Not selected: the agent can skip a step or use a different command. This is the problem that the preparation solves.
