@@ -645,7 +645,8 @@ sequenceDiagram
 - The default prompts of the four roles are in the factory code. Stage 3 reads the prompts from `.ai-factory/pipeline.yaml`.
 - The agent writes its result to `/work/out`: `result.json` (outcome and summary), `notes.md` (the checkpoint), `spec.md`, `findings.json`, and `problem.md`.
 - The review agent and the QA agent return no checkpoint. Only the spec step and the code step change the notes.
-- Claude Code gives the cost only at the end of a run. The live log shows the tokens during the run and the cost at the end. Claude Code applies the cost limit itself with `--max-budget-usd`.
+- Claude Code gives the exact cost only at the end of a run. During the run, the factory estimates the cost from the tokens and the model price. The price table is in `apps/factory/src/agent/prices.ts`. The exact cost replaces the estimate at the end.
+- The estimate is usually too low: Claude Code reports the output tokens of a message before the message ends. Claude Code applies the cost limit itself with `--max-budget-usd`. The factory also stops a run when the estimate goes above the limit.
 
 ### Spec in stage 2
 

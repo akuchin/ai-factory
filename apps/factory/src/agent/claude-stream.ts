@@ -1,4 +1,5 @@
 import { type EventBody, type Usage, ZERO_USAGE } from '@ai-factory/shared';
+import { estimateCost, type TokenCounts } from './prices';
 
 /** The last line of a Claude Code run. */
 export interface ClaudeResult {
@@ -42,18 +43,34 @@ function describeInput(input: Record<string, unknown>): string {
 export class ClaudeStreamParser {
   private readonly toolNames = new Map<string, string>();
   /** Claude Code sends one line for each content block. The blocks of one message share the usage. */
-  private readonly messageUsage = new Map<string, Omit<Usage, 'costUsd'>>();
+  private readonly messageUsage = new Map<string, TokenCounts>();
   result: ClaudeResult | null = null;
   model: string | null = null;
 
-  usage(costUsd = this.result?.costUsd ?? 0): Usage {
-    const u = { ...ZERO_USAGE, costUsd };
+  private totals(): TokenCounts {
+    const t: TokenCounts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     for (const m of this.messageUsage.values()) {
-      u.inputTokens += m.inputTokens;
-      u.outputTokens += m.outputTokens;
-      u.cacheReadTokens += m.cacheReadTokens;
+      t.input += m.input;
+      t.output += m.output;
+      t.cacheRead += m.cacheRead;
+      t.cacheWrite += m.cacheWrite;
     }
-    return u;
+    return t;
+  }
+
+  /**
+   * The usage so far. Before the result line, the cost is an estimate from the tokens and the model price.
+   * The result line gives the exact cost.
+   */
+  usage(): Usage {
+    const t = this.totals();
+    return {
+      ...ZERO_USAGE,
+      inputTokens: t.input + t.cacheWrite,
+      outputTokens: t.output,
+      cacheReadTokens: t.cacheRead,
+      costUsd: this.result ? this.result.costUsd : estimateCost(this.model, t),
+    };
   }
 
   push(line: string): EventBody[] {
@@ -78,9 +95,10 @@ export class ClaudeStreamParser {
         const m = (msg.message ?? {}) as { id?: string; content?: unknown[]; usage?: Record<string, number> };
         if (m.id && m.usage) {
           this.messageUsage.set(m.id, {
-            inputTokens: (m.usage.input_tokens ?? 0) + (m.usage.cache_creation_input_tokens ?? 0),
-            outputTokens: m.usage.output_tokens ?? 0,
-            cacheReadTokens: m.usage.cache_read_input_tokens ?? 0,
+            input: m.usage.input_tokens ?? 0,
+            output: m.usage.output_tokens ?? 0,
+            cacheRead: m.usage.cache_read_input_tokens ?? 0,
+            cacheWrite: m.usage.cache_creation_input_tokens ?? 0,
           });
         }
         for (const block of m.content ?? []) {
@@ -92,7 +110,7 @@ export class ClaudeStreamParser {
             events.push({ type: 'tool.call', callId: b.id, name: b.name, input: describeInput(b.input ?? {}) });
           }
         }
-        if (m.usage) events.push({ type: 'usage', usage: this.usage(0) });
+        if (m.usage) events.push({ type: 'usage', usage: this.usage() });
         break;
       }
       case 'user': {

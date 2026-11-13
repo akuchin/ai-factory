@@ -4,6 +4,8 @@ ARG BASE=factory/agent-base:1
 FROM ${BASE}
 
 ARG PNPM_VERSION=12.18.0
+# The version of @playwright/test in kknow. Its UI smoke tests ("pnpm ui:e2e") run in this Chromium.
+ARG PLAYWRIGHT_VERSION=1.64.1
 USER root
 
 # The system libraries of Tauri on Linux. The list is the same as in the CI of kknow.
@@ -23,5 +25,12 @@ RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile mini
  && chown -R agent:agent /usr/local/cargo /usr/local/rustup \
  && mkdir -p /usr/local/cargo/registry /cache/cargo-target /cache/pnpm-store \
  && chown -R agent:agent /usr/local/cargo/registry /cache
+
+# Chromium and its system libraries for the UI smoke tests. The folder belongs to "agent",
+# so the agent can install a different browser version if the project changes Playwright.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium \
+ && chown -R agent:agent /ms-playwright \
+ && rm -rf /var/lib/apt/lists/* /root/.npm
 
 USER agent
