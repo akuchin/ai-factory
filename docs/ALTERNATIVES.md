@@ -22,6 +22,15 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | LangChain, LangGraph | Agent framework | Not necessary |
 | Own state table | Approach, in place of a workflow engine | Rejected |
 | Agent and sandbox from zero | Approach | Rejected |
+| Full prompt in `pipeline.yaml`, prompt templates | Approach, stage 3 prompts | Rejected |
+| Spec in `.ai-factory/`, spec only in the PR or a comment | Approach, stage 3 spec storage | Rejected |
+| Comments on a text range, on a line, or on the full version | Approach, stage 3 spec comments | Not selected |
+| Check by the agent only, separate check container, GitHub CI | Approach, stage 3 check | Not selected |
+| A list of named checks | Approach, stage 3 check | Not selected. Possible later. |
+| Mermaid check only after the run, or only in the dashboard | Approach, stage 3 Mermaid check | Not selected |
+| Manual spec approval with no setting | Approach, stage 3 HITL | Not selected |
+| "Cancel" only in `needs_spec_change` | Approach, stage 3 cancel | Not selected |
+| `patched()` or a second workflow type for stage 2 tasks | Approach, stage 3 deployment | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -120,3 +129,61 @@ Why rejected:
 
 - Claude Code gives the agent, the skills, the hooks, and the tool connections.
 - The work of the factory is the task control, the runner fleet, and the status updates. No ready tool gives these parts together.
+
+## Stage 3: prompts in `pipeline.yaml`
+
+Date: 2026-11-13. The selected design is in "Prompts" in `docs/DECISIONS.md`.
+
+Full prompt in `pipeline.yaml`:
+
+- The project writes the full prompt, with the contract of the factory.
+- Why rejected: a project can break the contract by mistake. Then each run fails. Each project copies the same text. A change of the contract needs a change in each repository.
+
+Only additions to the factory prompt:
+
+- The project adds text at the end of the factory prompt. It cannot replace the role text.
+- Why not selected as the only option: a project cannot change the default rules, for example the rule for a small difference and a blocking problem. The selected design keeps this option as `extraInstructions`.
+
+Prompt template with variables, for example `{{contract}}`:
+
+- Why rejected: it needs a template engine and a validation. A template with no `{{contract}}` has the problem of the full prompt.
+
+## Stage 3: where the approved spec stays
+
+Date: 2026-11-13. The selected design is the file `specPath` in the task branch.
+
+- `.ai-factory/specs/`. Rejected: the agents must not change `.ai-factory/`, and the factory reads this folder only from the default branch. A PR that changes it looks like a change of the configuration.
+- Only the PR description and the dashboard, as in stage 2. Rejected: it does not agree with the decision to put the spec in the branch. The spec goes away with the factory database. A long spec can go above the size limit of a PR description.
+- A comment on the PR or the issue. Rejected: a comment is easy to lose and has no versions. It needs more GitHub write requests.
+
+## Stage 3: what a spec comment points to
+
+Date: 2026-11-13. The selected design is one Markdown block.
+
+- A selected text range, as in a document editor. Not selected: the position in the rendered page must map to the Markdown source. This works badly for Mermaid diagrams and tables. A new version needs a fuzzy match of the range. Possible later as an optional `quote` field of a comment.
+- A line of the Markdown source, as in a code review. Not selected: the person reads the source, not the rendered spec. The line numbers change in each version.
+- One comment for the full version. Not selected: the decisions need comments with their blocks. The agent cannot reply exactly.
+
+## Stage 3: who runs the check
+
+Date: 2026-11-13. The selected design is the check script of the project. The factory runs it in the container of the code run.
+
+- The agent only. Not selected: the factory trusts the report of the agent. The agent can report success with no test run. This is the fallback when `pipeline.yaml` has no `check`.
+- A separate check container from a clean checkout. Not selected for now: each check builds the project again. For Rust and Tauri this takes minutes, also with the cache volumes. It uses one more runner slot. Condition that can change the result: stage 4 with many runners.
+- GitHub CI on the PR. Not selected: the reaction to CI comes in stage 5. It needs `github.write: true`, and the PR opens before the check.
+- A list of named checks in `pipeline.yaml`, for example `build`, `test`, `lint`. Not selected for now: more schema and more code. One script can do the same. A list with one item is the same as the selected design, so it can come later with no break.
+
+## Stage 3: Mermaid check
+
+Date: 2026-11-13. The selected design: the agent checks itself with `mermaid-check`, and the factory checks again after the run.
+
+- Only the factory check after the run. Not selected: each error costs one full spec run. The selected design keeps this check as a guard.
+- Only the render error in the dashboard. Rejected: the person reviews a broken version. It does not agree with the decision that the factory checks the Mermaid syntax.
+
+## Stage 3: other approaches
+
+Date: 2026-11-13.
+
+- Manual spec approval with no setting. Not selected: each small task and each simulated test waits for a person. Only the owners of the repository can set `specApproval: auto`, because the factory reads `pipeline.yaml` only from the default branch.
+- "Cancel" only in `needs_spec_change`. Not selected: a task in `spec_review` or `failed` cannot end.
+- The Temporal function `patched()`, or a second workflow type, for the active tasks of stage 2. Not selected: the code keeps a branch for old workflows. For a pet project, the author finishes the old tasks before the deployment.
