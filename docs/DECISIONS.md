@@ -1,6 +1,6 @@
 # AI Factory: decisions and open questions
 
-Date: 2026-11-13. Status: stage 1 in progress.
+Date: 2026-11-13. Status: stage 2 in progress.
 
 ## Goal
 
@@ -588,6 +588,87 @@ The simulated agent reads markers in the issue text. The markers help to test th
 - `sim:review`: the review agent returns a blocking finding in the first round.
 - `sim:qa`: the QA agent returns a blocking finding in the first round.
 - `sim:loop`: the review agent always returns a blocking finding. The task goes to a draft PR at the round limit.
+
+## Stage 2 decisions
+
+Date: 2026-11-13. Status: decision. The author approved the plan of stage 2. The code follows these rules.
+
+### Repository transfer
+
+The agent container gets no GitHub token. The factory moves the code with `git bundle`.
+
+```mermaid
+sequenceDiagram
+    participant G as GitHub
+    participant F as Factory (mirror)
+    participant C as Agent container
+    F->>G: fetch the default branch (token)
+    F->>C: copy repo.bundle (default branch, task branch)
+    C->>C: agent commits on factory/<issue>
+    C-->>F: copy branch.bundle (only the new commits)
+    F->>F: import the commits to the mirror
+    F->>G: push factory/<issue>, open the PR (token)
+```
+
+- The factory keeps a bare Git mirror of each target repository in `<dataDir>/repos/`. The mirror is in the factory data volume. It is not shared with a container.
+- The token goes to Git as an HTTP header in an environment variable. It is not in the arguments, the remote address, or a file.
+- The task branch is `factory/<issue number>`. It stays in the mirror until the PR step. The next runs of the task get it in the bundle.
+- If the agent leaves changes that it did not commit, the factory script commits them with a clear message. The work does not go away.
+- The factory owns the task branch. The push uses `--force`.
+
+### Docker runner
+
+- The runner uses the `docker` command. For the host `ssh://user@host`, only `DOCKER_HOST` changes.
+- The container starts with `sleep infinity`. Each command of a run is a `docker exec`.
+- Files go in and out as tar streams through `docker cp`. The folder `/work/in` has the input, `/work/repo` has the repository, and `/work/out` has the result.
+- Each container has the label `ai-factory.run`. At the start, the factory removes each container with this label.
+- "Stop" and the limits stop the container with `docker kill`. Killing the docker client does not stop the process in the container.
+- The factory container uses the Docker socket of the host. The factory image contains `git` and the `docker` command.
+
+### Agent images
+
+- `factory/agent-base:1` contains Node.js, Git, and Claude Code with a fixed version. The user `agent` (uid 1000) runs the agent, because Claude Code refuses to skip the permission checks for root.
+- Project images start from the base image. `factory/agent-rust-tauri:1` adds Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
+- The command `pnpm images` builds the images. A remote runner host needs the same images.
+
+### Environment templates
+
+- The section `environments` in `factory.yaml` defines the image and the named volumes of each template. A repository selects a template with `environment`.
+- The volumes keep the build caches on the runner host, for example the Cargo registry, the Cargo target folder, and the pnpm store. They are not factory folders, so the copy rule stays.
+- All containers of a template share its volumes. Cargo locks its target folder, so two parallel builds wait for each other.
+- The secrets of the templates come later. The design is in the section "Secrets and tools in containers".
+
+### Claude Code agent
+
+- The command is `claude -p --output-format stream-json --verbose --dangerously-skip-permissions --max-budget-usd <step limit>`. The prompt goes through stdin.
+- The setting `claude.credentialEnv` lists the names of the credential variables. Only the `claude` command gets the values, not the container start.
+- The default prompts of the four roles are in the factory code. Stage 3 reads the prompts from `.ai-factory/pipeline.yaml`.
+- The agent writes its result to `/work/out`: `result.json` (outcome and summary), `notes.md` (the checkpoint), `spec.md`, `findings.json`, and `problem.md`.
+- The review agent and the QA agent return no checkpoint. Only the spec step and the code step change the notes.
+- Claude Code gives the cost only at the end of a run. The live log shows the tokens during the run and the cost at the end. Claude Code applies the cost limit itself with `--max-budget-usd`.
+
+### Spec in stage 2
+
+- The factory saves each spec in the table `spec_versions`. The code, review, and QA steps get the last version as `/work/in/spec.md`.
+- The factory approves the spec automatically, as in stage 1.
+- The PR description contains the spec in a collapsed block. The spec file goes to the task branch in stage 3, after the approval in the dashboard.
+
+### GitHub writes
+
+- The setting `github.write` turns the writes on. The default is `false`: the factory only reads GitHub.
+- The GitHub client sends only the write requests in a fixed list: labels, issue comments, and the create and update of a PR. It refuses all other write requests.
+- The issue has one status label at a time. The factory removes its other status labels. The label `factory` stays.
+- The factory adds a comment to the issue when a step fails and when it opens a PR. Each comment has the link to the task page.
+- An error of a label or a comment does not stop the task. The factory writes it to its log.
+- The PR title is the issue title. The description has `Closes #<issue>`, the task link, the summary, the review notes, the open findings of a draft, the commits, and the spec.
+- If the branch has an open PR, the factory updates its description and opens no second PR.
+
+### Other rules
+
+- The workflow ID is `task:<repo>#<issue>`. A closed workflow with the same ID can start again. The database keeps one task for each issue, so no duplicate task starts.
+- The first runs use one slot: all runs share the limits of one subscription.
+- A "blocked" code run keeps its commits. In stage 2 the task then goes to the state `failed`. The state `needs_spec_change` comes in stage 3.
+- `pnpm up` is the pnpm command `update`. Start the factory with `pnpm run up`.
 
 ## Alternatives considered
 

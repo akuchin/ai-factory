@@ -104,6 +104,9 @@ services:
     volumes:
       - ./factory.yaml:/config/factory.yaml:ro
       - factory-data:/data
+      # The Docker runner with host "local" starts the agent containers through the Docker socket of the host.
+      # Caution: access to this socket gives root access to the host. Keep the dashboard on 127.0.0.1.
+      - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "127.0.0.1:8080:8080"
     healthcheck:
