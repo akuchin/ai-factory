@@ -554,6 +554,8 @@ In stage 1, the factory does not set labels in GitHub. The spec step approves th
 - Completed steps do not run again.
 - If the factory stops during a run, Temporal starts the step again as a new run. The old run gets the state `interrupted`. Its log file stays.
 - A new run uses the last checkpoint. This is the same rule as for a retry.
+- The worker sends a heartbeat each second. "Stop" and a lost worker show with the next heartbeat. The default interval of the SDK was 12 seconds.
+- Known limit: the factory does not add the cost of an interrupted run to the task. The log file keeps the last usage event of the run.
 
 ### Tasks and issues
 
