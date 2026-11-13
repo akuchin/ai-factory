@@ -1,0 +1,110 @@
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { defaultPipeline, type RunEvent } from '@ai-factory/shared';
+import { LogTail, Redactor, RunEventLog } from '../src/events/log';
+import { SimulatedAgent } from '../src/agent/simulated';
+import { SimulatedRunner } from '../src/runner/simulated';
+import type { IssueSnapshot } from '../src/agent/types';
+
+const dir = () => mkdtempSync(join(tmpdir(), 'factory-test-'));
+
+describe('RunEventLog', () => {
+  it('numbers events, hides secrets, and continues the numbers after a reopen', async () => {
+    const path = join(dir(), 'run.jsonl');
+    const redactor = new Redactor(['MY_TOKEN'], { MY_TOKEN: 'ghp_secret_value_123' });
+    const log = new RunEventLog(path, 7, 'run-1', redactor);
+    log.emit('agent', { type: 'log', level: 'info', text: 'token ghp_secret_value_123 here' });
+    log.emit('agent', { type: 'message', role: 'assistant', text: 'hello' });
+    expect(readFileSync(path, 'utf8')).not.toContain('ghp_secret_value_123');
+
+    const again = new RunEventLog(path, 7, 'run-1', redactor);
+    again.emit('factory', { type: 'log', level: 'info', text: 'after restart' });
+
+    const events = await new LogTail(path).read();
+    expect(events.map((e) => e.seq)).toEqual([1, 2, 3]);
+    expect(events[0]).toMatchObject({ v: 1, taskId: 7, runId: 'run-1', source: 'agent', text: 'token *** here' });
+  });
+
+  it('reads only complete new lines', async () => {
+    const path = join(dir(), 'run.jsonl');
+    const log = new RunEventLog(path, 1, 'r', new Redactor([]));
+    const tail = new LogTail(path);
+    log.emit('agent', { type: 'log', level: 'info', text: 'a' });
+    expect((await tail.read()).length).toBe(1);
+    expect((await tail.read()).length).toBe(0);
+    log.emit('agent', { type: 'log', level: 'info', text: 'b' });
+    expect((await tail.read()).map((e) => (e as RunEvent & { text: string }).text)).toEqual(['b']);
+  });
+});
+
+describe('SimulatedAgent', () => {
+  const issue = (body: string): IssueSnapshot => ({
+    repo: 'a/b',
+    number: 1,
+    title: 'T',
+    body,
+    url: 'u',
+    comments: [],
+    readAt: new Date().toISOString(),
+  });
+
+  async function run(role: 'spec' | 'code' | 'review' | 'qa', body: string, extra: { round?: number; previousOutcomes?: never[] | ('failed')[]; checkpoint?: Uint8Array } = {}) {
+    const runner = new SimulatedRunner('sim', 'local', 1);
+    const events: string[] = [];
+    const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
+    const p = defaultPipeline('simulated');
+    const step = [p.spec, p.code, ...p.checks].find((s) => s.role === role)!;
+    const result = await new SimulatedAgent(0.05).run(
+      {
+        taskId: 1,
+        runId: 'r',
+        step,
+        round: extra.round ?? 0,
+        attempt: 1,
+        previousOutcomes: extra.previousOutcomes ?? [],
+        issue: issue(body),
+        checkpoint: extra.checkpoint ?? null,
+        findings: [],
+      },
+      { runner, workspace: ws, emit: (_s, b) => events.push(b.type), signal: new AbortController().signal },
+    );
+    return { result, events };
+  }
+
+  it('returns a checkpoint that grows with each step', async () => {
+    const first = await run('spec', 'text');
+    expect(first.result.outcome).toBe('succeeded');
+    const second = await run('code', 'text', { checkpoint: first.result.checkpoint! });
+    const notes = new TextDecoder().decode(second.result.checkpoint!);
+    expect(notes.split('\n')).toHaveLength(2);
+    expect(second.events).toContain('usage');
+    expect(second.result.usage.costUsd).toBeGreaterThan(0);
+  });
+
+  it('fails the code step one time with sim:fail', async () => {
+    expect((await run('code', 'sim:fail')).result.outcome).toBe('failed');
+    expect((await run('code', 'sim:fail', { previousOutcomes: ['failed'] })).result.outcome).toBe('succeeded');
+  });
+
+  it('returns a blocking review finding only in the first round with sim:review', async () => {
+    const r0 = await run('review', 'sim:review');
+    expect(r0.result.findings.some((f) => f.severity === 'blocking')).toBe(true);
+    const r1 = await run('review', 'sim:review', { round: 1 });
+    expect(r1.result.findings.some((f) => f.severity === 'blocking')).toBe(false);
+  });
+
+  it('stops when the signal aborts', async () => {
+    const runner = new SimulatedRunner('sim', 'local', 1);
+    const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
+    const ac = new AbortController();
+    const p = defaultPipeline('simulated');
+    const promise = new SimulatedAgent(5).run(
+      { taskId: 1, runId: 'r', step: p.code, round: 0, attempt: 1, previousOutcomes: [], issue: issue(''), checkpoint: null, findings: [] },
+      { runner, workspace: ws, emit: () => undefined, signal: ac.signal },
+    );
+    setTimeout(() => ac.abort(), 50);
+    await expect(promise).rejects.toThrow(/cancelled/);
+  });
+});
