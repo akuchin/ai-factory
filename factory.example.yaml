@@ -36,7 +36,7 @@ environments:
         path: /cache
       - name: factory-cargo-registry
         path: /usr/local/cargo/registry
-  # Python 3.12 with uv, Terraform, shellcheck: the Akamai repositories of your-org.
+  # The Akamai repositories of your-org: uv, Python 3.12, Terraform, Java 17, the Akamai CLI, sbx.
   akamai-tools:
     image: factory/agent-akamai:1
     volumes:

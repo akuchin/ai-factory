@@ -9,7 +9,7 @@
   "scripts": {
     "up": "docker compose up -d --build --wait",
     "down": "docker compose down",
-    "images": "docker build -f infra/images/agent-base/Dockerfile -t factory/agent-base:1 . && docker build -t factory/agent-rust-tauri:1 infra/images/agent-rust-tauri && docker build -t factory/agent-akamai:1 infra/images/agent-akamai",
+    "images": "docker build -f infra/images/agent-base/Dockerfile -t factory/agent-base:1 . && docker build -t factory/agent-rust-tauri:1 infra/images/agent-rust-tauri && docker build --secret id=github_token,env=AKAMAI_TOOLS_GITHUB_TOKEN --build-arg WORKSPACE_REV=$(date +%Y%m%d) -t factory/agent-akamai:1 infra/images/agent-akamai",
     "logs": "docker compose logs -f factory",
     "restart:factory": "docker compose restart factory",
     "dev:dashboard": "pnpm --filter @ai-factory/dashboard dev",
