@@ -2,7 +2,7 @@
 
 AI Factory moves a task from a tracker issue to a pull request. It starts coding agents in containers and updates the task status.
 
-Status: design. No code exists.
+Status: stage 1. The dashboard and the control plane work with a simulated agent and runner. `README.md` tells how to start the factory.
 
 ## Read first
 

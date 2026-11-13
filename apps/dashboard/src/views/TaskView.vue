@@ -114,9 +114,9 @@ function runMs(r: TaskDetailDto['runs'][number]) {
         <span class="sub small">fix round {{ task.round }} · checkpoint v{{ task.checkpointVersion }}</span>
       </div>
       <div class="card stat">
-        <span class="sub">Agent time</span>
+        <span class="sub">Agent run time</span>
         <b>{{ duration(workMs) }}</b>
-        <span class="sub small">wall time {{ duration(wallMs) }}</span>
+        <span class="sub small">sum of runs · wall time {{ duration(wallMs) }}</span>
       </div>
       <div class="card stat">
         <span class="sub">Cost <span class="small">(test values)</span></span>

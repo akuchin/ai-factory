@@ -102,6 +102,12 @@ export class Store {
 
   /** Creates the task if it does not exist. Returns the task ID and whether its workflow started. */
   async ensureTask(repo: string, issue: IssueRef, workflowId: string): Promise<{ id: number; workflowStarted: boolean }> {
+    // Read first. An insert with "on conflict" uses a sequence value on each poll.
+    const existing = await this.pool.query(
+      `update tasks set title = $3 where repo = $1 and issue_number = $2 returning id, workflow_started`,
+      [repo, issue.number, issue.title],
+    );
+    if (existing.rows[0]) return { id: existing.rows[0].id, workflowStarted: existing.rows[0].workflow_started };
     const { rows } = await this.pool.query(
       `insert into tasks (repo, issue_number, title, issue_url, workflow_id, state)
        values ($1, $2, $3, $4, $5, 'queued')

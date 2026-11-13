@@ -56,7 +56,7 @@ function workMs(t: TaskDto): number {
         <div v-if="t.error && TASK_STATE_INFO[t.state].column === 'attention'" class="task-error">{{ t.error }}</div>
         <div v-if="t.note" class="sub note">{{ t.note }}</div>
         <div class="task-meta">
-          <span title="Agent run time">⏱ {{ duration(workMs(t)) }}</span>
+          <span title="The sum of the agent run times">⏱ {{ duration(workMs(t)) }}</span>
           <span title="Cost (test values)">{{ cost(t.costUsd) }}</span>
           <span class="sub" :title="t.updatedAt">{{ ago(t.updatedAt, now) }}</span>
         </div>
@@ -69,7 +69,7 @@ function workMs(t: TaskDto): number {
 <style scoped>
 .board {
   display: grid;
-  grid-template-columns: repeat(8, minmax(220px, 1fr));
+  grid-template-columns: repeat(8, minmax(180px, 1fr));
   gap: 12px;
   overflow-x: auto;
   padding-bottom: 8px;
@@ -90,11 +90,12 @@ function workMs(t: TaskDto): number {
 .count { font-variant-numeric: tabular-nums; }
 .task { display: flex; flex-direction: column; gap: 6px; color: var(--text); padding: 10px 12px; }
 .task:hover { text-decoration: none; border-color: var(--accent); }
-.task-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.task-top { display: flex; justify-content: space-between; align-items: center; gap: 4px 6px; flex-wrap: wrap; }
+.task-top .mono { overflow-wrap: anywhere; }
 .task-title { font-weight: 550; }
 .step, .note { font-size: 12.5px; }
 .task-error { font-size: 12.5px; color: var(--bad); }
-.task-meta { display: flex; gap: 10px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.task-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .label-removed { align-self: flex-start; }
 @media (max-width: 640px) {
   .board { grid-template-columns: 1fr; overflow-x: visible; }
