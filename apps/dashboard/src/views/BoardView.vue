@@ -440,7 +440,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
 .stages.warn { --c: var(--warn); }
 .stages.muted { --c: var(--muted); }
 .seg { width: 14px; height: 7px; border-radius: 4px; background: var(--border); }
-.seg.past { background: color-mix(in srgb, var(--muted) 55%, var(--border)); }
+.seg.past { background: var(--ok); }
 .seg.cur { width: 26px; background: var(--c); }
 .seg.all { width: 14px; background: var(--c); }
 
