@@ -229,6 +229,8 @@ export function createActivities(deps: Deps) {
           ? `Simulated draft PR (${why}). Open findings: ${blocking}. Review notes: ${notes}.`
           : `Simulated PR (${why}). Review notes: ${notes}.`;
         log('pr', `task ${input.taskId}: ${note}`);
+        // No PR, but the issue still gets the final status label.
+        await publishStatus(input.taskId, 'pr_ready');
         return { note };
       }
 

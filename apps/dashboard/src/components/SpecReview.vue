@@ -75,6 +75,9 @@ const resolveComment = (c: SpecCommentDto) => run(() => api.resolveComment(props
 const approve = () => run(() => api.approveSpec(props.task.id, current.value!.version));
 const requestChanges = () => run(() => api.requestChanges(props.task.id));
 
+/** The first line of a block that says something: a diagram shows its first line after the fence. */
+const quoteOf = (text: string) => text.split('\n').find((l) => l.trim() && !/^\s*```/.test(l)) ?? text;
+
 const stateTone: Record<string, string> = { open: 'warn', answered: 'info', resolved: 'ok' };
 </script>
 
@@ -122,7 +125,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
     <div v-if="replies.length" class="replies">
       <h3>Replies of the agent in v{{ current?.version }}</h3>
       <div v-for="c in replies" :key="c.id" class="comment">
-        <div class="quote">{{ c.blockText.split('\n')[0] }}</div>
+        <div class="quote">{{ quoteOf(c.blockText) }}</div>
         <div><b>{{ c.author }}</b> (v{{ c.version }}): {{ c.body }}</div>
         <div class="reply">↳ <b>agent</b>: {{ c.reply }}</div>
         <div class="row">

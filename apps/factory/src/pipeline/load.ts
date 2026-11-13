@@ -125,10 +125,12 @@ export function slugify(title: string): string {
     .replace(/[^\x00-\x7f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40)
-    .replace(/-+$/, '');
-  return slug || 'task';
+    .replace(/^-+|-+$/g, '');
+  if (slug.length <= 40) return slug || 'task';
+  // Cut at the last full word.
+  const cut = slug.slice(0, 41);
+  const end = cut.lastIndexOf('-');
+  return (end > 0 ? cut.slice(0, end) : slug.slice(0, 40)) || 'task';
 }
 
 export function specPathFor(template: string, issueNumber: number, title: string): string {

@@ -66,6 +66,7 @@ describe('spec path', () => {
   it('makes a short ASCII slug', () => {
     expect(slugify('Parse an empty input: «edge» case!')).toBe('parse-an-empty-input-edge-case');
     expect(slugify('Полностью кириллица')).toBe('task');
+    expect(slugify('[sim] Stage 3: spec review with a broken diagram')).toBe('sim-stage-3-spec-review-with-a-broken');
     expect(specPathFor('docs/specs/{issue}-{slug}.md', 14, 'Add Hello')).toBe('docs/specs/14-add-hello.md');
   });
 });
