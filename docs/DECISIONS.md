@@ -1,6 +1,6 @@
 # AI Factory: decisions and open questions
 
-Date: 2026-11-13. Status: stage 3 in progress.
+Date: 2026-11-13. Status: stage 3 complete. Stage 4 is next.
 
 ## Goal
 
