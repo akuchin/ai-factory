@@ -1,1 +1,8 @@
 .idea
+.env
+node_modules/
+dist/
+data/
+factory.yaml
+mise.local.toml
+*.log

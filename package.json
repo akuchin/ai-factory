@@ -1,0 +1,23 @@
+{
+  "name": "ai-factory",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "up": "docker compose up -d --build --wait",
+    "down": "docker compose down",
+    "logs": "docker compose logs -f factory",
+    "restart:factory": "docker compose restart factory",
+    "dev:dashboard": "pnpm --filter @ai-factory/dashboard dev",
+    "build": "pnpm --filter @ai-factory/dashboard build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

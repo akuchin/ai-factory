@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+data
+.git
+.idea
+factory.yaml
+mise.local.toml
+.env
