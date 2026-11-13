@@ -5,10 +5,11 @@ import { z } from 'zod';
 
 const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
 const EnvName = z.string().regex(/^[A-Z_][A-Z0-9_]*$/, 'use the name of an environment variable');
+const GitAuthor = z.object({ name: z.string().min(1), email: z.string().email() });
 
 const FileSchema = z.object({
   publicUrl: z.string().url(),
-  gitAuthor: z.object({ name: z.string().min(1), email: z.string().email() }),
+  gitAuthor: GitAuthor,
   pollIntervalSeconds: z.number().int().min(5).default(30),
   checkIntervalSeconds: z.number().int().min(30).default(300),
   /** The agent of all steps: "simulated" or "claude-code". */
@@ -56,6 +57,8 @@ const FileSchema = z.object({
         label: z.string().min(1).default('factory'),
         /** The name of an environment template. Empty: the image of the agent. */
         environment: z.string().optional(),
+        /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
+        gitAuthor: GitAuthor.optional(),
       }),
     )
     .min(1),
