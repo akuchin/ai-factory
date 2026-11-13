@@ -50,6 +50,7 @@ export interface Pipeline {
 
 export const DEFAULT_SPEC_PATH = 'docs/specs/{issue}-{slug}.md';
 
+/** The pipeline of a repository with no pipeline.yaml. docs/PIPELINE.md shows these values. Update it when you change them. */
 export function defaultPipeline(agent: string): Pipeline {
   return {
     spec: { name: 'spec', role: 'spec', agent, state: 'spec_running', maxSeconds: 1800, maxCostUsd: 2 },

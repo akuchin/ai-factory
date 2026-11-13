@@ -16,3 +16,4 @@ Status: stage 1. The dashboard and the control plane work with a simulated agent
 - Write documents in Simplified Technical English.
 - Record each new decision in `docs/DECISIONS.md`.
 - Record each tool or approach that was examined and not selected in `docs/ALTERNATIVES.md`. Do not add it to `docs/DECISIONS.md`.
+- When you change the pipeline settings, update `docs/PIPELINE.md` in the same commit. The pipeline settings are `FileSchema` in `apps/factory/src/pipeline/load.ts`, `defaultPipeline()` in `packages/shared/src/pipeline.ts`, and the round and spec change limits in `apps/factory/src/temporal/workflows.ts`.

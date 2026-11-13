@@ -11,12 +11,31 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
 
 ## Configure
 
-1. Copy `factory.example.yaml` to `factory.yaml`. Git ignores `factory.yaml`.
-2. Write your Git author name and email in `factory.yaml`.
-3. Set the token variables in your shell, for example with mise:
-   - `KKNOW_GITHUB_TOKEN`: a fine-grained GitHub token for `akuchin/kknow` only. Read access to the issues is enough while `github.write` is `false`. For `github.write: true`, the token needs write access to Contents, Pull requests, and Issues.
-   - `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`. Only the `claude` command in the agent container gets it.
-4. Build the agent images:
+1. Copy the example configuration. Git ignores `factory.yaml`.
+
+   ```sh
+   cp factory.example.yaml factory.yaml
+   ```
+
+2. Write your Git author name and email in `gitAuthor` in `factory.yaml`. The factory uses them for the commits of the agents.
+3. Add the target repositories. See [Add a repository](#add-a-repository).
+4. Get the Claude Code token. The command opens a browser and shows a token that starts with `sk-ant-oat`.
+
+   ```sh
+   claude setup-token
+   ```
+
+5. Set the token variables in your shell, for example in `mise.local.toml`. Git must not track this file.
+
+   ```toml
+   [env]
+   CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat..."
+   KKNOW_GITHUB_TOKEN = "github_pat_..."
+   ```
+
+   Only the `claude` command in the agent container gets `CLAUDE_CODE_OAUTH_TOKEN`. The GitHub tokens stay in the factory.
+
+6. Build the agent images:
 
    ```sh
    pnpm images
@@ -24,19 +43,65 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
 
    The images are `factory/agent-base:1` (Node.js, Git, Claude Code, and `mermaid-check`) and `factory/agent-rust-tauri:1` (Rust, pnpm, and the Tauri libraries for `akuchin/kknow`). A remote runner host needs the same images.
 
-Settings in `factory.yaml`:
+### Add a repository
+
+Each repository has an entry in `repositories` in `factory.yaml`:
+
+```yaml
+repositories:
+  - repo: akuchin/kknow            # owner/name on GitHub
+    tokenEnv: KKNOW_GITHUB_TOKEN   # the NAME of the variable with the GitHub token, not the token
+    label: factory                 # the factory takes the issues with this label. Default: factory
+    environment: rust-tauri        # a template from "environments". No value: the image from claude.image
+
+environments:
+  rust-tauri:
+    image: factory/agent-rust-tauri:1   # the container image for the agent
+    volumes:                            # Docker volumes on the runner host that keep the build caches
+      - name: factory-cache-rust-tauri
+        path: /cache
+      - name: factory-cargo-registry
+        path: /usr/local/cargo/registry
+
+github:
+  write: false   # false: read only, the branch stays in the factory. true: push, PR, labels, comments
+```
+
+To add a repository:
+
+1. Make a fine-grained GitHub token at **GitHub → Settings → Developer settings → Fine-grained tokens**.
+   - **Repository access**: select **Only select repositories** and select only this repository.
+   - **Permissions** for `github.write: true`: Contents, Pull requests, and Issues — Read and write.
+2. Add the entry to `repositories` in `factory.yaml`. Use a new variable name in `tokenEnv`, for example `MYREPO_GITHUB_TOKEN`.
+3. Set the variable in your shell, for example in `mise.local.toml`.
+4. Add the variable to the `factory` service in `compose.yaml`. If you do not do this step, the factory container does not get the token.
+
+   ```yaml
+   services:
+     factory:
+       environment:
+         MYREPO_GITHUB_TOKEN: ${MYREPO_GITHUB_TOKEN:-}
+   ```
+
+5. Start the factory again. `pnpm restart:factory` is not sufficient, because it does not read the new variables.
+
+   ```sh
+   pnpm run up
+   ```
+
+6. Optional: add `.ai-factory/pipeline.yaml` to the repository. See [Configure a repository](#configure-a-repository).
+
+### Other settings in `factory.yaml`
 
 | Setting | Meaning |
 |---|---|
 | `agent` | `claude-code` or `simulated`. The simulated agent needs no tokens and no containers. |
 | `claude.model` | A model alias or name. No value: the default model of Claude Code. |
+| `claude.credentialEnv` | The names of the variables with the Claude credentials. The factory gives the first variable that is set to the agent container. |
 | `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
-| `environments` | Templates with the container image and the cache volumes. A repository selects one with `environment`. |
 | `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. |
 
 Caution: do not write token values in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
-
-For each new `tokenEnv` in `factory.yaml`, add the variable to the `factory` service in `compose.yaml`.
 
 ## Start
 
@@ -80,33 +145,9 @@ If the code agent finds a blocking problem in the spec, the task waits in **Need
 
 ## Configure a repository
 
-A repository with no `.ai-factory/pipeline.yaml` uses the default pipeline. The factory reads the file only from the default branch. The "Repositories" page validates it.
+A repository can configure its pipeline in `.ai-factory/pipeline.yaml`: the spec approval, the spec path, the limits of the steps, the instructions of the agents, and the project check. A repository with no file uses the default pipeline. The "Repositories" page validates the file.
 
-```yaml
-version: 1
-specApproval: manual          # manual: a person approves each spec. auto: no review.
-specPath: docs/specs/{issue}-{slug}.md
-maxFixRounds: 3
-maxSpecChanges: 3
-check:
-  run: .ai-factory/check.sh   # a script in .ai-factory/, or one shell command
-  maxSeconds: 900
-steps:
-  code:
-    maxMinutes: 60
-    maxCostUsd: 5
-    extraInstructions: |
-      Run cargo clippy before each commit.
-```
-
-Each step (`spec`, `code`, `review`, `qa`) can set `agent`, `maxMinutes`, `maxCostUsd`, `instructions`, and `extraInstructions`. `instructions` replaces the role text of the factory prompt. The contract part of the prompt stays: the files, the result format, and the rules.
-
-The check script runs in `/work/repo` after each successful code run:
-
-- Exit code 0 means that the check passed. Other exit codes give a blocking finding with the last 200 lines of the output.
-- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, and `FACTORY_ROUND` are set.
-- The script can write `/work/out/check.json` with findings in the format of the review findings.
-- The factory runs its own copy of the script from the default branch. A change of the script in the task branch has no effect.
+[docs/PIPELINE.md](docs/PIPELINE.md) gives the default pipeline, all settings with their limits, the settings that you cannot change, and an example.
 
 The agent container gets no GitHub token. The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the branch `factory/<issue number>` itself.
 
@@ -147,5 +188,6 @@ pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running
 | `packages/mermaid-check` | The `mermaid-check` command for the agent image and the factory |
 | `infra` | Setup scripts for PostgreSQL and Temporal |
 | `infra/images` | The agent images |
+| `docs/PIPELINE.md` | The settings of `.ai-factory/pipeline.yaml` |
 | `docs/DECISIONS.md` | Design decisions and open questions |
 | `docs/ALTERNATIVES.md` | Tools and approaches that were not selected |

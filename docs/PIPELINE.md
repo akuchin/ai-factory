@@ -1,0 +1,124 @@
+# Pipeline configuration
+
+Each target repository can configure its pipeline in `.ai-factory/pipeline.yaml`. This document tells which settings the file can change and which settings it cannot change.
+
+## How the factory reads the file
+
+- The factory reads the file only from the default branch of the repository. A change of the file in a task branch has no effect.
+- If the file does not exist, the repository uses the [default pipeline](#default-pipeline).
+- The file changes only the keys that it sets. All other keys keep the default values.
+- The factory rejects a key that it does not know. It does not ignore it.
+- The "Repositories" page of the dashboard validates the file and shows the errors.
+
+The source of truth is the schema `FileSchema` in `apps/factory/src/pipeline/load.ts`. If this document and the schema are different, the schema is correct.
+
+## Default pipeline
+
+The function `defaultPipeline()` in `packages/shared/src/pipeline.ts` gives the default values. As a file, the default pipeline is:
+
+```yaml
+version: 1
+specApproval: manual
+specPath: docs/specs/{issue}-{slug}.md
+maxFixRounds: 3
+maxSpecChanges: 3
+# No check: the factory does not run a project check.
+steps:
+  spec:   { maxMinutes: 30, maxCostUsd: 2 }
+  code:   { maxMinutes: 60, maxCostUsd: 5 }
+  review: { maxMinutes: 30, maxCostUsd: 2 }
+  qa:     { maxMinutes: 30, maxCostUsd: 2 }
+```
+
+Each step uses the agent from `agent` in `factory.yaml`.
+
+## Settings
+
+### Top level
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `version` | `1` | — | The version of the file format. Necessary. |
+| `specApproval` | `manual`, `auto` | `manual` | `manual`: a person approves each spec in the dashboard. `auto`: the factory continues with no review. |
+| `specPath` | A relative path | `docs/specs/{issue}-{slug}.md` | The path of the spec file in the repository. See [specPath](#specpath). |
+| `maxFixRounds` | An integer from 0 to 10 | `3` | The maximum number of fix rounds. A fix round is one more code run after a blocking finding. See [Round limits](#round-limits). |
+| `maxSpecChanges` | An integer from 0 to 10 | `3` | The maximum number of spec changes after the code agent reports a blocking problem in the spec. After the last change, only **Continue** or **Cancel** is possible. |
+| `check` | An object | No check | The project check after each successful code run. See [check](#check). |
+| `steps` | An object | — | The settings of the steps. See [steps](#steps). |
+
+### Round limits
+
+When the task gets to `maxFixRounds` and a blocking finding remains:
+
+- A finding of the review or the QA: the factory opens a draft PR.
+- A finding of the check or of the factory (for example, a change of a protected file): the task fails. **Retry** gives one more fix round.
+
+### specPath
+
+The factory replaces these placeholders:
+
+- `{issue}`: the issue number.
+- `{slug}`: the issue title in lowercase ASCII letters with dashes. The factory cuts the slug at a full word, at 40 characters or less.
+
+The path must obey these rules:
+
+- It is relative. It does not start with `/` and does not contain `..`.
+- It is not in `.ai-factory/` or in `.github/`. The agents must not change these folders.
+
+### check
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `check.run` | A script path in `.ai-factory/`, or one shell command | — | Necessary if `check` is set. |
+| `check.maxSeconds` | An integer from 1 to 14400 | `900` | The time limit of the check. |
+
+If `run` is a path such as `.ai-factory/check.sh`, the script must exist on the default branch. Other values run as one shell command with `set -e`.
+
+The check runs in `/work/repo` after each successful code run:
+
+- Exit code 0 means that the check passed. Other exit codes give a blocking finding with the last 200 lines of the output.
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, and `FACTORY_ROUND` are set.
+- The script can write `/work/out/check.json` with findings in the format of the review findings.
+- The factory runs its own copy of the script from the default branch. A change of the script in the task branch has no effect.
+
+### steps
+
+The keys of `steps` are `spec`, `code`, `review`, and `qa`. Each step can set these keys:
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `agent` | `claude-code`, `simulated` | `agent` from `factory.yaml` | The agent of the step. |
+| `maxMinutes` | A number above 0, 1440 or less | See [Default pipeline](#default-pipeline) | The time limit of one run. |
+| `maxCostUsd` | A number above 0, 1000 or less | See [Default pipeline](#default-pipeline) | The cost limit of one run, in US dollars. |
+| `instructions` | Text | The role text of the factory | Replaces the role text of the factory prompt. |
+| `extraInstructions` | Text | No text | Adds text after the role text. |
+
+The role texts of the factory are in `apps/factory/src/agent/prompts.ts`.
+
+## Settings that you cannot change
+
+- The set of steps and their order. You cannot add or remove a step. The `review` step and the `qa` step always run at the same time.
+- The contract part of the prompt: the files, the result format, and the rules. `instructions` replaces only the role text.
+- The source of the check script. The factory always uses the copy from the default branch.
+- The settings of `factory.yaml`, for example the container image, the runners, and `github.write`.
+
+## Example
+
+```yaml
+version: 1
+specApproval: manual            # manual: a person approves each spec. auto: no review.
+specPath: docs/specs/{issue}-{slug}.md
+maxFixRounds: 3                 # code runs after blocking findings
+maxSpecChanges: 3
+check:
+  run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command
+  maxSeconds: 900
+steps:
+  code:
+    maxMinutes: 60
+    maxCostUsd: 5
+    extraInstructions: |
+      Run cargo clippy before each commit.
+  review:
+    maxCostUsd: 3               # the other keys of review keep the default values
+```

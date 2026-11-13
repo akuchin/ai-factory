@@ -4,6 +4,7 @@ import { defaultPipeline, type Pipeline, type PipelineStep, type StepRole } from
 
 export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
 
+// docs/PIPELINE.md documents this schema and defaultPipeline(). Update it when you change them.
 const Step = z
   .object({
     agent: z.string().min(1).optional(),
