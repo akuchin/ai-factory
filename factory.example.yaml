@@ -1,0 +1,23 @@
+# Copy this file to factory.yaml. Git ignores factory.yaml.
+# Do not write token values here. Write only the names of environment variables.
+
+publicUrl: http://localhost:8080
+gitAuthor:
+  name: Your Name
+  email: you@example.com
+
+pollIntervalSeconds: 30
+agent: simulated
+simulation:
+  stepSeconds: 12
+
+repositories:
+  - repo: akuchin/kknow
+    tokenEnv: KKNOW_GITHUB_TOKEN
+    label: factory
+
+runners:
+  - name: sim-1
+    type: simulated
+    host: local
+    slots: 3

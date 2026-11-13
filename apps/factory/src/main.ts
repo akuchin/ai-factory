@@ -1,0 +1,109 @@
+import { fileURLToPath } from 'node:url';
+import { Client, Connection } from '@temporalio/client';
+import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
+import { SimulatedAgent } from './agent/simulated';
+import type { Agent } from './agent/types';
+import { loadConfig } from './config';
+import { migrate } from './db/migrations';
+import { Store } from './db/store';
+import { Redactor } from './events/log';
+import { GitHubReader } from './github/github';
+import { startHttpServer } from './http/server';
+import { Poller } from './poller';
+import { RunnerPool } from './runner/pool';
+import { SimulatedRunner } from './runner/simulated';
+import type { Runner } from './runner/types';
+import { closeInterruptedLogs, createActivities } from './temporal/activities';
+import { errorMessage, log } from './util';
+
+async function retry<T>(what: string, fn: () => Promise<T>, attempts = 60): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (i >= attempts) throw err;
+      log('main', `${what} is not available (${errorMessage(err)}). Attempt ${i}/${attempts}.`);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+}
+
+async function main() {
+  const config = loadConfig();
+  log('main', `Repositories: ${config.repositories.map((r) => r.repo).join(', ')}`);
+  for (const r of config.repositories) {
+    if (!process.env[r.tokenEnv]) log('main', `Warning: ${r.tokenEnv} is not set. ${r.repo} cannot be polled.`);
+  }
+
+  const store = Store.connect(config.databaseUrl);
+  await retry('PostgreSQL', () => migrate(store.pool));
+  await store.syncRepositories(config.repositories);
+
+  const redactor = new Redactor(config.secretEnvNames);
+  const github = new GitHubReader();
+  const runners: Runner[] = config.runners.map((r) => new SimulatedRunner(r.name, r.host, r.slots));
+  await store.syncRunners(runners.map((r) => ({ name: r.name, type: r.type, host: r.host, slots: r.slots })));
+  const pool = new RunnerPool(runners, store);
+  const agents: Record<string, Agent> = { simulated: new SimulatedAgent(config.simulation.stepSeconds) };
+
+  // This process runs no agent now. All "running" runs belong to a stopped process.
+  const interrupted = await store.markAllInterrupted();
+  if (interrupted.length) log('main', `Marked ${interrupted.length} runs as interrupted.`);
+  closeInterruptedLogs(interrupted, redactor);
+  for (const r of runners) {
+    for (const ws of await r.listOrphans(new Set())) await r.remove(ws);
+  }
+
+  const connection = await retry('Temporal', () => Connection.connect({ address: config.temporalAddress }));
+  const temporal = new Client({ connection, namespace: config.temporal.namespace });
+
+  Runtime.install({ shutdownSignals: ['SIGINT', 'SIGTERM'] });
+  const nativeConnection = await NativeConnection.connect({ address: config.temporalAddress });
+  const worker = await Worker.create({
+    connection: nativeConnection,
+    namespace: config.temporal.namespace,
+    taskQueue: config.temporal.taskQueue,
+    workflowsPath: fileURLToPath(new URL('./temporal/workflows.ts', import.meta.url)),
+    activities: createActivities({ config, store, github, pool, agents, redactor }),
+    // Runs wait for a runner slot inside the activity, so this limit can be above the slot count.
+    maxConcurrentActivityTaskExecutions: 50,
+    shutdownGraceTime: '3 seconds',
+    // "Stop" reaches a run with the next heartbeat. Send heartbeats each second, not each 12 seconds.
+    maxHeartbeatThrottleInterval: '1 second',
+    defaultHeartbeatThrottleInterval: '1 second',
+  });
+
+  const poller = new Poller(config, store, github, temporal);
+  const checkRepositories = async () => {
+    for (const r of config.repositories) {
+      try {
+        await store.setRepoChecks(r.repo, await github.check(r));
+      } catch (err) {
+        log('checks', `${r.repo}: ${errorMessage(err)}`);
+      }
+    }
+  };
+  const http = await startHttpServer({ config, store, temporal, recheckRepositories: checkRepositories });
+
+  void checkRepositories();
+  const checkTimer = setInterval(() => void checkRepositories(), config.checkIntervalSeconds * 1000);
+  const runnerTimer = setInterval(() => void store.touchRunners(runners.map((r) => r.name)).catch(() => undefined), 10000);
+  poller.start();
+
+  log('main', 'The factory is ready.');
+  await worker.run();
+
+  // The worker stops after SIGINT or SIGTERM.
+  log('main', 'Stopping.');
+  poller.stop();
+  clearInterval(checkTimer);
+  clearInterval(runnerTimer);
+  await http.close();
+  await connection.close();
+  await store.close();
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -1,6 +1,6 @@
 # AI Factory: decisions and open questions
 
-Date: 2026-11-13. Status: design discussion. No code exists.
+Date: 2026-11-13. Status: stage 1 in progress.
 
 ## Goal
 
@@ -53,7 +53,7 @@ HITL means that a person approves a step before the agent continues.
 3. The dashboard shows the spec. The person adds comments to the spec in the dashboard.
 4. The agent changes the spec after each review. The factory saves each change as a new version.
 5. The person approves the spec in the dashboard.
-6. The agent writes the code, runs the tests, and does a self-review. Then it opens a PR. No person takes part in this step.
+6. The agent writes the code and the tests. A review agent and a QA agent check the result. Then the runner opens a PR. No person takes part in this step. The section "Code step with review and QA" gives the rules.
 7. A person approves the PR in GitHub before the merge.
 
 Chat or email notifications come later.
@@ -101,8 +101,8 @@ A runner is a machine that executes agent tasks.
 
 - The first version runs 3 parallel tasks.
 - The design target is 100 or more parallel tasks.
-- At 3 tasks, Docker runners, SQLite, and the subscription token are enough.
-- At 100 or more tasks, the factory needs pull runners, PostgreSQL, and a paid model provider. The provider is an API key, Azure AI Foundry, or GitHub Copilot. The subscription limits are too low for this load.
+- At 3 tasks, Docker runners, PostgreSQL, and the subscription token are enough.
+- At 100 or more tasks, the factory needs pull runners and a paid model provider. The provider is an API key, Azure AI Foundry, or GitHub Copilot. The subscription limits are too low for this load.
 
 ### Factory configuration
 
@@ -169,7 +169,7 @@ The dashboard is necessary for the demo. Development starts with the dashboard. 
 - Language: TypeScript for the server and the dashboard.
 - Server: Node.js.
 - Workflow engine: Temporal with the TypeScript SDK.
-- Database: SQLite in the first version, PostgreSQL later.
+- Database: PostgreSQL from the first version. The author changed this decision on 2026-11-13. SQLite was the first plan.
 - Dashboard: Vue.
 - Target projects use Java, Kotlin, and Rust.
 
@@ -466,8 +466,7 @@ What stays in the factory:
 
 Infrastructure:
 
-- Local machine: the command `temporal server start-dev` starts one program with a built-in database.
-- Server: Temporal runs in containers with PostgreSQL.
+- Local machine and server: Temporal runs in containers with PostgreSQL. Docker Compose starts them. The author changed this decision on 2026-11-13. The first plan was `temporal server start-dev` on the local machine.
 
 Programming model:
 
@@ -479,6 +478,116 @@ Programming model:
 ### Risk
 
 - Size. The path to the first full demo is stages 1 to 3. Stage 4 is not necessary for the demo.
+
+## Stage 1 decisions
+
+Date: 2026-11-13. Status: decision. The author approved these decisions before the start of stage 1.
+
+### Code step with review and QA
+
+The author added two agents after the code step. QA means quality assurance.
+
+```mermaid
+flowchart LR
+  spec --> code["code and tests"]
+  code --> review
+  code --> qa
+  review --> gate{"blocking findings?"}
+  qa --> gate
+  gate -- "yes, round < limit" --> code
+  gate -- no --> pr["PR"]
+  gate -- "yes, limit" --> draft["draft PR with open findings"]
+```
+
+- The code agent writes the code and the tests. It runs the tests.
+- The review agent starts in a new container with no context from the code agent. Its input is the issue, the spec, and the diff of the branch. Its output is a list of findings. Each finding has a file, a line, and a severity.
+- The QA agent compares the requirements of the spec and the issue with the tests. Its output is a list of cases that have no test. The QA agent does not write code. The code agent adds the missing tests.
+- The review agent and the QA agent run at the same time on the same commit.
+- Only findings with the severity `blocking` send the task back to the code agent. The factory sends the findings of the two agents in one fix round.
+- Other findings go to the "Review notes" section of the PR.
+- The setting `maxFixRounds` limits the fix rounds. The default value is 3.
+- At the limit, the factory does not stop the task. It opens a draft PR. The PR has an "Open findings" section. A person decides.
+- The role and the agent are settings of a pipeline step. For example, the review step can use a different agent.
+
+### Local environment
+
+- Docker Compose starts the long-lived services: PostgreSQL, the Temporal server, the Temporal UI, and the factory.
+- One PostgreSQL server keeps three databases: `factory`, `temporal`, and `temporal_visibility`.
+- All published ports use the address `127.0.0.1`. The factory listens on `0.0.0.0` inside its container. The port binding keeps the dashboard on the local address of the host.
+- The Temporal UI uses the port 8233. The dashboard uses the port 8080.
+- The factory does not keep a copy of the token values. Docker Compose passes the token variables from the shell to the factory. The file `compose.yaml` contains only the names of the variables.
+- The author sets the tokens with mise in a local file. Git ignores this file.
+- The factory starts one container for each agent run. This rule stays. Agents are not long-lived Compose services.
+- In stage 1 the simulated agent runs in the factory process. The Docker runner comes in stage 2. In stage 2, the factory uses the Docker socket of the host.
+
+Caution: access to the Docker socket gives root access to the host. Keep the dashboard on the local address.
+
+- The file `factory.yaml` contains the email of the Git author. Git ignores this file. The repository contains `factory.example.yaml`.
+
+### Task states and status labels
+
+The Temporal workflow owns the state. The database keeps a copy for the dashboard.
+
+| State | Label | Meaning |
+|---|---|---|
+| `queued` | `factory-queued` | The task waits for a runner. |
+| `spec_running` | `factory-spec` | The agent writes the spec. |
+| `spec_review` | `factory-spec-review` | The spec waits for a person. |
+| `coding` | `factory-coding` | The agent writes the code and the tests. |
+| `reviewing` | `factory-review` | The review agent and the QA agent check the code. |
+| `needs_spec_change` | `factory-needs-spec-change` | The agent found a blocking problem in the spec. |
+| `pr_ready` | `factory-pr-ready` | The PR is open. |
+| `stopped` | `factory-stopped` | A person stopped the task. |
+| `failed` | `factory-failed` | A step failed. |
+| `cancelled` | `factory-cancelled` | The task is cancelled. This state is final. |
+
+In stage 1, the factory does not set labels in GitHub. The spec step approves the spec automatically, because the spec review comes in stage 3.
+
+### Stop and retry
+
+- The "Stop" button cancels the current run. The task goes to the state `stopped`. The workflow stays alive.
+- The "Retry" button starts the failed or stopped step again from the last checkpoint. It works in the states `stopped` and `failed`.
+- The dashboard has no "Cancel" button in stage 1.
+
+### Restart of the factory
+
+- Completed steps do not run again.
+- If the factory stops during a run, Temporal starts the step again as a new run. The old run gets the state `interrupted`. Its log file stays.
+- A new run uses the last checkpoint. This is the same rule as for a retry.
+- The worker sends a heartbeat each second. "Stop" and a lost worker show with the next heartbeat. The default interval of the SDK was 12 seconds.
+- Known limit: the factory does not add the cost of an interrupted run to the task. The log file keeps the last usage event of the run.
+
+### Tasks and issues
+
+- The factory creates one task for each issue. It checks the database, not only the workflow ID. The reason: Temporal removes closed workflows after the retention period.
+- The poller is a timer in the factory process. It is not a workflow.
+- If a person removes the label during a task, the factory does not stop the task in stage 1. The dashboard shows a "label removed" mark. The final behavior is an open question.
+
+### Run events
+
+- Each event is one JSON line in the file `<dataDir>/runs/<taskId>/<runId>.jsonl`.
+- Each event has the fields `v`, `seq`, `ts`, `taskId`, `runId`, `source`, and `type`.
+- The source is `factory`, `runner`, or `agent`.
+- The types are `run.started`, `log`, `message`, `tool.call`, `tool.result`, `usage`, `artifact`, `finding`, and `run.finished`.
+- The factory sets `seq` and `ts`. It replaces token values with `***` before it writes an event.
+- The dashboard receives the live log through Server-Sent Events (SSE). After a lost connection, the dashboard sends the last `seq`. The server continues from that event.
+- The board receives changes through SSE. PostgreSQL `LISTEN` and `NOTIFY` send the changes to the server.
+
+### Agent and Runner interfaces
+
+- `Runner` starts a workspace, copies files in, runs a command, copies files out, and removes the workspace. It has no shared folders.
+- `Runner` has a host setting. It also lists orphan workspaces, and the factory removes them at the start.
+- `Agent` receives the input files, the last checkpoint, the findings of the last round, and the limits. It returns an outcome, a new checkpoint, output files, findings, and the usage.
+- An agent failure is a result, not an exception. Temporal repeats an activity only after an infrastructure error.
+
+### Simulation triggers
+
+The simulated agent reads markers in the issue text. The markers help to test the dashboard.
+
+- `sim:fail`: the code step fails one time.
+- `sim:review`: the review agent returns a blocking finding in the first round.
+- `sim:qa`: the QA agent returns a blocking finding in the first round.
+- `sim:loop`: the review agent always returns a blocking finding. The task goes to a draft PR at the round limit.
 
 ## Alternatives considered
 
