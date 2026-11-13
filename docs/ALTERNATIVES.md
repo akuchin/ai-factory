@@ -204,5 +204,6 @@ Date: 2026-11-13. Source: the `mise.toml` files of the Akamai repositories.
 
 - mise in the agent image. The agent runs `mise install` from the `mise.toml` of the repository. Not selected: each run downloads the tools again or needs one more cache. The run also needs `mise trust` for a file from the task branch. The image has fixed versions, and `pnpm images` builds them one time.
 - One image for each Akamai repository. Not selected: the tools of the three repositories are small, and they are the same for most tasks. One image is easier to build and to keep on a runner host.
+- The workspace in the image: `install.sh` of the wrapper clones the four repositories during the build, with a token as a BuildKit secret or with SSH. Rejected by the author: the image then contains private code, and the build needs access to GitHub.
 - A separate image with `sbx` for the terraform and edgeworkers repositories. Not selected: the author wants one image with the common tools. The wrapper gets the same image, but no secrets.
 - `install.sh` in the agent container at the start of each run. Not selected: the container has no GitHub token and no SSH key, each run installs Java and the Akamai CLI again, and the factory takes commits only from `/work/repo`. The changes in the other checkouts are lost.

@@ -45,7 +45,7 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
 
    - `factory/agent-base:1`: Node.js, Git, Claude Code, and `mermaid-check`.
    - `factory/agent-rust-tauri:1`: Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
-   - `factory/agent-akamai:1`: the Akamai repositories of `your-org`. Python 3.12 with uv, Terraform, shellcheck, Java 17, the Akamai CLI, and `sbx`. The workspace of `edge-tools` is in `/opt/akamai`. The build needs `AKAMAI_TOOLS_GITHUB_TOKEN` in the shell.
+   - `factory/agent-akamai:1`: the Akamai repositories of `your-org`. Python 3.12 with uv, Terraform, shellcheck, Java 17, the Akamai CLI with its packages, and the Sandbox Client. Only public tools: no private code.
 
    A remote runner host needs the same images.
 
