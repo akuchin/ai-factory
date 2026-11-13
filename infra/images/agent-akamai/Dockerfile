@@ -3,16 +3,11 @@
 #   edge-tools      the wrapper: Markdown, Bash, factory/factory.py (Python standard library)
 #   edge-terraform  Python 3.12 with uv (pyright, ruff), Terraform ("terraform fmt")
 #   edge-workers       Node.js and jest (Node.js is in the base image)
-#   edge-sandboxes  sbx: Java 17, the Akamai CLI and its packages
+#   edge-sandboxes  the tools of sbx: Java 17, the Akamai CLI and its packages, the Sandbox Client
 # The versions are the same as in the mise.toml files of these repositories.
 #
-# The image contains the workspace in /opt/akamai. install.sh of the wrapper makes it, as on the machine of
-# an engineer. The task repository is in /work/repo. AKAMAI_TF_REPO or AKAMAI_EW_REPO points sbx to it.
-# The other checkout is the copy of the default branch from the time of the build.
-#
-# The image contains no secrets. ~/.edgerc comes from the factory at the start of a run.
-# Build: pnpm images. The build needs the variable AKAMAI_TOOLS_GITHUB_TOKEN (read access to the four repositories):
-#   docker build --secret id=github_token,env=AKAMAI_TOOLS_GITHUB_TOKEN -t factory/agent-akamai:1 infra/images/agent-akamai
+# The image contains only public tools: no code of the private repositories and no secrets.
+# The build needs no GitHub token. Build: pnpm images
 ARG BASE=factory/agent-base:1
 ARG UV_VERSION=0.12.21
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
@@ -55,28 +50,15 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python \
     npm_config_cache=/cache/npm
 RUN uv python install "${PYTHON_VERSION}" \
  && chown -R agent:agent /opt/uv-python \
- && mkdir -p /cache/uv /cache/terraform-plugins /cache/npm /opt/akamai \
- && chown -R agent:agent /cache /opt/akamai
+ && mkdir -p /cache/uv /cache/terraform-plugins /cache/npm \
+ && chown -R agent:agent /cache
 
 USER agent
-ENV PATH=/home/agent/.local/bin:$PATH \
-    UV_TOOL_DIR=/home/agent/.local/share/uv/tools
+ENV PATH=/home/agent/.local/bin:$PATH
 
-# The workspace: install.sh of the wrapper clones the checkouts, installs the Akamai CLI packages and sbx.
-# "akamai sandbox install" adds the Sandbox Client (a public GitHub release). Without it, each run downloads it.
-# The repositories use SSH addresses. Only during this step, Git changes them to HTTPS with the token.
-# The token is only in the environment of this step: not in a layer, not in .git/config.
-# Change WORKSPACE_REV to get the new state of the default branches ("pnpm images" sets the date).
-ARG WORKSPACE_REV=0
-RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN,required=true \
-    export GIT_CONFIG_COUNT=1 \
-           GIT_CONFIG_KEY_0="url.https://x-access-token:${GITHUB_TOKEN}@github.com/.insteadOf" \
-           GIT_CONFIG_VALUE_0="git@github.com:" \
- && echo "workspace revision ${WORKSPACE_REV}" \
- && git clone -q git@github.com:your-org/edge-tools.git /opt/akamai \
- && UV_CACHE_DIR=/tmp/uv-build npm_config_cache=/tmp/npm-build /opt/akamai/install.sh \
- && rm -rf /tmp/uv-build /tmp/npm-build \
+# The Akamai CLI packages of sbx and the Sandbox Client. They come from public repositories of Akamai on GitHub.
+# Without the Sandbox Client in the image, each run downloads it.
+# The npm cache of the build goes away: /cache is the volume of the runs, not a part of the image.
+RUN npm_config_cache=/tmp/npm-build akamai install sandbox property-manager edgeworkers dns \
  && akamai sandbox install \
- && mkdir -p /home/agent/.claude/skills \
- && ln -s /opt/akamai/edge-sandboxes/.agents/skills/akamai-sandbox /home/agent/.claude/skills/akamai-sandbox \
- && ! grep -rqs "x-access-token" /opt/akamai/.git/config /opt/akamai/*/.git/config
+ && rm -rf /tmp/npm-build /home/agent/.npm
