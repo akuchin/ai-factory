@@ -61,6 +61,12 @@ if ! git diff --cached --quiet; then
   echo "Committed the changes that the agent left."
 fi
 tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
+# The commits must not name a co-author. Remove such lines from the new commits.
+if [ "$tip" != "$FACTORY_START" ] && git log --format=%B "$FACTORY_START..$tip" | grep -qi '^co-authored-by:'; then
+  FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter "sed '/^[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:/d'" "$FACTORY_START..refs/heads/$FACTORY_BRANCH" >/dev/null
+  echo "Removed co-author lines from the commit messages."
+  tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
+fi
 if [ "$tip" = "$FACTORY_START" ]; then
   echo "No new commits on $FACTORY_BRANCH."
   exit 0
@@ -163,6 +169,8 @@ export class ClaudeCodeAgent implements Agent {
 
     // The prompt goes through stdin, so its size has no limit of the command line.
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions'];
+    // No co-author line or other attribution in commits and PRs.
+    args.push('--settings', JSON.stringify({ attribution: { commit: '', pr: '', sessionUrl: false } }));
     args.push('--max-budget-usd', String(input.step.maxCostUsd));
     if (this.settings.model) args.push('--model', this.settings.model);
     const quoted = args.map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ');

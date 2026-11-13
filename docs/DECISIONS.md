@@ -614,6 +614,7 @@ sequenceDiagram
 - The token goes to Git as an HTTP header in an environment variable. It is not in the arguments, the remote address, or a file.
 - The task branch is `factory/<issue number>`. It stays in the mirror until the PR step. The next runs of the task get it in the bundle.
 - If the agent leaves changes that it did not commit, the factory script commits them with a clear message. The work does not go away.
+- Commits and PRs have no co-author line and no other attribution. The factory starts Claude Code with empty `attribution` settings. The finish script removes a `Co-Authored-By` line from the new commits if one is there.
 - The factory owns the task branch. The push uses `--force`.
 
 ### Docker runner

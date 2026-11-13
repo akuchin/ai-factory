@@ -33,7 +33,7 @@ echo '{"type":"system","subtype":"init","model":"fake-model"}'
 case "$prompt" in
   *"Your role: developer"*)
     echo "hello" > hello.txt
-    git add hello.txt && git commit -q -m "Add hello.txt"
+    git add hello.txt && git commit -q -m "Add hello.txt" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
     echo "left" > left.txt
     printf -- '- code: added hello.txt\\n' > /work/out/notes.md
     echo '{"outcome":"succeeded","summary":"Added hello.txt."}' > /work/out/result.json ;;
@@ -126,6 +126,8 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     const commits = await mirror.log(repoSettings.repo, 'refs/remotes/origin/main', branch);
     expect(commits.map((c) => c.subject)).toEqual(['Add hello.txt', 'Add the changes that the agent did not commit']);
     expect(commits.at(-1)!.sha).toBe(head);
+    const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/main..${head}`], { cwd: mirror.path(repoSettings.repo) }).toString();
+    expect(messages).not.toMatch(/co-authored-by/i);
     const author = execFileSync('git', ['log', '-1', '--format=%an <%ae>', head], { cwd: mirror.path(repoSettings.repo) }).toString().trim();
     expect(author).toBe('Factory Test <factory@example.com>');
   }, 120_000);

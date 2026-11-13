@@ -74,7 +74,8 @@ Task:
 2. Add or change tests for each requirement of the spec.
 3. Find the build and test commands of the project (README, CLAUDE.md or AGENTS.md, CI files). Run the tests that the change touches.
    If the tests fail, fix the code. If you cannot fix them, write "failed" in result.json.
-4. Commit your work on ${c.branch} with clear commit messages. Do not change the Git author. Do not rewrite the commits of earlier runs.
+4. Commit your work on ${c.branch} with clear commit messages. Do not change the Git author. Do not add a Co-Authored-By line.
+   Do not rewrite the commits of earlier runs.
 5. If a requirement is not possible, or two requirements conflict, stop and write "blocked" in result.json.
    Explain the problem and propose a spec change in /work/out/problem.md. Commit the work that you have.
 6. In the "summary" of result.json, list the differences from the spec, if there are any.
