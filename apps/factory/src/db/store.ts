@@ -542,12 +542,18 @@ export class Store {
 
 const TASK_SELECT = `
   select t.*,
-    a.id as active_run_id, a.started_at as active_run_started_at
+    a.id as active_run_id, a.started_at as active_run_started_at,
+    coalesce(w.prs, '[]'::jsonb) as with_prs
   from tasks t
   left join lateral (
     select x.id, x.started_at from runs x
     where x.task_id = t.id and x.state = 'running' order by x.started_at desc limit 1
-  ) a on true`;
+  ) a on true
+  left join lateral (
+    select jsonb_agg(jsonb_build_object('repo', r.repo, 'number', r.pr_number, 'url', r.pr_url) order by r.repo) as prs
+    from task_repos r
+    where r.task_id = t.id and r.pr_number is not null
+  ) w on true`;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toTask(r: any): TaskDto {
@@ -577,6 +583,7 @@ function toTask(r: any): TaskDto {
     headSha: r.head_sha,
     prNumber: r.pr_number,
     prUrl: r.pr_url,
+    withPrs: r.with_prs ?? [],
     statusLabel: r.status_label,
   };
 }

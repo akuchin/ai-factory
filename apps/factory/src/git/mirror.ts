@@ -51,6 +51,9 @@ export class GitMirror {
       GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader',
       GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
       GIT_TERMINAL_PROMPT: '0',
+      // Stop a fetch or a push that sends less than 1 KB/s for 60 s. A slow but live transfer continues.
+      GIT_HTTP_LOW_SPEED_LIMIT: '1000',
+      GIT_HTTP_LOW_SPEED_TIME: '60',
     };
   }
 

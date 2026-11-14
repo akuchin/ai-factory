@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Runtime, DefaultLogger, Worker } from '@temporalio/worker';
 import { Context } from '@temporalio/activity';
-import { CancelledFailure } from '@temporalio/common';
+import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { defaultPipeline, type Finding, type Pipeline, type TaskState } from '@ai-factory/shared';
 import type { StepInput, StepResult } from '../src/temporal/activities';
 import {
@@ -57,7 +57,7 @@ interface Driver {
 async function runWorkflow(
   behaviors: Partial<Record<string, Behavior>>,
   drive?: (h: Driver) => Promise<void>,
-  opts: { pipeline?: Partial<Pipeline>; pipelineErrors?: number } = {},
+  opts: { pipeline?: Partial<Pipeline>; pipelineErrors?: number; prErrors?: number } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number }[] = [];
   const calls: StepInput[] = [];
@@ -67,6 +67,7 @@ async function runWorkflow(
   const taskQueue = `test-${Math.random().toString(36).slice(2)}`;
   let specVersion = 0;
   let pipelineErrors = opts.pipelineErrors ?? 0;
+  let prErrors = opts.prErrors ?? 0;
   const pipeline: Pipeline = { ...defaultPipeline('simulated'), specApproval: 'auto', ...opts.pipeline };
 
   const worker = await Worker.create({
@@ -80,6 +81,10 @@ async function runWorkflow(
         states.push({ state: s.state, step: s.step, round: s.round });
       },
       async openPullRequest(i: { draft: boolean }) {
+        if (prErrors > 0) {
+          prErrors--;
+          throw ApplicationFailure.nonRetryable('Resource not accessible by personal access token');
+        }
         return { note: i.draft ? 'draft' : 'pr' };
       },
       async loadPipeline() {
@@ -211,6 +216,19 @@ describe('taskWorkflow', () => {
     );
     expect(states.slice(0, 3)).toEqual(['queued', 'failed', 'spec_running']);
     expect(states.at(-1)).toBe('pr_ready');
+  });
+
+  it('shows a PR error and opens the PR again after retry', async () => {
+    const { states, counts } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('failed');
+        await signal('retry');
+      },
+      { prErrors: 1 },
+    );
+    expect(states.slice(-3)).toEqual(['reviewing', 'failed', 'pr_ready']);
+    expect(counts.code).toBe(1);
   });
 });
 
