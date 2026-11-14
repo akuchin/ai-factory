@@ -105,4 +105,49 @@ repositories:
 `),
     ).toThrow(/environment "missing" of org\/two does not exist/);
   });
+
+  it('reads the secrets and the grants of an environment', () => {
+    const config = load(`publicUrl: http://localhost:8080
+gitAuthor: { name: Factory, email: factory@example.com }
+secrets:
+  akamai-edgerc: { file: ~/.secrets/.edgerc }
+  api-token: { env: API_TOKEN }
+environments:
+  akamai-tools:
+    image: factory/agent-akamai:1
+    files: [{ secret: akamai-edgerc, path: /home/agent/.edgerc }]
+    env: { API_TOKEN: api-token }
+repositories:
+  - repo: org/two
+    tokenEnv: TWO_TOKEN
+    environment: akamai-tools
+`);
+    expect(config.environments['akamai-tools']?.files).toEqual([{ secret: 'akamai-edgerc', path: '/home/agent/.edgerc' }]);
+    expect(config.secretEnvNames).toContain('API_TOKEN');
+  });
+
+  it.each([
+    ['a secret that does not exist', 'files: [{ secret: missing, path: /home/agent/x }]', /uses the secret "missing"/],
+    ['a path in /work', 'files: [{ secret: edgerc, path: /work/repo/.edgerc }]', /\/work belongs to the factory/],
+    ['a relative path', 'files: [{ secret: edgerc, path: home/.edgerc }]', /absolute path/],
+    ['a path with ".."', 'files: [{ secret: edgerc, path: /home/agent/../x }]', /path of a file/],
+    ['a quote in the path', `files: [{ secret: edgerc, path: "/home/agent/a'b" }]`, /absolute path/],
+    ['a variable of the factory', 'env: { FACTORY_STEP: edgerc }', /must not set the variable FACTORY_STEP/],
+    ['the model token', 'env: { CLAUDE_CODE_OAUTH_TOKEN: edgerc }', /must not set the variable/],
+  ])('rejects %s', (_name, line, error) => {
+    expect(() =>
+      load(`publicUrl: http://localhost:8080
+gitAuthor: { name: Factory, email: factory@example.com }
+secrets:
+  edgerc: { file: /secrets/.edgerc }
+environments:
+  akamai-tools:
+    image: factory/agent-akamai:1
+    ${line}
+repositories:
+  - repo: org/two
+    tokenEnv: TWO_TOKEN
+`),
+    ).toThrow(error);
+  });
 });

@@ -150,6 +150,20 @@ fi
 collect /work/repo "$FACTORY_START" /work/out/branch.bundle
 `;
 
+/**
+ * Puts the secret files at their paths: permissions 600, owner "agent". The paths come from factory.yaml.
+ * The config check permits only the characters [A-Za-z0-9._/-], so the quotes are safe.
+ */
+export function secretsInstallScript(paths: string[]): string {
+  const lines = paths.map((p, i) => `install -D -m 600 /work/in/secrets/${i} '${p}'`);
+  return `set -eu\n${lines.join('\n')}\nrm -rf /work/in/secrets\n`;
+}
+
+/** Removes the secret files after the agent. The check of the factory does not get them. */
+export function secretsRemoveScript(paths: string[]): string {
+  return `rm -f ${paths.map((p) => `'${p}'`).join(' ')}\n`;
+}
+
 export function issueMarkdown(issue: IssueSnapshot): string {
   const comments = issue.comments.map((c) => `### ${c.author} at ${c.createdAt}\n\n${c.body}`).join('\n\n');
   return `# ${issue.title}\n\nIssue: ${issue.url}\n\n${issue.body}\n${comments ? `\n## Comments\n\n${comments}\n` : ''}`;
@@ -189,6 +203,8 @@ export class ClaudeCodeAgent implements Agent {
     if (!repo) throw new Error('The Claude Code agent needs the repository.');
     const role = input.step.role;
     const credentials = this.credentials();
+    const secrets = input.secrets ?? { files: [], env: {} };
+    const secretPaths = secrets.files.map((f) => f.path);
 
     const prompt = buildPrompt({
       role,
@@ -204,6 +220,7 @@ export class ClaudeCodeAgent implements Agent {
       hasInstruction: input.instruction !== null,
       hasCheck: input.check !== null,
       hasPrepare: input.prepare !== null,
+      secrets: [...secretPaths, ...Object.keys(secrets.env).map((n) => `$${n}`)],
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
       with: repo.with.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
@@ -268,6 +285,20 @@ export class ClaudeCodeAgent implements Agent {
     if (signal.aborted) throw new AbortError();
     if (setup.exitCode !== 0) throw new Error(`The repository setup failed with exit code ${setup.exitCode}${tail()}`);
 
+    if (secrets.files.length) {
+      const staged: FileBundle = {};
+      secrets.files.forEach((f, i) => (staged[`in/secrets/${i}`] = f.content));
+      await runner.copyIn(workspace, staged, 0o600);
+      const r = await runner.exec(workspace, ['sh', '-c', secretsInstallScript(secretPaths)], {
+        signal,
+        onStdout: runnerLog('info'),
+        onStderr: runnerLog('warn'),
+      });
+      if (signal.aborted) throw new AbortError();
+      if (r.exitCode !== 0) throw new Error(`Cannot put the secret files in the container (exit code ${r.exitCode})${tail()}`);
+      emit('runner', { type: 'log', level: 'info', text: `Secret files: ${secretPaths.join(', ')}.` });
+    }
+
     if (input.prepare) {
       const p = input.prepare;
       emit('factory', { type: 'log', level: 'info', text: `Running the prepare script of the project (${p.source}, limit ${p.maxSeconds} s).` });
@@ -291,8 +322,8 @@ export class ClaudeCodeAgent implements Agent {
       try {
         ({ exitCode } = await runner.exec(workspace, ['sh', '/work/in/prepare-run.sh'], {
           signal: ac.signal,
-          // No credentials: the preparation gets only the facts of the run.
-          env: { FACTORY_BASE_SHA: repo.baseSha, FACTORY_BRANCH: repo.branch, FACTORY_ROUND: String(input.round), FACTORY_STEP: role },
+          // No GitHub token and no model token. The project secrets of the step and the facts of the run.
+          env: { ...secrets.env, FACTORY_BASE_SHA: repo.baseSha, FACTORY_BRANCH: repo.branch, FACTORY_ROUND: String(input.round), FACTORY_STEP: role },
           onStdout: keep('info'),
           onStderr: keep('warn'),
         }));
@@ -331,13 +362,17 @@ export class ClaudeCodeAgent implements Agent {
     emit('agent', { type: 'message', role: 'system', text: `Claude Code, role ${role}, round ${input.round}, attempt ${input.attempt}.` });
     const claude = await runner.exec(workspace, ['sh', '-c', `cd /work/repo && exec claude ${quoted} < /work/in/prompt.md`], {
       signal,
-      env: credentials,
+      env: { ...secrets.env, ...credentials },
       onStdout: (line) => {
         for (const e of parser.push(line)) emit('agent', e);
       },
       onStderr: runnerLog('warn'),
     });
     if (signal.aborted) throw new AbortError();
+    if (secretPaths.length) {
+      const r = await runner.exec(workspace, ['sh', '-c', secretsRemoveScript(secretPaths)], { signal, onStderr: runnerLog('warn') });
+      if (r.exitCode !== 0) throw new Error(`Cannot remove the secret files (exit code ${r.exitCode})${tail()}`);
+    }
     if (parser.result?.text) emit('agent', { type: 'message', role: 'assistant', text: parser.result.text.slice(0, 4000) });
 
     if (role === 'code') {

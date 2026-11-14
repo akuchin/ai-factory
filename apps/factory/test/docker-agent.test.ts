@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defaultPipeline, type EventBody } from '@ai-factory/shared';
 import { ClaudeCodeAgent } from '../src/agent/claude-code';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
+import type { StepSecrets } from '../src/secrets';
 import { GitMirror } from '../src/git/mirror';
 import { DockerRunner } from '../src/runner/docker';
 
@@ -30,6 +31,10 @@ prompt=$(cat)
 [ -n "$TEST_CLAUDE_TOKEN" ] || { echo "no credentials" >&2; exit 3; }
 if env | grep -q GITHUB; then echo "a GitHub variable is in the container" >&2; exit 4; fi
 echo '{"type":"system","subtype":"init","model":"fake-model"}'
+if [ -f /home/agent/.edgerc ]; then
+  { stat -c '%a %U' /home/agent/.edgerc; cat /home/agent/.edgerc; } > /work/out/secret-file.txt
+fi
+[ -z "$TEST_API_TOKEN" ] || echo "$TEST_API_TOKEN" > /work/out/secret-env.txt
 case "$prompt" in
   *"Your role: developer"*)
     if [ -d tools/.git ]; then
@@ -87,7 +92,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function runStep(role: 'code' | 'review', opts: { branch?: string; withTools?: boolean; prepare?: string } = {}) {
+  async function runStep(role: 'code' | 'review', opts: { branch?: string; withTools?: boolean; prepare?: string; secrets?: StepSecrets } = {}) {
     const p = defaultPipeline('claude-code');
     const step = role === 'code' ? p.code : p.checks[0]!;
     const { defaultBranch, baseSha } = await mirror.fetch(repoSettings);
@@ -127,13 +132,18 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       prepare: opts.prepare ? { script: opts.prepare, source: '.ai-factory/prepare.sh', maxSeconds: 60 } : null,
       findings: [],
       spec: '# Spec\n\nR1: hello.txt exists.\n',
+      secrets: opts.secrets,
       repository,
     };
     const events: EventBody[] = [];
     const ws = await runner.start({ taskId: 1, runId: input.runId, image: IMAGE, env: {} }, (_s, e) => events.push(e));
     try {
       const result = await agent.run(input, { runner, workspace: ws, emit: (_s, e) => events.push(e), signal: new AbortController().signal });
-      return { result, events, branch };
+      // After the run, the secret files and their copies in /work/in must not exist.
+      const left = await runner.exec(ws, ['sh', '-c', 'test ! -e /home/agent/.edgerc && test ! -e /work/in/secrets'], {
+        signal: new AbortController().signal,
+      });
+      return { result, events, branch, secretsLeft: left.exitCode !== 0 };
     } finally {
       await runner.remove(ws);
     }
@@ -228,6 +238,23 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     const { result } = await runStep('code', { branch: 'factory/18', prepare: 'echo "no network" >&2\nexit 7' });
     expect(result.outcome).toBe('failed');
     expect(result.error).toBe('The prepare script .ai-factory/prepare.sh failed with exit code 7: no network');
+  }, 120_000);
+
+  it('gives the project secrets to the prepare script and the agent, and removes the files after the agent', async () => {
+    const edgerc = '[default]\nclient_secret = abcdefgh12345678\nhost = akab-test.luna.akamaiapis.net\n';
+    const secrets: StepSecrets = {
+      files: [{ secret: 'akamai-edgerc', path: '/home/agent/.edgerc', content: new TextEncoder().encode(edgerc) }],
+      env: { TEST_API_TOKEN: 'api-token-value' },
+    };
+    const prepare = 'stat -c "%a" /home/agent/.edgerc > /work/out/prepared-file.txt\necho "$TEST_API_TOKEN" > /work/out/prepared-env.txt';
+    const { result, secretsLeft } = await runStep('code', { branch: 'factory/19', prepare, secrets });
+    expect(result.error).toBeUndefined();
+    const text = (name: string) => new TextDecoder().decode(result.outputs[`out/${name}`]!);
+    expect(text('secret-file.txt')).toBe(`600 agent\n${edgerc}`);
+    expect(text('secret-env.txt')).toBe('api-token-value\n');
+    expect(text('prepared-file.txt')).toBe('600\n');
+    expect(text('prepared-env.txt')).toBe('api-token-value\n');
+    expect(secretsLeft).toBe(false);
   }, 120_000);
 
   it('removes the containers of the runs', async () => {

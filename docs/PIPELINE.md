@@ -93,7 +93,7 @@ The preparation makes the workspace the same in each run, so the agent does not 
 
 It runs in `/work/repo` in each run of each step (spec, code, review, and QA), after the repositories are ready and before the agent starts:
 
-- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, or `qa`. The script gets no credentials.
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, or `qa`. The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
 - The file `/work/in/with.tsv` lists the checkouts of the `with` repositories, if the task has them.
 - Exit code 0 means that the preparation is done. Another exit code, or the time limit, stops the run: the run fails, and the agent does not start. **Retry** starts the step again.
 - The preparation must not change a file that Git tracks, for example a lock file. Then the run fails with the list of the files. Use the frozen mode of the package manager, for example `npm ci` or `uv sync --frozen`.
@@ -112,15 +112,35 @@ The keys of `steps` are `spec`, `code`, `review`, and `qa`. Each step can set th
 | `maxCostUsd` | A number above 0, 1000 or less | See [Default pipeline](#default-pipeline) | The cost limit of one run, in US dollars. |
 | `instructions` | Text | The role text of the factory | Replaces the role text of the factory prompt. |
 | `extraInstructions` | Text | No text | Adds text after the role text. |
+| `secrets` | A list of secret names from `factory.yaml` | No secrets | The project secrets of the step. Not permitted for `spec`. |
 
 The role texts of the factory are in `apps/factory/src/agent/prompts.ts`.
+
+### secrets
+
+A step gets a project secret only if two conditions are true:
+
+1. The environment template of the repository in `factory.yaml` grants the secret: `environments.<name>.files` or `environments.<name>.env`.
+2. The step lists the secret name in `steps.<step>.secrets`.
+
+The factory does these things in each run of the step:
+
+- It reads the value at the start of the run. A new secret file works with no restart of the factory.
+- It puts each secret file at its path in the container, with the permissions 600 and the owner `agent`.
+- It gives the secret variables to the prepare script and to the agent. The repository setup, the finish script, and the check do not get them.
+- It removes the secret files after the agent. The check of the factory does not get them.
+- It hides the values in the run log. For a file, it hides the value of each `key = value` line.
+- The prompt tells the agent the paths and the variable names, never the values.
+
+A secret name that the environment does not grant makes the file not correct. The "Repositories" page shows the error.
+A secret file that the factory cannot read, or a variable that is not set, fails the run. **Retry** starts it again after the fix.
 
 ## Settings that you cannot change
 
 - The set of steps and their order. You cannot add or remove a step. The `review` step and the `qa` step always run at the same time.
 - The contract part of the prompt: the files, the result format, and the rules. `instructions` replaces only the role text.
 - The source of the check script and of the prepare script. The factory always uses the copy from the default branch.
-- The settings of `factory.yaml`, for example the container image, the runners, and `github.write`.
+- The settings of `factory.yaml`, for example the container image, the runners, `github.write`, and the secrets that a template grants. A step can only ask for fewer secrets.
 
 ## Example
 
@@ -142,6 +162,7 @@ steps:
     maxCostUsd: 5
     extraInstructions: |
       Run cargo clippy before each commit.
+    secrets: [akamai-edgerc]    # factory.yaml must grant it to the environment of the repository
   review:
     maxCostUsd: 3               # the other keys of review keep the default values
 ```

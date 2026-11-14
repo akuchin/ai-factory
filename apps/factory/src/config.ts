@@ -17,6 +17,18 @@ const WithRepo = z.union([
   z.object({ repo: RepoName, path: WithPath.optional(), tokenEnv: EnvName.optional() }).strict(),
 ]);
 
+/** The name of a project secret in factory.yaml. Steps in pipeline.yaml use it. */
+export const SecretName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes');
+/**
+ * The path of a secret file in the container. The user "agent" must be able to write the folder.
+ * Not in /work: the files must not go into the repository, the input, or the output.
+ */
+const SecretPath = z
+  .string()
+  .regex(/^\/[A-Za-z0-9._/-]+$/, 'use an absolute path with letters, digits, ".", "_", "-", and "/"')
+  .refine((p) => !p.split('/').includes('..') && !p.endsWith('/'), 'use the path of a file')
+  .refine((p) => p !== '/work' && !p.startsWith('/work/'), 'the folder /work belongs to the factory');
+
 const FileSchema = z.object({
   publicUrl: z.string().url(),
   gitAuthor: GitAuthor,
@@ -43,13 +55,27 @@ const FileSchema = z.object({
       write: z.boolean().default(false),
     })
     .default({ write: false }),
-  /** Named environment templates: the container image and the cache volumes. Secrets come later. */
+  /**
+   * Project secrets: a name and a source. The source is a file on the factory machine or a variable of the factory.
+   * The values are not in factory.yaml, the target repository, or the database.
+   */
+  secrets: z
+    .record(SecretName, z.union([z.object({ file: z.string().min(1) }).strict(), z.object({ env: EnvName }).strict()]))
+    .default({}),
+  /**
+   * Named environment templates: the container image, the cache volumes, and the secrets that the template grants.
+   * A step gets a secret only if it lists the secret in pipeline.yaml.
+   */
   environments: z
     .record(
       z.string().regex(/^[a-z0-9-]+$/),
       z.object({
         image: z.string().min(1),
         volumes: z.array(z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') })).default([]),
+        /** Secret files: the factory copies them to these paths in the container (permissions 600, user "agent"). */
+        files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()).default([]),
+        /** Environment variables of the container: the name of the variable and the name of the secret. */
+        env: z.record(EnvName, SecretName).default({}),
       }),
     )
     .default({}),
@@ -118,7 +144,7 @@ export interface Config extends Omit<FileConfig, 'repositories'> {
   listenPort: number;
   dataDir: string;
   dashboardDir: string;
-  /** The names of all variables that contain secrets. The event log hides their values. */
+  /** The names of all variables that contain secrets. The event log hides their values. Secret files are added at each run. */
   secretEnvNames: string[];
 }
 
@@ -136,6 +162,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`The configuration file ${path} is not correct:\n${z.prettifyError(parsed.error)}`);
   }
   const bad = (text: string) => new Error(`The configuration file ${path} is not correct: ${text}`);
+  // The variables of the factory itself must not change in the container.
+  const reserved = new Set(['HOME', 'PATH', 'USER', ...parsed.data.claude.credentialEnv]);
+  for (const [name, e] of Object.entries(parsed.data.environments)) {
+    for (const secret of [...e.files.map((f) => f.secret), ...Object.values(e.env)]) {
+      if (!parsed.data.secrets[secret]) throw bad(`the environment "${name}" uses the secret "${secret}", but "secrets" has no such secret.`);
+    }
+    const paths = e.files.map((f) => f.path);
+    const dupPath = paths.find((p, i) => paths.indexOf(p) !== i);
+    if (dupPath) throw bad(`the environment "${name}" has two secret files with the path ${dupPath}.`);
+    for (const v of Object.keys(e.env)) {
+      if (reserved.has(v) || v.startsWith('FACTORY_')) throw bad(`the environment "${name}" must not set the variable ${v}.`);
+    }
+  }
   const repositories: RepoConfig[] = parsed.data.repositories.map((r) => {
     if (r.environment && !parsed.data.environments[r.environment]) {
       throw bad(`the environment "${r.environment}" of ${r.repo} does not exist.`);
@@ -180,6 +219,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         ...repositories.flatMap((r) => [r.tokenEnv, ...r.with.map((w) => w.tokenEnv)]),
         'CLAUDE_CODE_OAUTH_TOKEN',
         ...parsed.data.claude.credentialEnv,
+        ...Object.values(parsed.data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
       ]),
     ],
   };

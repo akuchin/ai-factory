@@ -55,6 +55,8 @@ export interface RunDto {
   summary: string | null;
   error: string | null;
   findings: Finding[];
+  /** Code and QA runs: the evidence of the agent (/work/out/evidence.md), for example a table of checks. The PR shows it. */
+  evidence: string | null;
   usage: Usage;
   startedAt: string;
   finishedAt: string | null;

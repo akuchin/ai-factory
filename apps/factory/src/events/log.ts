@@ -9,13 +9,16 @@ export function runLogPath(dataDir: string, taskId: number, runId: string): stri
 
 /** Replaces secret values with "***". Short values stay, because they give false matches. */
 export class Redactor {
-  private readonly secrets: string[];
+  private secrets: string[] = [];
 
   constructor(envNames: string[], env: NodeJS.ProcessEnv = process.env) {
-    this.secrets = envNames
-      .map((n) => env[n])
-      .filter((v): v is string => typeof v === 'string' && v.length >= 8)
-      .sort((a, b) => b.length - a.length);
+    this.add(envNames.map((n) => env[n]).filter((v): v is string => typeof v === 'string'));
+  }
+
+  /** Adds more secret values, for example the values of a secret file at the start of a run. */
+  add(values: string[]): void {
+    const all = new Set([...this.secrets, ...values.filter((v) => v.length >= 8)]);
+    this.secrets = [...all].sort((a, b) => b.length - a.length);
   }
 
   redact(text: string): string {

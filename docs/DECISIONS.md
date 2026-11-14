@@ -419,7 +419,7 @@ Decision:
 
 ### Secrets and tools in containers
 
-Status: decision.
+Status: decision. Done on 2026-11-14. The section "Project secrets" has the details of the code.
 
 Requirements from the author:
 
@@ -657,7 +657,7 @@ sequenceDiagram
 - The section `environments` in `factory.yaml` defines the image and the named volumes of each template. A repository selects a template with `environment`.
 - The volumes keep the build caches on the runner host, for example the Cargo registry, the Cargo target folder, and the pnpm store. They are not factory folders, so the copy rule stays.
 - All containers of a template share its volumes. Cargo locks its target folder, so two parallel builds wait for each other.
-- The secrets of the templates come later. The design is in the section "Secrets and tools in containers".
+- The templates also grant the project secrets. See the section "Project secrets".
 - The template `akamai-tools` uses the volume `factory-cache-akamai` on `/cache`. The image sets the caches of uv, Terraform plugins, and npm in this folder.
 
 ### Git author of a repository
@@ -696,7 +696,7 @@ Date: 2026-11-13.
 - Reason: the agent decided itself how to install the dependencies, so two runs could have different workspaces. The script makes the workspace the same in each run.
 - The preparation runs in all steps. Review and QA can run the tests, so they need the same workspace. The script can read `FACTORY_STEP` to skip work.
 - The factory uses its copy of the script from the default branch, as for the check. A PR cannot change the commands.
-- The preparation gets no credentials. It must not change a file that Git tracks. The new files that Git does not ignore go to `.git/info/exclude`.
+- The preparation gets no GitHub token and no model token. It gets the project secrets of the step: a project can need them, for example to remove the old resources of its tools. The author changed this rule on 2026-11-14. It must not change a file that Git tracks. The new files that Git does not ignore go to `.git/info/exclude`.
 - A failed preparation fails the run. It is not an infrastructure error, so Temporal does not repeat it. A person uses **Retry**.
 - The time of the preparation is a part of the time limit of the step. The workflow did not change.
 
@@ -898,6 +898,44 @@ Results:
 
 - The workflow code of stage 3 is not compatible with the workflows of stage 2. Before the deployment, finish or cancel all active tasks.
 - The factory does not use the Temporal version function `patched()` for this change.
+
+## Project secrets
+
+Date: 2026-11-14. Status: decision. The factory part is done.
+
+Reason: the tools of some projects need secret files and secret variables in the container, for example an API client file.
+
+### What the factory does
+
+- `factory.yaml` has `secrets`: a name and a source. The source is `file` (a path in the factory container) or `env` (a variable of the factory).
+- An environment template grants secrets: `files` (the secret and its path in the container) and `env` (the variable in the container and the secret).
+- A step in `pipeline.yaml` lists the secrets that it needs in `secrets`. The spec step gets no secrets. A name that the template does not grant makes `pipeline.yaml` not correct.
+- The factory reads the values at the start of each run. A missing file or a variable that is not set fails the run with a clear message. Temporal does not repeat it.
+- The factory copies each secret file to `/work/in/secrets/` with the permissions 600. A script moves it to its path, with the owner `agent`, before the prepare script.
+- The prepare script and the agent get the secret variables. The setup, the finish script, and the check do not get them.
+- After the agent, the factory removes the secret files. The check does not get them.
+- The run log hides the values. For a file, it hides the value of each `key = value` line, for example `client_secret` and `access_token` of `.edgerc`.
+- The prompt tells the agent the paths and the variable names. It never contains the values.
+- A path in the container is absolute, not in `/work`, and has only the characters `A-Za-z0-9._/-`. A template must not set `HOME`, `PATH`, `USER`, a `FACTORY_` variable, or a model token variable.
+- `compose.yaml` mounts `$FACTORY_SECRETS_DIR` (default `~/.ai-factory/secrets`) on `/secrets`, read only. The folder is outside the repository.
+
+### Where the project documents its secrets
+
+- The factory documents only the mechanism. It does not know which secrets a project needs.
+- Each project documents its secrets in its own repository: the name of each secret, the source, the steps that need it, and the permissions of each token or API client. For example `.ai-factory/README.md`.
+- The project also documents the rules for the resources that its tools make outside the container, for example the removal of cloud resources after a run.
+
+## Evidence of the checks
+
+Date: 2026-11-14. Status: decision. Done.
+
+Reason: a project can need proof that the agent checked the change, for example a table of requests before and after the change. A person reads this proof in the PR.
+
+- The code step and the QA step can write `/work/out/evidence.md`: Markdown, for example a table. The file is optional.
+- The factory saves it with the run (`runs.evidence`). It hides the secret values, as in the log, and cuts the text at 20000 characters.
+- The PR body has the section "Evidence": the evidence of the last successful code run, and the evidence of the successful QA run of the same round.
+- The task page shows the evidence of the selected run above its log.
+- The factory does not read the content. The project decides what the evidence must contain, and its check can require the file.
 
 ## Agent sandboxing
 

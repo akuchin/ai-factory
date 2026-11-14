@@ -16,6 +16,11 @@ export interface PipelineStep {
   instructions?: string;
   /** The factory adds this text at the end of the prompt. */
   extraInstructions?: string;
+  /**
+   * The names of the project secrets that the step needs. The environment of the repository in factory.yaml
+   * must grant them. Empty: the step gets no project secrets. The spec step never gets them.
+   */
+  secrets?: string[];
 }
 
 /**

@@ -102,9 +102,15 @@ services:
       KKNOW_GITHUB_TOKEN: ${KKNOW_GITHUB_TOKEN:-}
       AKAMAI_TOOLS_GITHUB_TOKEN: ${AKAMAI_TOOLS_GITHUB_TOKEN:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      # Project secrets with the source "env" in factory.yaml. Add one line for each one.
+      API_TOKEN: ${API_TOKEN:-}
+      AKAMAI_DEBUG_CLIENT: ${AKAMAI_DEBUG_CLIENT:-}
     volumes:
       - ./factory.yaml:/config/factory.yaml:ro
       - factory-data:/data
+      # Project secret files, for example the .edgerc of Akamai. factory.yaml names them as /secrets/<file>.
+      # The folder is outside the repository. Keep the permissions 700 on the folder and 600 on the files.
+      - ${FACTORY_SECRETS_DIR:-${HOME}/.ai-factory/secrets}:/secrets:ro
       # The Docker runner with host "local" starts the agent containers through the Docker socket of the host.
       # Caution: access to this socket gives root access to the host. Keep the dashboard on 127.0.0.1.
       - /var/run/docker.sock:/var/run/docker.sock

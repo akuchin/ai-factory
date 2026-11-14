@@ -1,5 +1,6 @@
 import type { Emit, Finding, PipelineStep, RunOutcome, RunState, Usage } from '@ai-factory/shared';
 import type { FileBundle, Runner, Workspace } from '../runner/types';
+import type { StepSecrets } from '../secrets';
 
 /** The issue text that one run used. The factory saves it with the run. */
 export interface IssueSnapshot {
@@ -70,6 +71,8 @@ export interface AgentInput {
   check: { script: string } | null;
   /** The preparation of the workspace. The agent runs it after the repository setup, before the work. */
   prepare: { script: string; source: string; maxSeconds: number } | null;
+  /** The project secrets of the step. The prepare script and the agent get them. Empty for the spec step. */
+  secrets?: StepSecrets;
   /** Only for agents with needsRepository. */
   repository?: RepositoryInput;
 }
