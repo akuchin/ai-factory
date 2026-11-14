@@ -1,5 +1,5 @@
 # Local environment of AI Factory.
-# Start: pnpm up. All ports use 127.0.0.1 only.
+# Start: pnpm run up (not "pnpm up": it is the pnpm command "update"). All ports use 127.0.0.1 only.
 # Tokens come from the shell environment (for example from mise). This file contains only their names.
 
 name: ai-factory
