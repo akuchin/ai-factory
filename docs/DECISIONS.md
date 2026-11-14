@@ -683,8 +683,10 @@ The Akamai workspace has a wrapper repository and three project repositories. A 
 - The protected folders `.ai-factory/` and `.github/workflows/` apply in each repository.
 - The PR step opens a PR in each repository with new commits. The PR of the main repository closes the issue and lists the other PRs. The other PRs say "Part of <main>#<issue>".
 - The database keeps the branch and the PR of each `with` repository in `task_repos`. The task page shows them.
+- The board shows all PRs of a task: the PR of the main repository and the PRs of the `with` repositories. When a task has more than one PR, each link has the repository name, for example `edge-terraform#587`.
 - A repository can be in one place only. Two places give two tasks with the same branch name in one mirror.
 - The "Repositories" page has one more check: the tokens have access to the `with` repositories.
+- With `github.write: true`, the checks of the main repository and of the `with` repositories also read the PR list. A token without the permission "Pull requests" fails the check. The check cannot test the write without a write, so it reads only.
 
 ### Preparation of the workspace
 
@@ -723,6 +725,9 @@ Date: 2026-11-13.
 - An error of a label or a comment does not stop the task. The factory writes it to its log.
 - The PR title is the issue title. The description has `Closes #<issue>`, the task link, the summary, the review notes, the open findings of a draft, the commits, and the spec.
 - If the branch has an open PR, the factory updates its description and opens no second PR.
+- An error of the PR step puts the task in the state `failed` with the error text. The workflow stays alive, and "Retry" starts the PR step again. Before 2026-11-14 the error ended the workflow, and the task stayed in `reviewing` with no error.
+- Each GitHub API request has a time limit of 30 s. `@octokit/request` 10 uses `fetch` and ignores its option `timeout`, so the factory gives Octokit a `fetch` with `AbortSignal.timeout`. Before this change, a lost connection stopped the poller for 3 hours.
+- Git stops a fetch or a push that sends less than 1 KB/s for 60 s (`GIT_HTTP_LOW_SPEED_LIMIT`, `GIT_HTTP_LOW_SPEED_TIME`). A slow transfer that continues to send data does not stop.
 
 ### Other rules
 

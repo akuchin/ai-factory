@@ -29,8 +29,17 @@ export interface TaskDto {
   headSha: string | null;
   prNumber: number | null;
   prUrl: string | null;
+  /** The PRs in the "with" repositories of the task. The PR of the main repository is in prNumber and prUrl. */
+  withPrs: WithPrDto[];
   /** The status label that the factory set on the issue last. */
   statusLabel: string | null;
+}
+
+/** A PR in a "with" repository of a task. */
+export interface WithPrDto {
+  repo: string;
+  number: number;
+  url: string;
 }
 
 export interface RunDto {

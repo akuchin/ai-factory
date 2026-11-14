@@ -280,7 +280,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         continue;
       }
 
-      const pr = await openPullRequest({ taskId, draft, findings: allFindings });
+      const pr = await guarded('pr', () => openPullRequest({ taskId, draft, findings: allFindings }));
       await setState('pr_ready', null, { note: pr.note });
       const openFindings = draft ? allFindings.filter((f) => f.severity === 'blocking').length : 0;
       return { draft, rounds: round, openFindings };

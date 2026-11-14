@@ -5,6 +5,7 @@ import { RETRYABLE_STATES, STOPPABLE_STATES, TASK_STATE_INFO, type TaskDto, type
 import { api, useChanges } from '../api';
 import { ago, cost, duration } from '../format';
 import StateBadge from '../components/StateBadge.vue';
+import PrLinks from '../components/PrLinks.vue';
 
 type View = 'inbox' | 'table';
 type Group = 'attention' | 'active' | 'done' | 'cancelled';
@@ -275,7 +276,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
                 <span v-if="!t.labelPresent" class="badge warn">label removed</span>
               </td>
               <td>
-                <a v-if="t.prUrl" :href="t.prUrl" target="_blank" rel="noopener">#{{ t.prNumber }} ↗</a>
+                <PrLinks v-if="t.prUrl || t.withPrs.length" :task="t" />
                 <span v-else class="sub">—</span>
               </td>
               <td class="sub note-cell">{{ t.note ?? '' }}</td>
@@ -342,7 +343,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
               <RouterLink v-if="reviewLink(t)" :to="reviewLink(t)!.to" class="button primary small-btn">{{ reviewLink(t)!.title }}</RouterLink>
               <button v-else-if="canRetry(t)" class="primary small-btn" :disabled="busy === t.id" @click="act(t, 'retry')">Retry</button>
               <button v-else-if="canStop(t)" class="danger small-btn" :disabled="busy === t.id" @click="act(t, 'stop')">Stop</button>
-              <a v-else-if="t.prUrl" :href="t.prUrl" target="_blank" rel="noopener" class="button small-btn">PR #{{ t.prNumber }} ↗</a>
+              <PrLinks v-else-if="t.prUrl || t.withPrs.length" :task="t" buttons />
             </td>
           </tr>
           <tr v-if="tableRows.length === 0">

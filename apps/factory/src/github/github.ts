@@ -26,6 +26,19 @@ const ALLOWED_WRITES = new Set([
   'PATCH /repos/{owner}/{repo}/pulls/{pull_number}',
 ]);
 
+/** The time limit of one GitHub API request. */
+export const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
+
+/** fetch with a time limit. It keeps the signal of the caller, if there is one. */
+export function fetchWithTimeout(url: string | URL | Request, init: RequestInit = {}, timeoutMs = GITHUB_REQUEST_TIMEOUT_MS): Promise<Response> {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  return fetch(url, { ...init, signal }).catch((err: unknown) => {
+    if (timeout.aborted) throw new Error(`The GitHub request took more than ${timeoutMs} ms: ${String(url)}`);
+    throw err;
+  });
+}
+
 /**
  * Access to GitHub. With write=false the factory sends only GET requests, as in stage 1.
  * With write=true it can also send the requests in ALLOWED_WRITES and no others.
@@ -44,7 +57,8 @@ export class GitHubClient {
     const cached = this.clients.get(r.repo);
     if (cached && cached.token === token) return cached.octokit;
     const octokit = new Octokit({ auth: token, userAgent: 'ai-factory',
-      request: { timeout: 20000 },
+      // @octokit/request 10 uses fetch and ignores "timeout". Without a limit, a lost connection hangs the poller for hours.
+      request: { fetch: fetchWithTimeout },
       // A 404 is a normal answer for the checks. Do not write each request to the log.
       log: { debug: () => {}, info: () => {}, warn: console.warn, error: console.error },
     });
@@ -215,6 +229,11 @@ export class GitHubClient {
       await gh.issues.listForRepo({ owner, repo, per_page: 1 });
       access.status = 'ok';
       access.detail = `Access to ${data.full_name} (${data.private ? 'private' : 'public'}). Issues can be read.`;
+      const prs = await this.prAccessProblem(gh, r.repo);
+      if (prs) {
+        access.status = 'fail';
+        access.detail += ` ${prs}`;
+      }
     } catch (err) {
       access.status = 'fail';
       access.detail = httpStatus(err) === 404 ? 'The repository is not found or the token has no access.' : errorMessage(err);
@@ -261,7 +280,23 @@ export class GitHubClient {
     return checks;
   }
 
-  /** The tokens of the "with" repositories can read and push each repository. */
+  /**
+   * With GitHub writes on, the PR step needs the permission "Pull requests" of the token.
+   * A read of the PR list is the only check without a write. Returns the problem, or null.
+   */
+  private async prAccessProblem(gh: Octokit, fullName: string): Promise<string | null> {
+    if (!this.write) return null;
+    try {
+      await gh.pulls.list({ ...this.split(fullName), state: 'open', per_page: 1 });
+      return null;
+    } catch (err) {
+      return httpStatus(err) === 403
+        ? 'The token cannot read pull requests. Give it the permission "Pull requests: Read and write".'
+        : `Cannot read pull requests: ${errorMessage(err)}`;
+    }
+  }
+
+  /** The tokens of the "with" repositories can read and push each repository, and can open PRs. */
   private async checkWith(withRepos: { repo: string; tokenEnv: string }[], label: string): Promise<RepoCheck> {
     const check: RepoCheck = { id: 'with_access', title: 'The tokens have access to the "with" repositories', status: 'ok', detail: '' };
     const lines: string[] = [];
@@ -272,10 +307,13 @@ export class GitHubClient {
         continue;
       }
       try {
-        const { data } = await this.client({ ...w, label }).repos.get(this.split(w.repo));
+        const gh = this.client({ ...w, label });
+        const { data } = await gh.repos.get(this.split(w.repo));
         const push = data.permissions?.push;
         if (this.write && push === false) check.status = 'fail';
-        lines.push(`${w.repo}: ${push === false ? 'read only' : 'access'}.`);
+        const prs = await this.prAccessProblem(gh, w.repo);
+        if (prs) check.status = 'fail';
+        lines.push(`${w.repo}: ${push === false ? 'read only' : 'access'}.${prs ? ` ${prs}` : ''}`);
       } catch (err) {
         check.status = 'fail';
         lines.push(`${w.repo}: ${httpStatus(err) === 404 ? 'not found, or the token has no access' : errorMessage(err)}.`);
