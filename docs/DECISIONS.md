@@ -645,7 +645,7 @@ sequenceDiagram
 - `factory/agent-base:1` contains Node.js, Git, and Claude Code with a fixed version. The user `agent` (uid 1000) runs the agent, because Claude Code refuses to skip the permission checks for root.
 - Project images start from the base image. `factory/agent-rust-tauri:1` adds Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
 - `factory/agent-akamai:1` is one image for all Akamai repositories of `your-org`: the wrapper `edge-tools`, `edge-terraform`, `edge-workers`, and `edge-sandboxes`. Date: 2026-11-13.
-  - Tools with fixed versions: uv, Python 3.12, Terraform, shellcheck, netcat, Java 17, and the Akamai CLI. The versions are the same as in the `mise.toml` files of these repositories. The Terraform archive and the Akamai CLI binary have a SHA-256 check.
+  - Tools with fixed versions: uv, Python 3.12, Terraform, shellcheck, netcat, lsof, Java 17, and the Akamai CLI. `sbx` needs `lsof` to find the sandbox client (added on 2026-11-14). The versions are the same as in the `mise.toml` files of these repositories. The Terraform archive and the Akamai CLI binary have a SHA-256 check.
   - The build adds the Akamai CLI packages (`sandbox`, `property-manager`, `edgeworkers`, `dns`) and the Sandbox Client. They come from public repositories of Akamai.
   - The image contains only public tools. It contains no code of the private repositories, and the build needs no GitHub token. Reason: the author does not want private code in an image.
   - `sbx`, the skill `akamai-sandbox`, and the other checkouts come from the factory at the start of a run, as the task repository does. See "Tasks in more than one repository". The factory has the token. The agent container gets no token.
