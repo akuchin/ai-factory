@@ -34,8 +34,6 @@ github:
 secrets:
   akamai-edgerc:
     file: /secrets/akamai/.edgerc
-  akamai-api-token:
-    env: API_TOKEN
   akamai-debug-client:
     env: AKAMAI_DEBUG_CLIENT
 
@@ -59,7 +57,6 @@ environments:
       - secret: akamai-edgerc
         path: /home/agent/.edgerc
     env:
-      API_TOKEN: akamai-api-token
       AKAMAI_DEBUG_CLIENT: akamai-debug-client
 
 repositories:

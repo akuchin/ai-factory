@@ -133,8 +133,8 @@ Some projects need secrets in the container, for example `~/.edgerc` of Akamai. 
 secrets:
   akamai-edgerc:
     file: /secrets/akamai/.edgerc        # a path in the factory container
-  akamai-api-token:
-    env: API_TOKEN                        # a variable of the factory
+  akamai-debug-client:
+    env: AKAMAI_DEBUG_CLIENT             # a variable of the factory
 environments:
   akamai-tools:
     image: factory/agent-akamai:1
@@ -142,16 +142,16 @@ environments:
       - secret: akamai-edgerc
         path: /home/agent/.edgerc        # the path in the agent container
     env:
-      API_TOKEN: akamai-api-token          # the variable in the agent container
+      AKAMAI_DEBUG_CLIENT: akamai-debug-client   # the variable in the agent container
 ```
 
 ```yaml
 # .ai-factory/pipeline.yaml of the repository
 steps:
   code:
-    secrets: [akamai-edgerc, akamai-api-token]
+    secrets: [akamai-edgerc]
   qa:
-    secrets: [akamai-edgerc, akamai-api-token]
+    secrets: [akamai-edgerc]
 ```
 
 1. Put the secret files in `~/.ai-factory/secrets/` on the factory machine. `compose.yaml` mounts this folder on `/secrets`, read only. The variable `FACTORY_SECRETS_DIR` sets another folder.
