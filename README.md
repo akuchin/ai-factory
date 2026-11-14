@@ -162,7 +162,7 @@ steps:
    ```
 
 2. For a secret with `env`, set the variable in your shell (for example in `mise.local.toml`) and add it to the `factory` service in `compose.yaml`.
-3. Restart the factory: `pnpm up`.
+3. Restart the factory: `pnpm run up`. Not `pnpm up`: it is the pnpm command `update`.
 
 - A step gets only the secrets in its list, and only if the template grants them. The spec step gets no secrets.
 - The prepare script and the agent get the secrets. The check of the factory does not get them.
