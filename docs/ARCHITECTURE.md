@@ -1,0 +1,390 @@
+# Architecture
+
+This document tells how the parts of AI Factory work together. It shows the parts, the data flows, and the life of a task.
+
+The code is the source of truth. If this document and the code are different, the code is correct. `docs/DECISIONS.md` gives the reasons for the design.
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Task | One GitHub issue with the label `factory`. The factory keeps one task for each issue. |
+| Step | One part of the pipeline: `spec`, `code`, `review`, or `qa`. |
+| Run | One execution of one step in one container. A step can have many runs, for example after **Retry**. |
+| Round | One code run and the checks after it. A blocking finding starts the next round. |
+| Runner | A host that starts the containers of the runs. It is local or remote through SSH (Secure Shell). |
+| Workspace | The container of one run. |
+| Mirror | A bare Git repository of a target repository in the data folder of the factory. |
+| Checkpoint | The notes of the agent from the last successful run. The next run gets them. |
+| HITL | Human in the loop. A person approves the spec or makes a decision in the dashboard. |
+
+## System context
+
+The factory is one Node.js process. It uses Temporal for the task workflows and PostgreSQL for its data. Only the factory talks to GitHub.
+
+```mermaid
+flowchart LR
+    person["Person<br/>dashboard user"]
+    github["GitHub<br/>issues, branches, PRs"]
+    anthropic["Anthropic API"]
+
+    subgraph host["Factory host: Docker Compose"]
+        factory["factory<br/>Node.js process"]
+        temporal["Temporal server"]
+        tui["Temporal UI"]
+        pg[("PostgreSQL")]
+        data[("factory-data volume<br/>mirrors, run logs")]
+    end
+
+    subgraph runner["Runner host: local or ssh://"]
+        agent["Agent container<br/>Claude Code"]
+        cache[("Named volumes<br/>build caches")]
+    end
+
+    person -- "HTTP and SSE on 127.0.0.1:8080" --> factory
+    factory -- "poll issues, push branch, open PR, labels" --> github
+    factory -- "gRPC" --> temporal
+    temporal --> pg
+    tui --> temporal
+    factory --> pg
+    factory --> data
+    factory -- "docker CLI: run, cp, exec, rm" --> agent
+    agent --> cache
+    agent -- "model calls" --> anthropic
+```
+
+Important rules:
+
+- The agent container gets no GitHub token. It gets the repository as a `git bundle` and returns its commits as a bundle.
+- A runner shares no folders with the factory. Files go into the container and out of it as tar streams through `docker cp`. A local runner and a remote runner then work the same.
+- All ports of the factory host use `127.0.0.1`.
+
+## Parts of the factory process
+
+`apps/factory/src/main.ts` starts all parts in one process.
+
+```mermaid
+flowchart TB
+    subgraph proc["factory process"]
+        main["main.ts<br/>start and recovery"]
+        poller["Poller<br/>poller.ts"]
+        http["HTTP server<br/>http/server.ts, Fastify"]
+        worker["Temporal worker"]
+        wf["taskWorkflow<br/>temporal/workflows.ts"]
+        act["Activities<br/>temporal/activities.ts"]
+        pipe["Pipeline loader<br/>pipeline/load.ts"]
+        mmd["Mermaid check<br/>pipeline/mermaid.ts"]
+        agents["Agents<br/>ClaudeCodeAgent, SimulatedAgent"]
+        pool["RunnerPool<br/>runner slots"]
+        runners["Runners<br/>DockerRunner, SimulatedRunner"]
+        mirror["GitMirror<br/>git/mirror.ts"]
+        gh["GitHubClient<br/>github/github.ts"]
+        store["Store<br/>db/store.ts"]
+        evlog["RunEventLog and Redactor<br/>events/log.ts"]
+        secrets["Secrets<br/>secrets.ts"]
+    end
+
+    main --> poller
+    main --> http
+    main --> worker
+    worker --> wf
+    worker --> act
+    wf -- "proxyActivities" --> act
+    poller -- "start workflow" --> wf
+    http -- "signals and queries" --> wf
+    act --> pipe
+    act --> mmd
+    act --> agents
+    act --> pool
+    pool --> runners
+    agents --> runners
+    act --> mirror
+    act --> gh
+    act --> store
+    act --> evlog
+    act --> secrets
+    poller --> gh
+    poller --> store
+    http --> store
+```
+
+| Part | Job |
+|---|---|
+| `main.ts` | Reads `factory.yaml`, runs the database migrations, and marks old runs as interrupted. It removes orphan containers and starts the other parts. |
+| `Poller` | Reads the labeled issues each 30 seconds. It creates a task and starts one workflow for each new issue. |
+| HTTP server | Serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals. |
+| `taskWorkflow` | Decides the order of the steps. It has no files, no network, and no clock, because Temporal replays it after a restart. |
+| Activities | Do all work with the outside world: GitHub, Git, the runners, the database, and the files. |
+| Pipeline loader | Reads `.ai-factory/pipeline.yaml` from the default branch and validates it. See `docs/PIPELINE.md`. |
+| `Agent` | Prepares the input files, runs the agent in the workspace, and reads the result files. |
+| `Runner` | Starts, uses, and removes workspaces. |
+| `RunnerPool` | Gives each run a free slot on a runner. The slot count stays in memory. |
+| `GitMirror` | Keeps the mirrors. It fetches, makes bundles, imports bundles, and pushes. |
+| `Store` | Keeps the tasks, the runs, the spec versions, the comments, and the runners in PostgreSQL. |
+| `RunEventLog` | Writes the events of a run to a JSON Lines file. `Redactor` replaces the secret values with `***`. |
+
+The dashboard (`apps/dashboard`) is a Vue application. The factory serves its built files. `packages/shared` contains the types that the factory and the dashboard both use: the task states, the event format, the API types, and the pipeline.
+
+## Life of a task
+
+The workflow owns the task state. The database keeps a copy for the board, and the issue gets a status label. `packages/shared/src/states.ts` gives all states.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: issue gets the label
+    queued --> spec_running: pipeline loaded
+    spec_running --> spec_running: Mermaid error, one automatic fix
+    spec_running --> spec_review: specApproval manual
+    spec_running --> coding: specApproval auto
+    spec_review --> spec_running: Request changes
+    spec_review --> coding: Approve, spec committed
+    coding --> coding: check or protected file finding
+    coding --> needs_spec_change: agent reports blocked
+    needs_spec_change --> spec_running: Change the spec
+    needs_spec_change --> coding: Continue with an instruction
+    coding --> reviewing: code run succeeded
+    reviewing --> coding: blocking finding, round below the limit
+    reviewing --> pr_ready: no blocking findings
+    reviewing --> pr_ready: round limit, draft PR
+    pr_ready --> [*]
+
+    spec_running --> failed
+    coding --> failed
+    reviewing --> failed
+    spec_running --> stopped: Stop
+    coding --> stopped: Stop
+    reviewing --> stopped: Stop
+    failed --> spec_running: Retry
+    failed --> coding: Retry
+    stopped --> coding: Retry
+    cancelled --> [*]
+```
+
+Notes:
+
+- **Retry** starts the failed or stopped step again from the last checkpoint. The diagram shows only some of these transitions.
+- **Cancel** moves each state that is not final to `cancelled`. The diagram does not show these transitions.
+- The review step and the QA step run at the same time in the state `reviewing`.
+- The limits `maxFixRounds` and `maxSpecChanges` come from the pipeline. See `docs/PIPELINE.md`.
+
+### Actions of a person
+
+The dashboard sends each action to the HTTP API. The API sends a signal to the workflow.
+
+```mermaid
+sequenceDiagram
+    actor P as Person
+    participant D as Dashboard
+    participant H as HTTP API
+    participant T as Temporal
+    participant W as taskWorkflow
+
+    P->>D: Approve spec v2
+    D->>H: POST /api/tasks/:id/spec/approve
+    H->>T: signal approveSpec with version 2
+    T->>W: deliver the signal
+    W->>W: accept only in spec_review
+    W->>T: start activity commitSpec
+    W->>T: start activity runAgentStep for code
+```
+
+| Action | API | Signal |
+|---|---|---|
+| **Stop** | `POST /api/tasks/:id/stop` | `stop` |
+| **Retry** | `POST /api/tasks/:id/retry` | `retry` |
+| **Cancel** | `POST /api/tasks/:id/cancel` | `cancel` |
+| **Approve** | `POST /api/tasks/:id/spec/approve` | `approveSpec` |
+| **Request changes** | `POST /api/tasks/:id/spec/request-changes` | `requestChanges` |
+| **Change the spec**, **Continue** | `POST /api/tasks/:id/problem/resolve` | `resolveProblem` |
+
+The workflow refuses an approval of an old spec version.
+
+## One agent run
+
+The activity `runAgentStep` executes one run. The sequence is the same for each step.
+
+```mermaid
+sequenceDiagram
+    participant W as taskWorkflow
+    participant A as runAgentStep
+    participant G as GitHub
+    participant M as GitMirror
+    participant P as RunnerPool
+    participant R as Runner
+    participant C as Agent container
+    participant S as Store
+
+    W->>A: step, round, findings
+    A->>G: read the issue text and comments
+    A->>S: startRun
+    A->>M: fetch, then bundle of base and task branch
+    A->>P: acquire a slot, heartbeat while waiting
+    A->>R: start workspace with image, env, volumes
+    A->>R: copyIn /work/in: prompt, bundle, notes, secrets
+    R->>C: setup.sh: checkout /work/repo
+    R->>C: prepare script of the project
+    R->>C: claude -p --output-format stream-json
+    C-->>A: stream events to the run log
+    R->>C: finish.sh: commit and make branch.bundle
+    A->>R: copyOut /work/out
+    A->>R: run the check of the project, code step only
+    A->>R: remove workspace
+    A->>P: release the slot
+    A->>M: import branch.bundle
+    A->>S: finishRun with outcome, findings, usage
+    A-->>W: StepResult
+```
+
+The files of a run:
+
+| Path in the container | Content |
+|---|---|
+| `/work/in/prompt.md` | The prompt of the step. |
+| `/work/in/repo.bundle` | The base branch and the task branch. |
+| `/work/in/with/<path>.bundle` | The other repositories of the task, if the task has them. |
+| `/work/in/notes.md` | The checkpoint, if it exists. |
+| `/work/repo` | The checkout of the main repository. |
+| `/work/out/spec.md` | The spec. Only the spec step writes it. |
+| `/work/out/findings.json` | The findings of the review step and the QA step. |
+| `/work/out/replies.json` | The replies to the spec comments. |
+| `/work/out/problem.md` | The problem report when the code step returns "blocked". |
+| `/work/out/branch.bundle` | The new commits of the task branch. |
+| `/work/out/notes.md` | The new checkpoint. |
+
+Error handling:
+
+- An agent failure is a result, not an error. The workflow shows `failed` and waits for **Retry**.
+- Temporal retries the activity only after an infrastructure error, for example a lost heartbeat.
+- The activity sends a heartbeat each second. **Stop** gets to the run with the next heartbeat.
+
+## Git data flow
+
+The factory keeps the GitHub token. The container works only with bundles.
+
+```mermaid
+flowchart LR
+    gh["GitHub repository"]
+    subgraph f["factory"]
+        mir[("Mirror<br/>data/repos/owner__name.git")]
+    end
+    subgraph c["Agent container"]
+        inb["/work/in/repo.bundle"]
+        repo["/work/repo<br/>branch factory/issue"]
+        outb["/work/out/branch.bundle"]
+    end
+
+    gh -- "1. fetch with token" --> mir
+    mir -- "2. git bundle, copyIn" --> inb
+    inb -- "3. checkout" --> repo
+    repo -- "4. agent commits" --> outb
+    outb -- "5. copyOut, import" --> mir
+    mir -- "6. push and open PR<br/>only if github.write is true" --> gh
+```
+
+- The task branch is `factory/<issue number>`. It exists in the mirror before the first push.
+- With `github.write: false`, the branch stays in the mirror. The factory does not change GitHub.
+- A change in `.ai-factory/` or `.github/workflows/` is a blocking finding.
+- The factory removes `Co-authored-by` lines from the commits of the agent.
+
+## Live updates in the dashboard
+
+The dashboard uses two streams of Server-Sent Events (SSE).
+
+```mermaid
+flowchart LR
+    agent["Agent container<br/>stdout stream-json"]
+    act["runAgentStep"]
+    red["Redactor"]
+    file[("runs/task/run.jsonl")]
+    store["Store"]
+    pg[("PostgreSQL<br/>pg_notify")]
+    hub["ChangeHub<br/>LISTEN"]
+    ev["GET /api/runs/:runId/events"]
+    st["GET /api/stream"]
+    dash["Dashboard"]
+
+    agent --> act --> red --> file
+    file -- "read each 300 ms" --> ev
+    act --> store --> pg --> hub --> st
+    ev -- "run events" --> dash
+    st -- "tasks, runners, repositories changed" --> dash
+```
+
+- The run stream sends the events of one run. Each event has a sequence number. The dashboard sends `Last-Event-ID` to continue after a lost connection.
+- The board stream sends only the type of the change. The dashboard then reads the lists again from the API.
+
+## Data
+
+PostgreSQL contains the database `factory` and the databases of Temporal. The diagram shows the tables of `factory`.
+
+```mermaid
+erDiagram
+    repositories ||--o{ tasks : has
+    tasks ||--o{ runs : has
+    tasks ||--o{ checkpoints : has
+    tasks ||--o{ spec_versions : has
+    tasks ||--o{ spec_comments : has
+    tasks ||--o{ spec_problems : has
+    tasks ||--o{ task_repos : has
+    runners ||--o{ runs : executes
+```
+
+| Table | Content |
+|---|---|
+| `repositories` | The repositories from `factory.yaml` and the results of their checks. |
+| `tasks` | One row for each issue: the state, the branch, the PR, and the status label. |
+| `runs` | One row for each run: the step, the round, the outcome, the findings, the cost, and the path of the log. |
+| `checkpoints` | The notes of the agent. |
+| `spec_versions` | All versions of the spec. |
+| `spec_comments` | The comments of a person on the spec blocks and the replies of the agent. |
+| `spec_problems` | The problem reports and the decisions of a person. |
+| `task_repos` | The other repositories of a task and their PRs. |
+| `runners` | The runners and their last health check. |
+
+The `factory-data` volume contains the mirrors in `repos/` and the run logs in `runs/`.
+
+## Recovery after a restart
+
+- Temporal keeps the history of each workflow. After a restart, the workflow continues from the last completed activity.
+- At the start, the factory marks all runs with the state `running` as `interrupted`. Then it removes the orphan containers on each runner.
+- Temporal sees the missing heartbeat of an interrupted run after 15 seconds. It then starts the activity again.
+
+## Security boundaries
+
+```mermaid
+flowchart TB
+    subgraph trusted["Factory: has the tokens"]
+        tok["GitHub tokens"]
+        sec["Project secrets<br/>/secrets and env"]
+        cfg["factory.yaml"]
+    end
+    subgraph run["Agent container: removed after the run"]
+        model["CLAUDE_CODE_OAUTH_TOKEN"]
+        stepsec["Secrets of this step only"]
+        code["Repository checkout"]
+    end
+    net["Open network"]
+
+    cfg --> tok
+    cfg --> sec
+    sec -- "only the secrets that the step and the template grant" --> stepsec
+    run --> net
+```
+
+- The container gets no host folders. Named volumes keep only build caches.
+- The spec step gets no project secrets.
+- The run log hides the secret values.
+
+Caution: the container has open network access. The agent can read and send the model token and the step secrets. See "Agent sandboxing" in `docs/DECISIONS.md`.
+
+Caution: the factory container has access to the Docker socket of the host. This access is the same as root access. Keep the dashboard on `127.0.0.1`.
+
+## Configuration
+
+| File | Who writes it | What it sets |
+|---|---|---|
+| `factory.yaml` | The operator of the factory | The repositories, the token variable names, the environments, the secrets, the runners, and the agent. See `README.md`. |
+| `.ai-factory/pipeline.yaml` | The target repository | The steps, the limits, the check, and the preparation. See `docs/PIPELINE.md`. |
+| `compose.yaml` | The operator of the factory | The services and the environment variables of the factory container. |
+
+The factory reads `.ai-factory/pipeline.yaml` only from the default branch. A change in the task branch has no effect.
