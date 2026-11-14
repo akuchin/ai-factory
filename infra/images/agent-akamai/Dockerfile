@@ -20,8 +20,9 @@ ARG AKAMAI_CLI_VERSION=2.0.6
 USER root
 
 # Java for the Akamai Sandbox client. netcat: sbx checks the ports of the sandbox client and the echo origin.
+# lsof: sbx finds the process of the sandbox client (sbx start, req, stop, list).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends shellcheck openjdk-17-jre-headless netcat-openbsd \
+ && apt-get install -y --no-install-recommends shellcheck openjdk-17-jre-headless netcat-openbsd lsof \
  && rm -rf /var/lib/apt/lists/*
 
 # Terraform: the release archive with a check of its SHA-256 sum.
