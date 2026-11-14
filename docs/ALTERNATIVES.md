@@ -226,3 +226,14 @@ Date: 2026-11-13.
 - The preparation in the environment template of `factory.yaml`. Not selected: the commands belong to the project, and the developers of the project change them with the code. The environment template keeps the image and the secrets.
 - The preparation only in the code step. Not selected: review and QA also run the tests.
 - The preparation by the agent, with an instruction in the prompt. Not selected: the agent can skip a step or use a different command. This is the problem that the preparation solves.
+
+## Project secrets
+
+Date: 2026-11-14.
+
+- Secret variables for the full container (`docker run --env`). Not selected: the check and the setup scripts also get them. The factory gives the variables only to the prepare script and to the agent.
+- Secret files directly to their paths with `docker cp` to `/`. Not selected: the tar stream also changes the owner of the parent folders, for example `/home`. The factory copies the files to `/work/in/secrets/` and moves them with `install`.
+- Secret files for the full run, also for the check. Not selected: the check does not need them. The factory removes the files after the agent.
+- One list of secrets for all steps of a repository. Not selected: a step that only reads the diff, for example review, does not need the secrets of the tools. Each step lists its secrets.
+- A secret manager (Vault, 1Password CLI) as a source. Not selected now: a file and a variable are enough for one factory machine. A new source type can come later.
+- The values in `factory.yaml`. Rejected: the file must contain only names.

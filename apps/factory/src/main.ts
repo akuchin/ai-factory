@@ -13,6 +13,7 @@ import { GitHubClient } from './github/github';
 import { startHttpServer } from './http/server';
 import { buildPipeline, PipelineError } from './pipeline/load';
 import { Poller } from './poller';
+import { grantedSecrets } from './secrets';
 import { RunnerPool } from './runner/pool';
 import { DockerRunner } from './runner/docker';
 import { SimulatedRunner } from './runner/simulated';
@@ -102,7 +103,7 @@ async function main() {
           r.repo,
           await github.check(r, async (text, read) => {
             try {
-              await buildPipeline(text, { defaultAgent: config.agent, agents: Object.keys(agents), readFile: read, source: 'check' });
+              await buildPipeline(text, { defaultAgent: config.agent, agents: Object.keys(agents), readFile: read, source: 'check', grantedSecrets: grantedSecrets(config, r) });
               return null;
             } catch (err) {
               if (err instanceof PipelineError) return err.message;

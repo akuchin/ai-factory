@@ -22,6 +22,20 @@ export interface PrBodyInput {
   /** The instructions of a person after "Continue". They are differences from the spec. */
   instructions: string[];
   commits: { sha: string; subject: string }[];
+  /** The evidence of the last code run and of the QA run of the same round, for example a table of sandbox checks. */
+  evidence?: { title: string; text: string }[];
+}
+
+/** The evidence for the PR: the last successful code run with evidence, and the QA run of its round. */
+export function prEvidence(runs: { role: string; round: number; state: string; evidence: string | null }[]): { title: string; text: string }[] {
+  const ok = runs.filter((r) => r.state === 'succeeded' && r.evidence?.trim());
+  const code = ok.filter((r) => r.role === 'code').at(-1);
+  if (!code) return [];
+  const qa = ok.filter((r) => r.role === 'qa' && r.round === code.round).at(-1);
+  return [
+    { title: `Developer, round ${code.round}`, text: code.evidence!.trim() },
+    ...(qa ? [{ title: `QA, round ${qa.round}`, text: qa.evidence!.trim() }] : []),
+  ];
 }
 
 function findingLine(f: Finding): string {
@@ -56,6 +70,9 @@ export function prBody(p: PrBodyInput): string {
   if (p.instructions.length) {
     const items = p.instructions.map((t) => `- Instruction of a person: ${t.replace(/\s+/g, ' ').trim()}`).join('\n');
     parts.push(`## Differences from the spec\n\n${items}`);
+  }
+  if (p.evidence?.length) {
+    parts.push(`## Evidence\n\n${p.evidence.map((e) => `### ${e.title}\n\n${e.text}`).join('\n\n')}`);
   }
   if (p.draft && blocking.length) parts.push(`## Open findings\n\n${blocking.map(findingLine).join('\n')}`);
   if (notes.length) parts.push(`## Review notes\n\n${notes.map(findingLine).join('\n')}`);

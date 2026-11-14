@@ -27,8 +27,9 @@ import type { Store } from '../db/store';
 import { Redactor, RunEventLog, runLogPath } from '../events/log';
 import type { GitMirror } from '../git/mirror';
 import type { GitHubClient } from '../github/github';
-import { prBody } from '../github/pr';
+import { prBody, prEvidence } from '../github/pr';
 import type { RunnerPool } from '../runner/pool';
+import { describeSecrets, grantedSecrets, NO_SECRETS, resolveStepSecrets, SecretError, secretValues } from '../secrets';
 import { errorMessage, log } from '../util';
 import { splitBlocks } from '@ai-factory/shared';
 
@@ -80,6 +81,8 @@ export interface Deps {
 export const branchFor = (issueNumber: number) => `factory/${issueNumber}`;
 
 const dec = new TextDecoder();
+/** The maximum length of the evidence of one run. A GitHub PR body has a limit of 65536 characters. */
+const EVIDENCE_MAX = 20_000;
 
 type AbortReason = 'stop' | 'shutdown' | 'time_limit' | 'cost_limit';
 
@@ -164,6 +167,7 @@ export function createActivities(deps: Deps) {
           agents: Object.keys(agents),
           readFile: reader.read,
           source: text === null ? 'default' : `${PIPELINE_PATH}@${reader.sha.slice(0, 7)}`,
+          grantedSecrets: grantedSecrets(config, repo),
         });
         await store.setTaskPipeline(task.id, pipeline);
         log('pipeline', `task ${task.id}: pipeline from ${pipeline.source}.`);
@@ -239,6 +243,7 @@ export function createActivities(deps: Deps) {
       const repo = repoOf(task.repo);
       const runs = await store.listRuns(task.id);
       const codeSummaries = runs.filter((r) => r.role === 'code' && r.state === 'succeeded').map((r) => ({ round: r.round, summary: r.summary ?? '' }));
+      const evidence = prEvidence(runs);
       const spec = await approvedSpecLink(task.id, task.repo, task.branch);
       const instructions = (await store.listProblems(task.id)).filter((p) => p.action === 'continue' && p.instruction).map((p) => p.instruction!);
       const opened: { repo: string; number: number; url: string; created: boolean }[] = [];
@@ -291,6 +296,7 @@ export function createActivities(deps: Deps) {
             spec,
             instructions,
             commits,
+            evidence,
             related: opened.map((o) => ({ repo: o.repo, number: o.number, url: o.url })),
           }),
         });
@@ -418,6 +424,14 @@ export function createActivities(deps: Deps) {
           });
         }
 
+        // The project secrets of the step. The factory reads them in each run, so a new file works with no restart.
+        const secrets = agent.needsRepository ? resolveStepSecrets(config, repo, step) : NO_SECRETS;
+        for (const f of secrets.files) redactor.add(secretValues(new TextDecoder().decode(f.content)));
+        for (const v of Object.values(secrets.env)) redactor.add(secretValues(v));
+        if (secrets.files.length || Object.keys(secrets.env).length) {
+          emit('factory', { type: 'log', level: 'info', text: `Project secrets: ${describeSecrets(secrets)}.` });
+        }
+
         emit('factory', { type: 'log', level: 'info', text: `Waiting for a free runner slot.` });
         lease = await pool.acquire(
           abort.signal,
@@ -486,6 +500,7 @@ export function createActivities(deps: Deps) {
             instruction: input.instruction ?? null,
             check: check ? { script: check.script } : null,
             prepare: agent.needsRepository ? prepare : null,
+            secrets,
             repository,
           };
           result = await agent.run(agentInput, { runner, workspace, emit, signal: abort.signal });
@@ -517,10 +532,10 @@ export function createActivities(deps: Deps) {
       const finish = async (
         state: 'succeeded' | 'failed' | 'cancelled' | 'interrupted',
         outcome: RunOutcome | 'interrupted',
-        r: { summary?: string; error?: string; findings?: Finding[]; usage?: Usage },
+        r: { summary?: string; error?: string; findings?: Finding[]; usage?: Usage; evidence?: string },
       ) => {
         const usage = r.usage ?? lastUsage;
-        await store.finishRun(runId, { state, summary: r.summary, error: r.error, findings: r.findings ?? [], usage, durationMs });
+        await store.finishRun(runId, { state, summary: r.summary, error: r.error, findings: r.findings ?? [], usage, durationMs, evidence: r.evidence });
         emit('factory', { type: 'run.finished', outcome, durationMs, usage, error: r.error });
       };
 
@@ -541,6 +556,11 @@ export function createActivities(deps: Deps) {
         // The factory saves nothing from a run above a limit.
         await finish('failed', 'failed', { error });
         return { step: step.name, outcome: 'failed', summary: error, findings: [], error };
+      }
+      if (thrown instanceof SecretError) {
+        // A problem of factory.yaml or of a secret file. A repeat gives the same error: a person fixes it and uses Retry.
+        await finish('failed', 'failed', { error: thrown.message });
+        return { step: step.name, outcome: 'failed', summary: thrown.message, findings: [], error: thrown.message };
       }
       if (thrown || !result) {
         // An infrastructure error. Temporal starts the step again.
@@ -625,11 +645,19 @@ export function createActivities(deps: Deps) {
         const version = await store.saveCheckpoint(taskId, runId, result.checkpoint);
         emit('factory', { type: 'log', level: 'info', text: `Saved checkpoint v${version}.` });
       }
+      // The evidence of a code run or a QA run goes to the PR. The log rules for secrets apply to it too.
+      const evidenceFile = step.role === 'code' || step.role === 'qa' ? result.outputs['out/evidence.md'] : undefined;
+      let evidence: string | undefined;
+      if (evidenceFile) {
+        const text = redactor.redact(dec.decode(evidenceFile));
+        evidence = text.length > EVIDENCE_MAX ? `${text.slice(0, EVIDENCE_MAX)}\n\n(The factory cut the evidence at ${EVIDENCE_MAX} characters.)` : text;
+      }
       await finish(result.outcome === 'succeeded' ? 'succeeded' : 'failed', result.outcome, {
         summary: result.summary,
         error: result.error,
         findings,
         usage: result.usage,
+        evidence,
       });
       return {
         step: step.name,

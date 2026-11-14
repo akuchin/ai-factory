@@ -7,6 +7,7 @@ import StateBadge from '../components/StateBadge.vue';
 import LogView from '../components/LogView.vue';
 import SpecReview from '../components/SpecReview.vue';
 import ProblemPanel from '../components/ProblemPanel.vue';
+import MarkdownBlock from '../components/MarkdownBlock.vue';
 
 const props = defineProps<{ id: number }>();
 
@@ -67,6 +68,7 @@ const simulated = computed(() => !!task.value?.runs.some((r) => r.agent === 'sim
 const canStop = computed(() => !!task.value && STOPPABLE_STATES.includes(task.value.state));
 const canRetry = computed(() => !!task.value && RETRYABLE_STATES.includes(task.value.state));
 const canCancel = computed(() => !!task.value && CANCELLABLE_STATES.includes(task.value.state));
+const selectedEvidence = computed(() => task.value?.runs.find((r) => r.id === selectedRun.value)?.evidence ?? null);
 const activeRun = computed(() => task.value?.runs.find((r) => r.state === 'running') ?? null);
 const workMs = computed(() => {
   const t = task.value;
@@ -196,6 +198,10 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       </section>
       <section class="card">
         <h2>Live log</h2>
+        <details v-if="selectedEvidence" class="evidence" open>
+          <summary>Evidence of this run</summary>
+          <MarkdownBlock :text="selectedEvidence" />
+        </details>
         <LogView v-if="selectedRun" :run-id="selectedRun" @usage="(u) => (liveUsage = u)" />
         <div v-else class="empty">The log starts with the first run.</div>
       </section>
@@ -219,6 +225,8 @@ function runMs(r: TaskDetailDto['runs'][number]) {
 .git { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; }
 .pipeline { margin: 0 0 14px; }
 .pipeline summary { cursor: pointer; font-weight: 600; }
+.evidence { margin-bottom: 12px; }
+.evidence summary { cursor: pointer; font-weight: 600; }
 .pipeline table { margin-top: 8px; }
 .pipeline th { width: 160px; }
 .grid { display: grid; grid-template-columns: 340px 1fr; gap: 14px; margin-top: 14px; }

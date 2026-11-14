@@ -163,6 +163,11 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    // The evidence of a code run or a QA run: /work/out/evidence.md. The PR shows it.
+    version: 5,
+    sql: `alter table runs add column evidence text;`,
+  },
 ];
 
 export async function migrate(pool: pg.Pool): Promise<void> {

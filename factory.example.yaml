@@ -27,6 +27,18 @@ github:
   # The token then needs Contents, Pull requests, and Issues with write access.
   write: false
 
+# Project secrets: a name and a source. The values are not in this file, the repositories, or the database.
+# file: a path in the factory container. compose.yaml mounts $FACTORY_SECRETS_DIR (default ~/.ai-factory/secrets) on /secrets.
+# env: a variable of the factory. compose.yaml must pass it.
+# Each repository documents its secrets. Akamai: .ai-factory/README.md in edge-tools.
+secrets:
+  akamai-edgerc:
+    file: /secrets/akamai/.edgerc
+  akamai-api-token:
+    env: API_TOKEN
+  akamai-debug-client:
+    env: AKAMAI_DEBUG_CLIENT
+
 # Environment templates. "pnpm images" builds the images. The volumes keep the build caches on the runner host.
 environments:
   rust-tauri:
@@ -42,6 +54,13 @@ environments:
     volumes:
       - name: factory-cache-akamai
         path: /cache
+    # The secrets that this template grants. A step gets them only if it lists them in .ai-factory/pipeline.yaml.
+    files:
+      - secret: akamai-edgerc
+        path: /home/agent/.edgerc
+    env:
+      API_TOKEN: akamai-api-token
+      AKAMAI_DEBUG_CLIENT: akamai-debug-client
 
 repositories:
   - repo: akuchin/kknow

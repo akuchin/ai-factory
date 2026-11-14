@@ -207,14 +207,14 @@ export class Store {
 
   async finishRun(
     runId: string,
-    f: { state: RunState; summary?: string; error?: string; findings: Finding[]; usage: Usage; durationMs: number },
+    f: { state: RunState; summary?: string; error?: string; findings: Finding[]; usage: Usage; durationMs: number; evidence?: string },
   ): Promise<void> {
     const client = await this.pool.connect();
     try {
       await client.query('begin');
       const { rows } = await client.query(
         `update runs set state = $2, summary = $3, error = $4, findings = $5, cost_usd = $6, input_tokens = $7,
-           output_tokens = $8, cache_read_tokens = $9, finished_at = now()
+           output_tokens = $8, cache_read_tokens = $9, evidence = $10, finished_at = now()
          where id = $1 and state = 'running' returning task_id`,
         [
           runId,
@@ -226,6 +226,7 @@ export class Store {
           f.usage.inputTokens,
           f.usage.outputTokens,
           f.usage.cacheReadTokens,
+          f.evidence ?? null,
         ],
       );
       if (rows[0]) {
@@ -632,6 +633,7 @@ function toRun(r: any): RunDto {
     summary: r.summary,
     error: r.error,
     findings: r.findings,
+    evidence: r.evidence ?? null,
     usage: {
       costUsd: r.cost_usd,
       inputTokens: r.input_tokens,

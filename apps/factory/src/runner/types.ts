@@ -50,7 +50,8 @@ export interface Runner {
   readonly slots: number;
 
   start(spec: WorkspaceSpec, emit: Emit): Promise<Workspace>;
-  copyIn(ws: Workspace, files: FileBundle): Promise<void>;
+  /** mode: the permissions of the files. Default 644. The folders get 755. */
+  copyIn(ws: Workspace, files: FileBundle, mode?: number): Promise<void>;
   exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }>;
   copyOut(ws: Workspace, paths: string[]): Promise<FileBundle>;
   remove(ws: Workspace): Promise<void>;

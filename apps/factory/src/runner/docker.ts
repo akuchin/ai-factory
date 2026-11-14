@@ -119,10 +119,10 @@ export class DockerRunner implements Runner {
     return { id, runner: this.name, runId: spec.runId };
   }
 
-  async copyIn(ws: Workspace, files: FileBundle): Promise<void> {
+  async copyIn(ws: Workspace, files: FileBundle, mode?: number): Promise<void> {
     if (Object.keys(files).length === 0) return;
     // "-a" keeps the owner from the tar headers (uid 1000, the user "agent" of the agent images).
-    await this.must(['cp', '-a', '-', `${ws.id}:${WORK_DIR}`], { input: packTar(files) });
+    await this.must(['cp', '-a', '-', `${ws.id}:${WORK_DIR}`], { input: packTar(files, mode) });
   }
 
   async exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { prBody } from '../src/github/pr';
+import { prBody, prEvidence } from '../src/github/pr';
 
 const base = {
   issueNumber: 12,
@@ -23,5 +23,31 @@ describe('prBody with "with" repositories', () => {
     const body = prBody({ ...base, partOf: 'org/tools#12' });
     expect(body).not.toContain('Closes');
     expect(body).toContain('Part of org/tools#12.');
+  });
+});
+
+describe('evidence in the PR', () => {
+  const run = (role: string, round: number, evidence: string | null, state = 'succeeded') => ({ role, round, state, evidence });
+
+  it('takes the last code run with evidence and the QA run of its round', () => {
+    const e = prEvidence([
+      run('code', 0, '| 1 | old |'),
+      run('qa', 0, 'qa old'),
+      run('code', 1, '| 1 | new |'),
+      run('qa', 1, 'qa new'),
+      run('qa', 1, 'qa failed', 'failed'),
+      run('review', 1, 'not used'),
+    ]);
+    expect(e).toEqual([
+      { title: 'Developer, round 1', text: '| 1 | new |' },
+      { title: 'QA, round 1', text: 'qa new' },
+    ]);
+    expect(prEvidence([run('code', 0, null)])).toEqual([]);
+  });
+
+  it('shows the evidence as a section', () => {
+    const body = prBody({ ...base, evidence: [{ title: 'Developer, round 0', text: '| # | OK |' }] });
+    expect(body).toContain('## Evidence\n\n### Developer, round 0\n\n| # | OK |');
+    expect(prBody(base)).not.toContain('## Evidence');
   });
 });

@@ -28,6 +28,8 @@ export interface PromptContext {
   hasCheck: boolean;
   /** The factory ran the prepare script of the project before the run. */
   hasPrepare?: boolean;
+  /** The project secrets of the step: the paths of the files and the names of the variables, for example "$API_TOKEN". */
+  secrets?: string[];
   instructions?: string;
   extraInstructions?: string;
   /** More repositories of the task, in /work/repo/<path>. */
@@ -68,6 +70,11 @@ function inputList(c: PromptContext): string {
   if (c.hasCheck) lines.push('- /work/in/check.sh: the check of the project. The factory runs the same script after your run.');
   if (c.hasPrepare) {
     lines.push('- /work/in/prepare.sh: the preparation of the project. The factory ran it before your run: the tools and dependencies are ready. Do not run it again.');
+  }
+  if (c.secrets?.length) {
+    lines.push(
+      `- Project secrets: ${c.secrets.join(', ')}. The tools of the project use them. Do not print, copy, or commit their values.`,
+    );
   }
   return `Input:\n${lines.join('\n')}`;
 }
@@ -125,6 +132,7 @@ function contract(c: PromptContext): string {
       if (c.hasCheck) {
         lines.push('- Before the end of your work, run: sh /work/in/check.sh. It must exit with code 0. The factory runs it again after your run.');
       }
+      lines.push('- Optional: /work/out/evidence.md: the evidence of your checks in Markdown, for example a table. The PR shows it.');
       if (c.round > 0) lines.push(`This is fix round ${c.round}. Fix the findings in /work/in/findings.json. Do not change other things.`);
       return lines.join('\n');
     }
@@ -134,7 +142,9 @@ function contract(c: PromptContext): string {
 - Do not change the code. Do not commit.
 - Write /work/out/findings.json: a JSON array. Each item:
   {"severity": "blocking" | "major" | "minor" | "info", "title": "...", "detail": "...", "file": "path", "line": 1}
-  Write [] if you have no findings.`;
+  Write [] if you have no findings.${
+        c.role === 'qa' ? '\n- Optional: /work/out/evidence.md: the evidence of your checks in Markdown, for example a table. The PR shows it.' : ''
+      }`;
   }
 }
 

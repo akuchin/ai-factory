@@ -124,6 +124,51 @@ repositories:
 - The token of each repository needs the same permissions as the token of the main repository.
 - The check of the pipeline runs in `/work/repo`. The file `/work/in/with.tsv` lists the checkouts: path, repository, base branch, branch tip, and start commit.
 
+### Project secrets
+
+Some projects need secrets in the container, for example `~/.edgerc` of Akamai. The factory gives them in three parts:
+
+```yaml
+# factory.yaml
+secrets:
+  akamai-edgerc:
+    file: /secrets/akamai/.edgerc        # a path in the factory container
+  akamai-api-token:
+    env: API_TOKEN                        # a variable of the factory
+environments:
+  akamai-tools:
+    image: factory/agent-akamai:1
+    files:
+      - secret: akamai-edgerc
+        path: /home/agent/.edgerc        # the path in the agent container
+    env:
+      API_TOKEN: akamai-api-token          # the variable in the agent container
+```
+
+```yaml
+# .ai-factory/pipeline.yaml of the repository
+steps:
+  code:
+    secrets: [akamai-edgerc, akamai-api-token]
+  qa:
+    secrets: [akamai-edgerc, akamai-api-token]
+```
+
+1. Put the secret files in `~/.ai-factory/secrets/` on the factory machine. `compose.yaml` mounts this folder on `/secrets`, read only. The variable `FACTORY_SECRETS_DIR` sets another folder.
+
+   ```bash
+   mkdir -p ~/.ai-factory/secrets/akamai && chmod 700 ~/.ai-factory/secrets
+   cp ~/path/to/factory.edgerc ~/.ai-factory/secrets/akamai/.edgerc && chmod 600 ~/.ai-factory/secrets/akamai/.edgerc
+   ```
+
+2. For a secret with `env`, set the variable in your shell (for example in `mise.local.toml`) and add it to the `factory` service in `compose.yaml`.
+3. Restart the factory: `pnpm up`.
+
+- A step gets only the secrets in its list, and only if the template grants them. The spec step gets no secrets.
+- The prepare script and the agent get the secrets. The check of the factory does not get them.
+- The run log hides the values. The container has open network access, so the agent can read and send the secrets. Give only the secrets that a step needs, with the lowest permissions.
+- The repository of the project documents which secrets it needs and their permissions. For the Akamai workspace: `.ai-factory/README.md` in `edge-tools`.
+
 ### Other settings in `factory.yaml`
 
 | Setting | Meaning |
