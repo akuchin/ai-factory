@@ -899,6 +899,32 @@ Results:
 - The workflow code of stage 3 is not compatible with the workflows of stage 2. Before the deployment, finish or cancel all active tasks.
 - The factory does not use the Temporal version function `patched()` for this change.
 
+## Agent sandboxing
+
+Date: 2026-11-14.
+
+Agent sandboxing means that the agent runs in an isolated environment and cannot change the host.
+
+What the factory has:
+
+- Each agent run uses its own container. The factory removes the container after the run.
+- The container gets no folders of the host. The factory copies the input to the container and copies the result from it. Named volumes keep only build caches.
+- The agent runs with `--dangerously-skip-permissions`. It asks for no approvals. The container makes this acceptable.
+- The container gets no GitHub token. Each step gets only the secrets that it needs. The factory reads the configuration only from the default branch.
+
+Permitted statement: "Agents run in isolated containers that the factory removes after each run. They have no access to the host and no GitHub token."
+
+Caution: do not say that the sandbox is secure or that the agent cannot leak data. The container has open network access, and it contains the model token and the project secrets.
+
+Nice to have, not necessary:
+
+- Network limit: the container connects only to a list of permitted addresses.
+- Resource limits: maximum memory and maximum number of processes for each container.
+- Fewer rights: the agent does not run as root, and the container drops unused privileges.
+- Stronger isolation: a micro-VM or gVisor in place of a usual container. A usual container shares the kernel with the host.
+
+The current level is enough for the pet project and for public repositories. Examine the list again before the corporate version.
+
 ## Alternatives considered
 
 The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the author examined and did not select. It contains the reason for each one.
