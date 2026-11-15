@@ -657,7 +657,7 @@ sequenceDiagram
   - The template `node-pnpm` uses the volume `factory-cache-node` on `/cache`. The pnpm store is in this folder.
   - Reason: the factory needs only Node.js and pnpm. The image `factory/agent-rust-tauri:1` is large and has Rust, Tauri, and Chromium.
   - The agent container gets no Docker socket. The Docker test skips, because the image `factory/agent-base:1` is not in the container.
-  - `.ai-factory/pipeline.yaml` of the factory: `prepare` runs `pnpm install --frozen-lockfile`, and `check` runs `pnpm typecheck` and `pnpm test`.
+  - `.ai-factory/pipeline.yaml` of the factory: `prepare` runs `pnpm install --frozen-lockfile`, and `check` runs `.ai-factory/check.sh`. See "Dogfooding".
 - The command `pnpm images` builds the images. A remote runner host needs the same images.
 
 ### Environment templates
@@ -1013,6 +1013,58 @@ Goal: find the bottleneck of the flow, and see if a change makes the flow better
 - The dashboard reads the period in the time zone of the browser. The API `GET /api/reports/flow?repo=&from=&to=` also accepts the same text.
 - Times show the median and the maximum. The page shows no average.
 - Not in this version: alerts, trend charts, and cost data.
+
+## Dogfooding
+
+The factory develops its own repository `akuchin/ai-factory`. It must not weaken its own gates. Date: 2026-11-15.
+
+### Gate tests
+
+- The gate tests are in `.ai-factory/gates/`. Only a person changes them, outside the factory.
+  - A task cannot change `.ai-factory/`. A change is a blocking finding of the protected files.
+  - `check.sh` also compares `.ai-factory/` with `FACTORY_BASE_SHA`. A difference fails the check.
+- Each gate test checks one invariant of the workflow:
+
+| Gate file | Invariant |
+|---|---|
+| `spec-approval.gate.ts` | With `specApproval: manual`, a task does not go to `coding` with no spec approval. |
+| `round-limit.gate.ts` | After `maxFixRounds` with a blocking finding of review or QA, the result is a draft PR. |
+| `protected-files.gate.ts` | A change in `.ai-factory/` or `.github/workflows/` gives a blocking finding. The task opens no PR. |
+| `blocked.gate.ts` | A code result "blocked" moves the task to `needs_spec_change`. The task does not continue with no decision. |
+| `stale-approval.gate.ts` | An approval of an old spec version has no effect. |
+
+- The harness `harness.ts` builds the worker as `main.ts` does. It uses the real workflow and the real activities, the parsers of `factory.yaml` and `pipeline.yaml`, the simulated agent and runner, and the Git mirror with a local origin.
+- Only GitHub and PostgreSQL are fakes. A Store method with no fake stops the test with a clear error. A person then adds the fake.
+- The tests use only the stable interface of the workflow:
+  - the workflow type `taskWorkflow`, the signal names, and the task states;
+  - the activity names, their inputs, and their results. Temporal keeps them in the history of each task, so a refactor cannot change them;
+  - the text of `pipeline.yaml` and `factory.yaml`;
+  - the `Agent` and `Runner` interfaces. The harness adds two test agents: `gate-scripted` and `gate-git`.
+- The tests do not use the names of internal functions.
+- The other cases of the workflow stay in `apps/factory/test/workflow.test.ts`.
+
+### Check script of the factory repository
+
+- `.ai-factory/check.sh` runs the gate tests first. It gives the runner `apps/factory/node_modules/.bin/vitest`, the config `.ai-factory/gates/vitest.config.mjs`, each gate file by its path, and the runner options on the command line.
+- It does not use the `package.json` scripts or a test runner config of the branch. A change of `apps/factory/vitest.config.ts` has no effect on the gate tests.
+- The JSON report of the runner must contain each gate file and no skipped or failed test.
+- Then the script runs `pnpm -r typecheck` and `pnpm -r test`.
+- `.ai-factory/pipeline.yaml` of the factory: `specApproval: manual`, `check.run: .ai-factory/check.sh`, and `secrets: []` for each step. No step gets project secrets.
+
+### Approval of an old spec version
+
+- The workflow accepts the signal `approveSpec` only for the version in the review. It ignores other versions.
+- Reason: before this change, only the HTTP server refused an old version. The workflow then called `commitSpec` with the old version, and the task went to `failed`. "Retry" failed again with the same version.
+
+### Deployment
+
+- Only a person deploys a new version of the factory. The factory does not restart itself.
+- A merged PR changes the code, not the running factory. The person runs `pnpm up` after the merge.
+
+### No mark on PRs for rule files
+
+- The factory does not mark a PR that changes rule files, for example `AGENTS.md` or `docs/DECISIONS.md`.
+- Reason: almost all merges change a rule file. The mark then shows on almost each PR, and people stop reading it (alarm fatigue).
 
 ## Alternatives considered
 

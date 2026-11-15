@@ -1,27 +1,37 @@
-# The pipeline of the factory for its own repository. See docs/PIPELINE.md.
+# The pipeline of the factory for its own repository. See docs/PIPELINE.md and "Dogfooding" in docs/DECISIONS.md.
+# Only a person changes the files in .ai-factory/, outside the factory.
 version: 1
+# A person approves each spec.
 specApproval: manual
 prepare:
   run: pnpm install --frozen-lockfile
   maxSeconds: 600
+# The gate tests by an explicit path, then the type check and the normal tests.
 check:
-  run: pnpm typecheck && pnpm test
-  maxSeconds: 900
+  run: .ai-factory/check.sh
+  maxSeconds: 1200
+# No step gets project secrets: each step has an empty "secrets" list.
 steps:
   spec:
+    secrets: []
     extraInstructions: |
       Read CLAUDE.md, docs/DECISIONS.md, docs/ALTERNATIVES.md, and docs/ARCHITECTURE.md before you write the spec.
       Do not propose a tool or an approach that docs/ALTERNATIVES.md rejects, unless you give a new reason.
       If the spec changes a decision of docs/DECISIONS.md, write it in the Summary.
       Write the spec in Simplified Technical English.
   code:
+    secrets: []
     extraInstructions: |
       Read CLAUDE.md, docs/DECISIONS.md, and docs/ALTERNATIVES.md before you change the code.
       Record each new decision in docs/DECISIONS.md. Record each rejected tool or approach in docs/ALTERNATIVES.md.
       Write the documents in Simplified Technical English.
-      Run "pnpm typecheck" and "pnpm test" before each commit.
+      Run "sh /work/in/check.sh" before each commit. It runs the gate tests, the type check, and the tests.
+      Do not change files in .ai-factory/. The gate tests in .ai-factory/gates/ belong to a person.
   review:
+    secrets: []
     extraInstructions: |
       Read CLAUDE.md and docs/DECISIONS.md. A change that breaks a decision without a spec reason is a blocking finding.
       Make sure that the change records its new decisions in docs/DECISIONS.md,
       and that it updates docs/PIPELINE.md when it changes the pipeline settings.
+  qa:
+    secrets: []

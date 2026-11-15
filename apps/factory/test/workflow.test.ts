@@ -137,6 +137,7 @@ async function runWorkflow(
   return { result, states: states.map((s) => s.state), calls, counts, commits, decisions };
 }
 
+// The gate cases (spec approval, round limit, protected files, blocked run, old approval) are in .ai-factory/gates/.
 describe('taskWorkflow', () => {
   it('goes spec → code → review and QA → PR with automatic approval', async () => {
     const { result, states, counts, commits } = await runWorkflow({});
@@ -155,13 +156,6 @@ describe('taskWorkflow', () => {
     expect(secondCode.round).toBe(1);
     expect(secondCode.findings).toEqual([blocking]);
     expect(result.draft).toBe(false);
-  });
-
-  it('opens a draft PR at the round limit', async () => {
-    const { result, counts } = await runWorkflow({ qa: () => ok('qa', [{ ...blocking, source: 'qa' }]) });
-    // One first code step and 3 fix rounds.
-    expect(counts.code).toBe(4);
-    expect(result).toEqual({ draft: true, rounds: 3, openFindings: 1 });
   });
 
   it('waits after a failure and continues after retry', async () => {
@@ -234,20 +228,6 @@ describe('taskWorkflow', () => {
 
 describe('spec review', () => {
   const manual = { pipeline: { specApproval: 'manual' as const } };
-
-  it('waits for the approval and commits the approved version', async () => {
-    const { states, commits, counts } = await runWorkflow(
-      {},
-      async ({ signal, waitState }) => {
-        await waitState('spec_review');
-        await signal({ approve: 1 });
-      },
-      manual,
-    );
-    expect(states).toEqual(['queued', 'spec_running', 'spec_review', 'coding', 'reviewing', 'pr_ready']);
-    expect(commits).toEqual([1]);
-    expect(counts.spec).toBe(1);
-  });
 
   it('starts a revision run after "Request changes"', async () => {
     const { calls, commits } = await runWorkflow(

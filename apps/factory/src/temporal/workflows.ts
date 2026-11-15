@@ -68,6 +68,8 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
   let retryRequested = false;
   let cancelRequested = false;
   let approved: number | null = null;
+  /** The spec version that waits for a review now. */
+  let reviewVersion: number | null = null;
   let changesRequested = false;
   let decision: { action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null } | null = null;
   let running: CancellationScope | null = null;
@@ -86,7 +88,8 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     running?.cancel();
   });
   setHandler(approveSpecSignal, ({ version }) => {
-    if (current.state === 'spec_review') approved = version;
+    // The workflow ignores an approval of another version, for example from a page that was open during a revision.
+    if (current.state === 'spec_review' && version === reviewVersion) approved = version;
   });
   setHandler(requestChangesSignal, () => {
     if (current.state === 'spec_review') changesRequested = true;
@@ -195,6 +198,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
 
       approved = null;
       changesRequested = false;
+      reviewVersion = version;
       await setState('spec_review', 'spec', { note: `Spec v${version} waits for a review.` });
       await waitFor(() => approved !== null || changesRequested);
       if (approved !== null) return approved;
