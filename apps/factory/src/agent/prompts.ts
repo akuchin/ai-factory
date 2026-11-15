@@ -63,7 +63,7 @@ function inputList(c: PromptContext): string {
   }
   if (c.hasNotes) lines.push('- /work/in/notes.md: the notes of the earlier runs of this task.');
   if (c.hasFindings) lines.push('- /work/in/findings.json: the blocking findings of the last round. Fix each one.');
-  if (c.comments) lines.push(`- /work/in/comments.json: ${c.comments} review comments on the spec. Each one has an id, the block text, and the comment.`);
+  if (c.comments) lines.push(`- /work/in/comments.json: ${c.comments} review comments on the spec. Each one has an id, the block text, and the comment. A comment with an empty block text is about the whole spec.`);
   if (c.hasProblem) lines.push('- /work/in/problem.md: a problem that the developer found in the approved spec, with a proposed change.');
   if (c.specBase) lines.push('- /work/in/spec-base.txt: the commit of the last spec version and the current commit of the base branch.');
   if (c.hasInstruction) lines.push('- /work/in/instruction.md: an instruction of a person that solves a problem of the spec. It has priority over the spec.');
@@ -162,6 +162,7 @@ export function defaultRoleText(role: StepRole): string {
 2. Write the spec. Use these sections: Summary, Goal, Current behavior, Required behavior,
    Requirements (numbered R1, R2, ...; each one can be tested), Design, Tests, Out of scope.
 3. If there are review comments, change the spec for each one, or explain why not in the reply.
+   A comment with an empty "blockText" is about the whole spec, not about one block. Treat it like the other comments.
 4. If there is a problem report, change the spec to solve the problem. Keep the other requirements.`;
     case 'code':
       return `Your role: developer.

@@ -70,7 +70,7 @@ export interface RunDto {
 
 export type SpecCommentState = 'open' | 'answered' | 'resolved';
 
-/** A comment on one Markdown block of one spec version. */
+/** A comment on one Markdown block of one spec version, or on the whole spec when `blockId` is empty. */
 export interface SpecCommentDto {
   id: number;
   version: number;
@@ -85,6 +85,9 @@ export interface SpecCommentDto {
   replyVersion: number | null;
   createdAt: string;
 }
+
+/** A general comment belongs to the whole spec. It has an empty block ID and an empty block text. */
+export const isGeneralComment = (c: Pick<SpecCommentDto, 'blockId'>): boolean => c.blockId === '';
 
 export interface SpecVersionDto {
   version: number;

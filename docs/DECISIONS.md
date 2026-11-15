@@ -82,7 +82,7 @@ The spec page has three modes.
 
 Comment rules:
 
-- The person adds a comment to a block in Preview mode. A block is a heading, a paragraph, a list, a code block, or a diagram.
+- The person adds a comment to a block in Preview mode, or one general comment on the whole spec in a text field. A block is a heading, a paragraph, a list, a code block, or a diagram.
 - The factory saves each comment with the source line range of the block. The agent receives the exact text that the comment refers to.
 - A comment on a diagram refers to the full diagram.
 
@@ -815,8 +815,10 @@ stateDiagram-v2
 
 ### Spec comments
 
-- A comment belongs to one Markdown block of one spec version. A block is a heading, a paragraph, one list item, a table, a code block, a Mermaid diagram, or a quote.
+- A comment belongs to one Markdown block of one spec version, or to the whole spec. A block is a heading, a paragraph, one list item, a table, a code block, a Mermaid diagram, or a quote.
 - The dashboard splits the spec into blocks. The block ID is the block number and a hash of the block text. The comment keeps the block text.
+- A comment on the whole spec is a general comment. It has an empty block ID and an empty block text. The database columns stay `not null` and keep an empty string. No migration is needed.
+- The agent treats a comment with an empty block text as a comment on the whole spec. The dashboard shows general comments in a group above the blocks.
 - The comment states are `open`, `answered`, and `resolved`.
 - "Request changes" sends all open comments to the spec agent in one run. The input file is `/work/in/comments.json`. It contains the ID, the block text, and the comment text of each comment.
 - The agent writes `/work/out/replies.json` with one reply for each comment. The factory saves the replies, and the comments get the state `answered`.

@@ -18,6 +18,7 @@ import {
 } from '@ai-factory/shared';
 import type { Config } from '../config';
 import { CHANGES_CHANNEL, type Store } from '../db/store';
+import { checkNewComment } from './comments';
 import { LogTail } from '../events/log';
 import { buildFlowReport } from '../reports/flow';
 import {
@@ -195,16 +196,9 @@ export async function startHttpServer(deps: ServerDeps) {
     const task = await store.getTask(taskId(req));
     if (!task) return reply.code(404).send({ error: 'Task not found.' });
     if (task.state !== 'spec_review') return reply.code(409).send({ error: 'Comments are possible only during the spec review.' });
-    const b = body(req);
-    const text = typeof b.body === 'string' ? b.body.trim() : '';
-    const version = Number(b.version);
-    const blockId = typeof b.blockId === 'string' ? b.blockId : '';
-    if (!text || !blockId) return reply.code(400).send({ error: 'Write the comment text and select a block.' });
-    const spec = await store.getSpecVersion(task.id, version);
-    if (!spec) return reply.code(400).send({ error: `Spec v${version} does not exist.` });
-    const block = splitBlocks(spec.content).find((x) => x.id === blockId);
-    if (!block) return reply.code(400).send({ error: 'The block does not exist in this version.' });
-    return store.addComment({ taskId: task.id, version, blockId, blockText: block.text, body: text.slice(0, 10000), author: 'you' });
+    const checked = await checkNewComment(body(req), (v) => store.getSpecVersion(task.id, v));
+    if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
+    return store.addComment({ taskId: task.id, ...checked.comment, author: 'you' });
   });
 
   app.delete('/api/tasks/:id/comments/:commentId', async (req, reply) => {

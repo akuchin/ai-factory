@@ -337,7 +337,7 @@ erDiagram
 | `runs` | One row for each run: the step, the round, the outcome, the findings, the cost, and the path of the log. |
 | `checkpoints` | The notes of the agent. |
 | `spec_versions` | All versions of the spec. |
-| `spec_comments` | The comments of a person on the spec blocks and the replies of the agent. |
+| `spec_comments` | The comments of a person on the spec blocks or on the whole spec, and the replies of the agent. A comment on the whole spec has an empty `block_id` and an empty `block_text`. |
 | `spec_problems` | The problem reports and the decisions of a person. |
 | `task_repos` | The other repositories of a task and their PRs. |
 | `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
