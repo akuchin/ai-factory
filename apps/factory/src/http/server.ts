@@ -13,11 +13,13 @@ import {
   type TaskDetailDto,
   type TaskStateDto,
   type UiConfigDto,
+  parsePeriod,
   splitBlocks,
 } from '@ai-factory/shared';
 import type { Config } from '../config';
 import { CHANGES_CHANNEL, type Store } from '../db/store';
 import { LogTail } from '../events/log';
+import { buildFlowReport } from '../reports/flow';
 import {
   approveSpecSignal,
   cancelSignal,
@@ -312,6 +314,23 @@ export async function startHttpServer(deps: ServerDeps) {
       unsubscribe();
       clearInterval(keepAlive);
     });
+  });
+
+  /**
+   * The process facts for the "Reports" page. No repo: all repositories.
+   * from and to: a date, an ISO time, or a time before now, for example "-14 days". The default period is the last 30 days.
+   */
+  app.get('/api/reports/flow', async (req, reply) => {
+    const q = req.query as { repo?: string; from?: string; to?: string };
+    const repo = q.repo ? q.repo : null;
+    if (repo && !config.repositories.some((r) => r.repo === repo)) {
+      return reply.code(400).send({ error: `The repository ${repo} is not in factory.yaml.` });
+    }
+    const now = new Date();
+    const period = parsePeriod(q.from ?? '-30 days', q.to ?? '', now);
+    if (!period.ok) return reply.code(400).send({ error: period.error });
+    const facts = await store.flowFacts(repo, period.from, period.to);
+    return buildFlowReport({ repo, from: period.from, to: period.to, now, ...facts });
   });
 
   app.get('/api/runners', async () => store.listRunners(30));

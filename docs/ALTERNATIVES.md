@@ -237,3 +237,15 @@ Date: 2026-11-14.
 - One list of secrets for all steps of a repository. Not selected: a step that only reads the diff, for example review, does not need the secrets of the tools. Each step lists its secrets.
 - A secret manager (Vault, 1Password CLI) as a source. Not selected now: a file and a variable are enough for one factory machine. A new source type can come later.
 - The values in `factory.yaml`. Rejected: the file must contain only names.
+
+## Process facts
+
+Date: 2026-11-15.
+
+- Get the facts from the `runs` and `spec_versions` tables, with no new log. Not selected: the tables do not show the time of the approval or the cause of a new spec run. A restart also adds interrupted runs.
+- Record the cause in the workflow, as an input of the spec activity. Not selected: the state before the spec run gives the same cause. The workflow code then does not change.
+- The time of the first poll as the start of the lead time. Not selected: the factory can be stopped, or the repository can come later. The label time from GitHub is the real start.
+- New task states `merged` and `pr_closed`. Not selected: the states also change the status labels and the board. Two time fields are enough for the report.
+- A GitHub webhook for the merge. Not selected: the factory has no public address. The poller already reads GitHub.
+- The average time. Rejected by the author: a few long tasks change the average too much. The page shows the median and the maximum.
+- Count the automatic Mermaid fix as spec rework. Not selected: it is not in the brief, and no person waits for it.

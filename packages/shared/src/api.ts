@@ -33,6 +33,12 @@ export interface TaskDto {
   withPrs: WithPrDto[];
   /** The status label that the factory set on the issue last. */
   statusLabel: string | null;
+  /** The time of the label "factory" on the issue, from GitHub. null if the factory did not read it yet. */
+  labeledAt: string | null;
+  /** The factory follows the PR of the main repository after pr_ready until it merges or closes. */
+  prMergedAt: string | null;
+  /** The time when the PR closed with no merge. */
+  prClosedAt: string | null;
 }
 
 /** A PR in a "with" repository of a task. */
@@ -189,3 +195,87 @@ export interface UiConfigDto {
 
 /** Messages on the board stream. */
 export type StreamMessage = { type: 'tasks' } | { type: 'runners' } | { type: 'repositories' };
+
+/** The median and the maximum of a list of times. null values when the list is empty. */
+export interface TimeStats {
+  count: number;
+  medianMs: number | null;
+  maxMs: number | null;
+}
+
+/** A task in a report table. */
+export interface ReportTaskRef {
+  taskId: number;
+  repo: string;
+  issueNumber: number;
+  title: string;
+}
+
+/** A merged PR of a task. The lead time is labeledMs + prWaitMs. */
+export interface LeadTimeRow extends ReportTaskRef {
+  prNumber: number | null;
+  prUrl: string | null;
+  labeledAt: string;
+  prReadyAt: string | null;
+  mergedAt: string;
+  leadMs: number;
+  /** From the label to the state pr_ready. null if the state log has no pr_ready. */
+  toPrMs: number | null;
+  /** From the state pr_ready to the merge. */
+  prWaitMs: number | null;
+}
+
+/** A PR that closed with no merge. */
+export interface ClosedPrRow extends ReportTaskRef {
+  prNumber: number | null;
+  prUrl: string | null;
+  closedAt: string;
+}
+
+export const REWORK_CAUSES = ['request_changes', 'spec_change', 'retry_failed'] as const;
+export type ReworkCause = (typeof REWORK_CAUSES)[number];
+
+export const REWORK_CAUSE_TITLES: Record<ReworkCause, string> = {
+  request_changes: 'Request changes',
+  spec_change: 'Change the spec',
+  retry_failed: 'Retry after failed',
+};
+
+export interface ReworkRow extends ReportTaskRef {
+  counts: Record<ReworkCause, number>;
+  total: number;
+}
+
+/** The process facts of the factory for one period. */
+export interface FlowReportDto {
+  /** null: all repositories. */
+  repo: string | null;
+  from: string;
+  to: string;
+  /** The first entry of the state log. The spec facts have no data before this time. */
+  stateLogSince: string | null;
+  leadTime: {
+    /** The PRs that merged in the period. */
+    stats: TimeStats;
+    toPr: TimeStats;
+    prWait: TimeStats;
+    rows: LeadTimeRow[];
+    /** The PRs that closed with no merge in the period. They are not in the lead time. */
+    closedUnmerged: ClosedPrRow[];
+    /** The PRs that the factory follows now: open, not merged, not closed. */
+    openPrs: number;
+  };
+  specReview: {
+    /** The waits that ended in the period. */
+    stats: TimeStats;
+    /** The specs that wait now. */
+    waitingNow: (ReportTaskRef & { since: string; waitMs: number })[];
+  };
+  rework: {
+    totals: Record<ReworkCause, number>;
+    /** The tasks with one or more spec runs in the period. */
+    tasksWithSpecRuns: number;
+    /** The tasks with rework in the period, most rework first. */
+    rows: ReworkRow[];
+  };
+}

@@ -32,6 +32,29 @@ export interface IssueRef {
   url: string;
 }
 
+/** A task with the fields that the flow report needs. */
+export interface FactTask {
+  id: number;
+  repo: string;
+  issueNumber: number;
+  title: string;
+  state: TaskState;
+  createdAt: Date;
+  labeledAt: Date | null;
+  prNumber: number | null;
+  prUrl: string | null;
+  prMergedAt: Date | null;
+  prClosedAt: Date | null;
+}
+
+/** One row of the task state log. */
+export interface StateLogRow {
+  taskId: number;
+  state: TaskState;
+  step: string | null;
+  at: Date;
+}
+
 export interface NewRun {
   id: string;
   taskId: number;
@@ -107,22 +130,39 @@ export class Store {
 
   // Tasks
 
-  /** Creates the task if it does not exist. Returns the task ID and whether its workflow started. */
-  async ensureTask(repo: string, issue: IssueRef, workflowId: string): Promise<{ id: number; workflowStarted: boolean }> {
+  /**
+   * Creates the task if it does not exist. Returns the task ID, whether its workflow started,
+   * and the time of the label (null if the factory did not read it from GitHub yet).
+   */
+  async ensureTask(
+    repo: string,
+    issue: IssueRef,
+    workflowId: string,
+  ): Promise<{ id: number; workflowStarted: boolean; createdAt: Date; labeledAt: Date | null }> {
+    const answer = (r: { id: number; workflow_started: boolean; created_at: Date; labeled_at: Date | null }) => ({
+      id: r.id,
+      workflowStarted: r.workflow_started,
+      createdAt: r.created_at,
+      labeledAt: r.labeled_at,
+    });
     // Read first. An insert with "on conflict" uses a sequence value on each poll.
     const existing = await this.pool.query(
-      `update tasks set title = $3 where repo = $1 and issue_number = $2 returning id, workflow_started`,
+      `update tasks set title = $3 where repo = $1 and issue_number = $2 returning id, workflow_started, created_at, labeled_at`,
       [repo, issue.number, issue.title],
     );
-    if (existing.rows[0]) return { id: existing.rows[0].id, workflowStarted: existing.rows[0].workflow_started };
+    if (existing.rows[0]) return answer(existing.rows[0]);
     const { rows } = await this.pool.query(
       `insert into tasks (repo, issue_number, title, issue_url, workflow_id, state)
        values ($1, $2, $3, $4, $5, 'queued')
        on conflict (repo, issue_number) do update set title = excluded.title
-       returning id, workflow_started`,
+       returning id, workflow_started, created_at, labeled_at`,
       [repo, issue.number, issue.title, issue.url, workflowId],
     );
-    return { id: rows[0].id, workflowStarted: rows[0].workflow_started };
+    return answer(rows[0]);
+  }
+
+  async setLabeledAt(taskId: number, at: Date): Promise<void> {
+    await this.pool.query('update tasks set labeled_at = $2 where id = $1', [taskId, at]);
   }
 
   async markWorkflowStarted(taskId: number): Promise<void> {
@@ -139,14 +179,27 @@ export class Store {
     return (rowCount ?? 0) > 0;
   }
 
+  /**
+   * Sets the state of the task and adds a row to the state log.
+   * The log gets no row if the state and the step are the same as in the last row,
+   * for example when Temporal repeats the activity.
+   */
   async setTaskState(
     taskId: number,
     s: { state: TaskState; step: string | null; round: number; note?: string | null; error?: string | null; final: boolean },
   ): Promise<void> {
     await this.pool.query(
-      `update tasks set state = $2, step = $3, round = $4, note = $5, error = $6, updated_at = now(),
-         finished_at = case when $7 then coalesce(finished_at, now()) else null end
-       where id = $1`,
+      `with u as (
+         update tasks set state = $2, step = $3, round = $4, note = $5, error = $6, updated_at = now(),
+           finished_at = case when $7 then coalesce(finished_at, now()) else null end
+         where id = $1 returning id
+       )
+       insert into task_state_log (task_id, state, step)
+       select u.id, $2, $3 from u
+       where not exists (
+         select 1 from (select state, step from task_state_log where task_id = $1 order by id desc limit 1) l
+         where l.state = $2 and l.step is not distinct from $3
+       )`,
       [taskId, s.state, s.step, s.round, s.note ?? null, s.error ?? null, s.final],
     );
     await this.notify('tasks');
@@ -492,6 +545,82 @@ export class Store {
     await this.notify('tasks');
   }
 
+  /** The tasks in pr_ready with a PR that is not merged and not closed. The poller follows these PRs. */
+  async listFollowedPrs(repo: string): Promise<{ taskId: number; prNumber: number }[]> {
+    const { rows } = await this.pool.query(
+      `select id, pr_number from tasks
+       where repo = $1 and state = 'pr_ready' and pr_number is not null and pr_merged_at is null and pr_closed_at is null
+       order by id`,
+      [repo],
+    );
+    return rows.map((r) => ({ taskId: r.id, prNumber: r.pr_number }));
+  }
+
+  /** Records the end of the PR: a merge, or a close with no merge. */
+  async setPrEnd(taskId: number, end: { mergedAt: Date | null; closedAt: Date | null }): Promise<void> {
+    await this.pool.query('update tasks set pr_merged_at = $2, pr_closed_at = $3, updated_at = now() where id = $1', [
+      taskId,
+      end.mergedAt,
+      end.mergedAt ? null : end.closedAt,
+    ]);
+  }
+
+  // Reports
+
+  /**
+   * The input of the flow report: the tasks with an event in the period, and the state log of these tasks.
+   * An event is a state change, a merge, or a close of the PR. A spec that waits now is also an event.
+   */
+  async flowFacts(
+    repo: string | null,
+    from: Date,
+    to: Date,
+  ): Promise<{ tasks: FactTask[]; log: StateLogRow[]; logSince: Date | null; openPrs: number }> {
+    const { rows } = await this.pool.query(
+      `select t.id, t.repo, t.issue_number, t.title, t.state, t.created_at, t.labeled_at,
+         t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at
+       from tasks t
+       where ($1::text is null or t.repo = $1)
+         and (t.state = 'spec_review'
+           or t.pr_merged_at between $2 and $3
+           or t.pr_closed_at between $2 and $3
+           or exists (select 1 from task_state_log l where l.task_id = t.id and l.at between $2 and $3))
+       order by t.id`,
+      [repo, from, to],
+    );
+    const tasks: FactTask[] = rows.map((r) => ({
+      id: r.id,
+      repo: r.repo,
+      issueNumber: r.issue_number,
+      title: r.title,
+      state: r.state,
+      createdAt: r.created_at,
+      labeledAt: r.labeled_at,
+      prNumber: r.pr_number,
+      prUrl: r.pr_url,
+      prMergedAt: r.pr_merged_at,
+      prClosedAt: r.pr_closed_at,
+    }));
+    const ids = tasks.map((t) => t.id);
+    const log = await this.pool.query(
+      'select task_id, state, step, at from task_state_log where task_id = any($1) order by task_id, id',
+      [ids],
+    );
+    const since = await this.pool.query('select min(at) as at from task_state_log');
+    const open = await this.pool.query(
+      `select count(*)::int as n from tasks
+       where ($1::text is null or repo = $1) and state = 'pr_ready' and pr_number is not null
+         and pr_merged_at is null and pr_closed_at is null`,
+      [repo],
+    );
+    return {
+      tasks,
+      log: log.rows.map((r) => ({ taskId: r.task_id, state: r.state, step: r.step, at: r.at })),
+      logSince: since.rows[0]?.at ?? null,
+      openPrs: open.rows[0].n,
+    };
+  }
+
   async setStatusLabel(taskId: number, label: string): Promise<void> {
     await this.pool.query('update tasks set status_label = $2 where id = $1', [taskId, label]);
   }
@@ -586,6 +715,9 @@ function toTask(r: any): TaskDto {
     prUrl: r.pr_url,
     withPrs: r.with_prs ?? [],
     statusLabel: r.status_label,
+    labeledAt: iso(r.labeled_at),
+    prMergedAt: iso(r.pr_merged_at),
+    prClosedAt: iso(r.pr_closed_at),
   };
 }
 

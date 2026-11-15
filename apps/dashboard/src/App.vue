@@ -18,6 +18,7 @@ onMounted(async () => {
       <RouterLink to="/" exact-active-class="active">Board</RouterLink>
       <RouterLink to="/runners" active-class="active">Runners</RouterLink>
       <RouterLink to="/repositories" active-class="active">Repositories</RouterLink>
+      <RouterLink to="/reports" active-class="active">Reports</RouterLink>
       <a v-if="temporalUi" :href="temporalUi" target="_blank" rel="noopener" class="external">Temporal ↗</a>
     </nav>
   </header>

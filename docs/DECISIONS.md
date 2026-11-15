@@ -893,6 +893,7 @@ Results:
 - `sim:blocked`: the first code run returns the outcome `blocked` with a problem report.
 - `sim:mermaid`: spec version 1 has a diagram that is not correct.
 - `sim:check`: the check fails in the first round.
+- `sim:specfail`: the first spec run fails. Added on 2026-11-15 to test the spec rework cause "Retry after failed".
 
 ### Deployment of stage 3
 
@@ -962,6 +963,48 @@ Nice to have, not necessary:
 - Stronger isolation: a micro-VM or gVisor in place of a usual container. A usual container shares the kernel with the host.
 
 The current level is enough for the pet project and for public repositories. Examine the list again before the corporate version.
+
+## Process facts and the Reports page
+
+Date: 2026-11-15.
+
+Goal: find the bottleneck of the flow, and see if a change makes the flow better.
+
+### Facts
+
+| Fact | Start | End | Period rule |
+|---|---|---|---|
+| Lead time | The label `factory` on the issue | The merge of the PR | The PRs that merged in the period |
+| Spec review wait | The state `spec_review` | The next state | The waits that ended in the period |
+| Spec rework | A new spec run | — | The spec runs that started in the period |
+
+- The lead time starts at the time of the label from GitHub, not at the time of the poll. The factory reads the issue events one time for each task. Without a "labeled" event, it uses the creation time of the task.
+- A PR that closes with no merge is a separate count. It is not in the lead time.
+- The lead time has two parts: from the label to `pr_ready`, and from `pr_ready` to the merge. The parts show if the factory or the PR review is slower.
+- The spec rework counts each new spec run by the state before it:
+  - `spec_review`: "Request changes".
+  - `needs_spec_change`: "Change the spec".
+  - `failed` in the spec step: "Retry after failed".
+- The first spec run of a task is not rework. A retry after "Stop" is not rework. The automatic Mermaid fix is not rework.
+- A retry counts a spec run, not a spec version. A failed spec run makes no version.
+- The page shows the specs that wait for a review now, and the PRs that the factory follows now.
+
+### Data
+
+- The table `task_state_log` keeps each change of the task state, with the step and the time. `setTaskState` in the store writes it. The workflow code does not change.
+- The log gets no new row if the state and the step are the same as in the last row. A repeated activity then adds no row.
+- The log starts with migration 6. The spec facts have no data before this time. The page shows the start of the log.
+- The task has three new fields: `labeled_at`, `pr_merged_at`, and `pr_closed_at`.
+- After `pr_ready`, the poller reads the PR of the main repository on each poll. It stops after the merge or the close. The task state stays `pr_ready`.
+
+### Page
+
+- The menu item "Reports" opens the page. The URL keeps the repository and the period.
+- The page has one view for all repositories and one view for each repository.
+- The period has a start and an end. Each one is a date (`2026-11-01`), a time before now (`-14 days`, `-2 months`, `-3w`), or empty for now. "m" is not a unit, because it can mean minutes or months. The default start is `-30 days`.
+- The dashboard reads the period in the time zone of the browser. The API `GET /api/reports/flow?repo=&from=&to=` also accepts the same text.
+- Times show the median and the maximum. The page shows no average.
+- Not in this version: alerts, trend charts, and cost data.
 
 ## Alternatives considered
 
