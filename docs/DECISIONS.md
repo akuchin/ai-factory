@@ -650,6 +650,11 @@ sequenceDiagram
   - The image contains only public tools. It contains no code of the private repositories, and the build needs no GitHub token. Reason: the author does not want private code in an image.
   - `sbx`, the skill `akamai-sandbox`, and the other checkouts come from the factory at the start of a run, as the task repository does. See "Tasks in more than one repository". The factory has the token. The agent container gets no token.
   - The image contains no Akamai secrets. `~/.edgerc` comes with the project secrets. `sbx` gets the API token from the API login of the Akamai dashboard (2026-11-14).
+- `factory/agent-node:1` adds pnpm to the base image. It is for `akuchin/ai-factory`: the factory develops itself. Date: 2026-11-15.
+  - The template `node-pnpm` uses the volume `factory-cache-node` on `/cache`. The pnpm store is in this folder.
+  - Reason: the factory needs only Node.js and pnpm. The image `factory/agent-rust-tauri:1` is large and has Rust, Tauri, and Chromium.
+  - The agent container gets no Docker socket. The Docker test skips, because the image `factory/agent-base:1` is not in the container.
+  - `.ai-factory/pipeline.yaml` of the factory: `prepare` runs `pnpm install --frozen-lockfile`, and `check` runs `pnpm typecheck` and `pnpm test`.
 - The command `pnpm images` builds the images. A remote runner host needs the same images.
 
 ### Environment templates
