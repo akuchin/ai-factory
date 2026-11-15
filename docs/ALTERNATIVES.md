@@ -34,6 +34,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | mise in the agent image, one image for each Akamai repository, `install.sh` at run time | Approach, Akamai image | Not selected |
 | `with` only for reading, one task for each project repository, a branch name for each repository | Approach, tasks in more than one repository | Not selected |
 | Preparation in the image, in `factory.yaml`, only in the code step, or by the agent | Approach, preparation of the workspace | Not selected |
+| Gate tests with fake activities, a PostgreSQL in WASM, a copy of `.ai-factory/` from the base, a PR mark for rule files | Approach, dogfooding | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -249,3 +250,14 @@ Date: 2026-11-15.
 - A GitHub webhook for the merge. Not selected: the factory has no public address. The poller already reads GitHub.
 - The average time. Rejected by the author: a few long tasks change the average too much. The page shows the median and the maximum.
 - Count the automatic Mermaid fix as spec rework. Not selected: it is not in the brief, and no person waits for it.
+
+## Dogfooding
+
+Date: 2026-11-15.
+
+- Gate tests with fake activities, as in `workflow.test.ts`. Not selected: a task could then change the parser of `pipeline.yaml` or the protected-file check, and the gates still pass. The gates use the real activities.
+- A real `Store` on PostgreSQL in WASM (PGlite). Not selected now: it adds a dependency, and the agent container has no PostgreSQL. A fake of the Store is enough. Possible later if the fake becomes large.
+- The gate tests as a `package.json` script or in `apps/factory/vitest.config.ts`. Rejected: the task branch controls these files.
+- A copy of `.ai-factory/` from `FACTORY_BASE_SHA` before the gate tests. Not selected: a local run then changes the working tree of the person. `check.sh` compares the folder and fails on a difference.
+- A mark on each PR that changes rule files. Rejected: the mark matched almost all merges (alarm fatigue).
+- An LLM review of each change of the rules. Not selected now: not necessary for the first version.
