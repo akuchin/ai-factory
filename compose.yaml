@@ -101,6 +101,7 @@ services:
       # Token variables. Add one line for each tokenEnv in factory.yaml.
       KKNOW_GITHUB_TOKEN: ${KKNOW_GITHUB_TOKEN:-}
       AKAMAI_TOOLS_GITHUB_TOKEN: ${AKAMAI_TOOLS_GITHUB_TOKEN:-}
+      AI_FACTORY_GITHUB_TOKEN: ${AI_FACTORY_GITHUB_TOKEN:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       # Project secrets with the source "env" in factory.yaml. Add one line for each one.
       AKAMAI_DEBUG_CLIENT: ${AKAMAI_DEBUG_CLIENT:-}

@@ -108,6 +108,10 @@ function contract(c: PromptContext): string {
       const out = [
         '- /work/out/spec.md: the full spec in Markdown. You can add Mermaid diagrams in ```mermaid blocks.',
         '  Before the end of the run, run: mermaid-check /work/out/spec.md. Fix each diagram that it reports.',
+        '- The spec starts with the section "## Summary", before all other sections. A person reads only this section',
+        '  to find a wrong approach and to reject the spec quickly. Write 5 to 10 short lines in plain words:',
+        '  the problem, the idea of the solution, the main changes (files, modules, data), what does not change,',
+        '  and the risks or the assumptions. Use no requirement IDs and no code. Update it in each spec version.',
       ];
       if (c.comments) {
         out.push(
@@ -155,7 +159,7 @@ export function defaultRoleText(role: StepRole): string {
       return `Your role: spec writer.
 
 1. Read the issue. Examine the code that the issue touches.
-2. Write the spec. Use these sections: Goal, Current behavior, Required behavior,
+2. Write the spec. Use these sections: Summary, Goal, Current behavior, Required behavior,
    Requirements (numbered R1, R2, ...; each one can be tested), Design, Tests, Out of scope.
 3. If there are review comments, change the spec for each one, or explain why not in the reply.
 4. If there is a problem report, change the spec to solve the problem. Keep the other requirements.`;

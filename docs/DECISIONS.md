@@ -68,6 +68,9 @@ After the approval, the factory commits the approved spec as a file to the task 
 
 - The spec is a Markdown document.
 - The spec can contain Mermaid diagrams. Mermaid is a text format for diagrams in Markdown.
+- The spec starts with the section "Summary". It tells a person in plain words the problem, the idea of the solution, the main changes, what does not change, and the risks. Date: 2026-11-15.
+  - Reason: a person must find a wrong approach in one minute and reject the spec before a full review.
+  - The rule is in the contract part of the prompt. A repository cannot remove it with `instructions`.
 - The dashboard renders the Markdown and the Mermaid diagrams.
 - GitHub also renders Mermaid in Markdown files. The committed spec shows the same diagrams in the PR.
 
@@ -650,6 +653,11 @@ sequenceDiagram
   - The image contains only public tools. It contains no code of the private repositories, and the build needs no GitHub token. Reason: the author does not want private code in an image.
   - `sbx`, the skill `akamai-sandbox`, and the other checkouts come from the factory at the start of a run, as the task repository does. See "Tasks in more than one repository". The factory has the token. The agent container gets no token.
   - The image contains no Akamai secrets. `~/.edgerc` comes with the project secrets. `sbx` gets the API token from the API login of the Akamai dashboard (2026-11-14).
+- `factory/agent-node:1` adds pnpm to the base image. It is for `akuchin/ai-factory`: the factory develops itself. Date: 2026-11-15.
+  - The template `node-pnpm` uses the volume `factory-cache-node` on `/cache`. The pnpm store is in this folder.
+  - Reason: the factory needs only Node.js and pnpm. The image `factory/agent-rust-tauri:1` is large and has Rust, Tauri, and Chromium.
+  - The agent container gets no Docker socket. The Docker test skips, because the image `factory/agent-base:1` is not in the container.
+  - `.ai-factory/pipeline.yaml` of the factory: `prepare` runs `pnpm install --frozen-lockfile`, and `check` runs `pnpm typecheck` and `pnpm test`.
 - The command `pnpm images` builds the images. A remote runner host needs the same images.
 
 ### Environment templates
