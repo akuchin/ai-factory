@@ -110,13 +110,17 @@ export class SimulatedAgent implements Agent {
       };
     }
 
-    const failNow =
-      input.step.role === 'code' && markers.has('fail') && !input.previousOutcomes.includes('failed');
+    // sim:fail fails the first code run. sim:specfail fails the first spec run.
+    const failRole = input.step.role === 'code' ? 'fail' : input.step.role === 'spec' ? 'specfail' : null;
+    const failNow = failRole !== null && markers.has(failRole) && !input.previousOutcomes.includes('failed');
     if (failNow) {
       return {
         outcome: 'failed',
-        summary: 'The tests failed.',
-        error: 'Simulated failure (sim:fail): 2 tests failed in ParserTest.',
+        summary: failRole === 'fail' ? 'The tests failed.' : 'The spec run failed.',
+        error:
+          failRole === 'fail'
+            ? 'Simulated failure (sim:fail): 2 tests failed in ParserTest.'
+            : 'Simulated failure (sim:specfail): the agent lost the connection to the model.',
         checkpoint: null,
         outputs: {},
         findings: [],

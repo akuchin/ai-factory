@@ -90,6 +90,25 @@ export class GitHubClient {
       .map((i) => ({ number: i.number, title: i.title, url: i.html_url }));
   }
 
+  /**
+   * The time when a person added the label of the repository to the issue.
+   * It is the last "labeled" event at or before the given time. null if GitHub has no such event.
+   */
+  async labeledAt(r: RepoSettings, number: number, notAfter: Date): Promise<Date | null> {
+    const gh = this.client(r);
+    const events = await gh.paginate(gh.issues.listEvents, { ...this.split(r.repo), issue_number: number, per_page: 100 });
+    return lastLabeledAt(events, r.label, notAfter);
+  }
+
+  /** The end of a PR: the merge time, or the close time of a PR with no merge. Both are null for an open PR. */
+  async pullRequestEnd(r: RepoSettings, number: number): Promise<{ mergedAt: Date | null; closedAt: Date | null }> {
+    const { data } = await this.client(r).pulls.get({ ...this.split(r.repo), pull_number: number });
+    return {
+      mergedAt: data.merged_at ? new Date(data.merged_at) : null,
+      closedAt: data.closed_at ? new Date(data.closed_at) : null,
+    };
+  }
+
   async issueSnapshot(r: RepoSettings, number: number): Promise<IssueSnapshot> {
     const gh = this.client(r);
     const { data: issue } = await gh.issues.get({ ...this.split(r.repo), issue_number: number });
@@ -322,6 +341,21 @@ export class GitHubClient {
     check.detail = lines.join(' ');
     return check;
   }
+}
+
+/** The last "labeled" event of the label at or before notAfter. Exported for the tests. */
+export function lastLabeledAt(
+  events: { event?: string | null; created_at?: string | null; label?: { name?: string | null } | null }[],
+  label: string,
+  notAfter: Date,
+): Date | null {
+  let last: Date | null = null;
+  for (const e of events) {
+    if (e.event !== 'labeled' || e.label?.name !== label || !e.created_at) continue;
+    const at = new Date(e.created_at);
+    if (at <= notAfter && (!last || at > last)) last = at;
+  }
+  return last;
 }
 
 function httpStatus(err: unknown): number | undefined {

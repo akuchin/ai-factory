@@ -326,19 +326,21 @@ erDiagram
     tasks ||--o{ spec_comments : has
     tasks ||--o{ spec_problems : has
     tasks ||--o{ task_repos : has
+    tasks ||--o{ task_state_log : has
     runners ||--o{ runs : executes
 ```
 
 | Table | Content |
 |---|---|
 | `repositories` | The repositories from `factory.yaml` and the results of their checks. |
-| `tasks` | One row for each issue: the state, the branch, the PR, and the status label. |
+| `tasks` | One row for each issue: the state, the branch, the PR, the status label, the label time, and the merge or close of the PR. |
 | `runs` | One row for each run: the step, the round, the outcome, the findings, the cost, and the path of the log. |
 | `checkpoints` | The notes of the agent. |
 | `spec_versions` | All versions of the spec. |
 | `spec_comments` | The comments of a person on the spec blocks and the replies of the agent. |
 | `spec_problems` | The problem reports and the decisions of a person. |
 | `task_repos` | The other repositories of a task and their PRs. |
+| `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
 | `runners` | The runners and their last health check. |
 
 The `factory-data` volume contains the mirrors in `repos/` and the run logs in `runs/`.

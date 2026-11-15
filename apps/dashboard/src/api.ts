@@ -1,4 +1,5 @@
 import type {
+  FlowReportDto,
   RepositoryDto,
   RunnerDto,
   SpecCommentDto,
@@ -40,6 +41,8 @@ export const api = {
   runners: () => request<RunnerDto[]>('GET', '/api/runners'),
   repositories: () => request<RepositoryDto[]>('GET', '/api/repositories'),
   recheck: () => request<{ ok: true }>('POST', '/api/repositories/recheck'),
+  flowReport: (q: { repo: string | null; from: string; to: string }) =>
+    request<FlowReportDto>('GET', `/api/reports/flow?${new URLSearchParams({ ...(q.repo ? { repo: q.repo } : {}), from: q.from, to: q.to })}`),
 };
 
 /**
