@@ -1197,6 +1197,15 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The Store has row types for the database rows. The row mappers do not use `any`.
 - `apps/factory/test/store.test.ts` checks the SQL calls with a fake `pg.Pool`.
 
+## CI on GitHub
+
+- The workflow `.github/workflows/ci.yml` runs on each pull request and on each push to `master`. Date: 2026-11-16.
+- It runs `.ai-factory/check.sh`, the same check as the factory: the gate tests, `pnpm -r typecheck`, and `pnpm -r test`.
+- It does not set `FACTORY_BASE_SHA`. A person can change `.ai-factory/` in a PR. The factory sets the variable for its own tasks.
+- It builds `factory/agent-base:1` before the check, so the Docker tests do not skip. The build uses the GitHub Actions cache.
+- The runner `ubuntu-24.04` has Docker and shellcheck, so the Docker tests and `scripts.test.ts` run.
+- A task of the factory cannot change `.github/workflows/`. The gate `protected-files.gate.ts` checks this.
+
 ## Alternatives considered
 
 The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the author examined and did not select. It contains the reason for each one.

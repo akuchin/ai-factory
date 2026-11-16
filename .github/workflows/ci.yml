@@ -1,0 +1,50 @@
+# The check of the factory on GitHub. See "CI on GitHub" in docs/DECISIONS.md.
+# It runs the same script as the factory: .ai-factory/check.sh (gate tests, type check, tests).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      # pnpm takes its version from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The Docker tests need factory/agent-base:1. Without the image they are skipped.
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build factory/agent-base:1
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/images/agent-base/Dockerfile
+          tags: factory/agent-base:1
+          load: true
+          cache-from: type=gha,scope=agent-base
+          cache-to: type=gha,mode=max,scope=agent-base
+
+      # FACTORY_BASE_SHA is not set: a person can change .ai-factory/ in a PR.
+      # The factory sets it for its own tasks.
+      - name: Check
+        run: sh .ai-factory/check.sh
