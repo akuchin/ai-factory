@@ -726,6 +726,7 @@ Date: 2026-11-13.
 Decided on 2026-11-16. The author tested Copilot CLI 1.0.112 in `factory/agent-base:1` before the change.
 
 - The agent ID is `copilot-cli`. `agent: copilot-cli` in `factory.yaml` or in a step of `pipeline.yaml` selects it.
+- A repository in `factory.yaml` can set its own `agent` (2026-11-16). The order is: `agent` of the step in `pipeline.yaml`, then `agent` of the repository, then `agent` of the factory. Reason: the agent is a setting of the factory, not of the project. A change of the agent of one repository needs no commit in that repository. The first repository with Copilot CLI is `your-org/edge-tools`.
 - The command is `copilot --output-format json --yolo --no-ask-user --no-auto-update --disable-builtin-mcps --disable-client-telemetry --secret-env-vars COPILOT_GITHUB_TOKEN --max-ai-credits <limit> --usage-output-file /work/copilot-usage.json --model <model>`. The prompt goes through stdin.
 - The token is a fine-grained personal access token with only the account permission "Copilot Requests". It has no access to the code of the repositories. The rule "the agent container gets no GitHub token" stays correct for the repositories.
 - Copilot CLI reads the token only from `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN`. The setting `copilot.credentialEnv` gives the names of the variables of the factory. The factory gives the value of the first variable that is set to the `copilot` command as `COPILOT_GITHUB_TOKEN`.

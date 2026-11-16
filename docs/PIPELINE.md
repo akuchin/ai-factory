@@ -30,7 +30,7 @@ steps:
   qa:     { model: base,   maxMinutes: 30, maxCostUsd: 2 }
 ```
 
-Each step uses the agent from `agent` in `factory.yaml`.
+Each step uses the agent of the repository: `agent` of the repository in `factory.yaml`, or else `agent` of the factory.
 
 ## Settings
 
@@ -107,7 +107,7 @@ The keys of `steps` are `spec`, `code`, `review`, and `qa`. Each step can set th
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `agent` | `claude-code`, `copilot-cli`, `simulated` | `agent` from `factory.yaml` | The agent of the step. |
+| `agent` | `claude-code`, `copilot-cli`, `simulated` | The agent of the repository in `factory.yaml` | The agent of the step. |
 | `model` | `x-strong`, `strong`, `base`, `light` | `strong` for `spec`, `base` for the other steps | The model level of the step. See [Model levels](#model-levels). |
 | `maxMinutes` | A number above 0, 1440 or less | See [Default pipeline](#default-pipeline) | The time limit of one run. |
 | `maxCostUsd` | A number above 0, 1000 or less | See [Default pipeline](#default-pipeline) | The cost limit of one run, in US dollars. |
