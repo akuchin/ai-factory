@@ -1156,6 +1156,16 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The factory does not mark a PR that changes rule files, for example `AGENTS.md` or `docs/DECISIONS.md`.
 - Reason: almost all merges change a rule file. The mark then shows on almost each PR, and people stop reading it (alarm fatigue).
 
+### HTTP input checks
+
+- The HTTP routes check the path IDs and the request bodies. A bad value gives 400.
+- A path ID is valid only if it is a positive safe integer without a leading zero (`parseId`).
+- One wrapper (`withTask`) checks the task ID, loads the task, and gives 404 for an unknown task.
+- The bodies of "add comment", "approve spec", and "resolve problem" have zod schemas (`apps/factory/src/http/bodies.ts`). The factory already uses zod.
+- The state check (409) runs before the body check (400).
+- `buildHttpApp` builds the app and does not listen. `startHttpServer` adds the database listener and the port. Route tests call `buildHttpApp` with a fake store.
+- `LogTail.read` runs calls at the same time one after the other, and the live log route does not start a new read while a read runs. Reason: two reads at the same time sent an event two times.
+
 ## Alternatives considered
 
 The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the author examined and did not select. It contains the reason for each one.

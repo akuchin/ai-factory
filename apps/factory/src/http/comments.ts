@@ -8,12 +8,12 @@ export type CommentCheck = { ok: true; comment: NewComment } | { ok: false; stat
  * the block fields stay empty.
  */
 export async function checkNewComment(
-  b: Record<string, unknown>,
+  b: { version: number; body: string; blockId?: string },
   getSpec: (version: number) => Promise<Pick<SpecVersionDto, 'content'> | null>,
 ): Promise<CommentCheck> {
-  const text = typeof b.body === 'string' ? b.body.trim() : '';
-  const version = Number(b.version);
-  const blockId = typeof b.blockId === 'string' ? b.blockId : '';
+  const text = b.body.trim();
+  const version = b.version;
+  const blockId = b.blockId ?? '';
   if (!text) return { ok: false, status: 400, error: 'Write the comment text.' };
   const spec = await getSpec(version);
   if (!spec) return { ok: false, status: 400, error: `Spec v${version} does not exist.` };

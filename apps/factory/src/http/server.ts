@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { z } from 'zod';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { Client } from '@temporalio/client';
@@ -18,7 +19,9 @@ import {
 } from '@ai-factory/shared';
 import type { Config } from '../config';
 import { CHANGES_CHANNEL, type Store } from '../db/store';
+import { ApproveSpecBody, NewCommentBody, ResolveProblemBody } from './bodies';
 import { checkNewComment } from './comments';
+import { parseId } from './params';
 import { LogTail } from '../events/log';
 import { buildFlowReport } from '../reports/flow';
 import {
@@ -37,6 +40,12 @@ export interface ServerDeps {
   temporal: Client;
   recheckRepositories: () => Promise<void>;
 }
+
+export interface ChangeSource {
+  subscribe(fn: (m: StreamMessage) => void): () => void;
+}
+
+type TaskRow = NonNullable<Awaited<ReturnType<Store['getTask']>>>;
 
 /** Holds one LISTEN connection and sends each change to all board streams. */
 class ChangeHub {
@@ -108,13 +117,21 @@ function sse(reply: FastifyReply, req: FastifyRequest) {
   };
 }
 
-export async function startHttpServer(deps: ServerDeps) {
+/** Builds the app with all routes. It does not listen, so tests can call the routes with no network. */
+export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
   const { config, store, temporal } = deps;
   const app = Fastify({ logger: false });
-  const hub = new ChangeHub(config.databaseUrl);
-  await hub.start();
 
-  const taskId = (req: FastifyRequest) => Number((req.params as { id: string }).id);
+  /** Checks the task ID of the path, loads the task, and gives it to the route. 400: bad ID. 404: no task. */
+  const withTask =
+    (handler: (task: TaskRow, req: FastifyRequest, reply: FastifyReply) => unknown) =>
+    async (req: FastifyRequest, reply: FastifyReply) => {
+      const id = parseId((req.params as { id?: string }).id);
+      if (id === null) return reply.code(400).send({ error: 'The task ID must be a positive integer.' });
+      const task = await store.getTask(id);
+      if (!task) return reply.code(404).send({ error: 'Task not found.' });
+      return handler(task, req, reply);
+    };
 
   app.get('/api/health', async () => ({ ok: true }));
 
@@ -126,27 +143,23 @@ export async function startHttpServer(deps: ServerDeps) {
 
   app.get('/api/tasks', async () => store.listTasks());
 
-  app.get('/api/tasks/:id', async (req, reply) => {
-    const task = await store.getTask(taskId(req));
-    if (!task) return reply.code(404).send({ error: 'Task not found.' });
-    const detail: TaskDetailDto = {
-      ...task,
-      withRepos: await store.listTaskRepos(task.id),
-      runs: await store.listRuns(task.id),
-      checkpointVersion: await store.checkpointVersion(task.id),
-      spec: await store.latestSpec(task.id),
-      specVersions: await store.listSpecVersions(task.id),
-      comments: await store.listComments(task.id),
-      problems: await store.listProblems(task.id),
-      ...(await store.getTaskExtra(task.id)),
-    };
+  app.get('/api/tasks/:id', withTask(async (task, req, reply) => {
+    const [withRepos, runs, checkpointVersion, spec, specVersions, comments, problems, extra] = await Promise.all([
+      store.listTaskRepos(task.id),
+      store.listRuns(task.id),
+      store.checkpointVersion(task.id),
+      store.latestSpec(task.id),
+      store.listSpecVersions(task.id),
+      store.listComments(task.id),
+      store.listProblems(task.id),
+      store.getTaskExtra(task.id),
+    ]);
+    const detail: TaskDetailDto = { ...task, withRepos, runs, checkpointVersion, spec, specVersions, comments, problems, ...extra };
     return detail;
-  });
+  }));
 
   /** The task state API. A status badge can use it later. */
-  app.get('/api/tasks/:id/state', async (req, reply) => {
-    const task = await store.getTask(taskId(req));
-    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+  app.get('/api/tasks/:id/state', withTask(async (task, req, reply) => {
     const dto: TaskStateDto = {
       id: task.id,
       repo: task.repo,
@@ -157,96 +170,99 @@ export async function startHttpServer(deps: ServerDeps) {
       updatedAt: task.updatedAt,
     };
     return dto;
-  });
+  }));
 
-  app.post('/api/tasks/:id/stop', async (req, reply) => {
-    const task = await store.getTask(taskId(req));
-    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+  app.post('/api/tasks/:id/stop', withTask(async (task, req, reply) => {
     if (!STOPPABLE_STATES.includes(task.state)) {
       return reply.code(409).send({ error: `A task in the state "${task.state}" cannot stop.` });
     }
     await temporal.workflow.getHandle(task.workflowId).signal(stopSignal);
     return { ok: true };
-  });
+  }));
 
-  app.post('/api/tasks/:id/retry', async (req, reply) => {
-    const task = await store.getTask(taskId(req));
-    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+  app.post('/api/tasks/:id/retry', withTask(async (task, req, reply) => {
     if (!RETRYABLE_STATES.includes(task.state)) {
       return reply.code(409).send({ error: `A task in the state "${task.state}" cannot retry.` });
     }
     await temporal.workflow.getHandle(task.workflowId).signal(retrySignal);
     return { ok: true };
-  });
+  }));
 
-  app.post('/api/tasks/:id/cancel', async (req, reply) => {
-    const task = await store.getTask(taskId(req));
-    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+  app.post('/api/tasks/:id/cancel', withTask(async (task, req, reply) => {
     if (!CANCELLABLE_STATES.includes(task.state)) {
       return reply.code(409).send({ error: `A task in the state "${task.state}" cannot be cancelled.` });
     }
     await temporal.workflow.getHandle(task.workflowId).signal(cancelSignal);
     return { ok: true };
-  });
+  }));
 
   // Spec review. The login mode "none" has one user: "you".
-  const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
+  const badBody = (reply: FastifyReply, error: z.ZodError) =>
+    reply.code(400).send({ error: `Wrong request body: ${error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ')}.` });
 
-  app.post('/api/tasks/:id/comments', async (req, reply) => {
-    const task = await store.getTask(taskId(req));
-    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+  app.post('/api/tasks/:id/comments', withTask(async (task, req, reply) => {
     if (task.state !== 'spec_review') return reply.code(409).send({ error: 'Comments are possible only during the spec review.' });
-    const checked = await checkNewComment(body(req), (v) => store.getSpecVersion(task.id, v));
+    const parsed = NewCommentBody.safeParse(req.body ?? {});
+    if (!parsed.success) return badBody(reply, parsed.error);
+    const checked = await checkNewComment(parsed.data, (v) => store.getSpecVersion(task.id, v));
     if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
     return store.addComment({ taskId: task.id, ...checked.comment, author: 'you' });
-  });
+  }));
+
+  const commentIds = (req: FastifyRequest) => {
+    const p = req.params as { id?: string; commentId?: string };
+    const id = parseId(p.id);
+    const commentId = parseId(p.commentId);
+    return id === null || commentId === null ? null : { id, commentId };
+  };
 
   app.delete('/api/tasks/:id/comments/:commentId', async (req, reply) => {
-    const id = Number((req.params as { commentId: string }).commentId);
-    const ok = await store.removeOpenComment(taskId(req), id);
+    const ids = commentIds(req);
+    if (!ids) return reply.code(400).send({ error: 'The task ID and the comment ID must be positive integers.' });
+    const ok = await store.removeOpenComment(ids.id, ids.commentId);
     if (!ok) return reply.code(409).send({ error: 'Only an open comment that no run used can be removed.' });
     return { ok: true };
   });
 
   app.post('/api/tasks/:id/comments/:commentId/resolve', async (req, reply) => {
-    const id = Number((req.params as { commentId: string }).commentId);
-    const ok = await store.resolveComment(taskId(req), id);
+    const ids = commentIds(req);
+    if (!ids) return reply.code(400).send({ error: 'The task ID and the comment ID must be positive integers.' });
+    const ok = await store.resolveComment(ids.id, ids.commentId);
     if (!ok) return reply.code(409).send({ error: 'The comment is already resolved.' });
     return { ok: true };
   });
 
-  app.post('/api/tasks/:id/spec/approve', async (req, reply) => {
-    const task = await store.getTask(taskId(req));
-    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+  app.post('/api/tasks/:id/spec/approve', withTask(async (task, req, reply) => {
     if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
-    const version = Number(body(req).version);
+    const parsed = ApproveSpecBody.safeParse(req.body ?? {});
+    if (!parsed.success) return badBody(reply, parsed.error);
+    const { version } = parsed.data;
     const latest = await store.latestSpec(task.id);
     if (!latest || latest.version !== version) {
       return reply.code(409).send({ error: `Only the last version (v${latest?.version ?? 0}) can be approved. Reload the page.` });
     }
     await temporal.workflow.getHandle(task.workflowId).signal(approveSpecSignal, { version });
     return { ok: true };
-  });
+  }));
 
-  app.post('/api/tasks/:id/spec/request-changes', async (req, reply) => {
-    const task = await store.getTask(taskId(req));
-    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+  app.post('/api/tasks/:id/spec/request-changes', withTask(async (task, req, reply) => {
     if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
     if ((await store.openComments(task.id)).length === 0) {
       return reply.code(409).send({ error: 'Add one or more comments first.' });
     }
     await temporal.workflow.getHandle(task.workflowId).signal(requestChangesSignal);
     return { ok: true };
-  });
+  }));
 
-  app.post('/api/tasks/:id/problem/resolve', async (req, reply) => {
-    const task = await store.getTask(taskId(req));
-    if (!task) return reply.code(404).send({ error: 'Task not found.' });
+  app.post('/api/tasks/:id/problem/resolve', withTask(async (task, req, reply) => {
     if (task.state !== 'needs_spec_change') return reply.code(409).send({ error: 'The task does not wait for a decision.' });
-    const b = body(req);
-    const action = b.action;
-    const instruction = typeof b.instruction === 'string' ? b.instruction.trim() : '';
-    if (action !== 'change_spec' && action !== 'continue') return reply.code(400).send({ error: 'Use the action "change_spec" or "continue".' });
+    const parsed = ResolveProblemBody.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const actionWrong = parsed.error.issues.some((i) => i.path[0] === 'action');
+      return actionWrong ? reply.code(400).send({ error: 'Use the action "change_spec" or "continue".' }) : badBody(reply, parsed.error);
+    }
+    const { action } = parsed.data;
+    const instruction = (parsed.data.instruction ?? '').trim();
     if (action === 'continue' && !instruction) return reply.code(400).send({ error: 'Write the instruction for the agent.' });
     const { pipeline, specChanges } = await store.getTaskExtra(task.id);
     if (action === 'change_spec' && pipeline && specChanges >= pipeline.maxSpecChanges) {
@@ -257,7 +273,7 @@ export async function startHttpServer(deps: ServerDeps) {
       instruction: action === 'continue' ? instruction.slice(0, 10000) : null,
     });
     return { ok: true };
-  });
+  }));
 
   /** The live log of one run. Reconnects send Last-Event-ID, and the stream continues after that event. */
   app.get('/api/runs/:runId/events', async (req, reply) => {
@@ -284,16 +300,26 @@ export async function startHttpServer(deps: ServerDeps) {
       return stream.end();
     }
     let ticks = 0;
+    let inFlight = false;
     const timer = setInterval(() => {
-      void pump().then(() => {
-        if (finished) {
-          stream.send({}, { event: 'end' });
-          stream.end();
+      if (inFlight) return;
+      inFlight = true;
+      pump()
+        .then(() => {
+          if (finished) {
+            stream.send({}, { event: 'end' });
+            stream.end();
+            clearInterval(timer);
+          } else if (++ticks % 50 === 0) {
+            stream.comment('keep-alive');
+          }
+        })
+        .catch((err) => {
+          log('http', `live log error: ${errorMessage(err)}`);
           clearInterval(timer);
-        } else if (++ticks % 50 === 0) {
-          stream.comment('keep-alive');
-        }
-      });
+          stream.end();
+        })
+        .finally(() => (inFlight = false));
     }, 300);
     stream.onClose(() => clearInterval(timer));
   });
@@ -302,7 +328,7 @@ export async function startHttpServer(deps: ServerDeps) {
   app.get('/api/stream', async (req, reply) => {
     const stream = sse(reply, req);
     stream.send({ type: 'tasks' });
-    const unsubscribe = hub.subscribe((m) => stream.send(m));
+    const unsubscribe = deps.changes.subscribe((m) => stream.send(m));
     const keepAlive = setInterval(() => stream.comment('keep-alive'), 15000);
     stream.onClose(() => {
       unsubscribe();
@@ -352,6 +378,14 @@ export async function startHttpServer(deps: ServerDeps) {
     reply.code(500).send({ error: errorMessage(err) });
   });
 
+  return app;
+}
+
+export async function startHttpServer(deps: ServerDeps) {
+  const { config } = deps;
+  const hub = new ChangeHub(config.databaseUrl);
+  await hub.start();
+  const app = await buildHttpApp({ ...deps, changes: hub });
   await app.listen({ host: config.listenHost, port: config.listenPort });
   log('http', `Dashboard on http://${config.listenHost}:${config.listenPort} (public URL ${config.publicUrl})`);
   return {

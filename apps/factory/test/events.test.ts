@@ -27,6 +27,17 @@ describe('RunEventLog', () => {
     expect(events[0]).toMatchObject({ v: 1, taskId: 7, runId: 'run-1', source: 'agent', text: 'token *** here' });
   });
 
+  it('does not read a byte two times when calls overlap (R11, R12)', async () => {
+    const path = join(dir(), 'run.jsonl');
+    const log = new RunEventLog(path, 1, 'r', new Redactor([]));
+    for (let i = 0; i < 20; i++) log.emit('agent', { type: 'log', level: 'info', text: `a${i}` });
+    const tail = new LogTail(path);
+    const [x, y] = await Promise.all([tail.read(), tail.read()]);
+    for (let i = 0; i < 5; i++) log.emit('agent', { type: 'log', level: 'info', text: `b${i}` });
+    const z = await tail.read();
+    expect([...x, ...y, ...z].map((e) => e.seq)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+  });
+
   it('reads only complete new lines', async () => {
     const path = join(dir(), 'run.jsonl');
     const log = new RunEventLog(path, 1, 'r', new Redactor([]));

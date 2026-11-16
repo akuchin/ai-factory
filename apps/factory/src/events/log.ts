@@ -79,10 +79,18 @@ function lastSeq(path: string): number {
 export class LogTail {
   private offset = 0;
   private rest = '';
+  private pending: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly path: string) {}
 
-  async read(): Promise<RunEvent[]> {
+  /** Calls at the same time run one after the other, so no byte is read two times. */
+  read(): Promise<RunEvent[]> {
+    const next = this.pending.then(() => this.readOnce());
+    this.pending = next.catch(() => undefined);
+    return next;
+  }
+
+  private async readOnce(): Promise<RunEvent[]> {
     if (!existsSync(this.path)) return [];
     const fh = await open(this.path, 'r');
     try {
