@@ -139,7 +139,6 @@ function stageTone(t: TaskDto): string {
   return 'info';
 }
 
-/** The finished run time plus the time of the active run. */
 function workMs(t: TaskDto): number {
   return t.runMs + (t.activeRunStartedAt ? now.value - Date.parse(t.activeRunStartedAt) : 0);
 }

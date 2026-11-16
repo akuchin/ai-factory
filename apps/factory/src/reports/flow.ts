@@ -41,7 +41,6 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
     title: t.title,
   });
 
-  // Lead time
   const leadRows: LeadTimeRow[] = [];
   for (const t of input.tasks) {
     if (!inPeriod(t.prMergedAt)) continue;
@@ -65,7 +64,6 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
     .map((t) => ({ ...ref(t), prNumber: t.prNumber, prUrl: t.prUrl, closedAt: t.prClosedAt!.toISOString() }))
     .sort((a, b) => b.closedAt.localeCompare(a.closedAt));
 
-  // Spec review wait and spec rework
   const waits: number[] = [];
   const waitingNow: FlowReportDto['specReview']['waitingNow'] = [];
   const totals = zeroCounts();
@@ -128,7 +126,7 @@ function reworkCause(prev: StateLogRow, row: StateLogRow): ReworkCause | null {
   return null;
 }
 
-/** The median and the maximum. The median of an even count is the mean of the two middle values. */
+/** The median of an even count is the mean of the two middle values. */
 export function timeStats(values: number[]): TimeStats {
   if (values.length === 0) return { count: 0, medianMs: null, maxMs: null };
   const v = [...values].sort((a, b) => a - b);

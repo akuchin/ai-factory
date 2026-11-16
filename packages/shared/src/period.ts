@@ -33,7 +33,7 @@ const UNITS: Record<string, 'hour' | 'day' | 'week' | 'month' | 'year'> = {
 const RELATIVE = /^-?\s*(\d{1,4})\s*([a-z]+)$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** Returns the time of one edge of the period, or null if the text is not correct. */
+/** null if the text is not correct. */
 export function parsePeriodEdge(text: string, edge: PeriodEdge, now: Date = new Date()): Date | null {
   const t = text.trim().toLowerCase();
   if (t === '' || t === 'now') return new Date(now);
@@ -70,7 +70,7 @@ export function parsePeriodEdge(text: string, edge: PeriodEdge, now: Date = new 
   return null;
 }
 
-/** Both edges. Returns an error text if one edge is not correct or "from" is after "to". */
+/** Returns an error text if one edge is not correct or "from" is after "to". */
 export function parsePeriod(
   from: string,
   to: string,

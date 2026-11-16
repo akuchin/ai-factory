@@ -19,7 +19,6 @@ export const NO_SECRETS: StepSecrets = { files: [], env: {} };
 /** A secret that the factory cannot give. It is a problem of the configuration, so a repeat does not help. */
 export class SecretError extends Error {}
 
-/** The names of the secrets that the environment of the repository grants. */
 export function grantedSecrets(config: Pick<Config, 'environments'>, repo: Pick<RepoConfig, 'environment'>): string[] {
   const env = repo.environment ? config.environments[repo.environment] : undefined;
   if (!env) return [];

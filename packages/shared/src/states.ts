@@ -41,11 +41,8 @@ export const TASK_STATE_INFO: Record<TaskState, TaskStateInfo> = {
   cancelled: { label: 'factory-cancelled', title: 'Cancelled', final: true },
 };
 
-/** States in which the "Stop" button works. */
 export const STOPPABLE_STATES: readonly TaskState[] = ['queued', 'spec_running', 'coding', 'reviewing'];
-/** States in which the "Retry" button works. */
 export const RETRYABLE_STATES: readonly TaskState[] = ['stopped', 'failed'];
-/** States in which the "Cancel" button works: all states that are not final. */
 export const CANCELLABLE_STATES: readonly TaskState[] = TASK_STATES.filter((s) => !TASK_STATE_INFO[s].final);
 
 export const RUN_STATES = ['running', 'succeeded', 'failed', 'cancelled', 'interrupted'] as const;

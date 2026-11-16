@@ -1,7 +1,6 @@
 import { type EventBody, type Usage, ZERO_USAGE } from '@ai-factory/shared';
 import type { AgentStream, AgentStreamResult } from './container-agent';
 
-/** The price of one AI credit of GitHub Copilot in USD. */
 export const USD_PER_AI_CREDIT = 0.01;
 
 const MAX_TEXT = 4000;

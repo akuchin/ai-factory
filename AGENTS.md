@@ -16,4 +16,11 @@ Status: stage 1. The dashboard and the control plane work with a simulated agent
 - Write documents in Simplified Technical English.
 - Record each new decision in `docs/DECISIONS.md`.
 - Record each tool or approach that was examined and not selected in `docs/ALTERNATIVES.md`. Do not add it to `docs/DECISIONS.md`.
+- Do not write comments that only repeat the code. A comment must tell what the code cannot tell: the reason for a decision, a limit, a constraint of an external system, a non-obvious side effect, or an example of a data format. Do not write these comments:
+  - A comment that repeats the name of a function, a type, a field, or a variable in words (`/** The task branch of an issue. */` on `taskBranch()`).
+  - A comment that tells what the next line does when the line is clear (`// Start the server`).
+  - Section dividers, commented-out code, and a history of changes ("now uses X", "fixed Y", "added for Z").
+  - A TODO with no issue link and no clear next step.
+- Keep tool directives (`biome-ignore`, `@ts-expect-error`, `#!`, `# syntax=`) and the comments in configuration examples that tell a person how to set a value.
+- When you change code, remove or correct each comment that the change makes false.
 - When you change the pipeline settings, update `docs/PIPELINE.md` in the same commit. The pipeline settings are `FileSchema` in `apps/factory/src/pipeline/load.ts`, `defaultPipeline()` in `packages/shared/src/pipeline.ts`, and the round and spec change limits in `apps/factory/src/temporal/workflows.ts`.

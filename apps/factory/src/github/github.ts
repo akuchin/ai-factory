@@ -26,7 +26,6 @@ const ALLOWED_WRITES = new Set([
   'PATCH /repos/{owner}/{repo}/pulls/{pull_number}',
 ]);
 
-/** The time limit of one GitHub API request. */
 export const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
 
 /** fetch with a time limit. It keeps the signal of the caller, if there is one. */

@@ -24,7 +24,6 @@ const dec = new TextDecoder();
 
 /** The settings of a coding agent CLI in factory.yaml. */
 export interface ContainerAgentSettings {
-  /** The model of each model level. */
   models: Record<ModelTier, string>;
   /** The names of the environment variables with the credentials. The first variable that is set is used. */
   credentialEnv: string[];
@@ -204,7 +203,6 @@ export abstract class ContainerAgent implements Agent {
     return this.settings.models[tier] || null;
   }
 
-  /** The first variable of credentialEnv that is set: its name and its value. */
   protected firstCredential(): [name: string, value: string] {
     for (const name of this.settings.credentialEnv) {
       const v = this.env[name];
@@ -215,7 +213,6 @@ export abstract class ContainerAgent implements Agent {
     );
   }
 
-  /** The environment variables with the credentials for the agent process. */
   protected credentials(): Record<string, string> {
     return Object.fromEntries([this.firstCredential()]);
   }
@@ -467,7 +464,6 @@ export abstract class ContainerAgent implements Agent {
     if (finish.exitCode !== 0) throw new Error(`Cannot collect the commits: exit code ${finish.exitCode}${log.tail()}`);
   }
 
-  /** Reads the output files of the agent and builds the result. */
   private async buildResult(
     input: AgentInput,
     repo: RepositoryInput,

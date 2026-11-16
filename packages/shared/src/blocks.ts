@@ -84,7 +84,6 @@ export function splitBlocks(markdown: string): SpecBlock[] {
   return out;
 }
 
-/** The block that contains a line, for example the line of a Mermaid fence. */
 export function blockAtLine(blocks: SpecBlock[], line: number): SpecBlock | undefined {
   return blocks.find((b) => line >= b.startLine && line < b.endLine);
 }

@@ -17,7 +17,6 @@ import { createActivities, type StepInput, type StepResult } from '../../src/tem
 const REPO = 'test/demo';
 const TOKEN_ENV = 'TEST_GITHUB_TOKEN';
 
-/** A run as the test Store recorded it. */
 export interface RecordedRun {
   id: string;
   step: string;
@@ -31,7 +30,6 @@ export interface RecordedRun {
 /** What a scripted run returns. The helper adds the missing fields. */
 export type Script = (input: AgentInput, ctx: AgentContext) => Promise<Partial<AgentResult>> | Partial<AgentResult>;
 
-/** An agent with no repository that returns the result of a script. */
 export class ScriptedAgent implements Agent {
   readonly id = 'scripted';
   readonly needsRepository = false;
@@ -116,7 +114,7 @@ export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
   return Object.defineProperty(new SimulatedRunner(name, 'local', 2), 'type', { value: 'docker' });
 }
 
-/** The in-memory Store. A method that it does not have stops the test with its name. */
+/** A method that the in-memory Store does not have stops the test with its name. */
 function memoryStore(issue: IssueSnapshot, save: { delayMs?: number; fails?: boolean } = {}) {
   const task = {
     id: 1,
@@ -185,7 +183,7 @@ export interface ActivityEnvOptions {
   agents?: Record<string, Agent>;
   /** Use a runner that says that it is a Docker runner. Agents with a repository need it. */
   docker?: boolean;
-  /** A runner for the pool. The default is a simulated runner. */
+  /** The default is a simulated runner. */
   runner?: Runner;
   /** A spec save (`Store.saveSpec`) that waits this time. It makes `persistResult` slow. */
   saveDelayMs?: number;
@@ -268,11 +266,9 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     const base = role === 'spec' ? pipeline.spec : pipeline.code;
     return { taskId: 1, step: { ...base, ...step }, round: 0, findings: [], ...rest };
   };
-  /** The time of each heartbeat. */
   const heartbeats: number[] = [];
   env.on('heartbeat', () => heartbeats.push(Date.now()));
   const run = (input: StepInput): Promise<StepResult> => env.run(activities.runAgentStep, input);
-  /** The events of the run log, in order. */
   const events = (runId: string): { type: string; [k: string]: unknown }[] =>
     readFileSync(runLogPath(config.dataDir, 1, runId), 'utf8')
       .trimEnd()

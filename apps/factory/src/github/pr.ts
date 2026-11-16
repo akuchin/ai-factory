@@ -46,7 +46,7 @@ function findingLine(f: Finding): string {
   return `- **${f.severity}**, ${f.source}: ${f.title}${where}.${detail}`;
 }
 
-/** The PR description. The reviewer opens the task page and the spec history from the link. */
+/** The reviewer opens the task page and the spec history from the link. */
 export function prBody(p: PrBodyInput): string {
   const blocking = p.findings.filter((f) => f.severity === 'blocking');
   const notes = p.findings.filter((f) => f.severity !== 'blocking');

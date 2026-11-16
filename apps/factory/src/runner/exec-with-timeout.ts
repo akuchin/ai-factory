@@ -4,7 +4,6 @@ import type { ExecOptions, Runner, Workspace } from './types';
 
 export interface ExecWithTimeoutOptions {
   maxSeconds: number;
-  /** The parent signal of the run. */
   signal: AbortSignal;
   emit: Emit;
   /** The prefix of each log line, for example "check" or "prepare". */

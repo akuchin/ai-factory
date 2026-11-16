@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-/** The text of one prompt file. */
 export interface PromptFile {
-  /** The ID, for example "contract/code". */
+  /** For example "contract/code". */
   id: string;
   /** The version of the text. A file source uses the start of the SHA-256 hash of the file. */
   version: string;

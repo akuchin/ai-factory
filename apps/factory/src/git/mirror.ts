@@ -123,7 +123,6 @@ export class GitMirror {
     });
   }
 
-  /** The commit of a local branch, or null. */
   tip(repo: string, branch: string): Promise<string | null> {
     return this.serial(repo, async () => {
       return this.revIfExists(this.path(repo), `refs/heads/${branch}`);

@@ -6,7 +6,6 @@ const db = usePostgres();
 const REPO = 'test/demo';
 let nextIssue = 1;
 
-/** A new task with its own issue number. */
 const newTask = async (title = 'Task') => {
   const number = nextIssue++;
   const t = await db.store.ensureTask(

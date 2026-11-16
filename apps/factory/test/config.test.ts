@@ -107,7 +107,6 @@ repositories:
     expect(config.copilot.models).toMatchObject({ strong: 'claude-opus-5.5', base: 'gpt-6.1-sol' });
     expect(config.secretEnvNames).toContain('MY_COPILOT_TOKEN');
     expect(() => load(`${base}copilot:\n  model: x\n${repos}`)).toThrow(/model/);
-    // A real agent needs a Docker runner.
     expect(() => load(`${base.replace('agent: simulated', 'agent: copilot-cli')}${repos}`)).toThrow(
       /"copilot-cli" needs a runner/,
     );
@@ -126,7 +125,6 @@ repositories:
     expect(config.agent).toBe('simulated');
     expect(agentFor(config, config.repositories[0]!)).toBe('simulated');
     expect(agentFor(config, config.repositories[1]!)).toBe('copilot-cli');
-    // A real agent of one repository needs a Docker runner, as the agent of the factory does.
     expect(() =>
       load(`${base}repositories:\n  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    agent: copilot-cli\n`),
     ).toThrow(/"copilot-cli" needs a runner/);

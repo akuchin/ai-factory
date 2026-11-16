@@ -1236,3 +1236,13 @@ Date: 2026-11-16. Issue: #29.
   - `withRunnerSlot` only releases the slot. `RunControl.stopTimeLimit()` runs when the agent and the check end. `RunControl.dispose()` runs one time, in a `finally` of `runAgentStep`.
 - A "Stop" during the save does not cut the save. The save completes first, so no branch is half imported.
 - The heartbeat timeout, the heartbeat interval, and the retry settings do not change.
+
+## Comments in the code
+
+Date: 2026-11-16.
+
+- A comment must tell what the code cannot tell: the reason for a decision, a limit, a constraint of an external system, a non-obvious side effect, or an example of a data format.
+- The repository has no comment that only repeats the code: the name of a symbol in words, the action of a clear line, a section divider, commented-out code, or a history of changes. The rule for agents is in `AGENTS.md`.
+- The comments in configuration examples (`factory.example.yaml`, `compose.yaml`) stay. They tell a person how to set a value.
+- `.ai-factory/` did not change in the cleanup task, because only a person changes that folder.
+- No linter rule finds such comments. A review finds them.

@@ -69,7 +69,7 @@ save)
   # A new token: a github_pat_ value that is not in mise.local.toml yet.
   echo "Waiting up to ${WAIT_SECONDS}s for a new github_pat_ token in the clipboard..."
   token=""
-  # Checks with the token. The token never goes to the output.
+  # The token never goes to the output.
   api() { curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "https://api.github.com/$1"; }
   # A token that cannot see the repository is not the token of this repository (for example a token of
   # another repository that the user copies at the same time). The script ignores it and waits.

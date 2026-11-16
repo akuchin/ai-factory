@@ -145,7 +145,6 @@ const statRows = (s: TimeStats) => [
   </p>
 
   <template v-if="report">
-    <!-- Lead time -->
     <section class="block">
       <div class="block-head">
         <h2>Lead time</h2>
@@ -242,7 +241,6 @@ const statRows = (s: TimeStats) => [
       </div>
     </section>
 
-    <!-- Spec review wait -->
     <section class="block">
       <div class="block-head">
         <h2>Spec review wait</h2>
@@ -292,7 +290,6 @@ const statRows = (s: TimeStats) => [
       </div>
     </section>
 
-    <!-- Spec rework -->
     <section class="block">
       <div class="block-head">
         <h2>Spec rework</h2>

@@ -79,7 +79,6 @@ export function isScriptPath(run: string): boolean {
 export interface LoadOptions {
   /** The agent from factory.yaml. Steps with no agent use it. */
   defaultAgent: string;
-  /** The IDs of the agents that the factory has. */
   agents: string[];
   /** Reads a file of the default branch at the same commit. Returns null if the file does not exist. */
   readFile: (path: string) => Promise<string | null>;

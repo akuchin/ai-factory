@@ -47,7 +47,6 @@ export interface StepResult {
   mermaidErrors?: number;
 }
 
-/** What a spec run works from. */
 export type SpecMode = 'new' | 'revise' | 'problem';
 
 export interface StepInput {
@@ -78,7 +77,6 @@ export interface Deps {
   redactor: Redactor;
 }
 
-/** The task branch of an issue. */
 export const branchFor = (issueNumber: number) => `factory/${issueNumber}`;
 
 const dec = new TextDecoder();
@@ -786,7 +784,7 @@ export type Activities = ReturnType<typeof createActivities>;
 type Task = NonNullable<Awaited<ReturnType<Store['getTask']>>>;
 type CheckResult = { passed: boolean; findings: Finding[] };
 
-/** What one run works with. `base` is the part that all runs of the agent input share. */
+/** `base` is the part that all runs of the agent input share. */
 interface RunContext {
   input: StepInput;
   task: Task;
@@ -827,13 +825,11 @@ type FinishRun = (
   r: { summary?: string; error?: string; findings?: Finding[]; usage?: Usage; evidence?: string },
 ) => Promise<void>;
 
-/** The stop reason, the usage, and the timers of one run. */
 export interface RunControl {
   signal: AbortSignal;
   /** The first reason wins. */
   stop(r: AbortReason): void;
   reason(): AbortReason | null;
-  /** The last usage event. */
   usage(): Usage;
   /** Writes the event, tracks the usage, and stops the run above the cost limit. */
   emit: Emit;
@@ -1021,7 +1017,6 @@ async function executeInWorkspace(
   }
 }
 
-/** The comment on the issue for a new state, or null. */
 function statusComment(state: TaskState, error: string | undefined, url: string): string | null {
   switch (state) {
     case 'failed': {

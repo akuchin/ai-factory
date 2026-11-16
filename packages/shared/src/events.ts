@@ -64,5 +64,4 @@ export type RunEvent = EventBody & {
   source: EventSource;
 };
 
-/** The function that agents and runners use to send events. */
 export type Emit = (source: EventSource, body: EventBody) => void;

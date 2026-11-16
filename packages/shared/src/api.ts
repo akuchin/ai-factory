@@ -106,12 +106,10 @@ export interface SpecVersionDto {
   baseSha: string | null;
   runId: string;
   createdAt: string;
-  /** The Mermaid errors that the factory found in this version. */
   mermaidErrors: MermaidError[];
 }
 
 export interface MermaidError {
-  /** The block ID of the diagram. */
   blockId: string;
   /** The number of the diagram in the spec, from 1. */
   index: number;

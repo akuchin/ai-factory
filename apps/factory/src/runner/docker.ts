@@ -236,7 +236,6 @@ export class DockerRunner implements Runner {
     throw new Error(`The Docker daemon of the run did not start in ${DIND_READY_SECONDS} s.`);
   }
 
-  /** Removes all containers and the network of a run: the workspace and the Docker sidecar. */
   private async removeRun(runId: string): Promise<void> {
     const filter = `label=${LABEL}=${runId}`;
     const out = dec.decode(

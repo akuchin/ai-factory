@@ -239,7 +239,6 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       await guarded('spec', () => commitSpec({ taskId, version }));
       round = 0;
 
-      // The code step, the check, and the review rounds.
       let findings: Finding[] = [];
       let allFindings: Finding[] = [];
       let draft = false;

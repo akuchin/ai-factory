@@ -49,7 +49,6 @@ export interface FactTask {
   prClosedAt: Date | null;
 }
 
-/** One row of the task state log. */
 export interface StateLogRow {
   taskId: number;
   state: TaskState;
@@ -110,8 +109,6 @@ export class Store {
     await this.pool.query('select pg_notify($1, $2)', [CHANGES_CHANNEL, message]);
   }
 
-  // Repositories
-
   async syncRepositories(repos: { repo: string; label: string; tokenEnv: string }[]): Promise<void> {
     await this.transaction(async (client) => {
       for (const r of repos) {
@@ -153,8 +150,6 @@ export class Store {
       lastPollError: r.last_poll_error,
     }));
   }
-
-  // Tasks
 
   /**
    * Creates the task if it does not exist. Returns the task ID, whether its workflow started,
@@ -249,8 +244,6 @@ export class Store {
     const { rows } = await this.pool.query<TaskRow>(`${TASK_SELECT} where t.id = $1`, [id]);
     return rows[0] ? toTask(rows[0]) : null;
   }
-
-  // Runs
 
   /** Marks the runs that a stopped factory process left in the state "running". */
   async markInterrupted(taskId: number, step: string): Promise<string[]> {
@@ -363,8 +356,6 @@ export class Store {
     return rows[0] ? { ...toRun(rows[0]), logPath: rows[0].log_path } : null;
   }
 
-  // Checkpoints
-
   async latestCheckpoint(taskId: number): Promise<{ version: number; content: Uint8Array } | null> {
     const { rows } = await this.pool.query<{ version: number; content: Buffer }>(
       'select version, content from checkpoints where task_id = $1 order by version desc limit 1',
@@ -390,8 +381,6 @@ export class Store {
     );
     return rows[0]!.v;
   }
-
-  // Spec versions
 
   async latestSpec(taskId: number): Promise<{ version: number; content: string } | null> {
     const { rows } = await this.pool.query<{ version: number; content: string }>(
@@ -432,8 +421,6 @@ export class Store {
     );
     return rows[0] ? toSpecVersion(rows[0]) : null;
   }
-
-  // Spec comments
 
   async listComments(taskId: number): Promise<SpecCommentDto[]> {
     const { rows } = await this.pool.query<SpecCommentRow>(
@@ -511,8 +498,6 @@ export class Store {
     );
   }
 
-  // Problem reports
-
   async addProblem(taskId: number, runId: string, content: string): Promise<number> {
     const { rows } = await this.pool.query<{ id: number }>(
       'insert into spec_problems (task_id, run_id, content) values ($1, $2, $3) returning id',
@@ -547,8 +532,6 @@ export class Store {
     );
     await this.notify('tasks');
   }
-
-  // Pipeline and approval
 
   async setTaskPipeline(taskId: number, pipeline: Pipeline): Promise<void> {
     await this.pool.query('update tasks set pipeline = $2, updated_at = now() where id = $1', [
@@ -597,8 +580,6 @@ export class Store {
     );
     await this.notify('tasks');
   }
-
-  // Branch, PR, and status label
 
   async setTaskBranch(taskId: number, branch: string, headSha: string): Promise<void> {
     await this.pool.query('update tasks set branch = $2, head_sha = $3, updated_at = now() where id = $1', [
@@ -675,8 +656,6 @@ export class Store {
     ]);
   }
 
-  // Reports
-
   /**
    * The input of the flow report: the tasks with an event in the period, and the state log of these tasks.
    * An event is a state change, a merge, or a close of the PR. A spec that waits now is also an event.
@@ -746,8 +725,6 @@ export class Store {
   async setStatusLabel(taskId: number, label: string): Promise<void> {
     await this.pool.query('update tasks set status_label = $2 where id = $1', [taskId, label]);
   }
-
-  // Runners
 
   async syncRunners(runners: { name: string; type: string; host: string; slots: number }[]): Promise<void> {
     await this.transaction(async (client) => {
@@ -910,7 +887,7 @@ function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
   };
 }
 
-// Row types. They have the types that `pg` returns.
+// The row types have the types that `pg` returns.
 
 interface EnsuredTaskRow {
   id: number;
