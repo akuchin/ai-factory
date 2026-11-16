@@ -15,6 +15,7 @@
     "vitest": "^5.1.0"
   },
   "dependencies": {
+    "@ai-factory/mermaid-check": "workspace:*",
     "@ai-factory/shared": "workspace:*",
     "@fastify/static": "^10.1.10",
     "@octokit/rest": "^22.0.1",
@@ -24,10 +25,10 @@
     "@temporalio/worker": "^1.25.0",
     "@temporalio/workflow": "^1.25.0",
     "fastify": "^5.12.8",
+    "node-pg-migrate": "9.0.0",
     "pg": "^8.23.1",
     "tsx": "^4.23.15",
     "yaml": "^2.9.1",
-    "zod": "^4.6.7",
-    "@ai-factory/mermaid-check": "workspace:*"
+    "zod": "^4.6.7"
   }
 }

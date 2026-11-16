@@ -1,0 +1,76 @@
+-- Up Migration
+create table repositories (
+  repo text primary key,
+  label text not null,
+  token_env text not null,
+  checks jsonb not null default '[]',
+  checked_at timestamptz,
+  last_poll_at timestamptz,
+  last_poll_error text
+);
+
+create table tasks (
+  id bigserial primary key,
+  repo text not null,
+  issue_number integer not null,
+  title text not null,
+  issue_url text not null,
+  workflow_id text not null unique,
+  workflow_started boolean not null default false,
+  state text not null,
+  step text,
+  round integer not null default 0,
+  note text,
+  error text,
+  label_present boolean not null default true,
+  cost_usd double precision not null default 0,
+  run_ms bigint not null default 0,
+  input_tokens bigint not null default 0,
+  output_tokens bigint not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  finished_at timestamptz,
+  unique (repo, issue_number)
+);
+
+create table runs (
+  id uuid primary key,
+  task_id bigint not null references tasks (id),
+  step text not null,
+  role text not null,
+  round integer not null,
+  attempt integer not null,
+  agent text not null,
+  runner text,
+  state text not null,
+  summary text,
+  error text,
+  findings jsonb not null default '[]',
+  issue_snapshot jsonb,
+  log_path text not null,
+  cost_usd double precision not null default 0,
+  input_tokens bigint not null default 0,
+  output_tokens bigint not null default 0,
+  cache_read_tokens bigint not null default 0,
+  started_at timestamptz not null default now(),
+  finished_at timestamptz
+);
+create index runs_task_idx on runs (task_id, started_at);
+
+create table checkpoints (
+  task_id bigint not null references tasks (id),
+  version integer not null,
+  run_id uuid not null references runs (id),
+  content bytea not null,
+  created_at timestamptz not null default now(),
+  primary key (task_id, version)
+);
+
+create table runners (
+  name text primary key,
+  type text not null,
+  host text not null,
+  slots integer not null,
+  busy integer not null default 0,
+  last_seen_at timestamptz
+);
