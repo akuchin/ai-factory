@@ -268,6 +268,7 @@ Date: 2026-11-15.
 - A copy of `.ai-factory/` from `FACTORY_BASE_SHA` before the gate tests. Not selected: a local run then changes the working tree of the person. `check.sh` compares the folder and fails on a difference.
 - A mark on each PR that changes rule files. Rejected: the mark matched almost all merges (alarm fatigue).
 - An LLM review of each change of the rules. Not selected now: not necessary for the first version.
+- The activity tests on the PostgreSQL helper, not on `activities-env.ts`. Not selected: the code agent container of the factory has no Docker and no PostgreSQL, so these tests would skip in the factory runs. `store-pg.test.ts` tests the store behavior that the fake copies (for example the version count of `saveSpec`).
 
 ## Java image
 

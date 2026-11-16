@@ -1,6 +1,6 @@
 /** The tests skip if Docker or the image factory/agent-base:1 is not available ("pnpm images" builds it). */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -8,21 +8,11 @@ import { defaultPipeline, type EventBody } from '@ai-factory/shared';
 import { ClaudeCodeAgent } from '../src/agent/claude-code';
 import { PromptService } from '../src/prompts/service';
 import { CLAUDE_MODELS } from '../src/config';
-import type { AgentInput, RepositoryInput } from '../src/agent/types';
+import type { RepositoryInput } from '../src/agent/types';
 import type { StepSecrets } from '../src/secrets';
 import { GitMirror } from '../src/git/mirror';
 import { DockerRunner } from '../src/runner/docker';
-
-const IMAGE = 'factory/agent-test:1';
-
-function dockerReady(): boolean {
-  try {
-    execFileSync('docker', ['image', 'inspect', 'factory/agent-base:1'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
 
 const FAKE_CLAUDE = `#!/bin/sh
 prompt=$(cat)
@@ -66,32 +56,15 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   const repoSettings = { repo: 'owner/demo', tokenEnv: 'TEST_GITHUB_TOKEN' };
   const toolsSettings = { repo: 'owner/tools', tokenEnv: 'TEST_GITHUB_TOKEN' };
   let toolsOrigin: string;
-  const agent = new ClaudeCodeAgent(
-    { models: CLAUDE_MODELS, credentialEnv: ['TEST_CLAUDE_TOKEN'], image: IMAGE },
-    prompts,
-    env,
-  );
+  let image: string;
+  let agent: ClaudeCodeAgent;
 
   beforeAll(() => {
-    const b64 = Buffer.from(FAKE_CLAUDE).toString('base64');
-    execFileSync('docker', ['build', '-q', '-t', IMAGE, '-'], {
-      input: `FROM factory/agent-base:1\nUSER root\nRUN echo ${b64} | base64 -d > /usr/local/bin/claude && chmod 755 /usr/local/bin/claude\nUSER agent\n`,
-      stdio: ['pipe', 'ignore', 'inherit'],
-    });
+    image = buildFakeCliImage('claude', FAKE_CLAUDE);
+    agent = new ClaudeCodeAgent({ models: CLAUDE_MODELS, credentialEnv: ['TEST_CLAUDE_TOKEN'], image }, prompts, env);
     dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
-    origin = join(dir, 'origin');
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: origin, stdio: 'ignore' });
-    execFileSync('git', ['init', '-q', '-b', 'main', origin]);
-    writeFileSync(join(origin, 'README.md'), '# Demo\n');
-    git('add', '.');
-    git('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'Initial commit');
-    toolsOrigin = join(dir, 'tools-origin');
-    execFileSync('git', ['init', '-q', '-b', 'trunk', toolsOrigin]);
-    writeFileSync(join(toolsOrigin, 'README.md'), '# Tools\n');
-    execFileSync('git', ['add', '.'], { cwd: toolsOrigin });
-    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'Tools'], {
-      cwd: toolsOrigin,
-    });
+    origin = makeOrigin(join(dir, 'origin'), { 'README.md': '# Demo\n' });
+    toolsOrigin = makeOrigin(join(dir, 'tools-origin'), { 'README.md': '# Tools\n' }, 'trunk');
     mirror = new GitMirror(join(dir, 'data'), env, (repo) => (repo === 'owner/tools' ? toolsOrigin : origin));
   }, 120_000);
 
@@ -131,36 +104,16 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       gitAuthor: { name: 'Factory Test', email: 'factory@example.com' },
       with: withCheckouts,
     };
-    const input: AgentInput = {
-      taskId: 1,
+    const input = agentInput({
       runId: `00000000-0000-0000-0000-00000000000${role === 'code' ? 1 : 2}`,
       step,
-      round: 0,
-      attempt: 1,
-      previousOutcomes: [],
-      issue: {
-        repo: 'owner/demo',
-        number: 14,
-        title: 'Add hello',
-        body: 'Add hello.txt',
-        url: 'https://example.com/14',
-        comments: [],
-        readAt: '',
-      },
-      checkpoint: null,
-      comments: [],
-      problem: null,
-      specBase: null,
-      instruction: null,
-      check: null,
+      issue: { number: 14, url: 'https://example.com/14' },
       prepare: opts.prepare ? { script: opts.prepare, source: '.ai-factory/prepare.sh', maxSeconds: 60 } : null,
-      findings: [],
-      spec: '# Spec\n\nR1: hello.txt exists.\n',
       secrets: opts.secrets,
       repository,
-    };
+    });
     const events: EventBody[] = [];
-    const ws = await runner.start({ taskId: 1, runId: input.runId, image: IMAGE, env: {} }, (_s, e) => events.push(e));
+    const ws = await runner.start({ taskId: 1, runId: input.runId, image, env: {} }, (_s, e) => events.push(e));
     try {
       const result = await agent.run(input, {
         runner,

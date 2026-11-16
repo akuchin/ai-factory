@@ -1,27 +1,16 @@
 /** The tests skip if Docker or the image factory/agent-base:1 is not available ("pnpm images" builds it). */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defaultPipeline, type EventBody } from '@ai-factory/shared';
 import { CopilotCliAgent } from '../src/agent/copilot-cli';
-import type { AgentInput } from '../src/agent/types';
 import { COPILOT_MODELS } from '../src/config';
 import { GitMirror } from '../src/git/mirror';
 import { PromptService } from '../src/prompts/service';
 import { DockerRunner } from '../src/runner/docker';
-
-const IMAGE = 'factory/agent-test-copilot:1';
-
-function dockerReady(): boolean {
-  try {
-    execFileSync('docker', ['image', 'inspect', 'factory/agent-base:1'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
 
 const FAKE_COPILOT = `#!/bin/sh
 prompt=$(cat)
@@ -61,25 +50,18 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
   };
   const runner = new DockerRunner('test', 'local', 1, env);
   const repoSettings = { repo: 'owner/demo', tokenEnv: 'TEST_GITHUB_TOKEN' };
-  const agent = new CopilotCliAgent(
-    { models: COPILOT_MODELS, credentialEnv: ['TEST_COPILOT_SOURCE'], image: IMAGE },
-    prompts,
-    env,
-  );
+  let image: string;
+  let agent: CopilotCliAgent;
 
   beforeAll(() => {
-    const b64 = Buffer.from(FAKE_COPILOT).toString('base64');
-    execFileSync('docker', ['build', '-q', '-t', IMAGE, '-'], {
-      input: `FROM factory/agent-base:1\nUSER root\nRUN echo ${b64} | base64 -d > /usr/local/bin/copilot && chmod 755 /usr/local/bin/copilot\nUSER agent\n`,
-      stdio: ['pipe', 'ignore', 'inherit'],
-    });
+    image = buildFakeCliImage('copilot', FAKE_COPILOT);
+    agent = new CopilotCliAgent(
+      { models: COPILOT_MODELS, credentialEnv: ['TEST_COPILOT_SOURCE'], image },
+      prompts,
+      env,
+    );
     dir = mkdtempSync(join(tmpdir(), 'factory-copilot-test-'));
-    origin = join(dir, 'origin');
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: origin, stdio: 'ignore' });
-    execFileSync('git', ['init', '-q', '-b', 'main', origin]);
-    writeFileSync(join(origin, 'README.md'), '# Demo\n');
-    git('add', '.');
-    git('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'Initial commit');
+    origin = makeOrigin(join(dir, 'origin'), { 'README.md': '# Demo\n' });
     mirror = new GitMirror(join(dir, 'data'), env, () => origin);
   }, 120_000);
 
@@ -91,31 +73,10 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     const step = { ...defaultPipeline('copilot-cli').code, maxCostUsd: 2 };
     const { defaultBranch, baseSha } = await mirror.fetch(repoSettings);
     const branch = 'factory/21';
-    const input: AgentInput = {
-      taskId: 1,
+    const input = agentInput({
       runId: '00000000-0000-0000-0000-000000000021',
       step,
-      round: 0,
-      attempt: 1,
-      previousOutcomes: [],
-      issue: {
-        repo: 'owner/demo',
-        number: 21,
-        title: 'Add hello',
-        body: 'Add hello.txt',
-        url: 'https://example.com/21',
-        comments: [],
-        readAt: '',
-      },
-      checkpoint: null,
-      comments: [],
-      problem: null,
-      specBase: null,
-      instruction: null,
-      check: null,
-      prepare: null,
-      findings: [],
-      spec: '# Spec\n\nR1: hello.txt exists.\n',
+      issue: { number: 21, url: 'https://example.com/21' },
       repository: {
         bundle: await mirror.bundle(repoSettings.repo, [`refs/remotes/origin/${defaultBranch}`]),
         defaultBranch,
@@ -125,9 +86,9 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
         gitAuthor: { name: 'Factory Test', email: 'factory@example.com' },
         with: [],
       },
-    };
+    });
     const events: EventBody[] = [];
-    const ws = await runner.start({ taskId: 1, runId: input.runId, image: IMAGE, env: {} }, (_s, e) => events.push(e));
+    const ws = await runner.start({ taskId: 1, runId: input.runId, image, env: {} }, (_s, e) => events.push(e));
     let result: Awaited<ReturnType<typeof agent.run>>;
     try {
       result = await agent.run(input, {

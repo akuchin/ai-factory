@@ -3,7 +3,15 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MockActivityEnvironment } from '@temporalio/testing';
-import { defaultPipeline, type Pipeline, type PipelineStep, type RunState, ZERO_USAGE } from '@ai-factory/shared';
+import {
+  defaultPipeline,
+  type MermaidError,
+  type Pipeline,
+  type PipelineStep,
+  type RunState,
+  type TaskRepoDto,
+  ZERO_USAGE,
+} from '@ai-factory/shared';
 import { SimulatedAgent } from '../../src/agent/simulated';
 import type { Agent, AgentContext, AgentInput, AgentResult, IssueSnapshot } from '../../src/agent/types';
 import { loadConfig } from '../../src/config';
@@ -12,7 +20,9 @@ import { GitMirror } from '../../src/git/mirror';
 import { RunnerPool } from '../../src/runner/pool';
 import { SimulatedRunner } from '../../src/runner/simulated';
 import type { Runner } from '../../src/runner/types';
+import type { GitHubClient } from '../../src/github/github';
 import { createActivities, type StepInput, type StepResult } from '../../src/temporal/activities';
+import { asGitHub, asStore, commentRow, fakeGitHub, fakeStore, specVersionRow, taskRow } from './typed-fakes';
 
 const REPO = 'test/demo';
 const TOKEN_ENV = 'TEST_GITHUB_TOKEN';
@@ -120,86 +130,97 @@ export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
 function memoryStore(
   issue: IssueSnapshot,
   save: { delayMs?: number; fails?: boolean } = {},
-  extra: { pipeline: Pipeline | null; approvedSpec: { version: number; path: string } | null } = {
+  extra: { pipeline: Pipeline | null; approvedSpec: { version: number; path: string; sha: string } | null } = {
     pipeline: null,
     approvedSpec: null,
   },
 ) {
-  const task = {
-    id: 1,
-    repo: REPO,
-    issueNumber: issue.number,
-    title: issue.title,
-    branch: null as string | null,
-    headSha: null as string | null,
-    state: 'queued',
-    statusLabel: null,
-  };
+  const task = taskRow({ id: 1, repo: REPO, issueNumber: issue.number, title: issue.title });
   const runs: RecordedRun[] = [];
-  const specs: { version: number; content: string; mermaidErrors: unknown[] }[] = [];
+  const specs: { version: number; content: string; mermaidErrors: MermaidError[] }[] = [];
   const comments: { body: string; blockId: string }[] = [];
   const problems: string[] = [];
   const checkpoints: Uint8Array[] = [];
   const branches: { branch: string; head: string }[] = [];
   const approved: { version: number; path: string; sha: string }[] = [];
   const prs: { number: number; url: string }[] = [];
+  const repoPrs: { repo: string; number: number; url: string }[] = [];
   const statusLabels: string[] = [];
-  const taskRepos: { repo: string; branch: string }[] = [];
-  const impl: Record<string, (...a: any[]) => unknown> = {
+  const taskRepos: TaskRepoDto[] = [];
+  const impl = fakeStore({
     getTask: async () => ({ ...task }),
     getTaskExtra: async () => ({ specChanges: 0, ...extra }),
     latestSpec: async () => specs.at(-1) ?? null,
-    setApprovedSpec: async (_id: number, version: number, path: string, sha: string) =>
-      void approved.push({ version, path, sha }),
+    setApprovedSpec: async (_id, version, path, sha) => void approved.push({ version, path, sha }),
     listTaskRepos: async () => taskRepos,
     listRuns: async () => [],
     listProblems: async () => [],
-    setTaskPr: async (_id: number, number: number, url: string) => void prs.push({ number, url }),
-    setStatusLabel: async (_id: number, label: string) => void statusLabels.push(label),
-    setTaskRepoPr: async () => undefined,
+    setTaskPr: async (_id, number, url) => void prs.push({ number, url }),
+    setStatusLabel: async (_id, label) => void statusLabels.push(label),
+    setTaskRepoPr: async (_id, repo, number, url) => void repoPrs.push({ repo, number, url }),
     markInterrupted: async () => [],
-    previousOutcomes: async (_id: number, step: string) =>
-      runs.filter((r) => r.step === step).map((r) => r.state as RunState),
-    startRun: async (r: { id: string; step: string }) =>
-      void runs.push({ id: r.id, step: r.step, state: 'running', findings: [] }),
-    finishRun: async (id: string, f: Omit<RecordedRun, 'id' | 'step'>) => {
+    previousOutcomes: async (_id, step) => runs.filter((r) => r.step === step).map((r) => r.state as RunState),
+    startRun: async (r) => void runs.push({ id: r.id, step: r.step, state: 'running', findings: [] }),
+    finishRun: async (id, f) => {
       const r = runs.find((x) => x.id === id);
       if (r && r.state === 'running') Object.assign(r, f);
     },
     setRunRunner: async () => undefined,
     latestCheckpoint: async () => null,
-    listSpecVersions: async () => specs.map((s) => ({ baseSha: null, ...s })),
+    listSpecVersions: async () => specs.map((s) => specVersionRow(s)),
     openComments: async () => [],
     markCommentsSent: async () => undefined,
     latestProblem: async () => null,
-    saveSpec: async (_id: number, _run: string, content: string, x: { mermaidErrors?: unknown[] } = {}) => {
+    saveSpec: async (_id, _run, content, x = {}) => {
       if (save.delayMs) await new Promise((res) => setTimeout(res, save.delayMs));
       if (save.fails) throw new Error('The save failed.');
       specs.push({ version: specs.length + 1, content, mermaidErrors: x.mermaidErrors ?? [] });
       return specs.length;
     },
     applyReplies: async () => undefined,
-    addComment: async (c: { body: string; blockId: string }) => void comments.push(c),
-    addProblem: async (_id: number, _run: string, content: string) => void problems.push(content),
-    saveCheckpoint: async (_id: number, _run: string, content: Uint8Array) => checkpoints.push(content),
-    setTaskBranch: async (_id: number, branch: string, head: string) => {
+    addComment: async (c) => {
+      comments.push(c);
+      return commentRow({ blockId: c.blockId, body: c.body });
+    },
+    addProblem: async (_id, _run, content) => {
+      problems.push(content);
+      return problems.length;
+    },
+    saveCheckpoint: async (_id, _run, content) => checkpoints.push(content),
+    setTaskBranch: async (_id, branch, head) => {
       task.branch = branch;
       task.headSha = head;
       branches.push({ branch, head });
     },
     notify: async () => undefined,
     setRunnerBusy: async () => undefined,
-  };
-  const store = new Proxy(impl, {
-    get(target, prop) {
-      if (typeof prop !== 'string' || prop === 'then') return undefined;
-      const fn = target[prop];
-      if (!fn)
-        throw new Error(`The test Store has no fake for Store.${prop}. Add it to test/helpers/activities-env.ts.`);
-      return fn;
-    },
   });
-  return { store, runs, specs, comments, problems, checkpoints, branches, approved, prs, statusLabels, extra };
+  const store = asStore(
+    new Proxy(impl, {
+      get(target, prop) {
+        if (typeof prop !== 'string' || prop === 'then') return undefined;
+        const fn = (target as Record<string, unknown>)[prop];
+        if (!fn)
+          throw new Error(`The test Store has no fake for Store.${prop}. Add it to test/helpers/activities-env.ts.`);
+        return fn;
+      },
+    }),
+  );
+  return {
+    store,
+    runs,
+    specs,
+    comments,
+    problems,
+    checkpoints,
+    branches,
+    approved,
+    prs,
+    repoPrs,
+    statusLabels,
+    extra,
+    taskRepos,
+  };
 }
 
 export interface ActivityEnvOptions {
@@ -213,28 +234,39 @@ export interface ActivityEnvOptions {
   saveDelayMs?: number;
   saveFails?: boolean;
   /** Replaces fields of the fake GitHub client. */
-  github?: Record<string, unknown>;
+  github?: Partial<Pick<GitHubClient, GitHubFake>>;
+  /** More repositories of the task (`with:` in factory.yaml). Each one gets its own origin. */
+  withRepos?: string[];
   pipeline?: Pipeline;
 }
+
+type GitHubFake =
+  | 'write'
+  | 'setStatusLabel'
+  | 'comment'
+  | 'upsertPullRequest'
+  | 'issueSnapshot'
+  | 'defaultBranchReader';
 
 export interface GitHubCalls {
   setStatusLabel: unknown[][];
   comment: unknown[][];
-  upsertPullRequest: { head: string; base: string; title: string; body: string; draft: boolean }[];
+  upsertPullRequest: { repo: string; head: string; base: string; title: string; body: string; draft: boolean }[];
 }
 
-/** `created` is the value that `upsertPullRequest` gives back. */
+/** `created` is the value that `upsertPullRequest` gives back. The PR numbers are 7, 8, ... */
 export function recordingGitHub(o: { created?: boolean } = {}) {
   const calls: GitHubCalls = { setStatusLabel: [], comment: [], upsertPullRequest: [] };
-  const github = {
+  const github = fakeGitHub({
     write: true,
-    setStatusLabel: async (...a: unknown[]) => void calls.setStatusLabel.push(a),
-    comment: async (...a: unknown[]) => void calls.comment.push(a),
-    upsertPullRequest: async (_r: unknown, pr: GitHubCalls['upsertPullRequest'][number]) => {
-      calls.upsertPullRequest.push(pr);
-      return { number: 7, url: `https://github.com/${REPO}/pull/7`, created: o.created ?? true };
+    setStatusLabel: async (...a) => void calls.setStatusLabel.push(a),
+    comment: async (...a) => void calls.comment.push(a),
+    upsertPullRequest: async (r, pr) => {
+      calls.upsertPullRequest.push({ repo: r.repo, ...pr });
+      const number = 6 + calls.upsertPullRequest.length;
+      return { number, url: `https://github.com/${r.repo}/pull/${number}`, created: o.created ?? true };
     },
-  };
+  });
   return { github, calls };
 }
 
@@ -251,6 +283,13 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   git(work, 'add', '-A');
   git(work, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'Initial commit');
   git(work, 'push', '-q', origin, 'main');
+  const origins = new Map<string, string>([[REPO, origin]]);
+  for (const [i, repo] of (opts.withRepos ?? []).entries()) {
+    const o = join(dir, `origin-with-${i}.git`);
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', o]);
+    git(work, 'push', '-q', o, 'main');
+    origins.set(repo, o);
+  }
 
   writeFileSync(
     join(dir, 'factory.yaml'),
@@ -261,6 +300,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
       'repositories:',
       `  - repo: ${REPO}`,
       `    tokenEnv: ${TOKEN_ENV}`,
+      ...(opts.withRepos?.length ? ['    with:', ...opts.withRepos.map((r) => `      - ${r}`)] : []),
       'runners:',
       '  - { name: test-sim, type: simulated, slots: 2 }',
       '',
@@ -284,12 +324,12 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     comments: [],
     readAt: new Date().toISOString(),
   };
-  const github = {
+  const baseGitHub = fakeGitHub({
     write: false,
     issueSnapshot: async () => ({ ...issue }),
     defaultBranchReader: async () => ({ sha: git(work, 'rev-parse', 'HEAD').trim(), read: async () => null }),
-    ...opts.github,
-  };
+  });
+  const github = asGitHub({ ...baseGitHub, ...opts.github });
   const mem = memoryStore(
     issue,
     { delayMs: opts.saveDelayMs, fails: opts.saveFails },
@@ -297,13 +337,13 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   );
   const runner = opts.runner ?? (opts.docker ? dockerLikeRunner() : new SimulatedRunner('test-sim', 'local', 2));
   const agents: Record<string, Agent> = { simulated: new SimulatedAgent(0), ...opts.agents };
-  const mirror = new GitMirror(config.dataDir, processEnv, () => origin);
+  const mirror = new GitMirror(config.dataDir, processEnv, (repo) => origins.get(repo) ?? origin);
   const activities = createActivities({
     config,
-    store: mem.store as never,
-    github: github as never,
+    store: mem.store,
+    github,
     mirror,
-    pool: new RunnerPool([runner], mem.store as never),
+    pool: new RunnerPool([runner], mem.store),
     agents,
     redactor: new Redactor([]),
   });
@@ -333,7 +373,10 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     env,
     activities,
     origin,
+    origins,
+    mirror,
     mirrorPath: mirror.path(REPO),
+    mirrorPathOf: (repo: string) => mirror.path(repo),
     heartbeats,
     run,
     stepInput,

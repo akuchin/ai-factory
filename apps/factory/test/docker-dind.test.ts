@@ -8,15 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { EventBody } from '@ai-factory/shared';
 import { DockerRunner } from '../src/runner/docker';
 import type { Workspace } from '../src/runner/types';
-
-function dockerReady(): boolean {
-  try {
-    execFileSync('docker', ['image', 'inspect', 'factory/agent-base:1'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { dockerReady } from './helpers/container-agent';
 
 function docker(...args: string[]): string {
   return execFileSync('docker', args, { encoding: 'utf8' }).trim();

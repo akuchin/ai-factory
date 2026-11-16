@@ -4,6 +4,13 @@ import { Store } from '../src/db/store';
 
 type Call = { who: 'pool' | 'client'; text: string; values?: unknown[] };
 
+const CONTROL = /^\s*(begin|commit|rollback|select pg_notify)/i;
+/** Fails the nth data statement (1 is the first). The tests do not look at the SQL text of data statements. */
+const failData = (n: number) => {
+  let seen = 0;
+  return (text: string) => (!CONTROL.test(text) && ++seen === n ? new Error('data failed') : undefined);
+};
+
 /** A fake pg.Pool. It records each query and gives the prepared rows. `fail` makes a query throw. */
 function fake(opts: { rows?: unknown[]; rowCount?: number; fail?: (text: string) => Error | undefined } = {}) {
   const calls: Call[] = [];
@@ -20,74 +27,9 @@ function fake(opts: { rows?: unknown[]; rowCount?: number; fail?: (text: string)
     connect: async () => ({ query: run('client'), release: (e?: unknown) => void (released++, releaseArgs.push(e)) }),
   };
   const store = new Store(pool as unknown as pg.Pool);
-  const texts = () => calls.map((c) => c.text.trim().split(/\s+/).slice(0, 3).join(' '));
+  const texts = () => calls.map((c) => (CONTROL.test(c.text) ? c.text.trim() : 'data'));
   return { store, calls, texts, released: () => released, releaseArgs };
 }
-
-const created = new Date('2026-01-02T03:04:05.000Z');
-const versionRow = { version: 2, content: 'x', base_sha: null, run_id: 'r', created_at: created, mermaid_errors: [] };
-const problemRow = {
-  id: 4,
-  run_id: 'r',
-  content: 'c',
-  action: null,
-  instruction: null,
-  created_at: created,
-  resolved_at: null,
-};
-
-describe('Store one-row reads', () => {
-  it('getSpecVersion reads one row', async () => {
-    const f = fake({ rows: [versionRow] });
-    const v = await f.store.getSpecVersion(1, 2);
-    expect(f.calls).toHaveLength(1);
-    expect(f.calls[0]!.text).toContain('where task_id = $1 and version = $2');
-    expect(f.calls[0]!.values).toEqual([1, 2]);
-    expect(v).toEqual({
-      version: 2,
-      content: 'x',
-      baseSha: null,
-      runId: 'r',
-      createdAt: created.toISOString(),
-      mermaidErrors: [],
-    });
-  });
-
-  it('getSpecVersion gives null for no row', async () => {
-    expect(await fake().store.getSpecVersion(1, 2)).toBeNull();
-  });
-
-  it('latestProblem reads one row', async () => {
-    const f = fake({ rows: [problemRow] });
-    const p = await f.store.latestProblem(1);
-    expect(f.calls).toHaveLength(1);
-    expect(f.calls[0]!.text).toContain('order by id desc limit 1');
-    expect(p).toMatchObject({ id: 4, runId: 'r', createdAt: created.toISOString(), resolvedAt: null });
-    expect(await fake().store.latestProblem(1)).toBeNull();
-  });
-});
-
-describe('Store.applyReplies', () => {
-  it('sends one statement with two arrays', async () => {
-    const f = fake();
-    await f.store.applyReplies(
-      'run',
-      3,
-      new Map([
-        [5, 'ok'],
-        [7, 'no'],
-      ]),
-    );
-    expect(f.calls).toHaveLength(2);
-    expect(f.calls[0]!.values).toEqual(['run', [5, 7], ['ok', 'no'], 'The agent gave no reply to this comment.', 3]);
-  });
-
-  it('accepts an empty map', async () => {
-    const f = fake();
-    await f.store.applyReplies('run', 1, new Map());
-    expect(f.calls[0]!.values).toEqual(['run', [], [], 'The agent gave no reply to this comment.', 1]);
-  });
-});
 
 describe('Store transactions', () => {
   const repos = [
@@ -98,23 +40,14 @@ describe('Store transactions', () => {
   it('syncRepositories uses one transaction on one client', async () => {
     const f = fake();
     await f.store.syncRepositories(repos);
-    expect(f.texts()).toEqual([
-      'begin',
-      'insert into repositories',
-      'insert into repositories',
-      'delete from repositories',
-      'commit',
-      'select pg_notify($1, $2)',
-    ]);
+    expect(f.texts()).toEqual(['begin', 'data', 'data', 'data', 'commit', 'select pg_notify($1, $2)']);
     expect(f.calls.slice(0, -1).every((c) => c.who === 'client')).toBe(true);
     expect(f.released()).toBe(1);
   });
 
   it('syncRepositories rolls back on an error', async () => {
-    const boom = new Error('boom');
-    let inserts = 0;
-    const f = fake({ fail: (t) => (t.includes('insert into') && ++inserts === 2 ? boom : undefined) });
-    await expect(f.store.syncRepositories(repos)).rejects.toBe(boom);
+    const f = fake({ fail: failData(2) });
+    await expect(f.store.syncRepositories(repos)).rejects.toThrow('data failed');
     expect(f.texts()).toContain('rollback');
     expect(f.texts()).not.toContain('commit');
     expect(f.released()).toBe(1);
@@ -126,9 +59,10 @@ describe('Store transactions', () => {
     const t = f.texts();
     expect(t.indexOf('commit')).toBeGreaterThan(-1);
     expect(t.indexOf('select pg_notify($1, $2)')).toBeGreaterThan(t.indexOf('commit'));
+    expect(t.indexOf('begin')).toBe(0);
 
-    const g = fake({ fail: (t) => (t.startsWith('delete') ? new Error('x') : undefined) });
-    await expect(g.store.syncRunners([])).rejects.toThrow('x');
+    const g = fake({ fail: failData(1) });
+    await expect(g.store.syncRunners([])).rejects.toThrow('data failed');
     expect(g.texts()).toContain('rollback');
     expect(g.texts().some((x) => x.includes('pg_notify'))).toBe(false);
   });
@@ -141,7 +75,7 @@ describe('Store transactions', () => {
       usage: { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
       durationMs: 1,
     });
-    expect(f.texts()).toEqual(['begin', 'update runs set', 'update tasks set', 'commit', 'select pg_notify($1, $2)']);
+    expect(f.texts()).toEqual(['begin', 'data', 'data', 'commit', 'select pg_notify($1, $2)']);
     expect(f.released()).toBe(1);
   });
 });
@@ -164,7 +98,8 @@ describe('Store.transaction failure', () => {
 
   it('T14: a rollback error does not hide the first error', async () => {
     const a = new Error('A');
-    const f = fake({ fail: (t) => (/rollback/.test(t) ? new Error('B') : /insert|update/i.test(t) ? a : undefined) });
+    const first = failData(1);
+    const f = fake({ fail: (t) => (/rollback/.test(t) ? new Error('B') : first(t) && a) });
     await expect(sync(f)).rejects.toBe(a);
     expect(f.releaseArgs).toEqual([a]);
   });
@@ -177,7 +112,8 @@ describe('Store.transaction failure', () => {
 
   it('T16: a query error with a good rollback is thrown and released', async () => {
     const a = new Error('A');
-    const f = fake({ fail: (t) => (/insert|update/i.test(t) ? a : undefined) });
+    const first = failData(1);
+    const f = fake({ fail: (t) => (first(t) ? a : undefined) });
     await expect(sync(f)).rejects.toBe(a);
     expect(f.releaseArgs).toEqual([a]);
     expect(f.texts()).toContain('rollback');

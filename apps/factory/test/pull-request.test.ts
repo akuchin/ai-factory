@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { ApplicationFailure } from '@temporalio/common';
 import { afterEach, describe, expect, it } from 'vitest';
-import { defaultPipeline, TASK_STATE_INFO } from '@ai-factory/shared';
+import { defaultPipeline, type Finding, TASK_STATE_INFO } from '@ai-factory/shared';
 import { SIMULATED_SHA } from '../src/agent/simulated';
 import { specPathFor } from '../src/pipeline/load';
 import { activityEnv, GitEditAgent, recordingGitHub } from './helpers/activities-env';
@@ -108,5 +108,155 @@ describe('commitSpec and openPullRequest', () => {
     const r = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
     expect(r.note).toMatch(/^PR test\/demo#7\./);
     expect(e.prs).toHaveLength(1);
+  });
+
+  it('T9: a draft PR note counts the findings', async () => {
+    const { github } = recordingGitHub();
+    const e = await withBranch({ github });
+    const findings: Finding[] = [
+      { source: 'review', severity: 'blocking', title: 'A bug' },
+      { source: 'review', severity: 'minor', title: 'A style note' },
+    ];
+    const r = await e.activities.openPullRequest({ taskId: 1, draft: true, findings });
+    expect(r.note).toBe('Draft PR test/demo#7. Open findings: 1. Review notes: 1.');
+    const done = await e.activities.openPullRequest({ taskId: 1, draft: false, findings });
+    expect(done.note).toBe('PR test/demo#8. Open findings: 0. Review notes: 1.');
+  });
+
+  it('T10: the simulated note of a draft has the open findings count', async () => {
+    env = await activityEnv();
+    const findings: Finding[] = [
+      { source: 'review', severity: 'blocking', title: 'A bug' },
+      { source: 'review', severity: 'minor', title: 'A style note' },
+    ];
+    const r = await env.activities.openPullRequest({ taskId: 1, draft: true, findings });
+    expect(r.note).toBe('Simulated draft PR (no task branch). Open findings: 1. Review notes: 1.');
+  });
+
+  it('T11: the comment for one new PR names the PR and the task page', async () => {
+    const { github, calls } = recordingGitHub();
+    const e = await withBranch({ github });
+    await e.activities.openPullRequest({ taskId: 1, draft: true, findings: [] });
+    expect(calls.comment[0]![2]).toBe(
+      'AI Factory opened a draft PR: https://github.com/test/demo/pull/7\n\nTask page: http://factory.test/tasks/1',
+    );
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(calls.comment[1]![2]).toMatch(/^AI Factory opened a PR: /);
+  });
+
+  it('T12: a GitHub comment error keeps the status label in the store', async () => {
+    const { github } = recordingGitHub();
+    const e = await withBranch({
+      github: {
+        ...github,
+        comment: async () => {
+          throw new Error('comment failed');
+        },
+      },
+    });
+    const r = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(r.note).toMatch(/^PR test\/demo#7\./);
+    expect(e.statusLabels).toEqual([TASK_STATE_INFO.pr_ready.label]);
+  });
+
+  it('T13: commitSpec with no spec version fails with version 0', async () => {
+    env = await activityEnv();
+    const err = await env.activities.commitSpec({ taskId: 1, version: 1 }).catch((e) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect(err.nonRetryable).toBe(true);
+    expect(err.message).toContain('is not the last version (v0)');
+  });
+});
+
+describe('PRs in more than one repository', () => {
+  let env: Env | null = null;
+  afterEach(() => env?.cleanup());
+  const MAIN = 'test/demo';
+  const BASE = 'refs/remotes/origin/main';
+  const author = { name: 'Test', email: 'test@example.com' };
+  const settings = (repo: string) => ({ repo, tokenEnv: 'TEST_GITHUB_TOKEN', label: 'factory' });
+
+  /** A branch of a "with" repository: with a commit, or at the tip of the default branch. */
+  const withBranch = async (e: Env, repo: string, changed: boolean) => {
+    await e.mirror.fetch(settings(repo));
+    const head = changed
+      ? await e.mirror.commitFile(repo, {
+          branch: 'factory/1',
+          baseRef: BASE,
+          path: 'extra.txt',
+          content: 'extra\n',
+          message: 'Change the extra repository',
+          author,
+        })
+      : git(e.mirrorPathOf(repo), 'rev-parse', BASE).trim();
+    if (!changed) git(e.mirrorPathOf(repo), 'branch', 'factory/1', BASE);
+    e.taskRepos.push({ repo, branch: 'factory/1', headSha: head, prNumber: null, prUrl: null });
+  };
+
+  const mainBranch = async (e: Env) => {
+    e.specs.push({ version: 1, content: '# Spec', mermaidErrors: [] });
+    await e.activities.commitSpec({ taskId: 1, version: 1 });
+  };
+
+  const open = (e: Env, draft = false) => e.activities.openPullRequest({ taskId: 1, draft, findings: [] });
+  const options = (withRepos: string[], github: ReturnType<typeof recordingGitHub>['github']) => ({
+    agents: { 'git-edit': new GitEditAgent({}) },
+    pipeline: defaultPipeline('git-edit'),
+    withRepos,
+    github,
+  });
+
+  it('R1: opens the PR of the with repository first and links it from the main PR', async () => {
+    const { github, calls } = recordingGitHub();
+    env = await activityEnv(options(['test/extra'], github));
+    await mainBranch(env);
+    await withBranch(env, 'test/extra', true);
+    const r = await open(env);
+    expect(calls.upsertPullRequest.map((p) => p.repo)).toEqual(['test/extra', MAIN]);
+    expect(calls.upsertPullRequest[0]!.body).toContain('Part of test/demo#1.');
+    expect(calls.upsertPullRequest[1]!.body).toContain('## Related pull requests');
+    expect(calls.upsertPullRequest[1]!.body).toContain('test/extra#7: https://github.com/test/extra/pull/7');
+    expect(env.repoPrs).toEqual([{ repo: 'test/extra', number: 7, url: 'https://github.com/test/extra/pull/7' }]);
+    expect(env.prs).toEqual([{ number: 8, url: 'https://github.com/test/demo/pull/8' }]);
+    expect(r.note).toMatch(/^PR test\/demo#8, test\/extra#7\./);
+    expect(git(env.origins.get('test/extra')!, 'rev-parse', 'refs/heads/factory/1').trim()).toBe(
+      env.taskRepos[0]!.headSha,
+    );
+  });
+
+  it('R2: pushes nothing and opens no PR for a with repository with no new commits', async () => {
+    const { github, calls } = recordingGitHub();
+    env = await activityEnv(options(['test/idle'], github));
+    await mainBranch(env);
+    await withBranch(env, 'test/idle', false);
+    await open(env);
+    expect(calls.upsertPullRequest.map((p) => p.repo)).toEqual([MAIN]);
+    expect(git(env.origins.get('test/idle')!, 'branch', '--list', 'factory/1').trim()).toBe('');
+    expect(env.repoPrs).toEqual([]);
+    expect(calls.upsertPullRequest[0]!.body).not.toContain('Related pull requests');
+  });
+
+  it('R3: says that there is no PR when no task branch has new commits', async () => {
+    const { github, calls } = recordingGitHub();
+    env = await activityEnv(options(['test/idle'], github));
+    await withBranch(env, 'test/idle', false);
+    const r = await open(env);
+    expect(r.note).toBe('No PR: the task branches have no new commits.');
+    expect(calls.upsertPullRequest).toEqual([]);
+    expect(env.prs).toEqual([]);
+    expect(calls.setStatusLabel.map((a) => a[2])).toEqual([TASK_STATE_INFO.pr_ready.label]);
+  });
+
+  it('R4: one comment lists the URL of each new PR', async () => {
+    const { github, calls } = recordingGitHub();
+    env = await activityEnv(options(['test/extra'], github));
+    await mainBranch(env);
+    await withBranch(env, 'test/extra', true);
+    await open(env);
+    expect(calls.comment).toHaveLength(1);
+    const body = calls.comment[0]![2] as string;
+    expect(body).toContain('in each changed repository');
+    expect(body).toContain('- test/demo: https://github.com/test/demo/pull/8');
+    expect(body).toContain('- test/extra: https://github.com/test/extra/pull/7');
   });
 });

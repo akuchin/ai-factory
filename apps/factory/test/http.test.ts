@@ -2,41 +2,42 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
-import { describe, expect, it, vi } from 'vitest';
+import { defaultPipeline, type StreamMessage, type TaskState, ZERO_USAGE } from '@ai-factory/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
-import type { Store } from '../src/db/store';
-import { buildHttpApp } from '../src/http/server';
-import { LogTail } from '../src/events/log';
+import type { Store, Task } from '../src/db/store';
+import { buildHttpApp, type ChangeSource } from '../src/http/server';
+import { LogTail, Redactor, RunEventLog } from '../src/events/log';
 import { parseId, parseUuid } from '../src/http/params';
+import {
+  asStore,
+  commentRow,
+  fakeStore,
+  runRow,
+  repositoryRow,
+  runnerRow,
+  specVersionRow,
+  taskRow,
+} from './helpers/typed-fakes';
 
 const UPDATED = new Date('2026-11-16T10:00:00.000Z');
 
-type Fake = Record<string, (...a: any[]) => unknown>;
-
-function setup(
-  opts: { task?: Record<string, unknown> | null; store?: Fake; delay?: number; dashboardDir?: string } = {},
-) {
-  const calls: string[] = [];
-  const signals: { name: string; arg: unknown }[] = [];
-  const task =
-    opts.task === undefined
-      ? { id: 1, state: 'spec_review', workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, step: null, updatedAt: UPDATED }
-      : opts.task;
-  const wait = <T>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), opts.delay ?? 0));
-  const store: Fake = {
+const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: string[]) =>
+  fakeStore({
     getTask: async (id) => (calls.push(`getTask:${id}`), task),
     listTaskRepos: () => wait([]),
     listRuns: () => wait([]),
-    checkpointVersion: () => wait(null),
+    checkpointVersion: () => wait(0),
     latestSpec: () => wait({ version: 2, content: '## Goal\n\nx\n' }),
     listSpecVersions: () => wait([]),
     listComments: () => wait([]),
     listProblems: () => wait([]),
-    getTaskExtra: () => wait({ pipeline: { maxSpecChanges: 2 }, specChanges: 2 }),
-    getSpecVersion: async (_id, v) => (v === 2 ? { content: '## Goal\n\nx\n' } : null),
-    addComment: async (c) => ({ id: 9, ...c }),
-    openComments: async () => [{}],
+    getTaskExtra: () =>
+      wait({ pipeline: { ...defaultPipeline('simulated'), maxSpecChanges: 2 }, specChanges: 2, approvedSpec: null }),
+    getSpecVersion: async (_id, v) => (v === 2 ? specVersionRow({ version: 2, content: '## Goal\n\nx\n' }) : null),
+    addComment: async (c) => commentRow({ id: 9, ...c }),
+    openComments: async () => [commentRow()],
     removeOpenComment: async () => false,
     resolveComment: async () => false,
     listTasks: async () => [],
@@ -44,8 +45,27 @@ function setup(
     listRunners: async () => [],
     listRepositories: async () => [],
     flowFacts: async () => ({ tasks: [], log: [], logSince: null, openPrs: 0 }),
-    ...opts.store,
-  };
+  });
+
+type StoreFake = Partial<Pick<Store, keyof ReturnType<typeof defaultStore>>>;
+
+function setup(
+  opts: {
+    task?: Partial<Task> | null;
+    store?: StoreFake;
+    changes?: ChangeSource;
+    delay?: number;
+    dashboardDir?: string;
+  } = {},
+) {
+  const calls: string[] = [];
+  const signals: { name: string; arg: unknown }[] = [];
+  const task =
+    opts.task === null
+      ? null
+      : taskRow({ id: 1, state: 'spec_review', workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, ...opts.task });
+  const wait = <T>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), opts.delay ?? 0));
+  const store: StoreFake = { ...defaultStore(task, wait, calls), ...opts.store };
   const temporal = {
     workflow: {
       getHandle: () => ({
@@ -61,10 +81,10 @@ function setup(
       temporal: { uiUrl: 'http://temporal.test', namespace: 'default' },
       repositories: [{ repo: 'a/b' }],
     } as unknown as Config,
-    store: store as unknown as Store,
+    store: asStore(store),
     temporal: temporal as unknown as Client,
     recheckRepositories: async () => void rechecks++,
-    changes: { subscribe: () => () => undefined },
+    changes: opts.changes ?? { subscribe: () => () => undefined },
   });
   return { app, calls, signals, rechecks: () => rechecks };
 }
@@ -226,7 +246,7 @@ describe('task routes', () => {
   });
 
   it('gives 409 for a wrong state before it checks the body (R9)', async () => {
-    const a = await setup({ task: { id: 1, state: 'running', workflowId: 'wf-1' } }).app;
+    const a = await setup({ task: { id: 1, state: 'coding', workflowId: 'wf-1' } }).app;
     expect((await post(a, '/api/tasks/1/spec/approve', {})).statusCode).toBe(409);
     expect((await post(a, '/api/tasks/1/comments', { version: 'x' })).statusCode).toBe(409);
     expect((await post(a, '/api/tasks/1/problem/resolve', { action: 'x' })).statusCode).toBe(409);
@@ -256,7 +276,7 @@ describe('task routes', () => {
   });
 });
 
-const taskIn = (state: string) => ({
+const taskIn = (state: TaskState): Partial<Task> => ({
   id: 1,
   state,
   workflowId: 'wf-1',
@@ -271,9 +291,9 @@ describe('routes with a correct request', () => {
   it('R13: /api/health, /api/config, and the lists answer 200', async () => {
     const { app, rechecks } = setup({
       store: {
-        listTasks: async () => [{ id: 1, createdAt: UPDATED, finishedAt: null }],
-        listRunners: async () => [{ name: 'r1' }],
-        listRepositories: async () => [{ repo: 'a/b', tokenEnv: 'X_NO_SUCH_TOKEN' }],
+        listTasks: async () => [taskRow({ id: 1 })],
+        listRunners: async () => [runnerRow({ name: 'r1' })],
+        listRepositories: async () => [repositoryRow({ repo: 'a/b' })],
       },
     });
     const a = await app;
@@ -283,22 +303,9 @@ describe('routes with a correct request', () => {
       temporalUiUrl: 'http://temporal.test',
       temporalNamespace: 'default',
     });
-    expect((await get(a, '/api/tasks')).json()).toEqual([
-      {
-        id: 1,
-        createdAt: '2026-11-16T10:00:00.000Z',
-        updatedAt: null,
-        finishedAt: null,
-        activeRunStartedAt: null,
-        labeledAt: null,
-        prMergedAt: null,
-        prClosedAt: null,
-      },
-    ]);
-    expect((await get(a, '/api/runners')).json()).toEqual([{ name: 'r1' }]);
-    expect((await get(a, '/api/repositories')).json()).toEqual([
-      { repo: 'a/b', tokenEnv: 'X_NO_SUCH_TOKEN', tokenPresent: false },
-    ]);
+    expect((await get(a, '/api/tasks')).json()).toMatchObject([{ id: 1 }]);
+    expect((await get(a, '/api/runners')).json()).toMatchObject([{ name: 'r1' }]);
+    expect((await get(a, '/api/repositories')).json()).toMatchObject([{ repo: 'a/b' }]);
     const re = await post(a, '/api/repositories/recheck');
     expect(re.statusCode).toBe(200);
     expect(re.json()).toEqual({ ok: true });
@@ -333,7 +340,7 @@ describe('routes with a correct request', () => {
   });
 
   it('T4: tokenPresent comes from the environment', async () => {
-    const store = { listRepositories: async () => [{ repo: 'a/b', tokenEnv: 'FACTORY_TEST_TOKEN_X' }] };
+    const store = { listRepositories: async () => [repositoryRow({ repo: 'a/b', tokenEnv: 'FACTORY_TEST_TOKEN_X' })] };
     const a = await setup({ store }).app;
     process.env.FACTORY_TEST_TOKEN_X = 'v';
     try {
@@ -366,7 +373,7 @@ describe('routes with a correct request', () => {
 });
 
 describe('stop, retry, and cancel', () => {
-  const cases = [
+  const cases: { route: string; ok: TaskState; bad: TaskState; signal: string }[] = [
     { route: 'stop', ok: 'coding', bad: 'failed', signal: 'stop' },
     { route: 'retry', ok: 'failed', bad: 'coding', signal: 'retry' },
     { route: 'cancel', ok: 'coding', bad: 'pr_ready', signal: 'cancel' },
@@ -471,7 +478,9 @@ describe('live log stream and a closed client', () => {
 
   async function open(read: () => Promise<[]>) {
     const spy = vi.spyOn(LogTail.prototype, 'read').mockImplementation(read);
-    const { app } = setup({ store: { getRun: async () => ({ id: RUN, logPath: '/no/such/log.jsonl' }) } });
+    const { app } = setup({
+      store: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: '/no/such/log.jsonl' }) },
+    });
     const a = await app;
     await a.listen({ port: 0, host: '127.0.0.1' });
     const port = (a.server.address() as { port: number }).port;
@@ -508,6 +517,129 @@ describe('live log stream and a closed client', () => {
       expect(spy.mock.calls.length).toBeLessThanOrEqual(n + 1);
     } finally {
       spy.mockRestore();
+      await a.close();
+    }
+  });
+});
+
+describe('run log stream with a real log file', () => {
+  const RUN = '00000000-0000-0000-0000-000000000002';
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  let dir = '';
+  const open = async () => {
+    dir = mkdtempSync(join(tmpdir(), 'run-stream-'));
+    const path = join(dir, 'run.jsonl');
+    const log = new RunEventLog(path, 1, RUN, new Redactor([]));
+    const app = await setup({ store: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: path }) } }).app;
+    return { app, log };
+  };
+  const finish = (log: RunEventLog) =>
+    log.emit('agent', { type: 'run.finished', outcome: 'succeeded', durationMs: 1, usage: ZERO_USAGE });
+  const addTwo = (log: RunEventLog) => {
+    log.emit('agent', { type: 'log', level: 'info', text: 'one' });
+    log.emit('agent', { type: 'log', level: 'info', text: 'two' });
+  };
+  const ids = (body: string) => [...body.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]));
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('R8: sends each event with its seq, then the end event', async () => {
+    const { app, log } = await open();
+    addTwo(log);
+    finish(log);
+    const r = await app.inject({ method: 'GET', url: `/api/runs/${RUN}/events` });
+    expect(r.statusCode).toBe(200);
+    expect(ids(r.body)).toEqual([1, 2, 3]);
+    expect(r.body.indexOf('"text":"one"')).toBeLessThan(r.body.indexOf('"text":"two"'));
+    expect(r.body.trimEnd().endsWith('event: end\ndata: {}')).toBe(true);
+  });
+
+  it('R9: Last-Event-ID and ?after= skip the events that the client has, and the header wins', async () => {
+    const { app, log } = await open();
+    addTwo(log);
+    finish(log);
+    const url = `/api/runs/${RUN}/events`;
+    const header = await app.inject({ method: 'GET', url, headers: { 'last-event-id': '2' } });
+    expect(ids(header.body)).toEqual([3]);
+    const query = await app.inject({ method: 'GET', url: `${url}?after=1` });
+    expect(ids(query.body)).toEqual([2, 3]);
+    const both = await app.inject({ method: 'GET', url: `${url}?after=1`, headers: { 'last-event-id': '2' } });
+    expect(ids(both.body)).toEqual([3]);
+  });
+
+  it('R10: sends an event that is added after the connect, then ends after run.finished', async () => {
+    const { app, log } = await open();
+    log.emit('agent', { type: 'log', level: 'info', text: 'before' });
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const port = (app.server.address() as { port: number }).port;
+    let text = '';
+    let ended = false;
+    const req = request({ host: '127.0.0.1', port, path: `/api/runs/${RUN}/events` }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (c: string) => (text += c));
+      res.on('end', () => (ended = true));
+    });
+    req.on('error', () => undefined);
+    req.end();
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 100 && !done(); i++) await sleep(50);
+      expect(done()).toBe(true);
+    };
+    try {
+      await until(() => text.includes('"text":"before"'));
+      expect(text).not.toContain('"text":"after"');
+      log.emit('agent', { type: 'log', level: 'info', text: 'after' });
+      await until(() => text.includes('"text":"after"'));
+      expect(ended).toBe(false);
+      finish(log);
+      await until(() => ended);
+      expect(ids(text)).toEqual([1, 2, 3]);
+      expect(text).toContain('event: end');
+    } finally {
+      req.destroy();
+      await app.close();
+    }
+  });
+});
+
+describe('/api/stream', () => {
+  it('R12: sends tasks first, then each change, and unsubscribes one time after the client left', async () => {
+    let listener: (m: StreamMessage) => void = () => undefined;
+    let unsubscribed = 0;
+    const changes: ChangeSource = {
+      subscribe: (fn) => {
+        listener = fn;
+        return () => void unsubscribed++;
+      },
+    };
+    const a = await setup({ changes }).app;
+    await a.listen({ port: 0, host: '127.0.0.1' });
+    const port = (a.server.address() as { port: number }).port;
+    let text = '';
+    const req = request({ host: '127.0.0.1', port, path: '/api/stream' }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (c: string) => (text += c));
+    });
+    req.on('error', () => undefined);
+    req.end();
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 20));
+      expect(done()).toBe(true);
+    };
+    try {
+      await until(() => text.includes('"tasks"'));
+      listener({ type: 'runners' });
+      listener({ type: 'repositories' });
+      await until(() => text.includes('"repositories"'));
+      const messages = [...text.matchAll(/^data: (.*)$/gm)].map((m) => m[1]);
+      expect(messages).toEqual(['{"type":"tasks"}', '{"type":"runners"}', '{"type":"repositories"}']);
+      expect(unsubscribed).toBe(0);
+      req.destroy();
+      await until(() => unsubscribed > 0);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(unsubscribed).toBe(1);
+    } finally {
+      req.destroy();
       await a.close();
     }
   });

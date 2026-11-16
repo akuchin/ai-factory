@@ -144,4 +144,31 @@ describe('ChangeHub', () => {
     await vi.advanceTimersByTimeAsync(60000);
     expect(clients).toHaveLength(1);
   });
+
+  it('gives a notification to each subscriber (R13)', async () => {
+    const { hub, clients } = make();
+    const second: StreamMessage[] = [];
+    hub.subscribe((m) => second.push(m));
+    await hub.start();
+    clients[0]!.notify('runners');
+    expect(second).toEqual([{ type: 'runners' }]);
+  });
+
+  it('stops the delivery after the unsubscribe, for that subscriber only (R14)', async () => {
+    const { hub, clients, msgs } = make();
+    const second: StreamMessage[] = [];
+    const unsubscribe = hub.subscribe((m) => second.push(m));
+    await hub.start();
+    unsubscribe();
+    clients[0]!.notify('tasks');
+    expect(second).toEqual([]);
+    expect(msgs).toEqual(['tasks']);
+  });
+
+  it('ends the current connection one time at stop() (R15)', async () => {
+    const { hub, clients } = make();
+    await hub.start();
+    await hub.stop();
+    expect(clients[0]!.ended).toBe(1);
+  });
 });

@@ -27,6 +27,24 @@ const finishedAt = async (taskId: number) =>
 const set = (taskId: number, state: string, step: string | null, final = false) =>
   db.store.setTaskState(taskId, { state: state as 'coding', step, round: 0, final });
 
+const start = async (taskId: number, model: string | null = null) => {
+  const id = randomUUID();
+  await db.store.startRun({
+    id,
+    taskId,
+    step: 'code',
+    role: 'code',
+    round: 0,
+    attempt: 1,
+    agent: 'simulated',
+    modelTier: 'base',
+    model,
+    issueSnapshot: { title: 'x' },
+    logPath: `/tmp/${id}.jsonl`,
+  });
+  return id;
+};
+
 // The message of a skipped file is the name of the suite.
 describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRES, () => {
   describe('setTaskState', () => {
@@ -122,23 +140,6 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
   });
 
   describe('finishRun', () => {
-    const start = async (taskId: number, model: string | null) => {
-      const id = randomUUID();
-      await db.store.startRun({
-        id,
-        taskId,
-        step: 'code',
-        role: 'code',
-        round: 0,
-        attempt: 1,
-        agent: 'simulated',
-        modelTier: 'base',
-        model,
-        issueSnapshot: { title: 'x' },
-        logPath: `/tmp/${id}.jsonl`,
-      });
-      return id;
-    };
     const runRow = async (id: string) => (await db.pool.query('select * from runs where id = $1', [id])).rows[0];
     const taskRow = async (id: number) => (await db.pool.query('select * from tasks where id = $1', [id])).rows[0];
     const finish = {
@@ -197,6 +198,100 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(task.cost_usd).toBe(1.5);
       expect(Number(task.run_ms)).toBe(4000);
       expect(Number(task.input_tokens)).toBe(100);
+    });
+  });
+
+  describe('spec versions', () => {
+    it('R18: saveSpec counts the versions of one task and starts again at 1 for another task', async () => {
+      const a = await newTask();
+      const b = await newTask();
+      const runA = await start(a.id);
+      const runB = await start(b.id);
+      expect(await db.store.saveSpec(a.id, runA, 'one')).toBe(1);
+      expect(await db.store.saveSpec(a.id, runA, 'two', { baseSha: 'abc' })).toBe(2);
+      expect(await db.store.saveSpec(b.id, runB, 'other')).toBe(1);
+      expect(await db.store.latestSpec(a.id)).toEqual({ version: 2, content: 'two' });
+      expect(await db.store.latestSpec(b.id)).toEqual({ version: 1, content: 'other' });
+    });
+
+    it('R18: getSpecVersion gives a row, or null', async () => {
+      const t = await newTask();
+      const run = await start(t.id);
+      await db.store.saveSpec(t.id, run, 'text', { baseSha: 'abc' });
+      expect(await db.store.getSpecVersion(t.id, 1)).toMatchObject({
+        version: 1,
+        content: 'text',
+        baseSha: 'abc',
+        runId: run,
+        mermaidErrors: [],
+      });
+      expect(await db.store.getSpecVersion(t.id, 2)).toBeNull();
+    });
+  });
+
+  describe('problems', () => {
+    it('R18: latestProblem gives the last problem, or null', async () => {
+      const t = await newTask();
+      expect(await db.store.latestProblem(t.id)).toBeNull();
+      const run = await start(t.id);
+      await db.store.addProblem(t.id, run, 'first');
+      const second = await db.store.addProblem(t.id, run, 'second');
+      expect(await db.store.latestProblem(t.id)).toMatchObject({ id: second, content: 'second', resolvedAt: null });
+    });
+  });
+
+  describe('applyReplies', () => {
+    const comment = (taskId: number, blockId: string) =>
+      db.store.addComment({ taskId, version: 1, blockId, blockText: 'text', body: `about ${blockId}`, author: 'you' });
+    const setup = async () => {
+      const t = await newTask();
+      const run = await start(t.id);
+      await db.store.saveSpec(t.id, run, 'spec');
+      const a = await comment(t.id, 'b1');
+      const b = await comment(t.id, 'b2');
+      await db.store.markCommentsSent([a.id, b.id], run);
+      return { t, run, a, b };
+    };
+    const byId = async (taskId: number) => new Map((await db.store.listComments(taskId)).map((c) => [c.id, c]));
+
+    it('R18: gives the reply to each comment, and a fixed text to a comment with no reply', async () => {
+      const { t, run, a, b } = await setup();
+      await db.store.applyReplies(run, 2, new Map([[a.id, 'Done.']]));
+      const rows = await byId(t.id);
+      expect(rows.get(a.id)).toMatchObject({ state: 'answered', reply: 'Done.', replyVersion: 2 });
+      expect(rows.get(b.id)).toMatchObject({
+        state: 'answered',
+        reply: 'The agent gave no reply to this comment.',
+        replyVersion: 2,
+      });
+    });
+
+    it('R18: replies for two comments', async () => {
+      const { t, run, a, b } = await setup();
+      await db.store.applyReplies(
+        run,
+        2,
+        new Map([
+          [a.id, 'One.'],
+          [b.id, 'Two.'],
+        ]),
+      );
+      const rows = await byId(t.id);
+      expect([rows.get(a.id)!.reply, rows.get(b.id)!.reply]).toEqual(['One.', 'Two.']);
+    });
+
+    it('R18: an empty map gives the fixed text to the comments of the run and changes no other comment', async () => {
+      const { t, run } = await setup();
+      const other = await newTask();
+      const otherRun = await start(other.id);
+      const stranger = await comment(other.id, 'b1');
+      await db.store.markCommentsSent([stranger.id], otherRun);
+      await db.store.applyReplies(run, 2, new Map());
+      expect([...(await byId(t.id)).values()].map((c) => c.reply)).toEqual([
+        'The agent gave no reply to this comment.',
+        'The agent gave no reply to this comment.',
+      ]);
+      expect((await byId(other.id)).get(stranger.id)).toMatchObject({ state: 'open', reply: null });
     });
   });
 });
