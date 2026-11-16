@@ -288,4 +288,6 @@ Date: 2026-11-16. The selected design is in "Prompt templates" in `docs/DECISION
 - The per-role rules for more repositories in separate `with/<role>` files. Not selected: each rule is one line. It is one optional line in the contract of the role.
 - Templates for `instructions` and `extraInstructions` of a project. Not selected now by the author: a project gets no template engine. Possible later with a short list of permitted variables.
 - The files in place of a remote source that is not available. Rejected: the prompt then changes with no sign in the log.
+- The contracts in YAML, as lists of rules with a "when" flag. Not selected: the gain is small, and YAML needs quotes for text with ": " or a "{" at the start. The file then does not look like the prompt.
+- The contracts in the code, next to the parsers of the output files. Not selected: about half of a contract is behavior text that a person tunes. A test connects the contract with the parsers.
 - The contract from a remote source. Rejected: the contract has the safety rules. It must change with the code that checks them.

@@ -825,6 +825,7 @@ Date: 2026-11-16. `docs/PROMPTS.md` tells how to change a template.
 - A different source must give a fixed version. If the source is not available, the factory does not use the files in place of it.
 - The run log shows the ID and the version of each template, for example `contract/code@3f9a01b2c4d5`. The version is the start of the SHA-256 hash of the file.
 - Snapshot tests in `apps/factory/test/prompts.test.ts` show each change of the prompt text.
+- The contracts stay in the files, not in the code. About half of a contract is behavior text that a person tunes. A test connects the contract with the code: `AGENT_OUTPUTS` lists the output files of each role, and the prompt of the role must name each one.
 
 ### Spec review
 

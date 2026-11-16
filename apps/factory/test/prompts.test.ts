@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { agentInputs, inputBundle } from '../src/agent/claude-code';
+import { AGENT_OUTPUTS, agentInputs, inputBundle, SCRIPT_OUTPUTS } from '../src/agent/claude-code';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 import { checkTemplate, parseTemplate, PromptService } from '../src/prompts/service';
 import { FilePromptSource, PromptError, promptFile, type PromptSource } from '../src/prompts/source';
@@ -150,6 +150,30 @@ describe('prompt templates', () => {
     for (const role of ['spec', 'code', 'review', 'qa'] as const) {
       expect(() => render({ ...base, role, inputs, specBase: input.specBase })).not.toThrow();
     }
+  });
+
+  describe('the output files', () => {
+    /** A run with all inputs, so the prompt shows each optional line. */
+    const full = (role: PromptContext['role']): string =>
+      render({ ...base, role, round: 1, inputs: ['issue.md', 'spec.md', 'comments.json', 'check.sh'], specBase: null });
+
+    for (const role of ['spec', 'code', 'review', 'qa'] as const) {
+      it(`names each output file of the ${role} step in its prompt`, () => {
+        const p = full(role);
+        for (const name of AGENT_OUTPUTS[role]) expect(p, `/work/out/${name}`).toContain(`/work/out/${name}`);
+      });
+    }
+
+    it('has each file in /work/out that the code reads in the table', () => {
+      const known = new Set([...Object.values(AGENT_OUTPUTS).flat(), ...SCRIPT_OUTPUTS]);
+      const read = new Set<string>();
+      for (const file of ['../src/agent/claude-code.ts', '../src/temporal/activities.ts']) {
+        const code = readFileSync(new URL(file, import.meta.url), 'utf8');
+        for (const m of code.matchAll(/\['out\/([\w.-]+)'\]/g)) read.add(m[1]!);
+      }
+      expect(read.size).toBeGreaterThan(5);
+      expect([...read].filter((name) => !known.has(name))).toEqual([]);
+    });
   });
 
   it('takes the role files from a separate source', async () => {
