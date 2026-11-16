@@ -48,7 +48,9 @@ function onScroll() {
 function text(e: RunEvent): string {
   switch (e.type) {
     case 'run.started':
-      return `Run started: step ${e.step} (${e.role}), agent ${e.agent}, runner ${e.runner}, round ${e.round}, attempt ${e.attempt}`;
+      return `Run started: step ${e.step} (${e.role}), agent ${e.agent}${
+        e.modelTier ? `, model ${e.model ?? 'default'} (${e.modelTier})` : ''
+      }, runner ${e.runner}, round ${e.round}, attempt ${e.attempt}`;
     case 'log':
       return e.text;
     case 'message':

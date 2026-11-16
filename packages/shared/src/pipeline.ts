@@ -2,12 +2,23 @@ import type { TaskState } from './states';
 
 export type StepRole = 'spec' | 'code' | 'review' | 'qa';
 
+/**
+ * The model level of a step. The pipeline names a level, not a model, so a change of the agent
+ * does not change the pipeline. factory.yaml gives the model of each level for each agent.
+ */
+export const MODEL_TIERS = ['x-strong', 'strong', 'base', 'light'] as const;
+export type ModelTier = (typeof MODEL_TIERS)[number];
+/** The level of a step with no level, for example a step of a task from before the levels. */
+export const DEFAULT_MODEL_TIER: ModelTier = 'base';
+
 export interface PipelineStep {
   /** The unique step name. */
   name: string;
   role: StepRole;
   /** The agent ID, for example "simulated" or "claude-code". */
   agent: string;
+  /** The model level. factory.yaml gives the model of the level for the agent. */
+  model: ModelTier;
   /** The task state while the step runs. */
   state: TaskState;
   maxSeconds: number;
@@ -65,11 +76,11 @@ export const DEFAULT_SPEC_PATH = 'docs/specs/{issue}-{slug}.md';
 /** The pipeline of a repository with no pipeline.yaml. docs/PIPELINE.md shows these values. Update it when you change them. */
 export function defaultPipeline(agent: string): Pipeline {
   return {
-    spec: { name: 'spec', role: 'spec', agent, state: 'spec_running', maxSeconds: 1800, maxCostUsd: 2 },
-    code: { name: 'code', role: 'code', agent, state: 'coding', maxSeconds: 3600, maxCostUsd: 5 },
+    spec: { name: 'spec', role: 'spec', agent, model: 'strong', state: 'spec_running', maxSeconds: 1800, maxCostUsd: 2 },
+    code: { name: 'code', role: 'code', agent, model: 'base', state: 'coding', maxSeconds: 3600, maxCostUsd: 5 },
     checks: [
-      { name: 'review', role: 'review', agent, state: 'reviewing', maxSeconds: 1800, maxCostUsd: 2 },
-      { name: 'qa', role: 'qa', agent, state: 'reviewing', maxSeconds: 1800, maxCostUsd: 2 },
+      { name: 'review', role: 'review', agent, model: 'base', state: 'reviewing', maxSeconds: 1800, maxCostUsd: 2 },
+      { name: 'qa', role: 'qa', agent, model: 'base', state: 'reviewing', maxSeconds: 1800, maxCostUsd: 2 },
     ],
     maxFixRounds: 3,
     specApproval: 'manual',

@@ -1,6 +1,6 @@
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { defaultPipeline, type Pipeline, type PipelineStep, type StepRole } from '@ai-factory/shared';
+import { defaultPipeline, MODEL_TIERS, type Pipeline, type PipelineStep, type StepRole } from '@ai-factory/shared';
 
 export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
 
@@ -8,6 +8,8 @@ export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
 const Step = z
   .object({
     agent: z.string().min(1).optional(),
+    /** The model level. factory.yaml gives the model of the level for the agent. */
+    model: z.enum(MODEL_TIERS).optional(),
     maxMinutes: z.number().positive().max(24 * 60).optional(),
     maxCostUsd: z.number().positive().max(1000).optional(),
     instructions: z.string().min(1).optional(),
@@ -113,6 +115,7 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     return {
       ...s,
       agent,
+      model: over.model ?? s.model,
       maxSeconds: over.maxMinutes ? Math.round(over.maxMinutes * 60) : s.maxSeconds,
       maxCostUsd: over.maxCostUsd ?? s.maxCostUsd,
       ...(over.instructions ? { instructions: over.instructions } : {}),

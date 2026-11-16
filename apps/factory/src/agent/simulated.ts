@@ -1,4 +1,4 @@
-import { type Finding, type Usage, ZERO_USAGE } from '@ai-factory/shared';
+import { DEFAULT_MODEL_TIER, type Finding, type ModelTier, type Usage, ZERO_USAGE } from '@ai-factory/shared';
 import type { Agent, AgentContext, AgentInput, AgentResult } from './types';
 import { abortableSleep } from '../util';
 
@@ -33,6 +33,11 @@ export class SimulatedAgent implements Agent {
   readonly defaultImage = 'factory/agent:simulated';
 
   constructor(private readonly stepSeconds: number) {}
+
+  /** A test name, so the dashboard shows the level of the step. */
+  modelFor(tier: ModelTier): string {
+    return `simulated-${tier}`;
+  }
 
   async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
     const { emit, runner, workspace, signal } = ctx;
@@ -149,6 +154,7 @@ export class SimulatedAgent implements Agent {
       outputs: out,
       findings,
       usage,
+      model: this.modelFor(input.step.model ?? DEFAULT_MODEL_TIER),
       replies:
         input.step.role === 'spec'
           ? input.comments.map((c) => ({ id: c.id, reply: `Changed the spec: "${c.body.slice(0, 60)}". See the section "Changes".` }))

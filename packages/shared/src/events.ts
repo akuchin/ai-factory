@@ -32,7 +32,18 @@ export type RunOutcome = 'succeeded' | 'failed' | 'blocked' | 'cancelled';
 
 /** The payload of each event type. The factory adds the common fields. */
 export type EventBody =
-  | { type: 'run.started'; step: string; role: string; agent: string; runner: string; round: number; attempt: number }
+  | {
+      type: 'run.started';
+      step: string;
+      role: string;
+      agent: string;
+      runner: string;
+      round: number;
+      attempt: number;
+      /** The model level of the step and the model that factory.yaml gives for it. Older events have no value. */
+      modelTier?: string;
+      model?: string | null;
+    }
   | { type: 'log'; level: 'debug' | 'info' | 'warn' | 'error'; text: string }
   | { type: 'message'; role: 'assistant' | 'user' | 'system'; text: string }
   | { type: 'tool.call'; callId: string; name: string; input: string }

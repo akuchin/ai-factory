@@ -1,4 +1,4 @@
-import { type Finding, type FindingSeverity, type RunOutcome, ZERO_USAGE } from '@ai-factory/shared';
+import { DEFAULT_MODEL_TIER, type Finding, type FindingSeverity, type ModelTier, type RunOutcome, ZERO_USAGE } from '@ai-factory/shared';
 import { z } from 'zod';
 import type { FileBundle } from '../runner/types';
 import { AbortError } from '../util';
@@ -10,8 +10,8 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 export interface ClaudeCodeSettings {
-  /** A model alias or a full model name. Empty: the default model of Claude Code. */
-  model?: string;
+  /** The model alias or the full model name of each model level. */
+  models: Record<ModelTier, string>;
   /** The names of the environment variables with the credentials, for example CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. */
   credentialEnv: string[];
   image: string;
@@ -185,6 +185,10 @@ export class ClaudeCodeAgent implements Agent {
     this.defaultImage = settings.image;
   }
 
+  modelFor(tier: ModelTier): string | null {
+    return this.settings.models[tier] || null;
+  }
+
   private credentials(): Record<string, string> {
     const out: Record<string, string> = {};
     for (const name of this.settings.credentialEnv) {
@@ -356,7 +360,9 @@ export class ClaudeCodeAgent implements Agent {
     // No co-author line or other attribution in commits and PRs.
     args.push('--settings', JSON.stringify({ attribution: { commit: '', pr: '', sessionUrl: false } }));
     args.push('--max-budget-usd', String(input.step.maxCostUsd));
-    if (this.settings.model) args.push('--model', this.settings.model);
+    // A task from before the model levels has steps with no level.
+    const model = this.modelFor(input.step.model ?? DEFAULT_MODEL_TIER);
+    if (model) args.push('--model', model);
     const quoted = args.map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ');
     const parser = new ClaudeStreamParser();
     emit('agent', { type: 'message', role: 'system', text: `Claude Code, role ${role}, round ${input.round}, attempt ${input.attempt}.` });
@@ -398,6 +404,7 @@ export class ClaudeCodeAgent implements Agent {
       outputs: out,
       findings: [],
       usage,
+      model: parser.model ?? undefined,
     });
 
     if (!parser.result) return fail(`Claude Code stopped with exit code ${claude.exitCode} and gave no result${tail()}`);
@@ -454,6 +461,7 @@ export class ClaudeCodeAgent implements Agent {
       outputs: out,
       findings,
       usage,
+      model: parser.model ?? undefined,
       branchBundle,
       withBundles,
       replies,

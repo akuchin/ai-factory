@@ -16,6 +16,7 @@ import {
   type TaskState,
   type Usage,
   ZERO_USAGE,
+  DEFAULT_MODEL_TIER,
 } from '@ai-factory/shared';
 import { simulatedCheck } from '../agent/simulated';
 import type { Agent, AgentInput, AgentResult, RepositoryInput, WithCheckoutInput } from '../agent/types';
@@ -357,7 +358,22 @@ export function createActivities(deps: Deps) {
       const logPath = runLogPath(config.dataDir, taskId, runId);
       const events = new RunEventLog(logPath, taskId, runId, redactor);
       const attempt = previousOutcomes.length + 1;
-      await store.startRun({ id: runId, taskId, step: step.name, role: step.role, round, attempt, agent: agent.id, issueSnapshot: issue, logPath });
+      // A task from before the model levels has steps with no level.
+      const modelTier = step.model ?? DEFAULT_MODEL_TIER;
+      const model = agent.modelFor(modelTier);
+      await store.startRun({
+        id: runId,
+        taskId,
+        step: step.name,
+        role: step.role,
+        round,
+        attempt,
+        agent: agent.id,
+        modelTier,
+        model,
+        issueSnapshot: issue,
+        logPath,
+      });
 
       const started = Date.now();
       const abort = new AbortController();
@@ -440,7 +456,7 @@ export function createActivities(deps: Deps) {
         );
         const runner = lease.runner;
         await store.setRunRunner(runId, runner.name);
-        emit('factory', { type: 'run.started', step: step.name, role: step.role, agent: agent.id, runner: runner.name, round, attempt });
+        emit('factory', { type: 'run.started', step: step.name, role: step.role, agent: agent.id, runner: runner.name, round, attempt, modelTier, model });
 
         const checkpoint = await store.latestCheckpoint(taskId);
         const specs = await store.listSpecVersions(taskId);
@@ -535,7 +551,16 @@ export function createActivities(deps: Deps) {
         r: { summary?: string; error?: string; findings?: Finding[]; usage?: Usage; evidence?: string },
       ) => {
         const usage = r.usage ?? lastUsage;
-        await store.finishRun(runId, { state, summary: r.summary, error: r.error, findings: r.findings ?? [], usage, durationMs, evidence: r.evidence });
+        await store.finishRun(runId, {
+          state,
+          summary: r.summary,
+          error: r.error,
+          findings: r.findings ?? [],
+          usage,
+          durationMs,
+          evidence: r.evidence,
+          model: result?.model,
+        });
         emit('factory', { type: 'run.finished', outcome, durationMs, usage, error: r.error });
       };
 

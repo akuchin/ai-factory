@@ -784,6 +784,19 @@ steps:
   qa: { maxMinutes: 30, maxCostUsd: 2 }
 ```
 
+### Model levels
+
+Decided on 2026-11-16.
+
+- A pipeline step names a model level, not a model. The levels are `x-strong`, `strong`, `base`, and `light`.
+- `factory.yaml` gives the model of each level for each agent. For Claude Code, the setting is `claude.models`. The defaults are `fable`, `opus`, `sonnet`, and `haiku`.
+- Reason: the planned change to GitHub Copilot or Azure AI Foundry changes only `factory.yaml`. The `pipeline.yaml` files of the projects do not change.
+- The spec step uses `strong`. The code, review, and QA steps use `base`. A spec error costs a full code round and a review, so the spec gets the stronger model.
+- The `Agent` interface has `modelFor(level)`. The factory saves the level and the model of each run in `runs.model_tier` and `runs.model`. At the start, `model` is the name from `factory.yaml`. At the end, it is the model ID that the agent reported, for example `claude-opus-5-5`.
+- The task page shows the model of each run. The "Run started" line of the log shows the model and the level.
+- The old setting `claude.model` gives a configuration error, not a silent change of the model.
+- A step of a task from before the levels has no level. It uses `base`.
+
 ### Prompts
 
 The prompt of a step has two parts:

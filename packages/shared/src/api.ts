@@ -56,6 +56,13 @@ export interface RunDto {
   round: number;
   attempt: number;
   agent: string;
+  /** The model level of the step. null for a run from before the levels. */
+  modelTier: string | null;
+  /**
+   * The model of the run. At the start it is the name from factory.yaml, for example "opus".
+   * When the agent reports the model, it is the full model ID. null: the default model of the agent, or not known.
+   */
+  model: string | null;
   runner: string | null;
   state: RunState;
   summary: string | null;
