@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
 import { ClaudeCodeAgent } from './agent/claude-code';
+import { CopilotCliAgent } from './agent/copilot-cli';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
 import { loadConfig } from './config';
@@ -63,6 +64,7 @@ async function main() {
   const agents: Record<string, Agent> = {
     simulated: new SimulatedAgent(config.simulation.stepSeconds),
     'claude-code': new ClaudeCodeAgent(config.claude, prompts),
+    'copilot-cli': new CopilotCliAgent(config.copilot, prompts),
   };
 
   // This process runs no agent now. All "running" runs belong to a stopped process.

@@ -108,7 +108,7 @@ export interface AgentResult {
 }
 
 /**
- * A coding agent. Claude Code is the first real implementation.
+ * A coding agent. ContainerAgent has the real implementations: Claude Code and Copilot CLI.
  * The agent copies its input into the workspace, runs there, and copies the result out.
  */
 export interface Agent {

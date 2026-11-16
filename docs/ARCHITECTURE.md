@@ -37,7 +37,7 @@ flowchart LR
     end
 
     subgraph runner["Runner host: local or ssh://"]
-        agent["Agent container<br/>Claude Code"]
+        agent["Agent container<br/>Claude Code or Copilot CLI"]
         cache[("Named volumes<br/>build caches")]
     end
 
@@ -361,7 +361,7 @@ flowchart TB
         cfg["factory.yaml"]
     end
     subgraph run["Agent container: removed after the run"]
-        model["CLAUDE_CODE_OAUTH_TOKEN"]
+        model["Model token<br/>Claude or Copilot"]
         stepsec["Secrets of this step only"]
         code["Repository checkout"]
     end

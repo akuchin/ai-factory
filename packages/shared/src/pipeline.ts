@@ -15,7 +15,7 @@ export interface PipelineStep {
   /** The unique step name. */
   name: string;
   role: StepRole;
-  /** The agent ID, for example "simulated" or "claude-code". */
+  /** The agent ID, for example "simulated", "claude-code", or "copilot-cli". */
   agent: string;
   /** The model level. factory.yaml gives the model of the level for the agent. */
   model: ModelTier;

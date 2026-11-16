@@ -107,7 +107,7 @@ The keys of `steps` are `spec`, `code`, `review`, and `qa`. Each step can set th
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `agent` | `claude-code`, `simulated` | `agent` from `factory.yaml` | The agent of the step. |
+| `agent` | `claude-code`, `copilot-cli`, `simulated` | `agent` from `factory.yaml` | The agent of the step. |
 | `model` | `x-strong`, `strong`, `base`, `light` | `strong` for `spec`, `base` for the other steps | The model level of the step. See [Model levels](#model-levels). |
 | `maxMinutes` | A number above 0, 1440 or less | See [Default pipeline](#default-pipeline) | The time limit of one run. |
 | `maxCostUsd` | A number above 0, 1000 or less | See [Default pipeline](#default-pipeline) | The cost limit of one run, in US dollars. |
@@ -119,16 +119,19 @@ The role texts of the factory are in `apps/factory/prompts/role/`. `instructions
 
 ### Model levels
 
-A step names a model level, not a model. `claude.models` in `factory.yaml` gives the model of each level. When the factory changes the agent, the pipeline files do not change.
+A step names a model level, not a model. `claude.models` and `copilot.models` in `factory.yaml` give the model of each level for each agent. When the factory changes the agent, the pipeline files do not change.
 
-| Level | Use | Default model of `claude-code` |
-|---|---|---|
-| `x-strong` | The most difficult work | `fable` |
-| `strong` | Plans and specs | `opus` |
-| `base` | Code, review, and QA | `sonnet` |
-| `light` | Small and simple work | `haiku` |
+| Level | Use | Default model of `claude-code` | Default model of `copilot-cli` |
+|---|---|---|---|
+| `x-strong` | The most difficult work | `fable` | `claude-opus-5.5` |
+| `strong` | Plans and specs | `opus` | `claude-opus-5.5` |
+| `base` | Code, review, and QA | `sonnet` | `claude-sonnet-5.5` |
+| `light` | Small and simple work | `haiku` | `claude-haiku-5.5` |
 
-An alias such as `opus` gives the latest model of the family. A full model name, for example `claude-opus-5-5`, keeps one model.
+For Claude Code, an alias such as `opus` gives the latest model of the family. A full model name, for example `claude-opus-5-5`, keeps one model.
+Copilot CLI has no aliases and no Fable model. Use a Copilot model ID, for example `claude-sonnet-5.5` or `gpt-6.1-sol`.
+
+For Copilot CLI, `maxCostUsd` becomes a limit in AI credits (1 AI credit is 0.01 USD). The minimum of Copilot CLI is 30 AI credits, so a limit below 0.30 USD becomes 0.30 USD.
 
 The run list on the task page shows the model and the level of each run. At the start of the run, it shows the name from `factory.yaml`. After the run, it shows the full model ID that the agent reported.
 

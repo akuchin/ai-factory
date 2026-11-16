@@ -67,17 +67,17 @@ The prompt lists only the files of the run, in the order of `inputs.yaml`.
 
 A text can insert a variable of the catalog, with the same rules as a template.
 
-The Claude Code agent makes the list of the files from the files that it copies to `/work/in`.
+The container agent makes the list of the files from the files that it copies to `/work/in`.
 The files that only the factory scripts use are not in the list, for example `setup.sh`.
 A file with no text in `inputs.yaml` stops the run. A test makes sure that each file of the agent has a text.
 
 ## Output files
 
-`AGENT_OUTPUTS` in `apps/factory/src/agent/claude-code.ts` lists the files in `/work/out` that the agent writes and the factory reads, for each role.
+`AGENT_OUTPUTS` in `apps/factory/src/agent/container-agent.ts` lists the files in `/work/out` that the agent writes and the factory reads, for each role.
 Tests in `test/prompts.test.ts` make sure of two things:
 
 - The prompt of each role names each output file of the role.
-- Each read of a file in `/work/out` in `claude-code.ts` and `activities.ts` is in `AGENT_OUTPUTS` or in `SCRIPT_OUTPUTS`.
+- Each read of a file in `/work/out` in `container-agent.ts` and `activities.ts` is in `AGENT_OUTPUTS` or in `SCRIPT_OUTPUTS`.
 
 When you add an output file, add it to `AGENT_OUTPUTS` and describe it in the contract of the role.
 

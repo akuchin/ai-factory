@@ -47,6 +47,22 @@ repositories:
     expect(() => load(`${base}claude:\n  models:\n    medium: opus\n${repos}`)).toThrow(/not correct/);
   });
 
+  it('gives the Copilot CLI model of each level, and hides its token in the log', () => {
+    const repos = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
+    expect(load(`${base}${repos}`).copilot.models).toEqual({
+      'x-strong': 'claude-opus-5.5',
+      strong: 'claude-opus-5.5',
+      base: 'claude-sonnet-5.5',
+      light: 'claude-haiku-5.5',
+    });
+    const config = load(`${base}copilot:\n  models:\n    base: gpt-6.1-sol\n  credentialEnv: [MY_COPILOT_TOKEN]\n${repos}`);
+    expect(config.copilot.models).toMatchObject({ strong: 'claude-opus-5.5', base: 'gpt-6.1-sol' });
+    expect(config.secretEnvNames).toContain('MY_COPILOT_TOKEN');
+    expect(() => load(`${base}copilot:\n  model: x\n${repos}`)).toThrow(/model/);
+    // A real agent needs a Docker runner.
+    expect(() => load(`${base.replace('agent: simulated', 'agent: copilot-cli')}${repos}`)).toThrow(/"copilot-cli" needs a runner/);
+  });
+
   it('rejects a Git author with no valid email', () => {
     expect(() =>
       load(`${base}
@@ -144,6 +160,7 @@ repositories:
     ['a quote in the path', `files: [{ secret: edgerc, path: "/home/agent/a'b" }]`, /absolute path/],
     ['a variable of the factory', 'env: { FACTORY_STEP: edgerc }', /must not set the variable FACTORY_STEP/],
     ['the model token', 'env: { CLAUDE_CODE_OAUTH_TOKEN: edgerc }', /must not set the variable/],
+    ['the Copilot token', 'env: { COPILOT_GITHUB_TOKEN: edgerc }', /must not set the variable/],
   ])('rejects %s', (_name, line, error) => {
     expect(() =>
       load(`publicUrl: http://localhost:8080
