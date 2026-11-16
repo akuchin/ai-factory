@@ -1,4 +1,7 @@
-{{! The contract of the spec step. The result files of the spec step. }}
+---
+description: The contract of the spec step. The result files of the spec step.
+vars: [hasComments, hasWith, hasSpecBase, specBaseShort, defaultBranch]
+---
 Output:
 - /work/out/spec.md: the full spec in Markdown. You can add Mermaid diagrams in ```mermaid blocks.
   Before the end of the run, run: mermaid-check /work/out/spec.md. Fix each diagram that it reports.
@@ -10,8 +13,10 @@ Output:
 - /work/out/replies.json: one reply for each comment: [{"id": 12, "reply": "Changed R2: ..." }].
   Write what you changed, or why you did not change the spec.
 {{/hasComments}}
+{{#hasWith}}
+- Examine the repositories that the issue touches. In the spec, write which repository each change goes to.
+{{/hasWith}}
 - Do not change the code. Do not commit.
 {{#hasSpecBase}}
-
-The base branch moved after the last spec version. Examine only the changes: git diff {{specBaseShort}} origin/{{defaultBranch}}
+- The base branch moved after the last spec version. Examine only the changes: git diff {{specBaseShort}} origin/{{defaultBranch}}
 {{/hasSpecBase}}

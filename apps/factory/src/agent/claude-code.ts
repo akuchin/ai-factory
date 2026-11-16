@@ -4,7 +4,7 @@ import type { FileBundle } from '../runner/types';
 import { AbortError } from '../util';
 import type { PromptService } from '../prompts/service';
 import { ClaudeStreamParser } from './claude-stream';
-import type { Agent, AgentContext, AgentInput, AgentResult, IssueSnapshot } from './types';
+import type { Agent, AgentContext, AgentInput, AgentResult, IssueSnapshot, RepositoryInput } from './types';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -173,6 +173,48 @@ export function issueMarkdown(issue: IssueSnapshot): string {
  * Claude Code in headless mode: "claude -p --output-format stream-json".
  * It runs in the container as the user "agent". The container has the repository as a bundle and no GitHub token.
  */
+/** The files that the factory copies to /work/in before the run. The prompt goes in later as prompt.md. */
+export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundle {
+  const files: FileBundle = {
+    'in/issue.md': enc.encode(issueMarkdown(input.issue)),
+    'in/setup.sh': enc.encode(SETUP_SCRIPT),
+    'in/finish.sh': enc.encode(FINISH_SCRIPT),
+    'in/repo.bundle': repo.bundle,
+  };
+  if (input.spec !== null) files['in/spec.md'] = enc.encode(input.spec);
+  if (input.checkpoint) files['in/notes.md'] = input.checkpoint;
+  if (input.findings.length) files['in/findings.json'] = enc.encode(JSON.stringify(input.findings, null, 2));
+  if (input.comments.length) {
+    const list = input.comments.map((c) => ({ id: c.id, author: c.author, block: c.blockText, comment: c.body }));
+    files['in/comments.json'] = enc.encode(JSON.stringify(list, null, 2));
+  }
+  if (input.problem !== null) files['in/problem.md'] = enc.encode(input.problem);
+  if (input.specBase) files['in/spec-base.txt'] = enc.encode(`last spec version: ${input.specBase.old}\ncurrent base: ${input.specBase.current}\n`);
+  if (input.instruction !== null) files['in/instruction.md'] = enc.encode(input.instruction);
+  if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
+  if (input.prepare) {
+    files['in/prepare.sh'] = enc.encode(input.prepare.script);
+    files['in/prepare-run.sh'] = enc.encode(PREPARE_SCRIPT);
+  }
+  if (repo.with.length) {
+    const lines = repo.with.map((w) => [w.path, w.repo, w.defaultBranch, w.branchTip ?? '-', w.branchTip ?? w.baseSha].join('\t'));
+    files['in/with.tsv'] = enc.encode(`${lines.join('\n')}\n`);
+    for (const w of repo.with) files[`in/with/${w.path}.bundle`] = w.bundle;
+  }
+  return files;
+}
+
+/** The files in /work/in that only the scripts of the factory use. The prompt does not list them. */
+const SCRIPT_INPUTS = new Set(['prompt.md', 'setup.sh', 'finish.sh', 'repo.bundle', 'prepare-run.sh', 'with.tsv']);
+
+/** The names of the files in /work/in that the agent reads, for example "spec.md". */
+export function agentInputs(files: FileBundle): string[] {
+  return Object.keys(files)
+    .filter((p) => p.startsWith('in/') && !p.startsWith('in/with/'))
+    .map((p) => p.slice('in/'.length))
+    .filter((name) => !SCRIPT_INPUTS.has(name));
+}
+
 export class ClaudeCodeAgent implements Agent {
   readonly id = 'claude-code';
   readonly needsRepository = true;
@@ -211,53 +253,22 @@ export class ClaudeCodeAgent implements Agent {
     const secrets = input.secrets ?? { files: [], env: {} };
     const secretPaths = secrets.files.map((f) => f.path);
 
+    const files = inputBundle(input, repo);
+
     const { text: prompt, templates } = this.prompts.render({
       role,
       branch: repo.branch,
       defaultBranch: repo.defaultBranch,
       round: input.round,
-      hasSpec: input.spec !== null,
-      hasNotes: input.checkpoint !== null,
-      hasFindings: input.findings.length > 0,
-      comments: input.comments.length,
-      hasProblem: input.problem !== null,
+      inputs: agentInputs(files),
       specBase: input.specBase,
-      hasInstruction: input.instruction !== null,
-      hasCheck: input.check !== null,
-      hasPrepare: input.prepare !== null,
       secrets: [...secretPaths, ...Object.keys(secrets.env).map((n) => `$${n}`)],
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
       with: repo.with.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
     });
     emit('factory', { type: 'log', level: 'info', text: `Prompt (${templates.join(', ')}):\n${prompt}` });
-    const files: FileBundle = {
-      'in/issue.md': enc.encode(issueMarkdown(input.issue)),
-      'in/prompt.md': enc.encode(prompt),
-      'in/setup.sh': enc.encode(SETUP_SCRIPT),
-      'in/finish.sh': enc.encode(FINISH_SCRIPT),
-      'in/repo.bundle': repo.bundle,
-    };
-    if (input.spec !== null) files['in/spec.md'] = enc.encode(input.spec);
-    if (input.checkpoint) files['in/notes.md'] = input.checkpoint;
-    if (input.findings.length) files['in/findings.json'] = enc.encode(JSON.stringify(input.findings, null, 2));
-    if (input.comments.length) {
-      const list = input.comments.map((c) => ({ id: c.id, author: c.author, block: c.blockText, comment: c.body }));
-      files['in/comments.json'] = enc.encode(JSON.stringify(list, null, 2));
-    }
-    if (input.problem !== null) files['in/problem.md'] = enc.encode(input.problem);
-    if (input.specBase) files['in/spec-base.txt'] = enc.encode(`last spec version: ${input.specBase.old}\ncurrent base: ${input.specBase.current}\n`);
-    if (input.instruction !== null) files['in/instruction.md'] = enc.encode(input.instruction);
-    if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
-    if (input.prepare) {
-      files['in/prepare.sh'] = enc.encode(input.prepare.script);
-      files['in/prepare-run.sh'] = enc.encode(PREPARE_SCRIPT);
-    }
-    if (repo.with.length) {
-      const lines = repo.with.map((w) => [w.path, w.repo, w.defaultBranch, w.branchTip ?? '-', w.branchTip ?? w.baseSha].join('\t'));
-      files['in/with.tsv'] = enc.encode(`${lines.join('\n')}\n`);
-      for (const w of repo.with) files[`in/with/${w.path}.bundle`] = w.bundle;
-    }
+    files['in/prompt.md'] = enc.encode(prompt);
     await runner.copyIn(workspace, files);
     emit('runner', { type: 'log', level: 'info', text: `Copied the input: ${Object.keys(files).join(', ')}.` });
 

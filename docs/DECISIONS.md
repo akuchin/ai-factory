@@ -811,14 +811,17 @@ The factory writes the full prompt of each run to the run log. Nothing in the pr
 Date: 2026-11-16. `docs/PROMPTS.md` tells how to change a template.
 
 - The texts of the prompt are Mustache files in `apps/factory/prompts/`, not strings in the code. A person reads and changes a prompt with no TypeScript.
-- The files have the extension `.mustache`, so the IDE shows the Mustache syntax. The first comment of a file, `{{! ... }}`, tells what the file contains.
+- The files contain the text. The code contains the structure: the order of the parts and the parts of each role. `PromptService.render()` puts the parts in order.
+- A template is flat: it inserts values, shows lines for a flag, and repeats lines for a list. A section in a section, an inverted section, and a partial stop the start of the factory.
+- `inputs.yaml` gives the text of each file in `/work/in`. The agent gives the names of the files that it copies to `/work/in`, so the prompt lists only the files of the run. The catalog needs no flag for each file.
+- The files are Markdown files with a YAML front matter: `description` and `vars`. A person sees the variables of the file at its top. The factory compares `vars` with the text.
 - Mustache has no logic in the text. LangSmith keeps prompts in the same format, so a later move needs no conversion.
-- The catalog `PromptVars` in `apps/factory/src/prompts/vars.ts` lists each variable with a description. The code calculates the values. A template only inserts values and shows or hides lines.
-- The factory examines all templates when it starts. The Mustache parser gives the variable names. A name that is not in the catalog stops the start.
+- The catalog `PromptVars` in `apps/factory/src/prompts/vars.ts` lists each variable with a description. The code calculates the values. A template only inserts values and shows or hides lines. A new condition is a new flag in the catalog.
+- The factory examines all templates when it starts. A name that is not in the catalog, or a wrong `vars` list, stops the start.
 - The factory does not escape HTML characters. A branch name or a JSON example stays as it is.
 - `instructions` and `extraInstructions` of a project stay plain text. The factory does not render them. This keeps the decision of stage 3: a project gets no template engine.
 - `PromptService` loads the templates from a `PromptSource`. `FilePromptSource` is the only source now.
-- The run file, the shared parts, and the contracts always come from the files. They change with the code that checks the rules. Only the role files can come from a different source, for example LangSmith.
+- The common rules, the input texts, and the contracts always come from the files. They change with the code that checks the rules. Only the role files can come from a different source, for example LangSmith.
 - A different source must give a fixed version. If the source is not available, the factory does not use the files in place of it.
 - The run log shows the ID and the version of each template, for example `contract/code@3f9a01b2c4d5`. The version is the start of the SHA-256 hash of the file.
 - Snapshot tests in `apps/factory/test/prompts.test.ts` show each change of the prompt text.

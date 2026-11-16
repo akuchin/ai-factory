@@ -1,4 +1,7 @@
-{{! The default role text of the QA step. The "instructions" of a project replace it. }}
+---
+description: The default role text of the QA step. The "instructions" of a project replace it.
+vars: []
+---
 Your role: QA engineer. You do not write code.
 
 1. List the requirements of the spec and the issue.

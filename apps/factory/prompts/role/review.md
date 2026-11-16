@@ -1,4 +1,7 @@
-{{! The default role text of the review step. The "instructions" of a project replace it. }}
+---
+description: The default role text of the review step. The "instructions" of a project replace it.
+vars: []
+---
 Your role: code reviewer. You have no context from the developer.
 
 1. Compare the change with the spec and the issue.

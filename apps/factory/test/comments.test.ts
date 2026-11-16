@@ -40,8 +40,8 @@ describe('checkNewComment', () => {
 describe('spec prompt', () => {
   it('tells the agent that a comment without block text is about the whole spec (R9)', () => {
     const c: PromptContext = {
-      role: 'spec', branch: 'factory/1', defaultBranch: 'main', round: 0, hasSpec: true, hasNotes: false,
-      hasFindings: false, comments: 2, hasProblem: false, specBase: null, hasInstruction: false, hasCheck: false,
+      role: 'spec', branch: 'factory/1', defaultBranch: 'main', round: 0,
+      inputs: ['issue.md', 'spec.md', 'comments.json'], specBase: null,
     };
     expect(buildPrompt(c)).toContain('A comment with an empty block text is about the whole spec.');
     expect(buildPrompt(c)).toContain('A comment with an empty "blockText" is about the whole spec');
