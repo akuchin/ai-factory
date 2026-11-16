@@ -35,6 +35,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | `with` only for reading, one task for each project repository, a branch name for each repository | Approach, tasks in more than one repository | Not selected |
 | Preparation in the image, in `factory.yaml`, only in the code step, or by the agent | Approach, preparation of the workspace | Not selected |
 | Gate tests with fake activities, a PostgreSQL in WASM, a copy of `.ai-factory/` from the base, a PR mark for rule files | Approach, dogfooding | Not selected |
+| Own migration code, postgres-migrations, dbmate, Flyway, graphile-migrate, Kysely, Drizzle | Tool, database migrations | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -261,3 +262,13 @@ Date: 2026-11-15.
 - A copy of `.ai-factory/` from `FACTORY_BASE_SHA` before the gate tests. Not selected: a local run then changes the working tree of the person. `check.sh` compares the folder and fails on a difference.
 - A mark on each PR that changes rule files. Rejected: the mark matched almost all merges (alarm fatigue).
 - An LLM review of each change of the rules. Not selected now: not necessary for the first version.
+
+## Database migrations
+
+Date: 2026-11-16. Source: npm registry and knowledge of the assistant. `node-pg-migrate` 9.0.0 is selected.
+
+- Own migration code with SQL in TypeScript strings. Rejected by the author: no SQL syntax highlight and no check. The code repeats a task that a library does.
+- `postgres-migrations`. Not selected: it is not maintained.
+- `dbmate`, Flyway. Not selected: a separate program (Go or Java) in the factory image. The factory runs migrations from its Node.js process.
+- `graphile-migrate`. Not selected: its main workflow is a "current" migration in development. It is more than the factory needs.
+- Kysely or Drizzle migrations. Not selected: they come with a query builder or an ORM. The factory uses `pg` with plain SQL.

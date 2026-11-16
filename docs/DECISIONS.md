@@ -187,6 +187,9 @@ Reason: the old board had 8 columns of the same width. Most columns were empty, 
 - Server: Node.js.
 - Workflow engine: Temporal with the TypeScript SDK.
 - Database: PostgreSQL from the first version. The author changed this decision on 2026-11-13. SQLite was the first plan.
+- Database migrations: the library `node-pg-migrate`. Each migration is a plain SQL file in `apps/factory/migrations/`, for example `0007_some_change.sql`. The file starts with `-- Up Migration`. The factory runs the new files at the start. The table `pgmigrations` keeps the names of the applied files. The author made this decision on 2026-11-16.
+  - Reason: SQL in strings in the TypeScript code had no syntax highlight and no SQL check in the editor. The library also gives the lock, a transaction for each file, and the order check.
+  - Do not change an applied file. Add a new file with the next number.
 - Dashboard: Vue.
 - Target projects use Java, Kotlin, and Rust.
 
