@@ -33,8 +33,8 @@ export function prEvidence(
   if (!code) return [];
   const qa = ok.filter((r) => r.role === 'qa' && r.round === code.round).at(-1);
   return [
-    { title: `Developer, round ${code.round}`, text: code.evidence!.trim() },
-    ...(qa ? [{ title: `QA, round ${qa.round}`, text: qa.evidence!.trim() }] : []),
+    { title: `Developer, round ${code.round}`, text: code.evidence?.trim() ?? '' },
+    ...(qa ? [{ title: `QA, round ${qa.round}`, text: qa.evidence?.trim() ?? '' }] : []),
   ];
 }
 

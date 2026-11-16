@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { PipelineStep } from '@ai-factory/shared';
 import type { Config, RepoConfig } from './config';
+import { errorMessage } from './util';
 
 const dec = new TextDecoder();
 const enc = new TextEncoder();
@@ -46,7 +47,9 @@ export function resolveStepSecrets(
         `but the environment of ${repo.repo} does not grant them. Change factory.yaml.`,
     );
   }
-  const environment = config.environments[repo.environment!]!;
+  const environmentName = repo.environment;
+  const environment = environmentName ? config.environments[environmentName] : undefined;
+  if (!environment) throw new SecretError(`The repository ${repo.repo} has no environment.`);
   const value = (name: string): Uint8Array => {
     const source = config.secrets[name];
     if (!source) throw new SecretError(`The secret ${name} does not exist in factory.yaml.`);
@@ -56,7 +59,7 @@ export function resolveStepSecrets(
       } catch (err) {
         throw new SecretError(
           `Cannot read the file of the secret ${name}: ` +
-            `${(err as NodeJS.ErrnoException).code ?? (err as Error).message}.`,
+            `${(err as NodeJS.ErrnoException).code ?? errorMessage(err)}.`,
         );
       }
     }
@@ -85,7 +88,7 @@ export function secretValues(text: string): string[] {
     const line = raw.trim();
     if (!line || line.startsWith('#') || line.startsWith(';') || /^\[[^\]]*\]$/.test(line)) continue;
     const m = /^[A-Za-z0-9_.-]+\s*[=:]\s*(.+)$/.exec(line);
-    out.add((m ? m[1]! : line).trim().replace(/^(['"])(.*)\1$/, '$2'));
+    out.add((m?.[1] ?? line).trim().replace(/^(['"])(.*)\1$/, '$2'));
   }
   return [...out];
 }

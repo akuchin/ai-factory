@@ -55,7 +55,7 @@ export class RunEventLog {
     // Synchronous append keeps the order of events and loses nothing at a crash after the call.
     appendFileSync(
       this.path,
-      JSON.stringify(event, (_k, v: unknown) => (typeof v === 'string' ? this.redactor.redact(v) : v)) + '\n',
+      `${JSON.stringify(event, (_k, v: unknown) => (typeof v === 'string' ? this.redactor.redact(v) : v))}\n`,
     );
     return event;
   };

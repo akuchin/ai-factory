@@ -18,6 +18,14 @@
   "linter": { "rules": { "preset": "recommended", "style": { "noNonNullAssertion": "warn" } } },
   "overrides": [
     {
+      "includes": ["apps/*/src/**", "packages/*/src/**"],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "error" } } }
+    },
+    {
+      "includes": ["**/test/**"],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
+    },
+    {
       "includes": ["**/*.vue"],
       "linter": {
         "rules": {

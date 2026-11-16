@@ -1,6 +1,7 @@
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { defaultPipeline, MODEL_TIERS, type Pipeline, type PipelineStep, type StepRole } from '@ai-factory/shared';
+import { defaultPipeline, MODEL_TIERS, type Pipeline, type PipelineStep } from '@ai-factory/shared';
+import { errorMessage } from '../util';
 
 export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
 
@@ -94,14 +95,14 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
   try {
     raw = parse(text);
   } catch (err) {
-    throw new PipelineError(`${PIPELINE_PATH} is not correct YAML: ${(err as Error).message}`);
+    throw new PipelineError(`${PIPELINE_PATH} is not correct YAML: ${errorMessage(err)}`);
   }
   const parsed = FileSchema.safeParse(raw);
   if (!parsed.success) throw new PipelineError(`${PIPELINE_PATH} is not correct:\n${z.prettifyError(parsed.error)}`);
   const f = parsed.data;
 
   const step = (s: PipelineStep): PipelineStep => {
-    const over = f.steps?.[s.role as StepRole];
+    const over = f.steps?.[s.role];
     if (!over) return s;
     const agent = over.agent ?? s.agent;
     if (!o.agents.includes(agent)) {

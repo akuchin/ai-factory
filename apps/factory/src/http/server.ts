@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { z } from 'zod';
+import type { z } from 'zod';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { Client } from '@temporalio/client';
@@ -15,7 +15,6 @@ import {
   type TaskStateDto,
   type UiConfigDto,
   parsePeriod,
-  splitBlocks,
 } from '@ai-factory/shared';
 import type { Config } from '../config';
 import { CHANGES_CHANNEL, type Store, type Task } from '../db/store';
@@ -219,7 +218,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.get(
     '/api/tasks/:id',
-    withTask(async (task, req, reply) => {
+    withTask(async (task) => {
       const [withRepos, runs, checkpointVersion, spec, specVersions, comments, problems, extra] = await Promise.all([
         store.listTaskRepos(task.id),
         store.listRuns(task.id),
@@ -247,7 +246,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.get(
     '/api/tasks/:id/state',
-    withTask(async (task, req, reply) => {
+    withTask(async (task) => {
       const dto: TaskStateDto = {
         id: task.id,
         repo: task.repo,
@@ -263,7 +262,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/stop',
-    withTask(async (task, req, reply) => {
+    withTask(async (task, _req, reply) => {
       if (!STOPPABLE_STATES.includes(task.state)) {
         return reply.code(409).send({ error: `A task in the state "${task.state}" cannot stop.` });
       }
@@ -274,7 +273,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/retry',
-    withTask(async (task, req, reply) => {
+    withTask(async (task, _req, reply) => {
       if (!RETRYABLE_STATES.includes(task.state)) {
         return reply.code(409).send({ error: `A task in the state "${task.state}" cannot retry.` });
       }
@@ -285,7 +284,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/cancel',
-    withTask(async (task, req, reply) => {
+    withTask(async (task, _req, reply) => {
       if (!CANCELLABLE_STATES.includes(task.state)) {
         return reply.code(409).send({ error: `A task in the state "${task.state}" cannot be cancelled.` });
       }
@@ -358,7 +357,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/spec/request-changes',
-    withTask(async (task, req, reply) => {
+    withTask(async (task, _req, reply) => {
       if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
       if ((await store.openComments(task.id)).length === 0) {
         return reply.code(409).send({ error: 'Add one or more comments first.' });

@@ -212,7 +212,7 @@ export class Store {
       [repo, issue.number, issue.title, issue.url, workflowId],
     );
     await this.notify('tasks');
-    return answer(rows[0]!);
+    return answer(firstRow(rows, 'Insert of a task'));
   }
 
   async setLabeledAt(taskId: number, at: Date): Promise<void> {
@@ -404,7 +404,7 @@ export class Store {
       [taskId, runId, Buffer.from(content)],
     );
     await this.notify('tasks');
-    return rows[0]!.version;
+    return firstRow(rows, 'Insert of a checkpoint').version;
   }
 
   async checkpointVersion(taskId: number): Promise<number> {
@@ -412,7 +412,7 @@ export class Store {
       'select coalesce(max(version), 0) v from checkpoints where task_id = $1',
       [taskId],
     );
-    return rows[0]!.v;
+    return firstRow(rows, 'Max checkpoint version').v;
   }
 
   async latestSpec(taskId: number): Promise<{ version: number; content: string } | null> {
@@ -436,7 +436,7 @@ export class Store {
       [taskId, runId, content, extra.baseSha ?? null, JSON.stringify(extra.mermaidErrors ?? [])],
     );
     await this.notify('tasks');
-    return rows[0]!.version;
+    return firstRow(rows, 'Insert of a spec version').version;
   }
 
   async listSpecVersions(taskId: number): Promise<SpecVersionDto[]> {
@@ -477,7 +477,7 @@ export class Store {
       [c.taskId, c.version, c.blockId, c.blockText, c.body, c.author],
     );
     await this.notify('tasks');
-    return toComment(rows[0]!);
+    return toComment(firstRow(rows, 'Insert of a spec comment'));
   }
 
   async removeOpenComment(taskId: number, id: number): Promise<boolean> {
@@ -537,7 +537,7 @@ export class Store {
       [taskId, runId, content],
     );
     await this.notify('tasks');
-    return rows[0]!.id;
+    return firstRow(rows, 'Insert of a spec problem').id;
   }
 
   async listProblems(taskId: number): Promise<SpecProblemDto[]> {
@@ -594,8 +594,8 @@ export class Store {
       pipeline: r?.pipeline ?? null,
       specChanges: r?.spec_changes ?? 0,
       approvedSpec:
-        r?.approved_spec_version != null
-          ? { version: r.approved_spec_version, path: r.approved_spec_path!, sha: r.approved_spec_sha! }
+        r?.approved_spec_version != null && r.approved_spec_path != null && r.approved_spec_sha != null
+          ? { version: r.approved_spec_version, path: r.approved_spec_path, sha: r.approved_spec_sha }
           : null,
     };
   }
@@ -744,7 +744,7 @@ export class Store {
       tasks,
       log: log.rows.map((r) => ({ taskId: r.task_id, state: r.state, step: r.step, at: r.at })),
       logSince: since.rows[0]?.at ?? null,
-      openPrs: open.rows[0]!.n,
+      openPrs: firstRow(open.rows, 'Count of open PRs').n,
     };
   }
 
@@ -817,6 +817,12 @@ const TASK_SELECT = `
     from task_repos r
     where r.task_id = t.id and r.pr_number is not null
   ) w on true`;
+
+function firstRow<T>(rows: T[], what: string): T {
+  const row = rows[0];
+  if (!row) throw new Error(`${what}: the query returned no row`);
+  return row;
+}
 
 function toTask(r: TaskRow): Task {
   return {

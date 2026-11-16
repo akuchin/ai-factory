@@ -105,6 +105,9 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     if (cancelRequested) throw new TaskCancelled();
   }
 
+  // TypeScript narrows `decision` to null in the workflow body: the signal handler sets it.
+  const takeDecision = () => decision;
+
   async function waitRetry(): Promise<void> {
     await waitFor(() => retryRequested);
     retryRequested = false;
@@ -113,13 +116,15 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
 
   /** A code run with the outcome "blocked" is a result, not a failure. */
   async function phase(steps: PipelineStep[], extras: StepExtras = {}): Promise<StepResult[]> {
+    const first = steps[0];
+    if (!first) throw new Error('A phase needs at least one step.');
     const stepName = steps.map((s) => s.name).join('+');
     for (;;) {
       if (cancelRequested) throw new TaskCancelled();
       if (stopRequested) {
         await setState('stopped', stepName, { error: 'Stopped by a person.' });
       } else {
-        await setState(steps[0]!.state, stepName);
+        await setState(first.state, stepName);
         // A signal during setState finds no running scope. Check the flags before the agent starts.
         if (cancelRequested) throw new TaskCancelled();
         if (stopRequested) continue;
@@ -146,21 +151,19 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         if (cancelRequested) throw new TaskCancelled();
 
         const errors = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+        const firstError = errors[0];
         const results = settled
           .filter((r): r is PromiseFulfilledResult<StepResult> => r.status === 'fulfilled')
           .map((r) => r.value);
 
         if (stopRequested || errors.some((e) => isCancellation(e.reason))) {
           await setState('stopped', stepName, { error: 'Stopped by a person.' });
-        } else if (errors.length > 0) {
-          await setState('failed', stepName, { error: `Infrastructure error: ${describe(errors[0]!.reason)}` });
+        } else if (firstError) {
+          await setState('failed', stepName, { error: `Infrastructure error: ${describe(firstError.reason)}` });
         } else {
           const failed = results.find(
             (r) =>
-              !(
-                r.outcome === 'succeeded' ||
-                (r.outcome === 'blocked' && steps.length === 1 && steps[0]!.role === 'code')
-              ),
+              !(r.outcome === 'succeeded' || (r.outcome === 'blocked' && steps.length === 1 && first.role === 'code')),
           );
           if (!failed) return results;
           await setState('failed', stepName, { error: `${failed.step}: ${failed.error ?? failed.summary}` });
@@ -168,6 +171,12 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       }
       await waitRetry();
     }
+  }
+
+  async function runOne(step: PipelineStep, extras: StepExtras = {}): Promise<StepResult> {
+    const [r] = await phase([step], extras);
+    if (!r) throw new Error(`The step ${step.name} returned no result.`);
+    return r;
   }
 
   async function guarded<T>(stepName: string, fn: () => Promise<T>): Promise<T> {
@@ -186,10 +195,10 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     let mode = firstMode;
     let autoFix = false;
     for (;;) {
-      const [r] = await phase([pipeline.spec], { specMode: mode });
-      const version = r!.specVersion ?? 0;
+      const r = await runOne(pipeline.spec, { specMode: mode });
+      const version = r.specVersion ?? 0;
       // A Mermaid error starts one more run automatically, one time for each version that a person did not see.
-      if ((r!.mermaidErrors ?? 0) > 0 && !autoFix) {
+      if ((r.mermaidErrors ?? 0) > 0 && !autoFix) {
         autoFix = true;
         mode = 'revise';
         continue;
@@ -234,8 +243,8 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       let draft = false;
       let changeSpec = false;
       for (;;) {
-        const [code] = await phase([pipeline.code], { findings, instruction, check: pipeline.check });
-        if (code!.outcome === 'blocked') {
+        const code = await runOne(pipeline.code, { findings, instruction, check: pipeline.check });
+        if (code.outcome === 'blocked') {
           decision = null;
           await setState('needs_spec_change', 'code', {
             note:
@@ -246,7 +255,8 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
           await waitFor(
             () => decision !== null && (decision.action === 'continue' || specChanges < pipeline.maxSpecChanges),
           );
-          const d = decision!;
+          const d = takeDecision();
+          if (!d) throw new Error('The spec problem was resolved with no decision.');
           if (d.action === 'change_spec') specChanges++;
           await recordDecision({ taskId, action: d.action, instruction: d.instruction, specChanges });
           if (d.action === 'change_spec') {
@@ -258,10 +268,10 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         }
 
         // The factory findings (the check and protected files) come before review and QA.
-        const gate = code!.findings.filter((f) => f.severity === 'blocking');
+        const gate = code.findings.filter((f) => f.severity === 'blocking');
         if (gate.length > 0) {
           if (round >= pipeline.maxFixRounds) {
-            const what = code!.checkFailed
+            const what = code.checkFailed
               ? 'The check of the project still fails'
               : 'Blocking findings of the factory remain';
             await setState('failed', 'code', {
@@ -275,7 +285,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         }
 
         const results = await phase(pipeline.checks);
-        allFindings = [...code!.findings, ...results.flatMap((r) => r.findings)];
+        allFindings = [...code.findings, ...results.flatMap((r) => r.findings)];
         const blocking = allFindings.filter((f) => f.severity === 'blocking');
         if (blocking.length === 0) break;
         if (round >= pipeline.maxFixRounds) {
@@ -306,7 +316,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
 
 function describe(err: unknown): string {
   if (err instanceof Error) {
-    const cause = (err as Error & { cause?: unknown }).cause;
+    const cause = err.cause;
     return cause instanceof Error ? `${err.message}: ${cause.message}` : err.message;
   }
   return String(err);

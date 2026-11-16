@@ -27,6 +27,7 @@ const links = computed(() => {
   }
   return all;
 });
+const single = computed(() => (links.value.length === 1 ? links.value[0] : undefined));
 
 // The menu is in <body> with a fixed position: the table box has overflow and would cut it.
 const open = ref(false);
@@ -54,7 +55,8 @@ function onKey(e: KeyboardEvent) {
 }
 function toggle() {
   if (open.value) return close();
-  const r = trigger.value!.getBoundingClientRect();
+  if (!trigger.value) return;
+  const r = trigger.value.getBoundingClientRect();
   pos.value = { top: r.bottom + 4, right: window.innerWidth - r.right };
   open.value = true;
   window.addEventListener('pointerdown', onOutside, true);
@@ -68,14 +70,8 @@ onBeforeUnmount(close);
 <template>
   <template v-if="links.length">
     <template v-if="buttons">
-      <a
-        v-if="links.length === 1"
-        :href="links[0]!.url"
-        :title="links[0]!.title"
-        target="_blank"
-        rel="noopener"
-        class="button small-btn"
-        >PR {{ links[0]!.text }} ↗</a
+      <a v-if="single" :href="single.url" :title="single.title" target="_blank" rel="noopener" class="button small-btn"
+        >PR {{ single.text }} ↗</a
       >
       <template v-else>
         <button

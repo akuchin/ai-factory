@@ -58,8 +58,11 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
   }
   leadRows.sort((a, b) => b.leadMs - a.leadMs);
   const closedUnmerged = input.tasks
-    .filter((t) => !t.prMergedAt && inPeriod(t.prClosedAt))
-    .map((t) => ({ ...ref(t), prNumber: t.prNumber, prUrl: t.prUrl, closedAt: t.prClosedAt!.toISOString() }))
+    .flatMap((t) =>
+      !t.prMergedAt && inPeriod(t.prClosedAt)
+        ? [{ ...ref(t), prNumber: t.prNumber, prUrl: t.prUrl, closedAt: t.prClosedAt.toISOString() }]
+        : [],
+    )
     .sort((a, b) => b.closedAt.localeCompare(a.closedAt));
 
   const waits: number[] = [];
@@ -129,8 +132,8 @@ export function timeStats(values: number[]): TimeStats {
   if (values.length === 0) return { count: 0, medianMs: null, maxMs: null };
   const v = [...values].sort((a, b) => a - b);
   const mid = Math.floor(v.length / 2);
-  const median = v.length % 2 ? v[mid]! : (v[mid - 1]! + v[mid]!) / 2;
-  return { count: v.length, medianMs: median, maxMs: v[v.length - 1]! };
+  const median = v.length % 2 ? (v[mid] ?? 0) : ((v[mid - 1] ?? 0) + (v[mid] ?? 0)) / 2;
+  return { count: v.length, medianMs: median, maxMs: v.at(-1) ?? 0 };
 }
 
 function groupLog(log: StateLogRow[]): Map<number, StateLogRow[]> {

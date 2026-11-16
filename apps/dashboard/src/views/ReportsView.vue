@@ -11,7 +11,7 @@ import {
 } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
-import { duration } from '../format';
+import { date, dateTime, duration } from '../format';
 
 /** Times show the median and the maximum, not the average. */
 const DEFAULT_FROM = '-30 days';
@@ -60,16 +60,8 @@ void api
   .then((list) => (repos.value = list.map((r) => r.repo)))
   .catch(() => undefined);
 
-const dateTime = (iso: string) =>
-  new Date(iso).toLocaleString([], {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-const date = (iso: string) => new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
-const time = (v: number | null) => (v === null ? '—' : duration(v));
+const longestWait = computed(() => report.value?.specReview.waitingNow[0]?.waitMs ?? 0);
+const durationOrDash = (v: number | null) => (v === null ? '—' : duration(v));
 const taskName = (t: ReportTaskRef) => (repo.value ? `#${t.issueNumber}` : `${t.repo}#${t.issueNumber}`);
 
 const logStartsLate = computed(() => {
@@ -77,8 +69,8 @@ const logStartsLate = computed(() => {
   return r?.stateLogSince ? Date.parse(r.stateLogSince) > Date.parse(r.from) : r !== null;
 });
 const statRows = (s: TimeStats) => [
-  { label: 'Median', value: time(s.medianMs) },
-  { label: 'Maximum', value: time(s.maxMs) },
+  { label: 'Median', value: durationOrDash(s.medianMs) },
+  { label: 'Maximum', value: durationOrDash(s.maxMs) },
 ];
 </script>
 
@@ -154,13 +146,13 @@ const statRows = (s: TimeStats) => [
         </div>
         <div class="card kpi">
           <div class="label">Label → PR ready</div>
-          <div class="value small-value">{{ time(report.leadTime.toPr.medianMs) }}</div>
-          <div class="sub">max {{ time(report.leadTime.toPr.maxMs) }}</div>
+          <div class="value small-value">{{ durationOrDash(report.leadTime.toPr.medianMs) }}</div>
+          <div class="sub">max {{ durationOrDash(report.leadTime.toPr.maxMs) }}</div>
         </div>
         <div class="card kpi">
           <div class="label">PR ready → merge</div>
-          <div class="value small-value">{{ time(report.leadTime.prWait.medianMs) }}</div>
-          <div class="sub">max {{ time(report.leadTime.prWait.maxMs) }}</div>
+          <div class="value small-value">{{ durationOrDash(report.leadTime.prWait.medianMs) }}</div>
+          <div class="sub">max {{ durationOrDash(report.leadTime.prWait.maxMs) }}</div>
         </div>
         <div class="card kpi">
           <div class="label">Closed with no merge</div>
@@ -199,9 +191,9 @@ const statRows = (s: TimeStats) => [
               </td>
               <td class="sub nowrap">{{ date(r.labeledAt) }}</td>
               <td class="sub nowrap">{{ date(r.mergedAt) }}</td>
-              <td class="num">{{ time(r.leadMs) }}</td>
-              <td class="num sub">{{ time(r.toPrMs) }}</td>
-              <td class="num sub">{{ time(r.prWaitMs) }}</td>
+              <td class="num">{{ durationOrDash(r.leadMs) }}</td>
+              <td class="num sub">{{ durationOrDash(r.toPrMs) }}</td>
+              <td class="num sub">{{ durationOrDash(r.prWaitMs) }}</td>
             </tr>
           </tbody>
         </table>
@@ -253,9 +245,7 @@ const statRows = (s: TimeStats) => [
           <div class="value" :class="{ 'value-warn': report.specReview.waitingNow.length }">
             {{ report.specReview.waitingNow.length }}
           </div>
-          <div v-if="report.specReview.waitingNow.length" class="sub">
-            longest {{ time(report.specReview.waitingNow[0]!.waitMs) }}
-          </div>
+          <div v-if="report.specReview.waitingNow.length" class="sub">longest {{ durationOrDash(longestWait) }}</div>
         </div>
       </div>
       <div v-if="report.specReview.waitingNow.length" class="card table-box wide-first">
@@ -274,7 +264,7 @@ const statRows = (s: TimeStats) => [
                 <span class="title">{{ w.title }}</span>
               </td>
               <td class="sub nowrap">{{ dateTime(w.since) }}</td>
-              <td class="num">{{ time(w.waitMs) }}</td>
+              <td class="num">{{ durationOrDash(w.waitMs) }}</td>
             </tr>
           </tbody>
         </table>

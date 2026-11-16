@@ -6,7 +6,7 @@ import { commitSpec, loadPipeline, recordDecision, recordState } from './task';
 export { closeInterruptedLogs } from './agent-step';
 export { describeInput, inputParts } from './agent-input';
 export { parseCheckFindings } from './check';
-export { type Deps, type SpecMode, type StepInput, type StepResult } from './deps';
+export type { Deps, SpecMode, StepInput, StepResult } from './deps';
 export { decideAbort } from './run-control';
 
 export function createActivities(deps: Deps) {

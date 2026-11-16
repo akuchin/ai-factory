@@ -30,6 +30,17 @@ export function ago(iso: string | null, now = Date.now()): string {
 export const time = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
+export const date = (iso: string) =>
+  new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+export const dateTime = (iso: string) =>
+  new Date(iso).toLocaleString([], {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
 export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export const taskWorkMs = (t: { runMs: number; activeRunStartedAt: string | null }, now: number): number =>

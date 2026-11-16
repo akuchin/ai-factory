@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import {
-  RETRYABLE_STATES,
-  STOPPABLE_STATES,
-  TASK_STATE_INFO,
-  taskStage,
-  type TaskDto,
-  type TaskState,
-} from '@ai-factory/shared';
+import { RETRYABLE_STATES, STOPPABLE_STATES, taskStage, type TaskDto, type TaskState } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
@@ -78,6 +71,7 @@ const attention = computed(() => ofGroup('attention'));
 const active = computed(() => ofGroup('active'));
 const done = computed(() => ofGroup('done'));
 const cancelled = computed(() => ofGroup('cancelled'));
+const queued = computed(() => active.value.filter((t) => t.state === 'queued').length);
 const running = computed(() => active.value.filter((t) => t.activeRunStartedAt).length);
 
 const LANES = [
@@ -144,6 +138,8 @@ function reviewLink(t: TaskDto): { to: string; title: string } | null {
   if (t.state === 'needs_spec_change') return { to: `/tasks/${t.id}#problem`, title: 'Decide' };
   return null;
 }
+const attentionRows = computed(() => attention.value.map((t) => ({ t, link: reviewLink(t) })));
+const tableRowLinks = computed(() => tableRows.value.map((t) => ({ t, link: reviewLink(t) })));
 const canRetry = (t: TaskDto) => RETRYABLE_STATES.includes(t.state);
 const canStop = (t: TaskDto) => STOPPABLE_STATES.includes(t.state);
 
@@ -159,8 +155,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
     <div class="head-left">
       <h1>Board</h1>
       <span class="sub summary">
-        <b>{{ running }}</b> running · <b>{{ lanes[0]!.tasks.length }}</b> queued · <b>{{ tasks.length }}</b> tasks ·
-        updates live
+        <b>{{ running }}</b> running · <b>{{ queued }}</b> queued · <b>{{ tasks.length }}</b> tasks · updates live
       </span>
     </div>
     <div class="segmented" role="group" aria-label="Board view">
@@ -184,7 +179,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
       <div v-if="attention.length === 0" class="card quiet">Nothing waits for you.</div>
       <div v-else class="attention-grid">
         <article
-          v-for="t in attention"
+          v-for="{ t, link } in attentionRows"
           :key="t.id"
           class="card attention"
           :class="{ 'attention-failed': t.state === 'failed' }"
@@ -202,9 +197,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
             waits {{ duration(waitingMs(t)) }}
           </div>
           <div class="actions attention-actions">
-            <RouterLink v-if="reviewLink(t)" :to="reviewLink(t)!.to" class="button primary">{{
-              reviewLink(t)!.title
-            }}</RouterLink>
+            <RouterLink v-if="link" :to="link.to" class="button primary">{{ link.title }}</RouterLink>
             <button v-if="canRetry(t)" class="primary" :disabled="busy && actingId === t.id" @click="act(t, 'retry')">
               Retry
             </button>
@@ -312,7 +305,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="t in tableRows" :key="t.id" :class="{ hot: group(t) === 'attention' }">
+          <tr v-for="{ t, link } in tableRowLinks" :key="t.id" :class="{ hot: group(t) === 'attention' }">
             <td class="task-cell">
               <RouterLink :to="`/tasks/${t.id}`" class="cell-title">
                 <span class="mono sub">{{ t.repo }}#{{ t.issueNumber }}</span>
@@ -345,9 +338,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
             <td class="num">{{ t.costUsd ? cost(t.costUsd) : '—' }}</td>
             <td class="num sub" :title="t.updatedAt">{{ ago(t.updatedAt, now) }}</td>
             <td class="act">
-              <RouterLink v-if="reviewLink(t)" :to="reviewLink(t)!.to" class="button primary small-btn">{{
-                reviewLink(t)!.title
-              }}</RouterLink>
+              <RouterLink v-if="link" :to="link.to" class="button primary small-btn">{{ link.title }}</RouterLink>
               <button
                 v-else-if="canRetry(t)"
                 class="primary small-btn"

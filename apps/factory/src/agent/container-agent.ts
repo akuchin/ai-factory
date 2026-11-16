@@ -16,7 +16,7 @@ import { execWithTimeout } from '../runner/exec-with-timeout';
 import type { FileBundle } from '../runner/types';
 import { AbortError } from '../util';
 import { decideOutcome, type DeclaredResult } from './outcome';
-import { AgentRunSession, makeLog, type RunLog } from './run-session';
+import { AgentRunSession, makeLog } from './run-session';
 import { shQuote } from './shell';
 import type { PromptService } from '../prompts/service';
 import {

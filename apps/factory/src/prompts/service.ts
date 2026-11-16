@@ -3,6 +3,7 @@ import Mustache from 'mustache';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { FilePromptSource, fileOf, PromptError, type PromptFile, type PromptSource } from './source';
+import { errorMessage } from '../util';
 import { LIST_ITEM_VARS, type PromptContext, PromptVars, toVars, type VarName } from './vars';
 
 /** A project cannot change these texts. */
@@ -63,8 +64,10 @@ export class PromptService {
       ...FACTORY_IDS.map((id) => factory.get(id)),
       ...ROLE_IDS.map((id) => roles.get(id)),
     ]);
+    const inputsFile = loaded.find((f) => f.id === 'inputs');
+    if (!inputsFile) throw new PromptError(`The prompt file ${fileOf('inputs')} is missing.`);
     const templates = new Map(loaded.filter((f) => f.id !== 'inputs').map((f) => [f.id, parseTemplate(f)]));
-    return new PromptService(templates, parseInputs(loaded.find((f) => f.id === 'inputs')!));
+    return new PromptService(templates, parseInputs(inputsFile));
   }
 
   render(c: PromptContext): RenderedPrompt {
@@ -111,7 +114,7 @@ function parseInputs(f: PromptFile): InputsFile & { file: PromptFile } {
   try {
     data = parseYaml(f.text);
   } catch (err) {
-    throw new PromptError(`${fileOf(f.id)} is not correct YAML: ${(err as Error).message}`);
+    throw new PromptError(`${fileOf(f.id)} is not correct YAML: ${errorMessage(err)}`);
   }
   const r = InputsFile.safeParse(data);
   if (!r.success) throw new PromptError(`${fileOf(f.id)} is not correct: ${z.prettifyError(r.error)}`);
@@ -142,14 +145,14 @@ export function parseTemplate(f: PromptFile): Template {
     throw new PromptError(`The prompt "${f.id}": start the file with a front matter: "---", description, vars, "---".`);
   let head: unknown;
   try {
-    head = parseYaml(m[1]!);
+    head = parseYaml(m[1] ?? '');
   } catch (err) {
-    throw new PromptError(`The prompt "${f.id}": the front matter is not correct YAML: ${(err as Error).message}`);
+    throw new PromptError(`The prompt "${f.id}": the front matter is not correct YAML: ${errorMessage(err)}`);
   }
   const r = FrontMatter.safeParse(head);
   if (!r.success)
     throw new PromptError(`The prompt "${f.id}": the front matter is not correct: ${z.prettifyError(r.error)}`);
-  const body = m[2]!;
+  const body = m[2] ?? '';
   const used = checkTemplate(f.id, body);
   const missing = used.filter((n) => !r.data.vars.includes(n));
   const extra = r.data.vars.filter((n) => !used.includes(n));
@@ -179,7 +182,7 @@ export function checkTemplate(id: string, text: string): string[] {
   try {
     tokens = Mustache.parse(text) as unknown as Token[];
   } catch (err) {
-    return fail(`the Mustache text is not correct: ${(err as Error).message}`);
+    return fail(`the Mustache text is not correct: ${errorMessage(err)}`);
   }
   const known = new Set(Object.keys(PromptVars.shape));
   const used: string[] = [];

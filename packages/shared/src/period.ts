@@ -42,7 +42,7 @@ export function parsePeriodEdge(text: string, edge: PeriodEdge, now: Date = new 
   const rel = RELATIVE.exec(t);
   if (rel) {
     const n = Number(rel[1]);
-    const unit = UNITS[rel[2]!];
+    const unit = UNITS[rel[2] ?? ''];
     if (!unit) return null;
     const d = new Date(now);
     if (unit === 'hour') d.setHours(d.getHours() - n);

@@ -37,7 +37,7 @@ export function priceFor(model: string | null): ModelPrice | null {
   const key = Object.keys(PRICES)
     .filter((k) => model.startsWith(k))
     .sort((a, b) => b.length - a.length)[0];
-  return key ? PRICES[key]! : null;
+  return key ? (PRICES[key] ?? null) : null;
 }
 
 export interface TokenCounts {

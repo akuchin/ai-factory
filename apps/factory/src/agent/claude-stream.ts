@@ -6,8 +6,6 @@ export interface ClaudeResult {
   subtype: string;
   text: string;
   costUsd: number;
-  numTurns: number;
-  sessionId?: string;
 }
 
 const MAX_TEXT = 4000;
@@ -138,8 +136,6 @@ export class ClaudeStreamParser {
           subtype: String(msg.subtype ?? ''),
           text: typeof msg.result === 'string' ? msg.result : '',
           costUsd: Number(msg.total_cost_usd ?? 0),
-          numTurns: Number(msg.num_turns ?? 0),
-          sessionId: typeof msg.session_id === 'string' ? msg.session_id : undefined,
         };
         events.push({ type: 'usage', usage: this.usage() });
         break;

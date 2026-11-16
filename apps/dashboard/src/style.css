@@ -259,9 +259,6 @@ th {
   font-weight: 600;
   color: var(--muted);
 }
-tr:last-child td {
-  border-bottom: 0;
-}
 
 .empty {
   color: var(--muted);
@@ -427,4 +424,7 @@ textarea {
 }
 .table-box th {
   white-space: nowrap;
+}
+tr:last-child td {
+  border-bottom: 0;
 }

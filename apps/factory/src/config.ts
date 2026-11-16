@@ -4,6 +4,7 @@ import { parse } from 'yaml';
 import { MODEL_TIERS, type ModelTier } from '@ai-factory/shared';
 import { z } from 'zod';
 import { CLAUDE_TOKEN_ENV } from './agent/claude-code';
+import { errorMessage } from './util';
 import { AGENT_CREDENTIAL_VARS } from './agent/credentials';
 import { COPILOT_TOKEN_ENV } from './agent/copilot-cli';
 
@@ -227,7 +228,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   try {
     raw = parse(readFileSync(path, 'utf8'));
   } catch (err) {
-    throw new Error(`Cannot read the configuration file ${path}: ${(err as Error).message}`);
+    throw new Error(`Cannot read the configuration file ${path}: ${errorMessage(err)}`);
   }
   const parsed = FileSchema.safeParse(raw);
   if (!parsed.success) {
@@ -262,7 +263,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     }
     const withRepos = r.with.map((w) => ({
       repo: w.repo,
-      path: w.path ?? w.repo.split('/')[1]!,
+      path: w.path ?? w.repo.split('/')[1] ?? '',
       tokenEnv: w.tokenEnv ?? r.tokenEnv,
     }));
     for (const w of withRepos) {
@@ -271,9 +272,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         throw bad(`the folder "${w.path}" of ${w.repo} is not correct. Set "path".`);
     }
     const dup = (key: 'repo' | 'path') => withRepos.find((w, i) => withRepos.findIndex((x) => x[key] === w[key]) !== i);
-    if (dup('repo')) throw bad(`${dup('repo')!.repo} is two times in the "with" list of ${r.repo}.`);
-    if (dup('path'))
-      throw bad(`two repositories in the "with" list of ${r.repo} use the folder "${dup('path')!.path}".`);
+    const dupRepo = dup('repo');
+    if (dupRepo) throw bad(`${dupRepo.repo} is two times in the "with" list of ${r.repo}.`);
+    const dupPath = dup('path');
+    if (dupPath) throw bad(`two repositories in the "with" list of ${r.repo} use the folder "${dupPath.path}".`);
     return { ...r, with: withRepos };
   });
   // The task branch is factory/<issue> in each repository of the task. Two places of one repository give

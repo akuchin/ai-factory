@@ -57,12 +57,13 @@ async function announcePullRequests(
     const created = all.filter((x) => x.created);
     if (created.length) {
       const kind = draft ? 'draft PR' : 'PR';
+      const only = created.length === 1 ? created[0] : undefined;
       const list = created.map((x) => `- ${x.repo}: ${x.url}`).join('\n');
       await github.comment(
         repo,
         task.issueNumber,
-        created.length === 1 && created[0]!.repo === task.repo
-          ? `AI Factory opened ${draft ? 'a draft PR' : 'a PR'}: ${created[0]!.url}\n\nTask page: ${taskUrl(config, task.id)}`
+        only && only.repo === task.repo
+          ? `AI Factory opened ${draft ? 'a draft PR' : 'a PR'}: ${only.url}\n\nTask page: ${taskUrl(config, task.id)}`
           : `AI Factory opened a ${kind} in each changed repository:\n\n${list}\n\nTask page: ${taskUrl(config, task.id)}`,
       );
     }
@@ -104,9 +105,9 @@ export async function openPullRequest(
       .filter((r) => r.role === 'code' && r.state === 'succeeded')
       .map((r) => ({ round: r.round, summary: r.summary ?? '' })),
     spec: await approvedSpecLink(deps, task.id, task.repo, task.branch),
-    instructions: (await store.listProblems(task.id))
-      .filter((p) => p.action === 'continue' && p.instruction)
-      .map((p) => p.instruction!),
+    instructions: (await store.listProblems(task.id)).flatMap((p) =>
+      p.action === 'continue' && p.instruction ? [p.instruction] : [],
+    ),
   };
   const opened: { repo: string; number: number; url: string; created: boolean }[] = [];
 

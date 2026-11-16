@@ -114,7 +114,11 @@ const commentOnSpec = () => addComment('', generalDraft);
 const commentOnBlock = (blockId: string) => addComment(blockId, draft);
 const removeComment = (c: SpecCommentDto) => run(() => api.removeComment(props.task.id, c.id));
 const resolveComment = (c: SpecCommentDto) => run(() => api.resolveComment(props.task.id, c.id));
-const approve = () => run(() => api.approveSpec(props.task.id, current.value!.version));
+const approve = () => {
+  const version = current.value?.version;
+  if (version === undefined) return;
+  return run(() => api.approveSpec(props.task.id, version));
+};
 const requestChanges = () => run(() => api.requestChanges(props.task.id));
 
 /** The first line of a block that says something: a diagram shows its first line after the fence. */

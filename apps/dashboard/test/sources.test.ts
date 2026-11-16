@@ -32,6 +32,11 @@ describe('dashboard sources', () => {
     expect(bad).toEqual([]);
   });
 
+  it('has no non-null assertion in a .vue file', () => {
+    const bad = vue.filter((f) => /\)!\.|\]!\./.test(f.text)).map((f) => f.name);
+    expect(bad).toEqual([]);
+  });
+
   it('defines no CSS class in the style blocks of two .vue files (R10)', () => {
     const owners = new Map<string, string[]>();
     for (const f of vue) for (const c of classesOf(styleOf(f.text))) owners.set(c, [...(owners.get(c) ?? []), f.name]);

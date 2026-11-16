@@ -74,11 +74,11 @@ export class GitMirror {
         env: { ...this.env, ...env },
         stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       });
-      if (stdin !== undefined) child.stdin!.end(stdin);
+      if (stdin !== undefined) child.stdin?.end(stdin);
       let out = '';
       let err = '';
-      child.stdout!.on('data', (c: Buffer) => (out += c.toString('utf8')));
-      child.stderr!.on('data', (c: Buffer) => (err += c.toString('utf8')));
+      child.stdout?.on('data', (c: Buffer) => (out += c.toString('utf8')));
+      child.stderr?.on('data', (c: Buffer) => (err += c.toString('utf8')));
       child.on('error', (e) => reject(new GitError(`Cannot start git: ${e.message}`, args, null)));
       child.on('close', (code) => {
         if (code === 0) resolve(out.trim());
@@ -178,7 +178,7 @@ export class GitMirror {
         .filter(Boolean)
         .map((l) => {
           const [sha, ...rest] = l.split('\t');
-          return { sha: sha!, subject: rest.join('\t') };
+          return { sha: sha ?? '', subject: rest.join('\t') };
         });
     });
   }

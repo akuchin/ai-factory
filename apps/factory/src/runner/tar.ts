@@ -10,7 +10,7 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 
 function octal(value: number, length: number): string {
-  return value.toString(8).padStart(length - 1, '0') + '\0';
+  return `${value.toString(8).padStart(length - 1, '0')}\0`;
 }
 
 function header(path: string, size: number, mode: number, type: '0' | '5'): Uint8Array {
@@ -37,7 +37,7 @@ function header(path: string, size: number, mode: number, type: '0' | '5'): Uint
   put(345, prefix);
   let sum = 0;
   for (const b of h) sum += b;
-  put(148, sum.toString(8).padStart(6, '0') + '\0 ');
+  put(148, `${sum.toString(8).padStart(6, '0')}\0 `);
   return h;
 }
 

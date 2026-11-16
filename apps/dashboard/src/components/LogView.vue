@@ -30,7 +30,7 @@ function connect(runId: string) {
     hidden.value += dropped;
     triggerRef(events);
     if (ev.type === 'usage') emit('usage', ev.usage);
-    if (follow.value) void nextTick(() => box.value?.scrollTo({ top: box.value.scrollHeight }));
+    if (follow.value) void nextTick().then(() => box.value?.scrollTo({ top: box.value.scrollHeight }));
   };
   source.addEventListener('end', () => {
     status.value = 'ended';
@@ -162,20 +162,12 @@ function kind(e: RunEvent): string {
   color: var(--log-muted);
   display: block;
 }
-.message.assistant .text {
-  color: var(--log-strong);
-}
-.message.system .text {
-  color: var(--log-system);
-  font-style: italic;
-}
 .tool-call .text {
   color: var(--log-tool);
 }
 .tool-result .text {
   color: var(--log-result);
 }
-.tool-result.failed-result .text,
 .log-error .text,
 .finished-failed .text {
   color: var(--log-error);
@@ -191,13 +183,24 @@ function kind(e: RunEvent): string {
 .finding .text {
   color: var(--log-finding);
 }
-.finding.blocking .text {
-  color: var(--log-error);
-  font-weight: 600;
-}
 .run-started .text,
 .finished-succeeded .text {
   color: var(--log-ok);
+  font-weight: 600;
+}
+/* These rules have a higher specificity (0,3,0), so they come after the rules of (0,2,0). */
+.message.assistant .text {
+  color: var(--log-strong);
+}
+.message.system .text {
+  color: var(--log-system);
+  font-style: italic;
+}
+.tool-result.failed-result .text {
+  color: var(--log-error);
+}
+.finding.blocking .text {
+  color: var(--log-error);
   font-weight: 600;
 }
 .src:empty {

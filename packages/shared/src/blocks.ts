@@ -39,7 +39,8 @@ export function splitBlocks(markdown: string): SpecBlock[] {
   };
 
   for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i]!;
+    const t = tokens[i];
+    if (!t) break;
     if (t.level !== 0 && !(t.type === 'list_item_open' && t.level === 1)) continue;
     switch (t.type) {
       case 'heading_open':
@@ -72,7 +73,8 @@ export function splitBlocks(markdown: string): SpecBlock[] {
     if (t.nesting === 1 && t.level === 0 && t.type !== 'bullet_list_open' && t.type !== 'ordered_list_open') {
       let depth = 1;
       while (depth > 0 && i + 1 < tokens.length) {
-        const n = tokens[++i]!;
+        const n = tokens[++i];
+        if (!n) break;
         depth += n.nesting;
       }
     }
@@ -89,8 +91,8 @@ export const SPEC_PREVIEW_LINES = 15;
 /** A block is never cut, so the preview can have more than maxLines lines. */
 export function previewBlockCount(blocks: SpecBlock[], maxLines = SPEC_PREVIEW_LINES): number {
   let total = 0;
-  for (let i = 0; i < blocks.length; i++) {
-    total += blocks[i]!.text.split('\n').length;
+  for (const [i, block] of blocks.entries()) {
+    total += block.text.split('\n').length;
     if (total >= maxLines) return i + 1;
   }
   return blocks.length;
