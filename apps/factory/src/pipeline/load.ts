@@ -10,7 +10,11 @@ const Step = z
     agent: z.string().min(1).optional(),
     /** The model level. factory.yaml gives the model of the level for the agent. */
     model: z.enum(MODEL_TIERS).optional(),
-    maxMinutes: z.number().positive().max(24 * 60).optional(),
+    maxMinutes: z
+      .number()
+      .positive()
+      .max(24 * 60)
+      .optional(),
     maxCostUsd: z.number().positive().max(1000).optional(),
     instructions: z.string().min(1).optional(),
     extraInstructions: z.string().min(1).optional(),
@@ -30,7 +34,10 @@ const FileSchema = z
       .string()
       .min(1)
       .refine((p) => !p.startsWith('/') && !p.split('/').includes('..'), 'use a relative path in the repository')
-      .refine((p) => !p.startsWith('.ai-factory/') && !p.startsWith('.github/'), 'the agents must not change this folder')
+      .refine(
+        (p) => !p.startsWith('.ai-factory/') && !p.startsWith('.github/'),
+        'the agents must not change this folder',
+      )
       .optional(),
     maxFixRounds: z.number().int().min(0).max(10).optional(),
     maxSpecChanges: z.number().int().min(0).max(10).optional(),
@@ -38,7 +45,12 @@ const FileSchema = z
       .object({
         /** A script in .ai-factory/ or one shell command. */
         run: z.string().min(1),
-        maxSeconds: z.number().int().positive().max(4 * 3600).default(900),
+        maxSeconds: z
+          .number()
+          .int()
+          .positive()
+          .max(4 * 3600)
+          .default(900),
       })
       .strict()
       .optional(),
@@ -100,7 +112,10 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     if (!over) return s;
     const agent = over.agent ?? s.agent;
     if (!o.agents.includes(agent)) {
-      throw new PipelineError(`${PIPELINE_PATH}: the agent "${agent}" of the step ${s.name} does not exist. Use one of: ${o.agents.join(', ')}.`);
+      throw new PipelineError(
+        `${PIPELINE_PATH}: the agent "${agent}" of the step ${s.name} does not exist. ` +
+          `Use one of: ${o.agents.join(', ')}.`,
+      );
     }
     const secrets = over.secrets ?? [];
     if (secrets.length && s.role === 'spec') {
@@ -109,7 +124,8 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     const notGranted = secrets.filter((x) => !o.grantedSecrets.includes(x));
     if (notGranted.length) {
       throw new PipelineError(
-        `${PIPELINE_PATH}: the step ${s.name} needs the secrets ${notGranted.join(', ')}, but the environment of the repository in factory.yaml does not grant them.`,
+        `${PIPELINE_PATH}: the step ${s.name} needs the secrets ${notGranted.join(', ')}, ` +
+          'but the environment of the repository in factory.yaml does not grant them.',
       );
     }
     return {
@@ -127,9 +143,11 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
   // The factory keeps the text of the script from the default branch. A change in the task branch has no effect.
   const script = async (kind: 'check' | 'prepare', s: { run: string; maxSeconds: number } | undefined) => {
     if (!s) return null;
-    if (!isScriptPath(s.run)) return { script: `#!/bin/sh\nset -e\n${s.run}\n`, source: 'command', maxSeconds: s.maxSeconds };
+    if (!isScriptPath(s.run))
+      return { script: `#!/bin/sh\nset -e\n${s.run}\n`, source: 'command', maxSeconds: s.maxSeconds };
     const text = await o.readFile(s.run);
-    if (text === null) throw new PipelineError(`${PIPELINE_PATH}: the ${kind} script ${s.run} does not exist on the default branch.`);
+    if (text === null)
+      throw new PipelineError(`${PIPELINE_PATH}: the ${kind} script ${s.run} does not exist on the default branch.`);
     return { script: text, source: s.run, maxSeconds: s.maxSeconds };
   };
   const check = await script('check', f.check);
@@ -153,7 +171,7 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
 export function slugify(title: string): string {
   const slug = title
     .normalize('NFKD')
-    .replace(/[^\x00-\x7f]/g, '')
+    .replace(/[\u0080-\uffff]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');

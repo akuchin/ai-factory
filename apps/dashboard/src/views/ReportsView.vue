@@ -64,10 +64,19 @@ async function load() {
 }
 useChanges(['tasks'], load);
 watch(() => [repo.value, fromText.value, toText.value], load);
-void api.repositories().then((list) => (repos.value = list.map((r) => r.repo))).catch(() => undefined);
+void api
+  .repositories()
+  .then((list) => (repos.value = list.map((r) => r.repo)))
+  .catch(() => undefined);
 
 const dateTime = (iso: string) =>
-  new Date(iso).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  new Date(iso).toLocaleString([], {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 const date = (iso: string) => new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
 const time = (v: number | null) => (v === null ? '—' : duration(v));
 const taskName = (t: ReportTaskRef) => (repo.value ? `#${t.issueNumber}` : `${t.repo}#${t.issueNumber}`);
@@ -93,21 +102,35 @@ const statRows = (s: TimeStats) => [
   <div class="filters-bar card">
     <div class="segmented" role="group" aria-label="Repository">
       <button :class="{ on: !repo }" :aria-pressed="!repo" @click="setQuery({ repo: null })">All repositories</button>
-      <button v-for="r in repos" :key="r" :class="{ on: repo === r }" :aria-pressed="repo === r" @click="setQuery({ repo: r })">
+      <button
+        v-for="r in repos"
+        :key="r"
+        :class="{ on: repo === r }"
+        :aria-pressed="repo === r"
+        @click="setQuery({ repo: r })"
+      >
         {{ r }}
       </button>
     </div>
     <form class="period" @submit.prevent="applyPeriod">
-      <label>From <input v-model="fromInput" placeholder="-14 days or 2026-11-01" @change="applyPeriod" /></label>
-      <label>To <input v-model="toInput" placeholder="now" @change="applyPeriod" /></label>
+      <label>From <input v-model="fromInput" placeholder="-14 days or 2026-11-01" @change="applyPeriod"></label>
+      <label>To <input v-model="toInput" placeholder="now" @change="applyPeriod"></label>
       <span class="presets">
-        <button v-for="p in PRESETS" :key="p" type="button" :class="{ on: fromText === p && !toText }" @click="preset(p)">
+        <button
+          v-for="p in PRESETS"
+          :key="p"
+          type="button"
+          :class="{ on: fromText === p && !toText }"
+          @click="preset(p)"
+        >
           {{ p.replace('-', 'Last ') }}
         </button>
       </span>
     </form>
     <div class="sub small">
-      <template v-if="period.ok">{{ dateTime(period.from.toISOString()) }} → {{ toText ? dateTime(period.to.toISOString()) : 'now' }}</template>
+      <template v-if="period.ok"
+        >{{ dateTime(period.from.toISOString()) }} → {{ toText ? dateTime(period.to.toISOString()) : 'now' }}</template
+      >
       <span v-else class="bad">{{ periodError }}</span>
     </div>
   </div>
@@ -115,7 +138,8 @@ const statRows = (s: TimeStats) => [
   <p v-if="error" class="error-box">{{ error }}</p>
   <p v-if="report && logStartsLate" class="note">
     <template v-if="report.stateLogSince">
-      The state log starts on {{ dateTime(report.stateLogSince) }}. The spec review wait and the spec rework have no data before this time.
+      The state log starts on {{ dateTime(report.stateLogSince) }}. The spec review wait and the spec rework have no
+      data before this time.
     </template>
     <template v-else>The state log is empty. The spec review wait and the spec rework have no data yet.</template>
   </p>
@@ -125,7 +149,9 @@ const statRows = (s: TimeStats) => [
     <section class="block">
       <div class="block-head">
         <h2>Lead time</h2>
-        <span class="sub hint">From the label <code>factory</code> to the merge of the PR. Only the PRs that merged in the period.</span>
+        <span class="sub hint"
+          >From the label <code>factory</code> to the merge of the PR. Only the PRs that merged in the period.</span
+        >
       </div>
       <div class="stats">
         <div class="card stat">
@@ -148,7 +174,9 @@ const statRows = (s: TimeStats) => [
         </div>
         <div class="card stat">
           <div class="label">Closed with no merge</div>
-          <div class="value" :class="{ warn: report.leadTime.closedUnmerged.length }">{{ report.leadTime.closedUnmerged.length }}</div>
+          <div class="value" :class="{ warn: report.leadTime.closedUnmerged.length }">
+            {{ report.leadTime.closedUnmerged.length }}
+          </div>
           <div class="sub">not in the lead time</div>
         </div>
         <div class="card stat">
@@ -160,12 +188,25 @@ const statRows = (s: TimeStats) => [
       <div v-if="report.leadTime.rows.length" class="card table-box">
         <table>
           <thead>
-            <tr><th>Task</th><th>PR</th><th>Labeled</th><th>Merged</th><th class="num">Lead time</th><th class="num">Label → PR ready</th><th class="num">PR ready → merge</th></tr>
+            <tr>
+              <th>Task</th>
+              <th>PR</th>
+              <th>Labeled</th>
+              <th>Merged</th>
+              <th class="num">Lead time</th>
+              <th class="num">Label → PR ready</th>
+              <th class="num">PR ready → merge</th>
+            </tr>
           </thead>
           <tbody>
             <tr v-for="r in report.leadTime.rows" :key="r.taskId">
-              <td><RouterLink :to="`/tasks/${r.taskId}`" class="mono">{{ taskName(r) }}</RouterLink> <span class="title">{{ r.title }}</span></td>
-              <td><a v-if="r.prUrl" :href="r.prUrl" target="_blank" rel="noopener" class="mono">#{{ r.prNumber }}</a></td>
+              <td>
+                <RouterLink :to="`/tasks/${r.taskId}`" class="mono">{{ taskName(r) }}</RouterLink>
+                <span class="title">{{ r.title }}</span>
+              </td>
+              <td>
+                <a v-if="r.prUrl" :href="r.prUrl" target="_blank" rel="noopener" class="mono">#{{ r.prNumber }}</a>
+              </td>
               <td class="sub nowrap">{{ date(r.labeledAt) }}</td>
               <td class="sub nowrap">{{ date(r.mergedAt) }}</td>
               <td class="num">{{ time(r.leadMs) }}</td>
@@ -178,11 +219,22 @@ const statRows = (s: TimeStats) => [
       <div v-else class="card quiet">No PR merged in the period.</div>
       <div v-if="report.leadTime.closedUnmerged.length" class="card table-box">
         <table>
-          <thead><tr><th>Closed with no merge</th><th>PR</th><th>Closed</th></tr></thead>
+          <thead>
+            <tr>
+              <th>Closed with no merge</th>
+              <th>PR</th>
+              <th>Closed</th>
+            </tr>
+          </thead>
           <tbody>
             <tr v-for="r in report.leadTime.closedUnmerged" :key="r.taskId">
-              <td><RouterLink :to="`/tasks/${r.taskId}`" class="mono">{{ taskName(r) }}</RouterLink> <span class="title">{{ r.title }}</span></td>
-              <td><a v-if="r.prUrl" :href="r.prUrl" target="_blank" rel="noopener" class="mono">#{{ r.prNumber }}</a></td>
+              <td>
+                <RouterLink :to="`/tasks/${r.taskId}`" class="mono">{{ taskName(r) }}</RouterLink>
+                <span class="title">{{ r.title }}</span>
+              </td>
+              <td>
+                <a v-if="r.prUrl" :href="r.prUrl" target="_blank" rel="noopener" class="mono">#{{ r.prNumber }}</a>
+              </td>
               <td class="sub nowrap">{{ date(r.closedAt) }}</td>
             </tr>
           </tbody>
@@ -194,7 +246,9 @@ const statRows = (s: TimeStats) => [
     <section class="block">
       <div class="block-head">
         <h2>Spec review wait</h2>
-        <span class="sub hint">The time that a spec waits in "Spec review" for a person. Only the waits that ended in the period.</span>
+        <span class="sub hint"
+          >The time that a spec waits in "Spec review" for a person. Only the waits that ended in the period.</span
+        >
       </div>
       <div class="stats">
         <div class="card stat">
@@ -207,16 +261,29 @@ const statRows = (s: TimeStats) => [
         </div>
         <div class="card stat">
           <div class="label">Waiting now</div>
-          <div class="value" :class="{ warn: report.specReview.waitingNow.length }">{{ report.specReview.waitingNow.length }}</div>
-          <div v-if="report.specReview.waitingNow.length" class="sub">longest {{ time(report.specReview.waitingNow[0]!.waitMs) }}</div>
+          <div class="value" :class="{ warn: report.specReview.waitingNow.length }">
+            {{ report.specReview.waitingNow.length }}
+          </div>
+          <div v-if="report.specReview.waitingNow.length" class="sub">
+            longest {{ time(report.specReview.waitingNow[0]!.waitMs) }}
+          </div>
         </div>
       </div>
       <div v-if="report.specReview.waitingNow.length" class="card table-box">
         <table>
-          <thead><tr><th>Waits now</th><th>Since</th><th class="num">Wait</th></tr></thead>
+          <thead>
+            <tr>
+              <th>Waits now</th>
+              <th>Since</th>
+              <th class="num">Wait</th>
+            </tr>
+          </thead>
           <tbody>
             <tr v-for="w in report.specReview.waitingNow" :key="w.taskId">
-              <td><RouterLink :to="`/tasks/${w.taskId}`" class="mono">{{ taskName(w) }}</RouterLink> <span class="title">{{ w.title }}</span></td>
+              <td>
+                <RouterLink :to="`/tasks/${w.taskId}`" class="mono">{{ taskName(w) }}</RouterLink>
+                <span class="title">{{ w.title }}</span>
+              </td>
               <td class="sub nowrap">{{ dateTime(w.since) }}</td>
               <td class="num">{{ time(w.waitMs) }}</td>
             </tr>
@@ -253,7 +320,10 @@ const statRows = (s: TimeStats) => [
           </thead>
           <tbody>
             <tr v-for="r in report.rework.rows" :key="r.taskId">
-              <td><RouterLink :to="`/tasks/${r.taskId}`" class="mono">{{ taskName(r) }}</RouterLink> <span class="title">{{ r.title }}</span></td>
+              <td>
+                <RouterLink :to="`/tasks/${r.taskId}`" class="mono">{{ taskName(r) }}</RouterLink>
+                <span class="title">{{ r.title }}</span>
+              </td>
               <td v-for="c in REWORK_CAUSES" :key="c" class="num" :class="{ sub: !r.counts[c] }">{{ r.counts[c] }}</td>
               <td class="num"><b>{{ r.total }}</b></td>
             </tr>
@@ -267,48 +337,163 @@ const statRows = (s: TimeStats) => [
 </template>
 
 <style scoped>
-.head-left { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-.filters-bar { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
-.segmented, .presets {
-  display: inline-flex; gap: 2px; padding: 3px; align-self: flex-start;
-  background: var(--surface-2); border-radius: 8px; flex-wrap: wrap;
+.head-left {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
 }
-.segmented button, .presets button {
-  border: 1px solid transparent; background: transparent; color: var(--muted);
-  padding: 5px 12px; font-weight: 500;
+.filters-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
 }
-.segmented button:hover:not(:disabled), .presets button:hover:not(:disabled) { background: transparent; color: var(--text); }
-.segmented button.on, .presets button.on { background: var(--surface); border-color: var(--border); color: var(--text); }
-.period { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.period label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.segmented,
+.presets {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  align-self: flex-start;
+  background: var(--surface-2);
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+.segmented button,
+.presets button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  padding: 5px 12px;
+  font-weight: 500;
+}
+.segmented button:hover:not(:disabled),
+.presets button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+.segmented button.on,
+.presets button.on {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+.period {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.period label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
 .period input {
-  font: inherit; width: 190px; padding: 5px 8px; border-radius: 6px;
-  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font: inherit;
+  width: 190px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
 }
-.small { font-size: 13px; }
-.bad { color: var(--bad); }
-.note { background: var(--info-soft); color: var(--info); border-radius: 6px; padding: 8px 12px; margin: 0 0 16px; }
+.small {
+  font-size: 13px;
+}
+.bad {
+  color: var(--bad);
+}
+.note {
+  background: var(--info-soft);
+  color: var(--info);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 0 0 16px;
+}
 
-.block { display: flex; flex-direction: column; gap: 10px; margin-bottom: 28px; }
-.block-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.block-head h2 { margin: 0; font-size: 16px; }
-.hint { font-size: 13px; }
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+.block-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.block-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.hint {
+  font-size: 13px;
+}
 
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
-.stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; }
-.stat .label { font-size: 12px; font-weight: 600; color: var(--muted); }
-.stat .value { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.stat .value.small-value { font-size: 18px; }
-.stat .value.warn { color: var(--warn); }
-.stat .sub { font-size: 12px; }
-.quiet { color: var(--muted); }
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+}
+.stat .label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.stat .value {
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.stat .value.small-value {
+  font-size: 18px;
+}
+.stat .value.warn {
+  color: var(--warn);
+}
+.stat .sub {
+  font-size: 12px;
+}
+.quiet {
+  color: var(--muted);
+}
 
-.table-box { padding: 0; overflow-x: auto; }
-.table-box table { min-width: 640px; }
-.table-box th, .table-box td { padding: 9px 14px; vertical-align: middle; }
-.table-box th { white-space: nowrap; }
-.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.nowrap { white-space: nowrap; }
-.title { margin-left: 6px; }
-.table-box td:first-child { min-width: 240px; }
+.table-box {
+  padding: 0;
+  overflow-x: auto;
+}
+.table-box table {
+  min-width: 640px;
+}
+.table-box th,
+.table-box td {
+  padding: 9px 14px;
+  vertical-align: middle;
+}
+.table-box th {
+  white-space: nowrap;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.title {
+  margin-left: 6px;
+}
+.table-box td:first-child {
+  min-width: 240px;
+}
 </style>

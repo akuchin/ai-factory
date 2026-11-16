@@ -135,79 +135,113 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.get('/api/health', async () => ({ ok: true }));
 
-  app.get('/api/config', async (): Promise<UiConfigDto> => ({
-    publicUrl: config.publicUrl,
-    temporalUiUrl: config.temporal.uiUrl,
-    temporalNamespace: config.temporal.namespace,
-  }));
+  app.get(
+    '/api/config',
+    async (): Promise<UiConfigDto> => ({
+      publicUrl: config.publicUrl,
+      temporalUiUrl: config.temporal.uiUrl,
+      temporalNamespace: config.temporal.namespace,
+    }),
+  );
 
   app.get('/api/tasks', async () => store.listTasks());
 
-  app.get('/api/tasks/:id', withTask(async (task, req, reply) => {
-    const [withRepos, runs, checkpointVersion, spec, specVersions, comments, problems, extra] = await Promise.all([
-      store.listTaskRepos(task.id),
-      store.listRuns(task.id),
-      store.checkpointVersion(task.id),
-      store.latestSpec(task.id),
-      store.listSpecVersions(task.id),
-      store.listComments(task.id),
-      store.listProblems(task.id),
-      store.getTaskExtra(task.id),
-    ]);
-    const detail: TaskDetailDto = { ...task, withRepos, runs, checkpointVersion, spec, specVersions, comments, problems, ...extra };
-    return detail;
-  }));
+  app.get(
+    '/api/tasks/:id',
+    withTask(async (task, req, reply) => {
+      const [withRepos, runs, checkpointVersion, spec, specVersions, comments, problems, extra] = await Promise.all([
+        store.listTaskRepos(task.id),
+        store.listRuns(task.id),
+        store.checkpointVersion(task.id),
+        store.latestSpec(task.id),
+        store.listSpecVersions(task.id),
+        store.listComments(task.id),
+        store.listProblems(task.id),
+        store.getTaskExtra(task.id),
+      ]);
+      const detail: TaskDetailDto = {
+        ...task,
+        withRepos,
+        runs,
+        checkpointVersion,
+        spec,
+        specVersions,
+        comments,
+        problems,
+        ...extra,
+      };
+      return detail;
+    }),
+  );
 
   /** The task state API. A status badge can use it later. */
-  app.get('/api/tasks/:id/state', withTask(async (task, req, reply) => {
-    const dto: TaskStateDto = {
-      id: task.id,
-      repo: task.repo,
-      issueNumber: task.issueNumber,
-      state: task.state,
-      label: TASK_STATE_INFO[task.state].label,
-      step: task.step,
-      updatedAt: task.updatedAt,
-    };
-    return dto;
-  }));
+  app.get(
+    '/api/tasks/:id/state',
+    withTask(async (task, req, reply) => {
+      const dto: TaskStateDto = {
+        id: task.id,
+        repo: task.repo,
+        issueNumber: task.issueNumber,
+        state: task.state,
+        label: TASK_STATE_INFO[task.state].label,
+        step: task.step,
+        updatedAt: task.updatedAt,
+      };
+      return dto;
+    }),
+  );
 
-  app.post('/api/tasks/:id/stop', withTask(async (task, req, reply) => {
-    if (!STOPPABLE_STATES.includes(task.state)) {
-      return reply.code(409).send({ error: `A task in the state "${task.state}" cannot stop.` });
-    }
-    await temporal.workflow.getHandle(task.workflowId).signal(stopSignal);
-    return { ok: true };
-  }));
+  app.post(
+    '/api/tasks/:id/stop',
+    withTask(async (task, req, reply) => {
+      if (!STOPPABLE_STATES.includes(task.state)) {
+        return reply.code(409).send({ error: `A task in the state "${task.state}" cannot stop.` });
+      }
+      await temporal.workflow.getHandle(task.workflowId).signal(stopSignal);
+      return { ok: true };
+    }),
+  );
 
-  app.post('/api/tasks/:id/retry', withTask(async (task, req, reply) => {
-    if (!RETRYABLE_STATES.includes(task.state)) {
-      return reply.code(409).send({ error: `A task in the state "${task.state}" cannot retry.` });
-    }
-    await temporal.workflow.getHandle(task.workflowId).signal(retrySignal);
-    return { ok: true };
-  }));
+  app.post(
+    '/api/tasks/:id/retry',
+    withTask(async (task, req, reply) => {
+      if (!RETRYABLE_STATES.includes(task.state)) {
+        return reply.code(409).send({ error: `A task in the state "${task.state}" cannot retry.` });
+      }
+      await temporal.workflow.getHandle(task.workflowId).signal(retrySignal);
+      return { ok: true };
+    }),
+  );
 
-  app.post('/api/tasks/:id/cancel', withTask(async (task, req, reply) => {
-    if (!CANCELLABLE_STATES.includes(task.state)) {
-      return reply.code(409).send({ error: `A task in the state "${task.state}" cannot be cancelled.` });
-    }
-    await temporal.workflow.getHandle(task.workflowId).signal(cancelSignal);
-    return { ok: true };
-  }));
+  app.post(
+    '/api/tasks/:id/cancel',
+    withTask(async (task, req, reply) => {
+      if (!CANCELLABLE_STATES.includes(task.state)) {
+        return reply.code(409).send({ error: `A task in the state "${task.state}" cannot be cancelled.` });
+      }
+      await temporal.workflow.getHandle(task.workflowId).signal(cancelSignal);
+      return { ok: true };
+    }),
+  );
 
   // Spec review. The login mode "none" has one user: "you".
-  const badBody = (reply: FastifyReply, error: z.ZodError) =>
-    reply.code(400).send({ error: `Wrong request body: ${error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ')}.` });
+  const badBody = (reply: FastifyReply, error: z.ZodError) => {
+    const issues = error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
+    return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
+  };
 
-  app.post('/api/tasks/:id/comments', withTask(async (task, req, reply) => {
-    if (task.state !== 'spec_review') return reply.code(409).send({ error: 'Comments are possible only during the spec review.' });
-    const parsed = NewCommentBody.safeParse(req.body ?? {});
-    if (!parsed.success) return badBody(reply, parsed.error);
-    const checked = await checkNewComment(parsed.data, (v) => store.getSpecVersion(task.id, v));
-    if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
-    return store.addComment({ taskId: task.id, ...checked.comment, author: 'you' });
-  }));
+  app.post(
+    '/api/tasks/:id/comments',
+    withTask(async (task, req, reply) => {
+      if (task.state !== 'spec_review')
+        return reply.code(409).send({ error: 'Comments are possible only during the spec review.' });
+      const parsed = NewCommentBody.safeParse(req.body ?? {});
+      if (!parsed.success) return badBody(reply, parsed.error);
+      const checked = await checkNewComment(parsed.data, (v) => store.getSpecVersion(task.id, v));
+      if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
+      return store.addComment({ taskId: task.id, ...checked.comment, author: 'you' });
+    }),
+  );
 
   const commentIds = (req: FastifyRequest) => {
     const p = req.params as { id?: string; commentId?: string };
@@ -232,48 +266,65 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     return { ok: true };
   });
 
-  app.post('/api/tasks/:id/spec/approve', withTask(async (task, req, reply) => {
-    if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
-    const parsed = ApproveSpecBody.safeParse(req.body ?? {});
-    if (!parsed.success) return badBody(reply, parsed.error);
-    const { version } = parsed.data;
-    const latest = await store.latestSpec(task.id);
-    if (!latest || latest.version !== version) {
-      return reply.code(409).send({ error: `Only the last version (v${latest?.version ?? 0}) can be approved. Reload the page.` });
-    }
-    await temporal.workflow.getHandle(task.workflowId).signal(approveSpecSignal, { version });
-    return { ok: true };
-  }));
+  app.post(
+    '/api/tasks/:id/spec/approve',
+    withTask(async (task, req, reply) => {
+      if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
+      const parsed = ApproveSpecBody.safeParse(req.body ?? {});
+      if (!parsed.success) return badBody(reply, parsed.error);
+      const { version } = parsed.data;
+      const latest = await store.latestSpec(task.id);
+      if (!latest || latest.version !== version) {
+        return reply
+          .code(409)
+          .send({ error: `Only the last version (v${latest?.version ?? 0}) can be approved. Reload the page.` });
+      }
+      await temporal.workflow.getHandle(task.workflowId).signal(approveSpecSignal, { version });
+      return { ok: true };
+    }),
+  );
 
-  app.post('/api/tasks/:id/spec/request-changes', withTask(async (task, req, reply) => {
-    if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
-    if ((await store.openComments(task.id)).length === 0) {
-      return reply.code(409).send({ error: 'Add one or more comments first.' });
-    }
-    await temporal.workflow.getHandle(task.workflowId).signal(requestChangesSignal);
-    return { ok: true };
-  }));
+  app.post(
+    '/api/tasks/:id/spec/request-changes',
+    withTask(async (task, req, reply) => {
+      if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
+      if ((await store.openComments(task.id)).length === 0) {
+        return reply.code(409).send({ error: 'Add one or more comments first.' });
+      }
+      await temporal.workflow.getHandle(task.workflowId).signal(requestChangesSignal);
+      return { ok: true };
+    }),
+  );
 
-  app.post('/api/tasks/:id/problem/resolve', withTask(async (task, req, reply) => {
-    if (task.state !== 'needs_spec_change') return reply.code(409).send({ error: 'The task does not wait for a decision.' });
-    const parsed = ResolveProblemBody.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      const actionWrong = parsed.error.issues.some((i) => i.path[0] === 'action');
-      return actionWrong ? reply.code(400).send({ error: 'Use the action "change_spec" or "continue".' }) : badBody(reply, parsed.error);
-    }
-    const { action } = parsed.data;
-    const instruction = (parsed.data.instruction ?? '').trim();
-    if (action === 'continue' && !instruction) return reply.code(400).send({ error: 'Write the instruction for the agent.' });
-    const { pipeline, specChanges } = await store.getTaskExtra(task.id);
-    if (action === 'change_spec' && pipeline && specChanges >= pipeline.maxSpecChanges) {
-      return reply.code(409).send({ error: `The spec changed ${specChanges} times. The limit is ${pipeline.maxSpecChanges}.` });
-    }
-    await temporal.workflow.getHandle(task.workflowId).signal(resolveProblemSignal, {
-      action,
-      instruction: action === 'continue' ? instruction.slice(0, 10000) : null,
-    });
-    return { ok: true };
-  }));
+  app.post(
+    '/api/tasks/:id/problem/resolve',
+    withTask(async (task, req, reply) => {
+      if (task.state !== 'needs_spec_change')
+        return reply.code(409).send({ error: 'The task does not wait for a decision.' });
+      const parsed = ResolveProblemBody.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        const actionWrong = parsed.error.issues.some((i) => i.path[0] === 'action');
+        return actionWrong
+          ? reply.code(400).send({ error: 'Use the action "change_spec" or "continue".' })
+          : badBody(reply, parsed.error);
+      }
+      const { action } = parsed.data;
+      const instruction = (parsed.data.instruction ?? '').trim();
+      if (action === 'continue' && !instruction)
+        return reply.code(400).send({ error: 'Write the instruction for the agent.' });
+      const { pipeline, specChanges } = await store.getTaskExtra(task.id);
+      if (action === 'change_spec' && pipeline && specChanges >= pipeline.maxSpecChanges) {
+        return reply
+          .code(409)
+          .send({ error: `The spec changed ${specChanges} times. The limit is ${pipeline.maxSpecChanges}.` });
+      }
+      await temporal.workflow.getHandle(task.workflowId).signal(resolveProblemSignal, {
+        action,
+        instruction: action === 'continue' ? instruction.slice(0, 10000) : null,
+      });
+      return { ok: true };
+    }),
+  );
 
   /** The live log of one run. Reconnects send Last-Event-ID, and the stream continues after that event. */
   app.get('/api/runs/:runId/events', async (req, reply) => {
@@ -281,7 +332,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     const run = await store.getRun(runId);
     if (!run) return reply.code(404).send({ error: 'Run not found.' });
     const header = req.headers['last-event-id'];
-    const after = Number((Array.isArray(header) ? header[0] : header) ?? (req.query as { after?: string }).after ?? 0) || 0;
+    const after =
+      Number((Array.isArray(header) ? header[0] : header) ?? (req.query as { after?: string }).after ?? 0) || 0;
 
     const stream = sse(reply, req);
     const tail = new LogTail(run.logPath);
@@ -338,7 +390,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   /**
    * The process facts for the "Reports" page. No repo: all repositories.
-   * from and to: a date, an ISO time, or a time before now, for example "-14 days". The default period is the last 30 days.
+   * from and to: a date, an ISO time, or a time before now, for example "-14 days". The default period is the last 30
+   * days.
    */
   app.get('/api/reports/flow', async (req, reply) => {
     const q = req.query as { repo?: string; from?: string; to?: string };

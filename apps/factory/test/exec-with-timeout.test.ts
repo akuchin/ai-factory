@@ -8,20 +8,33 @@ const ws = { id: 'w', runner: 'r', runId: 'x' } as Workspace;
 
 type ExecFn = (opts: ExecOptions) => Promise<{ exitCode: number }>;
 const fake = (fn: ExecFn) => ({ exec: (_w: Workspace, _c: string[], o: ExecOptions) => fn(o) }) as unknown as Runner;
-const waitAbort = (o: ExecOptions) => new Promise<void>((resolve) => o.signal.addEventListener('abort', () => resolve()));
+const waitAbort = (o: ExecOptions) =>
+  new Promise<void>((resolve) => o.signal.addEventListener('abort', () => resolve()));
 
 function setup() {
   const logs: { level: string; text: string }[] = [];
-  const emit = ((_k: string, e: { level: string; text: string }) => logs.push({ level: e.level, text: e.text })) as unknown as Emit;
+  const emit = ((_k: string, e: { level: string; text: string }) =>
+    logs.push({ level: e.level, text: e.text })) as unknown as Emit;
   return { logs, emit };
 }
-const base = (emit: Emit, signal = new AbortController().signal) => ({ maxSeconds: 60, signal, emit, prefix: 'check', tailLines: 200 });
+const base = (emit: Emit, signal = new AbortController().signal) => ({
+  maxSeconds: 60,
+  signal,
+  emit,
+  prefix: 'check',
+  tailLines: 200,
+});
 
 describe('execWithTimeout', () => {
   it('returns the exit code', async () => {
     const { emit } = setup();
     for (const code of [0, 3]) {
-      const r = await execWithTimeout(fake(async () => ({ exitCode: code })), ws, ['x'], base(emit));
+      const r = await execWithTimeout(
+        fake(async () => ({ exitCode: code })),
+        ws,
+        ['x'],
+        base(emit),
+      );
       expect(r).toMatchObject({ exitCode: code, timedOut: false });
     }
   });
@@ -76,8 +89,20 @@ describe('execWithTimeout', () => {
   it('throws when the parent signal aborts', async () => {
     const { emit } = setup();
     const cases: [Runner, unknown][] = [
-      [fake(async (o) => { await waitAbort(o); throw new Error('killed'); }), /killed/],
-      [fake(async (o) => { await waitAbort(o); return { exitCode: 137 }; }), AbortError],
+      [
+        fake(async (o) => {
+          await waitAbort(o);
+          throw new Error('killed');
+        }),
+        /killed/,
+      ],
+      [
+        fake(async (o) => {
+          await waitAbort(o);
+          return { exitCode: 137 };
+        }),
+        AbortError,
+      ],
     ];
     for (const [run, expected] of cases) {
       const parent = new AbortController();
@@ -89,7 +114,16 @@ describe('execWithTimeout', () => {
 
   it('throws an exec error without a time limit', async () => {
     const { emit } = setup();
-    await expect(execWithTimeout(fake(async () => { throw new Error('boom'); }), ws, ['x'], base(emit))).rejects.toThrow('boom');
+    await expect(
+      execWithTimeout(
+        fake(async () => {
+          throw new Error('boom');
+        }),
+        ws,
+        ['x'],
+        base(emit),
+      ),
+    ).rejects.toThrow('boom');
   });
 
   it('removes its listener from the parent signal', async () => {
@@ -100,10 +134,28 @@ describe('execWithTimeout', () => {
     const sig = parent.signal;
     const add = sig.addEventListener.bind(sig);
     const rem = sig.removeEventListener.bind(sig);
-    sig.addEventListener = ((...a: Parameters<typeof add>) => { added++; add(...a); }) as typeof add;
-    sig.removeEventListener = ((...a: Parameters<typeof rem>) => { removed++; rem(...a); }) as typeof rem;
-    await execWithTimeout(fake(async () => ({ exitCode: 0 })), ws, ['x'], base(emit, sig));
-    await execWithTimeout(fake(async () => { throw new Error('x'); }), ws, ['x'], base(emit, sig)).catch(() => {});
+    sig.addEventListener = ((...a: Parameters<typeof add>) => {
+      added++;
+      add(...a);
+    }) as typeof add;
+    sig.removeEventListener = ((...a: Parameters<typeof rem>) => {
+      removed++;
+      rem(...a);
+    }) as typeof rem;
+    await execWithTimeout(
+      fake(async () => ({ exitCode: 0 })),
+      ws,
+      ['x'],
+      base(emit, sig),
+    );
+    await execWithTimeout(
+      fake(async () => {
+        throw new Error('x');
+      }),
+      ws,
+      ['x'],
+      base(emit, sig),
+    ).catch(() => {});
     expect(added).toBe(2);
     expect(removed).toBe(2);
   });

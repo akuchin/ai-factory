@@ -61,7 +61,11 @@ describe('SimulatedAgent', () => {
     readAt: new Date().toISOString(),
   });
 
-  async function run(role: 'spec' | 'code' | 'review' | 'qa', body: string, extra: { round?: number; previousOutcomes?: never[] | ('failed')[]; checkpoint?: Uint8Array } = {}) {
+  async function run(
+    role: 'spec' | 'code' | 'review' | 'qa',
+    body: string,
+    extra: { round?: number; previousOutcomes?: never[] | 'failed'[]; checkpoint?: Uint8Array } = {},
+  ) {
     const runner = new SimulatedRunner('sim', 'local', 1);
     const events: string[] = [];
     const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
@@ -119,8 +123,24 @@ describe('SimulatedAgent', () => {
     const ac = new AbortController();
     const p = defaultPipeline('simulated');
     const promise = new SimulatedAgent(5).run(
-      { taskId: 1, runId: 'r', step: p.code, round: 0, attempt: 1, previousOutcomes: [], issue: issue(''), checkpoint: null, findings: [], spec: null,
-        comments: [], problem: null, specBase: null, instruction: null, check: null, prepare: null },
+      {
+        taskId: 1,
+        runId: 'r',
+        step: p.code,
+        round: 0,
+        attempt: 1,
+        previousOutcomes: [],
+        issue: issue(''),
+        checkpoint: null,
+        findings: [],
+        spec: null,
+        comments: [],
+        problem: null,
+        specBase: null,
+        instruction: null,
+        check: null,
+        prepare: null,
+      },
       { runner, workspace: ws, emit: () => undefined, signal: ac.signal },
     );
     setTimeout(() => ac.abort(), 50);

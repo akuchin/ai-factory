@@ -67,12 +67,45 @@ const TONE: Record<CheckStatus, string> = { ok: 'ok', fail: 'bad', note: 'info',
 </template>
 
 <style scoped>
-.repo { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
-.head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.head h2 { margin: 0; }
-.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.checks li { display: flex; gap: 10px; align-items: flex-start; }
-.icon { width: 22px; height: 22px; justify-content: center; padding: 0; font-weight: 700; }
-.small { font-size: 12.5px; }
-.bad { color: var(--bad); }
+.repo {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.head h2 {
+  margin: 0;
+}
+.checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.checks li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.icon {
+  width: 22px;
+  height: 22px;
+  justify-content: center;
+  padding: 0;
+  font-weight: 700;
+}
+.small {
+  font-size: 12.5px;
+}
+.bad {
+  color: var(--bad);
+}
 </style>

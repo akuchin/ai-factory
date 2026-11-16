@@ -27,7 +27,9 @@ export interface PrBodyInput {
 }
 
 /** The evidence for the PR: the last successful code run with evidence, and the QA run of its round. */
-export function prEvidence(runs: { role: string; round: number; state: string; evidence: string | null }[]): { title: string; text: string }[] {
+export function prEvidence(
+  runs: { role: string; round: number; state: string; evidence: string | null }[],
+): { title: string; text: string }[] {
   const ok = runs.filter((r) => r.state === 'succeeded' && r.evidence?.trim());
   const code = ok.filter((r) => r.role === 'code').at(-1);
   if (!code) return [];
@@ -50,10 +52,15 @@ export function prBody(p: PrBodyInput): string {
   const notes = p.findings.filter((f) => f.severity !== 'blocking');
   const parts: string[] = [];
 
-  parts.push(p.partOf ? `Part of ${p.partOf}. The PR of the main repository closes the issue.` : `Closes #${p.issueNumber}.`);
+  parts.push(
+    p.partOf ? `Part of ${p.partOf}. The PR of the main repository closes the issue.` : `Closes #${p.issueNumber}.`,
+  );
   parts.push(`Task page: ${p.taskUrl}`);
   if (p.draft) {
-    parts.push('> [!WARNING]\n> The review round limit is reached. The PR is a draft. A person must decide about the open findings.');
+    parts.push(
+      '> [!WARNING]\n' +
+        '> The review round limit is reached. The PR is a draft. A person must decide about the open findings.',
+    );
   }
   if (p.spec) {
     const file = p.spec.url ? `[\`${p.spec.path}\`](${p.spec.url})` : `\`${p.spec.path}\``;
@@ -65,7 +72,9 @@ export function prBody(p: PrBodyInput): string {
   const [main, ...fixes] = p.codeSummaries.filter((c) => c.summary.trim());
   if (main) parts.push(`## Summary\n\n${main.summary}`);
   if (fixes.length) {
-    parts.push(`## Fix rounds\n\n${fixes.map((c) => `- Round ${c.round}: ${c.summary.replace(/\s+/g, ' ').trim()}`).join('\n')}`);
+    parts.push(
+      `## Fix rounds\n\n${fixes.map((c) => `- Round ${c.round}: ${c.summary.replace(/\s+/g, ' ').trim()}`).join('\n')}`,
+    );
   }
   if (p.instructions.length) {
     const items = p.instructions.map((t) => `- Instruction of a person: ${t.replace(/\s+/g, ' ').trim()}`).join('\n');

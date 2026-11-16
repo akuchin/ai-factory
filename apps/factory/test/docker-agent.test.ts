@@ -70,7 +70,11 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   const repoSettings = { repo: 'owner/demo', tokenEnv: 'TEST_GITHUB_TOKEN' };
   const toolsSettings = { repo: 'owner/tools', tokenEnv: 'TEST_GITHUB_TOKEN' };
   let toolsOrigin: string;
-  const agent = new ClaudeCodeAgent({ models: CLAUDE_MODELS, credentialEnv: ['TEST_CLAUDE_TOKEN'], image: IMAGE }, prompts, env);
+  const agent = new ClaudeCodeAgent(
+    { models: CLAUDE_MODELS, credentialEnv: ['TEST_CLAUDE_TOKEN'], image: IMAGE },
+    prompts,
+    env,
+  );
 
   beforeAll(() => {
     const b64 = Buffer.from(FAKE_CLAUDE).toString('base64');
@@ -89,7 +93,9 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     execFileSync('git', ['init', '-q', '-b', 'trunk', toolsOrigin]);
     writeFileSync(join(toolsOrigin, 'README.md'), '# Tools\n');
     execFileSync('git', ['add', '.'], { cwd: toolsOrigin });
-    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'Tools'], { cwd: toolsOrigin });
+    execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'Tools'], {
+      cwd: toolsOrigin,
+    });
     mirror = new GitMirror(join(dir, 'data'), env, (repo) => (repo === 'owner/tools' ? toolsOrigin : origin));
   }, 120_000);
 
@@ -97,7 +103,10 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function runStep(role: 'code' | 'review', opts: { branch?: string; withTools?: boolean; prepare?: string; secrets?: StepSecrets } = {}) {
+  async function runStep(
+    role: 'code' | 'review',
+    opts: { branch?: string; withTools?: boolean; prepare?: string; secrets?: StepSecrets } = {},
+  ) {
     const p = defaultPipeline('claude-code');
     const step = role === 'code' ? p.code : p.checks[0]!;
     const { defaultBranch, baseSha } = await mirror.fetch(repoSettings);
@@ -107,7 +116,13 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       const f = await mirror.fetch(toolsSettings);
       const tip = await mirror.tip(toolsSettings.repo, branch);
       const refs = [`refs/remotes/origin/${f.defaultBranch}`, ...(tip ? [`refs/heads/${branch}`] : [])];
-      withCheckouts.push({ repo: toolsSettings.repo, path: 'tools', bundle: await mirror.bundle(toolsSettings.repo, refs), ...f, branchTip: tip });
+      withCheckouts.push({
+        repo: toolsSettings.repo,
+        path: 'tools',
+        bundle: await mirror.bundle(toolsSettings.repo, refs),
+        ...f,
+        branchTip: tip,
+      });
     }
     const branchTip = await mirror.tip(repoSettings.repo, branch);
     const refs = [`refs/remotes/origin/${defaultBranch}`, ...(branchTip ? [`refs/heads/${branch}`] : [])];
@@ -127,7 +142,15 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       round: 0,
       attempt: 1,
       previousOutcomes: [],
-      issue: { repo: 'owner/demo', number: 14, title: 'Add hello', body: 'Add hello.txt', url: 'https://example.com/14', comments: [], readAt: '' },
+      issue: {
+        repo: 'owner/demo',
+        number: 14,
+        title: 'Add hello',
+        body: 'Add hello.txt',
+        url: 'https://example.com/14',
+        comments: [],
+        readAt: '',
+      },
       checkpoint: null,
       comments: [],
       problem: null,
@@ -143,7 +166,12 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     const events: EventBody[] = [];
     const ws = await runner.start({ taskId: 1, runId: input.runId, image: IMAGE, env: {} }, (_s, e) => events.push(e));
     try {
-      const result = await agent.run(input, { runner, workspace: ws, emit: (_s, e) => events.push(e), signal: new AbortController().signal });
+      const result = await agent.run(input, {
+        runner,
+        workspace: ws,
+        emit: (_s, e) => events.push(e),
+        signal: new AbortController().signal,
+      });
       // After the run, the secret files and their copies in /work/in must not exist.
       const left = await runner.exec(ws, ['sh', '-c', 'test ! -e /home/agent/.edgerc && test ! -e /work/in/secrets'], {
         signal: new AbortController().signal,
@@ -169,9 +197,15 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     const commits = await mirror.log(repoSettings.repo, 'refs/remotes/origin/main', branch);
     expect(commits.map((c) => c.subject)).toEqual(['Add hello.txt', 'Add the changes that the agent did not commit']);
     expect(commits.at(-1)!.sha).toBe(head);
-    const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/main..${head}`], { cwd: mirror.path(repoSettings.repo) }).toString();
+    const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/main..${head}`], {
+      cwd: mirror.path(repoSettings.repo),
+    }).toString();
     expect(messages).not.toMatch(/co-authored-by/i);
-    const author = execFileSync('git', ['log', '-1', '--format=%an <%ae>', head], { cwd: mirror.path(repoSettings.repo) }).toString().trim();
+    const author = execFileSync('git', ['log', '-1', '--format=%an <%ae>', head], {
+      cwd: mirror.path(repoSettings.repo),
+    })
+      .toString()
+      .trim();
     expect(author).toBe('Factory Test <factory@example.com>');
   }, 120_000);
 
@@ -196,7 +230,9 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
 
     // The main repository does not take the files of the checkout.
     const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
-    const mainFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/main...${head}`], { cwd: mirror.path(repoSettings.repo) })
+    const mainFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/main...${head}`], {
+      cwd: mirror.path(repoSettings.repo),
+    })
       .toString()
       .split('\n')
       .filter(Boolean);
@@ -209,7 +245,9 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     const commits = await mirror.log(toolsSettings.repo, 'refs/remotes/origin/trunk', branch);
     expect(commits.map((c) => c.subject)).toEqual(['Add tool.txt', 'Add the changes that the agent did not commit']);
     expect(commits.at(-1)!.sha).toBe(toolsHead);
-    const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/trunk..${toolsHead}`], { cwd: mirror.path(toolsSettings.repo) }).toString();
+    const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/trunk..${toolsHead}`], {
+      cwd: mirror.path(toolsSettings.repo),
+    }).toString();
     expect(messages).not.toMatch(/co-authored-by/i);
   }, 120_000);
 
@@ -227,10 +265,14 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(events.some((e) => e.type === 'log' && e.text === '[prepare] prepared')).toBe(true);
 
     const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
-    const mainFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/main...${head}`], { cwd: mirror.path(repoSettings.repo) }).toString();
+    const mainFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/main...${head}`], {
+      cwd: mirror.path(repoSettings.repo),
+    }).toString();
     expect(mainFiles).not.toContain('deps/');
     const toolsHead = await mirror.importBranch(toolsSettings.repo, result.withBundles!['owner/tools']!, branch);
-    const toolsFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/trunk...${toolsHead}`], { cwd: mirror.path(toolsSettings.repo) }).toString();
+    const toolsFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/trunk...${toolsHead}`], {
+      cwd: mirror.path(toolsSettings.repo),
+    }).toString();
     expect(toolsFiles).not.toContain('deps/');
   }, 120_000);
 
@@ -253,7 +295,8 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       files: [{ secret: 'akamai-edgerc', path: '/home/agent/.edgerc', content: new TextEncoder().encode(edgerc) }],
       env: { TEST_API_TOKEN: 'api-token-value' },
     };
-    const prepare = 'stat -c "%a" /home/agent/.edgerc > /work/out/prepared-file.txt\necho "$TEST_API_TOKEN" > /work/out/prepared-env.txt';
+    const prepare =
+      'stat -c "%a" /home/agent/.edgerc > /work/out/prepared-file.txt\necho "$TEST_API_TOKEN" > /work/out/prepared-env.txt';
     const { result, secretsLeft } = await runStep('code', { branch: 'factory/19', prepare, secrets });
     expect(result.error).toBeUndefined();
     const text = (name: string) => new TextDecoder().decode(result.outputs[`out/${name}`]!);

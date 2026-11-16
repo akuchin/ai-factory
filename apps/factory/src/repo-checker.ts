@@ -48,15 +48,25 @@ export class RepoChecker {
       try {
         await store.setRepoChecks(
           r.repo,
-          await github.check(r, async (text, read) => {
-            try {
-              await buildPipeline(text, { defaultAgent: agentFor(config, r), agents: agentNames, readFile: read, source: 'check', grantedSecrets: grantedSecrets(config, r) });
-              return null;
-            } catch (err) {
-              if (err instanceof PipelineError) return err.message;
-              throw err;
-            }
-          }, r.with),
+          await github.check(
+            r,
+            async (text, read) => {
+              try {
+                await buildPipeline(text, {
+                  defaultAgent: agentFor(config, r),
+                  agents: agentNames,
+                  readFile: read,
+                  source: 'check',
+                  grantedSecrets: grantedSecrets(config, r),
+                });
+                return null;
+              } catch (err) {
+                if (err instanceof PipelineError) return err.message;
+                throw err;
+              }
+            },
+            r.with,
+          ),
         );
       } catch (err) {
         log('checks', `${r.repo}: ${errorMessage(err)}`);

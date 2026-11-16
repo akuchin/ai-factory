@@ -30,7 +30,11 @@ const ALLOWED_WRITES = new Set([
 export const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
 
 /** fetch with a time limit. It keeps the signal of the caller, if there is one. */
-export function fetchWithTimeout(url: string | URL | Request, init: RequestInit = {}, timeoutMs = GITHUB_REQUEST_TIMEOUT_MS): Promise<Response> {
+export function fetchWithTimeout(
+  url: string | URL | Request,
+  init: RequestInit = {},
+  timeoutMs = GITHUB_REQUEST_TIMEOUT_MS,
+): Promise<Response> {
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   return fetch(url, { ...init, signal }).catch((err: unknown) => {
@@ -56,8 +60,11 @@ export class GitHubClient {
     if (!token) throw new Error(`The environment variable ${r.tokenEnv} is not set.`);
     const cached = this.clients.get(r.repo);
     if (cached && cached.token === token) return cached.octokit;
-    const octokit = new Octokit({ auth: token, userAgent: 'ai-factory',
-      // @octokit/request 10 uses fetch and ignores "timeout". Without a limit, a lost connection hangs the poller for hours.
+    const octokit = new Octokit({
+      auth: token,
+      userAgent: 'ai-factory',
+      // @octokit/request 10 uses fetch and ignores "timeout". Without a limit, a lost connection hangs the poller for
+      // hours.
       request: { fetch: fetchWithTimeout },
       // A 404 is a normal answer for the checks. Do not write each request to the log.
       log: { debug: () => {}, info: () => {}, warn: console.warn, error: console.error },
@@ -85,9 +92,7 @@ export class GitHubClient {
       labels: r.label,
       per_page: 100,
     });
-    return items
-      .filter((i) => !i.pull_request)
-      .map((i) => ({ number: i.number, title: i.title, url: i.html_url }));
+    return items.filter((i) => !i.pull_request).map((i) => ({ number: i.number, title: i.title, url: i.html_url }));
   }
 
   /**
@@ -96,7 +101,11 @@ export class GitHubClient {
    */
   async labeledAt(r: RepoSettings, number: number, notAfter: Date): Promise<Date | null> {
     const gh = this.client(r);
-    const events = await gh.paginate(gh.issues.listEvents, { ...this.split(r.repo), issue_number: number, per_page: 100 });
+    const events = await gh.paginate(gh.issues.listEvents, {
+      ...this.split(r.repo),
+      issue_number: number,
+      per_page: 100,
+    });
     return lastLabeledAt(events, r.label, notAfter);
   }
 
@@ -112,14 +121,22 @@ export class GitHubClient {
   async issueSnapshot(r: RepoSettings, number: number): Promise<IssueSnapshot> {
     const gh = this.client(r);
     const { data: issue } = await gh.issues.get({ ...this.split(r.repo), issue_number: number });
-    const comments = await gh.paginate(gh.issues.listComments, { ...this.split(r.repo), issue_number: number, per_page: 100 });
+    const comments = await gh.paginate(gh.issues.listComments, {
+      ...this.split(r.repo),
+      issue_number: number,
+      per_page: 100,
+    });
     return {
       repo: r.repo,
       number,
       title: issue.title,
       body: issue.body ?? '',
       url: issue.html_url,
-      comments: comments.map((c) => ({ author: c.user?.login ?? 'unknown', body: c.body ?? '', createdAt: c.created_at })),
+      comments: comments.map((c) => ({
+        author: c.user?.login ?? 'unknown',
+        body: c.body ?? '',
+        createdAt: c.created_at,
+      })),
       readAt: new Date().toISOString(),
     };
   }
@@ -192,7 +209,13 @@ export class GitHubClient {
   ): Promise<{ number: number; url: string; created: boolean }> {
     const gh = this.client(r);
     const { owner, repo } = this.split(r.repo);
-    const { data: open } = await gh.pulls.list({ owner, repo, state: 'open', head: `${owner}:${pr.head}`, per_page: 1 });
+    const { data: open } = await gh.pulls.list({
+      owner,
+      repo,
+      state: 'open',
+      head: `${owner}:${pr.head}`,
+      per_page: 1,
+    });
     const existing = open[0];
     if (existing) {
       await gh.pulls.update({ owner, repo, pull_number: existing.number, title: pr.title, body: pr.body });
@@ -255,7 +278,8 @@ export class GitHubClient {
       }
     } catch (err) {
       access.status = 'fail';
-      access.detail = httpStatus(err) === 404 ? 'The repository is not found or the token has no access.' : errorMessage(err);
+      access.detail =
+        httpStatus(err) === 404 ? 'The repository is not found or the token has no access.' : errorMessage(err);
       return checks;
     }
 
@@ -317,7 +341,12 @@ export class GitHubClient {
 
   /** The tokens of the "with" repositories can read and push each repository, and can open PRs. */
   private async checkWith(withRepos: { repo: string; tokenEnv: string }[], label: string): Promise<RepoCheck> {
-    const check: RepoCheck = { id: 'with_access', title: 'The tokens have access to the "with" repositories', status: 'ok', detail: '' };
+    const check: RepoCheck = {
+      id: 'with_access',
+      title: 'The tokens have access to the "with" repositories',
+      status: 'ok',
+      detail: '',
+    };
     const lines: string[] = [];
     for (const w of withRepos) {
       if (!this.env[w.tokenEnv]) {
@@ -335,7 +364,9 @@ export class GitHubClient {
         lines.push(`${w.repo}: ${push === false ? 'read only' : 'access'}.${prs ? ` ${prs}` : ''}`);
       } catch (err) {
         check.status = 'fail';
-        lines.push(`${w.repo}: ${httpStatus(err) === 404 ? 'not found, or the token has no access' : errorMessage(err)}.`);
+        lines.push(
+          `${w.repo}: ${httpStatus(err) === 404 ? 'not found, or the token has no access' : errorMessage(err)}.`,
+        );
       }
     }
     check.detail = lines.join(' ');
@@ -359,5 +390,7 @@ export function lastLabeledAt(
 }
 
 function httpStatus(err: unknown): number | undefined {
-  return typeof err === 'object' && err !== null && 'status' in err ? Number((err as { status: unknown }).status) : undefined;
+  return typeof err === 'object' && err !== null && 'status' in err
+    ? Number((err as { status: unknown }).status)
+    : undefined;
 }

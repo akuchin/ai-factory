@@ -350,3 +350,9 @@ Date: 2026-11-16. Issue: #14.
 - Only the PostgreSQL of `compose.yaml`. Not selected: a developer must start the full environment for the tests, and the tests could change the data of the factory. It stays possible with `FACTORY_TEST_DATABASE_URL`.
 - A fail, not a skip, when no PostgreSQL is available. Not selected: the agent container has no Docker, so `.ai-factory/check.sh` would fail for each task.
 - The gate harness in the normal tests. Not selected: only a person changes `.ai-factory/`, and the gate harness has a different purpose.
+
+## Linter and formatter
+
+- Prettier with ESLint. Not selected: it needs two tools and a set of plugins (`typescript-eslint`, `eslint-plugin-vue`, `eslint-config-prettier`) with settings that must agree. Biome is one dependency with one settings file, and it is fast. ESLint with `eslint-plugin-vue` checks the Vue templates better, but `vue-tsc` already checks the templates of the project.
+- Biome formatting of Markdown, YAML, and HTML. Not selected: Biome 2.6.8 changed the prompt files and the documents. The tests of the prompts compare their exact text.
+- Condition that can change the result: the Vue rules of Biome become as complete as `eslint-plugin-vue`, or the project needs a rule that only ESLint has.

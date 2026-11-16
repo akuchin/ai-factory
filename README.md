@@ -256,6 +256,8 @@ The simulated agent reads markers in the issue text:
 pnpm install
 pnpm typecheck
 pnpm test            # the Docker test runs only if the image factory/agent-base:1 exists
+pnpm lint            # Biome: lint and format check (warnings are allowed)
+pnpm format          # Biome: write the format to all files
 pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running factory
 ```
 

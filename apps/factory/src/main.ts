@@ -48,7 +48,11 @@ async function main() {
   const redactor = new Redactor(config.secretEnvNames);
   const github = new GitHubClient(config.github.write);
   const repoAgents = config.repositories.filter((r) => r.agent).map((r) => `${r.repo}: ${r.agent}`);
-  log('main', `Agent: ${config.agent}${repoAgents.length ? ` (${repoAgents.join(', ')})` : ''}. GitHub writes: ${config.github.write ? 'on' : 'off'}.`);
+  log(
+    'main',
+    `Agent: ${config.agent}${repoAgents.length ? ` (${repoAgents.join(', ')})` : ''}. ` +
+      `GitHub writes: ${config.github.write ? 'on' : 'off'}.`,
+  );
   const mirror = new GitMirror(config.dataDir);
   const runners: Runner[] = config.runners.map((r) =>
     r.type === 'docker' ? new DockerRunner(r.name, r.host, r.slots) : new SimulatedRunner(r.name, r.host, r.slots),
@@ -105,7 +109,10 @@ async function main() {
   const http = await startHttpServer({ config, store, temporal, recheckRepositories: () => checker.checkAll() });
 
   checker.start();
-  const runnerTimer = setInterval(() => void store.touchRunners(runners.map((r) => r.name)).catch(() => undefined), 10000);
+  const runnerTimer = setInterval(
+    () => void store.touchRunners(runners.map((r) => r.name)).catch(() => undefined),
+    10000,
+  );
   poller.start();
 
   log('main', 'The factory is ready.');

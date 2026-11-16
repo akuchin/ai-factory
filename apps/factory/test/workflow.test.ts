@@ -103,10 +103,12 @@ async function runWorkflow(
       },
       async runAgentStep(input: StepInput) {
         calls.push(input);
-        const n = (counts[input.step.name] = (counts[input.step.name] ?? 0) + 1);
+        const n = (counts[input.step.name] ?? 0) + 1;
+        counts[input.step.name] = n;
         const b = behaviors[input.step.name];
         const r = b ? await b(input, n) : ok(input.step.name);
-        if (input.step.role === 'spec' && r.outcome === 'succeeded') return { mermaidErrors: 0, ...r, specVersion: ++specVersion };
+        if (input.step.role === 'spec' && r.outcome === 'succeeded')
+          return { mermaidErrors: 0, ...r, specVersion: ++specVersion };
         return r;
       },
     },
@@ -128,7 +130,8 @@ async function runWorkflow(
         waitState: async (s, n = 1) => {
           const seen = () => states.filter((x) => x.state === s).length >= n;
           for (let i = 0; i < 400 && !seen(); i++) await new Promise((r) => setTimeout(r, 25));
-          if (!seen()) throw new Error(`State ${s} did not come ${n} times. States: ${states.map((x) => x.state).join(', ')}`);
+          if (!seen())
+            throw new Error(`State ${s} did not come ${n} times. States: ${states.map((x) => x.state).join(', ')}`);
         },
       });
     }
@@ -160,7 +163,10 @@ describe('taskWorkflow', () => {
 
   it('waits after a failure and continues after retry', async () => {
     const { states, counts } = await runWorkflow(
-      { code: (_i, n) => (n === 1 ? { step: 'code', outcome: 'failed', summary: 'tests failed', findings: [] } : ok('code')) },
+      {
+        code: (_i, n) =>
+          n === 1 ? { step: 'code', outcome: 'failed', summary: 'tests failed', findings: [] } : ok('code'),
+      },
       async ({ signal, waitState }) => {
         await waitState('failed');
         await signal('retry');
@@ -285,7 +291,9 @@ describe('wrong spec during the code step', () => {
     expect(states).toContain('needs_spec_change');
     const codes = calls.filter((c) => c.step.role === 'code');
     expect(codes[1]!.instruction).toBe('Keep R2. Ignore the position.');
-    expect(decisions).toEqual([{ taskId: 1, action: 'continue', instruction: 'Keep R2. Ignore the position.', specChanges: 0 }]);
+    expect(decisions).toEqual([
+      { taskId: 1, action: 'continue', instruction: 'Keep R2. Ignore the position.', specChanges: 0 },
+    ]);
     expect(states.at(-1)).toBe('pr_ready');
   });
 

@@ -19,7 +19,8 @@ function header(path: string, size: number, mode: number, type: '0' | '5'): Uint
   let prefix = '';
   if (enc.encode(name).length > 100) {
     const cut = path.lastIndexOf('/', 155);
-    if (cut <= 0 || enc.encode(path.slice(cut + 1)).length > 100) throw new Error(`The path is too long for tar: ${path}`);
+    if (cut <= 0 || enc.encode(path.slice(cut + 1)).length > 100)
+      throw new Error(`The path is too long for tar: ${path}`);
     prefix = path.slice(0, cut);
     name = path.slice(cut + 1);
   }

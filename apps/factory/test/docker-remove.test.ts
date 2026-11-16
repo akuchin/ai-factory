@@ -62,6 +62,8 @@ describe('DockerRunner.remove', () => {
 
   it('ignores "No such container" and throws on another rm error', async () => {
     await expect(setup('abc123\tbridge\n', '', 'Error: No such container: abc123').remove(ws)).resolves.toBeUndefined();
-    await expect(setup('abc123\tbridge\n', '', 'Error: permission denied').remove(ws)).rejects.toThrow(/docker rm failed/);
+    await expect(setup('abc123\tbridge\n', '', 'Error: permission denied').remove(ws)).rejects.toThrow(
+      /docker rm failed/,
+    );
   });
 });

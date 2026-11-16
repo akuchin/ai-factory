@@ -9,12 +9,22 @@ let nextIssue = 1;
 /** A new task with its own issue number. */
 const newTask = async (title = 'Task') => {
   const number = nextIssue++;
-  const t = await db.store.ensureTask(REPO, { number, title, url: `https://github.com/${REPO}/issues/${number}` }, `wf-${number}`);
+  const t = await db.store.ensureTask(
+    REPO,
+    { number, title, url: `https://github.com/${REPO}/issues/${number}` },
+    `wf-${number}`,
+  );
   return { ...t, number };
 };
 const stateLog = async (taskId: number) =>
-  (await db.pool.query<{ state: string; step: string | null }>('select state, step from task_state_log where task_id = $1 order by id', [taskId])).rows;
-const finishedAt = async (taskId: number) => (await db.pool.query<{ f: Date | null }>('select finished_at as f from tasks where id = $1', [taskId])).rows[0]!.f;
+  (
+    await db.pool.query<{ state: string; step: string | null }>(
+      'select state, step from task_state_log where task_id = $1 order by id',
+      [taskId],
+    )
+  ).rows;
+const finishedAt = async (taskId: number) =>
+  (await db.pool.query<{ f: Date | null }>('select finished_at as f from tasks where id = $1', [taskId])).rows[0]!.f;
 const set = (taskId: number, state: string, step: string | null, final = false) =>
   db.store.setTaskState(taskId, { state: state as 'coding', step, round: 0, final });
 
@@ -67,7 +77,19 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
   describe('finishRun', () => {
     const start = async (taskId: number, model: string | null) => {
       const id = randomUUID();
-      await db.store.startRun({ id, taskId, step: 'code', role: 'code', round: 0, attempt: 1, agent: 'simulated', modelTier: 'base', model, issueSnapshot: { title: 'x' }, logPath: `/tmp/${id}.jsonl` });
+      await db.store.startRun({
+        id,
+        taskId,
+        step: 'code',
+        role: 'code',
+        round: 0,
+        attempt: 1,
+        agent: 'simulated',
+        modelTier: 'base',
+        model,
+        issueSnapshot: { title: 'x' },
+        logPath: `/tmp/${id}.jsonl`,
+      });
       return id;
     };
     const runRow = async (id: string) => (await db.pool.query('select * from runs where id = $1', [id])).rows[0];
@@ -86,7 +108,13 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const id = await start(t.id, 'model-a');
       await db.store.finishRun(id, finish);
       const run = await runRow(id);
-      expect(run).toMatchObject({ state: 'succeeded', summary: 'Done.', evidence: '| a | b |', cost_usd: 1.5, model: 'model-a' });
+      expect(run).toMatchObject({
+        state: 'succeeded',
+        summary: 'Done.',
+        evidence: '| a | b |',
+        cost_usd: 1.5,
+        model: 'model-a',
+      });
       expect(Number(run.input_tokens)).toBe(100);
       expect(Number(run.output_tokens)).toBe(20);
       expect(Number(run.cache_read_tokens)).toBe(7);
@@ -110,7 +138,13 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const t = await newTask();
       const id = await start(t.id, null);
       await db.store.finishRun(id, finish);
-      await db.store.finishRun(id, { ...finish, state: 'failed', summary: 'Other.', usage: { costUsd: 9, inputTokens: 9, outputTokens: 9, cacheReadTokens: 9 }, durationMs: 9000 });
+      await db.store.finishRun(id, {
+        ...finish,
+        state: 'failed',
+        summary: 'Other.',
+        usage: { costUsd: 9, inputTokens: 9, outputTokens: 9, cacheReadTokens: 9 },
+        durationMs: 9000,
+      });
       expect(await runRow(id)).toMatchObject({ state: 'succeeded', summary: 'Done.', cost_usd: 1.5 });
       const task = await taskRow(t.id);
       expect(task.cost_usd).toBe(1.5);

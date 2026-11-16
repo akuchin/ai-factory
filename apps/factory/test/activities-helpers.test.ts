@@ -7,7 +7,9 @@ const none = { checkpoint: null, spec: null, comments: [], problem: null, specBa
 
 describe('describeInput', () => {
   it('joins the parts', () => {
-    expect(describeInput(['issue text', 'no checkpoint', 'spec v2', '3 comments'])).toBe('Input: issue text, no checkpoint, spec v2, 3 comments.');
+    expect(describeInput(['issue text', 'no checkpoint', 'spec v2', '3 comments'])).toBe(
+      'Input: issue text, no checkpoint, spec v2, 3 comments.',
+    );
   });
 
   it('has the text of a run with no checkpoint and no spec', () => {
@@ -35,7 +37,8 @@ describe('describeInput', () => {
 
 describe('decideAbort', () => {
   const step = { maxSeconds: 600, maxCostUsd: 2.5 };
-  const decide = (reason: Parameters<typeof decideAbort>[0], thrown: unknown = null, hasResult = true) => decideAbort(reason, thrown, hasResult, step);
+  const decide = (reason: Parameters<typeof decideAbort>[0], thrown: unknown = null, hasResult = true) =>
+    decideAbort(reason, thrown, hasResult, step);
 
   it('maps each reason', () => {
     expect(decide('stop')).toEqual({ kind: 'cancel' });
@@ -66,18 +69,25 @@ describe('decideAbort', () => {
 describe('parseCheckFindings', () => {
   const parse = (text: string) => {
     const events: { source: EventSource; body: EventBody }[] = [];
-    const findings = parseCheckFindings(new TextEncoder().encode(text), (source, body) => events.push({ source, body }));
+    const findings = parseCheckFindings(new TextEncoder().encode(text), (source, body) =>
+      events.push({ source, body }),
+    );
     return { findings, events };
   };
 
   it('reads a correct list', () => {
-    const { findings, events } = parse(JSON.stringify([{ title: 'T', severity: 'major', detail: 'D', file: 'a.ts', line: 4 }]));
+    const { findings, events } = parse(
+      JSON.stringify([{ title: 'T', severity: 'major', detail: 'D', file: 'a.ts', line: 4 }]),
+    );
     expect(findings).toEqual([{ source: 'check', severity: 'major', title: 'T', detail: 'D', file: 'a.ts', line: 4 }]);
     expect(events).toEqual([]);
   });
 
   it('makes an unknown severity blocking', () => {
-    expect(parse('[{"title":"T","severity":"huge"},{"title":"U"}]').findings.map((f) => f.severity)).toEqual(['blocking', 'blocking']);
+    expect(parse('[{"title":"T","severity":"huge"},{"title":"U"}]').findings.map((f) => f.severity)).toEqual([
+      'blocking',
+      'blocking',
+    ]);
   });
 
   it('skips entries with no title', () => {
@@ -91,6 +101,11 @@ describe('parseCheckFindings', () => {
   it('gives a warning for JSON that is not correct', () => {
     const { findings, events } = parse('{nope');
     expect(findings).toEqual([]);
-    expect(events).toEqual([{ source: 'factory', body: { type: 'log', level: 'warn', text: 'out/check.json is not correct JSON. The factory ignores it.' } }]);
+    expect(events).toEqual([
+      {
+        source: 'factory',
+        body: { type: 'log', level: 'warn', text: 'out/check.json is not correct JSON. The factory ignores it.' },
+      },
+    ]);
   });
 });

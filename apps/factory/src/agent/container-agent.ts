@@ -102,7 +102,8 @@ export function secretsRemoveScript(paths: string[]): string {
 
 export function issueMarkdown(issue: IssueSnapshot): string {
   const comments = issue.comments.map((c) => `### ${c.author} at ${c.createdAt}\n\n${c.body}`).join('\n\n');
-  return `# ${issue.title}\n\nIssue: ${issue.url}\n\n${issue.body}\n${comments ? `\n## Comments\n\n${comments}\n` : ''}`;
+  const commentsBlock = comments ? `\n## Comments\n\n${comments}\n` : '';
+  return `# ${issue.title}\n\nIssue: ${issue.url}\n\n${issue.body}\n${commentsBlock}`;
 }
 
 /** The files that the factory copies to /work/in before the run. The prompt goes in later as prompt.md. */
@@ -122,7 +123,10 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
     files['in/comments.json'] = enc.encode(JSON.stringify(list, null, 2));
   }
   if (input.problem !== null) files['in/problem.md'] = enc.encode(input.problem);
-  if (input.specBase) files['in/spec-base.txt'] = enc.encode(`last spec version: ${input.specBase.old}\ncurrent base: ${input.specBase.current}\n`);
+  if (input.specBase)
+    files['in/spec-base.txt'] = enc.encode(
+      `last spec version: ${input.specBase.old}\ncurrent base: ${input.specBase.current}\n`,
+    );
   if (input.instruction !== null) files['in/instruction.md'] = enc.encode(input.instruction);
   if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
   if (input.prepare) {
@@ -130,7 +134,9 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
     files['in/prepare-run.sh'] = enc.encode(PREPARE_SCRIPT);
   }
   if (repo.with.length) {
-    const lines = repo.with.map((w) => [w.path, w.repo, w.defaultBranch, w.branchTip ?? '-', w.branchTip ?? w.baseSha].join('\t'));
+    const lines = repo.with.map((w) =>
+      [w.path, w.repo, w.defaultBranch, w.branchTip ?? '-', w.branchTip ?? w.baseSha].join('\t'),
+    );
     files['in/with.tsv'] = enc.encode(`${lines.join('\n')}\n`);
     for (const w of repo.with) files[`in/with/${w.path}.bundle`] = w.bundle;
   }
@@ -156,7 +162,15 @@ export const AGENT_OUTPUTS: Record<StepRole, string[]> = {
 export const SCRIPT_OUTPUTS = ['branch.bundle', 'check.json'];
 
 /** The files in /work/in that only the scripts of the factory use. The prompt does not list them. */
-const SCRIPT_INPUTS = new Set(['prompt.md', 'setup.sh', 'finish.sh', 'repo.bundle', 'prepare-run.sh', 'lib.sh', 'with.tsv']);
+const SCRIPT_INPUTS = new Set([
+  'prompt.md',
+  'setup.sh',
+  'finish.sh',
+  'repo.bundle',
+  'prepare-run.sh',
+  'lib.sh',
+  'with.tsv',
+]);
 
 /** The names of the files in /work/in that the agent reads, for example "spec.md". */
 export function agentInputs(files: FileBundle): string[] {
@@ -198,7 +212,9 @@ export abstract class ContainerAgent implements Agent {
       if (v) out[name] = v;
     }
     if (Object.keys(out).length === 0) {
-      throw new Error(`Set one of these environment variables for ${this.label}: ${this.settings.credentialEnv.join(', ')}.`);
+      throw new Error(
+        `Set one of these environment variables for ${this.label}: ${this.settings.credentialEnv.join(', ')}.`,
+      );
     }
     return out;
   }
@@ -248,7 +264,8 @@ export abstract class ContainerAgent implements Agent {
     const parser = this.stream();
     const agentRun = await this.runAgentProcess(input, secrets.env, parser, ctx, log);
     await this.removeSecrets(ctx, secretPaths, log);
-    if (parser.result?.text) emit('agent', { type: 'message', role: 'assistant', text: parser.result.text.slice(0, 4000) });
+    if (parser.result?.text)
+      emit('agent', { type: 'message', role: 'assistant', text: parser.result.text.slice(0, 4000) });
     if (role === 'code') await this.runFinish(ctx, gitEnv, log);
 
     const out = await runner.copyOut(workspace, ['out']);
@@ -282,7 +299,11 @@ export abstract class ContainerAgent implements Agent {
     files['in/prompt.md'] = enc.encode(prompt);
     // The project scripts are executable, so their "#!" line selects the interpreter (for example bash).
     const scripts: FileBundle = {};
-    for (const k of EXECUTABLE_INPUTS) if (files[k]) { scripts[k] = files[k]; delete files[k]; }
+    for (const k of EXECUTABLE_INPUTS)
+      if (files[k]) {
+        scripts[k] = files[k];
+        delete files[k];
+      }
     await runner.copyIn(workspace, files);
     if (Object.keys(scripts).length) await runner.copyIn(workspace, scripts, 0o755);
     Object.assign(files, scripts);
@@ -312,14 +333,22 @@ export abstract class ContainerAgent implements Agent {
       onStderr: log.runnerLog('warn'),
     });
     if (signal.aborted) throw new AbortError();
-    if (setup.exitCode !== 0) throw new Error(`The repository setup failed with exit code ${setup.exitCode}${log.tail()}`);
+    if (setup.exitCode !== 0)
+      throw new Error(`The repository setup failed with exit code ${setup.exitCode}${log.tail()}`);
   }
 
-  private async installSecrets(ctx: AgentContext, secretFiles: { path: string; content: Uint8Array }[], secretPaths: string[], log: RunLog): Promise<void> {
+  private async installSecrets(
+    ctx: AgentContext,
+    secretFiles: { path: string; content: Uint8Array }[],
+    secretPaths: string[],
+    log: RunLog,
+  ): Promise<void> {
     if (!secretFiles.length) return;
     const { runner, workspace, emit, signal } = ctx;
     const staged: FileBundle = {};
-    secretFiles.forEach((f, i) => (staged[`in/secrets/${i}`] = f.content));
+    secretFiles.forEach((f, i) => {
+      staged[`in/secrets/${i}`] = f.content;
+    });
     await runner.copyIn(workspace, staged, 0o600);
     const r = await runner.exec(workspace, ['sh', '-c', secretsInstallScript(secretPaths)], {
       signal,
@@ -327,7 +356,8 @@ export abstract class ContainerAgent implements Agent {
       onStderr: log.runnerLog('warn'),
     });
     if (signal.aborted) throw new AbortError();
-    if (r.exitCode !== 0) throw new Error(`Cannot put the secret files in the container (exit code ${r.exitCode})${log.tail()}`);
+    if (r.exitCode !== 0)
+      throw new Error(`Cannot put the secret files in the container (exit code ${r.exitCode})${log.tail()}`);
     emit('runner', { type: 'log', level: 'info', text: `Secret files: ${secretPaths.join(', ')}.` });
   }
 
@@ -341,17 +371,32 @@ export abstract class ContainerAgent implements Agent {
     const p = input.prepare;
     if (!p) return null;
     const { runner, workspace, emit, signal } = ctx;
-    emit('factory', { type: 'log', level: 'info', text: `Running the prepare script of the project (${p.source}, limit ${p.maxSeconds} s).` });
-    const { exitCode, timedOut, tail, seconds } = await execWithTimeout(runner, workspace, ['sh', '/work/in/prepare-run.sh'], {
-      maxSeconds: p.maxSeconds,
-      signal,
-      emit,
-      prefix: 'prepare',
-      tailLines: 20,
-      skipBlankLines: true,
-      // No GitHub token and no model token. The project secrets of the step and the facts of the run.
-      env: { ...secretEnv, FACTORY_BASE_SHA: repo.baseSha, FACTORY_BRANCH: repo.branch, FACTORY_ROUND: String(input.round), FACTORY_STEP: input.step.role },
+    emit('factory', {
+      type: 'log',
+      level: 'info',
+      text: `Running the prepare script of the project (${p.source}, limit ${p.maxSeconds} s).`,
     });
+    const { exitCode, timedOut, tail, seconds } = await execWithTimeout(
+      runner,
+      workspace,
+      ['sh', '/work/in/prepare-run.sh'],
+      {
+        maxSeconds: p.maxSeconds,
+        signal,
+        emit,
+        prefix: 'prepare',
+        tailLines: 20,
+        skipBlankLines: true,
+        // No GitHub token and no model token. The project secrets of the step and the facts of the run.
+        env: {
+          ...secretEnv,
+          FACTORY_BASE_SHA: repo.baseSha,
+          FACTORY_BRANCH: repo.branch,
+          FACTORY_ROUND: String(input.round),
+          FACTORY_STEP: input.step.role,
+        },
+      },
+    );
     if (timedOut || exitCode !== 0) {
       const why = timedOut ? `went above its limit of ${p.maxSeconds} s` : `failed with exit code ${exitCode}`;
       const last = tail.slice(-5).join(' | ');
@@ -381,16 +426,24 @@ export abstract class ContainerAgent implements Agent {
     const quoted = this.command(input, model)
       .map((a) => `'${a.replace(/'/g, `'\\''`)}'`)
       .join(' ');
-    emit('agent', { type: 'message', role: 'system', text: `${this.label}, role ${input.step.role}, round ${input.round}, attempt ${input.attempt}.` });
-    // The prompt goes through stdin, so its size has no limit of the command line.
-    const agentRun = await runner.exec(workspace, ['sh', '-c', `cd /work/repo && exec ${quoted} < /work/in/prompt.md`], {
-      signal,
-      env: { ...secretEnv, ...this.credentials() },
-      onStdout: (line) => {
-        for (const e of parser.push(line)) emit('agent', e);
-      },
-      onStderr: log.runnerLog('warn'),
+    emit('agent', {
+      type: 'message',
+      role: 'system',
+      text: `${this.label}, role ${input.step.role}, round ${input.round}, attempt ${input.attempt}.`,
     });
+    // The prompt goes through stdin, so its size has no limit of the command line.
+    const agentRun = await runner.exec(
+      workspace,
+      ['sh', '-c', `cd /work/repo && exec ${quoted} < /work/in/prompt.md`],
+      {
+        signal,
+        env: { ...secretEnv, ...this.credentials() },
+        onStdout: (line) => {
+          for (const e of parser.push(line)) emit('agent', e);
+        },
+        onStderr: log.runnerLog('warn'),
+      },
+    );
     if (signal.aborted) throw new AbortError();
     return agentRun;
   }
@@ -398,7 +451,10 @@ export abstract class ContainerAgent implements Agent {
   private async removeSecrets(ctx: AgentContext, secretPaths: string[], log: RunLog): Promise<void> {
     if (!secretPaths.length) return;
     const { runner, workspace, signal } = ctx;
-    const r = await runner.exec(workspace, ['sh', '-c', secretsRemoveScript(secretPaths)], { signal, onStderr: log.runnerLog('warn') });
+    const r = await runner.exec(workspace, ['sh', '-c', secretsRemoveScript(secretPaths)], {
+      signal,
+      onStderr: log.runnerLog('warn'),
+    });
     if (r.exitCode !== 0) throw new Error(`Cannot remove the secret files (exit code ${r.exitCode})${log.tail()}`);
   }
 
@@ -439,9 +495,13 @@ export abstract class ContainerAgent implements Agent {
       model: parser.model ?? undefined,
     });
 
-    if (!parser.result) return fail(`${this.label} stopped with exit code ${agentExitCode} and gave no result${log.tail()}`);
+    if (!parser.result)
+      return fail(`${this.label} stopped with exit code ${agentExitCode} and gave no result${log.tail()}`);
     if (parser.result.isError || agentExitCode !== 0) {
-      return fail(`${this.label} returned an error (${parser.result.subtype || `exit code ${agentExitCode}`}): ${parser.result.text.slice(0, 500)}`);
+      return fail(
+        `${this.label} returned an error (${parser.result.subtype || `exit code ${agentExitCode}`}): ` +
+          parser.result.text.slice(0, 500),
+      );
     }
 
     let declared: z.infer<typeof ResultFile> | null = null;
@@ -449,7 +509,12 @@ export abstract class ContainerAgent implements Agent {
     if (resultFile) {
       const parsed = ResultFile.safeParse(safeJson(dec.decode(resultFile)));
       if (parsed.success) declared = parsed.data;
-      else emit('factory', { type: 'log', level: 'warn', text: 'out/result.json is not correct. The factory ignores it.' });
+      else
+        emit('factory', {
+          type: 'log',
+          level: 'warn',
+          text: 'out/result.json is not correct. The factory ignores it.',
+        });
     }
 
     let findings: Finding[] = [];
@@ -466,7 +531,12 @@ export abstract class ContainerAgent implements Agent {
       const raw = out['out/replies.json'];
       const parsed = raw ? RepliesFile.safeParse(safeJson(dec.decode(raw))) : null;
       if (parsed?.success) replies = parsed.data;
-      else emit('factory', { type: 'log', level: 'warn', text: 'out/replies.json is missing or not correct. The comments get no reply.' });
+      else
+        emit('factory', {
+          type: 'log',
+          level: 'warn',
+          text: 'out/replies.json is missing or not correct. The comments get no reply.',
+        });
     }
     const problemFile = out['out/problem.md'];
 
@@ -489,7 +559,8 @@ export abstract class ContainerAgent implements Agent {
       outcome,
       summary: declared?.summary || parser.result.text.slice(0, 300) || `${role} finished.`,
       error: outcome === 'succeeded' ? undefined : (error ?? declared?.summary ?? 'The agent did not finish the work.'),
-      checkpoint: keepsNotes && (outcome === 'succeeded' || outcome === 'blocked') ? (out['out/notes.md'] ?? null) : null,
+      checkpoint:
+        keepsNotes && (outcome === 'succeeded' || outcome === 'blocked') ? (out['out/notes.md'] ?? null) : null,
       outputs: out,
       findings,
       usage,
@@ -497,7 +568,12 @@ export abstract class ContainerAgent implements Agent {
       branchBundle,
       withBundles,
       replies,
-      problem: outcome === 'blocked' ? (problemFile ? dec.decode(problemFile) : (error ?? declared?.summary ?? 'The agent gave no report.')) : undefined,
+      problem:
+        outcome === 'blocked'
+          ? problemFile
+            ? dec.decode(problemFile)
+            : (error ?? declared?.summary ?? 'The agent gave no report.')
+          : undefined,
     };
   }
 }

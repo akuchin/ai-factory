@@ -3,7 +3,11 @@ import { type AgentStream, ContainerAgent, type ContainerAgentSettings } from '.
 import { CopilotStreamParser, nanoAiuToUsd, USD_PER_AI_CREDIT } from './copilot-stream';
 import type { AgentContext, AgentInput } from './types';
 
-/** The settings of Copilot CLI in factory.yaml. The models are full Copilot model IDs, for example "claude-sonnet-5.5". */
+const dec = new TextDecoder();
+
+/**
+ * The settings of Copilot CLI in factory.yaml. The models are full Copilot model IDs, for example "claude-sonnet-5.5".
+ */
 export type CopilotCliSettings = ContainerAgentSettings;
 
 /** The only variable names that Copilot CLI reads for the token. The factory gives the value under the first one. */
@@ -83,9 +87,13 @@ export class CopilotCliAgent extends ContainerAgent {
     const raw = files[USAGE_FILE];
     if (!raw) return stream.usage();
     try {
-      return usageFromFile(JSON.parse(new TextDecoder().decode(raw)) as UsageFile);
+      return usageFromFile(JSON.parse(dec.decode(raw)) as UsageFile);
     } catch {
-      ctx.emit('factory', { type: 'log', level: 'warn', text: `${USAGE_FILE} is not correct. The usage comes from the output.` });
+      ctx.emit('factory', {
+        type: 'log',
+        level: 'warn',
+        text: `${USAGE_FILE} is not correct. The usage comes from the output.`,
+      });
       return stream.usage();
     }
   }

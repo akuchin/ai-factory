@@ -25,7 +25,15 @@ function fake(opts: { rows?: unknown[]; fail?: (text: string) => Error | undefin
 
 const created = new Date('2026-01-02T03:04:05.000Z');
 const versionRow = { version: 2, content: 'x', base_sha: null, run_id: 'r', created_at: created, mermaid_errors: [] };
-const problemRow = { id: 4, run_id: 'r', content: 'c', action: null, instruction: null, created_at: created, resolved_at: null };
+const problemRow = {
+  id: 4,
+  run_id: 'r',
+  content: 'c',
+  action: null,
+  instruction: null,
+  created_at: created,
+  resolved_at: null,
+};
 
 describe('Store one-row reads', () => {
   it('getSpecVersion reads one row', async () => {
@@ -34,7 +42,14 @@ describe('Store one-row reads', () => {
     expect(f.calls).toHaveLength(1);
     expect(f.calls[0]!.text).toContain('where task_id = $1 and version = $2');
     expect(f.calls[0]!.values).toEqual([1, 2]);
-    expect(v).toEqual({ version: 2, content: 'x', baseSha: null, runId: 'r', createdAt: created.toISOString(), mermaidErrors: [] });
+    expect(v).toEqual({
+      version: 2,
+      content: 'x',
+      baseSha: null,
+      runId: 'r',
+      createdAt: created.toISOString(),
+      mermaidErrors: [],
+    });
   });
 
   it('getSpecVersion gives null for no row', async () => {
@@ -54,7 +69,14 @@ describe('Store one-row reads', () => {
 describe('Store.applyReplies', () => {
   it('sends one statement with two arrays', async () => {
     const f = fake();
-    await f.store.applyReplies('run', 3, new Map([[5, 'ok'], [7, 'no']]));
+    await f.store.applyReplies(
+      'run',
+      3,
+      new Map([
+        [5, 'ok'],
+        [7, 'no'],
+      ]),
+    );
     expect(f.calls).toHaveLength(1);
     expect(f.calls[0]!.values).toEqual(['run', [5, 7], ['ok', 'no'], 'The agent gave no reply to this comment.', 3]);
   });
@@ -75,7 +97,13 @@ describe('Store transactions', () => {
   it('syncRepositories uses one transaction on one client', async () => {
     const f = fake();
     await f.store.syncRepositories(repos);
-    expect(f.texts()).toEqual(['begin', 'insert into repositories', 'insert into repositories', 'delete from repositories', 'commit']);
+    expect(f.texts()).toEqual([
+      'begin',
+      'insert into repositories',
+      'insert into repositories',
+      'delete from repositories',
+      'commit',
+    ]);
     expect(f.calls.every((c) => c.who === 'client')).toBe(true);
     expect(f.released()).toBe(1);
   });

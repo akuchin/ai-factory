@@ -27,4 +27,3 @@ export async function migrate(pool: pg.Pool): Promise<void> {
     client.release(failure);
   }
 }
-

@@ -19,7 +19,11 @@ const past = computed(() => props.task.problems.filter((p) => p.resolvedAt));
 const limit = computed(() => props.task.pipeline?.maxSpecChanges ?? 3);
 const atLimit = computed(() => props.task.specChanges >= limit.value);
 
-const ACTION: Record<string, string> = { change_spec: 'Changed the spec', continue: 'Continued with an instruction', cancel: 'Cancelled' };
+const ACTION: Record<string, string> = {
+  change_spec: 'Changed the spec',
+  continue: 'Continued with an instruction',
+  cancel: 'Cancelled',
+};
 
 async function resolve(action: 'change_spec' | 'continue') {
   busy.value = true;
@@ -50,13 +54,23 @@ async function resolve(action: 'change_spec' | 'continue') {
         <div class="action">
           <button class="primary" :disabled="busy || atLimit" @click="resolve('change_spec')">Change the spec</button>
           <span class="sub small">
-            {{ atLimit ? 'The limit of spec changes is reached.' : 'The agent writes a new spec version from its proposal. Then you review it.' }}
+            {{
+              atLimit
+                ? 'The limit of spec changes is reached.'
+                : 'The agent writes a new spec version from its proposal. Then you review it.'
+            }}
           </span>
         </div>
         <div class="action col">
-          <textarea v-model="instruction" rows="3" placeholder="An instruction that solves the problem, for example: Keep R2 and ignore the position field."></textarea>
+          <textarea
+            v-model="instruction"
+            rows="3"
+            placeholder="An instruction that solves the problem, for example: Keep R2 and ignore the position field."
+          ></textarea>
           <div class="row">
-            <button :disabled="busy || !instruction.trim()" @click="resolve('continue')">Continue with this instruction</button>
+            <button :disabled="busy || !instruction.trim()" @click="resolve('continue')">
+              Continue with this instruction
+            </button>
             <span class="sub small">The PR shows the instruction in "Differences from the spec".</span>
           </div>
         </div>
@@ -76,19 +90,70 @@ async function resolve(action: 'change_spec' | 'continue') {
 </template>
 
 <style scoped>
-.problem { margin: 0 0 14px; }
-.problem.waiting { border-color: var(--warn); }
-.report { background: var(--warn-soft); border-radius: 6px; padding: 10px 12px; }
-.md :deep(p) { margin: 4px 0; }
-.md :deep(h1) { font-size: 15px; margin: 0 0 6px; }
-.small { font-size: 12.5px; }
-.actions { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
-.action { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.action.col { flex-direction: column; align-items: stretch; }
-.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-textarea { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); resize: vertical; }
-.past { margin-top: 10px; }
-.past summary { cursor: pointer; }
-.item { border-top: 1px solid var(--border); padding: 8px 0; }
-.instr { white-space: pre-wrap; font-style: italic; }
+.problem {
+  margin: 0 0 14px;
+}
+.problem.waiting {
+  border-color: var(--warn);
+}
+.report {
+  background: var(--warn-soft);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.md :deep(p) {
+  margin: 4px 0;
+}
+.md :deep(h1) {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+.small {
+  font-size: 12.5px;
+}
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+.action {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.action.col {
+  flex-direction: column;
+  align-items: stretch;
+}
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+textarea {
+  font: inherit;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  resize: vertical;
+}
+.past {
+  margin-top: 10px;
+}
+.past summary {
+  cursor: pointer;
+}
+.item {
+  border-top: 1px solid var(--border);
+  padding: 8px 0;
+}
+.instr {
+  white-space: pre-wrap;
+  font-style: italic;
+}
 </style>

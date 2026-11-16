@@ -10,6 +10,7 @@ import {
   type PipelineCheck,
   type PipelineStep,
   type RunOutcome,
+  splitBlocks,
   type SpecProblemAction,
   TASK_STATE_INFO,
   type TaskState,
@@ -32,7 +33,6 @@ import { prBody, prEvidence } from '../github/pr';
 import type { RunnerPool } from '../runner/pool';
 import { describeSecrets, grantedSecrets, NO_SECRETS, resolveStepSecrets, SecretError, secretValues } from '../secrets';
 import { errorMessage, log } from '../util';
-import { splitBlocks } from '@ai-factory/shared';
 
 export interface StepResult {
   step: string;
@@ -82,6 +82,7 @@ export interface Deps {
 export const branchFor = (issueNumber: number) => `factory/${issueNumber}`;
 
 const dec = new TextDecoder();
+const enc = new TextEncoder();
 /** The maximum length of the evidence of one run. A GitHub PR body has a limit of 65536 characters. */
 const EVIDENCE_MAX = 20_000;
 
@@ -152,17 +153,32 @@ export function createActivities(deps: Deps) {
   async function pushAndUpsert(
     settings: RepoSettings,
     branch: string,
-    o: { title: string; draft: boolean; skipEmpty: boolean; body: (commits: { sha: string; subject: string }[]) => string },
+    o: {
+      title: string;
+      draft: boolean;
+      skipEmpty: boolean;
+      body: (commits: { sha: string; subject: string }[]) => string;
+    },
   ): Promise<{ number: number; url: string; created: boolean } | null> {
     const { defaultBranch } = await mirror.fetch(settings);
     const commits = await mirror.log(settings.repo, `refs/remotes/origin/${defaultBranch}`, branch);
     if (o.skipEmpty && !commits.length) return null;
     await mirror.push(settings, branch);
-    return github.upsertPullRequest(settings, { head: branch, base: defaultBranch, title: o.title, draft: o.draft, body: o.body(commits) });
+    return github.upsertPullRequest(settings, {
+      head: branch,
+      base: defaultBranch,
+      title: o.title,
+      draft: o.draft,
+      body: o.body(commits),
+    });
   }
 
   /** Sets the final label on the issue and comments on the new PRs. A GitHub error does not stop the task. */
-  async function announcePullRequests(task: Task, all: { repo: string; url: string; created: boolean }[], draft: boolean): Promise<void> {
+  async function announcePullRequests(
+    task: Task,
+    all: { repo: string; url: string; created: boolean }[],
+    draft: boolean,
+  ): Promise<void> {
     try {
       const repo = repoOf(task.repo);
       await github.setStatusLabel(repo, task.issueNumber, TASK_STATE_INFO.pr_ready.label);
@@ -191,15 +207,29 @@ export function createActivities(deps: Deps) {
     const bundleFor = async (m: MirrorRepo) => {
       const { defaultBranch, baseSha } = await mirror.fetch(m);
       const tip = await mirror.tip(m.repo, branch);
-      const bundle = await mirror.bundle(m.repo, [`refs/remotes/origin/${defaultBranch}`, ...(tip ? [`refs/heads/${branch}`] : [])]);
+      const bundle = await mirror.bundle(m.repo, [
+        `refs/remotes/origin/${defaultBranch}`,
+        ...(tip ? [`refs/heads/${branch}`] : []),
+      ]);
       return { defaultBranch, baseSha, tip, bundle };
     };
     const main = await bundleFor(repo);
     const withCheckouts: WithCheckoutInput[] = [];
     for (const w of repo.with) {
       const f = await bundleFor(w);
-      withCheckouts.push({ repo: w.repo, path: w.path, bundle: f.bundle, defaultBranch: f.defaultBranch, baseSha: f.baseSha, branchTip: f.tip });
-      emit('factory', { type: 'log', level: 'info', text: `With ${w.repo} in /work/repo/${w.path}: ${describeCheckout(f, branch)}` });
+      withCheckouts.push({
+        repo: w.repo,
+        path: w.path,
+        bundle: f.bundle,
+        defaultBranch: f.defaultBranch,
+        baseSha: f.baseSha,
+        branchTip: f.tip,
+      });
+      emit('factory', {
+        type: 'log',
+        level: 'info',
+        text: `With ${w.repo} in /work/repo/${w.path}: ${describeCheckout(f, branch)}`,
+      });
     }
     emit('factory', { type: 'log', level: 'info', text: `Repository: ${describeCheckout(main, branch)}` });
     return {
@@ -216,7 +246,7 @@ export function createActivities(deps: Deps) {
   /** The project secrets of the step. The factory reads them in each run, so a new file works with no restart. */
   function loadSecrets(repo: RepoConfig, step: PipelineStep, agent: Agent, emit: Emit) {
     const secrets = agent.needsRepository ? resolveStepSecrets(config, repo, step) : NO_SECRETS;
-    for (const f of secrets.files) redactor.add(secretValues(new TextDecoder().decode(f.content)));
+    for (const f of secrets.files) redactor.add(secretValues(dec.decode(f.content)));
     for (const v of Object.values(secrets.env)) redactor.add(secretValues(v));
     if (secrets.files.length || Object.keys(secrets.env).length) {
       emit('factory', { type: 'log', level: 'info', text: `Project secrets: ${describeSecrets(secrets)}.` });
@@ -225,7 +255,12 @@ export function createActivities(deps: Deps) {
   }
 
   /** Gets a runner slot, runs fn, and then clears the timers and releases the slot, also after an error. */
-  async function withRunnerSlot<T>(ctx: Context, run: RunContext, control: RunControl, fn: (runner: Runner) => Promise<T>): Promise<T> {
+  async function withRunnerSlot<T>(
+    ctx: Context,
+    run: RunContext,
+    control: RunControl,
+    fn: (runner: Runner) => Promise<T>,
+  ): Promise<T> {
     let lease: Awaited<ReturnType<RunnerPool['acquire']>> | null = null;
     try {
       control.emit('factory', { type: 'log', level: 'info', text: `Waiting for a free runner slot.` });
@@ -250,10 +285,18 @@ export function createActivities(deps: Deps) {
     // A new spec run gets no spec. A revision gets the last version. Other steps get the approved spec.
     const spec = step.role === 'spec' && (input.specMode ?? 'new') === 'new' ? null : lastSpec;
     const comments = step.role === 'spec' && input.specMode === 'revise' ? await store.openComments(taskId) : [];
-    await store.markCommentsSent(comments.map((c) => c.id), base.runId);
-    const problem = step.role === 'spec' && input.specMode === 'problem' ? ((await store.latestProblem(taskId))?.content ?? null) : null;
+    await store.markCommentsSent(
+      comments.map((c) => c.id),
+      base.runId,
+    );
+    const problem =
+      step.role === 'spec' && input.specMode === 'problem'
+        ? ((await store.latestProblem(taskId))?.content ?? null)
+        : null;
     const specBase =
-      step.role === 'spec' && spec && lastSpec?.baseSha && baseSha && lastSpec.baseSha !== baseSha ? { old: lastSpec.baseSha, current: baseSha } : null;
+      step.role === 'spec' && spec && lastSpec?.baseSha && baseSha && lastSpec.baseSha !== baseSha
+        ? { old: lastSpec.baseSha, current: baseSha }
+        : null;
     const check = step.role === 'code' ? (input.check ?? null) : null;
     // The pipeline of the task, as loadPipeline saved it. A task from before the prepare setting has no value.
     const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
@@ -291,7 +334,16 @@ export function createActivities(deps: Deps) {
         volumes: environment?.volumes ?? [],
         docker: environment?.docker ?? false,
       };
-      await executeInWorkspace(runner, spec, buildAgentInput(run, inputs, secrets, repository), agent, inputs.check, control, exec, branchFor(task.issueNumber));
+      await executeInWorkspace(
+        runner,
+        spec,
+        buildAgentInput(run, inputs, secrets, repository),
+        agent,
+        inputs.check,
+        control,
+        exec,
+        branchFor(task.issueNumber),
+      );
     });
   }
 
@@ -299,7 +351,16 @@ export function createActivities(deps: Deps) {
   function makeFinish(runId: string, control: RunControl, durationMs: number, model: string | undefined): FinishRun {
     return async (state, outcome, r) => {
       const usage = r.usage ?? control.usage();
-      await store.finishRun(runId, { state, summary: r.summary, error: r.error, findings: r.findings ?? [], usage, durationMs, evidence: r.evidence, model });
+      await store.finishRun(runId, {
+        state,
+        summary: r.summary,
+        error: r.error,
+        findings: r.findings ?? [],
+        usage,
+        durationMs,
+        evidence: r.evidence,
+        model,
+      });
       control.emit('factory', { type: 'run.finished', outcome, durationMs, usage, error: r.error });
     };
   }
@@ -313,7 +374,9 @@ export function createActivities(deps: Deps) {
     finish: FinishRun,
   ): Promise<{ done: StepResult } | { result: AgentResult }> {
     const d = decideAbort(control.reason(), thrown, exec.result !== null, step);
-    const failed = (error: string): { done: StepResult } => ({ done: { step: step.name, outcome: 'failed', summary: error, findings: [], error } });
+    const failed = (error: string): { done: StepResult } => ({
+      done: { step: step.name, outcome: 'failed', summary: error, findings: [], error },
+    });
     switch (d.kind) {
       case 'cancel':
         await finish('cancelled', 'cancelled', { error: 'Stopped by a person.' });
@@ -322,7 +385,8 @@ export function createActivities(deps: Deps) {
         await finish('interrupted', 'interrupted', { error: 'The factory stopped during the run.' });
         throw ApplicationFailure.retryable('The worker stopped during the run.', 'WorkerShutdown');
       case 'limit': // The factory saves nothing from a run above a limit.
-      case 'secret': // A problem of factory.yaml or of a secret file. A repeat gives the same error: a person fixes it and uses Retry.
+      // A problem of factory.yaml or of a secret file. A repeat gives the same error: a person fixes it and uses Retry.
+      case 'secret':
         await finish('failed', 'failed', { error: d.error });
         return failed(d.error);
       case 'infra':
@@ -363,12 +427,18 @@ export function createActivities(deps: Deps) {
     }
     if (result.outcome === 'blocked' && step.role === 'code') {
       await store.addProblem(task.id, p.runId, result.problem ?? result.error ?? 'The agent gave no report.');
-      emit('factory', { type: 'log', level: 'warn', text: 'Saved the problem report. The task needs a decision about the spec.' });
+      emit('factory', {
+        type: 'log',
+        level: 'warn',
+        text: 'Saved the problem report. The task needs a decision about the spec.',
+      });
     }
     return { findings, ...saved };
   }
 
-  /** Imports the bundles of the main repository and of each "with" repository. It returns the changed protected files. */
+  /**
+   * Imports the bundles of the main repository and of each "with" repository. It returns the changed protected files.
+   */
   async function importBranches(task: Task, repo: RepoConfig, result: AgentResult, emit: Emit): Promise<string[]> {
     const branch = branchFor(task.issueNumber);
     const targets: { m: MirrorRepo; prefix: string; bundle: Uint8Array | undefined; main: boolean }[] = [
@@ -381,7 +451,11 @@ export function createActivities(deps: Deps) {
       const head = await mirror.importBranch(x.m.repo, x.bundle, branch);
       if (x.main) await store.setTaskBranch(task.id, branch, head);
       else await store.setTaskRepoBranch(task.id, x.m.repo, branch, head);
-      emit('factory', { type: 'log', level: 'info', text: `Took the commits of the agent: ${branch} of ${x.m.repo} is at ${head.slice(0, 7)}.` });
+      emit('factory', {
+        type: 'log',
+        level: 'info',
+        text: `Took the commits of the agent: ${branch} of ${x.m.repo} is at ${head.slice(0, 7)}.`,
+      });
       const { defaultBranch } = await mirror.fetch(x.m);
       const changed = await mirror.changedFiles(x.m.repo, `refs/remotes/origin/${defaultBranch}`, branch);
       bad.push(...changed.filter((f) => PROTECTED_PATHS.some((p) => f.startsWith(p))).map((f) => `${x.prefix}${f}`));
@@ -389,7 +463,9 @@ export function createActivities(deps: Deps) {
     return bad;
   }
 
-  /** Checks the Mermaid diagrams of a new spec, saves it with the replies, and adds a comment for each diagram error. */
+  /**
+   * Checks the Mermaid diagrams of a new spec, saves it with the replies, and adds a comment for each diagram error.
+   */
   async function saveSpecOutput(
     taskId: number,
     runId: string,
@@ -417,10 +493,13 @@ export function createActivities(deps: Deps) {
         author: 'factory',
       });
     }
+    const mermaidNote = mermaidErrors.length
+      ? ` ${mermaidErrors.length} Mermaid diagrams are not correct. The factory added comments.`
+      : '';
     emit('factory', {
       type: 'log',
       level: mermaidErrors.length ? 'warn' : 'info',
-      text: `Saved spec v${specVersion}.${mermaidErrors.length ? ` ${mermaidErrors.length} Mermaid diagrams are not correct. The factory added comments.` : ''}`,
+      text: `Saved spec v${specVersion}.${mermaidNote}`,
     });
     return { specVersion, mermaidErrors };
   }
@@ -430,7 +509,9 @@ export function createActivities(deps: Deps) {
     const file = role === 'code' || role === 'qa' ? result.outputs['out/evidence.md'] : undefined;
     if (!file) return undefined;
     const text = redactor.redact(dec.decode(file));
-    return text.length > EVIDENCE_MAX ? `${text.slice(0, EVIDENCE_MAX)}\n\n(The factory cut the evidence at ${EVIDENCE_MAX} characters.)` : text;
+    return text.length > EVIDENCE_MAX
+      ? `${text.slice(0, EVIDENCE_MAX)}\n\n(The factory cut the evidence at ${EVIDENCE_MAX} characters.)`
+      : text;
   }
 
   return {
@@ -451,7 +532,9 @@ export function createActivities(deps: Deps) {
      * Reads .ai-factory/pipeline.yaml from the default branch and saves the pipeline of the task.
      * A file that is not correct is a result, not an error: the workflow shows it and waits for "Retry".
      */
-    async loadPipeline(input: { taskId: number }): Promise<{ ok: true; pipeline: Pipeline } | { ok: false; error: string }> {
+    async loadPipeline(input: {
+      taskId: number;
+    }): Promise<{ ok: true; pipeline: Pipeline } | { ok: false; error: string }> {
       const task = await requireTask(input.taskId);
       const repo = repoOf(task.repo);
       const reader = await github.defaultBranchReader(repo);
@@ -478,7 +561,9 @@ export function createActivities(deps: Deps) {
       const task = await requireTask(input.taskId);
       const latest = await store.latestSpec(task.id);
       if (!latest || latest.version !== input.version) {
-        throw ApplicationFailure.nonRetryable(`Spec v${input.version} is not the last version (v${latest?.version ?? 0}).`);
+        throw ApplicationFailure.nonRetryable(
+          `Spec v${input.version} is not the last version (v${latest?.version ?? 0}).`,
+        );
       }
       const { pipeline } = await store.getTaskExtra(task.id);
       const path = specPathFor(pipeline?.specPath ?? '', task.issueNumber, task.title);
@@ -506,7 +591,12 @@ export function createActivities(deps: Deps) {
     },
 
     /** Saves the decision of a person about a problem report and the number of spec changes. */
-    async recordDecision(input: { taskId: number; action: SpecProblemAction; instruction: string | null; specChanges: number }): Promise<void> {
+    async recordDecision(input: {
+      taskId: number;
+      action: SpecProblemAction;
+      instruction: string | null;
+      specChanges: number;
+    }): Promise<void> {
       await store.resolveProblem(input.taskId, input.action, input.instruction);
       await store.setSpecChanges(input.taskId, input.specChanges);
     },
@@ -539,9 +629,13 @@ export function createActivities(deps: Deps) {
         issueNumber: task.issueNumber,
         taskUrl: taskUrl(task.id),
         draft: input.draft,
-        codeSummaries: runs.filter((r) => r.role === 'code' && r.state === 'succeeded').map((r) => ({ round: r.round, summary: r.summary ?? '' })),
+        codeSummaries: runs
+          .filter((r) => r.role === 'code' && r.state === 'succeeded')
+          .map((r) => ({ round: r.round, summary: r.summary ?? '' })),
         spec: await approvedSpecLink(task.id, task.repo, task.branch),
-        instructions: (await store.listProblems(task.id)).filter((p) => p.action === 'continue' && p.instruction).map((p) => p.instruction!),
+        instructions: (await store.listProblems(task.id))
+          .filter((p) => p.action === 'continue' && p.instruction)
+          .map((p) => p.instruction!),
       };
       const opened: { repo: string; number: number; url: string; created: boolean }[] = [];
 
@@ -581,7 +675,8 @@ export function createActivities(deps: Deps) {
       const all = [...(main ? [{ repo: task.repo, ...main }] : []), ...opened];
       await announcePullRequests(task, all, input.draft);
       const prs = all.map((x) => `${x.repo}#${x.number}`).join(', ');
-      const note = `${input.draft ? 'Draft PR' : 'PR'} ${prs}. Open findings: ${input.draft ? blocking : 0}. Review notes: ${notes}.`;
+      const open = input.draft ? blocking : 0;
+      const note = `${input.draft ? 'Draft PR' : 'PR'} ${prs}. Open findings: ${open}. Review notes: ${notes}.`;
       log('pr', `task ${task.id}: ${note}`);
       return { note };
     },
@@ -609,7 +704,19 @@ export function createActivities(deps: Deps) {
       // A task from before the model levels has steps with no level.
       const modelTier = step.model ?? DEFAULT_MODEL_TIER;
       const model = agent.modelFor(modelTier);
-      await store.startRun({ id: runId, taskId, step: step.name, role: step.role, round, attempt, agent: agent.id, modelTier, model, issueSnapshot: issue, logPath });
+      await store.startRun({
+        id: runId,
+        taskId,
+        step: step.name,
+        role: step.role,
+        round,
+        attempt,
+        agent: agent.id,
+        modelTier,
+        model,
+        issueSnapshot: issue,
+        logPath,
+      });
 
       const started = Date.now();
       const control = startControl(ctx, step, events, runId);
@@ -631,7 +738,16 @@ export function createActivities(deps: Deps) {
 
       let saved: SavedResult;
       try {
-        saved = await persistResult({ task, repo, step, runId, result, checkResult: exec.checkResult, baseSha: exec.baseSha, emit: control.emit });
+        saved = await persistResult({
+          task,
+          repo,
+          step,
+          runId,
+          result,
+          checkResult: exec.checkResult,
+          baseSha: exec.baseSha,
+          emit: control.emit,
+        });
       } catch (err) {
         await finish('failed', 'failed', { error: `Cannot save the result: ${errorMessage(err)}` });
         throw err;
@@ -732,7 +848,9 @@ export function startControl(ctx: Context, step: PipelineStep, events: RunEventL
       abort.abort(r);
     }
   };
-  ctx.cancellationSignal.addEventListener('abort', () => stop(ctx.cancellationDetails?.cancelRequested ? 'stop' : 'shutdown'));
+  ctx.cancellationSignal.addEventListener('abort', () =>
+    stop(ctx.cancellationDetails?.cancelRequested ? 'stop' : 'shutdown'),
+  );
   const heartbeat = setInterval(() => ctx.heartbeat({ runId }), 2000);
   const timeLimit = setTimeout(() => stop('time_limit'), step.maxSeconds * 1000);
   return {
@@ -755,9 +873,13 @@ export function startControl(ctx: Context, step: PipelineStep, events: RunEventL
 }
 
 /** "main at abc1234, branch factory/5 (new). Bundle: 1.2 MB." */
-function describeCheckout(f: { defaultBranch: string; baseSha: string; tip: string | null; bundle: Uint8Array }, branch: string): string {
+function describeCheckout(
+  f: { defaultBranch: string; baseSha: string; tip: string | null; bundle: Uint8Array },
+  branch: string,
+): string {
   const tip = f.tip ? `at ${f.tip.slice(0, 7)}` : '(new)';
-  return `${f.defaultBranch} at ${f.baseSha.slice(0, 7)}, branch ${branch} ${tip}. Bundle: ${(f.bundle.length / 1024 / 1024).toFixed(1)} MB.`;
+  const mb = (f.bundle.length / 1024 / 1024).toFixed(1);
+  return `${f.defaultBranch} at ${f.baseSha.slice(0, 7)}, branch ${branch} ${tip}. Bundle: ${mb} MB.`;
 }
 
 /** The text of the "Input: ..." log line. */
@@ -792,7 +914,12 @@ export function inputParts(
   ];
 }
 
-function buildAgentInput(run: RunContext, c: CollectedInputs, secrets: AgentInput['secrets'], repository: RepositoryInput | undefined): AgentInput {
+function buildAgentInput(
+  run: RunContext,
+  c: CollectedInputs,
+  secrets: AgentInput['secrets'],
+  repository: RepositoryInput | undefined,
+): AgentInput {
   return {
     ...run.base,
     checkpoint: c.checkpoint?.content ?? null,
@@ -826,8 +953,10 @@ export function decideAbort(
 ): AbortDecision {
   if (reason === 'stop') return { kind: 'cancel' };
   if (reason === 'shutdown') return { kind: 'shutdown' };
-  if (reason === 'time_limit') return { kind: 'limit', error: `The step went above the time limit of ${step.maxSeconds} s.` };
-  if (reason === 'cost_limit') return { kind: 'limit', error: `The step went above the cost limit of $${step.maxCostUsd}.` };
+  if (reason === 'time_limit')
+    return { kind: 'limit', error: `The step went above the time limit of ${step.maxSeconds} s.` };
+  if (reason === 'cost_limit')
+    return { kind: 'limit', error: `The step went above the cost limit of $${step.maxCostUsd}.` };
   if (thrown instanceof SecretError) return { kind: 'secret', error: thrown.message };
   if (thrown || !hasResult) return { kind: 'infra', error: `Infrastructure error: ${errorMessage(thrown)}` };
   return { kind: 'continue' };
@@ -841,7 +970,9 @@ function protectedFinding(bad: string[]): Finding {
     source: 'factory',
     severity: 'blocking',
     title: 'The agent changed protected files',
-    detail: `Remove the changes in these files from the branch: ${bad.join(', ')}. The agents must not change ${PROTECTED_PATHS.join(' or ')}.`,
+    detail:
+      `Remove the changes in these files from the branch: ${bad.join(', ')}. ` +
+      `The agents must not change ${PROTECTED_PATHS.join(' or ')}.`,
   };
 }
 
@@ -862,10 +993,21 @@ async function executeInWorkspace(
     const result = await agent.run(agentInput, { runner, workspace, emit, signal });
     exec.result = result;
     if (check && result.outcome === 'succeeded' && !signal.aborted) {
-      const o = { baseSha: exec.baseSha ?? '', branch, round: agentInput.round, issueBody: agentInput.issue.body, signal, emit };
+      const o = {
+        baseSha: exec.baseSha ?? '',
+        branch,
+        round: agentInput.round,
+        issueBody: agentInput.issue.body,
+        signal,
+        emit,
+      };
       exec.checkResult = await runCheck(runner, workspace, check, o);
     } else if (agentInput.step.role === 'code' && !check && result.outcome === 'succeeded') {
-      emit('factory', { type: 'log', level: 'info', text: 'The pipeline has no check. The factory uses the result of the agent.' });
+      emit('factory', {
+        type: 'log',
+        level: 'info',
+        text: 'The pipeline has no check. The factory uses the result of the agent.',
+      });
     }
   } finally {
     await runner.remove(workspace).catch((err) => log('runner', `remove failed: ${errorMessage(err)}`));
@@ -876,12 +1018,17 @@ async function executeInWorkspace(
 /** The comment on the issue for a new state, or null. */
 function statusComment(state: TaskState, error: string | undefined, url: string): string | null {
   switch (state) {
-    case 'failed':
-      return `AI Factory: the task failed.\n\n> ${(error ?? 'No detail.').replace(/\n/g, '\n> ')}\n\nThe task page has the log and a "Retry" button: ${url}`;
+    case 'failed': {
+      const detail = (error ?? 'No detail.').replace(/\n/g, '\n> ');
+      return `AI Factory: the task failed.\n\n> ${detail}\n\nThe task page has the log and a "Retry" button: ${url}`;
+    }
     case 'spec_review':
       return `AI Factory: the spec waits for a review. Open the task page to comment and approve: ${url}#spec`;
     case 'needs_spec_change':
-      return `AI Factory: the developer agent found a problem in the approved spec. A person must decide: ${url}#problem`;
+      return (
+        'AI Factory: the developer agent found a problem in the approved spec. ' +
+        `A person must decide: ${url}#problem`
+      );
     case 'cancelled':
       return `AI Factory: the task is cancelled. The branch stays. Task page: ${url}`;
     default:
@@ -901,7 +1048,7 @@ function splitBlocksSafe(markdown: string) {
 export function parseCheckFindings(raw: Uint8Array, emit: Emit): Finding[] {
   const findings: Finding[] = [];
   try {
-    const list = JSON.parse(new TextDecoder().decode(raw)) as Partial<Finding>[];
+    const list = JSON.parse(dec.decode(raw)) as Partial<Finding>[];
     for (const f of Array.isArray(list) ? list : []) {
       if (typeof f.title !== 'string') continue;
       findings.push({
@@ -914,7 +1061,11 @@ export function parseCheckFindings(raw: Uint8Array, emit: Emit): Finding[] {
       });
     }
   } catch {
-    emit('factory', { type: 'log', level: 'warn', text: 'out/check.json is not correct JSON. The factory ignores it.' });
+    emit('factory', {
+      type: 'log',
+      level: 'warn',
+      text: 'out/check.json is not correct JSON. The factory ignores it.',
+    });
   }
   return findings;
 }
@@ -954,9 +1105,13 @@ async function runCheck(
   o: { baseSha: string; branch: string; round: number; issueBody: string; signal: AbortSignal; emit: Emit },
 ): Promise<CheckResult> {
   const { emit } = o;
-  emit('factory', { type: 'log', level: 'info', text: `Running the check of the project (${check.source}, limit ${check.maxSeconds} s).` });
+  emit('factory', {
+    type: 'log',
+    level: 'info',
+    text: `Running the check of the project (${check.source}, limit ${check.maxSeconds} s).`,
+  });
   // Executable: the "#!" line of the script selects the interpreter, for example bash.
-  await runner.copyIn(workspace, { 'check/check.sh': new TextEncoder().encode(check.script) }, 0o755);
+  await runner.copyIn(workspace, { 'check/check.sh': enc.encode(check.script) }, 0o755);
   const { exitCode, timedOut, tail, seconds } = await execCheck(runner, workspace, check, o);
   if (exitCode === 0) {
     emit('factory', { type: 'log', level: 'info', text: `The check passed in ${seconds} s.` });
@@ -972,7 +1127,9 @@ async function runCheck(
   const summary: Finding = {
     source: 'check',
     severity: 'blocking',
-    title: timedOut ? `The check went above the time limit of ${check.maxSeconds} s` : `The check failed with exit code ${exitCode}`,
+    title: timedOut
+      ? `The check went above the time limit of ${check.maxSeconds} s`
+      : `The check failed with exit code ${exitCode}`,
     detail: `The last lines of the output:\n${tail.join('\n')}`,
   };
   findings.unshift(summary);

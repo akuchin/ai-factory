@@ -5,7 +5,10 @@ import { z } from 'zod';
 import { FilePromptSource, fileOf, PromptError, type PromptFile, type PromptSource } from './source';
 import { LIST_ITEM_VARS, type PromptContext, PromptVars, toVars, type VarName } from './vars';
 
-/** The texts of the factory. The contracts tell the files, the result format, and the rules. A project cannot change them. */
+/**
+ * The texts of the factory. The contracts tell the files, the result format, and the rules. A project cannot change
+ * them.
+ */
 const FACTORY_IDS = ['common', 'inputs', 'with', 'notes', 'contract/spec', 'contract/code', 'contract/check'] as const;
 /** The role files. `instructions` of a project replaces the role file of its step. */
 const ROLE_IDS = ['role/spec', 'role/code', 'role/review', 'role/qa'] as const;
@@ -45,7 +48,10 @@ export interface RenderedPrompt {
 }
 
 export interface PromptSources {
-  /** The shared parts, the input texts, and the contracts. Keep them in the files of the factory: they change with the code. */
+  /**
+   * The shared parts, the input texts, and the contracts. Keep them in the files of the factory: they change with the
+   * code.
+   */
   factory: PromptSource;
   /** The role files. A later source, for example LangSmith, can give only these. */
   roles: PromptSource;
@@ -64,7 +70,10 @@ export class PromptService {
   static async create(sources?: PromptSources): Promise<PromptService> {
     const local = new FilePromptSource();
     const { factory, roles } = sources ?? { factory: local, roles: local };
-    const loaded = await Promise.all([...FACTORY_IDS.map((id) => factory.get(id)), ...ROLE_IDS.map((id) => roles.get(id))]);
+    const loaded = await Promise.all([
+      ...FACTORY_IDS.map((id) => factory.get(id)),
+      ...ROLE_IDS.map((id) => roles.get(id)),
+    ]);
     const templates = new Map(loaded.filter((f) => f.id !== 'inputs').map((f) => [f.id, parseTemplate(f)]));
     return new PromptService(templates, parseInputs(loaded.find((f) => f.id === 'inputs')!));
   }
@@ -95,7 +104,8 @@ export class PromptService {
   private inputList(c: PromptContext, vars: PromptVars, used: Set<PromptFile>): string {
     used.add(this.inputs.file);
     const unknown = c.inputs.filter((name) => !(name in this.inputs.files));
-    if (unknown.length) throw new PromptError(`prompts/inputs.yaml has no text for these files in /work/in: ${unknown.join(', ')}.`);
+    if (unknown.length)
+      throw new PromptError(`prompts/inputs.yaml has no text for these files in /work/in: ${unknown.join(', ')}.`);
     const say = (text: string) => Mustache.render(text, vars, {}, RENDER_OPTIONS).trim();
     const lines: string[] = [];
     for (const [name, text] of Object.entries(this.inputs.files)) {
@@ -139,7 +149,8 @@ const FrontMatter = z.strictObject({
 
 export function parseTemplate(f: PromptFile): Template {
   const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(f.text);
-  if (!m) throw new PromptError(`The prompt "${f.id}": start the file with a front matter: "---", description, vars, "---".`);
+  if (!m)
+    throw new PromptError(`The prompt "${f.id}": start the file with a front matter: "---", description, vars, "---".`);
   let head: unknown;
   try {
     head = parseYaml(m[1]!);
@@ -147,13 +158,18 @@ export function parseTemplate(f: PromptFile): Template {
     throw new PromptError(`The prompt "${f.id}": the front matter is not correct YAML: ${(err as Error).message}`);
   }
   const r = FrontMatter.safeParse(head);
-  if (!r.success) throw new PromptError(`The prompt "${f.id}": the front matter is not correct: ${z.prettifyError(r.error)}`);
+  if (!r.success)
+    throw new PromptError(`The prompt "${f.id}": the front matter is not correct: ${z.prettifyError(r.error)}`);
   const body = m[2]!;
   const used = checkTemplate(f.id, body);
   const missing = used.filter((n) => !r.data.vars.includes(n));
   const extra = r.data.vars.filter((n) => !used.includes(n));
-  if (missing.length) throw new PromptError(`The prompt "${f.id}": add these names to "vars" in the front matter: ${missing.join(', ')}.`);
-  if (extra.length) throw new PromptError(`The prompt "${f.id}": the text does not use these names of "vars": ${extra.join(', ')}.`);
+  if (missing.length)
+    throw new PromptError(
+      `The prompt "${f.id}": add these names to "vars" in the front matter: ${missing.join(', ')}.`,
+    );
+  if (extra.length)
+    throw new PromptError(`The prompt "${f.id}": the text does not use these names of "vars": ${extra.join(', ')}.`);
   return { file: f, description: r.data.description, vars: r.data.vars, body };
 }
 

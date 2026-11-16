@@ -18,7 +18,11 @@ describe('CopilotStreamParser', () => {
   it('converts a real run to run events', () => {
     const { parser, events } = parse(FIXTURE);
     expect(parser.model).toBe('claude-sonnet-5.5');
-    expect(parser.result).toEqual({ isError: false, subtype: 'success', text: 'I created `b.txt` and wrote `/work/out/result.json`.' });
+    expect(parser.result).toEqual({
+      isError: false,
+      subtype: 'success',
+      text: 'I created `b.txt` and wrote `/work/out/result.json`.',
+    });
 
     const calls = events.filter((e) => e.type === 'tool.call');
     expect(calls.map((c) => c.name)).toEqual(['create', 'bash', 'bash', 'bash', 'create']);
@@ -28,11 +32,18 @@ describe('CopilotStreamParser', () => {
     const results = events.filter((e) => e.type === 'tool.result');
     expect(results).toHaveLength(5);
     expect(results.every((r) => r.ok)).toBe(true);
-    expect(results.find((r) => r.callId === calls[1]!.callId)).toMatchObject({ name: 'bash', output: expect.stringContaining('world') });
+    expect(results.find((r) => r.callId === calls[1]!.callId)).toMatchObject({
+      name: 'bash',
+      output: expect.stringContaining('world'),
+    });
 
     // The ephemeral delta lines give no events. The complete message gives one.
     expect(events.filter((e) => e.type === 'message' && e.role === 'assistant')).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: 'message', role: 'system', text: 'Copilot CLI 1.0.112 started. Model: claude-sonnet-5.5.' });
+    expect(events[0]).toMatchObject({
+      type: 'message',
+      role: 'system',
+      text: 'Copilot CLI 1.0.112 started. Model: claude-sonnet-5.5.',
+    });
     // 7380300000 nano AI credits = 7.38 credits = 0.0738 USD.
     expect(parser.usage().costUsd).toBe(0.0738);
     expect(events.at(-1)).toEqual({ type: 'usage', usage: parser.usage() });
@@ -45,8 +56,16 @@ describe('CopilotStreamParser', () => {
       '{"type":"assistant.idle","data":{},"ephemeral":true}',
       '{"type":"result","exitCode":1,"usage":{"premiumRequests":0}}',
     ]);
-    expect(parser.result).toEqual({ isError: true, subtype: 'error', text: 'Execution failed: Model "sonnet" is not available.' });
-    expect(events).toContainEqual({ type: 'log', level: 'error', text: 'Copilot CLI: Execution failed: Model "sonnet" is not available.' });
+    expect(parser.result).toEqual({
+      isError: true,
+      subtype: 'error',
+      text: 'Execution failed: Model "sonnet" is not available.',
+    });
+    expect(events).toContainEqual({
+      type: 'log',
+      level: 'error',
+      text: 'Copilot CLI: Execution failed: Model "sonnet" is not available.',
+    });
   });
 
   it('reports a failed tool and a line that is not JSON', () => {
@@ -55,7 +74,13 @@ describe('CopilotStreamParser', () => {
       '{"type":"tool.execution_complete","data":{"toolCallId":"t1","success":false,"result":{"content":"exit code 1"}}}',
       'Error: something',
     ]);
-    expect(events).toContainEqual({ type: 'tool.result', callId: 't1', name: 'bash', ok: false, output: 'exit code 1' });
+    expect(events).toContainEqual({
+      type: 'tool.result',
+      callId: 't1',
+      name: 'bash',
+      ok: false,
+      output: 'exit code 1',
+    });
     expect(events.at(-1)).toEqual({ type: 'log', level: 'info', text: 'Error: something' });
     expect(parser.result).toBeNull();
   });

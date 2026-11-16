@@ -108,13 +108,16 @@ describe('runAgentStep', () => {
     expect(r.findings.some((f) => f.source === 'check' && f.severity === 'blocking')).toBe(true);
   });
 
-  it.each(['.ai-factory/x', '.github/workflows/ci.yml'])('R11: a change of %s gives a blocking finding with the file', async (file) => {
-    const t = await open({ docker: true, agents: { 'git-edit': new GitEditAgent({ [file]: 'x\n' }) } });
-    const r = await t.run(t.stepInput('code', { agent: 'git-edit' }));
-    const finding = r.findings.find((f) => f.severity === 'blocking' && JSON.stringify(f).includes(file));
-    expect(finding).toBeDefined();
-    expect(JSON.stringify(t.runs[0]!.findings)).toContain(file);
-  });
+  it.each(['.ai-factory/x', '.github/workflows/ci.yml'])(
+    'R11: a change of %s gives a blocking finding with the file',
+    async (file) => {
+      const t = await open({ docker: true, agents: { 'git-edit': new GitEditAgent({ [file]: 'x\n' }) } });
+      const r = await t.run(t.stepInput('code', { agent: 'git-edit' }));
+      const finding = r.findings.find((f) => f.severity === 'blocking' && JSON.stringify(f).includes(file));
+      expect(finding).toBeDefined();
+      expect(JSON.stringify(t.runs[0]!.findings)).toContain(file);
+    },
+  );
 
   it('R12: a spec with sim:mermaid saves version 1 with Mermaid errors', async () => {
     const t = await open({ issueBody: 'Write a spec. sim:mermaid' });

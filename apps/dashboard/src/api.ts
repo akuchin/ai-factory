@@ -31,10 +31,12 @@ export const api = {
   cancel: (id: number) => request<{ ok: true }>('POST', `/api/tasks/${id}/cancel`),
   addComment: (id: number, c: { version: number; blockId: string; body: string }) =>
     request<SpecCommentDto>('POST', `/api/tasks/${id}/comments`, c),
-  removeComment: (id: number, commentId: number) => request<{ ok: true }>('DELETE', `/api/tasks/${id}/comments/${commentId}`),
+  removeComment: (id: number, commentId: number) =>
+    request<{ ok: true }>('DELETE', `/api/tasks/${id}/comments/${commentId}`),
   resolveComment: (id: number, commentId: number) =>
     request<{ ok: true }>('POST', `/api/tasks/${id}/comments/${commentId}/resolve`),
-  approveSpec: (id: number, version: number) => request<{ ok: true }>('POST', `/api/tasks/${id}/spec/approve`, { version }),
+  approveSpec: (id: number, version: number) =>
+    request<{ ok: true }>('POST', `/api/tasks/${id}/spec/approve`, { version }),
   requestChanges: (id: number) => request<{ ok: true }>('POST', `/api/tasks/${id}/spec/request-changes`),
   resolveProblem: (id: number, action: 'change_spec' | 'continue', instruction?: string) =>
     request<{ ok: true }>('POST', `/api/tasks/${id}/problem/resolve`, { action, instruction }),
@@ -42,7 +44,10 @@ export const api = {
   repositories: () => request<RepositoryDto[]>('GET', '/api/repositories'),
   recheck: () => request<{ ok: true }>('POST', '/api/repositories/recheck'),
   flowReport: (q: { repo: string | null; from: string; to: string }) =>
-    request<FlowReportDto>('GET', `/api/reports/flow?${new URLSearchParams({ ...(q.repo ? { repo: q.repo } : {}), from: q.from, to: q.to })}`),
+    request<FlowReportDto>(
+      'GET',
+      `/api/reports/flow?${new URLSearchParams({ ...(q.repo ? { repo: q.repo } : {}), from: q.from, to: q.to })}`,
+    ),
 };
 
 /**

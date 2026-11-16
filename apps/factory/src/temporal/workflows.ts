@@ -22,9 +22,8 @@ export const cancelSignal = defineSignal('cancel');
 /** The version is the one that the person saw. The factory refuses an old version. */
 export const approveSpecSignal = defineSignal<[{ version: number }]>('approveSpec');
 export const requestChangesSignal = defineSignal('requestChanges');
-export const resolveProblemSignal = defineSignal<[{ action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null }]>(
-  'resolveProblem',
-);
+export const resolveProblemSignal =
+  defineSignal<[{ action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null }]>('resolveProblem');
 export const stateQuery = defineQuery<{ state: TaskState; step: string | null; round: number }>('state');
 
 export interface TaskWorkflowInput {
@@ -134,7 +133,10 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         const settled = await scope.run(() =>
           Promise.allSettled(
             steps.map((s) =>
-              agentStep(s, extras.check ?? null)({
+              agentStep(
+                s,
+                extras.check ?? null,
+              )({
                 taskId,
                 step: s,
                 round,
@@ -158,7 +160,13 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         } else if (errors.length > 0) {
           await setState('failed', stepName, { error: `Infrastructure error: ${describe(errors[0]!.reason)}` });
         } else {
-          const failed = results.find((r) => !(r.outcome === 'succeeded' || (r.outcome === 'blocked' && steps.length === 1 && steps[0]!.role === 'code')));
+          const failed = results.find(
+            (r) =>
+              !(
+                r.outcome === 'succeeded' ||
+                (r.outcome === 'blocked' && steps.length === 1 && steps[0]!.role === 'code')
+              ),
+          );
           if (!failed) return results;
           await setState('failed', stepName, { error: `${failed.step}: ${failed.error ?? failed.summary}` });
         }
@@ -243,7 +251,9 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
                 ? `The spec changed ${specChanges} times. Only "Continue" or "Cancel" is possible.`
                 : 'The agent found a blocking problem in the spec.',
           });
-          await waitFor(() => decision !== null && (decision.action === 'continue' || specChanges < pipeline.maxSpecChanges));
+          await waitFor(
+            () => decision !== null && (decision.action === 'continue' || specChanges < pipeline.maxSpecChanges),
+          );
           const d = decision!;
           if (d.action === 'change_spec') specChanges++;
           await recordDecision({ taskId, action: d.action, instruction: d.instruction, specChanges });
@@ -259,8 +269,12 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         const gate = code!.findings.filter((f) => f.severity === 'blocking');
         if (gate.length > 0) {
           if (round >= pipeline.maxFixRounds) {
-            const what = code!.checkFailed ? 'The check of the project still fails' : 'Blocking findings of the factory remain';
-            await setState('failed', 'code', { error: `${what} at the round limit (${pipeline.maxFixRounds}). "Retry" gives one more fix round.` });
+            const what = code!.checkFailed
+              ? 'The check of the project still fails'
+              : 'Blocking findings of the factory remain';
+            await setState('failed', 'code', {
+              error: `${what} at the round limit (${pipeline.maxFixRounds}). "Retry" gives one more fix round.`,
+            });
             await waitRetry();
           }
           findings = gate;
@@ -291,7 +305,9 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     }
   } catch (err) {
     if (!(err instanceof TaskCancelled)) throw err;
-    await CancellationScope.nonCancellable(() => setState('cancelled', current.step, { note: 'Cancelled by a person.' }));
+    await CancellationScope.nonCancellable(() =>
+      setState('cancelled', current.step, { note: 'Cancelled by a person.' }),
+    );
     return { draft: false, rounds: round, openFindings: 0, cancelled: true };
   }
 }

@@ -14,7 +14,10 @@ const base = {
 
 describe('prBody with "with" repositories', () => {
   it('lists the related PRs in the PR of the main repository', () => {
-    const body = prBody({ ...base, related: [{ repo: 'org/terraform', number: 7, url: 'https://github.com/org/terraform/pull/7' }] });
+    const body = prBody({
+      ...base,
+      related: [{ repo: 'org/terraform', number: 7, url: 'https://github.com/org/terraform/pull/7' }],
+    });
     expect(body).toContain('Closes #12.');
     expect(body).toContain('## Related pull requests\n\n- org/terraform#7: https://github.com/org/terraform/pull/7');
   });
@@ -27,7 +30,12 @@ describe('prBody with "with" repositories', () => {
 });
 
 describe('evidence in the PR', () => {
-  const run = (role: string, round: number, evidence: string | null, state = 'succeeded') => ({ role, round, state, evidence });
+  const run = (role: string, round: number, evidence: string | null, state = 'succeeded') => ({
+    role,
+    round,
+    state,
+    evidence,
+  });
 
   it('takes the last code run with evidence and the QA run of its round', () => {
     const e = prEvidence([

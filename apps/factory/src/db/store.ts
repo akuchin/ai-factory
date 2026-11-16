@@ -171,7 +171,8 @@ export class Store {
     // Update the title first. Send the insert only if no row exists:
     // an insert with "on conflict" uses a sequence value on each poll.
     const existing = await this.pool.query<EnsuredTaskRow>(
-      `update tasks set title = $3 where repo = $1 and issue_number = $2 returning id, workflow_started, created_at, labeled_at`,
+      `update tasks set title = $3 where repo = $1 and issue_number = $2
+       returning id, workflow_started, created_at, labeled_at`,
       [repo, issue.number, issue.title],
     );
     if (existing.rows[0]) return answer(existing.rows[0]);
@@ -210,7 +211,14 @@ export class Store {
    */
   async setTaskState(
     taskId: number,
-    s: { state: TaskState; step: string | null; round: number; note?: string | null; error?: string | null; final: boolean },
+    s: {
+      state: TaskState;
+      step: string | null;
+      round: number;
+      note?: string | null;
+      error?: string | null;
+      final: boolean;
+    },
   ): Promise<void> {
     await this.pool.query(
       `with u as (
@@ -271,9 +279,23 @@ export class Store {
 
   async startRun(r: NewRun): Promise<void> {
     await this.pool.query(
-      `insert into runs (id, task_id, step, role, round, attempt, agent, model_tier, model, state, issue_snapshot, log_path)
+      `insert into runs (
+         id, task_id, step, role, round, attempt, agent, model_tier, model, state, issue_snapshot, log_path
+       )
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running', $10, $11)`,
-      [r.id, r.taskId, r.step, r.role, r.round, r.attempt, r.agent, r.modelTier, r.model, JSON.stringify(r.issueSnapshot), r.logPath],
+      [
+        r.id,
+        r.taskId,
+        r.step,
+        r.role,
+        r.round,
+        r.attempt,
+        r.agent,
+        r.modelTier,
+        r.model,
+        JSON.stringify(r.issueSnapshot),
+        r.logPath,
+      ],
     );
     await this.notify('tasks');
   }
@@ -327,7 +349,9 @@ export class Store {
   }
 
   async listRuns(taskId: number): Promise<RunDto[]> {
-    const { rows } = await this.pool.query<RunRow>('select * from runs where task_id = $1 order by started_at', [taskId]);
+    const { rows } = await this.pool.query<RunRow>('select * from runs where task_id = $1 order by started_at', [
+      taskId,
+    ]);
     return rows.map(toRun);
   }
 
@@ -357,9 +381,10 @@ export class Store {
   }
 
   async checkpointVersion(taskId: number): Promise<number> {
-    const { rows } = await this.pool.query<{ v: number }>('select coalesce(max(version), 0) v from checkpoints where task_id = $1', [
-      taskId,
-    ]);
+    const { rows } = await this.pool.query<{ v: number }>(
+      'select coalesce(max(version), 0) v from checkpoints where task_id = $1',
+      [taskId],
+    );
     return rows[0]!.v;
   }
 
@@ -408,11 +433,21 @@ export class Store {
   // Spec comments
 
   async listComments(taskId: number): Promise<SpecCommentDto[]> {
-    const { rows } = await this.pool.query<SpecCommentRow>('select * from spec_comments where task_id = $1 order by id', [taskId]);
+    const { rows } = await this.pool.query<SpecCommentRow>(
+      'select * from spec_comments where task_id = $1 order by id',
+      [taskId],
+    );
     return rows.map(toComment);
   }
 
-  async addComment(c: { taskId: number; version: number; blockId: string; blockText: string; body: string; author: string }): Promise<SpecCommentDto> {
+  async addComment(c: {
+    taskId: number;
+    version: number;
+    blockId: string;
+    blockText: string;
+    body: string;
+    author: string;
+  }): Promise<SpecCommentDto> {
     const { rows } = await this.pool.query<SpecCommentRow>(
       `insert into spec_comments (task_id, version, block_id, block_text, body, author)
        values ($1, $2, $3, $4, $5, $6) returning *`,
@@ -434,7 +469,8 @@ export class Store {
 
   async resolveComment(taskId: number, id: number): Promise<boolean> {
     const { rowCount } = await this.pool.query(
-      `update spec_comments set state = 'resolved', updated_at = now() where task_id = $1 and id = $2 and state <> 'resolved'`,
+      `update spec_comments set state = 'resolved', updated_at = now()
+       where task_id = $1 and id = $2 and state <> 'resolved'`,
       [taskId, id],
     );
     await this.notify('tasks');
@@ -442,7 +478,10 @@ export class Store {
   }
 
   async openComments(taskId: number): Promise<SpecCommentDto[]> {
-    const { rows } = await this.pool.query<SpecCommentRow>(`select * from spec_comments where task_id = $1 and state = 'open' order by id`, [taskId]);
+    const { rows } = await this.pool.query<SpecCommentRow>(
+      `select * from spec_comments where task_id = $1 and state = 'open' order by id`,
+      [taskId],
+    );
     return rows.map(toComment);
   }
 
@@ -479,7 +518,10 @@ export class Store {
   }
 
   async listProblems(taskId: number): Promise<SpecProblemDto[]> {
-    const { rows } = await this.pool.query<SpecProblemRow>('select * from spec_problems where task_id = $1 order by id', [taskId]);
+    const { rows } = await this.pool.query<SpecProblemRow>(
+      'select * from spec_problems where task_id = $1 order by id',
+      [taskId],
+    );
     return rows.map(toProblem);
   }
 
@@ -504,7 +546,10 @@ export class Store {
   // Pipeline and approval
 
   async setTaskPipeline(taskId: number, pipeline: Pipeline): Promise<void> {
-    await this.pool.query('update tasks set pipeline = $2, updated_at = now() where id = $1', [taskId, JSON.stringify(pipeline)]);
+    await this.pool.query('update tasks set pipeline = $2, updated_at = now() where id = $1', [
+      taskId,
+      JSON.stringify(pipeline),
+    ]);
     await this.notify('tasks');
   }
 
@@ -520,7 +565,8 @@ export class Store {
       approved_spec_path: string | null;
       approved_spec_sha: string | null;
     }>(
-      'select pipeline, spec_changes, approved_spec_version, approved_spec_path, approved_spec_sha from tasks where id = $1',
+      `select pipeline, spec_changes, approved_spec_version, approved_spec_path, approved_spec_sha
+       from tasks where id = $1`,
       [taskId],
     );
     const r = rows[0];
@@ -540,7 +586,8 @@ export class Store {
 
   async setApprovedSpec(taskId: number, version: number, path: string, sha: string): Promise<void> {
     await this.pool.query(
-      'update tasks set approved_spec_version = $2, approved_spec_path = $3, approved_spec_sha = $4, updated_at = now() where id = $1',
+      `update tasks set approved_spec_version = $2, approved_spec_path = $3, approved_spec_sha = $4, updated_at = now()
+       where id = $1`,
       [taskId, version, path, sha],
     );
     await this.notify('tasks');
@@ -549,7 +596,11 @@ export class Store {
   // Branch, PR, and status label
 
   async setTaskBranch(taskId: number, branch: string, headSha: string): Promise<void> {
-    await this.pool.query('update tasks set branch = $2, head_sha = $3, updated_at = now() where id = $1', [taskId, branch, headSha]);
+    await this.pool.query('update tasks set branch = $2, head_sha = $3, updated_at = now() where id = $1', [
+      taskId,
+      branch,
+      headSha,
+    ]);
     await this.notify('tasks');
   }
 
@@ -564,12 +615,10 @@ export class Store {
   }
 
   async setTaskRepoPr(taskId: number, repo: string, prNumber: number, prUrl: string): Promise<void> {
-    await this.pool.query('update task_repos set pr_number = $3, pr_url = $4, updated_at = now() where task_id = $1 and repo = $2', [
-      taskId,
-      repo,
-      prNumber,
-      prUrl,
-    ]);
+    await this.pool.query(
+      'update task_repos set pr_number = $3, pr_url = $4, updated_at = now() where task_id = $1 and repo = $2',
+      [taskId, repo, prNumber, prUrl],
+    );
     await this.notify('tasks');
   }
 
@@ -582,11 +631,21 @@ export class Store {
       pr_number: number | null;
       pr_url: string | null;
     }>('select repo, branch, head_sha, pr_number, pr_url from task_repos where task_id = $1 order by repo', [taskId]);
-    return rows.map((r) => ({ repo: r.repo, branch: r.branch, headSha: r.head_sha, prNumber: r.pr_number, prUrl: r.pr_url }));
+    return rows.map((r) => ({
+      repo: r.repo,
+      branch: r.branch,
+      headSha: r.head_sha,
+      prNumber: r.pr_number,
+      prUrl: r.pr_url,
+    }));
   }
 
   async setTaskPr(taskId: number, prNumber: number, prUrl: string): Promise<void> {
-    await this.pool.query('update tasks set pr_number = $2, pr_url = $3, updated_at = now() where id = $1', [taskId, prNumber, prUrl]);
+    await this.pool.query('update tasks set pr_number = $2, pr_url = $3, updated_at = now() where id = $1', [
+      taskId,
+      prNumber,
+      prUrl,
+    ]);
     await this.notify('tasks');
   }
 
@@ -594,7 +653,8 @@ export class Store {
   async listFollowedPrs(repo: string): Promise<{ taskId: number; prNumber: number }[]> {
     const { rows } = await this.pool.query<{ id: number; pr_number: number }>(
       `select id, pr_number from tasks
-       where repo = $1 and state = 'pr_ready' and pr_number is not null and pr_merged_at is null and pr_closed_at is null
+       where repo = $1 and state = 'pr_ready' and pr_number is not null
+         and pr_merged_at is null and pr_closed_at is null
        order by id`,
       [repo],
     );

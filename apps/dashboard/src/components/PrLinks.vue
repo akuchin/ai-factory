@@ -15,7 +15,12 @@ const links = computed(() => {
   const many = t.withPrs.length > 0 && (t.prUrl !== null || t.withPrs.length > 1);
   const all: { key: string; url: string; text: string; title: string }[] = [];
   if (t.prUrl && t.prNumber !== null) {
-    all.push({ key: t.repo, url: t.prUrl, text: many ? `${shortName(t.repo)}#${t.prNumber}` : `#${t.prNumber}`, title: `${t.repo}#${t.prNumber}` });
+    all.push({
+      key: t.repo,
+      url: t.prUrl,
+      text: many ? `${shortName(t.repo)}#${t.prNumber}` : `#${t.prNumber}`,
+      title: `${t.repo}#${t.prNumber}`,
+    });
   }
   for (const w of t.withPrs) {
     all.push({ key: w.repo, url: w.url, text: `${shortName(w.repo)}#${w.number}`, title: `${w.repo}#${w.number}` });
@@ -63,25 +68,67 @@ onBeforeUnmount(close);
 <template>
   <template v-if="links.length">
     <template v-if="buttons">
-      <a v-if="links.length === 1" :href="links[0]!.url" :title="links[0]!.title" target="_blank" rel="noopener" class="button small-btn">PR {{ links[0]!.text }} ↗</a>
+      <a
+        v-if="links.length === 1"
+        :href="links[0]!.url"
+        :title="links[0]!.title"
+        target="_blank"
+        rel="noopener"
+        class="button small-btn"
+        >PR {{ links[0]!.text }} ↗</a
+      >
       <template v-else>
-        <button ref="trigger" type="button" class="small-btn" aria-haspopup="menu" :aria-expanded="open" @click="toggle">{{ links.length }} PRs ▾</button>
+        <button
+          ref="trigger"
+          type="button"
+          class="small-btn"
+          aria-haspopup="menu"
+          :aria-expanded="open"
+          @click="toggle"
+        >
+          {{ links.length }} PRs ▾
+        </button>
         <Teleport to="body">
-          <div v-if="open" ref="menu" class="pr-menu" role="menu" :style="{ top: `${pos.top}px`, right: `${pos.right}px` }">
-            <a v-for="l in links" :key="l.key" :href="l.url" :title="l.title" target="_blank" rel="noopener" role="menuitem" @click="close">{{ l.text }} ↗</a>
+          <div
+            v-if="open"
+            ref="menu"
+            class="pr-menu"
+            role="menu"
+            :style="{ top: `${pos.top}px`, right: `${pos.right}px` }"
+          >
+            <a
+              v-for="l in links"
+              :key="l.key"
+              :href="l.url"
+              :title="l.title"
+              target="_blank"
+              rel="noopener"
+              role="menuitem"
+              @click="close"
+              >{{ l.text }} ↗</a
+            >
           </div>
         </Teleport>
       </template>
     </template>
     <span v-else class="pr-links">
-      <a v-for="l in links" :key="l.key" :href="l.url" :title="l.title" target="_blank" rel="noopener">{{ l.text }} ↗</a>
+      <a v-for="l in links" :key="l.key" :href="l.url" :title="l.title" target="_blank" rel="noopener"
+        >{{ l.text }} ↗</a
+      >
     </span>
   </template>
 </template>
 
 <style scoped>
-.pr-links { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
-.small-btn { padding: 3px 10px; font-size: 12.5px; }
+.pr-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.small-btn {
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
 .pr-menu {
   position: fixed;
   z-index: 50;
@@ -101,5 +148,8 @@ onBeforeUnmount(close);
   white-space: nowrap;
   text-decoration: none;
 }
-.pr-menu a:hover, .pr-menu a:focus-visible { background: var(--surface-2); }
+.pr-menu a:hover,
+.pr-menu a:focus-visible {
+  background: var(--surface-2);
+}
 </style>

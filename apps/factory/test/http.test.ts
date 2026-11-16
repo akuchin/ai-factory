@@ -10,10 +10,15 @@ import { parseId } from '../src/http/params';
 
 type Fake = Record<string, (...a: any[]) => unknown>;
 
-function setup(opts: { task?: Record<string, unknown> | null; store?: Fake; delay?: number; dashboardDir?: string } = {}) {
+function setup(
+  opts: { task?: Record<string, unknown> | null; store?: Fake; delay?: number; dashboardDir?: string } = {},
+) {
   const calls: string[] = [];
   const signals: { name: string; arg: unknown }[] = [];
-  const task = opts.task === undefined ? { id: 1, state: 'spec_review', workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, step: null, updatedAt: 'x' } : opts.task;
+  const task =
+    opts.task === undefined
+      ? { id: 1, state: 'spec_review', workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, step: null, updatedAt: 'x' }
+      : opts.task;
   const wait = <T>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), opts.delay ?? 0));
   const store: Fake = {
     getTask: async (id) => (calls.push(`getTask:${id}`), task),
@@ -38,7 +43,11 @@ function setup(opts: { task?: Record<string, unknown> | null; store?: Fake; dela
     ...opts.store,
   };
   const temporal = {
-    workflow: { getHandle: () => ({ signal: async (name: { name: string }, arg: unknown) => void signals.push({ name: name.name, arg }) }) },
+    workflow: {
+      getHandle: () => ({
+        signal: async (name: { name: string }, arg: unknown) => void signals.push({ name: name.name, arg }),
+      }),
+    },
   };
   let rechecks = 0;
   const app = buildHttpApp({
@@ -84,11 +93,22 @@ describe('task routes', () => {
     const { app } = setup({ task: null });
     const a = await app;
     const routes: [string, string][] = [
-      ['GET', ''], ['GET', '/state'], ['POST', '/stop'], ['POST', '/retry'], ['POST', '/cancel'],
-      ['POST', '/comments'], ['POST', '/spec/approve'], ['POST', '/spec/request-changes'], ['POST', '/problem/resolve'],
+      ['GET', ''],
+      ['GET', '/state'],
+      ['POST', '/stop'],
+      ['POST', '/retry'],
+      ['POST', '/cancel'],
+      ['POST', '/comments'],
+      ['POST', '/spec/approve'],
+      ['POST', '/spec/request-changes'],
+      ['POST', '/problem/resolve'],
     ];
     for (const [method, path] of routes) {
-      const r = await a.inject({ method: method as 'GET', url: `/api/tasks/5${path}`, payload: method === 'POST' ? {} : undefined });
+      const r = await a.inject({
+        method: method as 'GET',
+        url: `/api/tasks/5${path}`,
+        payload: method === 'POST' ? {} : undefined,
+      });
       expect(r.statusCode, path).toBe(404);
       expect(r.json()).toEqual({ error: 'Task not found.' });
     }
@@ -154,12 +174,31 @@ describe('task routes', () => {
     expect(Date.now() - t0).toBeLessThan(8 * 50);
     expect(r.statusCode).toBe(200);
     expect(Object.keys(r.json())).toEqual(
-      expect.arrayContaining(['id', 'withRepos', 'runs', 'checkpointVersion', 'spec', 'specVersions', 'comments', 'problems', 'pipeline', 'specChanges']),
+      expect.arrayContaining([
+        'id',
+        'withRepos',
+        'runs',
+        'checkpointVersion',
+        'spec',
+        'specVersions',
+        'comments',
+        'problems',
+        'pipeline',
+        'specChanges',
+      ]),
     );
   });
 });
 
-const taskIn = (state: string) => ({ id: 1, state, workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, step: 'code', updatedAt: 'x' });
+const taskIn = (state: string) => ({
+  id: 1,
+  state,
+  workflowId: 'wf-1',
+  repo: 'a/b',
+  issueNumber: 3,
+  step: 'code',
+  updatedAt: 'x',
+});
 const get = (app: Awaited<ReturnType<typeof setup>['app']>, url: string) => app.inject({ method: 'GET', url });
 
 describe('routes with a correct request', () => {
@@ -173,7 +212,11 @@ describe('routes with a correct request', () => {
     });
     const a = await app;
     expect((await get(a, '/api/health')).json()).toEqual({ ok: true });
-    expect((await get(a, '/api/config')).json()).toEqual({ publicUrl: 'http://factory.test', temporalUiUrl: 'http://temporal.test', temporalNamespace: 'default' });
+    expect((await get(a, '/api/config')).json()).toEqual({
+      publicUrl: 'http://factory.test',
+      temporalUiUrl: 'http://temporal.test',
+      temporalNamespace: 'default',
+    });
     expect((await get(a, '/api/tasks')).json()).toEqual([{ id: 1 }]);
     expect((await get(a, '/api/runners')).json()).toEqual([{ name: 'r1' }]);
     expect((await get(a, '/api/repositories')).json()).toEqual([{ repo: 'a/b' }]);
@@ -186,7 +229,14 @@ describe('routes with a correct request', () => {
   it('R13: /api/tasks/:id/state gives the state and its label', async () => {
     const r = await get(await setup({ task: taskIn('coding') }).app, '/api/tasks/1/state');
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toMatchObject({ id: 1, repo: 'a/b', issueNumber: 3, state: 'coding', step: 'code', label: expect.any(String) });
+    expect(r.json()).toMatchObject({
+      id: 1,
+      repo: 'a/b',
+      issueNumber: 3,
+      state: 'coding',
+      step: 'code',
+      label: expect.any(String),
+    });
   });
 
   it('R13: /api/reports/flow gives a report, for all repositories and for one', async () => {
@@ -254,7 +304,11 @@ describe('error answers', () => {
 
   it('R14: /api/reports/flow gives 400 for an unknown repository and for a bad period', async () => {
     const a = await setup().app;
-    for (const url of ['/api/reports/flow?repo=x/y', '/api/reports/flow?from=abc', '/api/reports/flow?from=2026-11-10&to=2026-11-01']) {
+    for (const url of [
+      '/api/reports/flow?repo=x/y',
+      '/api/reports/flow?from=abc',
+      '/api/reports/flow?from=2026-11-10&to=2026-11-01',
+    ]) {
       const r = await get(a, url);
       expect(r.statusCode, url).toBe(400);
       expect(typeof r.json().error).toBe('string');
@@ -262,7 +316,13 @@ describe('error answers', () => {
   });
 
   it('R16: a store method that throws gives 500 with the error text', async () => {
-    const a = await setup({ store: { listTasks: async () => { throw new Error('db is down'); } } }).app;
+    const a = await setup({
+      store: {
+        listTasks: async () => {
+          throw new Error('db is down');
+        },
+      },
+    }).app;
     const r = await get(a, '/api/tasks');
     expect(r.statusCode).toBe(500);
     expect(r.json()).toEqual({ error: 'db is down' });

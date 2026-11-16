@@ -60,13 +60,23 @@ function text(e: RunEvent): string {
     case 'tool.result':
       return `${e.ok ? '✓' : '✗'} ${e.name}: ${e.output}`;
     case 'usage':
-      return `tokens in ${tokens(e.usage.inputTokens)} · out ${tokens(e.usage.outputTokens)} · cache ${tokens(e.usage.cacheReadTokens)} · ${cost(e.usage.costUsd)}`;
+      return (
+        `tokens in ${tokens(e.usage.inputTokens)} · out ${tokens(e.usage.outputTokens)} · ` +
+        `cache ${tokens(e.usage.cacheReadTokens)} · ${cost(e.usage.costUsd)}`
+      );
     case 'artifact':
       return `artifact ${e.name} (${e.bytes} bytes)`;
     case 'finding':
-      return `[${e.finding.severity}] ${e.finding.title}${e.finding.file ? ` — ${e.finding.file}:${e.finding.line ?? ''}` : ''}${e.finding.detail ? `\n${e.finding.detail}` : ''}`;
+      return (
+        `[${e.finding.severity}] ${e.finding.title}` +
+        (e.finding.file ? ` — ${e.finding.file}:${e.finding.line ?? ''}` : '') +
+        (e.finding.detail ? `\n${e.finding.detail}` : '')
+      );
     case 'run.finished':
-      return `Run finished: ${e.outcome} in ${duration(e.durationMs)} · ${cost(e.usage.costUsd)}${e.error ? ` — ${e.error}` : ''}`;
+      return (
+        `Run finished: ${e.outcome} in ${duration(e.durationMs)} · ${cost(e.usage.costUsd)}` +
+        (e.error ? ` — ${e.error}` : '')
+      );
   }
 }
 
@@ -87,7 +97,7 @@ function kind(e: RunEvent): string {
         <span class="dot" :class="{ live: status === 'live' }"></span>{{ status }}
       </span>
       <span class="sub">{{ events.length }} events</span>
-      <label class="sub follow"><input v-model="follow" type="checkbox" /> follow</label>
+      <label class="sub follow"><input v-model="follow" type="checkbox"> follow</label>
     </div>
     <div ref="box" class="logbox" @scroll="onScroll">
       <div v-if="events.length === 0" class="line muted">Waiting for events…</div>
@@ -102,32 +112,99 @@ function kind(e: RunEvent): string {
 </template>
 
 <style scoped>
-.log-wrap { display: flex; flex-direction: column; gap: 8px; }
-.log-head { display: flex; align-items: center; gap: 12px; }
-.follow { margin-left: auto; display: flex; gap: 4px; align-items: center; }
-.logbox {
-  background: var(--log-bg); color: var(--log-text);
-  font-family: var(--mono); font-size: 12.5px;
-  border-radius: var(--radius); padding: 10px 0;
-  height: 460px; overflow: auto;
+.log-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
-.line { display: grid; grid-template-columns: 72px 58px 92px 1fr; gap: 8px; padding: 1px 12px; white-space: pre-wrap; }
-.line:hover { background: rgba(255, 255, 255, 0.04); }
-.ts, .src, .type { color: #6c7a8b; }
-.muted { color: #6c7a8b; display: block; }
-.message.assistant .text { color: #e9eef5; }
-.message.system .text { color: #9fb3c8; font-style: italic; }
-.tool-call .text { color: #8fb8ff; }
-.tool-result .text { color: #9fd7a5; }
-.tool-result.bad .text, .log.error .text, .finished.failed .text { color: #ff8787; }
-.log.warn .text, .finished.interrupted .text, .finished.cancelled .text { color: #ffc078; }
-.usage .text { color: #b197fc; }
-.finding .text { color: #ffd43b; }
-.finding.blocking .text { color: #ff8787; font-weight: 600; }
-.run-started .text, .finished.succeeded .text { color: #69db7c; font-weight: 600; }
-.src:empty { display: none; }
+.log-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.follow {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.logbox {
+  background: var(--log-bg);
+  color: var(--log-text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  border-radius: var(--radius);
+  padding: 10px 0;
+  height: 460px;
+  overflow: auto;
+}
+.line {
+  display: grid;
+  grid-template-columns: 72px 58px 92px 1fr;
+  gap: 8px;
+  padding: 1px 12px;
+  white-space: pre-wrap;
+}
+.line:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.ts,
+.src,
+.type {
+  color: #6c7a8b;
+}
+.muted {
+  color: #6c7a8b;
+  display: block;
+}
+.message.assistant .text {
+  color: #e9eef5;
+}
+.message.system .text {
+  color: #9fb3c8;
+  font-style: italic;
+}
+.tool-call .text {
+  color: #8fb8ff;
+}
+.tool-result .text {
+  color: #9fd7a5;
+}
+.tool-result.bad .text,
+.log.error .text,
+.finished.failed .text {
+  color: #ff8787;
+}
+.log.warn .text,
+.finished.interrupted .text,
+.finished.cancelled .text {
+  color: #ffc078;
+}
+.usage .text {
+  color: #b197fc;
+}
+.finding .text {
+  color: #ffd43b;
+}
+.finding.blocking .text {
+  color: #ff8787;
+  font-weight: 600;
+}
+.run-started .text,
+.finished.succeeded .text {
+  color: #69db7c;
+  font-weight: 600;
+}
+.src:empty {
+  display: none;
+}
 @media (max-width: 640px) {
-  .line { grid-template-columns: 64px 1fr; }
-  .src, .type { display: none; }
+  .line {
+    grid-template-columns: 64px 1fr;
+  }
+  .src,
+  .type {
+    display: none;
+  }
 }
 </style>

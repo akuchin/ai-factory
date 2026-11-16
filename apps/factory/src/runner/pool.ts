@@ -21,10 +21,6 @@ export class RunnerPool {
     for (const r of runners) this.busy.set(r.name, 0);
   }
 
-  byName(name: string): Runner | undefined {
-    return this.runners.find((r) => r.name === name);
-  }
-
   /** Waits for a free slot. The callback runs while the run waits, for example to send a heartbeat. */
   async acquire(signal: AbortSignal, onWait: () => void, accepts: (r: Runner) => boolean = () => true): Promise<Lease> {
     if (!this.runners.some(accepts)) throw new Error('No runner in factory.yaml can run this agent.');

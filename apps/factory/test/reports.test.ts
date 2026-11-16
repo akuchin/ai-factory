@@ -28,7 +28,10 @@ describe('period', () => {
     expect(parsePeriodEdge('-2 m', 'from', now)).toBeNull();
     expect(parsePeriodEdge('2026-02-31', 'from', now)).toBeNull();
     expect(parsePeriodEdge('last week', 'from', now)).toBeNull();
-    expect(parsePeriod('-1 days', '-3 days', now)).toEqual({ ok: false, error: 'The start of the period is after its end.' });
+    expect(parsePeriod('-1 days', '-3 days', now)).toEqual({
+      ok: false,
+      error: 'The start of the period is after its end.',
+    });
   });
 });
 
@@ -49,7 +52,9 @@ describe('lastLabeledAt', () => {
       { event: 'labeled', label: { name: 'factory' }, created_at: '2026-11-04T10:00:00Z' },
       { event: 'labeled', label: { name: 'factory' }, created_at: '2026-11-09T10:00:00Z' },
     ];
-    expect(lastLabeledAt(events, 'factory', new Date('2026-11-05T00:00:00Z'))).toEqual(new Date('2026-11-04T10:00:00Z'));
+    expect(lastLabeledAt(events, 'factory', new Date('2026-11-05T00:00:00Z'))).toEqual(
+      new Date('2026-11-04T10:00:00Z'),
+    );
     expect(lastLabeledAt(events, 'other', new Date('2026-11-05T00:00:00Z'))).toBeNull();
   });
 });
@@ -88,7 +93,10 @@ describe('buildFlowReport', () => {
         task(3, { labeledAt: at(-90), prMergedAt: at(-60) }),
         task(4, { prClosedAt: at(-5) }),
       ],
-      log(1, [['queued', null, -29], ['pr_ready', null, -10]]),
+      log(1, [
+        ['queued', null, -29],
+        ['pr_ready', null, -10],
+      ]),
     );
     expect(r.leadTime.stats).toEqual({ count: 2, medianMs: 23.5 * H, maxMs: 28 * H });
     expect(r.leadTime.rows.map((x) => x.taskId)).toEqual([1, 2]);
@@ -112,7 +120,10 @@ describe('buildFlowReport', () => {
           ['spec_review', 'spec', -29],
           ['coding', 'code', -27], // 2 h
         ]),
-        ...log(2, [['spec_running', 'spec', -6], ['spec_review', 'spec', -5]]),
+        ...log(2, [
+          ['spec_running', 'spec', -6],
+          ['spec_review', 'spec', -5],
+        ]),
       ],
     );
     expect(r.specReview.stats).toEqual({ count: 2, medianMs: 6 * H, maxMs: 10 * H });
@@ -138,13 +149,22 @@ describe('buildFlowReport', () => {
           ['spec_running', 'spec', -29], // retry after "Stop": not counted
         ]),
         // A failed pipeline read and a retry: the first spec run, not rework.
-        ...log(2, [['failed', 'pipeline', -20], ['spec_running', 'spec', -19]]),
+        ...log(2, [
+          ['failed', 'pipeline', -20],
+          ['spec_running', 'spec', -19],
+        ]),
         // Rework before the period.
-        ...log(3, [['spec_review', 'spec', -80], ['spec_running', 'spec', -70], ['coding', 'code', -10]]),
+        ...log(3, [
+          ['spec_review', 'spec', -80],
+          ['spec_running', 'spec', -70],
+          ['coding', 'code', -10],
+        ]),
       ],
     );
     expect(r.rework.totals).toEqual({ request_changes: 1, spec_change: 1, retry_failed: 1 });
     expect(r.rework.tasksWithSpecRuns).toBe(2);
-    expect(r.rework.rows).toMatchObject([{ taskId: 1, total: 3, counts: { request_changes: 1, spec_change: 1, retry_failed: 1 } }]);
+    expect(r.rework.rows).toMatchObject([
+      { taskId: 1, total: 3, counts: { request_changes: 1, spec_change: 1, retry_failed: 1 } },
+    ]);
   });
 });

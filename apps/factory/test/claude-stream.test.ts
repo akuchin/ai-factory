@@ -9,7 +9,11 @@ const dec = new TextDecoder();
 describe('tar', () => {
   it('packs and unpacks files', () => {
     const long = `${'a'.repeat(90)}/${'b'.repeat(60)}.txt`;
-    const files = { 'in/issue.md': enc.encode('# Issue\n'), 'in/empty': new Uint8Array(), [long]: enc.encode('x'.repeat(1000)) };
+    const files = {
+      'in/issue.md': enc.encode('# Issue\n'),
+      'in/empty': new Uint8Array(),
+      [long]: enc.encode('x'.repeat(1000)),
+    };
     const out = unpackTar(packTar(files));
     expect(Object.keys(out).sort()).toEqual(Object.keys(files).sort());
     expect(dec.decode(out['in/issue.md'])).toBe('# Issue\n');
@@ -40,7 +44,10 @@ describe('ClaudeStreamParser', () => {
         usage: { input_tokens: 10, cache_creation_input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 25 },
       },
     },
-    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'ok' }] }] } },
+    {
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'ok' }] }] },
+    },
     {
       type: 'assistant',
       message: { id: 'm2', content: [{ type: 'text', text: 'Done.' }], usage: { input_tokens: 3, output_tokens: 7 } },
@@ -76,7 +83,9 @@ describe('ClaudeStreamParser', () => {
   });
 
   it('keeps a line that is not JSON as a log line', () => {
-    expect(new ClaudeStreamParser().push('npm warn something')).toEqual([{ type: 'log', level: 'info', text: 'npm warn something' }]);
+    expect(new ClaudeStreamParser().push('npm warn something')).toEqual([
+      { type: 'log', level: 'info', text: 'npm warn something' },
+    ]);
   });
 });
 
@@ -86,8 +95,15 @@ describe('prBody', () => {
       { source: 'review', severity: 'blocking' as const, title: 'Bug', file: 'a.rs', line: 3 },
       { source: 'qa', severity: 'minor' as const, title: 'Note' },
     ];
-    const base = { issueNumber: 14, taskUrl: 'http://localhost:8080/tasks/1', codeSummaries: [{ round: 0, summary: 'Done. Differences: none.' }], findings, spec: null,
-      instructions: [], commits: [] };
+    const base = {
+      issueNumber: 14,
+      taskUrl: 'http://localhost:8080/tasks/1',
+      codeSummaries: [{ round: 0, summary: 'Done. Differences: none.' }],
+      findings,
+      spec: null,
+      instructions: [],
+      commits: [],
+    };
     expect(prBody({ ...base, draft: true })).toContain('## Open findings');
     const ready = prBody({ ...base, draft: false });
     expect(ready).not.toContain('## Open findings');
@@ -99,8 +115,17 @@ describe('prBody', () => {
 
   it('keeps the first code summary and lists the fix rounds', () => {
     const body = prBody({
-      issueNumber: 22, taskUrl: 'u', findings: [], spec: null, instructions: [], commits: [], draft: false,
-      codeSummaries: [{ round: 0, summary: 'Added X. Differences: Y.' }, { round: 1, summary: 'Fixed a flaky test.' }],
+      issueNumber: 22,
+      taskUrl: 'u',
+      findings: [],
+      spec: null,
+      instructions: [],
+      commits: [],
+      draft: false,
+      codeSummaries: [
+        { round: 0, summary: 'Added X. Differences: Y.' },
+        { round: 1, summary: 'Fixed a flaky test.' },
+      ],
     });
     expect(body).toContain('## Summary\n\nAdded X. Differences: Y.');
     expect(body).toContain('## Fix rounds\n\n- Round 1: Fixed a flaky test.');

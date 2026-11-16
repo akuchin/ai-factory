@@ -31,7 +31,8 @@ function toText(content: unknown): string {
 /** A short form of a tool input for the log: the command, the path, or the pattern. */
 function describeInput(input: Record<string, unknown>): string {
   const pick = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : undefined);
-  const main = pick('command') ?? pick('file_path') ?? pick('path') ?? pick('pattern') ?? pick('url') ?? pick('description');
+  const main =
+    pick('command') ?? pick('file_path') ?? pick('path') ?? pick('pattern') ?? pick('url') ?? pick('description');
   return clip(main ?? JSON.stringify(input), 1000);
 }
 
@@ -87,7 +88,11 @@ export class ClaudeStreamParser {
       case 'system': {
         if (msg.subtype === 'init') {
           this.model = typeof msg.model === 'string' ? msg.model : null;
-          events.push({ type: 'message', role: 'system', text: `Claude Code started. Model: ${this.model ?? 'unknown'}.` });
+          events.push({
+            type: 'message',
+            role: 'system',
+            text: `Claude Code started. Model: ${this.model ?? 'unknown'}.`,
+          });
         }
         break;
       }
@@ -102,7 +107,13 @@ export class ClaudeStreamParser {
           });
         }
         for (const block of m.content ?? []) {
-          const b = block as { type?: string; text?: string; id?: string; name?: string; input?: Record<string, unknown> };
+          const b = block as {
+            type?: string;
+            text?: string;
+            id?: string;
+            name?: string;
+            input?: Record<string, unknown>;
+          };
           if (b.type === 'text' && b.text?.trim()) {
             events.push({ type: 'message', role: 'assistant', text: clip(b.text) });
           } else if (b.type === 'tool_use' && b.id && b.name) {

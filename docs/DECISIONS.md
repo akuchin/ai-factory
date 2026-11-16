@@ -1206,3 +1206,18 @@ The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the auth
   - A skip is not a fail: the agent container has no Docker, and `.ai-factory/check.sh` must pass there. A machine with Docker or with the variable runs the tests.
   - Reason: `store.test.ts` uses a fake `pg.Pool`. It checks the SQL text, but it does not run the SQL. A real PostgreSQL finds errors in the SQL and in the effect on the data.
 - The activity tests (`apps/factory/test/activities.test.ts`) use the real `createActivities` in `MockActivityEnvironment`. Only GitHub and the Store are fakes. The helper does not import from `.ai-factory/`: the normal tests must not depend on files that only a person changes.
+
+## Linter and formatter
+
+Date: 2026-11-16. Issue: #11.
+
+- The repository uses Biome 2.6.8 (exact version, root `devDependencies`) as the only linter and formatter. The settings are in `biome.json`.
+  - Commands: `pnpm lint` runs `biome check .` (lint and format check). `pnpm format` runs `biome format --write .`.
+  - Scope: `.ts`, `.mjs`, `.vue`, `.json`, and `.css` files. Biome does not touch Markdown, YAML, HTML, and the prompt files, because their exact text is part of the behavior. `.ai-factory/`, `.github/`, `node_modules/`, `dist/`, `pnpm-lock.yaml`, and the files of `.gitignore` are excluded.
+  - Format: line width 120, 2 spaces, single quotes, semicolons, trailing commas `all`, LF. This is the style that the code already had.
+  - Lint: the recommended rules. `style/noNonNullAssertion` is a warning, because the code has many `!` and the rule must not stop the work. A later task can remove them.
+  - Import sort is off, so that the format commit does not reorder imports.
+  - Vue: `html.experimentalFullSupportEnabled` is on, so that Biome formats the templates and the styles and lints the template. For `**/*.vue`, these rules are off because they give false results: `correctness/noUnusedVariables`, `correctness/noUnusedImports`, `style/useConst`, `style/useImportType`. Two more rules are off for `**/*.vue` because the code has many results that are not real problems: `a11y/useButtonType` (no button is in a form) and `a11y/useSemanticElements` (the `role` of a button group). A later task can turn them on.
+- `.ai-factory/check.sh` does not run the linter yet. Only a person changes that folder.
+- The format of all code is one commit that has only the output of `pnpm format`. Open branches can get merge conflicts.
+- Dead code removed in the same task: `BOARD_COLUMNS`, `BoardColumn`, and `RunnerPool.byName`. The `column` field of `TaskStateInfo` is removed too. Its only reader was the error box of `TaskView.vue`: it now uses the list `ATTENTION_STATES` (`needs_spec_change`, `failed`, `stopped`). The behavior is the same.

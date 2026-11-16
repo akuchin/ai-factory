@@ -20,7 +20,8 @@ function describeInput(input: unknown): string {
   if (!input || typeof input !== 'object') return clip(String(input ?? ''), 1000);
   const o = input as Record<string, unknown>;
   const pick = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
-  const main = pick('command') ?? pick('path') ?? pick('file_path') ?? pick('pattern') ?? pick('url') ?? pick('description');
+  const main =
+    pick('command') ?? pick('path') ?? pick('file_path') ?? pick('pattern') ?? pick('url') ?? pick('description');
   return clip(main ?? JSON.stringify(o), 1000);
 }
 
@@ -57,7 +58,11 @@ export class CopilotStreamParser implements AgentStream {
     switch (msg.type) {
       case 'session.start': {
         this.model = typeof data.selectedModel === 'string' ? data.selectedModel : null;
-        events.push({ type: 'message', role: 'system', text: `Copilot CLI ${String(data.copilotVersion ?? '')} started. Model: ${this.model ?? 'unknown'}.` });
+        events.push({
+          type: 'message',
+          role: 'system',
+          text: `Copilot CLI ${String(data.copilotVersion ?? '')} started. Model: ${this.model ?? 'unknown'}.`,
+        });
         break;
       }
       case 'assistant.message': {
@@ -79,7 +84,8 @@ export class CopilotStreamParser implements AgentStream {
         const callId = typeof data.toolCallId === 'string' ? data.toolCallId : '';
         if (!callId) break;
         const result = (data.result ?? {}) as { content?: unknown };
-        const content = typeof result.content === 'string' ? result.content : JSON.stringify(data.error ?? result.content ?? '');
+        const content =
+          typeof result.content === 'string' ? result.content : JSON.stringify(data.error ?? result.content ?? '');
         events.push({
           type: 'tool.result',
           callId,
@@ -100,7 +106,11 @@ export class CopilotStreamParser implements AgentStream {
         break;
       }
       case 'session.warning': {
-        events.push({ type: 'log', level: 'warn', text: clip(`Copilot CLI: ${String(data.message ?? JSON.stringify(data))}`) });
+        events.push({
+          type: 'log',
+          level: 'warn',
+          text: clip(`Copilot CLI: ${String(data.message ?? JSON.stringify(data))}`),
+        });
         break;
       }
       case 'result': {

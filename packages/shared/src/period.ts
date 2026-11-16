@@ -7,16 +7,27 @@
  * - "2026-11-01T14:30": that time;
  * - "-14 days", "-2 months", "-3w", "-1y", "-12h": a time before now. The minus sign is optional.
  *
- * Units: h, hour(s), d, day(s), w, week(s), mo, month(s), y, year(s). "m" is not a unit, because it can mean minutes or months.
+ * Units: h, hour(s), d, day(s), w, week(s), mo, month(s), y, year(s). "m" is not a unit, because it can mean minutes or
+ * months.
  */
 export type PeriodEdge = 'from' | 'to';
 
 const UNITS: Record<string, 'hour' | 'day' | 'week' | 'month' | 'year'> = {
-  h: 'hour', hour: 'hour', hours: 'hour',
-  d: 'day', day: 'day', days: 'day',
-  w: 'week', week: 'week', weeks: 'week',
-  mo: 'month', month: 'month', months: 'month',
-  y: 'year', year: 'year', years: 'year',
+  h: 'hour',
+  hour: 'hour',
+  hours: 'hour',
+  d: 'day',
+  day: 'day',
+  days: 'day',
+  w: 'week',
+  week: 'week',
+  weeks: 'week',
+  mo: 'month',
+  month: 'month',
+  months: 'month',
+  y: 'year',
+  year: 'year',
+  years: 'year',
 };
 
 const RELATIVE = /^-?\s*(\d{1,4})\s*([a-z]+)$/;

@@ -36,7 +36,10 @@ async function check(text) {
     try {
       await mermaid.parse(d.source);
     } catch (err) {
-      const message = String(err?.message ?? err).split('\n').slice(0, 6).join('\n');
+      const message = String(err?.message ?? err)
+        .split('\n')
+        .slice(0, 6)
+        .join('\n');
       errors.push({ index: d.index, line: d.line, message });
     }
   }

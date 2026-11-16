@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { CANCELLABLE_STATES, RETRYABLE_STATES, STOPPABLE_STATES, TASK_STATE_INFO, type TaskDetailDto, type Usage } from '@ai-factory/shared';
+import {
+  CANCELLABLE_STATES,
+  RETRYABLE_STATES,
+  STOPPABLE_STATES,
+  TASK_STATE_INFO,
+  type TaskDetailDto,
+  type TaskState,
+  type Usage,
+} from '@ai-factory/shared';
 import { api, uiConfig, useChanges } from '../api';
 import { cost, duration, time, tokens } from '../format';
 import StateBadge from '../components/StateBadge.vue';
@@ -8,6 +16,9 @@ import LogView from '../components/LogView.vue';
 import SpecReview from '../components/SpecReview.vue';
 import ProblemPanel from '../components/ProblemPanel.vue';
 import MarkdownBlock from '../components/MarkdownBlock.vue';
+
+/** States in which the task needs a person and has an error text to show. */
+const ATTENTION_STATES: readonly TaskState[] = ['needs_spec_change', 'failed', 'stopped'];
 
 const props = defineProps<{ id: number }>();
 
@@ -35,7 +46,8 @@ async function load() {
       selectedRun.value = newest;
     }
     const cfg = await uiConfig();
-    temporalLink.value = `${cfg.temporalUiUrl}/namespaces/${cfg.temporalNamespace}/workflows/${encodeURIComponent(task.value.workflowId)}`;
+    const workflowId = encodeURIComponent(task.value.workflowId);
+    temporalLink.value = `${cfg.temporalUiUrl}/namespaces/${cfg.temporalNamespace}/workflows/${workflowId}`;
   } catch (e) {
     error.value = (e as Error).message;
   }
@@ -51,10 +63,18 @@ function selectRun(id: string, isNewest: boolean) {
 
 async function act(action: 'stop' | 'retry' | 'cancel') {
   if (!task.value) return;
-  if (action === 'cancel' && !window.confirm('Cancel the task? The current run stops, and the task cannot continue. The branch stays.')) return;
+  if (
+    action === 'cancel' &&
+    !window.confirm('Cancel the task? The current run stops, and the task cannot continue. The branch stays.')
+  )
+    return;
   busy.value = true;
   try {
-    await (action === 'stop' ? api.stop(task.value.id) : action === 'retry' ? api.retry(task.value.id) : api.cancel(task.value.id));
+    await (action === 'stop'
+      ? api.stop(task.value.id)
+      : action === 'retry'
+        ? api.retry(task.value.id)
+        : api.cancel(task.value.id));
     pinned.value = false;
     await load();
   } catch (e) {
@@ -133,13 +153,17 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       </div>
     </div>
 
-    <p v-if="task.error && TASK_STATE_INFO[task.state].column === 'attention'" class="error-box">{{ task.error }}</p>
+    <p v-if="task.error && ATTENTION_STATES.includes(task.state)" class="error-box">{{ task.error }}</p>
     <p v-if="task.note" class="card note">{{ task.note }}</p>
     <p v-if="!task.labelPresent" class="badge warn">The issue no longer has the label. The task continues.</p>
     <p v-if="task.branch || task.prUrl || task.withRepos.length" class="card git">
-      <span v-if="task.branch">Branch <code>{{ task.branch }}</code> at <code>{{ task.headSha?.slice(0, 7) }}</code></span>
+      <span v-if="task.branch"
+        >Branch <code>{{ task.branch }}</code> at <code>{{ task.headSha?.slice(0, 7) }}</code></span
+      >
       <a v-if="task.prUrl" :href="task.prUrl" target="_blank" rel="noopener">Pull request #{{ task.prNumber }} ↗</a>
-      <span v-else-if="!task.withPrs.length" class="sub small">No PR yet. The branch stays in the factory until the PR step.</span>
+      <span v-else-if="!task.withPrs.length" class="sub small"
+        >No PR yet. The branch stays in the factory until the PR step.</span
+      >
       <span v-for="w in task.withRepos" :key="w.repo">
         <code>{{ w.repo }}</code> at <code>{{ w.headSha.slice(0, 7) }}</code>
         <a v-if="w.prUrl" :href="w.prUrl" target="_blank" rel="noopener">PR #{{ w.prNumber }} ↗</a>
@@ -151,15 +175,43 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       <summary>Pipeline <span class="sub small">from {{ task.pipeline.source }}</span></summary>
       <table>
         <tbody>
-          <tr><th>Spec approval</th><td>{{ task.pipeline.specApproval }}</td></tr>
-          <tr><th>Spec path</th><td><code>{{ task.pipeline.specPath }}</code></td></tr>
-          <tr><th>Prepare</th><td>{{ task.pipeline.prepare ? `${task.pipeline.prepare.source}, limit ${task.pipeline.prepare.maxSeconds} s` : 'none' }}</td></tr>
-          <tr><th>Check</th><td>{{ task.pipeline.check ? `${task.pipeline.check.source}, limit ${task.pipeline.check.maxSeconds} s` : 'none: the factory uses the result of the agent' }}</td></tr>
-          <tr><th>Limits</th><td>{{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes</td></tr>
+          <tr>
+            <th>Spec approval</th>
+            <td>{{ task.pipeline.specApproval }}</td>
+          </tr>
+          <tr>
+            <th>Spec path</th>
+            <td><code>{{ task.pipeline.specPath }}</code></td>
+          </tr>
+          <tr>
+            <th>Prepare</th>
+            <td>
+              {{
+                task.pipeline.prepare
+                  ? `${task.pipeline.prepare.source}, limit ${task.pipeline.prepare.maxSeconds} s`
+                  : 'none'
+              }}
+            </td>
+          </tr>
+          <tr>
+            <th>Check</th>
+            <td>
+              {{
+                task.pipeline.check
+                  ? `${task.pipeline.check.source}, limit ${task.pipeline.check.maxSeconds} s`
+                  : 'none: the factory uses the result of the agent'
+              }}
+            </td>
+          </tr>
+          <tr>
+            <th>Limits</th>
+            <td>{{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes</td>
+          </tr>
           <tr v-for="s in [task.pipeline.spec, task.pipeline.code, ...task.pipeline.checks]" :key="s.name">
             <th>Step {{ s.name }}</th>
             <td>
-              {{ s.agent }}<template v-if="s.model"> · model {{ s.model }}</template> · {{ Math.round(s.maxSeconds / 60) }} min · ${{ s.maxCostUsd }}
+              {{ s.agent }}<template v-if="s.model"> · model {{ s.model }}</template> ·
+              {{ Math.round(s.maxSeconds / 60) }} min · ${{ s.maxCostUsd }}
               <span v-if="s.instructions" class="badge accent">own instructions</span>
               <span v-if="s.extraInstructions" class="badge">extra instructions</span>
             </td>
@@ -187,8 +239,11 @@ function runMs(r: TaskDetailDto['runs'][number]) {
             round {{ r.round }} · attempt {{ r.attempt }} · {{ r.runner ?? 'waiting' }} · {{ time(r.startedAt) }}
           </div>
           <div class="sub small">
-            {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }} · <span title="agent">{{ r.agent }}</span><template v-if="r.modelTier || r.model">
-              · <span :title="`model level ${r.modelTier ?? 'not known'}`">{{ r.model ?? 'default model' }}</span><template v-if="r.modelTier"> ({{ r.modelTier }})</template></template>
+            {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }} · <span title="agent">{{ r.agent }}</span
+            ><template v-if="r.modelTier || r.model">
+              · <span :title="`model level ${r.modelTier ?? 'not known'}`">{{ r.model ?? 'default model' }}</span
+              ><template v-if="r.modelTier"> ({{ r.modelTier }})</template></template
+            >
           </div>
           <div v-if="r.summary" class="small">{{ r.summary }}</div>
           <div v-if="r.error" class="small bad">{{ r.error }}</div>
@@ -212,38 +267,114 @@ function runMs(r: TaskDetailDto['runs'][number]) {
 
     <p class="sub small footer">
       Workflow <code>{{ task.workflowId }}</code>
-      <template v-if="temporalLink"> · <a :href="temporalLink" target="_blank" rel="noopener">open in Temporal UI ↗</a></template>
+      <template v-if="temporalLink">
+        · <a :href="temporalLink" target="_blank" rel="noopener">open in Temporal UI ↗</a></template
+      >
     </p>
   </template>
 </template>
 
 <style scoped>
-.actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
-.stat { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
-.stat b { font-size: 18px; font-variant-numeric: tabular-nums; }
-.small { font-size: 12.5px; }
-.bad { color: var(--bad); }
-.note { margin: 0 0 14px; }
-.git { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; }
-.pipeline { margin: 0 0 14px; }
-.pipeline summary { cursor: pointer; font-weight: 600; }
-.evidence { margin-bottom: 12px; }
-.evidence summary { cursor: pointer; font-weight: 600; }
-.pipeline table { margin-top: 8px; }
-.pipeline th { width: 160px; }
-.grid { display: grid; grid-template-columns: 340px 1fr; gap: 14px; margin-top: 14px; }
-.runs { display: flex; flex-direction: column; gap: 6px; max-height: 560px; overflow: auto; }
-.run {
-  text-align: left; display: flex; flex-direction: column; gap: 3px;
-  border-radius: 6px; padding: 8px 10px;
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
-.run.selected { border-color: var(--accent); background: var(--accent-soft); }
-.run-top { display: flex; justify-content: space-between; align-items: center; }
-.run .badge { margin: 2px 4px 0 0; white-space: normal; }
-.footer { margin-top: 14px; }
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+.stat b {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.small {
+  font-size: 12.5px;
+}
+.bad {
+  color: var(--bad);
+}
+.note {
+  margin: 0 0 14px;
+}
+.git {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+}
+.pipeline {
+  margin: 0 0 14px;
+}
+.pipeline summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.evidence {
+  margin-bottom: 12px;
+}
+.evidence summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.pipeline table {
+  margin-top: 8px;
+}
+.pipeline th {
+  width: 160px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  gap: 14px;
+  margin-top: 14px;
+}
+.runs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 560px;
+  overflow: auto;
+}
+.run {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.run.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.run-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.run .badge {
+  margin: 2px 4px 0 0;
+  white-space: normal;
+}
+.footer {
+  margin-top: 14px;
+}
 @media (max-width: 900px) {
-  .stats { grid-template-columns: repeat(2, 1fr); }
-  .grid { grid-template-columns: 1fr; }
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

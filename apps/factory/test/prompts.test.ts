@@ -56,9 +56,15 @@ const cases: Record<string, PromptContext> = {
     instructions: 'Your role: careful developer.\n\nUse small commits.',
     extraInstructions: 'Use clippy.',
   },
-  'review': { ...base, role: 'review', inputs: ['issue.md', 'spec.md'] },
-  'review with repositories': { ...base, role: 'review', inputs: ['issue.md', 'spec.md'], with: withRepos, extraInstructions: 'Check the docs.' },
-  'qa': { ...base, role: 'qa', inputs: ['issue.md', 'spec.md', 'prepare.sh'] },
+  review: { ...base, role: 'review', inputs: ['issue.md', 'spec.md'] },
+  'review with repositories': {
+    ...base,
+    role: 'review',
+    inputs: ['issue.md', 'spec.md'],
+    with: withRepos,
+    extraInstructions: 'Check the docs.',
+  },
+  qa: { ...base, role: 'qa', inputs: ['issue.md', 'spec.md', 'prepare.sh'] },
   'qa with repositories': { ...base, role: 'qa', inputs: ['issue.md', 'spec.md'], with: withRepos },
 };
 
@@ -94,11 +100,16 @@ describe('prompt templates', () => {
   });
 
   it('needs a front matter with a description and the used variables', () => {
-    expect(parseTemplate(template(['branch', 'with'], 'On {{branch}}.\n{{#with}}{{path}}{{/with}}')).vars).toEqual(['branch', 'with']);
+    expect(parseTemplate(template(['branch', 'with'], 'On {{branch}}.\n{{#with}}{{path}}{{/with}}')).vars).toEqual([
+      'branch',
+      'with',
+    ]);
     expect(() => parseTemplate(promptFile('notes', 'Text.'))).toThrow(/start the file with a front matter/);
     expect(() => parseTemplate(promptFile('notes', '---\nvars: []\n---\nText.'))).toThrow(/description/);
     expect(() => parseTemplate(template([], 'On {{branch}}.'))).toThrow(/add these names to "vars".*branch/);
-    expect(() => parseTemplate(template(['branch', 'round'], 'On {{branch}}.'))).toThrow(/does not use these names.*round/);
+    expect(() => parseTemplate(template(['branch', 'round'], 'On {{branch}}.'))).toThrow(
+      /does not use these names.*round/,
+    );
   });
 
   it('does not escape HTML characters', () => {
@@ -108,7 +119,12 @@ describe('prompt templates', () => {
   });
 
   it('does not render the project text as a template', () => {
-    const p = render({ ...base, role: 'code', instructions: 'Role {{branch}}.', extraInstructions: 'Rule {{> common}}.' });
+    const p = render({
+      ...base,
+      role: 'code',
+      instructions: 'Role {{branch}}.',
+      extraInstructions: 'Rule {{> common}}.',
+    });
     expect(p).toContain('Role {{branch}}.');
     expect(p.endsWith('Project rules:\nRule {{> common}}.')).toBe(true);
   });
@@ -125,14 +141,32 @@ describe('prompt templates', () => {
     const spec = render({ ...base, role: 'spec', inputs: ['issue.md', 'spec.md'] });
     expect(spec).toContain('- /work/in/spec.md: the last spec version.');
     expect(spec).not.toContain('notes.md: the notes');
-    expect(render({ ...base, role: 'code', inputs: ['issue.md', 'spec.md'] })).toContain('- /work/in/spec.md: the approved spec.');
-    expect(() => render({ ...base, role: 'code', inputs: ['issue.md', 'unknown.txt'] })).toThrow(/no text for these files in \/work\/in: unknown.txt/);
+    expect(render({ ...base, role: 'code', inputs: ['issue.md', 'spec.md'] })).toContain(
+      '- /work/in/spec.md: the approved spec.',
+    );
+    expect(() => render({ ...base, role: 'code', inputs: ['issue.md', 'unknown.txt'] })).toThrow(
+      /no text for these files in \/work\/in: unknown.txt/,
+    );
   });
 
   it('has a text for each file that the Claude Code agent gives to the agent', () => {
-    const repo = { bundle: new Uint8Array(), defaultBranch: 'main', baseSha: 'a', branch: 'factory/1', branchTip: null, with: [
-      { repo: 'acme/api', path: 'api', defaultBranch: 'main', baseSha: 'b', branchTip: null, bundle: new Uint8Array() },
-    ] } as unknown as RepositoryInput;
+    const repo = {
+      bundle: new Uint8Array(),
+      defaultBranch: 'main',
+      baseSha: 'a',
+      branch: 'factory/1',
+      branchTip: null,
+      with: [
+        {
+          repo: 'acme/api',
+          path: 'api',
+          defaultBranch: 'main',
+          baseSha: 'b',
+          branchTip: null,
+          bundle: new Uint8Array(),
+        },
+      ],
+    } as unknown as RepositoryInput;
     const input = {
       issue: { repo: 'acme/app', number: 1, title: 'T', body: '', url: '', comments: [], readAt: '' },
       spec: 'Spec.',
@@ -179,7 +213,10 @@ describe('prompt templates', () => {
   it('takes the role files from a separate source', async () => {
     const files = new FilePromptSource();
     const roles: PromptSource = {
-      get: async (id) => (id === 'role/qa' ? promptFile(id, '---\ndescription: Remote.\nvars: [branch]\n---\nRemote QA role on {{branch}}.') : files.get(id)),
+      get: async (id) =>
+        id === 'role/qa'
+          ? promptFile(id, '---\ndescription: Remote.\nvars: [branch]\n---\nRemote QA role on {{branch}}.')
+          : files.get(id),
     };
     const s = await PromptService.create({ factory: files, roles });
     const p = s.render({ ...base, role: 'qa' }).text;
@@ -189,7 +226,10 @@ describe('prompt templates', () => {
 
   it('stops the start if a source gives a wrong template', async () => {
     const files = new FilePromptSource();
-    const roles: PromptSource = { get: async (id) => (id === 'role/qa' ? promptFile(id, '---\ndescription: Remote.\nvars: []\n---\n{{nope}}') : files.get(id)) };
+    const roles: PromptSource = {
+      get: async (id) =>
+        id === 'role/qa' ? promptFile(id, '---\ndescription: Remote.\nvars: []\n---\n{{nope}}') : files.get(id),
+    };
     await expect(PromptService.create({ factory: files, roles })).rejects.toThrow(/"nope" is not in the catalog/);
   });
 

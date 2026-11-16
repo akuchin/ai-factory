@@ -34,7 +34,12 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
   const { from, to, now } = input;
   const inPeriod = (d: Date | null): d is Date => d !== null && d >= from && d <= to;
   const logOf = groupLog(input.log);
-  const ref = (t: FactTask): ReportTaskRef => ({ taskId: t.id, repo: t.repo, issueNumber: t.issueNumber, title: t.title });
+  const ref = (t: FactTask): ReportTaskRef => ({
+    taskId: t.id,
+    repo: t.repo,
+    issueNumber: t.issueNumber,
+    title: t.title,
+  });
 
   // Lead time
   const leadRows: LeadTimeRow[] = [];

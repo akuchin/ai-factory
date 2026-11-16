@@ -20,7 +20,11 @@ export class SimulatedRunner implements Runner {
   async start(spec: WorkspaceSpec, emit: Emit): Promise<Workspace> {
     const id = `${this.name}-ws-${++this.counter}`;
     this.workspaces.set(id, { spec, files: new Map() });
-    emit('runner', { type: 'log', level: 'info', text: `Started workspace ${id} (image ${spec.image}) on ${this.host}` });
+    emit('runner', {
+      type: 'log',
+      level: 'info',
+      text: `Started workspace ${id} (image ${spec.image}) on ${this.host}`,
+    });
     return { id, runner: this.name, runId: spec.runId };
   }
 

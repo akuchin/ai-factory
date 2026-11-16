@@ -3,6 +3,9 @@ import { homedir } from 'node:os';
 import type { PipelineStep } from '@ai-factory/shared';
 import type { Config, RepoConfig } from './config';
 
+const dec = new TextDecoder();
+const enc = new TextEncoder();
+
 /** The project secrets of one run. The values come from the factory machine at the start of the run. */
 export interface StepSecrets {
   /** The files that the factory puts in the container, with their paths in the container. */
@@ -43,7 +46,8 @@ export function resolveStepSecrets(
   const missing = wanted.filter((s) => !granted.has(s));
   if (missing.length) {
     throw new SecretError(
-      `The step ${step.name} needs the secrets ${missing.join(', ')}, but the environment of ${repo.repo} does not grant them. Change factory.yaml.`,
+      `The step ${step.name} needs the secrets ${missing.join(', ')}, ` +
+        `but the environment of ${repo.repo} does not grant them. Change factory.yaml.`,
     );
   }
   const environment = config.environments[repo.environment!]!;
@@ -54,18 +58,24 @@ export function resolveStepSecrets(
       try {
         return new Uint8Array(readFileSync(expandHome(source.file)));
       } catch (err) {
-        throw new SecretError(`Cannot read the file of the secret ${name}: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}.`);
+        throw new SecretError(
+          `Cannot read the file of the secret ${name}: ` +
+            `${(err as NodeJS.ErrnoException).code ?? (err as Error).message}.`,
+        );
       }
     }
     const v = processEnv[source.env];
-    if (!v) throw new SecretError(`The secret ${name} needs the environment variable ${source.env} of the factory. It is not set.`);
-    return new TextEncoder().encode(v);
+    if (!v)
+      throw new SecretError(
+        `The secret ${name} needs the environment variable ${source.env} of the factory. It is not set.`,
+      );
+    return enc.encode(v);
   };
   const want = new Set(wanted);
   const files = environment.files.filter((f) => want.has(f.secret)).map((f) => ({ ...f, content: value(f.secret) }));
   const env: Record<string, string> = {};
   for (const [name, secret] of Object.entries(environment.env)) {
-    if (want.has(secret)) env[name] = new TextDecoder().decode(value(secret));
+    if (want.has(secret)) env[name] = dec.decode(value(secret));
   }
   return { files, env };
 }

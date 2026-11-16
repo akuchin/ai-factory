@@ -185,12 +185,17 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
     <div class="head-left">
       <h1>Board</h1>
       <span class="sub summary">
-        <b>{{ running }}</b> running · <b>{{ lanes[0]!.tasks.length }}</b> queued · <b>{{ tasks.length }}</b> tasks · updates live
+        <b>{{ running }}</b> running · <b>{{ lanes[0]!.tasks.length }}</b> queued · <b>{{ tasks.length }}</b> tasks ·
+        updates live
       </span>
     </div>
     <div class="segmented" role="group" aria-label="Board view">
-      <button :class="{ on: view === 'inbox' }" :aria-pressed="view === 'inbox'" @click="setView('inbox')">Inbox</button>
-      <button :class="{ on: view === 'table' }" :aria-pressed="view === 'table'" @click="setView('table')">Table</button>
+      <button :class="{ on: view === 'inbox' }" :aria-pressed="view === 'inbox'" @click="setView('inbox')">
+        Inbox
+      </button>
+      <button :class="{ on: view === 'table' }" :aria-pressed="view === 'table'" @click="setView('table')">
+        Table
+      </button>
     </div>
   </div>
   <p v-if="error" class="error-box">{{ error }}</p>
@@ -213,11 +218,15 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
           <RouterLink :to="`/tasks/${t.id}`" class="title">{{ t.title }}</RouterLink>
           <div class="detail" :class="{ bad: t.state === 'failed' }">{{ attentionText(t) }}</div>
           <div class="sub small">
-            <template v-if="t.step">step {{ t.step }}<template v-if="t.round > 0"> · fix round {{ t.round }}</template> · </template>
+            <template v-if="t.step"
+              >step {{ t.step }}<template v-if="t.round > 0"> · fix round {{ t.round }}</template> ·
+            </template>
             waits {{ duration(waitingMs(t)) }}
           </div>
           <div class="actions">
-            <RouterLink v-if="reviewLink(t)" :to="reviewLink(t)!.to" class="button primary">{{ reviewLink(t)!.title }}</RouterLink>
+            <RouterLink v-if="reviewLink(t)" :to="reviewLink(t)!.to" class="button primary">{{
+              reviewLink(t)!.title
+            }}</RouterLink>
             <button v-if="canRetry(t)" class="primary" :disabled="busy === t.id" @click="act(t, 'retry')">Retry</button>
             <RouterLink :to="`/tasks/${t.id}`" class="button">Open log</RouterLink>
           </div>
@@ -254,7 +263,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
         <h2>Done</h2>
         <span class="badge" :class="done.length ? 'ok' : ''">{{ done.length }} PR ready</span>
         <label class="toggle sub">
-          <input v-model="showCancelled" type="checkbox" /> Show cancelled ({{ cancelled.length }})
+          <input v-model="showCancelled" type="checkbox"> Show cancelled ({{ cancelled.length }})
         </label>
       </div>
       <div v-if="finishedTotal === 0" class="card quiet">No finished tasks yet.</div>
@@ -262,8 +271,12 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
         <table>
           <thead>
             <tr>
-              <th>Task</th><th>Pull request</th><th>Note</th>
-              <th class="num">Run time</th><th class="num">Cost</th><th class="num">Finished</th>
+              <th>Task</th>
+              <th>Pull request</th>
+              <th>Note</th>
+              <th class="num">Run time</th>
+              <th class="num">Cost</th>
+              <th class="num">Finished</th>
             </tr>
           </thead>
           <tbody>
@@ -296,7 +309,13 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   <!-- Table: all tasks in one list, with the pipeline stage of each task. -->
   <template v-else>
     <div class="filters" role="group" aria-label="Filter tasks">
-      <button v-for="f in FILTERS" :key="f.id" :class="{ on: filter === f.id }" :aria-pressed="filter === f.id" @click="filter = f.id">
+      <button
+        v-for="f in FILTERS"
+        :key="f.id"
+        :class="{ on: filter === f.id }"
+        :aria-pressed="filter === f.id"
+        @click="filter = f.id"
+      >
         {{ f.title }} <span class="n" :class="{ warn: f.id === 'attention' && f.n > 0 }">{{ f.n }}</span>
       </button>
     </div>
@@ -304,8 +323,13 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
       <table class="tasks">
         <thead>
           <tr>
-            <th>Task</th><th>Pipeline</th><th>State</th>
-            <th class="num">Run time</th><th class="num">Cost</th><th class="num">Updated</th><th></th>
+            <th>Task</th>
+            <th>Pipeline</th>
+            <th>State</th>
+            <th class="num">Run time</th>
+            <th class="num">Cost</th>
+            <th class="num">Updated</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -334,15 +358,28 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
               <div v-if="!t.labelPresent" class="small warn-text">label removed</div>
             </td>
             <td class="num">
-              <span v-if="t.activeRunStartedAt" class="live-meta"><span class="dot live"></span>{{ duration(workMs(t)) }}</span>
+              <span v-if="t.activeRunStartedAt" class="live-meta"
+                ><span class="dot live"></span>{{ duration(workMs(t)) }}</span
+              >
               <template v-else>{{ t.runMs ? duration(t.runMs) : '—' }}</template>
             </td>
             <td class="num">{{ t.costUsd ? cost(t.costUsd) : '—' }}</td>
             <td class="num sub" :title="t.updatedAt">{{ ago(t.updatedAt, now) }}</td>
             <td class="act">
-              <RouterLink v-if="reviewLink(t)" :to="reviewLink(t)!.to" class="button primary small-btn">{{ reviewLink(t)!.title }}</RouterLink>
-              <button v-else-if="canRetry(t)" class="primary small-btn" :disabled="busy === t.id" @click="act(t, 'retry')">Retry</button>
-              <button v-else-if="canStop(t)" class="danger small-btn" :disabled="busy === t.id" @click="act(t, 'stop')">Stop</button>
+              <RouterLink v-if="reviewLink(t)" :to="reviewLink(t)!.to" class="button primary small-btn">{{
+                reviewLink(t)!.title
+              }}</RouterLink>
+              <button
+                v-else-if="canRetry(t)"
+                class="primary small-btn"
+                :disabled="busy === t.id"
+                @click="act(t, 'retry')"
+              >
+                Retry
+              </button>
+              <button v-else-if="canStop(t)" class="danger small-btn" :disabled="busy === t.id" @click="act(t, 'stop')">
+                Stop
+              </button>
               <PrLinks v-else-if="t.prUrl || t.withPrs.length" :task="t" buttons />
             </td>
           </tr>
@@ -356,99 +393,341 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
 </template>
 
 <style scoped>
-.head-left { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-.summary b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
-
-.segmented, .filters {
-  display: inline-flex; gap: 2px; padding: 3px;
-  background: var(--surface-2); border-radius: 8px; flex-wrap: wrap;
+.head-left {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
 }
-.segmented button, .filters button {
-  border: 1px solid transparent; background: transparent; color: var(--muted);
-  padding: 5px 12px; font-weight: 500;
+.summary b {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.segmented button:hover:not(:disabled), .filters button:hover:not(:disabled) { background: transparent; color: var(--text); }
-.segmented button.on, .filters button.on { background: var(--surface); border-color: var(--border); color: var(--text); }
-.filters { margin-bottom: 12px; }
-.n { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; margin-left: 4px; }
-.n.warn { color: var(--warn); font-weight: 600; }
 
-.block { display: flex; flex-direction: column; gap: 10px; margin-bottom: 28px; }
-.block-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.block-head h2 { margin: 0; font-size: 16px; }
-.hint { font-size: 13px; }
-.toggle { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
-.quiet { color: var(--muted); padding: 12px 16px; }
+.segmented,
+.filters {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-2);
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+.segmented button,
+.filters button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  padding: 5px 12px;
+  font-weight: 500;
+}
+.segmented button:hover:not(:disabled),
+.filters button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+.segmented button.on,
+.filters button.on {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+.filters {
+  margin-bottom: 12px;
+}
+.n {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+.n.warn {
+  color: var(--warn);
+  font-weight: 600;
+}
 
-.row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.small { font-size: 12.5px; }
-.bad { color: var(--bad); }
-.warn-text { color: var(--warn); }
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+.block-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.block-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.hint {
+  font-size: 13px;
+}
+.toggle {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.quiet {
+  color: var(--muted);
+  padding: 12px 16px;
+}
 
-.attention-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
-.attention { display: flex; flex-direction: column; gap: 6px; }
-.attention.failed { border-color: color-mix(in srgb, var(--bad) 35%, var(--border)); }
-.attention .title { font-weight: 600; font-size: 15px; color: var(--text); }
-.detail { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.detail.bad { color: var(--bad); }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.small {
+  font-size: 12.5px;
+}
+.bad {
+  color: var(--bad);
+}
+.warn-text {
+  color: var(--warn);
+}
+
+.attention-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 12px;
+}
+.attention {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.attention.failed {
+  border-color: color-mix(in srgb, var(--bad) 35%, var(--border));
+}
+.attention .title {
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--text);
+}
+.detail {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.detail.bad {
+  color: var(--bad);
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
 
 .button {
-  display: inline-flex; align-items: center; justify-content: center;
-  padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border);
-  background: var(--surface); color: var(--text); white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  white-space: nowrap;
 }
-.button:hover { text-decoration: none; background: var(--surface-2); }
-.button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
-.button.primary:hover { filter: brightness(1.1); background: var(--accent); }
-.small-btn { padding: 3px 10px; font-size: 12.5px; }
+.button:hover {
+  text-decoration: none;
+  background: var(--surface-2);
+}
+.button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.button.primary:hover {
+  filter: brightness(1.1);
+  background: var(--accent);
+}
+.small-btn {
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
 
-.lanes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 12px; }
-.lane { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.lanes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+}
+.lane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
 .lane header {
-  display: flex; justify-content: space-between;
-  font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
 }
-.lane.dim header { opacity: 0.55; }
-.count { font-variant-numeric: tabular-nums; }
+.lane.dim header {
+  opacity: 0.55;
+}
+.count {
+  font-variant-numeric: tabular-nums;
+}
 .mini {
-  display: flex; flex-direction: column; gap: 2px;
-  border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: var(--text);
 }
-.mini:hover { text-decoration: none; border-color: var(--accent); }
-.mini-title { font-weight: 500; overflow-wrap: anywhere; }
-.live-meta { display: inline-flex; align-items: center; gap: 5px; color: var(--info); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mini:hover {
+  text-decoration: none;
+  border-color: var(--accent);
+}
+.mini-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.live-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--info);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
-.table-box { padding: 0; overflow-x: auto; }
-.table-box table { min-width: 760px; }
-.table-box th, .table-box td { padding: 10px 14px; vertical-align: middle; }
-.table-box th { white-space: nowrap; }
-.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.cell-title { color: var(--text); font-weight: 500; margin-right: 6px; }
-.note-cell { font-size: 12.5px; max-width: 280px; }
-.more { display: block; width: 100%; border: 0; border-top: 1px solid var(--border); border-radius: 0; color: var(--accent); text-align: left; padding: 10px 14px; }
+.table-box {
+  padding: 0;
+  overflow-x: auto;
+}
+.table-box table {
+  min-width: 760px;
+}
+.table-box th,
+.table-box td {
+  padding: 10px 14px;
+  vertical-align: middle;
+}
+.table-box th {
+  white-space: nowrap;
+}
+.num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cell-title {
+  color: var(--text);
+  font-weight: 500;
+  margin-right: 6px;
+}
+.note-cell {
+  font-size: 12.5px;
+  max-width: 280px;
+}
+.more {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--accent);
+  text-align: left;
+  padding: 10px 14px;
+}
 
-.table-box table.tasks { min-width: 1000px; }
-.tasks tr.hot td { background: color-mix(in srgb, var(--warn-soft) 45%, transparent); }
-.task-cell { max-width: 380px; }
-.task-cell .cell-title { display: flex; flex-direction: column; }
-.clip { max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.act { text-align: right; white-space: nowrap; }
+.table-box table.tasks {
+  min-width: 1000px;
+}
+.tasks tr.hot td {
+  background: color-mix(in srgb, var(--warn-soft) 45%, transparent);
+}
+.task-cell {
+  max-width: 380px;
+}
+.task-cell .cell-title {
+  display: flex;
+  flex-direction: column;
+}
+.clip {
+  max-width: 260px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.act {
+  text-align: right;
+  white-space: nowrap;
+}
 
-.stages { display: flex; gap: 3px; align-items: center; margin-bottom: 4px; --c: var(--info); }
-.stages.ok { --c: var(--ok); }
-.stages.bad { --c: var(--bad); }
-.stages.warn { --c: var(--warn); }
-.stages.muted { --c: var(--muted); }
-.seg { width: 14px; height: 7px; border-radius: 4px; background: var(--border); }
-.seg.past { background: var(--ok); }
-.seg.cur { width: 26px; background: var(--c); }
-.seg.all { width: 14px; background: var(--c); }
+.stages {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  margin-bottom: 4px;
+  --c: var(--info);
+}
+.stages.ok {
+  --c: var(--ok);
+}
+.stages.bad {
+  --c: var(--bad);
+}
+.stages.warn {
+  --c: var(--warn);
+}
+.stages.muted {
+  --c: var(--muted);
+}
+.seg {
+  width: 14px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--border);
+}
+.seg.past {
+  background: var(--ok);
+}
+.seg.cur {
+  width: 26px;
+  background: var(--c);
+}
+.seg.all {
+  width: 14px;
+  background: var(--c);
+}
 
 @media (max-width: 760px) {
-  .lanes { grid-template-columns: 1fr; }
-  .lane.dim { display: none; }
-  .attention-grid { grid-template-columns: 1fr; }
-  .toggle { margin-left: 0; }
+  .lanes {
+    grid-template-columns: 1fr;
+  }
+  .lane.dim {
+    display: none;
+  }
+  .attention-grid {
+    grid-template-columns: 1fr;
+  }
+  .toggle {
+    margin-left: 0;
+  }
 }
 </style>

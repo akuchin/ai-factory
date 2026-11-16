@@ -58,10 +58,18 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
   let dir: string;
   let origin: string;
   let mirror: GitMirror;
-  const env = { ...process.env, TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin', TEST_COPILOT_SOURCE: 'fake-copilot-token' };
+  const env = {
+    ...process.env,
+    TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin',
+    TEST_COPILOT_SOURCE: 'fake-copilot-token',
+  };
   const runner = new DockerRunner('test', 'local', 1, env);
   const repoSettings = { repo: 'owner/demo', tokenEnv: 'TEST_GITHUB_TOKEN' };
-  const agent = new CopilotCliAgent({ models: COPILOT_MODELS, credentialEnv: ['TEST_COPILOT_SOURCE'], image: IMAGE }, prompts, env);
+  const agent = new CopilotCliAgent(
+    { models: COPILOT_MODELS, credentialEnv: ['TEST_COPILOT_SOURCE'], image: IMAGE },
+    prompts,
+    env,
+  );
 
   beforeAll(() => {
     const b64 = Buffer.from(FAKE_COPILOT).toString('base64');
@@ -94,7 +102,15 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
       round: 0,
       attempt: 1,
       previousOutcomes: [],
-      issue: { repo: 'owner/demo', number: 21, title: 'Add hello', body: 'Add hello.txt', url: 'https://example.com/21', comments: [], readAt: '' },
+      issue: {
+        repo: 'owner/demo',
+        number: 21,
+        title: 'Add hello',
+        body: 'Add hello.txt',
+        url: 'https://example.com/21',
+        comments: [],
+        readAt: '',
+      },
       checkpoint: null,
       comments: [],
       problem: null,
@@ -116,9 +132,14 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     };
     const events: EventBody[] = [];
     const ws = await runner.start({ taskId: 1, runId: input.runId, image: IMAGE, env: {} }, (_s, e) => events.push(e));
-    let result;
+    let result: Awaited<ReturnType<typeof agent.run>>;
     try {
-      result = await agent.run(input, { runner, workspace: ws, emit: (_s, e) => events.push(e), signal: new AbortController().signal });
+      result = await agent.run(input, {
+        runner,
+        workspace: ws,
+        emit: (_s, e) => events.push(e),
+        signal: new AbortController().signal,
+      });
     } finally {
       await runner.remove(ws);
     }
@@ -135,10 +156,15 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     expect(args).toContain('--secret-env-vars COPILOT_GITHUB_TOKEN');
     expect(args).toContain('--disable-builtin-mcps');
     expect(events.some((e) => e.type === 'tool.call' && e.name === 'bash')).toBe(true);
-    expect(events).toContainEqual({ type: 'usage', usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0.02 } });
+    expect(events).toContainEqual({
+      type: 'usage',
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0.02 },
+    });
 
     const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
-    const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/main..${head}`], { cwd: mirror.path(repoSettings.repo) }).toString();
+    const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/main..${head}`], {
+      cwd: mirror.path(repoSettings.repo),
+    }).toString();
     expect(messages).toContain('Add hello.txt');
     expect(messages).not.toMatch(/co-authored-by/i);
   }, 120_000);

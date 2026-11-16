@@ -24,7 +24,11 @@ environments:
 describe('loadConfig', () => {
   const oneRepo = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
   const defaults = {
-    claude: { models: { 'x-strong': 'fable', strong: 'opus', base: 'sonnet', light: 'haiku' }, credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'], image: 'factory/agent-base:1' },
+    claude: {
+      models: { 'x-strong': 'fable', strong: 'opus', base: 'sonnet', light: 'haiku' },
+      credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'],
+      image: 'factory/agent-base:1',
+    },
     github: { write: false },
     simulation: { stepSeconds: 12 },
     temporal: { namespace: 'default', taskQueue: 'factory', uiUrl: 'http://localhost:8233' },
@@ -33,7 +37,11 @@ describe('loadConfig', () => {
   it('gives the defaults of the settings blocks that factory.yaml does not have', () => {
     const config = load(`${base}${oneRepo}`);
     expect(config.claude).toEqual(defaults.claude);
-    expect(config.copilot).toEqual({ ...defaults.claude, models: config.copilot.models, credentialEnv: ['COPILOT_GITHUB_TOKEN'] });
+    expect(config.copilot).toEqual({
+      ...defaults.claude,
+      models: config.copilot.models,
+      credentialEnv: ['COPILOT_GITHUB_TOKEN'],
+    });
     expect(Object.keys(config.copilot.models).sort()).toEqual(Object.keys(defaults.claude.models).sort());
     expect(config.github).toEqual(defaults.github);
     expect(config.simulation).toEqual(defaults.simulation);
@@ -49,7 +57,9 @@ describe('loadConfig', () => {
   it('has one list of agent IDs', () => {
     expect(AGENT_IDS).toEqual(['simulated', 'claude-code', 'copilot-cli']);
     const runner = 'runners:\n  - { name: d, type: docker }\n';
-    expect(load(`${base.replace('agent: simulated', 'agent: claude-code')}${runner}${oneRepo}`).agent).toBe('claude-code');
+    expect(load(`${base.replace('agent: simulated', 'agent: claude-code')}${runner}${oneRepo}`).agent).toBe(
+      'claude-code',
+    );
     expect(() => load(`${base.replace('agent: simulated', 'agent: other')}${oneRepo}`)).toThrow();
   });
 
@@ -70,7 +80,12 @@ repositories:
 
   it('gives the Claude Code model of each level and keeps the defaults of the other levels', () => {
     const repos = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
-    expect(load(`${base}${repos}`).claude.models).toEqual({ 'x-strong': 'fable', strong: 'opus', base: 'sonnet', light: 'haiku' });
+    expect(load(`${base}${repos}`).claude.models).toEqual({
+      'x-strong': 'fable',
+      strong: 'opus',
+      base: 'sonnet',
+      light: 'haiku',
+    });
     const config = load(`${base}claude:\n  models:\n    base: claude-sonnet-5-5\n${repos}`);
     expect(config.claude.models).toMatchObject({ strong: 'opus', base: 'claude-sonnet-5-5' });
     // The old key "model" and an unknown level give an error, not a silent change of the model.
@@ -86,12 +101,16 @@ repositories:
       base: 'claude-sonnet-5.5',
       light: 'claude-haiku-5.5',
     });
-    const config = load(`${base}copilot:\n  models:\n    base: gpt-6.1-sol\n  credentialEnv: [MY_COPILOT_TOKEN]\n${repos}`);
+    const config = load(
+      `${base}copilot:\n  models:\n    base: gpt-6.1-sol\n  credentialEnv: [MY_COPILOT_TOKEN]\n${repos}`,
+    );
     expect(config.copilot.models).toMatchObject({ strong: 'claude-opus-5.5', base: 'gpt-6.1-sol' });
     expect(config.secretEnvNames).toContain('MY_COPILOT_TOKEN');
     expect(() => load(`${base}copilot:\n  model: x\n${repos}`)).toThrow(/model/);
     // A real agent needs a Docker runner.
-    expect(() => load(`${base.replace('agent: simulated', 'agent: copilot-cli')}${repos}`)).toThrow(/"copilot-cli" needs a runner/);
+    expect(() => load(`${base.replace('agent: simulated', 'agent: copilot-cli')}${repos}`)).toThrow(
+      /"copilot-cli" needs a runner/,
+    );
   });
 
   it('gives a repository its own agent, and the agent of the factory to the other repositories', () => {
@@ -108,8 +127,12 @@ repositories:
     expect(agentFor(config, config.repositories[0]!)).toBe('simulated');
     expect(agentFor(config, config.repositories[1]!)).toBe('copilot-cli');
     // A real agent of one repository needs a Docker runner, as the agent of the factory does.
-    expect(() => load(`${base}repositories:\n  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    agent: copilot-cli\n`)).toThrow(/"copilot-cli" needs a runner/);
-    expect(() => load(`${base}repositories:\n  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    agent: codex\n`)).toThrow(/not correct/);
+    expect(() =>
+      load(`${base}repositories:\n  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    agent: copilot-cli\n`),
+    ).toThrow(/"copilot-cli" needs a runner/);
+    expect(() => load(`${base}repositories:\n  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    agent: codex\n`)).toThrow(
+      /not correct/,
+    );
   });
 
   it('rejects a Git author with no valid email', () => {
@@ -197,7 +220,9 @@ repositories:
     tokenEnv: TWO_TOKEN
     environment: akamai-tools
 `);
-    expect(config.environments['akamai-tools']?.files).toEqual([{ secret: 'akamai-edgerc', path: '/home/agent/.edgerc' }]);
+    expect(config.environments['akamai-tools']?.files).toEqual([
+      { secret: 'akamai-edgerc', path: '/home/agent/.edgerc' },
+    ]);
     expect(config.secretEnvNames).toContain('API_TOKEN');
   });
 

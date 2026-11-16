@@ -42,7 +42,15 @@ export class ScriptedAgent implements Agent {
   }
   async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
     const r = await this.script(input, ctx);
-    return { outcome: 'succeeded', summary: 'Scripted result.', checkpoint: null, outputs: {}, findings: [], usage: ZERO_USAGE, ...r };
+    return {
+      outcome: 'succeeded',
+      summary: 'Scripted result.',
+      checkpoint: null,
+      outputs: {},
+      findings: [],
+      usage: ZERO_USAGE,
+      ...r,
+    };
   }
 }
 
@@ -60,17 +68,33 @@ export class GitEditAgent implements Agent {
     if (!r) throw new Error('The factory gave no repository to an agent with needsRepository.');
     const dir = mkdtempSync(join(tmpdir(), 'test-agent-'));
     try {
-      const git = (...args: string[]) => execFileSync('git', args, { cwd: join(dir, 'repo'), stdio: ['ignore', 'pipe', 'pipe'] });
+      const git = (...args: string[]) =>
+        execFileSync('git', args, { cwd: join(dir, 'repo'), stdio: ['ignore', 'pipe', 'pipe'] });
       writeFileSync(join(dir, 'in.bundle'), r.bundle);
       execFileSync('git', ['init', '-q', join(dir, 'repo')]);
-      git('fetch', '-q', join(dir, 'in.bundle'), `+refs/remotes/origin/${r.defaultBranch}:refs/remotes/origin/${r.defaultBranch}`);
+      git(
+        'fetch',
+        '-q',
+        join(dir, 'in.bundle'),
+        `+refs/remotes/origin/${r.defaultBranch}:refs/remotes/origin/${r.defaultBranch}`,
+      );
       git('checkout', '-q', '-B', r.branch, `refs/remotes/origin/${r.defaultBranch}`);
       for (const [path, content] of Object.entries(this.files)) {
         mkdirSync(dirname(join(dir, 'repo', path)), { recursive: true });
         writeFileSync(join(dir, 'repo', path), content);
       }
       git('add', '-A');
-      git('-c', 'user.name=Test Agent', '-c', 'user.email=agent@example.com', 'commit', '-q', '--allow-empty', '-m', 'Test change');
+      git(
+        '-c',
+        'user.name=Test Agent',
+        '-c',
+        'user.email=agent@example.com',
+        'commit',
+        '-q',
+        '--allow-empty',
+        '-m',
+        'Test change',
+      );
       git('bundle', 'create', '-q', join(dir, 'out.bundle'), `refs/heads/${r.branch}`);
       return {
         outcome: 'succeeded',
@@ -94,7 +118,16 @@ export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
 
 /** The in-memory Store. A method that it does not have stops the test with its name. */
 function memoryStore(issue: IssueSnapshot) {
-  const task = { id: 1, repo: REPO, issueNumber: issue.number, title: issue.title, branch: null as string | null, headSha: null as string | null, state: 'queued', statusLabel: null };
+  const task = {
+    id: 1,
+    repo: REPO,
+    issueNumber: issue.number,
+    title: issue.title,
+    branch: null as string | null,
+    headSha: null as string | null,
+    state: 'queued',
+    statusLabel: null,
+  };
   const runs: RecordedRun[] = [];
   const specs: { version: number; content: string; mermaidErrors: unknown[] }[] = [];
   const comments: { body: string; blockId: string }[] = [];
@@ -105,8 +138,10 @@ function memoryStore(issue: IssueSnapshot) {
     getTask: async () => ({ ...task }),
     getTaskExtra: async () => ({ pipeline: null, specChanges: 0, approvedSpec: null }),
     markInterrupted: async () => [],
-    previousOutcomes: async (_id: number, step: string) => runs.filter((r) => r.step === step).map((r) => r.state as RunState),
-    startRun: async (r: { id: string; step: string }) => void runs.push({ id: r.id, step: r.step, state: 'running', findings: [] }),
+    previousOutcomes: async (_id: number, step: string) =>
+      runs.filter((r) => r.step === step).map((r) => r.state as RunState),
+    startRun: async (r: { id: string; step: string }) =>
+      void runs.push({ id: r.id, step: r.step, state: 'running', findings: [] }),
     finishRun: async (id: string, f: Omit<RecordedRun, 'id' | 'step'>) => {
       const r = runs.find((x) => x.id === id);
       if (r && r.state === 'running') Object.assign(r, f);
@@ -133,7 +168,8 @@ function memoryStore(issue: IssueSnapshot) {
     get(target, prop) {
       if (typeof prop !== 'string' || prop === 'then') return undefined;
       const fn = target[prop];
-      if (!fn) throw new Error(`The test Store has no fake for Store.${prop}. Add it to test/helpers/activities-env.ts.`);
+      if (!fn)
+        throw new Error(`The test Store has no fake for Store.${prop}. Add it to test/helpers/activities-env.ts.`);
       return fn;
     },
   });
@@ -156,7 +192,8 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-activities-'));
   const origin = join(dir, 'origin.git');
   const work = join(dir, 'work');
-  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
   execFileSync('git', ['init', '-q', '-b', 'main', work]);
   writeFileSync(join(work, 'README.md'), '# Demo\n');
@@ -216,7 +253,11 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const env = new MockActivityEnvironment();
 
   /** A step input from the default pipeline. `step` changes the fields of the code step. */
-  const stepInput = (role: 'spec' | 'code', step: Partial<PipelineStep> = {}, rest: Partial<StepInput> = {}): StepInput => {
+  const stepInput = (
+    role: 'spec' | 'code',
+    step: Partial<PipelineStep> = {},
+    rest: Partial<StepInput> = {},
+  ): StepInput => {
     const pipeline: Pipeline = defaultPipeline('simulated');
     const base = role === 'spec' ? pipeline.spec : pipeline.code;
     return { taskId: 1, step: { ...base, ...step }, round: 0, findings: [], ...rest };
@@ -224,7 +265,10 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const run = (input: StepInput): Promise<StepResult> => env.run(activities.runAgentStep, input);
   /** The events of the run log, in order. */
   const events = (runId: string): { type: string; [k: string]: unknown }[] =>
-    readFileSync(runLogPath(config.dataDir, 1, runId), 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l));
+    readFileSync(runLogPath(config.dataDir, 1, runId), 'utf8')
+      .trimEnd()
+      .split('\n')
+      .map((l) => JSON.parse(l));
 
   return {
     ...mem,

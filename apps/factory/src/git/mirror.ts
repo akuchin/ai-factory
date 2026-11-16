@@ -59,7 +59,11 @@ export class GitMirror {
 
   private git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}, stdin?: string): Promise<string> {
     return new Promise((resolve, reject) => {
-      const child = spawn('git', args, { cwd, env: { ...this.env, ...env }, stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+      const child = spawn('git', args, {
+        cwd,
+        env: { ...this.env, ...env },
+        stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      });
       if (stdin !== undefined) child.stdin!.end(stdin);
       let out = '';
       let err = '';
@@ -91,7 +95,17 @@ export class GitMirror {
       const head = await this.git(dir, ['ls-remote', '--symref', 'origin', 'HEAD'], env);
       const defaultBranch = /ref: refs\/heads\/(\S+)\s+HEAD/.exec(head)?.[1];
       if (!defaultBranch) throw new Error(`Cannot find the default branch of ${r.repo}.`);
-      await this.git(dir, ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${defaultBranch}:refs/remotes/origin/${defaultBranch}`], env);
+      await this.git(
+        dir,
+        [
+          'fetch',
+          '--quiet',
+          '--no-tags',
+          'origin',
+          `+refs/heads/${defaultBranch}:refs/remotes/origin/${defaultBranch}`,
+        ],
+        env,
+      );
       const baseSha = await this.git(dir, ['rev-parse', `refs/remotes/origin/${defaultBranch}`]);
       return { defaultBranch, baseSha };
     });
@@ -141,7 +155,12 @@ export class GitMirror {
   /** The commits of the branch after the base, oldest first. */
   log(repo: string, base: string, branch: string): Promise<{ sha: string; subject: string }[]> {
     return this.serial(repo, async () => {
-      const out = await this.git(this.path(repo), ['log', '--reverse', '--format=%H%x09%s', `${base}..refs/heads/${branch}`]);
+      const out = await this.git(this.path(repo), [
+        'log',
+        '--reverse',
+        '--format=%H%x09%s',
+        `${base}..refs/heads/${branch}`,
+      ]);
       return out
         .split('\n')
         .filter(Boolean)
@@ -158,7 +177,14 @@ export class GitMirror {
    */
   commitFile(
     repo: string,
-    c: { branch: string; baseRef: string; path: string; content: string; message: string; author: { name: string; email: string } },
+    c: {
+      branch: string;
+      baseRef: string;
+      path: string;
+      content: string;
+      message: string;
+      author: { name: string; email: string };
+    },
   ): Promise<string> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
@@ -211,7 +237,11 @@ export class GitMirror {
    */
   push(r: MirrorRepo, branch: string): Promise<void> {
     return this.serial(r.repo, async () => {
-      await this.git(this.path(r.repo), ['push', '--quiet', '--force', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], this.authEnv(r));
+      await this.git(
+        this.path(r.repo),
+        ['push', '--quiet', '--force', 'origin', `refs/heads/${branch}:refs/heads/${branch}`],
+        this.authEnv(r),
+      );
     });
   }
 }

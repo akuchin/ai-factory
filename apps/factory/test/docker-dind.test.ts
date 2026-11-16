@@ -45,9 +45,14 @@ describe.skipIf(!dockerReady())('Docker daemon of a run', () => {
   }
 
   it('gives the workspace its own Docker daemon and no host socket', async () => {
-    ws = await runner.start({ taskId: 999_001, runId, image: 'factory/agent-base:1', env: {}, docker: true }, emit as never);
+    ws = await runner.start(
+      { taskId: 999_001, runId, image: 'factory/agent-base:1', env: {}, docker: true },
+      emit as never,
+    );
 
-    const env = await sh('echo "$DOCKER_HOST $TESTCONTAINERS_HOST_OVERRIDE"; test -e /var/run/docker.sock && echo "host socket"');
+    const env = await sh(
+      'echo "$DOCKER_HOST $TESTCONTAINERS_HOST_OVERRIDE"; test -e /var/run/docker.sock && echo "host socket"',
+    );
     expect(env.out).toEqual(['tcp://docker:2375 docker']);
 
     // The daemon answers, and a container of the daemon is reachable on the host name "docker".

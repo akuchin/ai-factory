@@ -37,7 +37,11 @@ export interface TestPostgres {
  */
 export function usePostgres(): TestPostgres {
   const serverUrl = process.env[URL_VARIABLE];
-  const state = { available: Boolean(serverUrl) || dockerAvailable(), store: null as Store | null, pool: null as pg.Pool | null };
+  const state = {
+    available: Boolean(serverUrl) || dockerAvailable(),
+    store: null as Store | null,
+    pool: null as pg.Pool | null,
+  };
   const cleanups: (() => Promise<unknown>)[] = [];
 
   if (state.available) {

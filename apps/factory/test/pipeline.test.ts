@@ -55,7 +55,10 @@ steps:
   it('gives the model level strong to the spec step and base to the other steps', async () => {
     const p = await buildPipeline(null, opts);
     expect([p.spec.model, p.code.model, ...p.checks.map((c) => c.model)]).toEqual(['strong', 'base', 'base', 'base']);
-    const o = await buildPipeline('version: 1\nsteps:\n  review:\n    model: x-strong\n  qa:\n    model: light\n', opts);
+    const o = await buildPipeline(
+      'version: 1\nsteps:\n  review:\n    model: x-strong\n  qa:\n    model: light\n',
+      opts,
+    );
     expect(o.checks.map((c) => c.model)).toEqual(['x-strong', 'light']);
     expect(o.spec.model).toBe('strong');
     await expect(buildPipeline('version: 1\nsteps:\n  code:\n    model: opus\n', opts)).rejects.toThrow(PipelineError);
@@ -67,12 +70,23 @@ steps:
     const cmd = await buildPipeline('version: 1\nprepare:\n  run: uv sync --frozen\n  maxSeconds: 120\n', opts);
     expect(cmd.prepare).toMatchObject({ source: 'command', maxSeconds: 120 });
     expect(cmd.prepare?.script).toContain('uv sync --frozen');
-    await expect(buildPipeline('version: 1\nprepare:\n  run: .ai-factory/none.sh\n', opts)).rejects.toThrow(/prepare script .* does not exist/);
-    await expect(buildPipeline('version: 1\nprepare:\n  run: x\n  maxSeconds: 7200\n', opts)).rejects.toThrow(PipelineError);
+    await expect(buildPipeline('version: 1\nprepare:\n  run: .ai-factory/none.sh\n', opts)).rejects.toThrow(
+      /prepare script .* does not exist/,
+    );
+    await expect(buildPipeline('version: 1\nprepare:\n  run: x\n  maxSeconds: 7200\n', opts)).rejects.toThrow(
+      PipelineError,
+    );
   });
 
   it('tells the agent that the factory prepared the workspace', () => {
-    const c = { role: 'code' as const, branch: 'factory/1', defaultBranch: 'main', round: 0, inputs: ['issue.md', 'spec.md'], specBase: null };
+    const c = {
+      role: 'code' as const,
+      branch: 'factory/1',
+      defaultBranch: 'main',
+      round: 0,
+      inputs: ['issue.md', 'spec.md'],
+      specBase: null,
+    };
     expect(buildPrompt({ ...c, inputs: [...c.inputs, 'prepare.sh'] })).toContain('/work/in/prepare.sh');
     expect(buildPrompt(c)).not.toContain('prepare.sh');
   });
@@ -87,24 +101,46 @@ steps:
     await expect(buildPipeline('version: 2\n', opts)).rejects.toThrow(PipelineError);
     await expect(buildPipeline('version: 1\nunknown: 1\n', opts)).rejects.toThrow(/unknown/);
     await expect(buildPipeline('version: 1\nsteps:\n  code:\n    agent: nope\n', opts)).rejects.toThrow(/agent "nope"/);
-    await expect(buildPipeline('version: 1\ncheck:\n  run: .ai-factory/missing.sh\n', opts)).rejects.toThrow(/does not exist/);
-    await expect(buildPipeline('version: 1\nspecPath: .ai-factory/specs/x.md\n', opts)).rejects.toThrow(/must not change/);
+    await expect(buildPipeline('version: 1\ncheck:\n  run: .ai-factory/missing.sh\n', opts)).rejects.toThrow(
+      /does not exist/,
+    );
+    await expect(buildPipeline('version: 1\nspecPath: .ai-factory/specs/x.md\n', opts)).rejects.toThrow(
+      /must not change/,
+    );
     await expect(buildPipeline('version: [\n', opts)).rejects.toThrow(/YAML/);
   });
 
   it('gives a step only the secrets that the environment grants, and none to the spec step', async () => {
-    const p = await buildPipeline('version: 1\nsteps:\n  code:\n    secrets: [akamai-edgerc, api-token]\n  qa:\n    secrets: [akamai-edgerc]\n', opts);
+    const p = await buildPipeline(
+      'version: 1\nsteps:\n  code:\n    secrets: [akamai-edgerc, api-token]\n  qa:\n    secrets: [akamai-edgerc]\n',
+      opts,
+    );
     expect(p.code.secrets).toEqual(['akamai-edgerc', 'api-token']);
     expect(p.checks.find((c) => c.role === 'qa')?.secrets).toEqual(['akamai-edgerc']);
     expect(p.checks.find((c) => c.role === 'review')?.secrets).toBeUndefined();
-    await expect(buildPipeline('version: 1\nsteps:\n  spec:\n    secrets: [akamai-edgerc]\n', opts)).rejects.toThrow(/spec gets no secrets/);
-    await expect(buildPipeline('version: 1\nsteps:\n  code:\n    secrets: [other]\n', opts)).rejects.toThrow(/secrets other, but the environment/);
-    await expect(buildPipeline('version: 1\nsteps:\n  code:\n    secrets: [api-token, api-token]\n', opts)).rejects.toThrow(/two times/);
+    await expect(buildPipeline('version: 1\nsteps:\n  spec:\n    secrets: [akamai-edgerc]\n', opts)).rejects.toThrow(
+      /spec gets no secrets/,
+    );
+    await expect(buildPipeline('version: 1\nsteps:\n  code:\n    secrets: [other]\n', opts)).rejects.toThrow(
+      /secrets other, but the environment/,
+    );
+    await expect(
+      buildPipeline('version: 1\nsteps:\n  code:\n    secrets: [api-token, api-token]\n', opts),
+    ).rejects.toThrow(/two times/);
   });
 
   it('tells the agent the paths of the secrets, not the values', () => {
-    const c = { role: 'code' as const, branch: 'factory/1', defaultBranch: 'main', round: 0, inputs: ['issue.md', 'spec.md'], specBase: null };
-    expect(buildPrompt({ ...c, secrets: ['/home/agent/.edgerc', '$API_TOKEN'] })).toContain('Project secrets: /home/agent/.edgerc, $API_TOKEN.');
+    const c = {
+      role: 'code' as const,
+      branch: 'factory/1',
+      defaultBranch: 'main',
+      round: 0,
+      inputs: ['issue.md', 'spec.md'],
+      specBase: null,
+    };
+    expect(buildPrompt({ ...c, secrets: ['/home/agent/.edgerc', '$API_TOKEN'] })).toContain(
+      'Project secrets: /home/agent/.edgerc, $API_TOKEN.',
+    );
     expect(buildPrompt(c)).not.toContain('Project secrets');
   });
 });
@@ -176,7 +212,12 @@ describe('buildPrompt', () => {
   };
 
   it('keeps the contract when the project replaces the role text', () => {
-    const p = buildPrompt({ ...base, role: 'code', instructions: 'Project role text.', extraInstructions: 'Use clippy.' });
+    const p = buildPrompt({
+      ...base,
+      role: 'code',
+      instructions: 'Project role text.',
+      extraInstructions: 'Use clippy.',
+    });
     expect(p).toContain('Project role text.');
     expect(p).not.toContain('Your role: developer.');
     expect(p).toContain('/work/out/result.json');
@@ -185,7 +226,12 @@ describe('buildPrompt', () => {
   });
 
   it('asks the spec agent for replies and a Mermaid check', () => {
-    const p = buildPrompt({ ...base, role: 'spec', inputs: ['issue.md', 'comments.json', 'spec-base.txt'], specBase: { old: 'a'.repeat(40), current: 'b'.repeat(40) } });
+    const p = buildPrompt({
+      ...base,
+      role: 'spec',
+      inputs: ['issue.md', 'comments.json', 'spec-base.txt'],
+      specBase: { old: 'a'.repeat(40), current: 'b'.repeat(40) },
+    });
     expect(p).toContain('/work/out/replies.json');
     expect(p).toContain('mermaid-check /work/out/spec.md');
     expect(p).toContain('git diff aaaaaaaaaaaa origin/main');

@@ -17,7 +17,9 @@ export interface PromptContext {
   inputs: string[];
   /** Spec step: the default branch moved after the last spec version. */
   specBase: { old: string; current: string } | null;
-  /** The project secrets of the step: the paths of the files and the names of the variables, for example "$API_TOKEN". */
+  /**
+   * The project secrets of the step: the paths of the files and the names of the variables, for example "$API_TOKEN".
+   */
   secrets?: string[];
   /** `instructions` of the step in .ai-factory/pipeline.yaml. It replaces the role file. It is not a template. */
   instructions?: string;
@@ -47,8 +49,14 @@ export const PromptVars = z.strictObject({
   hasCheck: z.boolean().describe('/work/in/check.sh is available: the check of the project.'),
   hasComments: z.boolean().describe('Spec step: /work/in/comments.json is available: the open review comments.'),
   hasSpecBase: z.boolean().describe('Spec step: the base branch moved after the last spec version.'),
-  specBaseShort: z.string().describe('Spec step: the first 12 characters of the commit of the last spec version. Empty if hasSpecBase is false.'),
-  secretList: z.string().describe('The paths and the variable names of the project secrets, separated by ", ". Never the values.'),
+  specBaseShort: z
+    .string()
+    .describe(
+      'Spec step: the first 12 characters of the commit of the last spec version. Empty if hasSpecBase is false.',
+    ),
+  secretList: z
+    .string()
+    .describe('The paths and the variable names of the project secrets, separated by ", ". Never the values.'),
   hasWith: z.boolean().describe('The task has more repositories.'),
   with: z.array(WithRepo).describe('The more repositories of the task. Each item has repo, path, and defaultBranch.'),
 });

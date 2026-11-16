@@ -12,7 +12,8 @@ function rng(seed: string): () => number {
   return () => {
     h = Math.imul(h ^ (h >>> 15), 2246822507);
     h = Math.imul(h ^ (h >>> 13), 3266489909);
-    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
   };
 }
 
@@ -101,8 +102,18 @@ export class SimulatedAgent implements Agent {
     }
 
     if (input.step.role === 'code' && this.blocked(input, markers)) {
-      const problem = `# Problem in the spec\n\nRequirement: R2 says that the parser keeps the old error format.\n\nReason: R3 needs a new field in the same error object. The two requirements conflict.\n\nRelated code: src/main/kotlin/ParseError.kt:12\n\nProposed spec change: add R5 "The error object has the field 'position'", and change R2 to keep only the message text.\n`;
-      emit('agent', { type: 'message', role: 'assistant', text: 'R2 and R3 conflict. I stop and write a problem report.' });
+      const problem =
+        '# Problem in the spec\n\n' +
+        'Requirement: R2 says that the parser keeps the old error format.\n\n' +
+        'Reason: R3 needs a new field in the same error object. The two requirements conflict.\n\n' +
+        'Related code: src/main/kotlin/ParseError.kt:12\n\n' +
+        'Proposed spec change: add R5 "The error object has the field \'position\'", ' +
+        'and change R2 to keep only the message text.\n';
+      emit('agent', {
+        type: 'message',
+        role: 'assistant',
+        text: 'R2 and R3 conflict. I stop and write a problem report.',
+      });
       return {
         outcome: 'blocked',
         summary: 'R2 and R3 of the spec conflict.',
@@ -137,9 +148,11 @@ export class SimulatedAgent implements Agent {
     for (const f of findings) emit('agent', { type: 'finding', finding: f });
 
     // The agent writes its notes and results in the workspace. The factory copies them out.
-    const notes = `${notesIn}${notesIn ? '\n' : ''}- ${input.step.name} (round ${input.round}): ${this.summary(input, findings)}`;
+    const summary = this.summary(input, findings);
+    const notes = `${notesIn}${notesIn ? '\n' : ''}- ${input.step.name} (round ${input.round}): ${summary}`;
     const resultPath = input.step.role === 'spec' ? 'out/spec.md' : `out/${input.step.name}.md`;
-    const resultText = input.step.role === 'spec' ? simulatedSpec(input, markers) : `# ${input.step.name}\n\nSimulated result.\n`;
+    const resultText =
+      input.step.role === 'spec' ? simulatedSpec(input, markers) : `# ${input.step.name}\n\nSimulated result.\n`;
     if ('writeFile' in runner && typeof runner.writeFile === 'function') {
       runner.writeFile(workspace, 'out/notes.md', enc.encode(notes));
       runner.writeFile(workspace, resultPath, enc.encode(resultText));
@@ -157,7 +170,10 @@ export class SimulatedAgent implements Agent {
       model: this.modelFor(input.step.model ?? DEFAULT_MODEL_TIER),
       replies:
         input.step.role === 'spec'
-          ? input.comments.map((c) => ({ id: c.id, reply: `Changed the spec: "${c.body.slice(0, 60)}". See the section "Changes".` }))
+          ? input.comments.map((c) => ({
+              id: c.id,
+              reply: `Changed the spec: "${c.body.slice(0, 60)}". See the section "Changes".`,
+            }))
           : undefined,
     };
   }
@@ -179,7 +195,9 @@ export class SimulatedAgent implements Agent {
           ? `Fixed ${input.findings.length} findings from round ${input.round - 1}.`
           : 'Implemented the change. 14 tests pass.';
       case 'review':
-        return blocking ? `Requested changes: ${blocking} blocking findings.` : `Approved with ${findings.length} notes.`;
+        return blocking
+          ? `Requested changes: ${blocking} blocking findings.`
+          : `Approved with ${findings.length} notes.`;
       case 'qa':
         return blocking ? `Found ${blocking} requirements with no test.` : 'All requirements have tests.';
     }
@@ -229,7 +247,10 @@ export class SimulatedAgent implements Agent {
           { kind: 'think', text: 'I read the issue and examine the repository structure.' },
           { kind: 'tool', name: 'Glob', input: '**/*.kt', output: '37 files' },
           { kind: 'tool', name: 'Read', input: 'src/main/kotlin/Parser.kt', output: '212 lines' },
-          { kind: 'think', text: 'The change touches the parser and the CLI. I write the spec with a sequence diagram.' },
+          {
+            kind: 'think',
+            text: 'The change touches the parser and the CLI. I write the spec with a sequence diagram.',
+          },
           { kind: 'tool', name: 'Write', input: 'out/spec.md', output: 'Wrote 84 lines' },
           { kind: 'think', text: 'I write the notes for the next runs.' },
         ];
@@ -249,17 +270,33 @@ export class SimulatedAgent implements Agent {
             kind: 'exec',
             cmd: ['./gradlew', 'test'],
             stdout: fail
-              ? ['> Task :compileKotlin', '> Task :test', 'ParserTest > emptyInput() FAILED', 'ParserTest > spaces() FAILED', 'BUILD FAILED in 9s']
+              ? [
+                  '> Task :compileKotlin',
+                  '> Task :test',
+                  'ParserTest > emptyInput() FAILED',
+                  'ParserTest > spaces() FAILED',
+                  'BUILD FAILED in 9s',
+                ]
               : ['> Task :compileKotlin', '> Task :compileTestKotlin', '> Task :test', 'BUILD SUCCESSFUL in 11s'],
             exitCode: fail ? 1 : 0,
           },
-          { kind: 'tool', name: 'Bash', input: 'git commit -am "Parse empty input"', output: '[factory/12 3f2a1c9] Parse empty input' },
+          {
+            kind: 'tool',
+            name: 'Bash',
+            input: 'git commit -am "Parse empty input"',
+            output: '[factory/12 3f2a1c9] Parse empty input',
+          },
         ];
       }
       case 'review':
         return [
           { kind: 'think', text: 'I review the diff of the branch with no context from the code agent.' },
-          { kind: 'tool', name: 'Bash', input: 'git diff origin/main...HEAD --stat', output: '3 files changed, 89 insertions(+), 4 deletions(-)' },
+          {
+            kind: 'tool',
+            name: 'Bash',
+            input: 'git diff origin/main...HEAD --stat',
+            output: '3 files changed, 89 insertions(+), 4 deletions(-)',
+          },
           { kind: 'tool', name: 'Read', input: 'src/main/kotlin/Parser.kt', output: '239 lines' },
           { kind: 'think', text: 'I compare the change with the spec.' },
         ];
@@ -281,7 +318,13 @@ export function simulatedCheck(issueBody: string, round: number): { exitCode: nu
   if (/sim:check/.test(issueBody) && round === 0) {
     return {
       exitCode: 1,
-      stdout: ['> Task :test', 'ParserTest > unicodeInput() FAILED', '    expected: <[é]> but was: <[]>', '1 test failed', 'BUILD FAILED in 7s'],
+      stdout: [
+        '> Task :test',
+        'ParserTest > unicodeInput() FAILED',
+        '    expected: <[é]> but was: <[]>',
+        '1 test failed',
+        'BUILD FAILED in 7s',
+      ],
     };
   }
   return { exitCode: 0, stdout: ['> Task :test', '15 tests completed', 'BUILD SUCCESSFUL in 6s'] };
@@ -291,6 +334,9 @@ export function simulatedCheck(issueBody: string, round: number): { exitCode: nu
 function simulatedSpec(input: AgentInput, markers: Set<string>): string {
   const first = input.spec === null;
   const brokenDiagram = markers.has('mermaid') && first;
+  const diagram = brokenDiagram
+    ? 'sequenceDiagram\n  CLI->>Parser parse(text)'
+    : 'sequenceDiagram\n  CLI->>Parser: parse(text)\n  Parser-->>CLI: list of records';
   const changes: string[] = [];
   for (const c of input.comments) changes.push(`- Comment ${c.id}: ${c.body.replace(/\s+/g, ' ').slice(0, 80)}`);
   if (input.problem) changes.push('- The problem report of the code step: added R5, changed R2.');
@@ -319,7 +365,7 @@ ${r5 ? `5. **R5** The error object has the field \`position\`.\n` : ''}
 ## Design
 
 \`\`\`mermaid
-${brokenDiagram ? 'sequenceDiagram\n  CLI->>Parser parse(text)' : 'sequenceDiagram\n  CLI->>Parser: parse(text)\n  Parser-->>CLI: list of records'}
+${diagram}
 \`\`\`
 
 \`\`\`mermaid

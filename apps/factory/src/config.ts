@@ -56,7 +56,10 @@ export const AGENT_IDS = ['simulated', 'claude-code', 'copilot-cli'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 const AgentIdSchema = z.enum(AGENT_IDS);
 
-const ModelMap = z.partialRecord(z.enum(MODEL_TIERS), z.string().regex(/^[A-Za-z0-9._:\[\]-]+$/, 'use a model alias or a model name'));
+const ModelMap = z.partialRecord(
+  z.enum(MODEL_TIERS),
+  z.string().regex(/^[A-Za-z0-9._:\[\]-]+$/, 'use a model alias or a model name'),
+);
 
 const FileSchema = z.object({
   publicUrl: z.string().url(),
@@ -90,7 +93,8 @@ const FileSchema = z.object({
       models: ModelMap.default({}),
       /**
        * The names of the variables with the token: a fine-grained personal access token with the account
-       * permission "Copilot Requests" only. The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
+       * permission "Copilot Requests" only. The first variable that is set goes to the container as
+       * COPILOT_GITHUB_TOKEN.
        */
       credentialEnv: z.array(EnvName).min(1).default([COPILOT_TOKEN_ENV]),
       /** The image when the repository has no environment. */
@@ -124,7 +128,9 @@ const FileSchema = z.object({
       z.string().regex(/^[a-z0-9-]+$/),
       z.object({
         image: z.string().min(1),
-        volumes: z.array(z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') })).default([]),
+        volumes: z
+          .array(z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') }))
+          .default([]),
         /** Secret files: the factory copies them to these paths in the container (permissions 600, user "agent"). */
         files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()).default([]),
         /** Environment variables of the container: the name of the variable and the name of the secret. */
@@ -153,7 +159,10 @@ const FileSchema = z.object({
         environment: z.string().optional(),
         /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
         gitAuthor: GitAuthor.optional(),
-        /** The agent of the steps of this repository. Empty: "agent" of the factory. A step in pipeline.yaml can set its own agent. */
+        /**
+         * The agent of the steps of this repository. Empty: "agent" of the factory. A step in pipeline.yaml can set its
+         * own agent.
+         */
         agent: AgentIdSchema.optional(),
         /**
          * More repositories of the task. Each one is a checkout in /work/repo/<path>, on the same task branch.
@@ -204,7 +213,10 @@ export interface Config extends Omit<FileConfig, 'repositories'> {
   listenPort: number;
   dataDir: string;
   dashboardDir: string;
-  /** The names of all variables that contain secrets. The event log hides their values. Secret files are added at each run. */
+  /**
+   * The names of all variables that contain secrets. The event log hides their values. Secret files are added at each
+   * run.
+   */
   secretEnvNames: string[];
 }
 
@@ -228,37 +240,55 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const bad = (text: string) => new Error(`The configuration file ${path} is not correct: ${text}`);
   // The variables of the factory itself must not change in the container.
-  const reserved = new Set(['HOME', 'PATH', 'USER', COPILOT_TOKEN_ENV, ...parsed.data.claude.credentialEnv, ...parsed.data.copilot.credentialEnv]);
+  const reserved = new Set([
+    'HOME',
+    'PATH',
+    'USER',
+    COPILOT_TOKEN_ENV,
+    ...parsed.data.claude.credentialEnv,
+    ...parsed.data.copilot.credentialEnv,
+  ]);
   for (const [name, e] of Object.entries(parsed.data.environments)) {
     for (const secret of [...e.files.map((f) => f.secret), ...Object.values(e.env)]) {
-      if (!parsed.data.secrets[secret]) throw bad(`the environment "${name}" uses the secret "${secret}", but "secrets" has no such secret.`);
+      if (!parsed.data.secrets[secret])
+        throw bad(`the environment "${name}" uses the secret "${secret}", but "secrets" has no such secret.`);
     }
     const paths = e.files.map((f) => f.path);
     const dupPath = paths.find((p, i) => paths.indexOf(p) !== i);
     if (dupPath) throw bad(`the environment "${name}" has two secret files with the path ${dupPath}.`);
     for (const v of Object.keys(e.env)) {
-      if (reserved.has(v) || v.startsWith('FACTORY_')) throw bad(`the environment "${name}" must not set the variable ${v}.`);
+      if (reserved.has(v) || v.startsWith('FACTORY_'))
+        throw bad(`the environment "${name}" must not set the variable ${v}.`);
     }
   }
   const repositories: RepoConfig[] = parsed.data.repositories.map((r) => {
     if (r.environment && !parsed.data.environments[r.environment]) {
       throw bad(`the environment "${r.environment}" of ${r.repo} does not exist.`);
     }
-    const withRepos = r.with.map((w) => ({ repo: w.repo, path: w.path ?? w.repo.split('/')[1]!, tokenEnv: w.tokenEnv ?? r.tokenEnv }));
+    const withRepos = r.with.map((w) => ({
+      repo: w.repo,
+      path: w.path ?? w.repo.split('/')[1]!,
+      tokenEnv: w.tokenEnv ?? r.tokenEnv,
+    }));
     for (const w of withRepos) {
       if (w.repo === r.repo) throw bad(`${r.repo} is in its own "with" list.`);
-      if (!WithPath.safeParse(w.path).success) throw bad(`the folder "${w.path}" of ${w.repo} is not correct. Set "path".`);
+      if (!WithPath.safeParse(w.path).success)
+        throw bad(`the folder "${w.path}" of ${w.repo} is not correct. Set "path".`);
     }
     const dup = (key: 'repo' | 'path') => withRepos.find((w, i) => withRepos.findIndex((x) => x[key] === w[key]) !== i);
     if (dup('repo')) throw bad(`${dup('repo')!.repo} is two times in the "with" list of ${r.repo}.`);
-    if (dup('path')) throw bad(`two repositories in the "with" list of ${r.repo} use the folder "${dup('path')!.path}".`);
+    if (dup('path'))
+      throw bad(`two repositories in the "with" list of ${r.repo} use the folder "${dup('path')!.path}".`);
     return { ...r, with: withRepos };
   });
   // The task branch is factory/<issue> in each repository of the task. Two places of one repository give
   // two tasks with the same branch, for example issue 5 of the main repository and issue 5 of the other one.
   const places = new Map<string, string>();
   for (const r of repositories) {
-    for (const [name, where] of [[r.repo, 'a repository'], ...r.with.map((w) => [w.repo, `in "with" of ${r.repo}`])] as [string, string][]) {
+    for (const [name, where] of [
+      [r.repo, 'a repository'],
+      ...r.with.map((w) => [w.repo, `in "with" of ${r.repo}`]),
+    ] as [string, string][]) {
       const first = places.get(name);
       if (first) throw bad(`${name} is ${first} and also ${where}. Use each repository in one place only.`);
       places.set(name, where);
@@ -266,7 +296,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const realAgent = [parsed.data.agent, ...repositories.map((r) => r.agent)].find((a) => a && a !== 'simulated');
   if (realAgent && parsed.data.runners.every((r) => r.type !== 'docker')) {
-    throw new Error(`The configuration file ${path} is not correct: the agent "${realAgent}" needs a runner of the type "docker".`);
+    throw new Error(
+      `The configuration file ${path} is not correct: the agent "${realAgent}" needs a runner of the type "docker".`,
+    );
   }
   const databaseUrl = env.FACTORY_DATABASE_URL;
   if (!databaseUrl) throw new Error('Set the environment variable FACTORY_DATABASE_URL.');

@@ -15,9 +15,12 @@
     "dev:dashboard": "pnpm --filter @ai-factory/dashboard dev",
     "build": "pnpm --filter @ai-factory/dashboard build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "lint": "biome check .",
+    "format": "biome format --write ."
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.8",
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2"
   }

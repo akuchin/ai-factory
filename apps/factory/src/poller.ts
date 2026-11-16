@@ -54,7 +54,10 @@ export class Poller {
 
   private async pollRepo(repo: Config['repositories'][number]): Promise<void> {
     const issues = await this.github.listLabeledIssues(repo);
-    let changed = await this.store.syncLabelPresence(repo.repo, issues.map((i) => i.number));
+    let changed = await this.store.syncLabelPresence(
+      repo.repo,
+      issues.map((i) => i.number),
+    );
     for (const issue of issues) {
       const workflowId = workflowIdFor(repo.repo, issue.number);
       // The database decides if a task exists. Temporal removes closed workflows after the retention period.
@@ -85,7 +88,11 @@ export class Poller {
    * The factory reads the time one time for each task. Without a "labeled" event, the task creation time is used.
    * After an error, the next poll tries again.
    */
-  private async readLabelTime(repo: Config['repositories'][number], issue: number, task: { id: number; createdAt: Date }): Promise<void> {
+  private async readLabelTime(
+    repo: Config['repositories'][number],
+    issue: number,
+    task: { id: number; createdAt: Date },
+  ): Promise<void> {
     try {
       const at = await this.github.labeledAt(repo, issue, task.createdAt);
       await this.store.setLabeledAt(task.id, at ?? task.createdAt);
@@ -102,7 +109,10 @@ export class Poller {
         const end = await this.github.pullRequestEnd(repo, pr.prNumber);
         if (!end.mergedAt && !end.closedAt) continue;
         await this.store.setPrEnd(pr.taskId, end);
-        log('poller', `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId} ${end.mergedAt ? 'merged' : 'closed with no merge'}`);
+        log(
+          'poller',
+          `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId} ${end.mergedAt ? 'merged' : 'closed with no merge'}`,
+        );
         changed = true;
       } catch (err) {
         log('poller', `${repo.repo}: PR #${pr.prNumber}: ${errorMessage(err)}`);
