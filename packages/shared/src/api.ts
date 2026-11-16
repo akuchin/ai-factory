@@ -11,6 +11,8 @@ export interface TaskDto {
   workflowId: string;
   state: TaskState;
   step: string | null;
+  /** The last working state before failed, stopped or cancelled. The board takes the stage from it. */
+  stepState: TaskState | null;
   round: number;
   note: string | null;
   error: string | null;

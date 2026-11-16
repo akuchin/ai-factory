@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { RETRYABLE_STATES, STOPPABLE_STATES, TASK_STATE_INFO, type TaskDto, type TaskState } from '@ai-factory/shared';
+import { RETRYABLE_STATES, STOPPABLE_STATES, TASK_STATE_INFO, taskStage, type TaskDto, type TaskState } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { ago, cost, duration } from '../format';
 import StateBadge from '../components/StateBadge.vue';
@@ -110,24 +110,8 @@ const tableRows = computed(() =>
 );
 
 const STAGES = ['Queued', 'Spec', 'Spec review', 'Coding', 'Review & QA', 'PR ready'];
-const STAGE_OF: Partial<Record<TaskState, number>> = {
-  queued: 0,
-  spec_running: 1,
-  spec_review: 2,
-  coding: 3,
-  needs_spec_change: 3,
-  reviewing: 4,
-  pr_ready: 5,
-};
 function stage(t: TaskDto): number {
-  const known = STAGE_OF[t.state];
-  if (known !== undefined) return known;
-  // Failed, stopped or cancelled: the step tells where the task stopped.
-  const step = t.step ?? '';
-  if (step.includes('review') || step.includes('qa')) return 4;
-  if (step.includes('code') || step.includes('fix')) return 3;
-  if (step.includes('spec')) return 1;
-  return 0;
+  return taskStage(t.state, t.stepState);
 }
 function stageTone(t: TaskDto): string {
   if (t.state === 'pr_ready') return 'ok';

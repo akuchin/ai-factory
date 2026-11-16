@@ -751,13 +751,17 @@ export class Store {
 
 const TASK_SELECT = `
   select t.*,
-    a.id as active_run_id, a.started_at as active_run_started_at,
+    a.id as active_run_id, a.started_at as active_run_started_at, s.state as step_state,
     coalesce(w.prs, '[]'::jsonb) as with_prs
   from tasks t
   left join lateral (
     select x.id, x.started_at from runs x
     where x.task_id = t.id and x.state = 'running' order by x.started_at desc limit 1
   ) a on true
+  left join lateral (
+    select l.state from task_state_log l
+    where l.task_id = t.id and l.state not in ('failed', 'stopped', 'cancelled') order by l.id desc limit 1
+  ) s on true
   left join lateral (
     select jsonb_agg(jsonb_build_object('repo', r.repo, 'number', r.pr_number, 'url', r.pr_url) order by r.repo) as prs
     from task_repos r
@@ -774,6 +778,7 @@ function toTask(r: TaskRow): TaskDto {
     workflowId: r.workflow_id,
     state: r.state,
     step: r.step,
+    stepState: r.step_state,
     round: r.round,
     note: r.note,
     error: r.error,
@@ -891,6 +896,7 @@ interface TaskRow {
   workflow_id: string;
   state: TaskState;
   step: string | null;
+  step_state: TaskState | null;
   round: number;
   note: string | null;
   error: string | null;

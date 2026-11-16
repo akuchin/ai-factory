@@ -56,6 +56,29 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
   });
 
+  describe('stepState', () => {
+    const seq = async (states: string[]) => {
+      const t = await newTask();
+      for (const s of states) await set(t.id, s, null);
+      const one = await db.store.getTask(t.id);
+      const listed = (await db.store.listTasks()).find((x) => x.id === t.id);
+      expect(listed!.stepState).toBe(one!.stepState);
+      return one!.stepState;
+    };
+
+    it('R4: the last working state before failed', async () => {
+      expect(await seq(['queued', 'spec_running', 'spec_review', 'coding', 'reviewing', 'failed'])).toBe('reviewing');
+    });
+
+    it('R5: stopped, failed and cancelled rows are skipped', async () => {
+      expect(await seq(['queued', 'coding', 'stopped', 'coding', 'failed', 'cancelled'])).toBe('coding');
+    });
+
+    it('R3: a task with only a failed row has no step state', async () => {
+      expect(await seq(['failed'])).toBeNull();
+    });
+  });
+
   describe('ensureTask', () => {
     it('R20: the first call creates a queued task, the second gives the same ID and a new title with no sequence value', async () => {
       const number = nextIssue++;

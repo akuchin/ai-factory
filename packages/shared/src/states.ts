@@ -38,6 +38,22 @@ export const TASK_STATE_INFO: Record<TaskState, TaskStateInfo> = {
   cancelled: { label: 'factory-cancelled', title: 'Cancelled', final: true },
 };
 
+export const STAGE_OF: Partial<Record<TaskState, number>> = {
+  queued: 0,
+  spec_running: 1,
+  spec_review: 2,
+  coding: 3,
+  needs_spec_change: 3,
+  reviewing: 4,
+  pr_ready: 5,
+};
+
+export function taskStage(state: TaskState, stepState: TaskState | null): number {
+  const known = STAGE_OF[state];
+  if (known !== undefined) return known;
+  return (stepState !== null && STAGE_OF[stepState]) || 0;
+}
+
 export const STOPPABLE_STATES: readonly TaskState[] = ['queued', 'spec_running', 'coding', 'reviewing'];
 export const RETRYABLE_STATES: readonly TaskState[] = ['stopped', 'failed'];
 export const CANCELLABLE_STATES: readonly TaskState[] = TASK_STATES.filter((s) => !TASK_STATE_INFO[s].final);
