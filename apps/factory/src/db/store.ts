@@ -34,7 +34,6 @@ export interface IssueRef {
   url: string;
 }
 
-/** A task with the fields that the flow report needs. */
 export interface FactTask {
   id: number;
   repo: string;
@@ -71,10 +70,7 @@ export interface NewRun {
   logPath: string;
 }
 
-/**
- * All database access of the factory. The rest of the code does not use SQL.
- * A change to another database changes only this module.
- */
+/** The rest of the code does not use SQL. */
 export class Store {
   constructor(readonly pool: pg.Pool) {}
 
@@ -86,7 +82,6 @@ export class Store {
     await this.pool.end();
   }
 
-  /** Runs `fn` in a transaction on one client. An error rolls the transaction back and goes to the caller. */
   private async transaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     let failure: Error | undefined;
@@ -151,10 +146,7 @@ export class Store {
     }));
   }
 
-  /**
-   * Creates the task if it does not exist. Returns the task ID, whether its workflow started,
-   * and the time of the label (null if the factory did not read it from GitHub yet).
-   */
+  /** The label time is null if the factory did not read it from GitHub yet. */
   async ensureTask(
     repo: string,
     issue: IssueRef,
@@ -192,7 +184,6 @@ export class Store {
     await this.pool.query('update tasks set workflow_started = true where id = $1', [taskId]);
   }
 
-  /** Sets the "label removed" mark on open tasks whose issue lost the label. */
   async syncLabelPresence(repo: string, labeledIssueNumbers: number[]): Promise<boolean> {
     const { rowCount } = await this.pool.query(
       `update tasks set label_present = (issue_number = any($2)), updated_at = now()
@@ -203,8 +194,7 @@ export class Store {
   }
 
   /**
-   * Sets the state of the task and adds a row to the state log.
-   * The log gets no row if the state and the step are the same as in the last row,
+   * The state log gets no row if the state and the step are the same as in the last row,
    * for example when Temporal repeats the activity.
    */
   async setTaskState(
@@ -245,7 +235,6 @@ export class Store {
     return rows[0] ? toTask(rows[0]) : null;
   }
 
-  /** Marks the runs that a stopped factory process left in the state "running". */
   async markInterrupted(taskId: number, step: string): Promise<string[]> {
     const { rows } = await this.pool.query<{ log_path: string }>(
       `update runs set state = 'interrupted', finished_at = now(), error = 'The factory stopped during the run.'
@@ -310,7 +299,7 @@ export class Store {
       usage: Usage;
       durationMs: number;
       evidence?: string;
-      /** The model ID that the agent reports. Empty: the model of the start stays. */
+      /** Empty: the model of the start stays. */
       model?: string;
     },
   ): Promise<void> {
@@ -447,7 +436,6 @@ export class Store {
     return toComment(rows[0]!);
   }
 
-  /** Removes an open comment that no run used yet. */
   async removeOpenComment(taskId: number, id: number): Promise<boolean> {
     const { rowCount } = await this.pool.query(
       `delete from spec_comments where task_id = $1 and id = $2 and state = 'open' and sent_run_id is null`,
@@ -477,12 +465,10 @@ export class Store {
     return rows.map(toComment);
   }
 
-  /** Marks the comments that a spec run got as its input. */
   async markCommentsSent(ids: number[], runId: string): Promise<void> {
     if (ids.length) await this.pool.query('update spec_comments set sent_run_id = $2 where id = any($1)', [ids, runId]);
   }
 
-  /** Saves the replies of a successful spec run. Each comment that the run got is then "answered". */
   async applyReplies(runId: string, version: number, replies: Map<number, string>): Promise<void> {
     // One statement: PostgreSQL applies it fully or not at all.
     await this.pool.query(
@@ -515,7 +501,6 @@ export class Store {
     return rows.map(toProblem);
   }
 
-  /** The last problem report. The spec run of "Change the spec" uses it. */
   async latestProblem(taskId: number): Promise<SpecProblemDto | null> {
     const { rows } = await this.pool.query<SpecProblemRow>(
       'select * from spec_problems where task_id = $1 order by id desc limit 1',
@@ -590,7 +575,6 @@ export class Store {
     await this.notify('tasks');
   }
 
-  /** The task branch in a "with" repository of the task. */
   async setTaskRepoBranch(taskId: number, repo: string, branch: string, headSha: string): Promise<void> {
     await this.pool.query(
       `insert into task_repos (task_id, repo, branch, head_sha) values ($1, $2, $3, $4)
@@ -608,7 +592,6 @@ export class Store {
     await this.notify('tasks');
   }
 
-  /** The "with" repositories in which the task has a branch. */
   async listTaskRepos(taskId: number): Promise<TaskRepoDto[]> {
     const { rows } = await this.pool.query<{
       repo: string;
@@ -635,7 +618,6 @@ export class Store {
     await this.notify('tasks');
   }
 
-  /** The tasks in pr_ready with a PR that is not merged and not closed. The poller follows these PRs. */
   async listFollowedPrs(repo: string): Promise<{ taskId: number; prNumber: number }[]> {
     const { rows } = await this.pool.query<{ id: number; pr_number: number }>(
       `select id, pr_number from tasks
@@ -647,7 +629,6 @@ export class Store {
     return rows.map((r) => ({ taskId: r.id, prNumber: r.pr_number }));
   }
 
-  /** Records the end of the PR: a merge, or a close with no merge. */
   async setPrEnd(taskId: number, end: { mergedAt: Date | null; closedAt: Date | null }): Promise<void> {
     await this.pool.query('update tasks set pr_merged_at = $2, pr_closed_at = $3, updated_at = now() where id = $1', [
       taskId,
@@ -656,10 +637,7 @@ export class Store {
     ]);
   }
 
-  /**
-   * The input of the flow report: the tasks with an event in the period, and the state log of these tasks.
-   * An event is a state change, a merge, or a close of the PR. A spec that waits now is also an event.
-   */
+  /** An event is a state change, a merge, or a close of the PR. A spec that waits now is also an event. */
   async flowFacts(
     repo: string | null,
     from: Date,
@@ -887,8 +865,6 @@ function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
   };
 }
 
-// The row types have the types that `pg` returns.
-
 interface EnsuredTaskRow {
   id: number;
   workflow_started: boolean;
@@ -906,7 +882,6 @@ interface RepositoryRow {
   last_poll_error: string | null;
 }
 
-/** The row of `TASK_SELECT`: the table row and three more columns. */
 interface TaskRow {
   id: number;
   repo: string;

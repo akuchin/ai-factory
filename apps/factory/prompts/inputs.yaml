@@ -1,4 +1,3 @@
-# The text of each file that the factory puts in /work/in for the agent.
 # The prompt lists only the files of the run, in this order. A text can insert a variable of the catalog.
 # A file with a text for each role has "default" and the roles that need a different text.
 files:
@@ -18,6 +17,6 @@ files:
   prepare.sh: >-
     the preparation of the project. The factory ran it before your run: the tools and dependencies are ready.
     Do not run it again.
-# The line of the project secrets. The prompt has it only if the step gets secrets.
+# The prompt has this line only if the step gets secrets.
 secrets: >-
   Project secrets: {{secretList}}. The tools of the project use them. Do not print, copy, or commit their values.

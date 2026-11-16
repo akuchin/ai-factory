@@ -1,9 +1,6 @@
 import MarkdownIt from 'markdown-it';
 
-/**
- * The blocks of a spec. A person comments on one block.
- * The factory and the dashboard use this one function, so the block IDs are the same on both sides.
- */
+/** The factory and the dashboard use this one function, so the block IDs are the same on both sides. */
 export type SpecBlockKind = 'heading' | 'paragraph' | 'list_item' | 'table' | 'code' | 'mermaid' | 'quote' | 'html';
 
 export interface SpecBlock {
@@ -11,7 +8,6 @@ export interface SpecBlock {
   id: string;
   hash: string;
   kind: SpecBlockKind;
-  /** The Markdown source of the block. */
   text: string;
   /** The first line and the line after the last line, from 0. */
   startLine: number;
@@ -88,10 +84,9 @@ export function blockAtLine(blocks: SpecBlock[], line: number): SpecBlock | unde
   return blocks.find((b) => line >= b.startLine && line < b.endLine);
 }
 
-/** The count of lines of the short spec outside the review. */
 export const SPEC_PREVIEW_LINES = 15;
 
-/** The count of the first blocks that the short spec shows. A block is never cut. */
+/** A block is never cut, so the preview can have more than maxLines lines. */
 export function previewBlockCount(blocks: SpecBlock[], maxLines = SPEC_PREVIEW_LINES): number {
   let total = 0;
   for (let i = 0; i < blocks.length; i++) {

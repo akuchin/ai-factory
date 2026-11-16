@@ -22,7 +22,6 @@ mermaid.initialize({ startOnLoad: false });
 
 const md = new MarkdownIt();
 
-/** Only the fences with the info "mermaid". */
 function diagrams(text) {
   return md
     .parse(text, {})

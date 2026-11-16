@@ -27,7 +27,6 @@ export interface RecordedRun {
   usage?: unknown;
 }
 
-/** What a scripted run returns. The helper adds the missing fields. */
 export type Script = (input: AgentInput, ctx: AgentContext) => Promise<Partial<AgentResult>> | Partial<AgentResult>;
 
 export class ScriptedAgent implements Agent {
@@ -52,7 +51,6 @@ export class ScriptedAgent implements Agent {
   }
 }
 
-/** A code agent that commits real files in a copy of the task branch and returns the new bundle. */
 export class GitEditAgent implements Agent {
   readonly id = 'git-edit';
   readonly needsRepository = true;
@@ -109,7 +107,7 @@ export class GitEditAgent implements Agent {
   }
 }
 
-/** A simulated runner that says that it is a Docker runner. The factory gives agents with a repository only to Docker runners. */
+/** The factory gives agents with a repository only to Docker runners. */
 export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
   return Object.defineProperty(new SimulatedRunner(name, 'local', 2), 'type', { value: 'docker' });
 }
@@ -177,21 +175,18 @@ function memoryStore(issue: IssueSnapshot, save: { delayMs?: number; fails?: boo
 }
 
 export interface ActivityEnvOptions {
-  /** The issue text. Put the "sim:" markers here. */
+  /** Put the "sim:" markers here. */
   issueBody?: string;
-  /** The agents by name. "simulated" is always there. */
+  /** "simulated" is always there. */
   agents?: Record<string, Agent>;
-  /** Use a runner that says that it is a Docker runner. Agents with a repository need it. */
   docker?: boolean;
-  /** The default is a simulated runner. */
   runner?: Runner;
   /** A spec save (`Store.saveSpec`) that waits this time. It makes `persistResult` slow. */
   saveDelayMs?: number;
-  /** The spec save throws, after the delay. */
   saveFails?: boolean;
 }
 
-/** The real activities with the real mirror and runner pool. Only GitHub and PostgreSQL are fakes. */
+/** Only GitHub and PostgreSQL are fakes. */
 export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-activities-'));
   const origin = join(dir, 'origin.git');
@@ -256,7 +251,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   });
   const env = new MockActivityEnvironment();
 
-  /** A step input from the default pipeline. `step` changes the fields of the code step. */
+  /** `step` changes the fields of the code step. */
   const stepInput = (
     role: 'spec' | 'code',
     step: Partial<PipelineStep> = {},

@@ -1,4 +1,3 @@
-/** Unit tests of DockerRunner.start with a fake "docker" program. They do not need Docker. */
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -7,7 +7,7 @@ export function runLogPath(dataDir: string, taskId: number, runId: string): stri
   return join(dataDir, 'runs', String(taskId), `${runId}.jsonl`);
 }
 
-/** Replaces secret values with "***". Short values stay, because they give false matches. */
+/** Short values stay, because they give false matches. */
 export class Redactor {
   private secrets: string[] = [];
 
@@ -15,7 +15,6 @@ export class Redactor {
     this.add(envNames.map((n) => env[n]).filter((v): v is string => typeof v === 'string'));
   }
 
-  /** Adds more secret values, for example the values of a secret file at the start of a run. */
   add(values: string[]): void {
     const all = new Set([...this.secrets, ...values.filter((v) => v.length >= 8)]);
     this.secrets = [...all].sort((a, b) => b.length - a.length);
@@ -28,10 +27,7 @@ export class Redactor {
   }
 }
 
-/**
- * Writes the events of one run to a JSON Lines file.
- * The writer sets the common fields: v, seq, ts, taskId, runId, source.
- */
+/** The writer sets the common fields: v, seq, ts, taskId, runId, source. */
 export class RunEventLog {
   private seq: number;
 
@@ -76,10 +72,6 @@ function lastSeq(path: string): number {
   }
 }
 
-/**
- * Reads new complete lines from a growing file.
- * The live log uses it to follow a run.
- */
 export class LogTail {
   private offset = 0;
   private rest = '';

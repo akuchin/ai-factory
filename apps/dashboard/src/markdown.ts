@@ -1,6 +1,6 @@
 import MarkdownIt from 'markdown-it';
 
-/** Markdown from agents. Raw HTML is off: the text comes from an agent, so the page must not run it. */
+/** Raw HTML is off: the text comes from an agent, so the page must not run it. */
 const md = new MarkdownIt({ html: false, linkify: true });
 
 export function renderMarkdown(text: string): string {
@@ -15,7 +15,7 @@ export function mermaidSource(block: string): string {
 let counter = 0;
 let loaded: Promise<typeof import('mermaid')['default']> | null = null;
 
-/** Renders a diagram to SVG. The library loads on the first diagram, because it is large. */
+/** The library loads on the first diagram, because it is large. */
 export async function renderMermaid(source: string): Promise<string> {
   loaded ??= import('mermaid').then((m) => {
     const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;

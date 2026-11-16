@@ -2,10 +2,7 @@ import type { Emit } from '@ai-factory/shared';
 import type { ExecOptions, FileBundle, Runner, RunnerHealth, Workspace, WorkspaceSpec } from './types';
 import { abortableSleep } from '../util';
 
-/**
- * A runner with no containers. Each workspace is a file map in memory.
- * It keeps the copy rule: the agent sees only the files that the factory copied in.
- */
+/** It keeps the copy rule: the agent sees only the files that the factory copied in. */
 export class SimulatedRunner implements Runner {
   readonly type = 'simulated';
   private readonly workspaces = new Map<string, { spec: WorkspaceSpec; files: Map<string, Uint8Array> }>();

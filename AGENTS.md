@@ -19,6 +19,9 @@ Status: stage 1. The dashboard and the control plane work with a simulated agent
 - Do not write comments that only repeat the code. A comment must tell what the code cannot tell: the reason for a decision, a limit, a constraint of an external system, a non-obvious side effect, or an example of a data format. Do not write these comments:
   - A comment that repeats the name of a function, a type, a field, or a variable in words (`/** The task branch of an issue. */` on `taskBranch()`).
   - A comment that tells what the next line does when the line is clear (`// Start the server`).
+  - A summary of a function, a class, or a type that the name and the body already show (`/** Writes the end of the run in the database and in the log. */` on `finishRun()`, `/** One agent run in one workspace. */`).
+  - A comment on a field or a parameter that only adds an obvious detail to the name (`/** The spec save throws, after the delay. */` on `saveFails`).
+- No comment is the default. Write one only when a new reader would make an error without it.
   - Section dividers, commented-out code, and a history of changes ("now uses X", "fixed Y", "added for Z").
   - A TODO with no issue link and no clear next step.
 - Keep tool directives (`biome-ignore`, `@ts-expect-error`, `#!`, `# syntax=`) and the comments in configuration examples that tell a person how to set a value.

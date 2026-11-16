@@ -5,7 +5,6 @@ import { api } from '../api';
 import { time } from '../format';
 import { renderMarkdown } from '../markdown';
 
-/** The problem reports of the code step and the decision of the person. */
 const props = defineProps<{ task: TaskDetailDto }>();
 const emit = defineEmits<{ changed: [] }>();
 

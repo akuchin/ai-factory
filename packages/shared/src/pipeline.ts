@@ -12,12 +12,11 @@ export type ModelTier = (typeof MODEL_TIERS)[number];
 export const DEFAULT_MODEL_TIER: ModelTier = 'base';
 
 export interface PipelineStep {
-  /** The unique step name. */
+  /** Unique in the pipeline. */
   name: string;
   role: StepRole;
   /** The agent ID, for example "simulated", "claude-code", or "copilot-cli". */
   agent: string;
-  /** The model level. factory.yaml gives the model of the level for the agent. */
   model: ModelTier;
   /** The task state while the step runs. */
   state: TaskState;
@@ -74,8 +73,7 @@ export interface Pipeline {
 export const DEFAULT_SPEC_PATH = 'docs/specs/{issue}-{slug}.md';
 
 /**
- * The pipeline of a repository with no pipeline.yaml. docs/PIPELINE.md shows these values. Update it when you change
- * them.
+ * For a repository with no pipeline.yaml. docs/PIPELINE.md shows these values. Update it when you change them.
  */
 export function defaultPipeline(agent: string): Pipeline {
   return {

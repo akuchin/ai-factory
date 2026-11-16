@@ -15,15 +15,13 @@ export interface FlowInput {
   to: Date;
   now: Date;
   tasks: FactTask[];
-  /** The state log of the tasks, in the order of the rows. */
+  /** In the order of the rows. */
   log: StateLogRow[];
   logSince: Date | null;
   openPrs: number;
 }
 
 /**
- * Builds the flow report from the tasks and the state log. The rules:
- *
  * - Lead time: from the label to the merge of the PR. Only the PRs that merged in the period.
  *   A PR that closed with no merge is a separate list.
  * - Spec review wait: the time in the state spec_review. Only the waits that ended in the period.
@@ -118,7 +116,7 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
   };
 }
 
-/** The cause of a new spec run, from the state before it. null: the first run or a retry after "Stop". */
+/** null: the first run or a retry after "Stop". */
 function reworkCause(prev: StateLogRow, row: StateLogRow): ReworkCause | null {
   if (prev.state === 'spec_review') return 'request_changes';
   if (prev.state === 'needs_spec_change') return 'spec_change';

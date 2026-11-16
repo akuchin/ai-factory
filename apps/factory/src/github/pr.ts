@@ -7,7 +7,6 @@ export interface PrBodyInput {
    * This PR does not close the issue. The PR of the main repository closes it.
    */
   partOf?: string;
-  /** The PRs of the same task in the "with" repositories. */
   related?: { repo: string; number: number; url: string }[];
   taskUrl: string;
   draft: boolean;
@@ -22,11 +21,10 @@ export interface PrBodyInput {
   /** The instructions of a person after "Continue". They are differences from the spec. */
   instructions: string[];
   commits: { sha: string; subject: string }[];
-  /** The evidence of the last code run and of the QA run of the same round, for example a table of sandbox checks. */
+  /** The last code run and the QA run of its round, for example a table of sandbox checks. */
   evidence?: { title: string; text: string }[];
 }
 
-/** The evidence for the PR: the last successful code run with evidence, and the QA run of its round. */
 export function prEvidence(
   runs: { role: string; round: number; state: string; evidence: string | null }[],
 ): { title: string; text: string }[] {
@@ -46,7 +44,6 @@ function findingLine(f: Finding): string {
   return `- **${f.severity}**, ${f.source}: ${f.title}${where}.${detail}`;
 }
 
-/** The reviewer opens the task page and the spec history from the link. */
 export function prBody(p: PrBodyInput): string {
   const blocking = p.findings.filter((f) => f.severity === 'blocking');
   const notes = p.findings.filter((f) => f.severity !== 'blocking');

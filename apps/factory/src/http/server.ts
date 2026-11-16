@@ -61,7 +61,7 @@ export interface ChangeHubOptions {
   maxDelayMs?: number;
 }
 
-/** Holds one LISTEN connection and sends each change to all board streams. It reconnects with a growing wait. */
+/** One Postgres LISTEN connection for all board streams. */
 export class ChangeHub {
   private readonly clients = new Set<(m: StreamMessage) => void>();
   private conn: ListenClient | null = null;
@@ -72,10 +72,7 @@ export class ChangeHub {
   private delay: number;
   private readonly newClient: () => ListenClient;
 
-  constructor(
-    url: string,
-    opts: ChangeHubOptions = {},
-  ) {
+  constructor(url: string, opts: ChangeHubOptions = {}) {
     this.newClient = opts.newClient ?? (() => new pg.Client({ connectionString: url }));
     this.minDelayMs = opts.minDelayMs ?? 1000;
     this.maxDelayMs = opts.maxDelayMs ?? 30000;
@@ -192,12 +189,12 @@ function sse(reply: FastifyReply, req: FastifyRequest) {
 
 const COMMENTS_ONLY_IN_REVIEW = 'Comments are possible only during the spec review.';
 
-/** Builds the app with all routes. It does not listen, so tests can call the routes with no network. */
+/** It does not listen, so tests can call the routes with no network. */
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
   const { config, store, temporal } = deps;
   const app = Fastify({ logger: false });
 
-  /** Checks the task ID of the path, loads the task, and gives it to the route. 400: bad ID. 404: no task. */
+  /** 400: bad ID. 404: no task. */
   const withTask =
     (handler: (task: TaskRow, req: FastifyRequest, reply: FastifyReply) => unknown) =>
     async (req: FastifyRequest, reply: FastifyReply) => {
@@ -249,7 +246,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     }),
   );
 
-  /** The task state API. A status badge can use it later. */
   app.get(
     '/api/tasks/:id/state',
     withTask(async (task, req, reply) => {
@@ -299,7 +295,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     }),
   );
 
-  // Spec review. The login mode "none" has one user: "you".
+  // The login mode "none" has one user: "you".
   const badBody = (reply: FastifyReply, error: z.ZodError) => {
     const issues = error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
     return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
@@ -317,7 +313,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     }),
   );
 
-  /** Delete and resolve: task check (400, 404), state check (409), comment ID check (400), then the store. */
   const commentRoute = (run: (taskId: number, commentId: number, reply: FastifyReply) => Promise<unknown>) =>
     withTask(async (task, req, reply) => {
       if (task.state !== 'spec_review') return reply.code(409).send({ error: COMMENTS_ONLY_IN_REVIEW });
@@ -404,7 +399,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     }),
   );
 
-  /** The live log of one run. Reconnects send Last-Event-ID, and the stream continues after that event. */
+  /** Reconnects send Last-Event-ID, and the stream continues after that event. */
   app.get('/api/runs/:runId/events', async (req, reply) => {
     const runId = parseUuid((req.params as { runId?: string }).runId);
     if (runId === null) return reply.code(400).send({ error: 'The run ID must be a UUID.' });
@@ -457,7 +452,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     stream.onClose(() => clearInterval(timer));
   });
 
-  /** Board changes. The dashboard reloads the lists after each message. */
+  /** The dashboard reloads the lists after each message. */
   app.get('/api/stream', async (req, reply) => {
     const stream = sse(reply, req);
     stream.send({ type: 'tasks' });
@@ -470,9 +465,9 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   });
 
   /**
-   * The process facts for the "Reports" page. No repo: all repositories.
-   * from and to: a date, an ISO time, or a time before now, for example "-14 days". The default period is the last 30
-   * days.
+   * No repo: all repositories.
+   * from and to: a date, an ISO time, or a time before now, for example "-14 days".
+   * The default period is the last 30 days.
    */
   app.get('/api/reports/flow', async (req, reply) => {
     const q = req.query as { repo?: string; from?: string; to?: string };

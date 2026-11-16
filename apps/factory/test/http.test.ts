@@ -368,7 +368,14 @@ describe('error answers', () => {
 
   it('R4: /api/runs/:runId/events gives 400 for a bad run ID and does not call getRun', async () => {
     let called = false;
-    const a = await setup({ store: { getRun: async () => ((called = true), null) } }).app;
+    const a = await setup({
+      store: {
+        getRun: async () => {
+          called = true;
+          return null;
+        },
+      },
+    }).app;
     const r = await get(a, '/api/runs/abc/events');
     expect(r.statusCode).toBe(400);
     expect(r.json()).toEqual({ error: 'The run ID must be a UUID.' });
@@ -410,7 +417,6 @@ describe('error answers', () => {
       const r = await get(a, '/api/nothing');
       expect(r.statusCode).toBe(404);
       expect(r.json()).toEqual({ error: 'Not found.' });
-      // Other paths get the single-page application.
       expect((await get(a, '/tasks/1')).body).toContain('app');
     } finally {
       rmSync(dir, { recursive: true, force: true });

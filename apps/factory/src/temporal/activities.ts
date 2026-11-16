@@ -40,9 +40,7 @@ export interface StepResult {
   summary: string;
   findings: Finding[];
   error?: string;
-  /** Code step: the project check failed. The findings contain its output. */
   checkFailed?: boolean;
-  /** Spec step: the saved version and the number of Mermaid errors in it. */
   specVersion?: number;
   mermaidErrors?: number;
 }
@@ -57,14 +55,11 @@ export interface StepInput {
   specMode?: SpecMode;
   /** Code step after "Continue". */
   instruction?: string | null;
-  /** Code step: the check of the project from the pipeline. */
   check?: PipelineCheck | null;
 }
 
-/** Folders in which a change of the agent is a blocking finding. */
 export const PROTECTED_PATHS = ['.ai-factory/', '.github/workflows/'];
 
-/** The last lines of a failed check that go to the finding. */
 const CHECK_TAIL_LINES = 200;
 
 export interface Deps {
@@ -81,12 +76,11 @@ export const branchFor = (issueNumber: number) => `factory/${issueNumber}`;
 
 const dec = new TextDecoder();
 const enc = new TextEncoder();
-/** The maximum length of the evidence of one run. A GitHub PR body has a limit of 65536 characters. */
+/** In characters. A GitHub PR body has a limit of 65536 characters. */
 const EVIDENCE_MAX = 20_000;
 
 export type AbortReason = 'stop' | 'shutdown' | 'time_limit' | 'cost_limit';
 
-/** Adds a final "interrupted" event to the logs of runs that a stopped factory left open. */
 export function closeInterruptedLogs(paths: string[], redactor: Redactor): void {
   for (const path of paths) {
     const taskId = Number(basename(dirname(path)));
@@ -110,7 +104,7 @@ export function createActivities(deps: Deps) {
     return r;
   };
 
-  /** Sets the status label and adds a comment on a failure. A GitHub error does not stop the task. */
+  /** A GitHub error does not stop the task. */
   async function publishStatus(taskId: number, state: TaskState, error?: string): Promise<void> {
     if (!github.write) return;
     const task = await store.getTask(taskId);
@@ -129,7 +123,6 @@ export function createActivities(deps: Deps) {
     }
   }
 
-  /** The link to the approved spec file for the PR description. */
   async function approvedSpecLink(taskId: number, repo: string, branch: string | null) {
     const { approvedSpec } = await store.getTaskExtra(taskId);
     if (!approvedSpec) return null;
@@ -137,17 +130,13 @@ export function createActivities(deps: Deps) {
     return { version: approvedSpec.version, path: approvedSpec.path, url, historyUrl: `${taskUrl(taskId)}#spec` };
   }
 
-  /** Loads a task, or stops with an error that a repeat does not fix. */
   async function requireTask(taskId: number): Promise<Task> {
     const task = await store.getTask(taskId);
     if (!task) throw ApplicationFailure.nonRetryable(`Task ${taskId} does not exist.`);
     return task;
   }
 
-  /**
-   * Fetches a repository, reads the new commits of the branch, pushes it, and opens or updates the PR.
-   * With skipEmpty and no new commits, it does nothing and returns null.
-   */
+  /** With skipEmpty and no new commits, it does nothing and returns null. */
   async function pushAndUpsert(
     settings: RepoSettings,
     branch: string,
@@ -171,7 +160,7 @@ export function createActivities(deps: Deps) {
     });
   }
 
-  /** Sets the final label on the issue and comments on the new PRs. A GitHub error does not stop the task. */
+  /** A GitHub error does not stop the task. */
   async function announcePullRequests(
     task: Task,
     all: { repo: string; url: string; created: boolean }[],
@@ -198,10 +187,9 @@ export function createActivities(deps: Deps) {
     }
   }
 
-  /** The factory gets the repository from GitHub. The container gets only a bundle and no GitHub token. */
+  /** The container gets only a bundle and no GitHub token. */
   async function prepareRepository(repo: RepoConfig, task: Task, emit: Emit): Promise<RepositoryInput> {
     const branch = branchFor(task.issueNumber);
-    /** Fetches one repository and makes the bundle of its default branch and of the task branch. */
     const bundleFor = async (m: MirrorRepo) => {
       const { defaultBranch, baseSha } = await mirror.fetch(m);
       const tip = await mirror.tip(m.repo, branch);
@@ -241,7 +229,7 @@ export function createActivities(deps: Deps) {
     };
   }
 
-  /** The project secrets of the step. The factory reads them in each run, so a new file works with no restart. */
+  /** The factory reads the secrets in each run, so a new file works with no restart. */
   function loadSecrets(repo: RepoConfig, step: PipelineStep, agent: Agent, emit: Emit) {
     const secrets = agent.needsRepository ? resolveStepSecrets(config, repo, step) : NO_SECRETS;
     for (const f of secrets.files) redactor.add(secretValues(dec.decode(f.content)));
@@ -252,7 +240,7 @@ export function createActivities(deps: Deps) {
     return secrets;
   }
 
-  /** Gets a runner slot, runs fn, and then releases the slot, also after an error. The caller owns the timers. */
+  /** The caller owns the timers. */
   async function withRunnerSlot<T>(
     ctx: Context,
     run: RunContext,
@@ -273,7 +261,7 @@ export function createActivities(deps: Deps) {
     }
   }
 
-  /** Reads what the agent works from. It marks the comments as sent. */
+  /** It marks the comments as sent. */
   async function collectInputs(run: RunContext, baseSha: string | null): Promise<CollectedInputs> {
     const { input, base } = run;
     const { taskId, step } = base;
@@ -295,12 +283,11 @@ export function createActivities(deps: Deps) {
         ? { old: lastSpec.baseSha, current: baseSha }
         : null;
     const check = step.role === 'code' ? (input.check ?? null) : null;
-    // The pipeline of the task, as loadPipeline saved it. A task from before the prepare setting has no value.
+    // A task from before the prepare setting has no value.
     const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
     return { checkpoint, spec, comments, problem, specBase, check, prepare };
   }
 
-  /** The part of a run between the start and the end of the runner slot. */
   async function runInSlot(ctx: Context, run: RunContext, control: RunControl, exec: Execution): Promise<void> {
     const { input, task, repo, agent, base } = run;
     const { emit } = control;
@@ -344,7 +331,6 @@ export function createActivities(deps: Deps) {
     });
   }
 
-  /** Writes the end of the run in the database and in the log. */
   function makeFinish(runId: string, control: RunControl, durationMs: number, model: string | undefined): FinishRun {
     return async (state, outcome, r) => {
       const usage = r.usage ?? control.usage();
@@ -362,7 +348,6 @@ export function createActivities(deps: Deps) {
     };
   }
 
-  /** Ends the run when it stopped, went above a limit, or failed. It throws, or returns the result. */
   async function classifyAbort(
     step: PipelineStep,
     control: RunControl,
@@ -387,7 +372,7 @@ export function createActivities(deps: Deps) {
         await finish('failed', 'failed', { error: d.error });
         return failed(d.error);
       case 'infra':
-        // An infrastructure error. Temporal starts the step again.
+        // Temporal starts the step again.
         await finish('failed', 'failed', { error: d.error });
         throw thrown;
       case 'continue':
@@ -396,7 +381,6 @@ export function createActivities(deps: Deps) {
     }
   }
 
-  /** Takes the branches of the agent, finds protected files, and saves the spec and the problem report. */
   async function persistResult(p: {
     task: Task;
     repo: RepoConfig;
@@ -433,9 +417,7 @@ export function createActivities(deps: Deps) {
     return { findings, ...saved };
   }
 
-  /**
-   * Imports the bundles of the main repository and of each "with" repository. It returns the changed protected files.
-   */
+  /** Returns the changed protected files. */
   async function importBranches(task: Task, repo: RepoConfig, result: AgentResult, emit: Emit): Promise<string[]> {
     const branch = branchFor(task.issueNumber);
     const targets: { m: MirrorRepo; prefix: string; bundle: Uint8Array | undefined; main: boolean }[] = [
@@ -460,9 +442,6 @@ export function createActivities(deps: Deps) {
     return bad;
   }
 
-  /**
-   * Checks the Mermaid diagrams of a new spec, saves it with the replies, and adds a comment for each diagram error.
-   */
   async function saveSpecOutput(
     taskId: number,
     runId: string,
@@ -501,7 +480,7 @@ export function createActivities(deps: Deps) {
     return { specVersion, mermaidErrors };
   }
 
-  /** The evidence of a code run or a QA run goes to the PR. The log rules for secrets apply to it too. */
+  /** The evidence goes to the PR, so the log rules for secrets apply to it too. */
   function readEvidence(result: AgentResult, role: PipelineStep['role']): string | undefined {
     const file = role === 'code' || role === 'qa' ? result.outputs['out/evidence.md'] : undefined;
     if (!file) return undefined;
@@ -525,10 +504,7 @@ export function createActivities(deps: Deps) {
       if (input.state !== 'pr_ready') await publishStatus(input.taskId, input.state, input.error);
     },
 
-    /**
-     * Reads .ai-factory/pipeline.yaml from the default branch and saves the pipeline of the task.
-     * A file that is not correct is a result, not an error: the workflow shows it and waits for "Retry".
-     */
+    /** A file that is not correct is a result, not an error: the workflow shows it and waits for "Retry". */
     async loadPipeline(input: {
       taskId: number;
     }): Promise<{ ok: true; pipeline: Pipeline } | { ok: false; error: string }> {
@@ -553,7 +529,7 @@ export function createActivities(deps: Deps) {
       }
     },
 
-    /** Commits the approved spec to the task branch. The agent does not do this. */
+    /** The agent does not commit the spec. */
     async commitSpec(input: { taskId: number; version: number }): Promise<{ path: string; sha: string }> {
       const task = await requireTask(input.taskId);
       const latest = await store.latestSpec(task.id);
@@ -587,7 +563,6 @@ export function createActivities(deps: Deps) {
       return { path, sha };
     },
 
-    /** Saves the decision of a person about a problem report and the number of spec changes. */
     async recordDecision(input: {
       taskId: number;
       action: SpecProblemAction;
@@ -598,10 +573,7 @@ export function createActivities(deps: Deps) {
       await store.setSpecChanges(input.taskId, input.specChanges);
     },
 
-    /**
-     * Pushes the task branch and opens the PR. With github.write: false, or with no branch
-     * (the simulated agent), it only records what a real run would do.
-     */
+    /** With github.write: false, or with no branch (the simulated agent), it only records what a real run would do. */
     async openPullRequest(input: { taskId: number; draft: boolean; findings: Finding[] }): Promise<{ note: string }> {
       const blocking = input.findings.filter((f) => f.severity === 'blocking').length;
       const notes = input.findings.length - blocking;
@@ -636,7 +608,7 @@ export function createActivities(deps: Deps) {
       };
       const opened: { repo: string; number: number; url: string; created: boolean }[] = [];
 
-      // First the "with" repositories, so the PR of the main repository can list them.
+      // The PR of the main repository lists the PRs of the "with" repositories, so they come first.
       for (const w of repo.with) {
         if (!withBranches.some((x) => x.repo === w.repo)) continue;
         const pr = await pushAndUpsert({ repo: w.repo, tokenEnv: w.tokenEnv, label: repo.label }, branch, {
@@ -660,7 +632,6 @@ export function createActivities(deps: Deps) {
             body: (commits) => prBody({ ...common, findings: input.findings, commits, evidence, related }),
           })
         : null;
-      // The task links to the PR of the main repository, or to the first other PR.
       const first = main ?? opened[0];
       if (!first) {
         const note = 'No PR: the task branches have no new commits.';
@@ -678,7 +649,6 @@ export function createActivities(deps: Deps) {
       return { note };
     },
 
-    /** One agent run in one workspace. */
     async runAgentStep(input: StepInput): Promise<StepResult> {
       const ctx = Context.current();
       const { taskId, step, round } = input;
@@ -784,7 +754,6 @@ export type Activities = ReturnType<typeof createActivities>;
 type Task = NonNullable<Awaited<ReturnType<Store['getTask']>>>;
 type CheckResult = { passed: boolean; findings: Finding[] };
 
-/** `base` is the part that all runs of the agent input share. */
 interface RunContext {
   input: StepInput;
   task: Task;
@@ -795,7 +764,6 @@ interface RunContext {
   model: string | null;
 }
 
-/** What the agent step reads before it starts the workspace. */
 interface CollectedInputs {
   checkpoint: { version: number; content: Uint8Array } | null;
   spec: { version: number; content: string } | null;
@@ -806,7 +774,7 @@ interface CollectedInputs {
   prepare: AgentInput['prepare'];
 }
 
-/** What the run produced. The workspace code fills it, so the code after a failure can read it. */
+/** The workspace code fills it, so the code after a failure can read it. */
 interface Execution {
   result: AgentResult | null;
   checkResult: CheckResult | null;
@@ -831,9 +799,9 @@ export interface RunControl {
   stop(r: AbortReason): void;
   reason(): AbortReason | null;
   usage(): Usage;
-  /** Writes the event, tracks the usage, and stops the run above the cost limit. */
+  /** Also stops the run above the cost limit. */
   emit: Emit;
-  /** Clears the time limit. Safe to call more than one time. */
+  /** Safe to call more than one time. */
   stopTimeLimit(): void;
   /** Clears the heartbeat and the time limit. The owner calls it one time, when the activity ends. */
   dispose(): void;
@@ -884,12 +852,10 @@ function describeCheckout(
   return `${f.defaultBranch} at ${f.baseSha.slice(0, 7)}, branch ${branch} ${tip}. Bundle: ${mb} MB.`;
 }
 
-/** The text of the "Input: ..." log line. */
 export function describeInput(parts: string[]): string {
   return `Input: ${parts.join(', ')}.`;
 }
 
-/** The parts of the "Input: ..." log line, in the order of the line. */
 export function inputParts(
   c: {
     checkpoint: { version: number } | null;
@@ -946,7 +912,6 @@ type AbortDecision =
   | { kind: 'infra'; error: string }
   | { kind: 'continue' };
 
-/** What a run that ended gives. The stop reason comes first, then the thrown error. */
 export function decideAbort(
   reason: AbortReason | null,
   thrown: unknown,
@@ -978,7 +943,6 @@ function protectedFinding(bad: string[]): Finding {
   };
 }
 
-/** Starts the workspace, runs the agent and the check, and always removes the workspace. */
 async function executeInWorkspace(
   runner: Runner,
   spec: WorkspaceSpec,
@@ -1045,7 +1009,6 @@ function splitBlocksSafe(markdown: string) {
   }
 }
 
-/** The findings of out/check.json. A value that is not correct gives a warning and no findings. */
 export function parseCheckFindings(raw: Uint8Array, emit: Emit): Finding[] {
   const findings: Finding[] = [];
   try {
@@ -1071,7 +1034,7 @@ export function parseCheckFindings(raw: Uint8Array, emit: Emit): Finding[] {
   return findings;
 }
 
-/** Runs the script of the check in the workspace, with the time limit. A time limit gives the exit code -1. */
+/** A time limit gives the exit code -1. */
 function execCheck(
   runner: Runner,
   workspace: Workspace,
@@ -1095,10 +1058,7 @@ function execCheck(
   );
 }
 
-/**
- * Runs the check of the project in the workspace of the code run.
- * The factory copies its own copy of the script from the default branch. It does not run a file of the task branch.
- */
+/** The script comes from the default branch. The factory does not run a file of the task branch. */
 async function runCheck(
   runner: Runner,
   workspace: Workspace,

@@ -88,7 +88,6 @@ repositories:
     });
     const config = load(`${base}claude:\n  models:\n    base: claude-sonnet-5-5\n${repos}`);
     expect(config.claude.models).toMatchObject({ strong: 'opus', base: 'claude-sonnet-5-5' });
-    // The old key "model" and an unknown level give an error, not a silent change of the model.
     expect(() => load(`${base}claude:\n  model: opus\n${repos}`)).toThrow(/model/);
     expect(() => load(`${base}claude:\n  models:\n    medium: opus\n${repos}`)).toThrow(/not correct/);
   });

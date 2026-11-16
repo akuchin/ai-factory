@@ -1,4 +1,3 @@
-# An agent image for Node.js projects with pnpm, for example akuchin/ai-factory.
 # Build: pnpm images
 ARG BASE=factory/agent-base:1
 FROM ${BASE}

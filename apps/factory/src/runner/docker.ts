@@ -7,10 +7,9 @@ import { AbortError, abortableSleep, errorMessage } from '../util';
 
 const dec = new TextDecoder();
 
-/** The folder of the run in the container. All paths of copyIn and copyOut are relative to it. */
+/** All paths of copyIn and copyOut are relative to it. */
 export const WORK_DIR = '/work';
 const LABEL = 'ai-factory.run';
-/** The Docker daemon of a run with "docker: true". The workspace finds it by the network alias "docker". */
 export const DIND_IMAGE = 'docker:29.9.2-dind';
 const DIND_ALIAS = 'docker';
 const DIND_READY_SECONDS = 60;
@@ -30,7 +29,6 @@ interface DockerResult {
   stderr: string;
 }
 
-/** Splits a stream into lines and calls the function for each complete line. */
 function lineSplitter(onLine: (line: string) => void) {
   let rest = '';
   return {
@@ -47,10 +45,8 @@ function lineSplitter(onLine: (line: string) => void) {
 }
 
 /**
- * A runner that starts one Docker container for each run.
- * It uses the docker command. The host is "local" or "ssh://user@host": only DOCKER_HOST changes.
- * It shares no folders with the factory. Files go in and out as tar streams through "docker cp".
- * Named volumes stay on the runner host. They keep build caches, not factory files.
+ * The host is "local" or "ssh://user@host": only DOCKER_HOST changes.
+ * Files go in and out as tar streams through "docker cp".
  */
 export class DockerRunner implements Runner {
   readonly type = 'docker';
@@ -171,7 +167,6 @@ export class DockerRunner implements Runner {
   }
 
   /**
-   * Starts the Docker daemon of a run: a network with the name of the run and a docker:dind container in it.
    * The daemon listens on tcp://docker:2375 with no TLS. Only the containers of this network can connect.
    * The images that the tests pull stay in the anonymous volume of the sidecar. "remove" deletes it.
    */
@@ -315,10 +310,7 @@ export class DockerRunner implements Runner {
     return out;
   }
 
-  /**
-   * Removes all containers and the network with the label of the run: the workspace and, if the run has them, its
-   * Docker sidecar.
-   */
+  /** It also removes the Docker sidecar and the network of the run. */
   async remove(ws: Workspace): Promise<void> {
     await this.removeRun(ws.runId);
   }

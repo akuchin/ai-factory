@@ -5,21 +5,18 @@ import type { AgentContext, AgentInput } from './types';
 
 const dec = new TextDecoder();
 
-/**
- * The settings of Copilot CLI in factory.yaml. The models are full Copilot model IDs, for example "claude-sonnet-5.5".
- */
+/** The models are full Copilot model IDs, for example "claude-sonnet-5.5". */
 export type CopilotCliSettings = ContainerAgentSettings;
 
-/** The only variable names that Copilot CLI reads for the token. The factory gives the value under the first one. */
+/** Copilot CLI reads the token only from this variable. */
 export const COPILOT_TOKEN_ENV = 'COPILOT_GITHUB_TOKEN';
 
 /** Copilot CLI refuses a session limit below this number of AI credits. */
 export const MIN_AI_CREDITS = 30;
 
-/** The usage file of Copilot CLI, relative to /work. It is not in /work/out: the agent does not write it. */
+/** Relative to /work. It is not in /work/out: the agent does not write it. */
 const USAGE_FILE = 'copilot-usage.json';
 
-/** The AI credit limit for a step cost limit in USD. Copilot CLI has a minimum. */
 export function aiCreditsFor(maxCostUsd: number): number {
   return Math.max(MIN_AI_CREDITS, Math.ceil(maxCostUsd / USD_PER_AI_CREDIT));
 }
@@ -29,7 +26,7 @@ interface UsageFile {
   modelMetrics?: Record<string, { usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number } }>;
 }
 
-/** The usage from the usage file of Copilot CLI. Its input tokens include the cache reads. */
+/** The input tokens of the file include the cache reads. */
 export function usageFromFile(file: UsageFile): Usage {
   let input = 0;
   let output = 0;
@@ -49,7 +46,6 @@ export function usageFromFile(file: UsageFile): Usage {
 }
 
 /**
- * GitHub Copilot CLI in prompt mode: "copilot --output-format json" with the prompt on stdin.
  * The token is a fine-grained personal access token with only the account permission "Copilot Requests".
  * The cost limit is in AI credits. It is a soft limit: one model call can go above it.
  */

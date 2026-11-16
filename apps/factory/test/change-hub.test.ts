@@ -83,7 +83,6 @@ describe('ChangeHub', () => {
     const { hub, clients } = make((c, i) => (c.failConnect = i >= 1 && i <= 7));
     await hub.start();
     clients[0]!.emitError();
-    // waits: 1, 2, 4, 8, 16, 30, 30 s
     await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000 + 8000 + 16000 + 30000 + 30000);
     expect(clients).toHaveLength(8);
     await vi.advanceTimersByTimeAsync(30000);

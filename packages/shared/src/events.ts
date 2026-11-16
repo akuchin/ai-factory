@@ -1,5 +1,4 @@
 /**
- * The single event format of agent runs.
  * Each agent implementation converts its own output to this format.
  * The dashboard reads only this format.
  */
@@ -30,7 +29,7 @@ export interface Finding {
 
 export type RunOutcome = 'succeeded' | 'failed' | 'blocked' | 'cancelled';
 
-/** The payload of each event type. The factory adds the common fields. */
+/** The factory adds the common fields. */
 export type EventBody =
   | {
       type: 'run.started';
@@ -40,7 +39,7 @@ export type EventBody =
       runner: string;
       round: number;
       attempt: number;
-      /** The model level of the step and the model that factory.yaml gives for it. Older events have no value. */
+      /** The model is from factory.yaml. Older events have no values. */
       modelTier?: string;
       model?: string | null;
     }

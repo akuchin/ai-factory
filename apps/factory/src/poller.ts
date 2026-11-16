@@ -1,21 +1,13 @@
-import {
-  WorkflowExecutionAlreadyStartedError,
-  WorkflowIdReusePolicy,
-  type Client,
-} from "@temporalio/client";
-import type { Config } from "./config";
-import type { Store } from "./db/store";
-import type { GitHubClient } from "./github/github";
-import { taskWorkflow } from "./temporal/workflows";
-import { errorMessage, log } from "./util";
+import { WorkflowExecutionAlreadyStartedError, WorkflowIdReusePolicy, type Client } from '@temporalio/client';
+import type { Config } from './config';
+import type { Store } from './db/store';
+import type { GitHubClient } from './github/github';
+import { taskWorkflow } from './temporal/workflows';
+import { errorMessage, log } from './util';
 
-export const workflowIdFor = (repo: string, issue: number) =>
-  `task:${repo}#${issue}`;
+export const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${issue}`;
 
-/**
- * Polls GitHub and creates one task for each issue with the label.
- * It is a timer in the factory process, not a workflow.
- */
+/** It is a timer in the factory process, not a workflow. */
 export class Poller {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
@@ -28,8 +20,7 @@ export class Poller {
   ) {}
 
   start(): void {
-    const run = () =>
-      void this.pollAll().catch((err) => log("poller", errorMessage(err)));
+    const run = () => void this.pollAll().catch((err) => log('poller', errorMessage(err)));
     run();
     this.timer = setInterval(run, this.config.pollIntervalSeconds * 1000);
   }
@@ -47,28 +38,21 @@ export class Poller {
           await this.pollRepo(repo);
           await this.store.setRepoPoll(repo.repo, null);
         } catch (err) {
-          log("poller", `${repo.repo}: ${errorMessage(err)}`);
+          log('poller', `${repo.repo}: ${errorMessage(err)}`);
           await this.store
             .setRepoPoll(repo.repo, errorMessage(err))
-            .catch((e) =>
-              log(
-                "poller",
-                `${repo.repo}: cannot save the poll result: ${errorMessage(e)}`,
-              ),
-            );
+            .catch((e) => log('poller', `${repo.repo}: cannot save the poll result: ${errorMessage(e)}`));
         }
         // A problem with one PR does not stop the poll of the issues.
-        await this.followPrs(repo).catch((err) =>
-          log("poller", `${repo.repo}: PR follow-up: ${errorMessage(err)}`),
-        );
+        await this.followPrs(repo).catch((err) => log('poller', `${repo.repo}: PR follow-up: ${errorMessage(err)}`));
       }
-      await this.store.notify("repositories");
+      await this.store.notify('repositories');
     } finally {
       this.running = false;
     }
   }
 
-  private async pollRepo(repo: Config["repositories"][number]): Promise<void> {
+  private async pollRepo(repo: Config['repositories'][number]): Promise<void> {
     const issues = await this.github.listLabeledIssues(repo);
     let changed = await this.store.syncLabelPresence(
       repo.repo,
@@ -89,17 +73,14 @@ export class Poller {
           // The workflow reads the pipeline of the repository in its first activity.
           args: [{ taskId: task.id }],
         });
-        log(
-          "poller",
-          `Started task ${task.id} for ${repo.repo}#${issue.number}`,
-        );
+        log('poller', `Started task ${task.id} for ${repo.repo}#${issue.number}`);
       } catch (err) {
         if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
       }
       await this.store.markWorkflowStarted(task.id);
       changed = true;
     }
-    if (changed) await this.store.notify("tasks");
+    if (changed) await this.store.notify('tasks');
   }
 
   /**
@@ -108,7 +89,7 @@ export class Poller {
    * After an error, the next poll tries again.
    */
   private async readLabelTime(
-    repo: Config["repositories"][number],
+    repo: Config['repositories'][number],
     issue: number,
     task: { id: number; createdAt: Date },
   ): Promise<void> {
@@ -116,15 +97,12 @@ export class Poller {
       const at = await this.github.labeledAt(repo, issue, task.createdAt);
       await this.store.setLabeledAt(task.id, at ?? task.createdAt);
     } catch (err) {
-      log(
-        "poller",
-        `${repo.repo}#${issue}: cannot read the label time: ${errorMessage(err)}`,
-      );
+      log('poller', `${repo.repo}#${issue}: cannot read the label time: ${errorMessage(err)}`);
     }
   }
 
-  /** After pr_ready, the factory follows the PR until it merges or closes. The lead time ends at the merge. */
-  private async followPrs(repo: Config["repositories"][number]): Promise<void> {
+  /** The lead time ends at the merge. */
+  private async followPrs(repo: Config['repositories'][number]): Promise<void> {
     let changed = false;
     for (const pr of await this.store.listFollowedPrs(repo.repo)) {
       try {
@@ -132,14 +110,14 @@ export class Poller {
         if (!end.mergedAt && !end.closedAt) continue;
         await this.store.setPrEnd(pr.taskId, end);
         log(
-          "poller",
-          `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId} ${end.mergedAt ? "merged" : "closed with no merge"}`,
+          'poller',
+          `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId} ${end.mergedAt ? 'merged' : 'closed with no merge'}`,
         );
         changed = true;
       } catch (err) {
-        log("poller", `${repo.repo}: PR #${pr.prNumber}: ${errorMessage(err)}`);
+        log('poller', `${repo.repo}: PR #${pr.prNumber}: ${errorMessage(err)}`);
       }
     }
-    if (changed) await this.store.notify("tasks");
+    if (changed) await this.store.notify('tasks');
   }
 }

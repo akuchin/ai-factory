@@ -8,7 +8,7 @@ export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
 const Step = z
   .object({
     agent: z.string().min(1).optional(),
-    /** The model level. factory.yaml gives the model of the level for the agent. */
+    /** factory.yaml gives the model of the level for the agent. */
     model: z.enum(MODEL_TIERS).optional(),
     maxMinutes: z
       .number()
@@ -18,7 +18,6 @@ const Step = z
     maxCostUsd: z.number().positive().max(1000).optional(),
     instructions: z.string().min(1).optional(),
     extraInstructions: z.string().min(1).optional(),
-    /** The names of the project secrets from factory.yaml. */
     secrets: z
       .array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use the name of a secret in factory.yaml'))
       .refine((s) => new Set(s).size === s.length, 'a secret is two times in the list')
@@ -71,27 +70,22 @@ const FileSchema = z
 
 export class PipelineError extends Error {}
 
-/** True if check.run or prepare.run names a script file, not a shell command. */
 export function isScriptPath(run: string): boolean {
   return /^\.ai-factory\/[A-Za-z0-9._/-]+$/.test(run) && !run.includes('..');
 }
 
 export interface LoadOptions {
-  /** The agent from factory.yaml. Steps with no agent use it. */
+  /** Steps with no agent use it. */
   defaultAgent: string;
   agents: string[];
-  /** Reads a file of the default branch at the same commit. Returns null if the file does not exist. */
+  /** A file of the default branch at the same commit. null: the file does not exist. */
   readFile: (path: string) => Promise<string | null>;
   /** "default" or ".ai-factory/pipeline.yaml@<commit>". */
   source: string;
-  /** The secrets that the environment of the repository grants. A step cannot ask for other secrets. */
+  /** A step cannot ask for other secrets. */
   grantedSecrets: string[];
 }
 
-/**
- * Builds the pipeline of a task from the text of pipeline.yaml. null text gives the default pipeline.
- * It throws a PipelineError with a clear message if the file is not correct.
- */
 export async function buildPipeline(text: string | null, o: LoadOptions): Promise<Pipeline> {
   const base = defaultPipeline(o.defaultAgent);
   if (text === null) return base;
@@ -166,7 +160,6 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
   };
 }
 
-/** The issue title in lowercase ASCII with dashes, 40 characters or less. */
 export function slugify(title: string): string {
   const slug = title
     .normalize('NFKD')

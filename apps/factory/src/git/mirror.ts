@@ -9,7 +9,7 @@ export interface MirrorRepo {
   tokenEnv: string;
 }
 
-/** A failed git command. exitCode is null when git did not start. */
+/** exitCode is null when git did not start. */
 export class GitError extends Error {
   constructor(
     message: string,
@@ -22,8 +22,6 @@ export class GitError extends Error {
 }
 
 /**
- * A bare Git repository in the data folder of the factory. One mirror for each target repository.
- *
  * Only the factory talks to GitHub. The agent container gets no GitHub token:
  * the factory gives it a git bundle and takes its commits back as a bundle.
  *
@@ -37,7 +35,7 @@ export class GitMirror {
   constructor(
     private readonly dataDir: string,
     private readonly env: NodeJS.ProcessEnv = process.env,
-    /** The address of the origin. Tests use a local folder. */
+    /** Tests use a local folder. */
     private readonly remoteUrl: (repo: string) => string = (repo) => `https://github.com/${repo}.git`,
   ) {}
 
@@ -45,7 +43,7 @@ export class GitMirror {
     return join(this.dataDir, 'repos', `${repo.replace('/', '__')}.git`);
   }
 
-  /** Runs the operations on one repository one after the other. Git refuses two ref updates at the same time. */
+  /** Git refuses two ref updates at the same time. */
   private serial<T>(repo: string, fn: () => Promise<T>): Promise<T> {
     const prev = this.locks.get(repo) ?? Promise.resolve();
     const next = prev.catch(() => undefined).then(fn);
@@ -99,7 +97,6 @@ export class GitMirror {
     return dir;
   }
 
-  /** Gets the current default branch from GitHub. Returns its name and its commit. */
   fetch(r: MirrorRepo): Promise<{ defaultBranch: string; baseSha: string }> {
     return this.serial(r.repo, async () => {
       const dir = await this.ensure(r);
@@ -129,7 +126,7 @@ export class GitMirror {
     });
   }
 
-  /** The commit of a ref, or null if the ref does not exist. Only exit code 1 of "rev-parse --quiet" means "missing". */
+  /** Only exit code 1 of "rev-parse --quiet" means "missing". */
   private async revIfExists(dir: string, ref: string): Promise<string | null> {
     try {
       return await this.git(dir, ['rev-parse', '--verify', '--quiet', ref]);
@@ -139,7 +136,7 @@ export class GitMirror {
     }
   }
 
-  /** Makes a bundle with the full history of the refs. */
+  /** The full history of the refs. */
   bundle(repo: string, refs: string[]): Promise<Uint8Array> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
@@ -153,7 +150,6 @@ export class GitMirror {
     });
   }
 
-  /** Takes a branch from a bundle that the agent made. Returns the new commit of the branch. */
   importBranch(repo: string, bundle: Uint8Array, branch: string): Promise<string> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
@@ -169,7 +165,6 @@ export class GitMirror {
     });
   }
 
-  /** The commits of the branch after the base, oldest first. */
   log(repo: string, base: string, branch: string): Promise<{ sha: string; subject: string }[]> {
     return this.serial(repo, async () => {
       const out = await this.git(this.path(repo), [
@@ -189,8 +184,8 @@ export class GitMirror {
   }
 
   /**
-   * Commits one file to a branch of the mirror with Git plumbing commands. The mirror has no work tree.
-   * If the branch does not exist, it starts from the base ref. Returns the new commit.
+   * The mirror has no work tree, so this uses Git plumbing commands.
+   * If the branch does not exist, it starts from the base ref.
    */
   commitFile(
     repo: string,
@@ -233,7 +228,7 @@ export class GitMirror {
     });
   }
 
-  /** The files that the branch changed after its merge base with the base ref. */
+  /** Since the merge base with the base ref. */
   changedFiles(repo: string, baseRef: string, branch: string): Promise<string[]> {
     return this.serial(repo, async () => {
       const out = await this.git(this.path(repo), ['diff', '--name-only', `${baseRef}...refs/heads/${branch}`]);
@@ -242,7 +237,6 @@ export class GitMirror {
   }
 
   /**
-   * Pushes the task branch to GitHub.
    * The push uses `--force` because the factory owns the task branch. A person must not push to it:
    * the mirror is the source of the branch, and the next push removes the commits of a person.
    * See "Repository transfer" in `docs/DECISIONS.md`.

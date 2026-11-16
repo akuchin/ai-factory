@@ -12,10 +12,7 @@ export interface RepoCheckerDeps {
   agentNames: string[];
 }
 
-/**
- * Checks the repositories on a timer and on request.
- * A call during a running check gets the promise of that check.
- */
+/** A call during a running check gets the promise of that check. */
 export class RepoChecker {
   private current: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;

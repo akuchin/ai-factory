@@ -1,7 +1,4 @@
 #!/bin/sh
-# Runs the prepare script of the project in /work/repo. Then, in each repository:
-# - a change of a file that Git tracks stops the run: the preparation must not change the code;
-# - the new files that Git does not ignore go to .git/info/exclude, so the commits of the agent do not take them.
 set -eu
 # shellcheck source=lib.sh
 . /work/in/lib.sh

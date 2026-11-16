@@ -9,12 +9,11 @@ function clip(text: string, max = MAX_TEXT): string {
   return text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters)` : text;
 }
 
-/** The cost in USD of an amount in nano AI credits (the unit of the Copilot CLI output). */
+/** Copilot CLI reports the cost in nano AI credits. */
 export function nanoAiuToUsd(nanoAiu: number): number {
   return Math.round((nanoAiu / 1e9) * USD_PER_AI_CREDIT * 10000) / 10000;
 }
 
-/** A short form of a tool input for the log: the command, the path, or the pattern. */
 function describeInput(input: unknown): string {
   if (!input || typeof input !== 'object') return clip(String(input ?? ''), 1000);
   const o = input as Record<string, unknown>;
@@ -25,8 +24,7 @@ function describeInput(input: unknown): string {
 }
 
 /**
- * Converts the output of "copilot --output-format json" to run events.
- * Each line is one JSON object with "type" and "data". The parser ignores the "ephemeral" lines:
+ * "copilot --output-format json" writes one JSON object on each line with "type" and "data". The parser ignores the "ephemeral" lines:
  * they are deltas and progress, and the complete lines repeat their content.
  * The live cost comes from "session.usage_checkpoint". The token counts come only from the usage file at the end.
  */

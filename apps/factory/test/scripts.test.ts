@@ -6,7 +6,6 @@ import { agentInputs, inputBundle } from '../src/agent/container-agent';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 
 /**
- * The shell scripts of the container are files in apps/factory/scripts/.
  * The shellcheck test skips when shellcheck is not on the PATH (for example on a laptop).
  * The image factory/agent-node:1 has shellcheck, so the check of the factory runs it.
  */

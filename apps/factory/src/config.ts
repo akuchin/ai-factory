@@ -21,10 +21,9 @@ const WithRepo = z.union([
   z.object({ repo: RepoName, path: WithPath.optional(), tokenEnv: EnvName.optional() }).strict(),
 ]);
 
-/** The name of a project secret in factory.yaml. Steps in pipeline.yaml use it. */
 export const SecretName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes');
 /**
- * The path of a secret file in the container. The user "agent" must be able to write the folder.
+ * The user "agent" must be able to write the folder.
  * Not in /work: the files must not go into the repository, the input, or the output.
  */
 const SecretPath = z
@@ -33,7 +32,7 @@ const SecretPath = z
   .refine((p) => !p.split('/').includes('..') && !p.endsWith('/'), 'use the path of a file')
   .refine((p) => p !== '/work' && !p.startsWith('/work/'), 'the folder /work belongs to the factory');
 
-/** The model of each level for Claude Code. factory.yaml can replace each value. */
+/** factory.yaml can replace each value. */
 export const CLAUDE_MODELS: Record<ModelTier, string> = {
   'x-strong': 'fable',
   strong: 'opus',
@@ -42,7 +41,7 @@ export const CLAUDE_MODELS: Record<ModelTier, string> = {
 };
 
 /**
- * The model of each level for Copilot CLI. factory.yaml can replace each value.
+ * factory.yaml can replace each value.
  * Copilot CLI has no model aliases and no Fable model. The values are Copilot model IDs.
  */
 export const COPILOT_MODELS: Record<ModelTier, string> = {
@@ -52,7 +51,6 @@ export const COPILOT_MODELS: Record<ModelTier, string> = {
   light: 'claude-haiku-5.5',
 };
 
-/** The IDs of the agents of the factory. main.ts makes one agent for each ID. */
 export const AGENT_IDS = ['simulated', 'claude-code', 'copilot-cli'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 const AgentIdSchema = z.enum(AGENT_IDS);
@@ -67,7 +65,7 @@ const FileSchema = z.object({
   gitAuthor: GitAuthor,
   pollIntervalSeconds: z.number().int().min(5).default(30),
   checkIntervalSeconds: z.number().int().min(30).default(300),
-  /** The agent of all steps: "simulated", "claude-code", or "copilot-cli". A repository can set its own agent. */
+  /** The agent of all steps. A repository can set its own agent. */
   agent: AgentIdSchema.default('simulated'),
   claude: z
     .object({
@@ -161,8 +159,8 @@ const FileSchema = z.object({
         /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
         gitAuthor: GitAuthor.optional(),
         /**
-         * The agent of the steps of this repository. Empty: "agent" of the factory. A step in pipeline.yaml can set its
-         * own agent.
+         * The agent of the steps of this repository. Empty: "agent" of the factory.
+         * A step in pipeline.yaml can set its own agent.
          */
         agent: AgentIdSchema.optional(),
         /**
@@ -195,7 +193,6 @@ const FileSchema = z.object({
 
 export type FileConfig = z.infer<typeof FileSchema>;
 
-/** A second repository of a task, with all values set. */
 export interface WithRepoConfig {
   repo: string;
   /** The folder in /work/repo. Default: the name of the repository. */
@@ -214,10 +211,7 @@ export interface Config extends Omit<FileConfig, 'repositories'> {
   listenPort: number;
   dataDir: string;
   dashboardDir: string;
-  /**
-   * The names of all variables that contain secrets. The event log hides their values. Secret files are added at each
-   * run.
-   */
+  /** The event log hides their values. The values of secret files are added at each run. */
   secretEnvNames: string[];
 }
 

@@ -1,7 +1,6 @@
 import { type EventBody, type Usage, ZERO_USAGE } from '@ai-factory/shared';
 import { estimateCost, type TokenCounts } from './prices';
 
-/** The last line of a Claude Code run. */
 export interface ClaudeResult {
   isError: boolean;
   subtype: string;
@@ -28,7 +27,6 @@ function toText(content: unknown): string {
   return content == null ? '' : JSON.stringify(content);
 }
 
-/** A short form of a tool input for the log: the command, the path, or the pattern. */
 function describeInput(input: Record<string, unknown>): string {
   const pick = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : undefined);
   const main =
@@ -36,11 +34,7 @@ function describeInput(input: Record<string, unknown>): string {
   return clip(main ?? JSON.stringify(input), 1000);
 }
 
-/**
- * Converts the output of "claude -p --output-format stream-json --verbose" to run events.
- * Each line of the output is one JSON object. The parser keeps the state between lines:
- * the names of open tool calls and the token usage of each model message.
- */
+/** "claude -p --output-format stream-json --verbose" writes one JSON object on each line. */
 export class ClaudeStreamParser {
   private readonly toolNames = new Map<string, string>();
   /** Claude Code sends one line for each content block. The blocks of one message share the usage. */
@@ -59,10 +53,7 @@ export class ClaudeStreamParser {
     return t;
   }
 
-  /**
-   * The usage so far. Before the result line, the cost is an estimate from the tokens and the model price.
-   * The result line gives the exact cost.
-   */
+  /** Before the result line, the cost is an estimate from the tokens. The result line gives the exact cost. */
   usage(): Usage {
     const t = this.totals();
     return {

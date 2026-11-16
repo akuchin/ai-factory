@@ -10,7 +10,7 @@ export interface RepoSettings {
   label: string;
 }
 
-/** The status labels of the factory. The label "factory" that starts a task is not in this list. */
+/** The label "factory" that starts a task is not in this list. */
 export const STATUS_LABELS = [...new Set(Object.values(TASK_STATE_INFO).map((s) => s.label))];
 
 /**
@@ -28,7 +28,6 @@ const ALLOWED_WRITES = new Set([
 
 export const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
 
-/** fetch with a time limit. It keeps the signal of the caller, if there is one. */
 export function fetchWithTimeout(
   url: string | URL | Request,
   init: RequestInit = {},
@@ -43,7 +42,7 @@ export function fetchWithTimeout(
 }
 
 /**
- * Access to GitHub. With write=false the factory sends only GET requests, as in stage 1.
+ * With write=false the factory sends only GET requests.
  * With write=true it can also send the requests in ALLOWED_WRITES and no others.
  */
 export class GitHubClient {
@@ -68,7 +67,6 @@ export class GitHubClient {
       // A 404 is a normal answer for the checks. Do not write each request to the log.
       log: { debug: () => {}, info: () => {}, warn: console.warn, error: console.error },
     });
-    // Guard: only GET, and the allowed write requests when writes are on.
     octokit.hook.before('request', (options) => {
       if (options.method === 'GET' || options.method === 'HEAD') return;
       const route = `${options.method} ${options.url}`;
@@ -94,10 +92,6 @@ export class GitHubClient {
     return items.filter((i) => !i.pull_request).map((i) => ({ number: i.number, title: i.title, url: i.html_url }));
   }
 
-  /**
-   * The time when a person added the label of the repository to the issue.
-   * It is the last "labeled" event at or before the given time. null if GitHub has no such event.
-   */
   async labeledAt(r: RepoSettings, number: number, notAfter: Date): Promise<Date | null> {
     const gh = this.client(r);
     const events = await gh.paginate(gh.issues.listEvents, {
@@ -108,7 +102,7 @@ export class GitHubClient {
     return lastLabeledAt(events, r.label, notAfter);
   }
 
-  /** The end of a PR: the merge time, or the close time of a PR with no merge. Both are null for an open PR. */
+  /** Both are null for an open PR. */
   async pullRequestEnd(r: RepoSettings, number: number): Promise<{ mergedAt: Date | null; closedAt: Date | null }> {
     const { data } = await this.client(r).pulls.get({ ...this.split(r.repo), pull_number: number });
     return {
@@ -141,7 +135,7 @@ export class GitHubClient {
   }
 
   /**
-   * Gives a reader of files of the default branch at one commit. All files then come from the same commit.
+   * All files come from the same commit of the default branch.
    * The reader returns null for a file that does not exist.
    */
   async defaultBranchReader(r: RepoSettings): Promise<{ sha: string; read: (path: string) => Promise<string | null> }> {
@@ -167,7 +161,6 @@ export class GitHubClient {
 
   // Writes. Each one needs github.write: true.
 
-  /** Sets one status label on the issue and removes the other status labels of the factory. */
   async setStatusLabel(r: RepoSettings, issueNumber: number, label: string): Promise<void> {
     const gh = this.client(r);
     const where = { ...this.split(r.repo), issue_number: issueNumber };
@@ -201,7 +194,6 @@ export class GitHubClient {
     await this.client(r).issues.createComment({ ...this.split(r.repo), issue_number: issueNumber, body });
   }
 
-  /** Opens a PR for the branch, or updates the description of the open PR of the branch. */
   async upsertPullRequest(
     r: RepoSettings,
     pr: { head: string; base: string; title: string; body: string; draft: boolean },
@@ -224,10 +216,7 @@ export class GitHubClient {
     return { number: data.number, url: data.html_url, created: true };
   }
 
-  /**
-   * The four checks of the "Repositories" page.
-   * validatePipeline gets the text of pipeline.yaml and the reader, and returns an error text or null.
-   */
+  /** validatePipeline returns an error text, or null when pipeline.yaml is correct. */
   async check(
     r: RepoSettings,
     validatePipeline?: (text: string, read: (path: string) => Promise<string | null>) => Promise<string | null>,
@@ -324,7 +313,7 @@ export class GitHubClient {
 
   /**
    * With GitHub writes on, the PR step needs the permission "Pull requests" of the token.
-   * A read of the PR list is the only check without a write. Returns the problem, or null.
+   * A read of the PR list is the only check without a write.
    */
   private async prAccessProblem(gh: Octokit, fullName: string): Promise<string | null> {
     if (!this.write) return null;
@@ -338,7 +327,6 @@ export class GitHubClient {
     }
   }
 
-  /** The tokens of the "with" repositories can read and push each repository, and can open PRs. */
   private async checkWith(withRepos: { repo: string; tokenEnv: string }[], label: string): Promise<RepoCheck> {
     const check: RepoCheck = {
       id: 'with_access',
@@ -373,7 +361,7 @@ export class GitHubClient {
   }
 }
 
-/** The last "labeled" event of the label at or before notAfter. Exported for the tests. */
+/** Exported for the tests. */
 export function lastLabeledAt(
   events: { event?: string | null; created_at?: string | null; label?: { name?: string | null } | null }[],
   label: string,

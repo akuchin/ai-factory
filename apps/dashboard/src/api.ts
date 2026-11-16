@@ -50,10 +50,7 @@ export const api = {
     ),
 };
 
-/**
- * Calls the callback for each change on the board stream.
- * The browser reconnects the stream automatically. The callback then also runs.
- */
+/** The browser reconnects the stream automatically. The callback then also runs. */
 export function useChanges(types: StreamMessage['type'][], onChange: () => void) {
   let source: EventSource | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;

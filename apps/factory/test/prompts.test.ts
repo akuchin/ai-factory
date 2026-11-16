@@ -7,7 +7,7 @@ import { FilePromptSource, PromptError, promptFile, type PromptSource } from '..
 import { type PromptContext, varsTable } from '../src/prompts/vars';
 
 /**
- * The full prompt text of each role in the main cases. A change of a prompt file changes a snapshot.
+ * A change of a prompt file changes a snapshot.
  * Examine the snapshot diff, then update the snapshots with "vitest run -u".
  */
 const prompts = await PromptService.create();
@@ -187,7 +187,6 @@ describe('prompt templates', () => {
   });
 
   describe('the output files', () => {
-    /** A run with all inputs, so the prompt shows each optional line. */
     const full = (role: PromptContext['role']): string =>
       render({ ...base, role, round: 1, inputs: ['issue.md', 'spec.md', 'comments.json', 'check.sh'], specBase: null });
 

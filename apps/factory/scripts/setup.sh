@@ -1,5 +1,4 @@
 #!/bin/sh
-# Prepares /work/repo from the bundle, and each "with" repository in /work/repo/<path>.
 # The values come from environment variables and from /work/in/with.tsv, not from the script text.
 set -eu
 # shellcheck source=lib.sh

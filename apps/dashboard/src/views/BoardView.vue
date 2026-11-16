@@ -58,7 +58,6 @@ function setView(v: View) {
   router.replace({ query: { ...route.query, view: v } });
 }
 
-/** The states in which the factory waits for a person. */
 const ATTENTION: readonly TaskState[] = ['spec_review', 'needs_spec_change', 'failed', 'stopped'];
 const GROUP_ORDER: Record<Group, number> = { attention: 0, active: 1, done: 2, cancelled: 3 };
 
@@ -110,7 +109,6 @@ const tableRows = computed(() =>
     .sort((a, b) => GROUP_ORDER[group(a)] - GROUP_ORDER[group(b)] || byUpdated(a, b)),
 );
 
-/** The pipeline stages that the progress bar shows. */
 const STAGES = ['Queued', 'Spec', 'Spec review', 'Coding', 'Review & QA', 'PR ready'];
 const STAGE_OF: Partial<Record<TaskState, number>> = {
   queued: 0,
@@ -157,7 +155,6 @@ function attentionText(t: TaskDto): string {
   }
 }
 
-/** The main link of a task that waits for a person, or null. */
 function reviewLink(t: TaskDto): { to: string; title: string } | null {
   if (t.state === 'spec_review') return { to: `/tasks/${t.id}#spec`, title: 'Review spec' };
   if (t.state === 'needs_spec_change') return { to: `/tasks/${t.id}#problem`, title: 'Decide' };
@@ -199,7 +196,6 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   </div>
   <p v-if="error" class="error-box">{{ error }}</p>
 
-  <!-- Inbox: what waits for a person first, then the work of the agents, then the results. -->
   <template v-if="view === 'inbox'">
     <section class="block">
       <div class="block-head">
@@ -305,7 +301,6 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
     </section>
   </template>
 
-  <!-- Table: all tasks in one list, with the pipeline stage of each task. -->
   <template v-else>
     <div class="filters" role="group" aria-label="Filter tasks">
       <button

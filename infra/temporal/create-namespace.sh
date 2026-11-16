@@ -1,5 +1,4 @@
 #!/bin/sh
-# Creates the namespace if it does not exist.
 set -eu
 NS="${DEFAULT_NAMESPACE:-default}"
 ADDR="${TEMPORAL_ADDRESS:-temporal:7233}"

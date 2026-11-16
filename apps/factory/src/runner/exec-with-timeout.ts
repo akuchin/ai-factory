@@ -6,7 +6,6 @@ export interface ExecWithTimeoutOptions {
   maxSeconds: number;
   signal: AbortSignal;
   emit: Emit;
-  /** The prefix of each log line, for example "check" or "prepare". */
   prefix: string;
   tailLines: number;
   env?: Record<string, string>;
@@ -22,7 +21,6 @@ export interface ExecWithTimeoutResult {
 }
 
 /**
- * Runs a command in the workspace with a time limit. It logs each output line and keeps the last lines.
  * A time limit gives the exit code -1 (the Docker runner can resolve with the code of the killed process).
  * When the parent signal aborts, it throws.
  */

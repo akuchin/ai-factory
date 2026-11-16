@@ -3,10 +3,7 @@ import { splitBlocks, type SpecVersionDto } from '@ai-factory/shared';
 export type NewComment = { version: number; blockId: string; blockText: string; body: string };
 export type CommentCheck = { ok: true; comment: NewComment } | { ok: false; status: 400; error: string };
 
-/**
- * Check the body of a new spec comment. An empty or missing `blockId` is a comment on the whole spec:
- * the block fields stay empty.
- */
+/** An empty or missing `blockId` is a comment on the whole spec: the block fields stay empty. */
 export async function checkNewComment(
   b: { version: number; body: string; blockId?: string },
   getSpec: (version: number) => Promise<Pick<SpecVersionDto, 'content'> | null>,

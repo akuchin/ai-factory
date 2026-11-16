@@ -5,25 +5,22 @@ import { fileURLToPath } from 'node:url';
 export interface PromptFile {
   /** For example "contract/code". */
   id: string;
-  /** The version of the text. A file source uses the start of the SHA-256 hash of the file. */
+  /** A file source uses the start of the SHA-256 hash of the file. */
   version: string;
   text: string;
 }
 
-/**
- * The place where the prompt files come from. The file source is the only one now.
- * A later source, for example LangSmith, must give a fixed version, not "latest".
- */
+/** A later source, for example LangSmith, must give a fixed version, not "latest". */
 export interface PromptSource {
   get(id: string): Promise<PromptFile>;
 }
 
 export class PromptError extends Error {}
 
-/** The templates in apps/factory/prompts. They change only with the factory code. */
+/** They change only with the factory code. */
 export const FACTORY_PROMPTS_DIR = fileURLToPath(new URL('../../prompts/', import.meta.url));
 
-/** The file of an ID. The texts of the input files are data, not a template. */
+/** The texts of the input files are data, not a template. */
 export const fileOf = (id: string): string => (id === 'inputs' ? 'inputs.yaml' : `${id}.md`);
 
 export function promptFile(id: string, text: string): PromptFile {

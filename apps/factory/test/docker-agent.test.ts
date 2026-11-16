@@ -1,8 +1,4 @@
-/**
- * An integration test with the real Docker runner and a fake "claude" command.
- * It checks the full file and Git flow of a run with no model and no network.
- * It is skipped if Docker or the image factory/agent-base:1 is not available ("pnpm images" builds it).
- */
+/** The tests skip if Docker or the image factory/agent-base:1 is not available ("pnpm images" builds it). */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -172,7 +168,6 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
         emit: (_s, e) => events.push(e),
         signal: new AbortController().signal,
       });
-      // After the run, the secret files and their copies in /work/in must not exist.
       const left = await runner.exec(ws, ['sh', '-c', 'test ! -e /home/agent/.edgerc && test ! -e /work/in/secrets'], {
         signal: new AbortController().signal,
       });
@@ -238,7 +233,6 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       .filter(Boolean);
     expect(mainFiles.sort()).toEqual(['hello.txt', 'left.txt']);
 
-    // The checkout has its own commits on the same branch, with no co-author line.
     const toolsBundle = result.withBundles?.['owner/tools'];
     expect(toolsBundle).toBeDefined();
     const toolsHead = await mirror.importBranch(toolsSettings.repo, toolsBundle!, branch);

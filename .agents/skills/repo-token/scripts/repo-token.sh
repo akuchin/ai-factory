@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Makes a fine-grained GitHub token for one repository of the factory.
-#
 #   repo-token.sh open <owner/repo> [ENV_NAME] [DAYS]   checks the repository and opens the pre-filled form
 #   repo-token.sh save <owner/repo> [ENV_NAME]          waits for the token in the clipboard, checks it, saves it
 #
@@ -21,7 +19,6 @@ cmd="${1:-}"; repo="${2:-}"
 [[ "$cmd" == open || "$cmd" == save ]] || die "usage: repo-token.sh open|save <owner/repo> [ENV_NAME] [DAYS]"
 [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "the repository must be <owner>/<repo>, not '$repo'"
 owner="${repo%%/*}"; name="${repo##*/}"
-# The value of factory.yaml for this repository, if it is there.
 configured_env() {
   awk -v r="$repo" '
     /^[[:space:]]*-[[:space:]]*repo:/ { cur = $NF; next }
@@ -40,7 +37,7 @@ open)
   [[ "$days" =~ ^([1-9][0-9]?|[12][0-9][0-9]|3[0-5][0-9]|36[0-6]|none)$ ]] || die "DAYS must be 1 to 366 or none"
   command -v gh >/dev/null || die "gh is not installed"
 
-  # Which gh account can see the repository. The browser must use the same GitHub account.
+  # The browser must use the same GitHub account as gh.
   account=""
   for a in $(gh auth status --json hosts --jq '.hosts["github.com"][].login' 2>/dev/null); do
     if GH_TOKEN="$(gh auth token --user "$a" 2>/dev/null)" gh api "repos/$repo" --silent 2>/dev/null; then account="$a"; break; fi
@@ -66,7 +63,6 @@ open)
 
 save)
   command -v pbpaste >/dev/null || die "pbpaste is not available (this script is for macOS)"
-  # A new token: a github_pat_ value that is not in mise.local.toml yet.
   echo "Waiting up to ${WAIT_SECONDS}s for a new github_pat_ token in the clipboard..."
   token=""
   # The token never goes to the output.
@@ -93,11 +89,10 @@ save)
     c="$(api "repos/$repo/$p")"
     [[ "$c" == 200 || "$c" == 404 ]] || die "no read access to repos/$repo/${p%%\?*} (HTTP $c). Check the permissions of the token."
   done
-  # The token must see only this repository.
   others="$(curl -sS -H "Authorization: Bearer $token" "https://api.github.com/user/repos?per_page=100&affiliation=owner,collaborator,organization_member" | jq -r --arg r "$repo" '[.[].full_name | select(. != $r)] | length' 2>/dev/null || echo "?")"
   [[ "$others" == 0 ]] || echo "WARNING: the token can see $others more repositories. Select 'Only select repositories' with only $repo."
 
-  # mise.local.toml: replace or add the variable in [env]. The token goes through the environment, not the arguments.
+  # The token goes through the environment, not the arguments.
   touch "$MISE"
   grep -q '^\[env\]' "$MISE" || printf '[env]\n' >> "$MISE"
   TOKEN="$token" ENV_NAME="$env_name" python3 - "$MISE" <<'PY'

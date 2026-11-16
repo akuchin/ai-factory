@@ -22,15 +22,13 @@ import type { Agent, AgentContext, AgentInput, AgentResult, IssueSnapshot, Repos
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-/** The settings of a coding agent CLI in factory.yaml. */
 export interface ContainerAgentSettings {
   models: Record<ModelTier, string>;
-  /** The names of the environment variables with the credentials. The first variable that is set is used. */
+  /** The first variable that is set is used. */
   credentialEnv: string[];
   image: string;
 }
 
-/** The end of an agent run, as the agent CLI reports it. */
 export interface AgentStreamResult {
   isError: boolean;
   /** A short error kind or an exit code. */
@@ -39,7 +37,6 @@ export interface AgentStreamResult {
   text: string;
 }
 
-/** Converts the output lines of an agent CLI to run events and keeps the state of the run. */
 export interface AgentStream {
   push(line: string): EventBody[];
   readonly result: AgentStreamResult | null;
@@ -67,7 +64,7 @@ const FindingsFile = z.array(
 
 const SCRIPTS_DIR = new URL('../../scripts/', import.meta.url);
 
-/** Reads a fixed shell script of the factory. A missing file stops the start of the factory. */
+/** A missing file stops the start of the factory. */
 function readScript(name: string): string {
   try {
     return readFileSync(new URL(name, SCRIPTS_DIR), 'utf8');
@@ -76,25 +73,21 @@ function readScript(name: string): string {
   }
 }
 
-/** The scripts that run in the container. They are files in apps/factory/scripts/, checked by shellcheck. */
+/** shellcheck checks the files in apps/factory/scripts/. */
 const SETUP_SCRIPT = readScript('setup.sh');
 const PREPARE_SCRIPT = readScript('prepare-run.sh');
 const FINISH_SCRIPT = readScript('finish.sh');
 const LIB_SCRIPT = readScript('lib.sh');
 
-/** The input files that the container gets as executable files: the scripts of the project. */
 const EXECUTABLE_INPUTS = ['in/check.sh', 'in/prepare.sh'];
 
-/**
- * Puts the secret files at their paths: permissions 600, owner "agent". The paths come from factory.yaml.
- * The config check permits only the characters [A-Za-z0-9._/-], so the quotes are safe.
- */
+/** The paths come from factory.yaml. The config check permits only [A-Za-z0-9._/-], so the quotes are safe. */
 export function secretsInstallScript(paths: string[]): string {
   const lines = paths.map((p, i) => `install -D -m 600 /work/in/secrets/${i} '${p}'`);
   return `set -eu\n${lines.join('\n')}\nrm -rf /work/in/secrets\n`;
 }
 
-/** Removes the secret files after the agent. The check of the factory does not get them. */
+/** The check of the factory must not get the secret files. */
 export function secretsRemoveScript(paths: string[]): string {
   return `rm -f ${paths.map((p) => `'${p}'`).join(' ')}\n`;
 }
@@ -105,7 +98,7 @@ export function issueMarkdown(issue: IssueSnapshot): string {
   return `# ${issue.title}\n\nIssue: ${issue.url}\n\n${issue.body}\n${commentsBlock}`;
 }
 
-/** The files that the factory copies to /work/in before the run. The prompt goes in later as prompt.md. */
+/** The prompt goes in later as prompt.md. */
 export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundle {
   const files: FileBundle = {
     'in/issue.md': enc.encode(issueMarkdown(input.issue)),
@@ -171,7 +164,6 @@ const SCRIPT_INPUTS = new Set([
   'with.tsv',
 ]);
 
-/** The names of the files in /work/in that the agent reads, for example "spec.md". */
 export function agentInputs(files: FileBundle): string[] {
   return Object.keys(files)
     .filter((p) => p.startsWith('in/') && !p.startsWith('in/with/'))
@@ -179,14 +171,9 @@ export function agentInputs(files: FileBundle): string[] {
     .filter((name) => !SCRIPT_INPUTS.has(name));
 }
 
-/**
- * A coding agent CLI in the container of the run, for example Claude Code or Copilot CLI.
- * It runs as the user "agent". The container has the repository as a bundle and no GitHub token.
- * The subclass gives the command line and the parser of the output. The file and Git flow is the same for all agents.
- */
+/** It runs as the user "agent". The container has the repository as a bundle and no GitHub token. */
 export abstract class ContainerAgent implements Agent {
   abstract readonly id: string;
-  /** The name of the agent in the log and in the errors, for example "Claude Code". */
   protected abstract readonly label: string;
   readonly needsRepository = true;
   readonly defaultImage: string;
@@ -217,13 +204,11 @@ export abstract class ContainerAgent implements Agent {
     return Object.fromEntries([this.firstCredential()]);
   }
 
-  /** The command line of the agent. It runs in /work/repo and reads the prompt from stdin. */
+  /** It runs in /work/repo and reads the prompt from stdin. */
   protected abstract command(input: AgentInput, model: string | null): string[];
 
-  /** A new parser of the agent output for one run. */
   protected abstract stream(): AgentStream;
 
-  /** The usage of the run after the agent stops. Default: the usage from the output. */
   protected async finalUsage(stream: AgentStream, _ctx: AgentContext): Promise<Usage> {
     return stream.usage();
   }
@@ -266,7 +251,6 @@ export abstract class ContainerAgent implements Agent {
     return this.buildResult(input, repo, out, parser, agentRun.exitCode, ctx, log);
   }
 
-  /** Renders the prompt and copies the input files into the container. Returns the copied files. */
   private async copyInput(
     input: AgentInput,
     repo: RepositoryInput,
@@ -303,7 +287,6 @@ export abstract class ContainerAgent implements Agent {
     return files;
   }
 
-  /** The log of the runner output. It keeps the last 5 lines of stderr for the error texts. */
   private makeLog(emit: Emit): RunLog {
     const stderrTail: string[] = [];
     const runnerLog = (level: 'info' | 'warn') => (line: string) => {
@@ -354,7 +337,6 @@ export abstract class ContainerAgent implements Agent {
     emit('runner', { type: 'log', level: 'info', text: `Secret files: ${secretPaths.join(', ')}.` });
   }
 
-  /** Runs the prepare script of the project. Returns a failed result when it fails, else null. */
   private async runPrepare(
     input: AgentInput,
     repo: RepositoryInput,
@@ -451,7 +433,6 @@ export abstract class ContainerAgent implements Agent {
     if (r.exitCode !== 0) throw new Error(`Cannot remove the secret files (exit code ${r.exitCode})${log.tail()}`);
   }
 
-  /** The code role: collects the commits of the agent. */
   private async runFinish(ctx: AgentContext, gitEnv: Record<string, string>, log: RunLog): Promise<void> {
     const { runner, workspace, signal } = ctx;
     const finish = await runner.exec(workspace, ['sh', '/work/in/finish.sh'], {

@@ -53,7 +53,6 @@ interface Driver {
   waitState: (s: TaskState, n?: number) => Promise<void>;
 }
 
-/** Runs one workflow with fake activities. Returns the recorded states and the step calls. */
 async function runWorkflow(
   behaviors: Partial<Record<string, Behavior>>,
   drive?: (h: Driver) => Promise<void>,

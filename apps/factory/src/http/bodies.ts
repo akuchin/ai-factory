@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-/** The longest text that a request can have, in characters. */
+/** In characters. */
 export const MAX_TEXT = 10_000;
 
 const Version = z.number().int().positive();

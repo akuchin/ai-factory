@@ -5,7 +5,7 @@ import { abortableSleep } from '../util';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-/** A small random generator with a seed, so one run gives the same values each time. */
+/** Seeded, so one run gives the same values each time. */
 function rng(seed: string): () => number {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
@@ -22,12 +22,7 @@ type Action =
   | { kind: 'tool'; name: string; input: string; output: string; ok?: boolean }
   | { kind: 'exec'; cmd: string[]; stdout: string[]; exitCode?: number };
 
-/**
- * An agent that does no real work. It goes through the actions of a step,
- * sends test events with delays, and returns test results.
- *
- * Markers in the issue text change its behavior. See "Simulation triggers" in docs/DECISIONS.md.
- */
+/** Markers in the issue text change its behavior. See "Simulation triggers" in docs/DECISIONS.md. */
 export class SimulatedAgent implements Agent {
   readonly id = 'simulated';
   readonly needsRepository = false;
@@ -147,7 +142,6 @@ export class SimulatedAgent implements Agent {
     const findings = this.findings(input, markers);
     for (const f of findings) emit('agent', { type: 'finding', finding: f });
 
-    // The agent writes its notes and results in the workspace. The factory copies them out.
     const summary = this.summary(input, findings);
     const notes = `${notesIn}${notesIn ? '\n' : ''}- ${input.step.name} (round ${input.round}): ${summary}`;
     const resultPath = input.step.role === 'spec' ? 'out/spec.md' : `out/${input.step.name}.md`;
@@ -313,7 +307,7 @@ export class SimulatedAgent implements Agent {
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
-/** The result of the project check in a simulation. sim:check fails in the first round. */
+/** sim:check fails in the first round. */
 export function simulatedCheck(issueBody: string, round: number): { exitCode: number; stdout: string[] } {
   if (/sim:check/.test(issueBody) && round === 0) {
     return {
@@ -330,7 +324,6 @@ export function simulatedCheck(issueBody: string, round: number): { exitCode: nu
   return { exitCode: 0, stdout: ['> Task :test', '15 tests completed', 'BUILD SUCCESSFUL in 6s'] };
 }
 
-/** A spec text for the dashboard tests. Each run gives a new version with the changes. */
 function simulatedSpec(input: AgentInput, markers: Set<string>): string {
   const first = input.spec === null;
   const brokenDiagram = markers.has('mermaid') && first;

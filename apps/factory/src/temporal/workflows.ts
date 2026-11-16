@@ -1,5 +1,4 @@
 /**
- * Workflow code. It only decides the order of the steps.
  * Rule: no files, no network, no clock here. All work with the outside world is in activities.
  * Temporal runs this code again from the history after a restart, so it must be deterministic.
  */
@@ -56,7 +55,6 @@ function agentStep(step: PipelineStep, check: Pipeline['check']) {
   }).runAgentStep;
 }
 
-/** Thrown when a person cancels the task. The workflow then ends. */
 class TaskCancelled extends Error {}
 
 type StepExtras = Pick<StepInput, 'specMode' | 'instruction' | 'check'> & { findings?: Finding[] };
@@ -67,7 +65,6 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
   let retryRequested = false;
   let cancelRequested = false;
   let approved: number | null = null;
-  /** The spec version that waits for a review now. */
   let reviewVersion: number | null = null;
   let changesRequested = false;
   let decision: { action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null } | null = null;
@@ -103,23 +100,18 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     await recordState({ taskId, state, step, round, ...extra });
   }
 
-  /** Waits for a condition or for "Cancel". */
   async function waitFor(fn: () => boolean): Promise<void> {
     await condition(() => cancelRequested || fn());
     if (cancelRequested) throw new TaskCancelled();
   }
 
-  /** Waits for "Retry" after a failure or "Stop". */
   async function waitRetry(): Promise<void> {
     await waitFor(() => retryRequested);
     retryRequested = false;
     stopRequested = false;
   }
 
-  /**
-   * Runs the steps at the same time. After a failure or "Stop", it waits for "Retry"
-   * and runs the steps again from the last checkpoint. A code run with the outcome "blocked" is a result.
-   */
+  /** A code run with the outcome "blocked" is a result, not a failure. */
   async function phase(steps: PipelineStep[], extras: StepExtras = {}): Promise<StepResult[]> {
     const stepName = steps.map((s) => s.name).join('+');
     for (;;) {
@@ -178,7 +170,6 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     }
   }
 
-  /** Runs an activity. After an error, the task shows "failed" and waits for "Retry". */
   async function guarded<T>(stepName: string, fn: () => Promise<T>): Promise<T> {
     for (;;) {
       try {
@@ -191,7 +182,6 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     }
   }
 
-  /** Spec runs and reviews until a person approves a version. Returns the approved version. */
   async function specStage(pipeline: Pipeline, firstMode: SpecMode): Promise<number> {
     let mode = firstMode;
     let autoFix = false;

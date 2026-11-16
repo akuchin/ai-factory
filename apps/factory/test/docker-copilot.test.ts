@@ -1,8 +1,4 @@
-/**
- * An integration test of CopilotCliAgent with the real Docker runner and a fake "copilot" command.
- * It checks the command line, the token variable, the usage file, and the commits, with no model and no network.
- * It is skipped if Docker or the image factory/agent-base:1 is not available ("pnpm images" builds it).
- */
+/** The tests skip if Docker or the image factory/agent-base:1 is not available ("pnpm images" builds it). */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

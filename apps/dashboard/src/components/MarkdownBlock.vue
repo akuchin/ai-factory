@@ -2,7 +2,7 @@
 import { ref, watchEffect } from 'vue';
 import { mermaidSource, renderMarkdown, renderMermaid } from '../markdown';
 
-/** One Markdown block. A Mermaid block shows as a diagram, with the source if the diagram is not correct. */
+/** A Mermaid block shows as a diagram, and also as source if the diagram is not correct. */
 const props = defineProps<{ text: string; mermaid?: boolean }>();
 
 const html = ref('');

@@ -1,19 +1,12 @@
 import type { StepRole } from '@ai-factory/shared';
 import { z } from 'zod';
 
-/**
- * The facts of one run that the agent gives to the prompt service.
- * The agent works in /work/repo. The factory puts the input in /work/in and takes the result from /work/out.
- */
 export interface PromptContext {
   role: StepRole;
   branch: string;
   defaultBranch: string;
   round: number;
-  /**
-   * The files in /work/in that the agent reads, for example "spec.md". The prompt lists only these files.
-   * prompts/inputs.yaml must have a text for each one.
-   */
+  /** Names in /work/in, for example "spec.md". prompts/inputs.yaml must have a text for each one. */
   inputs: string[];
   /** Spec step: the default branch moved after the last spec version. */
   specBase: { old: string; current: string } | null;
@@ -21,11 +14,11 @@ export interface PromptContext {
    * The project secrets of the step: the paths of the files and the names of the variables, for example "$API_TOKEN".
    */
   secrets?: string[];
-  /** `instructions` of the step in .ai-factory/pipeline.yaml. It replaces the role file. It is not a template. */
+  /** It replaces the role file. It is not a template. */
   instructions?: string;
-  /** `extraInstructions` of the step in .ai-factory/pipeline.yaml. It is not a template. */
+  /** It is not a template. */
   extraInstructions?: string;
-  /** More repositories of the task, in /work/repo/<path>. */
+  /** In /work/repo/<path>. */
   with?: { repo: string; path: string; defaultBranch: string }[];
 }
 
@@ -85,7 +78,7 @@ export function toVars(c: PromptContext): PromptVars {
   });
 }
 
-/** The Markdown table of the variables for docs/PROMPTS.md. */
+/** For docs/PROMPTS.md. */
 export function varsTable(): string {
   const rows = Object.entries(PromptVars.shape).map(([name, s]) => `| \`${name}\` | ${s.description ?? ''} |`);
   return ['| Variable | Description |', '| --- | --- |', ...rows].join('\n');

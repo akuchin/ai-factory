@@ -1,5 +1,4 @@
 #!/bin/sh
-# Commits what the agent left and puts the new commits of the task branch in a bundle, for each repository.
 set -eu
 # shellcheck source=lib.sh
 . /work/in/lib.sh
@@ -16,7 +15,7 @@ collect() {
     echo "Committed the changes that the agent left in $1."
   fi
   tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
-  # The commits must not name a co-author. Remove such lines from the new commits.
+  # The commits must not name a co-author.
   if [ "$tip" != "$2" ] && git log --format=%B "$2..$tip" | grep -qi '^co-authored-by:'; then
     FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter "sed '/^[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:/d'" "$2..refs/heads/$FACTORY_BRANCH" >/dev/null
     echo "Removed co-author lines from the commit messages in $1."

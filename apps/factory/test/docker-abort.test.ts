@@ -1,4 +1,3 @@
-/** A unit test of the abort guards of DockerRunner with a fake "docker" program. It does not need Docker. */
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

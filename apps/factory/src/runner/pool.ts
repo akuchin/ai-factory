@@ -7,10 +7,7 @@ export interface Lease {
   release(): Promise<void>;
 }
 
-/**
- * Gives each run a free slot on a runner.
- * Stage 1 has one factory process, so the slot count stays in memory.
- */
+/** Stage 1 has one factory process, so the slot count stays in memory. */
 export class RunnerPool {
   private readonly busy = new Map<string, number>();
 
@@ -25,7 +22,7 @@ export class RunnerPool {
     return this.busy.get(name) ?? 0;
   }
 
-  /** Waits for a free slot. The callback runs while the run waits, for example to send a heartbeat. */
+  /** onWait runs while the run waits, for example to send a heartbeat. */
   async acquire(signal: AbortSignal, onWait: () => void, accepts: (r: Runner) => boolean = () => true): Promise<Lease> {
     if (!this.runners.some(accepts)) throw new Error('No runner in factory.yaml can run this agent.');
     for (;;) {

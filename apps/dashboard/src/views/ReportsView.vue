@@ -12,10 +12,7 @@ import {
 import { api, useChanges } from '../api';
 import { duration } from '../format';
 
-/**
- * Process facts of the factory, to find the bottleneck: lead time, spec review wait, and spec rework.
- * The URL keeps the repository and the period. Times show the median and the maximum, not the average.
- */
+/** Times show the median and the maximum, not the average. */
 const DEFAULT_FROM = '-30 days';
 const PRESETS = ['-7 days', '-30 days', '-3 months'];
 
@@ -31,7 +28,7 @@ const repo = computed(() => q('repo') || null);
 const fromText = computed(() => (route.query.from === undefined ? DEFAULT_FROM : q('from')));
 const toText = computed(() => q('to'));
 
-// The input fields. They go to the URL on Enter, on a change of focus, or with a preset.
+// They go to the URL on Enter, on a change of focus, or with a preset.
 const fromInput = ref(fromText.value);
 const toInput = ref(toText.value);
 watch(fromText, (v) => (fromInput.value = v));

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Creates and updates the Temporal schemas in PostgreSQL.
 # The script can run many times: a second run only updates the schemas.
 set -eu
 : "${POSTGRES_SEEDS:?}"; : "${POSTGRES_USER:?}"; : "${SQL_PASSWORD:?}"

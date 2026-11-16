@@ -19,7 +19,6 @@ ARG ZULU_SHA256_AMD64=bb633b566fd501911a850d604d7d3abdfee657a88f2bbacb12e5ebc347
 ARG MONGODB_VERSION=8.0.38
 USER root
 
-# Azul Zulu: the release archive with a check of its SHA-256 sum.
 RUN case "${TARGETARCH}" in \
       arm64) arch=aarch64; sum="${ZULU_SHA256_ARM64}" ;; \
       amd64) arch=x64; sum="${ZULU_SHA256_AMD64}" ;; \
@@ -33,7 +32,7 @@ RUN case "${TARGETARCH}" in \
  && tar -xzf "${file}" -C /opt/java/zulu --strip-components=1 \
  && rm -f "/tmp/${file}"
 
-# mongod only: the release archive with a check of its SHA-256 sum. mongod needs libcurl4.
+# Only mongod. It needs libcurl4.
 RUN case "${TARGETARCH}" in arm64) arch=aarch64 ;; amd64) arch=x86_64 ;; *) echo "unsupported: ${TARGETARCH}"; exit 1 ;; esac \
  && apt-get update \
  && apt-get install -y --no-install-recommends libcurl4 \

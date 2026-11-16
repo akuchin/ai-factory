@@ -1,7 +1,6 @@
 /**
  * Model prices in USD for 1 million tokens. Source: the Anthropic price list, 2026-11-03.
- * The factory uses them only for an estimate during a run. The exact cost comes from
- * Claude Code at the end of the run and replaces the estimate.
+ * Only for an estimate during a run. Claude Code gives the exact cost at the end of the run.
  */
 export interface ModelPrice {
   input: number;
@@ -48,7 +47,7 @@ export interface TokenCounts {
   cacheWrite: number;
 }
 
-/** The estimated cost in USD, or 0 for an unknown model. */
+/** 0 for an unknown model. */
 export function estimateCost(model: string | null, t: TokenCounts): number {
   const p = priceFor(model);
   if (!p) return 0;

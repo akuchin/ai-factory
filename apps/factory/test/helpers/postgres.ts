@@ -5,7 +5,7 @@ import { afterAll, beforeAll } from 'vitest';
 import { migrate } from '../../src/db/migrations';
 import { Store } from '../../src/db/store';
 
-/** The PostgreSQL version of compose.yaml. */
+/** The same version as in compose.yaml. */
 const POSTGRES_IMAGE = 'postgres:17.6';
 const URL_VARIABLE = 'FACTORY_TEST_DATABASE_URL';
 
@@ -23,14 +23,14 @@ function dockerAvailable(): boolean {
 export interface TestPostgres {
   /** false: the test file must skip. Use describe.skipIf(!pg.available). */
   available: boolean;
-  /** The Store on a new database with all migrations. Only inside a test or a hook. */
+  /** Use it only inside a test or a hook. */
   store: Store;
   /** A second pool on the same database, to read the rows that the Store wrote. */
   pool: pg.Pool;
 }
 
 /**
- * Gives a Store on a new, empty database for one test file. Call it at the top level of the file.
+ * Call it at the top level of the test file.
  * With FACTORY_TEST_DATABASE_URL, it creates a database with a random name on this server.
  * Else, with Docker, it starts a postgres container. Else, `available` is false.
  * The hooks drop the database and stop the container after the file.

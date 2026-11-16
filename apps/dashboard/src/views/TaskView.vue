@@ -17,7 +17,7 @@ import SpecReview from '../components/SpecReview.vue';
 import ProblemPanel from '../components/ProblemPanel.vue';
 import MarkdownBlock from '../components/MarkdownBlock.vue';
 
-/** States in which the task needs a person and has an error text to show. */
+/** The states that have an error text to show. */
 const ATTENTION_STATES: readonly TaskState[] = ['needs_spec_change', 'failed', 'stopped'];
 
 const props = defineProps<{ id: number }>();

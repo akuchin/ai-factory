@@ -24,24 +24,23 @@ export interface TaskDto {
   createdAt: string;
   updatedAt: string;
   finishedAt: string | null;
-  /** The task branch, for example factory/14. null before the first code step. */
+  /** For example factory/14. null before the first code step. */
   branch: string | null;
   headSha: string | null;
   prNumber: number | null;
   prUrl: string | null;
-  /** The PRs in the "with" repositories of the task. The PR of the main repository is in prNumber and prUrl. */
+  /** The PR of the main repository is not here. It is in prNumber and prUrl. */
   withPrs: WithPrDto[];
-  /** The status label that the factory set on the issue last. */
+  /** The label that the factory set last, not the label that GitHub shows now. */
   statusLabel: string | null;
   /** The time of the label "factory" on the issue, from GitHub. null if the factory did not read it yet. */
   labeledAt: string | null;
   /** The factory follows the PR of the main repository after pr_ready until it merges or closes. */
   prMergedAt: string | null;
-  /** The time when the PR closed with no merge. */
+  /** Closed with no merge. */
   prClosedAt: string | null;
 }
 
-/** A PR in a "with" repository of a task. */
 export interface WithPrDto {
   repo: string;
   number: number;
@@ -56,7 +55,7 @@ export interface RunDto {
   round: number;
   attempt: number;
   agent: string;
-  /** The model level of the step. null for a run from before the levels. */
+  /** null for a run from before the levels. */
   modelTier: string | null;
   /**
    * The model of the run. At the start it is the name from factory.yaml, for example "opus".
@@ -68,10 +67,7 @@ export interface RunDto {
   summary: string | null;
   error: string | null;
   findings: Finding[];
-  /**
-   * Code and QA runs: the evidence of the agent (/work/out/evidence.md), for example a table of checks. The PR shows
-   * it.
-   */
+  /** Code and QA runs: /work/out/evidence.md of the agent, for example a table of checks. The PR shows it. */
   evidence: string | null;
   usage: Usage;
   startedAt: string;
@@ -80,7 +76,7 @@ export interface RunDto {
 
 export type SpecCommentState = 'open' | 'answered' | 'resolved';
 
-/** A comment on one Markdown block of one spec version, or on the whole spec when `blockId` is empty. */
+/** `blockId` is empty for a comment on the whole spec. */
 export interface SpecCommentDto {
   id: number;
   version: number;
@@ -96,7 +92,6 @@ export interface SpecCommentDto {
   createdAt: string;
 }
 
-/** A general comment belongs to the whole spec. It has an empty block ID and an empty block text. */
 export const isGeneralComment = (c: Pick<SpecCommentDto, 'blockId'>): boolean => c.blockId === '';
 
 export interface SpecVersionDto {
@@ -129,7 +124,6 @@ export interface SpecProblemDto {
   resolvedAt: string | null;
 }
 
-/** The task branch and the PR in a "with" repository of a task. */
 export interface TaskRepoDto {
   repo: string;
   branch: string;
@@ -156,7 +150,6 @@ export interface TaskDetailDto extends TaskDto {
   approvedSpec: { version: number; path: string; sha: string } | null;
 }
 
-/** The small state answer for status badges and other tools. */
 export interface TaskStateDto {
   id: number;
   repo: string;
@@ -204,17 +197,15 @@ export interface UiConfigDto {
   temporalNamespace: string;
 }
 
-/** Messages on the board stream. */
 export type StreamMessage = { type: 'tasks' } | { type: 'runners' } | { type: 'repositories' };
 
-/** The median and the maximum of a list of times. null values when the list is empty. */
+/** null values when the list is empty. */
 export interface TimeStats {
   count: number;
   medianMs: number | null;
   maxMs: number | null;
 }
 
-/** A task in a report table. */
 export interface ReportTaskRef {
   taskId: number;
   repo: string;
@@ -222,7 +213,7 @@ export interface ReportTaskRef {
   title: string;
 }
 
-/** A merged PR of a task. The lead time is labeledMs + prWaitMs. */
+/** A merged PR. leadMs is from the label to the merge. */
 export interface LeadTimeRow extends ReportTaskRef {
   prNumber: number | null;
   prUrl: string | null;
@@ -236,7 +227,6 @@ export interface LeadTimeRow extends ReportTaskRef {
   prWaitMs: number | null;
 }
 
-/** A PR that closed with no merge. */
 export interface ClosedPrRow extends ReportTaskRef {
   prNumber: number | null;
   prUrl: string | null;
@@ -257,7 +247,6 @@ export interface ReworkRow extends ReportTaskRef {
   total: number;
 }
 
-/** The process facts of the factory for one period. */
 export interface FlowReportDto {
   /** null: all repositories. */
   repo: string | null;
@@ -279,14 +268,13 @@ export interface FlowReportDto {
   specReview: {
     /** The waits that ended in the period. */
     stats: TimeStats;
-    /** The specs that wait now. */
     waitingNow: (ReportTaskRef & { since: string; waitMs: number })[];
   };
   rework: {
     totals: Record<ReworkCause, number>;
     /** The tasks with one or more spec runs in the period. */
     tasksWithSpecRuns: number;
-    /** The tasks with rework in the period, most rework first. */
+    /** Most rework first. */
     rows: ReworkRow[];
   };
 }

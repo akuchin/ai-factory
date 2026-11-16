@@ -1,7 +1,4 @@
-/**
- * One list of task states and status labels for all stages.
- * The Temporal workflow owns the state. The database keeps a copy.
- */
+/** The Temporal workflow owns the state. The database keeps a copy. */
 export const TASK_STATES = [
   'queued',
   'spec_running',

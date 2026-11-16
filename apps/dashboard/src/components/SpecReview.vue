@@ -56,7 +56,6 @@ watch(selected, () => {
   expanded.value = false;
 });
 
-/** A link to a block or a comment shows the full spec and scrolls to the target. */
 async function openFromHash(hash: string) {
   if (!/^#(block|comment|reply)-/.test(hash)) return;
   expanded.value = true;
@@ -71,7 +70,6 @@ const commentsOf = (blockId: string) =>
 const generalComments = computed(() =>
   props.task.comments.filter((c) => c.version === current.value?.version && isGeneralComment(c)),
 );
-/** The comments that the agent answered in the selected version. */
 const replies = computed(() => props.task.comments.filter((c) => c.replyVersion === current.value?.version));
 const openCount = computed(() => props.task.comments.filter((c) => c.state === 'open').length);
 const openOld = computed(() =>
@@ -187,7 +185,12 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
         <div class="reply">↳ <b>agent</b>: {{ c.reply }}</div>
         <div class="row">
           <span class="badge" :class="stateTone[c.state]">{{ c.state }}</span>
-          <button v-if="c.state === 'answered' && inReview" class="small-btn" :disabled="busy" @click="resolveComment(c)">
+          <button
+            v-if="c.state === 'answered' && inReview"
+            class="small-btn"
+            :disabled="busy"
+            @click="resolveComment(c)"
+          >
             Resolve
           </button>
         </div>
@@ -220,7 +223,12 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
             <button v-if="c.state === 'open' && reviewing" class="small-btn" :disabled="busy" @click="removeComment(c)">
               Remove
             </button>
-            <button v-if="c.state === 'answered' && inReview" class="small-btn" :disabled="busy" @click="resolveComment(c)">
+            <button
+              v-if="c.state === 'answered' && inReview"
+              class="small-btn"
+              :disabled="busy"
+              @click="resolveComment(c)"
+            >
               Resolve
             </button>
           </div>
@@ -274,7 +282,12 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
             <button v-if="c.state === 'open' && reviewing" class="small-btn" :disabled="busy" @click="removeComment(c)">
               Remove
             </button>
-            <button v-if="c.state === 'answered' && inReview" class="small-btn" :disabled="busy" @click="resolveComment(c)">
+            <button
+              v-if="c.state === 'answered' && inReview"
+              class="small-btn"
+              :disabled="busy"
+              @click="resolveComment(c)"
+            >
               Resolve
             </button>
           </div>

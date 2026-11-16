@@ -5,10 +5,7 @@ import { z } from 'zod';
 import { FilePromptSource, fileOf, PromptError, type PromptFile, type PromptSource } from './source';
 import { LIST_ITEM_VARS, type PromptContext, PromptVars, toVars, type VarName } from './vars';
 
-/**
- * The texts of the factory. The contracts tell the files, the result format, and the rules. A project cannot change
- * them.
- */
+/** A project cannot change these texts. */
 const FACTORY_IDS = ['common', 'inputs', 'with', 'notes', 'contract/spec', 'contract/code', 'contract/check'] as const;
 /** The role files. `instructions` of a project replaces the role file of its step. */
 const ROLE_IDS = ['role/spec', 'role/code', 'role/review', 'role/qa'] as const;
@@ -20,7 +17,6 @@ const CONTRACT_OF: Record<StepRole, string> = {
   qa: 'contract/check',
 };
 
-/** The roles that keep notes for the next run. */
 const WRITES_NOTES: ReadonlySet<StepRole> = new Set(['spec', 'code']);
 
 /** No HTML escape: a prompt is plain text, and "/" or '"' must stay as they are. */
@@ -34,7 +30,6 @@ const RoleTexts = z.strictObject({
   qa: z.string().min(1).optional(),
 });
 
-/** prompts/inputs.yaml: the text of each file in /work/in, and the line of the project secrets. */
 const InputsFile = z.strictObject({
   files: z.record(z.string().regex(/^[a-z][a-z0-9.-]*$/), z.union([z.string().min(1), RoleTexts])),
   secrets: z.string().min(1),
@@ -48,19 +43,13 @@ export interface RenderedPrompt {
 }
 
 export interface PromptSources {
-  /**
-   * The shared parts, the input texts, and the contracts. Keep them in the files of the factory: they change with the
-   * code.
-   */
+  /** Keep them in the files of the factory: they change with the code. */
   factory: PromptSource;
-  /** The role files. A later source, for example LangSmith, can give only these. */
+  /** A later source, for example LangSmith, can give only these. */
   roles: PromptSource;
 }
 
-/**
- * Loads the prompt files once, makes sure that they obey the template rules, and makes the prompt of each run.
- * The order of the parts is here, in the code. The files contain only the text.
- */
+/** The order of the parts is here, in the code. The files contain only the text. */
 export class PromptService {
   private constructor(
     private readonly templates: Map<string, Template>,
@@ -100,7 +89,7 @@ export class PromptService {
     return { text: parts.filter(Boolean).join('\n\n'), templates: [...used].map((f) => `${f.id}@${f.version}`) };
   }
 
-  /** The list of the files in /work/in, in the order of inputs.yaml. */
+  /** In the order of inputs.yaml, not of c.inputs. */
   private inputList(c: PromptContext, vars: PromptVars, used: Set<PromptFile>): string {
     used.add(this.inputs.file);
     const unknown = c.inputs.filter((name) => !(name in this.inputs.files));

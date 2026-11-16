@@ -1,4 +1,3 @@
-# An agent image for Rust and Tauri projects with a pnpm front end, for example akuchin/kknow.
 # Build: pnpm images
 ARG BASE=factory/agent-base:1
 FROM ${BASE}
@@ -15,7 +14,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && npm install -g pnpm@${PNPM_VERSION} && npm cache clean --force
 
-# The Rust toolchain is in /usr/local. The caches are in /cache: the runner keeps them in a volume.
+# The caches are in /cache: the runner keeps them in a volume.
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:$PATH \
@@ -26,8 +25,7 @@ RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile mini
  && mkdir -p /usr/local/cargo/registry /cache/cargo-target /cache/pnpm-store \
  && chown -R agent:agent /usr/local/cargo/registry /cache
 
-# Chromium and its system libraries for the UI smoke tests. The folder belongs to "agent",
-# so the agent can install a different browser version if the project changes Playwright.
+# The folder belongs to "agent", so the agent can install a different browser version if the project changes Playwright.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium \
  && chown -R agent:agent /ms-playwright \

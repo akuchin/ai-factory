@@ -1,6 +1,5 @@
 /**
- * An integration test of the Docker daemon of a run ("docker: true" of an environment template).
- * It uses the real Docker runner. It is skipped if Docker or the image factory/agent-base:1 is not available.
+ * The tests skip if Docker or the image factory/agent-base:1 is not available.
  * The first run pulls the docker:dind image and the busybox image in the sidecar.
  */
 import { execFileSync } from 'node:child_process';

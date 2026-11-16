@@ -6,9 +6,9 @@ import type { Config, RepoConfig } from './config';
 const dec = new TextDecoder();
 const enc = new TextEncoder();
 
-/** The project secrets of one run. The values come from the factory machine at the start of the run. */
+/** The values come from the factory machine at the start of the run. */
 export interface StepSecrets {
-  /** The files that the factory puts in the container, with their paths in the container. */
+  /** `path` is in the container. */
   files: { secret: string; path: string; content: Uint8Array }[];
   /** The environment variables of the prepare script and of the agent. */
   env: Record<string, string>;
@@ -16,7 +16,7 @@ export interface StepSecrets {
 
 export const NO_SECRETS: StepSecrets = { files: [], env: {} };
 
-/** A secret that the factory cannot give. It is a problem of the configuration, so a repeat does not help. */
+/** A problem of the configuration, so a repeat does not help. */
 export class SecretError extends Error {}
 
 export function grantedSecrets(config: Pick<Config, 'environments'>, repo: Pick<RepoConfig, 'environment'>): string[] {
@@ -29,10 +29,7 @@ function expandHome(path: string): string {
   return path === '~' || path.startsWith('~/') ? homedir() + path.slice(1) : path;
 }
 
-/**
- * Reads the secrets that the step needs. The step gets only the secrets in its list,
- * and only if the environment of the repository grants them.
- */
+/** The step gets only the secrets in its list, and only if the environment of the repository grants them. */
 export function resolveStepSecrets(
   config: Pick<Config, 'environments' | 'secrets'>,
   repo: Pick<RepoConfig, 'repo' | 'environment'>,
@@ -79,10 +76,7 @@ export function resolveStepSecrets(
   return { files, env };
 }
 
-/**
- * The values in a secret that the event log must hide. A file such as .edgerc has lines "key = value":
- * each value is a secret. Other lines are secrets as a whole.
- */
+/** A file such as .edgerc has lines "key = value": each value is a secret. Other lines are secrets as a whole. */
 export function secretValues(text: string): string[] {
   const out = new Set<string>();
   const whole = text.trim();
@@ -96,7 +90,7 @@ export function secretValues(text: string): string[] {
   return [...out];
 }
 
-/** The text for the run log: the names and the paths, never the values. */
+/** Names and paths only, never the values. */
 export function describeSecrets(s: StepSecrets): string {
   const parts = [...s.files.map((f) => `${f.secret} in ${f.path}`), ...Object.keys(s.env).map((n) => `$${n}`)];
   return parts.join(', ');

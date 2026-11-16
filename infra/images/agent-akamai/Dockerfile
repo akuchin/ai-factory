@@ -25,7 +25,6 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends shellcheck openjdk-17-jre-headless netcat-openbsd lsof \
  && rm -rf /var/lib/apt/lists/*
 
-# Terraform: the release archive with a check of its SHA-256 sum.
 RUN cd /tmp \
  && curl -fsSLO "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${TARGETARCH}.zip" \
  && curl -fsSLO "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_SHA256SUMS" \
@@ -33,7 +32,7 @@ RUN cd /tmp \
  && unzip -q "terraform_${TERRAFORM_VERSION}_linux_${TARGETARCH}.zip" terraform -d /usr/local/bin \
  && rm -f /tmp/terraform_*
 
-# The Akamai CLI: the release binary. The .sig file of the release contains its SHA-256 sum.
+# The .sig file of the Akamai CLI release contains its SHA-256 sum.
 RUN url="https://github.com/akamai/cli/releases/download/v${AKAMAI_CLI_VERSION}/akamai-v${AKAMAI_CLI_VERSION}-linux${TARGETARCH}" \
  && curl -fsSL -o /usr/local/bin/akamai "$url" \
  && echo "$(curl -fsSL "$url.sig" | tr -d '[:space:]')  /usr/local/bin/akamai" | sha256sum -c - \
@@ -57,7 +56,6 @@ RUN uv python install "${PYTHON_VERSION}" \
 USER agent
 ENV PATH=/home/agent/.local/bin:$PATH
 
-# The Akamai CLI packages of sbx and the Sandbox Client. They come from public repositories of Akamai on GitHub.
 # Without the Sandbox Client in the image, each run downloads it.
 # The npm cache of the build goes away: /cache is the volume of the runs, not a part of the image.
 RUN npm_config_cache=/tmp/npm-build akamai install sandbox property-manager edgeworkers dns \
