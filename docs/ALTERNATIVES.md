@@ -335,3 +335,10 @@ Date: 2026-11-16. The selected design is in "Prompt templates" in `docs/DECISION
 ## Short spec on the task page
 
 - A cut by the screen height with CSS `max-height`. Not selected: it cuts a diagram in the middle, and the line count of the issue is the Markdown source.
+
+## Tests of the store
+
+- PostgreSQL in WASM (PGlite). Not selected again: this file rejects it for the gate tests. Here `pg.Pool` also needs a socket server, and PGlite has one connection only. The issue asks for a real PostgreSQL.
+- Only the PostgreSQL of `compose.yaml`. Not selected: a developer must start the full environment for the tests, and the tests could change the data of the factory. It stays possible with `FACTORY_TEST_DATABASE_URL`.
+- A fail, not a skip, when no PostgreSQL is available. Not selected: the agent container has no Docker, so `.ai-factory/check.sh` would fail for each task.
+- The gate harness in the normal tests. Not selected: only a person changes `.ai-factory/`, and the gate harness has a different purpose.

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
@@ -7,7 +10,7 @@ import { parseId } from '../src/http/params';
 
 type Fake = Record<string, (...a: any[]) => unknown>;
 
-function setup(opts: { task?: Record<string, unknown> | null; store?: Fake; delay?: number } = {}) {
+function setup(opts: { task?: Record<string, unknown> | null; store?: Fake; delay?: number; dashboardDir?: string } = {}) {
   const calls: string[] = [];
   const signals: { name: string; arg: unknown }[] = [];
   const task = opts.task === undefined ? { id: 1, state: 'spec_review', workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, step: null, updatedAt: 'x' } : opts.task;
@@ -27,19 +30,30 @@ function setup(opts: { task?: Record<string, unknown> | null; store?: Fake; dela
     openComments: async () => [{}],
     removeOpenComment: async () => false,
     resolveComment: async () => false,
+    listTasks: async () => [],
+    getRun: async () => null,
+    listRunners: async () => [],
+    listRepositories: async () => [],
+    flowFacts: async () => ({ tasks: [], log: [], logSince: null, openPrs: 0 }),
     ...opts.store,
   };
   const temporal = {
     workflow: { getHandle: () => ({ signal: async (name: { name: string }, arg: unknown) => void signals.push({ name: name.name, arg }) }) },
   };
+  let rechecks = 0;
   const app = buildHttpApp({
-    config: { dashboardDir: '/no/such/dir', publicUrl: '', temporal: {}, repositories: [] } as unknown as Config,
+    config: {
+      dashboardDir: opts.dashboardDir ?? '/no/such/dir',
+      publicUrl: 'http://factory.test',
+      temporal: { uiUrl: 'http://temporal.test', namespace: 'default' },
+      repositories: [{ repo: 'a/b' }],
+    } as unknown as Config,
     store: store as unknown as Store,
     temporal: temporal as unknown as Client,
-    recheckRepositories: async () => undefined,
+    recheckRepositories: async () => void rechecks++,
     changes: { subscribe: () => () => undefined },
   });
-  return { app, calls, signals };
+  return { app, calls, signals, rechecks: () => rechecks };
 }
 
 const post = (app: Awaited<ReturnType<typeof setup>['app']>, url: string, payload?: unknown) =>
@@ -142,5 +156,130 @@ describe('task routes', () => {
     expect(Object.keys(r.json())).toEqual(
       expect.arrayContaining(['id', 'withRepos', 'runs', 'checkpointVersion', 'spec', 'specVersions', 'comments', 'problems', 'pipeline', 'specChanges']),
     );
+  });
+});
+
+const taskIn = (state: string) => ({ id: 1, state, workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, step: 'code', updatedAt: 'x' });
+const get = (app: Awaited<ReturnType<typeof setup>['app']>, url: string) => app.inject({ method: 'GET', url });
+
+describe('routes with a correct request', () => {
+  it('R13: /api/health, /api/config, and the lists answer 200', async () => {
+    const { app, rechecks } = setup({
+      store: {
+        listTasks: async () => [{ id: 1 }],
+        listRunners: async () => [{ name: 'r1' }],
+        listRepositories: async () => [{ repo: 'a/b' }],
+      },
+    });
+    const a = await app;
+    expect((await get(a, '/api/health')).json()).toEqual({ ok: true });
+    expect((await get(a, '/api/config')).json()).toEqual({ publicUrl: 'http://factory.test', temporalUiUrl: 'http://temporal.test', temporalNamespace: 'default' });
+    expect((await get(a, '/api/tasks')).json()).toEqual([{ id: 1 }]);
+    expect((await get(a, '/api/runners')).json()).toEqual([{ name: 'r1' }]);
+    expect((await get(a, '/api/repositories')).json()).toEqual([{ repo: 'a/b' }]);
+    const re = await post(a, '/api/repositories/recheck');
+    expect(re.statusCode).toBe(200);
+    expect(re.json()).toEqual({ ok: true });
+    expect(rechecks()).toBe(1);
+  });
+
+  it('R13: /api/tasks/:id/state gives the state and its label', async () => {
+    const r = await get(await setup({ task: taskIn('coding') }).app, '/api/tasks/1/state');
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ id: 1, repo: 'a/b', issueNumber: 3, state: 'coding', step: 'code', label: expect.any(String) });
+  });
+
+  it('R13: /api/reports/flow gives a report, for all repositories and for one', async () => {
+    const a = await setup().app;
+    const all = await get(a, '/api/reports/flow');
+    expect(all.statusCode).toBe(200);
+    expect(all.json()).toMatchObject({ repo: null });
+    expect((await get(a, '/api/reports/flow?repo=a/b&from=-7 days')).json()).toMatchObject({ repo: 'a/b' });
+  });
+
+  it('R13: the comment routes and the spec routes answer 200 with the right state', async () => {
+    const { app, signals } = setup({
+      task: taskIn('spec_review'),
+      store: { removeOpenComment: async () => true, resolveComment: async () => true },
+    });
+    const a = await app;
+    expect((await a.inject({ method: 'DELETE', url: '/api/tasks/1/comments/2' })).json()).toEqual({ ok: true });
+    expect((await post(a, '/api/tasks/1/comments/2/resolve')).json()).toEqual({ ok: true });
+    expect((await post(a, '/api/tasks/1/spec/request-changes')).json()).toEqual({ ok: true });
+    expect(signals.map((s) => s.name)).toEqual(['requestChanges']);
+  });
+});
+
+describe('stop, retry, and cancel', () => {
+  const cases = [
+    { route: 'stop', ok: 'coding', bad: 'failed', signal: 'stop' },
+    { route: 'retry', ok: 'failed', bad: 'coding', signal: 'retry' },
+    { route: 'cancel', ok: 'coding', bad: 'pr_ready', signal: 'cancel' },
+  ];
+  for (const c of cases) {
+    it(`R15: ${c.route} sends the signal one time in the state "${c.ok}"`, async () => {
+      const { app, signals } = setup({ task: taskIn(c.ok) });
+      const r = await post(await app, `/api/tasks/1/${c.route}`);
+      expect(r.statusCode).toBe(200);
+      expect(r.json()).toEqual({ ok: true });
+      expect(signals.map((s) => s.name)).toEqual([c.signal]);
+    });
+
+    it(`R14, R15: ${c.route} gives 409 in the state "${c.bad}" and sends no signal`, async () => {
+      const { app, signals } = setup({ task: taskIn(c.bad) });
+      const r = await post(await app, `/api/tasks/1/${c.route}`);
+      expect(r.statusCode).toBe(409);
+      expect(typeof r.json().error).toBe('string');
+      expect(signals).toEqual([]);
+    });
+  }
+});
+
+describe('error answers', () => {
+  it('R14: the comment delete and resolve give 409 with a string error', async () => {
+    const a = await setup().app;
+    const del = await a.inject({ method: 'DELETE', url: '/api/tasks/1/comments/2' });
+    const res = await post(a, '/api/tasks/1/comments/2/resolve');
+    for (const r of [del, res]) {
+      expect(r.statusCode).toBe(409);
+      expect(typeof r.json().error).toBe('string');
+    }
+  });
+
+  it('R14: /api/runs/:runId/events gives 404 for an unknown run', async () => {
+    const r = await get(await setup().app, '/api/runs/none/events');
+    expect(r.statusCode).toBe(404);
+    expect(r.json()).toEqual({ error: 'Run not found.' });
+  });
+
+  it('R14: /api/reports/flow gives 400 for an unknown repository and for a bad period', async () => {
+    const a = await setup().app;
+    for (const url of ['/api/reports/flow?repo=x/y', '/api/reports/flow?from=abc', '/api/reports/flow?from=2026-11-10&to=2026-11-01']) {
+      const r = await get(a, url);
+      expect(r.statusCode, url).toBe(400);
+      expect(typeof r.json().error).toBe('string');
+    }
+  });
+
+  it('R16: a store method that throws gives 500 with the error text', async () => {
+    const a = await setup({ store: { listTasks: async () => { throw new Error('db is down'); } } }).app;
+    const r = await get(a, '/api/tasks');
+    expect(r.statusCode).toBe(500);
+    expect(r.json()).toEqual({ error: 'db is down' });
+  });
+
+  it('R17: an unknown path under /api/ gives 404 JSON when the dashboard folder exists', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dashboard-'));
+    try {
+      writeFileSync(join(dir, 'index.html'), '<html>app</html>');
+      const a = await setup({ dashboardDir: dir }).app;
+      const r = await get(a, '/api/nothing');
+      expect(r.statusCode).toBe(404);
+      expect(r.json()).toEqual({ error: 'Not found.' });
+      // Other paths get the single-page application.
+      expect((await get(a, '/tasks/1')).body).toContain('app');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

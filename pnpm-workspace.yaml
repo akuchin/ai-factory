@@ -5,3 +5,5 @@ allowBuilds:
   esbuild: true
   "@swc/core": true
   protobufjs: true
+  ssh2: false
+  cpu-features: false

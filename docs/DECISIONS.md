@@ -1191,3 +1191,14 @@ The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the auth
   - The test `apps/factory/test/scripts.test.ts` runs `shellcheck --shell=sh --external-sources` on the four files. It skips when shellcheck is not on the PATH. The image `factory/agent-node:1` has shellcheck, so the check of the factory runs it. `.ai-factory/check.sh` does not change.
   - Reason: a shell linter and the editor can examine real shell files, there are no escapes such as `\\t`, and the loop is in one place.
   - The secret scripts stay generated strings: their text comes from the paths in `factory.yaml`.
+
+## Tests of the store
+
+- The store tests (`apps/factory/test/store-pg.test.ts`) run on a real PostgreSQL. Date: 2026-11-16.
+  - The helper `apps/factory/test/helpers/postgres.ts` gives a `Store` on a new, empty database with all migrations. Each test file has its own database. It drops the database after the file. The tests never use the database of the factory.
+  - With `FACTORY_TEST_DATABASE_URL`, the helper connects to this server and creates a database with a random name.
+  - Else, if Docker is available (`docker info` succeeds), the helper starts `postgres:17.6` (the version of `compose.yaml`) with `@testcontainers/postgresql`.
+  - Else, the test file skips with the message "No PostgreSQL for the store tests. Set FACTORY_TEST_DATABASE_URL or start Docker."
+  - A skip is not a fail: the agent container has no Docker, and `.ai-factory/check.sh` must pass there. A machine with Docker or with the variable runs the tests.
+  - Reason: `store.test.ts` uses a fake `pg.Pool`. It checks the SQL text, but it does not run the SQL. A real PostgreSQL finds errors in the SQL and in the effect on the data.
+- The activity tests (`apps/factory/test/activities.test.ts`) use the real `createActivities` in `MockActivityEnvironment`. Only GitHub and the Store are fakes. The helper does not import from `.ai-factory/`: the normal tests must not depend on files that only a person changes.

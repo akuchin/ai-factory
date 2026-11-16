@@ -9,6 +9,7 @@
   },
   "devDependencies": {
     "@temporalio/testing": "^1.25.0",
+    "@testcontainers/postgresql": "^12.2.1",
     "@types/mustache": "^4.2.6",
     "@types/node": "^26.6.6",
     "@types/pg": "^8.23.1",
