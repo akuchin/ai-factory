@@ -76,6 +76,13 @@ environments:
     env:
       AKAMAI_DEBUG_CLIENT: akamai-debug-client
 
+  # Java projects with Gradle: JDK 25 and mongod for the tests.
+  java25-gradle:
+    image: factory/agent-java25-gradle:1
+    volumes:
+      - name: factory-cache-gradle
+        path: /cache
+
 repositories:
   - repo: akuchin/kknow
     tokenEnv: KKNOW_GITHUB_TOKEN
