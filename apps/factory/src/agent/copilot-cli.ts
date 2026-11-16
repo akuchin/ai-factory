@@ -58,7 +58,7 @@ export class CopilotCliAgent extends ContainerAgent {
   protected readonly label = 'Copilot CLI';
 
   protected credentials(): Record<string, string> {
-    const value = Object.values(this.credentialValues())[0]!;
+    const [, value] = this.firstCredential();
     return { [COPILOT_TOKEN_ENV]: value };
   }
 

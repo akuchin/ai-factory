@@ -251,4 +251,33 @@ repositories:
 `),
     ).toThrow(error);
   });
+
+  it.each(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'])(
+    'rejects %s in an environment when claude.credentialEnv is changed',
+    (name) => {
+      expect(() =>
+        load(`publicUrl: http://localhost:8080
+gitAuthor: { name: Factory, email: factory@example.com }
+claude: { credentialEnv: [MY_TOKEN] }
+secrets:
+  edgerc: { file: /secrets/.edgerc }
+environments:
+  akamai-tools:
+    image: factory/agent-akamai:1
+    env: { ${name}: edgerc }
+repositories:
+  - repo: org/two
+    tokenEnv: TWO_TOKEN
+`),
+      ).toThrow(/must not set the variable/);
+    },
+  );
+
+  it('has the agent credential variables in secretEnvNames, without duplicates', () => {
+    const names = load(`${base}${oneRepo}`).secretEnvNames;
+    expect(names).toEqual(
+      expect.arrayContaining(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'COPILOT_GITHUB_TOKEN']),
+    );
+    expect(new Set(names).size).toBe(names.length);
+  });
 });

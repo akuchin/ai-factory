@@ -4,6 +4,7 @@ import { parse } from 'yaml';
 import { MODEL_TIERS, type ModelTier } from '@ai-factory/shared';
 import { z } from 'zod';
 import { CLAUDE_TOKEN_ENV } from './agent/claude-code';
+import { AGENT_CREDENTIAL_VARS } from './agent/credentials';
 import { COPILOT_TOKEN_ENV } from './agent/copilot-cli';
 
 const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
@@ -58,7 +59,7 @@ const AgentIdSchema = z.enum(AGENT_IDS);
 
 const ModelMap = z.partialRecord(
   z.enum(MODEL_TIERS),
-  z.string().regex(/^[A-Za-z0-9._:\[\]-]+$/, 'use a model alias or a model name'),
+  z.string().regex(/^[A-Za-z0-9._:[\]-]+$/, 'use a model alias or a model name'),
 );
 
 const FileSchema = z.object({
@@ -244,7 +245,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     'HOME',
     'PATH',
     'USER',
-    COPILOT_TOKEN_ENV,
+    ...AGENT_CREDENTIAL_VARS,
     ...parsed.data.claude.credentialEnv,
     ...parsed.data.copilot.credentialEnv,
   ]);
@@ -315,7 +316,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secretEnvNames: [
       ...new Set([
         ...repositories.flatMap((r) => [r.tokenEnv, ...r.with.map((w) => w.tokenEnv)]),
-        CLAUDE_TOKEN_ENV,
+        ...AGENT_CREDENTIAL_VARS,
         ...parsed.data.claude.credentialEnv,
         ...parsed.data.copilot.credentialEnv,
         ...Object.values(parsed.data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),

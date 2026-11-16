@@ -757,6 +757,8 @@ Date: 2026-11-13.
 
 - The command is `claude -p --output-format stream-json --verbose --dangerously-skip-permissions --max-budget-usd <step limit>`. The prompt goes through stdin.
 - The setting `claude.credentialEnv` lists the names of the credential variables. Only the `claude` command gets the values, not the container start.
+- The `claude` command gets only the first variable of `claude.credentialEnv` that is set, with its own name. Reason: when Claude Code gets two credentials, it selects one by its own rules, and it can charge the API key and not the subscription.
+- The reserved variable names and the secret names come from one list: `AGENT_CREDENTIAL_VARS` in `apps/factory/src/agent/credentials.ts`. An environment must not set these variables, and the redactor hides their values.
 - The default prompts of the four roles are in `apps/factory/prompts/`. A project changes them in `.ai-factory/pipeline.yaml`. See "Prompt templates".
 - The agent writes its result to `/work/out`: `result.json` (outcome and summary), `notes.md` (the checkpoint), `spec.md`, `findings.json`, and `problem.md`.
 - The review agent and the QA agent return no checkpoint. Only the spec step and the code step change the notes.

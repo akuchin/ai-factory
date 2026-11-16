@@ -204,24 +204,20 @@ export abstract class ContainerAgent implements Agent {
     return this.settings.models[tier] || null;
   }
 
-  /** The credential variables that are set, by name. */
-  protected credentialValues(): Record<string, string> {
-    const out: Record<string, string> = {};
+  /** The first variable of credentialEnv that is set: its name and its value. */
+  protected firstCredential(): [name: string, value: string] {
     for (const name of this.settings.credentialEnv) {
       const v = this.env[name];
-      if (v) out[name] = v;
+      if (v) return [name, v];
     }
-    if (Object.keys(out).length === 0) {
-      throw new Error(
-        `Set one of these environment variables for ${this.label}: ${this.settings.credentialEnv.join(', ')}.`,
-      );
-    }
-    return out;
+    throw new Error(
+      `Set one of these environment variables for ${this.label}: ${this.settings.credentialEnv.join(', ')}.`,
+    );
   }
 
   /** The environment variables with the credentials for the agent process. */
   protected credentials(): Record<string, string> {
-    return this.credentialValues();
+    return Object.fromEntries([this.firstCredential()]);
   }
 
   /** The command line of the agent. It runs in /work/repo and reads the prompt from stdin. */
