@@ -115,7 +115,7 @@ The keys of `steps` are `spec`, `code`, `review`, and `qa`. Each step can set th
 | `extraInstructions` | Text | No text | Adds text after the role text. |
 | `secrets` | A list of secret names from `factory.yaml` | No secrets | The project secrets of the step. Not permitted for `spec`. |
 
-The role texts of the factory are in `apps/factory/src/agent/prompts.ts`.
+The role texts of the factory are in `apps/factory/prompts/role/`. `instructions` and `extraInstructions` are plain text, not templates. See [PROMPTS.md](PROMPTS.md).
 
 ### Model levels
 

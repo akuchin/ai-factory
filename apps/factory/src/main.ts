@@ -12,6 +12,7 @@ import { GitMirror } from './git/mirror';
 import { GitHubClient } from './github/github';
 import { startHttpServer } from './http/server';
 import { buildPipeline, PipelineError } from './pipeline/load';
+import { PromptService } from './prompts/service';
 import { Poller } from './poller';
 import { grantedSecrets } from './secrets';
 import { RunnerPool } from './runner/pool';
@@ -57,9 +58,11 @@ async function main() {
   }
   await store.syncRunners(runners.map((r) => ({ name: r.name, type: r.type, host: r.host, slots: r.slots })));
   const pool = new RunnerPool(runners, store);
+  // A template with a variable that the catalog does not know stops the start of the factory.
+  const prompts = await PromptService.create();
   const agents: Record<string, Agent> = {
     simulated: new SimulatedAgent(config.simulation.stepSeconds),
-    'claude-code': new ClaudeCodeAgent(config.claude),
+    'claude-code': new ClaudeCodeAgent(config.claude, prompts),
   };
 
   // This process runs no agent now. All "running" runs belong to a stopped process.

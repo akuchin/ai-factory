@@ -36,6 +36,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | Preparation in the image, in `factory.yaml`, only in the code step, or by the agent | Approach, preparation of the workspace | Not selected |
 | Gate tests with fake activities, a PostgreSQL in WASM, a copy of `.ai-factory/` from the base, a PR mark for rule files | Approach, dogfooding | Not selected |
 | Own migration code, postgres-migrations, dbmate, Flyway, graphile-migrate, Kysely, Drizzle | Tool, database migrations | Not selected |
+| Prompts in TypeScript strings, `.md` files with a YAML front matter, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -152,6 +153,7 @@ Only additions to the factory prompt:
 Prompt template with variables, for example `{{contract}}`:
 
 - Why rejected: it needs a template engine and a validation. A template with no `{{contract}}` has the problem of the full prompt.
+- Note of 2026-11-16: the factory now uses Mustache templates for its own prompts. See "Prompt templates" below. A project still writes plain text.
 
 ## Stage 3: where the approved spec stays
 
@@ -272,3 +274,16 @@ Date: 2026-11-16. Source: npm registry and knowledge of the assistant. `node-pg-
 - `dbmate`, Flyway. Not selected: a separate program (Go or Java) in the factory image. The factory runs migrations from its Node.js process.
 - `graphile-migrate`. Not selected: its main workflow is a "current" migration in development. It is more than the factory needs.
 - Kysely or Drizzle migrations. Not selected: they come with a query builder or an ORM. The factory uses `pg` with plain SQL.
+
+## Prompt templates
+
+Date: 2026-11-16. The selected design is in "Prompt templates" in `docs/DECISIONS.md`.
+
+- Prompts in TypeScript strings with string interpolation. Rejected by the author: a person must read the code to read or change a prompt.
+- `.md` files with a YAML front matter (`description` and a `vars` list). Rejected by the author: the IDE does not show the Mustache syntax in a `.md` file. The `vars` list repeated the names that the parser already gives.
+- Handlebars. Not selected: it has helpers with logic in the text. LangSmith does not keep prompts in this format.
+- Own template syntax. Not selected: the `mustache` library is small, and its parser gives the variable names for the check.
+- One template for each role with all parts in it. Not selected: the four files then repeat the shared parts.
+- Templates for `instructions` and `extraInstructions` of a project. Not selected now by the author: a project gets no template engine. Possible later with a short list of permitted variables.
+- The files in place of a remote source that is not available. Rejected: the prompt then changes with no sign in the log.
+- The contract from a remote source. Rejected: the contract has the safety rules. It must change with the code that checks them.
