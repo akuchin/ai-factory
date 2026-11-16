@@ -82,7 +82,7 @@ github:
 
 To add a repository:
 
-1. Make a fine-grained GitHub token at **GitHub → Settings → Developer settings → Fine-grained tokens**.
+1. Make a fine-grained GitHub token at **GitHub → Settings → Developer settings → Fine-grained tokens**. The skill `repo-token` fills the form for you and does steps 3 and 4: ask the agent "make a token for <owner/repo>".
    - **Repository access**: select **Only select repositories** and select only this repository.
    - **Permissions** for `github.write: true`: Contents, Pull requests, and Issues — Read and write.
 2. Add the entry to `repositories` in `factory.yaml`. Use a new variable name in `tokenEnv`, for example `MYREPO_GITHUB_TOKEN`.

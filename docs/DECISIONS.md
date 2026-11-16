@@ -679,6 +679,15 @@ sequenceDiagram
 - The templates also grant the project secrets. See the section "Project secrets".
 - The template `akamai-tools` uses the volume `factory-cache-akamai` on `/cache`. The image sets the caches of uv, Terraform plugins, and npm in this folder.
 
+### Token of a repository
+
+Date: 2026-11-16.
+
+- The skill `repo-token` (`.agents/skills/repo-token/`) makes the fine-grained token of a repository with fewer manual steps.
+- GitHub has no API that makes a fine-grained token. The skill opens the token form with values from the URL: the name, the description, the owner, the expiry, and Contents, Pull requests, and Issues with write access.
+- The URL cannot select the repository. The person selects it, clicks **Generate token**, and copies the token.
+- The script takes the token from the clipboard. It checks access to the repository and to no other repository. It writes the token in `mise.local.toml`, adds the variable to `compose.yaml`, checks `tokenEnv` in `factory.yaml`, and clears the clipboard. It never prints the token.
+
 ### Git author of a repository
 
 Date: 2026-11-13.
