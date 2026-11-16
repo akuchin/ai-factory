@@ -187,7 +187,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
             round {{ r.round }} · attempt {{ r.attempt }} · {{ r.runner ?? 'waiting' }} · {{ time(r.startedAt) }}
           </div>
           <div class="sub small">
-            {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }}<template v-if="r.modelTier || r.model">
+            {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }} · <span title="agent">{{ r.agent }}</span><template v-if="r.modelTier || r.model">
               · <span :title="`model level ${r.modelTier ?? 'not known'}`">{{ r.model ?? 'default model' }}</span><template v-if="r.modelTier"> ({{ r.modelTier }})</template></template>
           </div>
           <div v-if="r.summary" class="small">{{ r.summary }}</div>
