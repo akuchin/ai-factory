@@ -158,11 +158,16 @@ export class DockerRunner implements Runner {
   /** Removes all containers and the network of a run: the workspace and the Docker sidecar. */
   private async removeRun(runId: string): Promise<void> {
     const filter = `label=${LABEL}=${runId}`;
-    const ids = new TextDecoder().decode((await this.must(['ps', '--all', '--quiet', '--filter', filter])).stdout).split('\n').filter(Boolean);
+    const out = new TextDecoder().decode((await this.must(['ps', '--all', '--filter', filter, '--format', '{{.ID}}\t{{.Networks}}'])).stdout);
+    const rows = out.split('\n').filter(Boolean).map((line) => line.split('\t') as [string, string?]);
+    const ids = rows.map(([id]) => id);
     if (ids.length) {
       const r = await this.call(['rm', '--force', '--volumes', ...ids]);
       if (r.exitCode !== 0 && !/No such container/i.test(r.stderr)) throw new Error(`docker rm failed: ${r.stderr.trim()}`);
     }
+    // A run with no Docker daemon is only on the network "bridge". Look for the run network only if it can exist.
+    const onOwnNetwork = rows.some(([, nets]) => (nets ?? '').split(',').some((n) => n.trim() !== '' && n.trim() !== 'bridge'));
+    if (ids.length && !onOwnNetwork) return;
     const nets = new TextDecoder().decode((await this.must(['network', 'ls', '--quiet', '--filter', filter])).stdout).split('\n').filter(Boolean);
     if (nets.length) {
       const r = await this.call(['network', 'rm', ...nets]);
@@ -215,12 +220,8 @@ export class DockerRunner implements Runner {
     return out;
   }
 
-  /** Removes the workspace and, if the run has them, its Docker sidecar and its network. */
+  /** Removes all containers and the network with the label of the run: the workspace and, if the run has them, its Docker sidecar. */
   async remove(ws: Workspace): Promise<void> {
-    const r = await this.call(['rm', '--force', '--volumes', ws.id]);
-    if (r.exitCode !== 0 && !/No such container/i.test(r.stderr)) {
-      throw new Error(`docker rm failed: ${r.stderr.trim()}`);
-    }
     await this.removeRun(ws.runId);
   }
 
