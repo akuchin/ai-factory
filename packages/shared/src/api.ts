@@ -1,5 +1,6 @@
 import type { Finding, Usage } from './events';
-import type { Pipeline } from './pipeline';
+import type { Pipeline, StepRole } from './pipeline';
+import type { MermaidError, SpecProblemAction } from './spec';
 import type { RunState, TaskState } from './states';
 
 export interface TaskDto {
@@ -53,7 +54,7 @@ export interface RunDto {
   id: string;
   taskId: number;
   step: string;
-  role: string;
+  role: StepRole;
   round: number;
   attempt: number;
   agent: string;
@@ -105,15 +106,6 @@ export interface SpecVersionDto {
   createdAt: string;
   mermaidErrors: MermaidError[];
 }
-
-export interface MermaidError {
-  blockId: string;
-  /** The number of the diagram in the spec, from 1. */
-  index: number;
-  message: string;
-}
-
-export type SpecProblemAction = 'change_spec' | 'continue' | 'cancel';
 
 /** The report of a code run with the outcome "blocked". */
 export interface SpecProblemDto {

@@ -1,11 +1,9 @@
 import pg from 'pg';
 import type {
   Finding,
-  MermaidError,
   Pipeline,
   SpecCommentDto,
   SpecCommentState,
-  SpecProblemAction,
   SpecProblemDto,
   SpecVersionDto,
   RepoCheck,
@@ -13,25 +11,59 @@ import type {
   RunDto,
   RunState,
   RunnerDto,
+  StepRole,
   StreamMessage,
-  TaskDto,
   TaskRepoDto,
   WithPrDto,
   TaskState,
   Usage,
 } from '@ai-factory/shared';
+import type { MermaidError, SpecProblemAction } from '@ai-factory/shared';
+import { iso } from '../util';
 
 export const CHANGES_CHANNEL = 'factory_changes';
 
 /** Postgres returns bigint as text. The values here stay far below 2^53. */
 pg.types.setTypeParser(20, (v) => Number(v));
 
-const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
-
 export interface IssueRef {
   number: number;
   title: string;
   url: string;
+}
+
+export interface Task {
+  id: number;
+  repo: string;
+  issueNumber: number;
+  title: string;
+  issueUrl: string;
+  workflowId: string;
+  state: TaskState;
+  step: string | null;
+  stepState: TaskState | null;
+  round: number;
+  note: string | null;
+  error: string | null;
+  labelPresent: boolean;
+  costUsd: number;
+  runMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  activeRunId: string | null;
+  activeRunStartedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  finishedAt: Date | null;
+  branch: string | null;
+  headSha: string | null;
+  prNumber: number | null;
+  prUrl: string | null;
+  withPrs: WithPrDto[];
+  statusLabel: string | null;
+  labeledAt: Date | null;
+  prMergedAt: Date | null;
+  prClosedAt: Date | null;
 }
 
 export interface FactTask {
@@ -59,7 +91,7 @@ export interface NewRun {
   id: string;
   taskId: number;
   step: string;
-  role: string;
+  role: StepRole;
   round: number;
   attempt: number;
   agent: string;
@@ -115,6 +147,7 @@ export class Store {
       }
       await client.query('delete from repositories where not (repo = any($1))', [repos.map((r) => r.repo)]);
     });
+    await this.notify('repositories');
   }
 
   async setRepoPoll(repo: string, error: string | null): Promise<void> {
@@ -122,6 +155,7 @@ export class Store {
       repo,
       error,
     ]);
+    await this.notify('repositories');
   }
 
   async setRepoChecks(repo: string, checks: RepoCheck[]): Promise<void> {
@@ -132,13 +166,12 @@ export class Store {
     await this.notify('repositories');
   }
 
-  async listRepositories(env: NodeJS.ProcessEnv): Promise<RepositoryDto[]> {
+  async listRepositories(): Promise<Omit<RepositoryDto, 'tokenPresent'>[]> {
     const { rows } = await this.pool.query<RepositoryRow>('select * from repositories order by repo');
     return rows.map((r) => ({
       repo: r.repo,
       label: r.label,
       tokenEnv: r.token_env,
-      tokenPresent: Boolean(env[r.token_env]),
       checks: r.checks,
       checkedAt: iso(r.checked_at),
       lastPollAt: iso(r.last_poll_at),
@@ -160,12 +193,17 @@ export class Store {
     });
     // Update the title first. Send the insert only if no row exists:
     // an insert with "on conflict" uses a sequence value on each poll.
-    const existing = await this.pool.query<EnsuredTaskRow>(
-      `update tasks set title = $3 where repo = $1 and issue_number = $2
-       returning id, workflow_started, created_at, labeled_at`,
+    const existing = await this.pool.query<EnsuredTaskRow & { title_changed: boolean }>(
+      `update tasks t set title = $3
+       from (select id, title from tasks where repo = $1 and issue_number = $2) old
+       where t.id = old.id
+       returning t.id, t.workflow_started, t.created_at, t.labeled_at, old.title is distinct from $3 as title_changed`,
       [repo, issue.number, issue.title],
     );
-    if (existing.rows[0]) return answer(existing.rows[0]);
+    if (existing.rows[0]) {
+      if (existing.rows[0].title_changed) await this.notify('tasks');
+      return answer(existing.rows[0]);
+    }
     const { rows } = await this.pool.query<EnsuredTaskRow>(
       `insert into tasks (repo, issue_number, title, issue_url, workflow_id, state)
        values ($1, $2, $3, $4, $5, 'queued')
@@ -173,24 +211,27 @@ export class Store {
        returning id, workflow_started, created_at, labeled_at`,
       [repo, issue.number, issue.title, issue.url, workflowId],
     );
+    await this.notify('tasks');
     return answer(rows[0]!);
   }
 
   async setLabeledAt(taskId: number, at: Date): Promise<void> {
-    await this.pool.query('update tasks set labeled_at = $2 where id = $1', [taskId, at]);
+    const { rowCount } = await this.pool.query('update tasks set labeled_at = $2 where id = $1', [taskId, at]);
+    if ((rowCount ?? 0) > 0) await this.notify('tasks');
   }
 
   async markWorkflowStarted(taskId: number): Promise<void> {
     await this.pool.query('update tasks set workflow_started = true where id = $1', [taskId]);
+    await this.notify('tasks');
   }
 
-  async syncLabelPresence(repo: string, labeledIssueNumbers: number[]): Promise<boolean> {
+  async syncLabelPresence(repo: string, labeledIssueNumbers: number[]): Promise<void> {
     const { rowCount } = await this.pool.query(
       `update tasks set label_present = (issue_number = any($2)), updated_at = now()
        where repo = $1 and label_present <> (issue_number = any($2))`,
       [repo, labeledIssueNumbers],
     );
-    return (rowCount ?? 0) > 0;
+    if ((rowCount ?? 0) > 0) await this.notify('tasks');
   }
 
   /**
@@ -225,12 +266,12 @@ export class Store {
     await this.notify('tasks');
   }
 
-  async listTasks(): Promise<TaskDto[]> {
+  async listTasks(): Promise<Task[]> {
     const { rows } = await this.pool.query<TaskRow>(`${TASK_SELECT} order by t.created_at desc`);
     return rows.map(toTask);
   }
 
-  async getTask(id: number): Promise<TaskDto | null> {
+  async getTask(id: number): Promise<Task | null> {
     const { rows } = await this.pool.query<TaskRow>(`${TASK_SELECT} where t.id = $1`, [id]);
     return rows[0] ? toTask(rows[0]) : null;
   }
@@ -241,6 +282,7 @@ export class Store {
        where task_id = $1 and step = $2 and state = 'running' returning id, log_path`,
       [taskId, step],
     );
+    if (rows.length) await this.notify('tasks');
     return rows.map((r) => r.log_path);
   }
 
@@ -287,6 +329,7 @@ export class Store {
 
   async setRunRunner(runId: string, runner: string): Promise<void> {
     await this.pool.query('update runs set runner = $2 where id = $1', [runId, runner]);
+    await this.notify('tasks');
   }
 
   async finishRun(
@@ -360,6 +403,7 @@ export class Store {
        returning version`,
       [taskId, runId, Buffer.from(content)],
     );
+    await this.notify('tasks');
     return rows[0]!.version;
   }
 
@@ -466,7 +510,9 @@ export class Store {
   }
 
   async markCommentsSent(ids: number[], runId: string): Promise<void> {
-    if (ids.length) await this.pool.query('update spec_comments set sent_run_id = $2 where id = any($1)', [ids, runId]);
+    if (!ids.length) return;
+    await this.pool.query('update spec_comments set sent_run_id = $2 where id = any($1)', [ids, runId]);
+    await this.notify('tasks');
   }
 
   async applyReplies(runId: string, version: number, replies: Map<number, string>): Promise<void> {
@@ -482,6 +528,7 @@ export class Store {
        where c.sent_run_id = $1 and c.state = 'open'`,
       [runId, [...replies.keys()], [...replies.values()], 'The agent gave no reply to this comment.', version],
     );
+    await this.notify('tasks');
   }
 
   async addProblem(taskId: number, runId: string, content: string): Promise<number> {
@@ -555,6 +602,7 @@ export class Store {
 
   async setSpecChanges(taskId: number, n: number): Promise<void> {
     await this.pool.query('update tasks set spec_changes = $2 where id = $1', [taskId, n]);
+    await this.notify('tasks');
   }
 
   async setApprovedSpec(taskId: number, version: number, path: string, sha: string): Promise<void> {
@@ -630,11 +678,11 @@ export class Store {
   }
 
   async setPrEnd(taskId: number, end: { mergedAt: Date | null; closedAt: Date | null }): Promise<void> {
-    await this.pool.query('update tasks set pr_merged_at = $2, pr_closed_at = $3, updated_at = now() where id = $1', [
-      taskId,
-      end.mergedAt,
-      end.mergedAt ? null : end.closedAt,
-    ]);
+    const { rowCount } = await this.pool.query(
+      'update tasks set pr_merged_at = $2, pr_closed_at = $3, updated_at = now() where id = $1',
+      [taskId, end.mergedAt, end.mergedAt ? null : end.closedAt],
+    );
+    if ((rowCount ?? 0) > 0) await this.notify('tasks');
   }
 
   /** An event is a state change, a merge, or a close of the PR. A spec that waits now is also an event. */
@@ -701,7 +749,8 @@ export class Store {
   }
 
   async setStatusLabel(taskId: number, label: string): Promise<void> {
-    await this.pool.query('update tasks set status_label = $2 where id = $1', [taskId, label]);
+    const { rowCount } = await this.pool.query('update tasks set status_label = $2 where id = $1', [taskId, label]);
+    if ((rowCount ?? 0) > 0) await this.notify('tasks');
   }
 
   async syncRunners(runners: { name: string; type: string; host: string; slots: number }[]): Promise<void> {
@@ -726,6 +775,7 @@ export class Store {
 
   async touchRunners(names: string[]): Promise<void> {
     await this.pool.query('update runners set last_seen_at = now() where name = any($1)', [names]);
+    await this.notify('runners');
   }
 
   async listRunners(offlineAfterSeconds: number): Promise<RunnerDto[]> {
@@ -768,7 +818,7 @@ const TASK_SELECT = `
     where r.task_id = t.id and r.pr_number is not null
   ) w on true`;
 
-function toTask(r: TaskRow): TaskDto {
+function toTask(r: TaskRow): Task {
   return {
     id: r.id,
     repo: r.repo,
@@ -788,19 +838,19 @@ function toTask(r: TaskRow): TaskDto {
     inputTokens: r.input_tokens,
     outputTokens: r.output_tokens,
     activeRunId: r.active_run_id,
-    activeRunStartedAt: iso(r.active_run_started_at),
-    createdAt: iso(r.created_at)!,
-    updatedAt: iso(r.updated_at)!,
-    finishedAt: iso(r.finished_at),
+    activeRunStartedAt: r.active_run_started_at,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    finishedAt: r.finished_at,
     branch: r.branch,
     headSha: r.head_sha,
     prNumber: r.pr_number,
     prUrl: r.pr_url,
     withPrs: r.with_prs ?? [],
     statusLabel: r.status_label,
-    labeledAt: iso(r.labeled_at),
-    prMergedAt: iso(r.pr_merged_at),
-    prClosedAt: iso(r.pr_closed_at),
+    labeledAt: r.labeled_at,
+    prMergedAt: r.pr_merged_at,
+    prClosedAt: r.pr_closed_at,
   };
 }
 
@@ -815,7 +865,7 @@ function toComment(r: SpecCommentRow): SpecCommentDto {
     state: r.state,
     reply: r.reply,
     replyVersion: r.reply_version,
-    createdAt: iso(r.created_at)!,
+    createdAt: iso(r.created_at),
   };
 }
 
@@ -826,7 +876,7 @@ function toProblem(r: SpecProblemRow): SpecProblemDto {
     content: r.content,
     action: r.action,
     instruction: r.instruction,
-    createdAt: iso(r.created_at)!,
+    createdAt: iso(r.created_at),
     resolvedAt: iso(r.resolved_at),
   };
 }
@@ -854,7 +904,7 @@ function toRun(r: RunRow): RunDto {
       outputTokens: r.output_tokens,
       cacheReadTokens: r.cache_read_tokens,
     },
-    startedAt: iso(r.started_at)!,
+    startedAt: iso(r.started_at),
     finishedAt: iso(r.finished_at),
   };
 }
@@ -865,7 +915,7 @@ function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
     content: r.content,
     baseSha: r.base_sha,
     runId: r.run_id,
-    createdAt: iso(r.created_at)!,
+    createdAt: iso(r.created_at),
     mermaidErrors: r.mermaid_errors,
   };
 }
@@ -925,7 +975,7 @@ interface RunRow {
   id: string;
   task_id: number;
   step: string;
-  role: string;
+  role: StepRole;
   round: number;
   attempt: number;
   agent: string;

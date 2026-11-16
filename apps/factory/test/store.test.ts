@@ -78,7 +78,7 @@ describe('Store.applyReplies', () => {
         [7, 'no'],
       ]),
     );
-    expect(f.calls).toHaveLength(1);
+    expect(f.calls).toHaveLength(2);
     expect(f.calls[0]!.values).toEqual(['run', [5, 7], ['ok', 'no'], 'The agent gave no reply to this comment.', 3]);
   });
 
@@ -104,8 +104,9 @@ describe('Store transactions', () => {
       'insert into repositories',
       'delete from repositories',
       'commit',
+      'select pg_notify($1, $2)',
     ]);
-    expect(f.calls.every((c) => c.who === 'client')).toBe(true);
+    expect(f.calls.slice(0, -1).every((c) => c.who === 'client')).toBe(true);
     expect(f.released()).toBe(1);
   });
 
@@ -180,5 +181,45 @@ describe('Store.transaction failure', () => {
     await expect(sync(f)).rejects.toBe(a);
     expect(f.releaseArgs).toEqual([a]);
     expect(f.texts()).toContain('rollback');
+  });
+});
+
+describe('Store notifications', () => {
+  const cases: [string, (s: Store) => Promise<unknown>, string][] = [
+    ['syncRepositories', (s) => s.syncRepositories([]), 'repositories'],
+    ['setRepoPoll', (s) => s.setRepoPoll('a/a', null), 'repositories'],
+    ['touchRunners', (s) => s.touchRunners(['r']), 'runners'],
+    ['setLabeledAt', (s) => s.setLabeledAt(1, new Date()), 'tasks'],
+    ['markWorkflowStarted', (s) => s.markWorkflowStarted(1), 'tasks'],
+    ['setRunRunner', (s) => s.setRunRunner('r', 'n'), 'tasks'],
+    ['saveCheckpoint', (s) => s.saveCheckpoint(1, 'r', new Uint8Array()), 'tasks'],
+    ['markCommentsSent', (s) => s.markCommentsSent([1], 'r'), 'tasks'],
+    ['applyReplies', (s) => s.applyReplies('r', 1, new Map()), 'tasks'],
+    ['setSpecChanges', (s) => s.setSpecChanges(1, 1), 'tasks'],
+    ['setPrEnd', (s) => s.setPrEnd(1, { mergedAt: new Date(), closedAt: null }), 'tasks'],
+    ['setStatusLabel', (s) => s.setStatusLabel(1, 'x'), 'tasks'],
+    ['syncLabelPresence', (s) => s.syncLabelPresence('a/a', [1]), 'tasks'],
+    ['markInterrupted', (s) => s.markInterrupted(1, 'code'), 'tasks'],
+  ];
+
+  it.each(cases)('T5: %s sends the change message after the change', async (_name, call, type) => {
+    const f = fake({ rows: [{ id: 1, version: 1, log_path: 'p' }], rowCount: 1 });
+    await call(f.store);
+    const last = f.calls.at(-1)!;
+    expect(last.text).toContain('select pg_notify($1, $2)');
+    expect(last.values).toEqual(['factory_changes', type]);
+  });
+
+  it('T6: syncLabelPresence and markInterrupted send no message when no row changed', async () => {
+    const f = fake({ rows: [], rowCount: 0 });
+    await f.store.syncLabelPresence('a/a', [1]);
+    await f.store.markInterrupted(1, 'code');
+    expect(f.calls.some((c) => c.text.includes('pg_notify'))).toBe(false);
+  });
+
+  it('markCommentsSent with no ID sends no query', async () => {
+    const f = fake();
+    await f.store.markCommentsSent([], 'r');
+    expect(f.calls).toEqual([]);
   });
 });

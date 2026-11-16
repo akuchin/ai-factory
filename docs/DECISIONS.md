@@ -1197,6 +1197,16 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The Store has row types for the database rows. The row mappers do not use `any`.
 - `apps/factory/test/store.test.ts` checks the SQL calls with a fake `pg.Pool`.
 
+### Store notifications
+
+- Each `Store` method that changes data calls `notify` after the change. If the method uses a transaction, it calls `notify` after the commit. A method that changed no row does not call `notify`.
+- No code outside `db/store.ts` calls `store.notify`. The poller and the activities cannot forget the message.
+- Reason: most setters already sent the message, and a rule in the callers spreads the calls over the poller and many activities. `setRunRunner` had no message for this reason.
+- `touchRunners` runs each 10 seconds, so the dashboard gets a `runners` message each 10 seconds. The dashboard then also sees when a runner goes offline. Each message only makes the dashboard read the list again.
+- The Store returns its own `Task` type with `Date` values for the workflow code. The HTTP layer maps it to `TaskDto` (`http/dto.ts`). A change of the browser format does not reach the workflow code.
+- `Store.listRepositories` does not read the process environment. The HTTP handler calculates `tokenPresent`.
+- Runs, comments, problems, and spec versions still use the DTOs. A later issue can change them.
+
 ## CI on GitHub
 
 - The workflow `.github/workflows/ci.yml` runs on each pull request and on each push to `master`. Date: 2026-11-16.

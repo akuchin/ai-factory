@@ -1,0 +1,48 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const SRC = join(__dirname, '..', 'src');
+const API = join(__dirname, '..', '..', '..', 'packages', 'shared', 'src', 'api.ts');
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    return statSync(p).isDirectory() ? files(p) : p.endsWith('.ts') ? [p] : [];
+  });
+}
+
+describe('source rules', () => {
+  it('T7: only db/store.ts calls store.notify', () => {
+    const bad = files(SRC).filter(
+      (f) => relative(SRC, f) !== join('db', 'store.ts') && /store\.notify\(/.test(readFileSync(f, 'utf8')),
+    );
+    expect(bad).toEqual([]);
+  });
+
+  it('T8: no iso(...)! remains', () => {
+    const bad = files(SRC).filter((f) => /iso\([^)]*\)!/.test(readFileSync(f, 'utf8')));
+    expect(bad).toEqual([]);
+  });
+
+  it('T10: temporal/ imports no name that api.ts exports', () => {
+    const exported = new Set(
+      [...readFileSync(API, 'utf8').matchAll(/export (?:interface|type|const|function) (\w+)/g)].map((m) => m[1]),
+    );
+    const used: string[] = [];
+    for (const f of files(join(SRC, 'temporal'))) {
+      for (const m of readFileSync(f, 'utf8').matchAll(
+        /import\s*(?:type\s*)?\{([^}]*)\}\s*from\s*'@ai-factory\/shared'/g,
+      )) {
+        for (const part of m[1]!.split(',')) {
+          const name = part
+            .trim()
+            .replace(/^type\s+/, '')
+            .split(/\s+as\s+/)[0]!;
+          if (exported.has(name)) used.push(`${relative(SRC, f)}: ${name}`);
+        }
+      }
+    }
+    expect(used).toEqual([]);
+  });
+});

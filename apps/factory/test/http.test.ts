@@ -10,6 +10,8 @@ import { buildHttpApp } from '../src/http/server';
 import { LogTail } from '../src/events/log';
 import { parseId, parseUuid } from '../src/http/params';
 
+const UPDATED = new Date('2026-11-16T10:00:00.000Z');
+
 type Fake = Record<string, (...a: any[]) => unknown>;
 
 function setup(
@@ -19,7 +21,7 @@ function setup(
   const signals: { name: string; arg: unknown }[] = [];
   const task =
     opts.task === undefined
-      ? { id: 1, state: 'spec_review', workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, step: null, updatedAt: 'x' }
+      ? { id: 1, state: 'spec_review', workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, step: null, updatedAt: UPDATED }
       : opts.task;
   const wait = <T>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), opts.delay ?? 0));
   const store: Fake = {
@@ -261,7 +263,7 @@ const taskIn = (state: string) => ({
   repo: 'a/b',
   issueNumber: 3,
   step: 'code',
-  updatedAt: 'x',
+  updatedAt: UPDATED,
 });
 const get = (app: Awaited<ReturnType<typeof setup>['app']>, url: string) => app.inject({ method: 'GET', url });
 
@@ -269,9 +271,9 @@ describe('routes with a correct request', () => {
   it('R13: /api/health, /api/config, and the lists answer 200', async () => {
     const { app, rechecks } = setup({
       store: {
-        listTasks: async () => [{ id: 1 }],
+        listTasks: async () => [{ id: 1, createdAt: UPDATED, finishedAt: null }],
         listRunners: async () => [{ name: 'r1' }],
-        listRepositories: async () => [{ repo: 'a/b' }],
+        listRepositories: async () => [{ repo: 'a/b', tokenEnv: 'X_NO_SUCH_TOKEN' }],
       },
     });
     const a = await app;
@@ -281,9 +283,22 @@ describe('routes with a correct request', () => {
       temporalUiUrl: 'http://temporal.test',
       temporalNamespace: 'default',
     });
-    expect((await get(a, '/api/tasks')).json()).toEqual([{ id: 1 }]);
+    expect((await get(a, '/api/tasks')).json()).toEqual([
+      {
+        id: 1,
+        createdAt: '2026-11-16T10:00:00.000Z',
+        updatedAt: null,
+        finishedAt: null,
+        activeRunStartedAt: null,
+        labeledAt: null,
+        prMergedAt: null,
+        prClosedAt: null,
+      },
+    ]);
     expect((await get(a, '/api/runners')).json()).toEqual([{ name: 'r1' }]);
-    expect((await get(a, '/api/repositories')).json()).toEqual([{ repo: 'a/b' }]);
+    expect((await get(a, '/api/repositories')).json()).toEqual([
+      { repo: 'a/b', tokenEnv: 'X_NO_SUCH_TOKEN', tokenPresent: false },
+    ]);
     const re = await post(a, '/api/repositories/recheck');
     expect(re.statusCode).toBe(200);
     expect(re.json()).toEqual({ ok: true });
@@ -301,6 +316,32 @@ describe('routes with a correct request', () => {
       step: 'code',
       label: expect.any(String),
     });
+  });
+
+  it('T3: the task detail sends ISO strings and null for empty dates', async () => {
+    const r = await get(
+      await setup({ task: { ...taskIn('coding'), createdAt: UPDATED, labeledAt: null } }).app,
+      '/api/tasks/1',
+    );
+    expect(r.json()).toMatchObject({
+      createdAt: '2026-11-16T10:00:00.000Z',
+      updatedAt: '2026-11-16T10:00:00.000Z',
+      labeledAt: null,
+    });
+    const s = await get(await setup({ task: taskIn('coding') }).app, '/api/tasks/1/state');
+    expect(s.json().updatedAt).toBe('2026-11-16T10:00:00.000Z');
+  });
+
+  it('T4: tokenPresent comes from the environment', async () => {
+    const store = { listRepositories: async () => [{ repo: 'a/b', tokenEnv: 'FACTORY_TEST_TOKEN_X' }] };
+    const a = await setup({ store }).app;
+    process.env.FACTORY_TEST_TOKEN_X = 'v';
+    try {
+      expect((await get(a, '/api/repositories')).json()[0].tokenPresent).toBe(true);
+    } finally {
+      delete process.env.FACTORY_TEST_TOKEN_X;
+    }
+    expect((await get(a, '/api/repositories')).json()[0].tokenPresent).toBe(false);
   });
 
   it('R13: /api/reports/flow gives a report, for all repositories and for one', async () => {

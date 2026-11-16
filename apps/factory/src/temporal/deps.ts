@@ -2,7 +2,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import type { Finding, PipelineCheck, PipelineStep, RunOutcome } from '@ai-factory/shared';
 import type { Agent } from '../agent/types';
 import type { Config } from '../config';
-import type { Store } from '../db/store';
+import type { Store, Task } from '../db/store';
 import type { Redactor } from '../events/log';
 import type { GitMirror } from '../git/mirror';
 import type { GitHubClient } from '../github/github';
@@ -42,7 +42,7 @@ export interface Deps {
   redactor: Redactor;
 }
 
-export type Task = NonNullable<Awaited<ReturnType<Store['getTask']>>>;
+export type { Task } from '../db/store';
 export type CheckResult = { passed: boolean; findings: Finding[] };
 
 export const PROTECTED_PATHS = ['.ai-factory/', '.github/workflows/'];

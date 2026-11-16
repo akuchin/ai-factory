@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { NO_POSTGRES, usePostgres } from './helpers/postgres';
 
 const db = usePostgres();
@@ -56,6 +56,15 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
   });
 
+  describe('Task dates', () => {
+    it('T2: getTask gives createdAt and updatedAt as Date', async () => {
+      const t = await newTask();
+      const one = (await db.store.getTask(t.id))!;
+      expect(one.createdAt).toBeInstanceOf(Date);
+      expect(one.updatedAt).toBeInstanceOf(Date);
+    });
+  });
+
   describe('stepState', () => {
     const seq = async (states: string[]) => {
       const t = await newTask();
@@ -93,6 +102,22 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
 
       const c = await newTask();
       expect(c.id).toBe(a.id + 1);
+    });
+
+    it('T6: notifies on insert and on a new title, not on the same title', async () => {
+      const spy = vi.spyOn(db.store, 'notify');
+      try {
+        const number = nextIssue++;
+        const issue = { number, title: 'T', url: `https://github.com/${REPO}/issues/${number}` };
+        await db.store.ensureTask(REPO, issue, `wf-${number}`);
+        expect(spy).toHaveBeenCalledTimes(1);
+        await db.store.ensureTask(REPO, issue, `wf-${number}`);
+        expect(spy).toHaveBeenCalledTimes(1);
+        await db.store.ensureTask(REPO, { ...issue, title: 'New' }, `wf-${number}`);
+        expect(spy).toHaveBeenCalledTimes(2);
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 

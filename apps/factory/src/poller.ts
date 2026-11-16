@@ -46,7 +46,6 @@ export class Poller {
         // A problem with one PR does not stop the poll of the issues.
         await this.followPrs(repo).catch((err) => log('poller', `${repo.repo}: PR follow-up: ${errorMessage(err)}`));
       }
-      await this.store.notify('repositories');
     } finally {
       this.running = false;
     }
@@ -54,7 +53,7 @@ export class Poller {
 
   private async pollRepo(repo: Config['repositories'][number]): Promise<void> {
     const issues = await this.github.listLabeledIssues(repo);
-    let changed = await this.store.syncLabelPresence(
+    await this.store.syncLabelPresence(
       repo.repo,
       issues.map((i) => i.number),
     );
@@ -78,9 +77,7 @@ export class Poller {
         if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
       }
       await this.store.markWorkflowStarted(task.id);
-      changed = true;
     }
-    if (changed) await this.store.notify('tasks');
   }
 
   /**
@@ -103,7 +100,6 @@ export class Poller {
 
   /** The lead time ends at the merge. */
   private async followPrs(repo: Config['repositories'][number]): Promise<void> {
-    let changed = false;
     for (const pr of await this.store.listFollowedPrs(repo.repo)) {
       try {
         const end = await this.github.pullRequestEnd(repo, pr.prNumber);
@@ -113,11 +109,9 @@ export class Poller {
           'poller',
           `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId} ${end.mergedAt ? 'merged' : 'closed with no merge'}`,
         );
-        changed = true;
       } catch (err) {
         log('poller', `${repo.repo}: PR #${pr.prNumber}: ${errorMessage(err)}`);
       }
     }
-    if (changed) await this.store.notify('tasks');
   }
 }

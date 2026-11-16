@@ -18,7 +18,8 @@ import {
   splitBlocks,
 } from '@ai-factory/shared';
 import type { Config } from '../config';
-import { CHANGES_CHANNEL, type Store } from '../db/store';
+import { CHANGES_CHANNEL, type Store, type Task } from '../db/store';
+import { toTaskDto } from './dto';
 import { ApproveSpecBody, NewCommentBody, ResolveProblemBody } from './bodies';
 import { checkNewComment } from './comments';
 import { parseId, parseUuid } from './params';
@@ -32,7 +33,7 @@ import {
   retrySignal,
   stopSignal,
 } from '../temporal/workflows';
-import { errorMessage, log } from '../util';
+import { errorMessage, iso, log } from '../util';
 
 export interface ServerDeps {
   config: Config;
@@ -44,8 +45,6 @@ export interface ServerDeps {
 export interface ChangeSource {
   subscribe(fn: (m: StreamMessage) => void): () => void;
 }
-
-type TaskRow = NonNullable<Awaited<ReturnType<Store['getTask']>>>;
 
 export interface ListenClient {
   on(event: 'notification', fn: (n: { payload?: string }) => void): unknown;
@@ -196,7 +195,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   /** 400: bad ID. 404: no task. */
   const withTask =
-    (handler: (task: TaskRow, req: FastifyRequest, reply: FastifyReply) => unknown) =>
+    (handler: (task: Task, req: FastifyRequest, reply: FastifyReply) => unknown) =>
     async (req: FastifyRequest, reply: FastifyReply) => {
       const id = parseId((req.params as { id?: string }).id);
       if (id === null) return reply.code(400).send({ error: 'The task ID must be a positive integer.' });
@@ -216,7 +215,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     }),
   );
 
-  app.get('/api/tasks', async () => store.listTasks());
+  app.get('/api/tasks', async () => (await store.listTasks()).map(toTaskDto));
 
   app.get(
     '/api/tasks/:id',
@@ -232,7 +231,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
         store.getTaskExtra(task.id),
       ]);
       const detail: TaskDetailDto = {
-        ...task,
+        ...toTaskDto(task),
         withRepos,
         runs,
         checkpointVersion,
@@ -256,7 +255,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
         state: task.state,
         label: TASK_STATE_INFO[task.state].label,
         step: task.step,
-        updatedAt: task.updatedAt,
+        updatedAt: iso(task.updatedAt),
       };
       return dto;
     }),
@@ -484,7 +483,9 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.get('/api/runners', async () => store.listRunners(30));
 
-  app.get('/api/repositories', async () => store.listRepositories(process.env));
+  app.get('/api/repositories', async () =>
+    (await store.listRepositories()).map((r) => ({ ...r, tokenPresent: Boolean(process.env[r.tokenEnv]) })),
+  );
 
   app.post('/api/repositories/recheck', async () => {
     await deps.recheckRepositories();

@@ -29,3 +29,9 @@ export function log(scope: string, message: string, extra?: unknown): void {
   if (extra === undefined) console.log(line);
   else console.log(line, extra);
 }
+
+export function iso(d: Date): string;
+export function iso(d: Date | null): string | null;
+export function iso(d: Date | null): string | null {
+  return d ? d.toISOString() : null;
+}

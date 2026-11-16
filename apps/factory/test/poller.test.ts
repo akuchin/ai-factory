@@ -8,13 +8,13 @@ const config = {
   repositories: [{ repo: 'o/a' }, { repo: 'o/b' }],
 } as unknown as Config;
 
-function setup(opts: { setRepoPoll?: () => Promise<void>; notify?: () => Promise<void> } = {}) {
+function setup(opts: { setRepoPoll?: () => Promise<void> } = {}) {
   const store = {
     setRepoPoll: vi.fn((_repo: string, _err: string | null) =>
       opts.setRepoPoll ? opts.setRepoPoll() : Promise.resolve(),
     ),
-    notify: vi.fn((_topic: string) => (opts.notify ? opts.notify() : Promise.resolve())),
-    syncLabelPresence: vi.fn(async () => false),
+    notify: vi.fn(),
+    syncLabelPresence: vi.fn(async () => {}),
     ensureTask: vi.fn(),
     markWorkflowStarted: vi.fn(),
     setLabeledAt: vi.fn(),
@@ -54,7 +54,7 @@ describe('Poller', () => {
     vi.useFakeTimers();
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const { poller, github } = setup({
-      notify: () => Promise.reject(new Error('db down')),
+      setRepoPoll: () => Promise.reject(new Error('db down')),
     });
     poller.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -65,13 +65,12 @@ describe('Poller', () => {
     poller.stop();
   });
 
-  it('T3: saves the result and notifies when the database works', async () => {
+  it('T3: saves the result and does not notify', async () => {
     const { poller, store } = setup();
     await poller.pollAll();
     expect(store.setRepoPoll).toHaveBeenCalledWith('o/a', null);
     expect(store.setRepoPoll).toHaveBeenCalledWith('o/b', null);
     expect(store.setRepoPoll).toHaveBeenCalledTimes(2);
-    expect(store.notify).toHaveBeenCalledTimes(1);
-    expect(store.notify).toHaveBeenCalledWith('repositories');
+    expect(store.notify).not.toHaveBeenCalled();
   });
 });
