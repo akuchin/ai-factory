@@ -71,6 +71,8 @@ After the approval, the factory commits the approved spec as a file to the task 
 - The spec starts with the section "Summary". It tells a person in plain words the problem, the idea of the solution, the main changes, what does not change, and the risks. Date: 2026-11-15.
   - Reason: a person must find a wrong approach in one minute and reject the spec before a full review.
   - The rule is in the contract part of the prompt. A repository cannot remove it with `instructions`.
+- The "Summary" has fixed parts: Problem, Idea (how the solution works, without deep technical details), What the agent will do (numbered steps with a verb, the file, and the reason), Result (before → after), No change, Risks and assumptions. It explains each internal name and has no test details. Date: 2026-11-16.
+  - Reason: in task 50 the free-form summary had internal names, patterns and check counts. A person could not see what the agent will do.
 - The dashboard renders the Markdown and the Mermaid diagrams.
 - GitHub also renders Mermaid in Markdown files. The committed spec shows the same diagrams in the PR.
 

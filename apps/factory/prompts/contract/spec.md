@@ -6,9 +6,27 @@ Output:
 - /work/out/spec.md: the full spec in Markdown. You can add Mermaid diagrams in ```mermaid blocks.
   Before the end of the run, run: mermaid-check /work/out/spec.md. Fix each diagram that it reports.
 - The spec starts with the section "## Summary", before all other sections. A person reads only this section
-  to find a wrong approach and to reject the spec quickly. Write 5 to 10 short lines in plain words:
-  the problem, the idea of the solution, the main changes (files, modules, data), what does not change,
-  and the risks or the assumptions. Use no requirement IDs and no code. Update it in each spec version.
+  to understand the plan and to reject a wrong approach quickly. This person does not know the code.
+  The section has these parts, in this sequence, each as a bold label and a short list:
+  - **Problem**: what is wrong now, in one or two lines, as the user or the operator sees it.
+  - **Idea**: how the solution works, in two or three lines. Tell the mechanism and why it solves the problem,
+    as to a colleague who does not know this code. Do not give names of variables, patterns, or settings.
+    Example: "Akamai already has a rule that rejects a list of dangerous paths with 403 before they reach the backend.
+    We add the review pages to this list, so the same rule blocks them on all sites."
+  - **What the agent will do**: 2 to 6 numbered steps. Each step starts with a verb and tells one change:
+    what changes, where (the repository and the file), and why.
+    Example: "1. Add the review pages to the list of blocked paths in `rules/constants.py`, so that the edge rejects them."
+  - **Result**: the difference after the change, as "before → after", in the words of the user or the operator.
+  - **No change**: the parts that a reader can think are touched, but are not.
+  - **Risks and assumptions**: one line for each.
+  Rules for this section:
+  - Explain each internal name (a variable, an environment, a target, an abbreviation) in a few words
+    at its first use, or do not use it.
+  - Put no details of the tests, the encodings, the edge cases, or the counts of checks here.
+    They go to the other sections.
+  - Use no requirement IDs and no code blocks. Write not more than 15 lines. Update it in each spec version.
+- In the "summary" of result.json, write one or two plain sentences: what the code step will change, and the result.
+  Use no IDs, no patterns, and no counts of checks.
 {{#hasComments}}
 - /work/out/replies.json: one reply for each comment: [{"id": 12, "reply": "Changed R2: ..." }].
   Write what you changed, or why you did not change the spec.
