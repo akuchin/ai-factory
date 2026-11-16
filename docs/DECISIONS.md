@@ -658,10 +658,11 @@ sequenceDiagram
   - The image contains only public tools. It contains no code of the private repositories, and the build needs no GitHub token. Reason: the author does not want private code in an image.
   - `sbx`, the skill `akamai-sandbox`, and the other checkouts come from the factory at the start of a run, as the task repository does. See "Tasks in more than one repository". The factory has the token. The agent container gets no token.
   - The image contains no Akamai secrets. `~/.edgerc` comes with the project secrets. `sbx` gets the API token from the API login of the Akamai dashboard (2026-11-14).
-- `factory/agent-node:1` adds pnpm to the base image. It is for `akuchin/ai-factory`: the factory develops itself. Date: 2026-11-15.
+- `factory/agent-node:1` adds pnpm and shellcheck to the base image. It is for `akuchin/ai-factory`: the factory develops itself. Date: 2026-11-15.
   - The template `node-pnpm` uses the volume `factory-cache-node` on `/cache`. The pnpm store is in this folder.
   - Reason: the factory needs only Node.js and pnpm. The image `factory/agent-rust-tauri:1` is large and has Rust, Tauri, and Chromium.
   - The agent container gets no Docker socket. The Docker test skips, because the image `factory/agent-base:1` is not in the container.
+  - shellcheck is for the test of the container scripts (see "Container scripts are files"). Build the image again (`pnpm images`) to get it.
   - `.ai-factory/pipeline.yaml` of the factory: `prepare` runs `pnpm install --frozen-lockfile`, and `check` runs `.ai-factory/check.sh`. See "Dogfooding".
 - `factory/agent-java25-gradle:1` is for Java projects with Gradle, for example `your-org/catalog-api` (Micronaut, Log4j 2, the MongoDB driver, Lombok). Date: 2026-11-16.
   - Tools with fixed versions: Azul Zulu JDK 25.0.5 and `mongod` 8.0.38. The archives have a SHA-256 check. Reason: the project team uses Azul Zulu. MongoDB has no Debian 12 build for arm64, so the image uses the Ubuntu 22.04 build. It works on Debian 12.
@@ -1178,3 +1179,13 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 ## Alternatives considered
 
 The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the author examined and did not select. It contains the reason for each one.
+
+## Container scripts are files
+
+- The shell scripts that run in the agent container are files in `apps/factory/scripts/`: `setup.sh`, `prepare-run.sh`, `finish.sh`, and `lib.sh`. Date: 2026-11-16.
+  - `container-agent.ts` reads them once when the module loads, and `inputBundle()` sends them to `/work/in`. A missing file stops the start of the factory. The run in the container does not change.
+  - `lib.sh` has the only loop over `/work/in/with.tsv`: `each_with <function>`. The three scripts load it with `. /work/in/lib.sh`. `lib.sh` is in `SCRIPT_INPUTS`, so the prompt does not show it.
+  - The scripts stay POSIX `sh`, because the container runs them with dash.
+  - The test `apps/factory/test/scripts.test.ts` runs `shellcheck --shell=sh --external-sources` on the four files. It skips when shellcheck is not on the PATH. The image `factory/agent-node:1` has shellcheck, so the check of the factory runs it. `.ai-factory/check.sh` does not change.
+  - Reason: a shell linter and the editor can examine real shell files, there are no escapes such as `\\t`, and the loop is in one place.
+  - The secret scripts stay generated strings: their text comes from the paths in `factory.yaml`.

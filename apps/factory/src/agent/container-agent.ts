@@ -9,6 +9,8 @@ import {
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import type { FileBundle } from '../runner/types';
 import { AbortError } from '../util';
@@ -62,124 +64,25 @@ const FindingsFile = z.array(
   }),
 );
 
-/**
- * Prepares /work/repo from the bundle, and each "with" repository in /work/repo/<path>.
- * The values come from environment variables and from /work/in/with.tsv, not from the script text.
- * with.tsv has one line for each repository: path, owner/name, base branch, branch tip or "-", start commit.
- */
-const SETUP_SCRIPT = `set -eu
-mkdir -p /work/out
-# checkout <folder> <bundle> <base branch> <branch tip or empty> <remote address>
-checkout() {
-  git init -q "$1"
-  cd "$1"
-  git config user.name "$FACTORY_GIT_NAME"
-  git config user.email "$FACTORY_GIT_EMAIL"
-  git remote add origin "$5"
-  if [ -n "$4" ]; then
-    git fetch -q --no-tags "$2" "+refs/remotes/origin/$3:refs/remotes/origin/$3" "+refs/heads/$FACTORY_BRANCH:refs/heads/$FACTORY_BRANCH"
-    git checkout -q "$FACTORY_BRANCH"
-  else
-    git fetch -q --no-tags "$2" "+refs/remotes/origin/$3:refs/remotes/origin/$3"
-    git checkout -q -b "$FACTORY_BRANCH" "origin/$3"
-  fi
-  rm -f "$2"
-  echo "Repository ready in $1: $(git log -1 --format='%h %s') on $FACTORY_BRANCH"
+const SCRIPTS_DIR = new URL('../../scripts/', import.meta.url);
+
+/** Reads a fixed shell script of the factory. A missing file stops the start of the factory. */
+function readScript(name: string): string {
+  try {
+    return readFileSync(new URL(name, SCRIPTS_DIR), 'utf8');
+  } catch (err) {
+    throw new Error(`The factory script ${name} is not in ${fileURLToPath(SCRIPTS_DIR)}.`, { cause: err });
+  }
 }
-checkout /work/repo /work/in/repo.bundle "$FACTORY_BASE" "$FACTORY_BRANCH_TIP" "$FACTORY_REPO_URL"
-if [ -f /work/in/with.tsv ]; then
-  tab=$(printf '\\t')
-  while IFS="$tab" read -r path repo base tip start; do
-    [ -n "$path" ] || continue
-    [ "$tip" != "-" ] || tip=""
-    if [ -e "/work/repo/$path" ]; then
-      echo "The main repository already has /work/repo/$path. Set another path for $repo in factory.yaml." >&2
-      exit 1
-    fi
-    # The main repository must not take the checkout as its own files.
-    echo "/$path/" >> /work/repo/.git/info/exclude
-    checkout "/work/repo/$path" "/work/in/with/$path.bundle" "$base" "$tip" "https://github.com/$repo.git" </dev/null
-  done < /work/in/with.tsv
-fi
-`;
+
+/** The scripts that run in the container. They are files in apps/factory/scripts/, checked by shellcheck. */
+const SETUP_SCRIPT = readScript('setup.sh');
+const PREPARE_SCRIPT = readScript('prepare-run.sh');
+const FINISH_SCRIPT = readScript('finish.sh');
+const LIB_SCRIPT = readScript('lib.sh');
 
 /** The input files that the container gets as executable files: the scripts of the project. */
 const EXECUTABLE_INPUTS = ['in/check.sh', 'in/prepare.sh'];
-
-/**
- * Runs the prepare script of the project in /work/repo. Then, in each repository:
- * - a change of a file that Git tracks stops the run: the preparation must not change the code;
- * - the new files that Git does not ignore go to .git/info/exclude, so the commits of the agent do not take them.
- */
-const PREPARE_SCRIPT = `set -eu
-cd /work/repo
-# The script is executable: its "#!" line selects the interpreter, for example bash.
-/work/in/prepare.sh
-# guard <folder>
-guard() {
-  cd "$1"
-  changed=$(git status --porcelain --untracked-files=no)
-  if [ -n "$changed" ]; then
-    echo "The prepare script changed files that Git tracks in $1. Change the script, for example use a frozen lock file:" >&2
-    printf '%s\\n' "$changed" >&2
-    exit 3
-  fi
-  new=$(git ls-files --others --exclude-standard --directory)
-  if [ -n "$new" ]; then
-    printf '%s\\n' "$new" | sed 's#^#/#' >> .git/info/exclude
-    echo "The commits will not take the new files of the prepare script in $1:"
-    printf '%s\\n' "$new" | sed 's/^/  /'
-  fi
-}
-guard /work/repo
-if [ -f /work/in/with.tsv ]; then
-  tab=$(printf '\\t')
-  while IFS="$tab" read -r path repo base tip start; do
-    [ -n "$path" ] || continue
-    guard "/work/repo/$path" </dev/null
-  done < /work/in/with.tsv
-fi
-`;
-
-/** Commits what the agent left and puts the new commits of the task branch in a bundle, for each repository. */
-const FINISH_SCRIPT = `set -eu
-# collect <folder> <start commit> <bundle>
-collect() {
-  if [ ! -d "$1/.git" ]; then
-    echo "The checkout $1 does not exist any more." >&2
-    return 1
-  fi
-  cd "$1"
-  git add -A
-  if ! git diff --cached --quiet; then
-    git commit -q -m "Add the changes that the agent did not commit"
-    echo "Committed the changes that the agent left in $1."
-  fi
-  tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
-  # The commits must not name a co-author. Remove such lines from the new commits.
-  if [ "$tip" != "$2" ] && git log --format=%B "$2..$tip" | grep -qi '^co-authored-by:'; then
-    FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter "sed '/^[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:/d'" "$2..refs/heads/$FACTORY_BRANCH" >/dev/null
-    echo "Removed co-author lines from the commit messages in $1."
-    tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
-  fi
-  if [ "$tip" = "$2" ]; then
-    echo "No new commits on $FACTORY_BRANCH in $1."
-    return 0
-  fi
-  git bundle create -q "$3" "refs/heads/$FACTORY_BRANCH" "^$2"
-  echo "New commits on $FACTORY_BRANCH in $1:"
-  git log --format='%h %s' "$2..$tip"
-}
-if [ -f /work/in/with.tsv ]; then
-  mkdir -p /work/out/with
-  tab=$(printf '\\t')
-  while IFS="$tab" read -r path repo base tip start; do
-    [ -n "$path" ] || continue
-    collect "/work/repo/$path" "$start" "/work/out/with/$path.bundle" </dev/null
-  done < /work/in/with.tsv
-fi
-collect /work/repo "$FACTORY_START" /work/out/branch.bundle
-`;
 
 /**
  * Puts the secret files at their paths: permissions 600, owner "agent". The paths come from factory.yaml.
@@ -206,6 +109,7 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
     'in/issue.md': enc.encode(issueMarkdown(input.issue)),
     'in/setup.sh': enc.encode(SETUP_SCRIPT),
     'in/finish.sh': enc.encode(FINISH_SCRIPT),
+    'in/lib.sh': enc.encode(LIB_SCRIPT),
     'in/repo.bundle': repo.bundle,
   };
   if (input.spec !== null) files['in/spec.md'] = enc.encode(input.spec);
@@ -250,7 +154,7 @@ export const AGENT_OUTPUTS: Record<StepRole, string[]> = {
 export const SCRIPT_OUTPUTS = ['branch.bundle', 'check.json'];
 
 /** The files in /work/in that only the scripts of the factory use. The prompt does not list them. */
-const SCRIPT_INPUTS = new Set(['prompt.md', 'setup.sh', 'finish.sh', 'repo.bundle', 'prepare-run.sh', 'with.tsv']);
+const SCRIPT_INPUTS = new Set(['prompt.md', 'setup.sh', 'finish.sh', 'repo.bundle', 'prepare-run.sh', 'lib.sh', 'with.tsv']);
 
 /** The names of the files in /work/in that the agent reads, for example "spec.md". */
 export function agentInputs(files: FileBundle): string[] {

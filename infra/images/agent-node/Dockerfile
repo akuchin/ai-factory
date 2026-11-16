@@ -7,6 +7,9 @@ FROM ${BASE}
 ARG PNPM_VERSION=12.18.0
 USER root
 
+# shellcheck: the tests of the factory run it on the container scripts.
+RUN apt-get update && apt-get install -y --no-install-recommends shellcheck && rm -rf /var/lib/apt/lists/*
+
 RUN npm install -g pnpm@${PNPM_VERSION} && npm cache clean --force
 
 # The pnpm store is in /cache: the runner keeps it in a volume.
