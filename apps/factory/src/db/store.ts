@@ -463,8 +463,9 @@ export class Store {
       `delete from spec_comments where task_id = $1 and id = $2 and state = 'open' and sent_run_id is null`,
       [taskId, id],
     );
-    await this.notify('tasks');
-    return (rowCount ?? 0) > 0;
+    const changed = (rowCount ?? 0) > 0;
+    if (changed) await this.notify('tasks');
+    return changed;
   }
 
   async resolveComment(taskId: number, id: number): Promise<boolean> {
@@ -473,8 +474,9 @@ export class Store {
        where task_id = $1 and id = $2 and state <> 'resolved'`,
       [taskId, id],
     );
-    await this.notify('tasks');
-    return (rowCount ?? 0) > 0;
+    const changed = (rowCount ?? 0) > 0;
+    if (changed) await this.notify('tasks');
+    return changed;
   }
 
   async openComments(taskId: number): Promise<SpecCommentDto[]> {

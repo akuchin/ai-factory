@@ -6,7 +6,7 @@ import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
 import type { Store } from '../src/db/store';
 import { buildHttpApp } from '../src/http/server';
-import { parseId } from '../src/http/params';
+import { parseId, parseUuid } from '../src/http/params';
 
 type Fake = Record<string, (...a: any[]) => unknown>;
 
@@ -78,6 +78,15 @@ describe('parseId', () => {
   });
 });
 
+describe('parseUuid', () => {
+  it('accepts the UUID format only (R3)', () => {
+    const u = '0a1b2c3d-0000-4000-8000-00000000abcd';
+    expect(parseUuid(u)).toBe(u);
+    expect(parseUuid(u.toUpperCase())).toBe(u.toUpperCase());
+    for (const bad of ['abc', '', 5, undefined, `${u}x`, ` ${u}`, `${u}\n`]) expect(parseUuid(bad)).toBeNull();
+  });
+});
+
 describe('task routes', () => {
   it('refuses a bad task ID with 400 and does not call the store (R1, R2)', async () => {
     const { app, calls } = setup();
@@ -99,6 +108,8 @@ describe('task routes', () => {
       ['POST', '/retry'],
       ['POST', '/cancel'],
       ['POST', '/comments'],
+      ['DELETE', '/comments/2'],
+      ['POST', '/comments/2/resolve'],
       ['POST', '/spec/approve'],
       ['POST', '/spec/request-changes'],
       ['POST', '/problem/resolve'],
@@ -120,6 +131,57 @@ describe('task routes', () => {
     expect((await post(a, '/api/tasks/abc/comments/1/resolve')).statusCode).toBe(400);
     expect((await a.inject({ method: 'DELETE', url: '/api/tasks/1/comments/2' })).statusCode).toBe(409);
     expect((await post(a, '/api/tasks/1/comments/2/resolve')).statusCode).toBe(409);
+  });
+
+  it('gives 409 for the comment routes outside the spec review and does not call the store (R6)', async () => {
+    const hits: string[] = [];
+    const a = await setup({
+      task: { id: 1, state: 'coding', workflowId: 'wf-1' },
+      store: {
+        removeOpenComment: async () => (hits.push('remove'), true),
+        resolveComment: async () => (hits.push('resolve'), true),
+      },
+    }).app;
+    const del = await a.inject({ method: 'DELETE', url: '/api/tasks/1/comments/2' });
+    const res = await post(a, '/api/tasks/1/comments/2/resolve');
+    for (const r of [del, res]) {
+      expect(r.statusCode).toBe(409);
+      expect(r.json()).toEqual({ error: 'Comments are possible only during the spec review.' });
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('refuses a text longer than 10,000 characters and keeps one of 10,000 (R9, R10)', async () => {
+    const a = await setup({ task: { id: 1, state: 'needs_spec_change', workflowId: 'wf-1' } }).app;
+    const long = 'x'.repeat(10_001);
+    const r1 = await post(a, '/api/tasks/1/problem/resolve', { action: 'continue', instruction: long });
+    expect(r1.statusCode).toBe(400);
+    const r2 = await post(a, '/api/tasks/1/problem/resolve', { action: 'continue', instruction: 'x'.repeat(10_000) });
+    expect(r2.statusCode).toBe(200);
+    const b = await setup().app;
+    expect((await post(b, '/api/tasks/1/comments', { version: 2, body: long })).statusCode).toBe(400);
+    const ok = await post(b, '/api/tasks/1/comments', { version: 2, body: 'x'.repeat(10_000) });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().body).toHaveLength(10_000);
+  });
+
+  it('gives 400 for bad JSON and 415 for an unsupported content type (R1)', async () => {
+    const a = await setup().app;
+    const bad = await a.inject({
+      method: 'POST',
+      url: '/api/tasks/1/comments',
+      headers: { 'content-type': 'application/json' },
+      payload: '{bad',
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(typeof bad.json().error).toBe('string');
+    const text = await a.inject({
+      method: 'POST',
+      url: '/api/tasks/1/comments',
+      headers: { 'content-type': 'application/xml' },
+      payload: 'hi',
+    });
+    expect(text.statusCode).toBe(415);
   });
 
   it('checks the body of a new comment (R6)', async () => {
@@ -297,9 +359,18 @@ describe('error answers', () => {
   });
 
   it('R14: /api/runs/:runId/events gives 404 for an unknown run', async () => {
-    const r = await get(await setup().app, '/api/runs/none/events');
+    const r = await get(await setup().app, '/api/runs/00000000-0000-0000-0000-000000000000/events');
     expect(r.statusCode).toBe(404);
     expect(r.json()).toEqual({ error: 'Run not found.' });
+  });
+
+  it('R4: /api/runs/:runId/events gives 400 for a bad run ID and does not call getRun', async () => {
+    let called = false;
+    const a = await setup({ store: { getRun: async () => ((called = true), null) } }).app;
+    const r = await get(a, '/api/runs/abc/events');
+    expect(r.statusCode).toBe(400);
+    expect(r.json()).toEqual({ error: 'The run ID must be a UUID.' });
+    expect(called).toBe(false);
   });
 
   it('R14: /api/reports/flow gives 400 for an unknown repository and for a bad period', async () => {
@@ -315,7 +386,7 @@ describe('error answers', () => {
     }
   });
 
-  it('R16: a store method that throws gives 500 with the error text', async () => {
+  it('R16: a store method that throws gives 500 with a fixed message (R2)', async () => {
     const a = await setup({
       store: {
         listTasks: async () => {
@@ -325,7 +396,8 @@ describe('error answers', () => {
     }).app;
     const r = await get(a, '/api/tasks');
     expect(r.statusCode).toBe(500);
-    expect(r.json()).toEqual({ error: 'db is down' });
+    expect(r.json()).toEqual({ error: 'Internal server error.' });
+    expect(r.body).not.toContain('db is down');
   });
 
   it('R17: an unknown path under /api/ gives 404 JSON when the dashboard folder exists', async () => {

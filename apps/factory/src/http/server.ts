@@ -21,7 +21,7 @@ import type { Config } from '../config';
 import { CHANGES_CHANNEL, type Store } from '../db/store';
 import { ApproveSpecBody, NewCommentBody, ResolveProblemBody } from './bodies';
 import { checkNewComment } from './comments';
-import { parseId } from './params';
+import { parseId, parseUuid } from './params';
 import { LogTail } from '../events/log';
 import { buildFlowReport } from '../reports/flow';
 import {
@@ -116,6 +116,8 @@ function sse(reply: FastifyReply, req: FastifyRequest) {
     },
   };
 }
+
+const COMMENTS_ONLY_IN_REVIEW = 'Comments are possible only during the spec review.';
 
 /** Builds the app with all routes. It does not listen, so tests can call the routes with no network. */
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
@@ -233,8 +235,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   app.post(
     '/api/tasks/:id/comments',
     withTask(async (task, req, reply) => {
-      if (task.state !== 'spec_review')
-        return reply.code(409).send({ error: 'Comments are possible only during the spec review.' });
+      if (task.state !== 'spec_review') return reply.code(409).send({ error: COMMENTS_ONLY_IN_REVIEW });
       const parsed = NewCommentBody.safeParse(req.body ?? {});
       if (!parsed.success) return badBody(reply, parsed.error);
       const checked = await checkNewComment(parsed.data, (v) => store.getSpecVersion(task.id, v));
@@ -243,28 +244,32 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     }),
   );
 
-  const commentIds = (req: FastifyRequest) => {
-    const p = req.params as { id?: string; commentId?: string };
-    const id = parseId(p.id);
-    const commentId = parseId(p.commentId);
-    return id === null || commentId === null ? null : { id, commentId };
-  };
+  /** Delete and resolve: task check (400, 404), state check (409), comment ID check (400), then the store. */
+  const commentRoute = (run: (taskId: number, commentId: number, reply: FastifyReply) => Promise<unknown>) =>
+    withTask(async (task, req, reply) => {
+      if (task.state !== 'spec_review') return reply.code(409).send({ error: COMMENTS_ONLY_IN_REVIEW });
+      const commentId = parseId((req.params as { commentId?: string }).commentId);
+      if (commentId === null) return reply.code(400).send({ error: 'The comment ID must be a positive integer.' });
+      return run(task.id, commentId, reply);
+    });
 
-  app.delete('/api/tasks/:id/comments/:commentId', async (req, reply) => {
-    const ids = commentIds(req);
-    if (!ids) return reply.code(400).send({ error: 'The task ID and the comment ID must be positive integers.' });
-    const ok = await store.removeOpenComment(ids.id, ids.commentId);
-    if (!ok) return reply.code(409).send({ error: 'Only an open comment that no run used can be removed.' });
-    return { ok: true };
-  });
+  app.delete(
+    '/api/tasks/:id/comments/:commentId',
+    commentRoute(async (taskId, commentId, reply) => {
+      const ok = await store.removeOpenComment(taskId, commentId);
+      if (!ok) return reply.code(409).send({ error: 'Only an open comment that no run used can be removed.' });
+      return { ok: true };
+    }),
+  );
 
-  app.post('/api/tasks/:id/comments/:commentId/resolve', async (req, reply) => {
-    const ids = commentIds(req);
-    if (!ids) return reply.code(400).send({ error: 'The task ID and the comment ID must be positive integers.' });
-    const ok = await store.resolveComment(ids.id, ids.commentId);
-    if (!ok) return reply.code(409).send({ error: 'The comment is already resolved.' });
-    return { ok: true };
-  });
+  app.post(
+    '/api/tasks/:id/comments/:commentId/resolve',
+    commentRoute(async (taskId, commentId, reply) => {
+      const ok = await store.resolveComment(taskId, commentId);
+      if (!ok) return reply.code(409).send({ error: 'The comment is already resolved.' });
+      return { ok: true };
+    }),
+  );
 
   app.post(
     '/api/tasks/:id/spec/approve',
@@ -320,7 +325,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       }
       await temporal.workflow.getHandle(task.workflowId).signal(resolveProblemSignal, {
         action,
-        instruction: action === 'continue' ? instruction.slice(0, 10000) : null,
+        instruction: action === 'continue' ? instruction : null,
       });
       return { ok: true };
     }),
@@ -328,7 +333,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   /** The live log of one run. Reconnects send Last-Event-ID, and the stream continues after that event. */
   app.get('/api/runs/:runId/events', async (req, reply) => {
-    const { runId } = req.params as { runId: string };
+    const runId = parseUuid((req.params as { runId?: string }).runId);
+    if (runId === null) return reply.code(400).send({ error: 'The run ID must be a UUID.' });
     const run = await store.getRun(runId);
     if (!run) return reply.code(404).send({ error: 'Run not found.' });
     const header = req.headers['last-event-id'];
@@ -427,8 +433,13 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   }
 
   app.setErrorHandler((err, _req, reply) => {
+    const code = (err as { statusCode?: unknown }).statusCode;
+    if (typeof code === 'number' && Number.isInteger(code) && code >= 400 && code < 500) {
+      reply.code(code).send({ error: errorMessage(err) });
+      return;
+    }
     log('http', `error: ${errorMessage(err)}`);
-    reply.code(500).send({ error: errorMessage(err) });
+    reply.code(500).send({ error: 'Internal server error.' });
   });
 
   return app;

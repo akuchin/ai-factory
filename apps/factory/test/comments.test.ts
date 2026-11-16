@@ -33,10 +33,10 @@ describe('checkNewComment', () => {
     expect(r).toMatchObject({ ok: true, comment: { blockId: block.id, blockText: block.text } });
   });
 
-  it('refuses a missing version and cuts the text at 10000 characters (R4)', async () => {
+  it('refuses a missing version and does not cut the text (R4)', async () => {
     expect(await checkNewComment({ version: 9, body: 'x' }, getSpec)).toMatchObject({ ok: false, status: 400 });
     const r = await checkNewComment({ version: 1, body: 'a'.repeat(10010) }, getSpec);
-    expect(r.ok && r.comment.body.length).toBe(10000);
+    expect(r.ok && r.comment.body.length).toBe(10010);
   });
 });
 

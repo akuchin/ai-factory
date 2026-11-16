@@ -40,6 +40,7 @@ const current = computed(() => versions.value.find((v) => v.version === selected
 const previous = computed(() => versions.value.find((v) => v.version === (selected.value ?? 0) - 1) ?? null);
 const isLatest = computed(() => !!current.value && current.value.version === latest.value?.version);
 const reviewing = computed(() => props.task.state === 'spec_review' && isLatest.value);
+const inReview = computed(() => props.task.state === 'spec_review');
 
 const blocks = computed(() => (current.value ? splitBlocks(current.value.content) : []));
 const previewCount = computed(() => previewBlockCount(blocks.value));
@@ -186,7 +187,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
         <div class="reply">↳ <b>agent</b>: {{ c.reply }}</div>
         <div class="row">
           <span class="badge" :class="stateTone[c.state]">{{ c.state }}</span>
-          <button v-if="c.state === 'answered'" class="small-btn" :disabled="busy" @click="resolveComment(c)">
+          <button v-if="c.state === 'answered' && inReview" class="small-btn" :disabled="busy" @click="resolveComment(c)">
             Resolve
           </button>
         </div>
@@ -219,7 +220,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
             <button v-if="c.state === 'open' && reviewing" class="small-btn" :disabled="busy" @click="removeComment(c)">
               Remove
             </button>
-            <button v-if="c.state === 'answered'" class="small-btn" :disabled="busy" @click="resolveComment(c)">
+            <button v-if="c.state === 'answered' && inReview" class="small-btn" :disabled="busy" @click="resolveComment(c)">
               Resolve
             </button>
           </div>
@@ -273,7 +274,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
             <button v-if="c.state === 'open' && reviewing" class="small-btn" :disabled="busy" @click="removeComment(c)">
               Remove
             </button>
-            <button v-if="c.state === 'answered'" class="small-btn" :disabled="busy" @click="resolveComment(c)">
+            <button v-if="c.state === 'answered' && inReview" class="small-btn" :disabled="busy" @click="resolveComment(c)">
               Resolve
             </button>
           </div>

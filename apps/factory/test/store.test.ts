@@ -5,14 +5,14 @@ import { Store } from '../src/db/store';
 type Call = { who: 'pool' | 'client'; text: string; values?: unknown[] };
 
 /** A fake pg.Pool. It records each query and gives the prepared rows. `fail` makes a query throw. */
-function fake(opts: { rows?: unknown[]; fail?: (text: string) => Error | undefined } = {}) {
+function fake(opts: { rows?: unknown[]; rowCount?: number; fail?: (text: string) => Error | undefined } = {}) {
   const calls: Call[] = [];
   let released = 0;
   const run = (who: Call['who']) => async (text: string, values?: unknown[]) => {
     calls.push({ who, text, values });
     const err = opts.fail?.(text);
     if (err) throw err;
-    return { rows: opts.rows ?? [], rowCount: (opts.rows ?? []).length };
+    return { rows: opts.rows ?? [], rowCount: opts.rowCount ?? (opts.rows ?? []).length };
   };
   const pool = {
     query: run('pool'),
@@ -141,5 +141,18 @@ describe('Store transactions', () => {
     });
     expect(f.texts()).toEqual(['begin', 'update runs set', 'update tasks set', 'commit', 'select pg_notify($1, $2)']);
     expect(f.released()).toBe(1);
+  });
+});
+
+describe('Store comment changes', () => {
+  it('removeOpenComment and resolveComment notify only when a row changed (R8)', async () => {
+    for (const method of ['removeOpenComment', 'resolveComment'] as const) {
+      const none = fake({ rowCount: 0 });
+      expect(await none.store[method](1, 2)).toBe(false);
+      expect(none.calls.some((c) => c.text.includes('pg_notify'))).toBe(false);
+      const one = fake({ rowCount: 1 });
+      expect(await one.store[method](1, 2)).toBe(true);
+      expect(one.calls.some((c) => c.text.includes('pg_notify'))).toBe(true);
+    }
   });
 });

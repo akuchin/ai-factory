@@ -23,5 +23,5 @@ export async function checkNewComment(
     if (!block) return { ok: false, status: 400, error: 'The block does not exist in this version.' };
     blockText = block.text;
   }
-  return { ok: true, comment: { version, blockId, blockText, body: text.slice(0, 10000) } };
+  return { ok: true, comment: { version, blockId, blockText, body: text } };
 }
