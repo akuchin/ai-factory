@@ -55,8 +55,12 @@ export class RunEventLog {
       source,
       ...body,
     } as RunEvent;
+    // Redact each string before JSON escapes it: the search then sees the original characters.
     // Synchronous append keeps the order of events and loses nothing at a crash after the call.
-    appendFileSync(this.path, this.redactor.redact(JSON.stringify(event)) + '\n');
+    appendFileSync(
+      this.path,
+      JSON.stringify(event, (_k, v: unknown) => (typeof v === 'string' ? this.redactor.redact(v) : v)) + '\n',
+    );
     return event;
   };
 }

@@ -27,6 +27,21 @@ describe('RunEventLog', () => {
     expect(events[0]).toMatchObject({ v: 1, taskId: 7, runId: 'run-1', source: 'agent', text: 'token *** here' });
   });
 
+  it('hides a secret with a quote, a backslash, and a line break (R1, R2, R4, R5)', async () => {
+    const path = join(dir(), 'run.jsonl');
+    const secret = 'pa"ss\\word\nline-two-secret';
+    const log = new RunEventLog(path, 1, 'r', new Redactor(['S'], { S: secret }));
+    log.emit('agent', { type: 'log', level: 'info', text: `before ${secret} after` });
+    log.emit('agent', { type: 'tool.call', callId: 'c1', name: 'bash', input: `run ${secret}` });
+    const raw = readFileSync(path, 'utf8');
+    expect(raw).not.toContain(secret);
+    expect(raw).not.toContain(JSON.stringify(secret).slice(1, -1));
+    for (const line of raw.trimEnd().split('\n')) expect(() => JSON.parse(line)).not.toThrow();
+    const events = await new LogTail(path).read();
+    expect(events[0]).toMatchObject({ text: 'before *** after' });
+    expect(events[1]).toMatchObject({ input: 'run ***' });
+  });
+
   it('does not read a byte two times when calls overlap (R11, R12)', async () => {
     const path = join(dir(), 'run.jsonl');
     const log = new RunEventLog(path, 1, 'r', new Redactor([]));
