@@ -2,8 +2,8 @@ import { DEFAULT_MODEL_TIER, type Finding, type FindingSeverity, type ModelTier,
 import { z } from 'zod';
 import type { FileBundle } from '../runner/types';
 import { AbortError } from '../util';
+import type { PromptService } from '../prompts/service';
 import { ClaudeStreamParser } from './claude-stream';
-import { buildPrompt } from './prompts';
 import type { Agent, AgentContext, AgentInput, AgentResult, IssueSnapshot } from './types';
 
 const enc = new TextEncoder();
@@ -180,6 +180,7 @@ export class ClaudeCodeAgent implements Agent {
 
   constructor(
     private readonly settings: ClaudeCodeSettings,
+    private readonly prompts: PromptService,
     private readonly env: NodeJS.ProcessEnv = process.env,
   ) {
     this.defaultImage = settings.image;
@@ -210,7 +211,7 @@ export class ClaudeCodeAgent implements Agent {
     const secrets = input.secrets ?? { files: [], env: {} };
     const secretPaths = secrets.files.map((f) => f.path);
 
-    const prompt = buildPrompt({
+    const { text: prompt, templates } = this.prompts.render({
       role,
       branch: repo.branch,
       defaultBranch: repo.defaultBranch,
@@ -229,7 +230,7 @@ export class ClaudeCodeAgent implements Agent {
       extraInstructions: input.step.extraInstructions,
       with: repo.with.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
     });
-    emit('factory', { type: 'log', level: 'info', text: `Prompt:\n${prompt}` });
+    emit('factory', { type: 'log', level: 'info', text: `Prompt (${templates.join(', ')}):\n${prompt}` });
     const files: FileBundle = {
       'in/issue.md': enc.encode(issueMarkdown(input.issue)),
       'in/prompt.md': enc.encode(prompt),

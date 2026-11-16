@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { splitBlocks } from '@ai-factory/shared';
-import { buildPrompt } from '../src/agent/prompts';
 import { buildPipeline, PipelineError, slugify, specPathFor } from '../src/pipeline/load';
 import { checkMermaid } from '../src/pipeline/mermaid';
+import { PromptService } from '../src/prompts/service';
+import type { PromptContext } from '../src/prompts/vars';
+
+const prompts = await PromptService.create();
+const buildPrompt = (c: PromptContext): string => prompts.render(c).text;
 
 const files: Record<string, string> = { '.ai-factory/check.sh': 'cargo test\n', '.ai-factory/prepare.sh': 'npm ci\n' };
 const opts = {

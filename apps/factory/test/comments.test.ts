@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { isGeneralComment, splitBlocks } from '@ai-factory/shared';
 import { checkNewComment } from '../src/http/comments';
-import { buildPrompt, type PromptContext } from '../src/agent/prompts';
+import { PromptService } from '../src/prompts/service';
+import type { PromptContext } from '../src/prompts/vars';
+
+const prompts = await PromptService.create();
+const buildPrompt = (c: PromptContext): string => prompts.render(c).text;
 
 const content = '## Goal\n\nDo the work.\n';
 const getSpec = async (v: number) => (v === 1 ? { content } : null);

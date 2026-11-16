@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defaultPipeline, type EventBody } from '@ai-factory/shared';
 import { ClaudeCodeAgent } from '../src/agent/claude-code';
+import { PromptService } from '../src/prompts/service';
 import { CLAUDE_MODELS } from '../src/config';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 import type { StepSecrets } from '../src/secrets';
@@ -58,6 +59,8 @@ echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"
 echo '{"type":"result","subtype":"success","is_error":false,"result":"Finished.","total_cost_usd":0.01,"num_turns":1}'
 `;
 
+const prompts = await PromptService.create();
+
 describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   let dir: string;
   let origin: string;
@@ -67,7 +70,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   const repoSettings = { repo: 'owner/demo', tokenEnv: 'TEST_GITHUB_TOKEN' };
   const toolsSettings = { repo: 'owner/tools', tokenEnv: 'TEST_GITHUB_TOKEN' };
   let toolsOrigin: string;
-  const agent = new ClaudeCodeAgent({ models: CLAUDE_MODELS, credentialEnv: ['TEST_CLAUDE_TOKEN'], image: IMAGE }, env);
+  const agent = new ClaudeCodeAgent({ models: CLAUDE_MODELS, credentialEnv: ['TEST_CLAUDE_TOKEN'], image: IMAGE }, prompts, env);
 
   beforeAll(() => {
     const b64 = Buffer.from(FAKE_CLAUDE).toString('base64');
