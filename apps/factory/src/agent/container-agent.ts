@@ -1,5 +1,6 @@
 import {
   DEFAULT_MODEL_TIER,
+  type Emit,
   type EventBody,
   type Finding,
   type FindingSeverity,
@@ -12,6 +13,7 @@ import {
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { execWithTimeout } from '../runner/exec-with-timeout';
 import type { FileBundle } from '../runner/types';
 import { AbortError } from '../util';
 import type { PromptService } from '../prompts/service';
@@ -218,24 +220,60 @@ export abstract class ContainerAgent implements Agent {
   }
 
   async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
-    const { runner, workspace, emit, signal } = ctx;
+    const { runner, workspace, emit } = ctx;
     const repo = input.repository;
     if (!repo) throw new Error(`The ${this.label} agent needs the repository.`);
     const role = input.step.role;
-    const credentials = this.credentials();
     const secrets = input.secrets ?? { files: [], env: {} };
     const secretPaths = secrets.files.map((f) => f.path);
 
-    const files = inputBundle(input, repo);
+    const files = await this.copyInput(input, repo, secretPaths, secrets.env, ctx);
+    emit('runner', { type: 'log', level: 'info', text: `Copied the input: ${Object.keys(files).join(', ')}.` });
 
+    const log = this.makeLog(emit);
+    const gitEnv = {
+      FACTORY_GIT_NAME: repo.gitAuthor.name,
+      FACTORY_GIT_EMAIL: repo.gitAuthor.email,
+      FACTORY_REPO_URL: `https://github.com/${input.issue.repo}.git`,
+      FACTORY_BASE: repo.defaultBranch,
+      FACTORY_BRANCH: repo.branch,
+      FACTORY_BRANCH_TIP: repo.branchTip ?? '',
+      FACTORY_START: repo.branchTip ?? repo.baseSha,
+    };
+    await this.runSetup(ctx, gitEnv, log);
+    await this.installSecrets(ctx, secrets.files, secretPaths, log);
+    const prepareFailed = await this.runPrepare(input, repo, secrets.env, ctx);
+    if (prepareFailed) return prepareFailed;
+
+    const parser = this.stream();
+    const agentRun = await this.runAgentProcess(input, secrets.env, parser, ctx, log);
+    await this.removeSecrets(ctx, secretPaths, log);
+    if (parser.result?.text) emit('agent', { type: 'message', role: 'assistant', text: parser.result.text.slice(0, 4000) });
+    if (role === 'code') await this.runFinish(ctx, gitEnv, log);
+
+    const out = await runner.copyOut(workspace, ['out']);
+    for (const [name, content] of Object.entries(out)) emit('agent', { type: 'artifact', name, bytes: content.length });
+    return this.buildResult(input, repo, out, parser, agentRun.exitCode, ctx, log);
+  }
+
+  /** Renders the prompt and copies the input files into the container. Returns the copied files. */
+  private async copyInput(
+    input: AgentInput,
+    repo: RepositoryInput,
+    secretPaths: string[],
+    secretEnv: Record<string, string>,
+    ctx: AgentContext,
+  ): Promise<FileBundle> {
+    const { runner, workspace, emit } = ctx;
+    const files = inputBundle(input, repo);
     const { text: prompt, templates } = this.prompts.render({
-      role,
+      role: input.step.role,
       branch: repo.branch,
       defaultBranch: repo.defaultBranch,
       round: input.round,
       inputs: agentInputs(files),
       specBase: input.specBase,
-      secrets: [...secretPaths, ...Object.keys(secrets.env).map((n) => `$${n}`)],
+      secrets: [...secretPaths, ...Object.keys(secretEnv).map((n) => `$${n}`)],
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
       with: repo.with.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
@@ -248,8 +286,11 @@ export abstract class ContainerAgent implements Agent {
     await runner.copyIn(workspace, files);
     if (Object.keys(scripts).length) await runner.copyIn(workspace, scripts, 0o755);
     Object.assign(files, scripts);
-    emit('runner', { type: 'log', level: 'info', text: `Copied the input: ${Object.keys(files).join(', ')}.` });
+    return files;
+  }
 
+  /** The log of the runner output. It keeps the last 5 lines of stderr for the error texts. */
+  private makeLog(emit: Emit): RunLog {
     const stderrTail: string[] = [];
     const runnerLog = (level: 'info' | 'warn') => (line: string) => {
       if (!line.trim()) return;
@@ -259,128 +300,133 @@ export abstract class ContainerAgent implements Agent {
         if (stderrTail.length > 5) stderrTail.shift();
       }
     };
-    const tail = () => (stderrTail.length ? `: ${stderrTail.join(' | ')}` : '.');
-    const start = repo.branchTip ?? repo.baseSha;
-    const gitEnv = {
-      FACTORY_GIT_NAME: repo.gitAuthor.name,
-      FACTORY_GIT_EMAIL: repo.gitAuthor.email,
-      FACTORY_REPO_URL: `https://github.com/${input.issue.repo}.git`,
-      FACTORY_BASE: repo.defaultBranch,
-      FACTORY_BRANCH: repo.branch,
-      FACTORY_BRANCH_TIP: repo.branchTip ?? '',
-      FACTORY_START: start,
-    };
+    return { runnerLog, tail: () => (stderrTail.length ? `: ${stderrTail.join(' | ')}` : '.') };
+  }
+
+  private async runSetup(ctx: AgentContext, gitEnv: Record<string, string>, log: RunLog): Promise<void> {
+    const { runner, workspace, signal } = ctx;
     const setup = await runner.exec(workspace, ['sh', '/work/in/setup.sh'], {
       signal,
       env: gitEnv,
-      onStdout: runnerLog('info'),
-      onStderr: runnerLog('warn'),
+      onStdout: log.runnerLog('info'),
+      onStderr: log.runnerLog('warn'),
     });
     if (signal.aborted) throw new AbortError();
-    if (setup.exitCode !== 0) throw new Error(`The repository setup failed with exit code ${setup.exitCode}${tail()}`);
+    if (setup.exitCode !== 0) throw new Error(`The repository setup failed with exit code ${setup.exitCode}${log.tail()}`);
+  }
 
-    if (secrets.files.length) {
-      const staged: FileBundle = {};
-      secrets.files.forEach((f, i) => (staged[`in/secrets/${i}`] = f.content));
-      await runner.copyIn(workspace, staged, 0o600);
-      const r = await runner.exec(workspace, ['sh', '-c', secretsInstallScript(secretPaths)], {
-        signal,
-        onStdout: runnerLog('info'),
-        onStderr: runnerLog('warn'),
-      });
-      if (signal.aborted) throw new AbortError();
-      if (r.exitCode !== 0) throw new Error(`Cannot put the secret files in the container (exit code ${r.exitCode})${tail()}`);
-      emit('runner', { type: 'log', level: 'info', text: `Secret files: ${secretPaths.join(', ')}.` });
-    }
+  private async installSecrets(ctx: AgentContext, secretFiles: { path: string; content: Uint8Array }[], secretPaths: string[], log: RunLog): Promise<void> {
+    if (!secretFiles.length) return;
+    const { runner, workspace, emit, signal } = ctx;
+    const staged: FileBundle = {};
+    secretFiles.forEach((f, i) => (staged[`in/secrets/${i}`] = f.content));
+    await runner.copyIn(workspace, staged, 0o600);
+    const r = await runner.exec(workspace, ['sh', '-c', secretsInstallScript(secretPaths)], {
+      signal,
+      onStdout: log.runnerLog('info'),
+      onStderr: log.runnerLog('warn'),
+    });
+    if (signal.aborted) throw new AbortError();
+    if (r.exitCode !== 0) throw new Error(`Cannot put the secret files in the container (exit code ${r.exitCode})${log.tail()}`);
+    emit('runner', { type: 'log', level: 'info', text: `Secret files: ${secretPaths.join(', ')}.` });
+  }
 
-    if (input.prepare) {
-      const p = input.prepare;
-      emit('factory', { type: 'log', level: 'info', text: `Running the prepare script of the project (${p.source}, limit ${p.maxSeconds} s).` });
-      const lines: string[] = [];
-      const keep = (level: 'info' | 'warn') => (line: string) => {
-        if (!line.trim()) return;
-        emit('runner', { type: 'log', level, text: `[prepare] ${line}` });
-        lines.push(line);
-        if (lines.length > 20) lines.shift();
+  /** Runs the prepare script of the project. Returns a failed result when it fails, else null. */
+  private async runPrepare(
+    input: AgentInput,
+    repo: RepositoryInput,
+    secretEnv: Record<string, string>,
+    ctx: AgentContext,
+  ): Promise<AgentResult | null> {
+    const p = input.prepare;
+    if (!p) return null;
+    const { runner, workspace, emit, signal } = ctx;
+    emit('factory', { type: 'log', level: 'info', text: `Running the prepare script of the project (${p.source}, limit ${p.maxSeconds} s).` });
+    const { exitCode, timedOut, tail, seconds } = await execWithTimeout(runner, workspace, ['sh', '/work/in/prepare-run.sh'], {
+      maxSeconds: p.maxSeconds,
+      signal,
+      emit,
+      prefix: 'prepare',
+      tailLines: 20,
+      skipBlankLines: true,
+      // No GitHub token and no model token. The project secrets of the step and the facts of the run.
+      env: { ...secretEnv, FACTORY_BASE_SHA: repo.baseSha, FACTORY_BRANCH: repo.branch, FACTORY_ROUND: String(input.round), FACTORY_STEP: input.step.role },
+    });
+    if (timedOut || exitCode !== 0) {
+      const why = timedOut ? `went above its limit of ${p.maxSeconds} s` : `failed with exit code ${exitCode}`;
+      const last = tail.slice(-5).join(' | ');
+      return {
+        outcome: 'failed',
+        summary: 'The prepare script of the project failed. The agent did not start.',
+        error: `The prepare script ${p.source} ${why}${last ? `: ${last}` : '.'}`,
+        checkpoint: null,
+        outputs: {},
+        findings: [],
+        usage: ZERO_USAGE,
       };
-      const ac = new AbortController();
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        ac.abort();
-      }, p.maxSeconds * 1000);
-      const onParent = () => ac.abort();
-      signal.addEventListener('abort', onParent, { once: true });
-      const started = Date.now();
-      let exitCode = -1;
-      try {
-        ({ exitCode } = await runner.exec(workspace, ['sh', '/work/in/prepare-run.sh'], {
-          signal: ac.signal,
-          // No GitHub token and no model token. The project secrets of the step and the facts of the run.
-          env: { ...secrets.env, FACTORY_BASE_SHA: repo.baseSha, FACTORY_BRANCH: repo.branch, FACTORY_ROUND: String(input.round), FACTORY_STEP: role },
-          onStdout: keep('info'),
-          onStderr: keep('warn'),
-        }));
-      } catch (err) {
-        if (signal.aborted || !timedOut) throw err;
-      } finally {
-        clearTimeout(timer);
-        signal.removeEventListener('abort', onParent);
-      }
-      if (signal.aborted) throw new AbortError();
-      const seconds = Math.round((Date.now() - started) / 1000);
-      if (timedOut || exitCode !== 0) {
-        const why = timedOut ? `went above its limit of ${p.maxSeconds} s` : `failed with exit code ${exitCode}`;
-        const last = lines.slice(-5).join(' | ');
-        return {
-          outcome: 'failed',
-          summary: 'The prepare script of the project failed. The agent did not start.',
-          error: `The prepare script ${p.source} ${why}${last ? `: ${last}` : '.'}`,
-          checkpoint: null,
-          outputs: {},
-          findings: [],
-          usage: ZERO_USAGE,
-        };
-      }
-      emit('factory', { type: 'log', level: 'info', text: `The prepare script finished in ${seconds} s.` });
     }
+    emit('factory', { type: 'log', level: 'info', text: `The prepare script finished in ${seconds} s.` });
+    return null;
+  }
 
+  private async runAgentProcess(
+    input: AgentInput,
+    secretEnv: Record<string, string>,
+    parser: AgentStream,
+    ctx: AgentContext,
+    log: RunLog,
+  ): Promise<{ exitCode: number }> {
+    const { runner, workspace, emit, signal } = ctx;
     const model = this.modelFor(input.step.model ?? DEFAULT_MODEL_TIER);
     const quoted = this.command(input, model)
       .map((a) => `'${a.replace(/'/g, `'\\''`)}'`)
       .join(' ');
-    const parser = this.stream();
-    emit('agent', { type: 'message', role: 'system', text: `${this.label}, role ${role}, round ${input.round}, attempt ${input.attempt}.` });
+    emit('agent', { type: 'message', role: 'system', text: `${this.label}, role ${input.step.role}, round ${input.round}, attempt ${input.attempt}.` });
     // The prompt goes through stdin, so its size has no limit of the command line.
     const agentRun = await runner.exec(workspace, ['sh', '-c', `cd /work/repo && exec ${quoted} < /work/in/prompt.md`], {
       signal,
-      env: { ...secrets.env, ...credentials },
+      env: { ...secretEnv, ...this.credentials() },
       onStdout: (line) => {
         for (const e of parser.push(line)) emit('agent', e);
       },
-      onStderr: runnerLog('warn'),
+      onStderr: log.runnerLog('warn'),
     });
     if (signal.aborted) throw new AbortError();
-    if (secretPaths.length) {
-      const r = await runner.exec(workspace, ['sh', '-c', secretsRemoveScript(secretPaths)], { signal, onStderr: runnerLog('warn') });
-      if (r.exitCode !== 0) throw new Error(`Cannot remove the secret files (exit code ${r.exitCode})${tail()}`);
-    }
-    if (parser.result?.text) emit('agent', { type: 'message', role: 'assistant', text: parser.result.text.slice(0, 4000) });
+    return agentRun;
+  }
 
-    if (role === 'code') {
-      const finish = await runner.exec(workspace, ['sh', '/work/in/finish.sh'], {
-        signal,
-        env: gitEnv,
-        onStdout: runnerLog('info'),
-        onStderr: runnerLog('warn'),
-      });
-      if (signal.aborted) throw new AbortError();
-      if (finish.exitCode !== 0) throw new Error(`Cannot collect the commits: exit code ${finish.exitCode}${tail()}`);
-    }
+  private async removeSecrets(ctx: AgentContext, secretPaths: string[], log: RunLog): Promise<void> {
+    if (!secretPaths.length) return;
+    const { runner, workspace, signal } = ctx;
+    const r = await runner.exec(workspace, ['sh', '-c', secretsRemoveScript(secretPaths)], { signal, onStderr: log.runnerLog('warn') });
+    if (r.exitCode !== 0) throw new Error(`Cannot remove the secret files (exit code ${r.exitCode})${log.tail()}`);
+  }
 
-    const out = await runner.copyOut(workspace, ['out']);
-    for (const [name, content] of Object.entries(out)) emit('agent', { type: 'artifact', name, bytes: content.length });
+  /** The code role: collects the commits of the agent. */
+  private async runFinish(ctx: AgentContext, gitEnv: Record<string, string>, log: RunLog): Promise<void> {
+    const { runner, workspace, signal } = ctx;
+    const finish = await runner.exec(workspace, ['sh', '/work/in/finish.sh'], {
+      signal,
+      env: gitEnv,
+      onStdout: log.runnerLog('info'),
+      onStderr: log.runnerLog('warn'),
+    });
+    if (signal.aborted) throw new AbortError();
+    if (finish.exitCode !== 0) throw new Error(`Cannot collect the commits: exit code ${finish.exitCode}${log.tail()}`);
+  }
 
+  /** Reads the output files of the agent and builds the result. */
+  private async buildResult(
+    input: AgentInput,
+    repo: RepositoryInput,
+    out: FileBundle,
+    parser: AgentStream,
+    agentExitCode: number,
+    ctx: AgentContext,
+    log: RunLog,
+  ): Promise<AgentResult> {
+    const { emit } = ctx;
+    const role = input.step.role;
     const usage = await this.finalUsage(parser, ctx);
     const fail = (error: string, summary = 'The agent run failed.'): AgentResult => ({
       outcome: 'failed',
@@ -393,9 +439,9 @@ export abstract class ContainerAgent implements Agent {
       model: parser.model ?? undefined,
     });
 
-    if (!parser.result) return fail(`${this.label} stopped with exit code ${agentRun.exitCode} and gave no result${tail()}`);
-    if (parser.result.isError || agentRun.exitCode !== 0) {
-      return fail(`${this.label} returned an error (${parser.result.subtype || `exit code ${agentRun.exitCode}`}): ${parser.result.text.slice(0, 500)}`);
+    if (!parser.result) return fail(`${this.label} stopped with exit code ${agentExitCode} and gave no result${log.tail()}`);
+    if (parser.result.isError || agentExitCode !== 0) {
+      return fail(`${this.label} returned an error (${parser.result.subtype || `exit code ${agentExitCode}`}): ${parser.result.text.slice(0, 500)}`);
     }
 
     let declared: z.infer<typeof ResultFile> | null = null;
@@ -454,6 +500,11 @@ export abstract class ContainerAgent implements Agent {
       problem: outcome === 'blocked' ? (problemFile ? dec.decode(problemFile) : (error ?? declared?.summary ?? 'The agent gave no report.')) : undefined,
     };
   }
+}
+
+interface RunLog {
+  runnerLog: (level: 'info' | 'warn') => (line: string) => void;
+  tail: () => string;
 }
 
 function safeJson(text: string): unknown {

@@ -22,6 +22,7 @@ import type { Agent, AgentInput, AgentResult, RepositoryInput, WithCheckoutInput
 import { buildPipeline, PIPELINE_PATH, PipelineError, specPathFor } from '../pipeline/load';
 import { checkMermaid } from '../pipeline/mermaid';
 import type { Runner, Workspace, WorkspaceSpec } from '../runner/types';
+import { execWithTimeout, type ExecWithTimeoutResult } from '../runner/exec-with-timeout';
 import { agentFor, type Config, type RepoConfig } from '../config';
 import type { Store } from '../db/store';
 import { Redactor, RunEventLog, runLogPath } from '../events/log';
@@ -919,50 +920,27 @@ export function parseCheckFindings(raw: Uint8Array, emit: Emit): Finding[] {
 }
 
 /** Runs the script of the check in the workspace, with the time limit. A time limit gives the exit code -1. */
-async function execCheck(
+function execCheck(
   runner: Runner,
   workspace: Workspace,
   check: PipelineCheck,
   o: { baseSha: string; branch: string; round: number; issueBody: string; signal: AbortSignal; emit: Emit },
-): Promise<{ exitCode: number; timedOut: boolean; lines: string[] }> {
-  const { emit } = o;
-  const lines: string[] = [];
-  const keep = (level: 'info' | 'warn') => (line: string) => {
-    emit('runner', { type: 'log', level, text: `[check] ${line}` });
-    lines.push(line);
-    if (lines.length > CHECK_TAIL_LINES) lines.shift();
-  };
-  const ac = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    ac.abort();
-  }, check.maxSeconds * 1000);
-  const onParent = () => ac.abort();
-  o.signal.addEventListener('abort', onParent, { once: true });
-  let exitCode: number;
-  try {
-    const sim = runner.type === 'simulated' ? simulatedCheck(o.issueBody, o.round) : null;
-    ({ exitCode } = await runner.exec(
-      workspace,
-      ['sh', '-c', 'rm -f /work/out/check.json; mkdir -p /work/out; cd /work/repo && exec /work/check/check.sh'],
-      {
-        signal: ac.signal,
-        env: { FACTORY_BASE_SHA: o.baseSha, FACTORY_BRANCH: o.branch, FACTORY_ROUND: String(o.round) },
-        onStdout: keep('info'),
-        onStderr: keep('warn'),
-        ...(sim ? { simulate: { durationMs: 1500, stdout: sim.stdout, exitCode: sim.exitCode } } : {}),
-      },
-    ));
-  } catch (err) {
-    if (o.signal.aborted) throw err;
-    if (!timedOut) throw err;
-    exitCode = -1;
-  } finally {
-    clearTimeout(timer);
-    o.signal.removeEventListener('abort', onParent);
-  }
-  return { exitCode: timedOut ? -1 : exitCode, timedOut, lines };
+): Promise<ExecWithTimeoutResult> {
+  const sim = runner.type === 'simulated' ? simulatedCheck(o.issueBody, o.round) : null;
+  return execWithTimeout(
+    runner,
+    workspace,
+    ['sh', '-c', 'rm -f /work/out/check.json; mkdir -p /work/out; cd /work/repo && exec /work/check/check.sh'],
+    {
+      maxSeconds: check.maxSeconds,
+      signal: o.signal,
+      emit: o.emit,
+      prefix: 'check',
+      tailLines: CHECK_TAIL_LINES,
+      env: { FACTORY_BASE_SHA: o.baseSha, FACTORY_BRANCH: o.branch, FACTORY_ROUND: String(o.round) },
+      simulate: sim ? { durationMs: 1500, stdout: sim.stdout, exitCode: sim.exitCode } : undefined,
+    },
+  );
 }
 
 /**
@@ -979,9 +957,7 @@ async function runCheck(
   emit('factory', { type: 'log', level: 'info', text: `Running the check of the project (${check.source}, limit ${check.maxSeconds} s).` });
   // Executable: the "#!" line of the script selects the interpreter, for example bash.
   await runner.copyIn(workspace, { 'check/check.sh': new TextEncoder().encode(check.script) }, 0o755);
-  const started = Date.now();
-  const { exitCode, timedOut, lines } = await execCheck(runner, workspace, check, o);
-  const seconds = Math.round((Date.now() - started) / 1000);
+  const { exitCode, timedOut, tail, seconds } = await execCheck(runner, workspace, check, o);
   if (exitCode === 0) {
     emit('factory', { type: 'log', level: 'info', text: `The check passed in ${seconds} s.` });
     return { passed: true, findings: [] };
@@ -997,7 +973,7 @@ async function runCheck(
     source: 'check',
     severity: 'blocking',
     title: timedOut ? `The check went above the time limit of ${check.maxSeconds} s` : `The check failed with exit code ${exitCode}`,
-    detail: `The last lines of the output:\n${lines.join('\n')}`,
+    detail: `The last lines of the output:\n${tail.join('\n')}`,
   };
   findings.unshift(summary);
   for (const f of findings) emit('factory', { type: 'finding', finding: f });
