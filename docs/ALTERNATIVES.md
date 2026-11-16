@@ -36,6 +36,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | Preparation in the image, in `factory.yaml`, only in the code step, or by the agent | Approach, preparation of the workspace | Not selected |
 | Gate tests with fake activities, a PostgreSQL in WASM, a copy of `.ai-factory/` from the base, a PR mark for rule files | Approach, dogfooding | Not selected |
 | MongoDB in Testcontainers or embedded, unit tests only, `mongod` from the `mongo` image, Gradle in the image, `nativeCompile` in the check, GraalVM, Temurin | Approach, Java image | Not selected |
+| An API for fine-grained tokens, a classic token, browser automation, a GitHub App | Approach, token of a repository | Not selected. A GitHub App is possible later. |
 | Own migration code, postgres-migrations, dbmate, Flyway, graphile-migrate, Kysely, Drizzle | Tool, database migrations | Not selected |
 | Prompts in TypeScript strings, the order of the parts and the conditions in Mustache, `.mustache` files, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
 
@@ -278,6 +279,15 @@ Date: 2026-11-16. The selected design is in "Agent images" (`factory/agent-java2
 - `nativeCompile` in the check. Rejected by the author: CI makes the native image.
 - GraalVM in place of Azul Zulu. Rejected by the author: the factory makes no native image, so `native-image` is not necessary.
 - Eclipse Temurin. Rejected by the author: the project team uses Azul Zulu.
+
+## Token of a repository
+
+Date: 2026-11-16. The selected design is in "Token of a repository" in `docs/DECISIONS.md`.
+
+- An API or `gh` command that makes a fine-grained token. Not possible: GitHub has no such API.
+- A classic token. Not selected: a classic token gets access to all repositories of the account.
+- Browser automation of the full form. Not selected: GitHub can ask for the password or 2FA again (sudo mode), and the form changes. A person must still confirm.
+- A GitHub App with an installation token for each repository. Not selected now: it needs an app in each organization and an approval of an organization owner. Possible later, because it removes the manual tokens and the 50 token limit.
 
 ## Database migrations
 
