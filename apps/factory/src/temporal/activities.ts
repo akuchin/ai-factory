@@ -26,7 +26,7 @@ import type { Runner, Workspace, WorkspaceSpec } from '../runner/types';
 import { execWithTimeout, type ExecWithTimeoutResult } from '../runner/exec-with-timeout';
 import { agentFor, type Config, type RepoConfig } from '../config';
 import type { Store } from '../db/store';
-import { Redactor, RunEventLog, runLogPath } from '../events/log';
+import { type Redactor, RunEventLog, runLogPath } from '../events/log';
 import type { GitMirror, MirrorRepo } from '../git/mirror';
 import type { GitHubClient, RepoSettings } from '../github/github';
 import { prBody, prEvidence } from '../github/pr';
@@ -254,7 +254,7 @@ export function createActivities(deps: Deps) {
     return secrets;
   }
 
-  /** Gets a runner slot, runs fn, and then clears the timers and releases the slot, also after an error. */
+  /** Gets a runner slot, runs fn, and then releases the slot, also after an error. The caller owns the timers. */
   async function withRunnerSlot<T>(
     ctx: Context,
     run: RunContext,
@@ -271,7 +271,6 @@ export function createActivities(deps: Deps) {
       );
       return await fn(lease.runner);
     } finally {
-      control.dispose();
       await lease?.release();
     }
   }
@@ -720,60 +719,64 @@ export function createActivities(deps: Deps) {
 
       const started = Date.now();
       const control = startControl(ctx, step, events, runId);
-      const exec: Execution = { result: null, checkResult: null, baseSha: null };
-      let thrown: unknown = null;
       try {
-        const base = { taskId, runId, step, round, attempt, previousOutcomes, issue };
-        await runInSlot(ctx, { input, task, repo, agent, base, modelTier, model }, control, exec);
-      } catch (err) {
-        thrown = err;
+        const exec: Execution = { result: null, checkResult: null, baseSha: null };
+        let thrown: unknown = null;
+        try {
+          const base = { taskId, runId, step, round, attempt, previousOutcomes, issue };
+          await runInSlot(ctx, { input, task, repo, agent, base, modelTier, model }, control, exec);
+        } catch (err) {
+          thrown = err;
+        } finally {
+          control.stopTimeLimit();
+        }
+
+        const finish = makeFinish(runId, control, Date.now() - started, exec.result?.model);
+        const verdict = await classifyAbort(step, control, thrown, exec, finish);
+        if ('done' in verdict) return verdict.done;
+        const { result } = verdict;
+
+        let saved: SavedResult;
+        try {
+          saved = await persistResult({
+            task,
+            repo,
+            step,
+            runId,
+            result,
+            checkResult: exec.checkResult,
+            baseSha: exec.baseSha,
+            emit: control.emit,
+          });
+        } catch (err) {
+          await finish('failed', 'failed', { error: `Cannot save the result: ${errorMessage(err)}` });
+          throw err;
+        }
+
+        if (keepsWork(result) && result.checkpoint) {
+          const version = await store.saveCheckpoint(taskId, runId, result.checkpoint);
+          control.emit('factory', { type: 'log', level: 'info', text: `Saved checkpoint v${version}.` });
+        }
+        await finish(result.outcome === 'succeeded' ? 'succeeded' : 'failed', result.outcome, {
+          summary: result.summary,
+          error: result.error,
+          findings: saved.findings,
+          usage: result.usage,
+          evidence: readEvidence(result, step.role),
+        });
+        return {
+          step: step.name,
+          outcome: result.outcome,
+          summary: result.summary,
+          findings: saved.findings,
+          error: result.error,
+          checkFailed: exec.checkResult ? !exec.checkResult.passed : undefined,
+          specVersion: saved.specVersion,
+          mermaidErrors: saved.specVersion !== undefined ? saved.mermaidErrors.length : undefined,
+        };
       } finally {
         control.dispose();
       }
-
-      const finish = makeFinish(runId, control, Date.now() - started, exec.result?.model);
-      const verdict = await classifyAbort(step, control, thrown, exec, finish);
-      if ('done' in verdict) return verdict.done;
-      const { result } = verdict;
-
-      let saved: SavedResult;
-      try {
-        saved = await persistResult({
-          task,
-          repo,
-          step,
-          runId,
-          result,
-          checkResult: exec.checkResult,
-          baseSha: exec.baseSha,
-          emit: control.emit,
-        });
-      } catch (err) {
-        await finish('failed', 'failed', { error: `Cannot save the result: ${errorMessage(err)}` });
-        throw err;
-      }
-
-      if (keepsWork(result) && result.checkpoint) {
-        const version = await store.saveCheckpoint(taskId, runId, result.checkpoint);
-        control.emit('factory', { type: 'log', level: 'info', text: `Saved checkpoint v${version}.` });
-      }
-      await finish(result.outcome === 'succeeded' ? 'succeeded' : 'failed', result.outcome, {
-        summary: result.summary,
-        error: result.error,
-        findings: saved.findings,
-        usage: result.usage,
-        evidence: readEvidence(result, step.role),
-      });
-      return {
-        step: step.name,
-        outcome: result.outcome,
-        summary: result.summary,
-        findings: saved.findings,
-        error: result.error,
-        checkFailed: exec.checkResult ? !exec.checkResult.passed : undefined,
-        specVersion: saved.specVersion,
-        mermaidErrors: saved.specVersion !== undefined ? saved.mermaidErrors.length : undefined,
-      };
     },
   };
 }
@@ -834,7 +837,9 @@ export interface RunControl {
   usage(): Usage;
   /** Writes the event, tracks the usage, and stops the run above the cost limit. */
   emit: Emit;
-  /** Clears the heartbeat and the time limit. */
+  /** Clears the time limit. Safe to call more than one time. */
+  stopTimeLimit(): void;
+  /** Clears the heartbeat and the time limit. The owner calls it one time, when the activity ends. */
   dispose(): void;
 }
 
@@ -865,6 +870,7 @@ export function startControl(ctx: Context, step: PipelineStep, events: RunEventL
         if (body.usage.costUsd > step.maxCostUsd) stop('cost_limit');
       }
     },
+    stopTimeLimit: () => clearTimeout(timeLimit),
     dispose: () => {
       clearInterval(heartbeat);
       clearTimeout(timeLimit);

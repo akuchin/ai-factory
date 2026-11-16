@@ -578,7 +578,7 @@ In stage 1, the factory does not set labels in GitHub. The spec step approves th
 - Completed steps do not run again.
 - If the factory stops during a run, Temporal starts the step again as a new run. The old run gets the state `interrupted`. Its log file stays.
 - A new run uses the last checkpoint. This is the same rule as for a retry.
-- The worker sends a heartbeat each second. "Stop" and a lost worker show with the next heartbeat. The default interval of the SDK was 12 seconds.
+- The worker sends a heartbeat every 2 seconds. "Stop" and a lost worker show with the next heartbeat. The default interval of the SDK was 12 seconds.
 - Known limit: the factory does not add the cost of an interrupted run to the task. The log file keeps the last usage event of the run.
 
 ### Tasks and issues
@@ -1221,3 +1221,13 @@ Date: 2026-11-16. Issue: #11.
 - `.ai-factory/check.sh` does not run the linter yet. Only a person changes that folder.
 - The format of all code is one commit that has only the output of `pnpm format`. Open branches can get merge conflicts.
 - Dead code removed in the same task: `BOARD_COLUMNS`, `BoardColumn`, and `RunnerPool.byName`. The `column` field of `TaskStateInfo` is removed too. Its only reader was the error box of `TaskView.vue`: it now uses the list `ATTENTION_STATES` (`needs_spec_change`, `failed`, `stopped`). The behavior is the same.
+
+## Heartbeat until the activity returns
+
+Date: 2026-11-16. Issue: #29.
+
+- The heartbeat continues until the activity returns. The time limit of the step covers only the agent and the check.
+  - Reason: after the agent ends, the factory saves the result (branches, fetch, diagram check). A save longer than 15 s without a heartbeat made Temporal run the full agent step again. "Stop" could not reach the run in this period.
+  - `withRunnerSlot` only releases the slot. `RunControl.stopTimeLimit()` runs when the agent and the check end. `RunControl.dispose()` runs one time, in a `finally` of `runAgentStep`.
+- A "Stop" during the save does not cut the save. The save completes first, so no branch is half imported.
+- The heartbeat timeout, the heartbeat interval, and the retry settings do not change.

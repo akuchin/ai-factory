@@ -36,6 +36,47 @@ describe('runAgentStep', () => {
     expect(t.runs[0]!.state).toBe('failed');
   });
 
+  describe('a slow save of the result', () => {
+    const maxGap = (times: number[]) => Math.max(...times.slice(1).map((x, i) => x - times[i]!));
+    const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
+
+    it('R29-1: the heartbeat continues during the save and the step ends one time', async () => {
+      const t = await open({ saveDelayMs: 5000 });
+      const start = Date.now();
+      const r = await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
+      const end = Date.now();
+      expect(r.outcome).toBe('succeeded');
+      expect(t.runs).toHaveLength(1);
+      expect(t.runs[0]!.state).toBe('succeeded');
+      expect(t.heartbeats.filter((h) => h > end - 4500)).not.toHaveLength(0);
+      expect(t.heartbeats.length).toBeGreaterThanOrEqual(2);
+      expect(maxGap([start, ...t.heartbeats, end])).toBeLessThan(15000);
+    }, 20000);
+
+    it('R29-2: the time limit does not fire during the save', async () => {
+      const t = await open({ saveDelayMs: 2500 });
+      const r = await t.run(t.stepInput('spec', { maxSeconds: 1 }, { specMode: 'new' }));
+      expect(r.outcome).toBe('succeeded');
+      expect(r.error).toBeUndefined();
+    }, 20000);
+
+    it('R29-3: no heartbeat follows after the step returns', async () => {
+      const t = await open({ saveDelayMs: 100 });
+      await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
+      const n = t.heartbeats.length;
+      await wait(2500);
+      expect(t.heartbeats).toHaveLength(n);
+    }, 20000);
+
+    it('R29-3: no heartbeat follows after the save throws', async () => {
+      const t = await open({ saveDelayMs: 100, saveFails: true });
+      await expect(t.run(t.stepInput('spec', {}, { specMode: 'new' }))).rejects.toThrow();
+      const n = t.heartbeats.length;
+      await wait(2500);
+      expect(t.heartbeats).toHaveLength(n);
+    }, 20000);
+  });
+
   it('R5: the cost limit gives the outcome failed, with no spec version and no checkpoint', async () => {
     const t = await open({
       agents: scripted(async (_i, ctx) => {

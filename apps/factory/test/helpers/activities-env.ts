@@ -117,7 +117,7 @@ export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
 }
 
 /** The in-memory Store. A method that it does not have stops the test with its name. */
-function memoryStore(issue: IssueSnapshot) {
+function memoryStore(issue: IssueSnapshot, save: { delayMs?: number; fails?: boolean } = {}) {
   const task = {
     id: 1,
     repo: REPO,
@@ -153,6 +153,8 @@ function memoryStore(issue: IssueSnapshot) {
     markCommentsSent: async () => undefined,
     latestProblem: async () => null,
     saveSpec: async (_id: number, _run: string, content: string, x: { mermaidErrors?: unknown[] } = {}) => {
+      if (save.delayMs) await new Promise((res) => setTimeout(res, save.delayMs));
+      if (save.fails) throw new Error('The save failed.');
       specs.push({ version: specs.length + 1, content, mermaidErrors: x.mermaidErrors ?? [] });
       return specs.length;
     },
@@ -185,6 +187,10 @@ export interface ActivityEnvOptions {
   docker?: boolean;
   /** A runner for the pool. The default is a simulated runner. */
   runner?: Runner;
+  /** A spec save (`Store.saveSpec`) that waits this time. It makes `persistResult` slow. */
+  saveDelayMs?: number;
+  /** The spec save throws, after the delay. */
+  saveFails?: boolean;
 }
 
 /** The real activities with the real mirror and runner pool. Only GitHub and PostgreSQL are fakes. */
@@ -238,7 +244,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     issueSnapshot: async () => ({ ...issue }),
     defaultBranchReader: async () => ({ sha: git(work, 'rev-parse', 'HEAD').trim(), read: async () => null }),
   };
-  const mem = memoryStore(issue);
+  const mem = memoryStore(issue, { delayMs: opts.saveDelayMs, fails: opts.saveFails });
   const runner = opts.runner ?? (opts.docker ? dockerLikeRunner() : new SimulatedRunner('test-sim', 'local', 2));
   const agents: Record<string, Agent> = { simulated: new SimulatedAgent(0), ...opts.agents };
   const activities = createActivities({
@@ -262,6 +268,9 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     const base = role === 'spec' ? pipeline.spec : pipeline.code;
     return { taskId: 1, step: { ...base, ...step }, round: 0, findings: [], ...rest };
   };
+  /** The time of each heartbeat. */
+  const heartbeats: number[] = [];
+  env.on('heartbeat', () => heartbeats.push(Date.now()));
   const run = (input: StepInput): Promise<StepResult> => env.run(activities.runAgentStep, input);
   /** The events of the run log, in order. */
   const events = (runId: string): { type: string; [k: string]: unknown }[] =>
@@ -273,6 +282,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   return {
     ...mem,
     env,
+    heartbeats,
     run,
     stepInput,
     events,

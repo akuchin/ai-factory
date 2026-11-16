@@ -256,7 +256,7 @@ Error handling:
 
 - An agent failure is a result, not an error. The workflow shows `failed` and waits for **Retry**.
 - Temporal retries the activity only after an infrastructure error, for example a lost heartbeat.
-- The activity sends a heartbeat each second. **Stop** gets to the run with the next heartbeat.
+- The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check.
 
 ## Git data flow
 
