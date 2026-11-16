@@ -1268,3 +1268,13 @@ Date: 2026-11-16. Issue: #39.
 - `decideAbort` gets the agent result (or `null`). The `continue` decision carries it.
 - Only `runAgentStep` calls `startControl` and `control.dispose()`. This is the rule of #29.
 - New tests cover `commitSpec`, `openPullRequest`, and the announcement of the PR (`test/pull-request.test.ts`).
+
+## Dashboard: shared helpers, shared CSS, unit tests
+
+Date: 2026-11-16. Issue: #43.
+
+- The repeated code of the dashboard is in helpers: `useAsyncAction` (busy and error of an action: `run` sets `busy`, `load` does not, so a live reload does not disable the buttons), `useNow` (the one-second clock), and `errorText` and `taskWorkMs` in `format.ts`. One component, `SpecComment.vue`, shows a spec comment.
+- A CSS class that two or more `.vue` files use goes to `style.css`. A name must not be in the `<style>` block of two `.vue` files. A class with the same name and a different meaning gets a new name.
+- The log colors are CSS variables (`--log-*`) in `style.css`. The log keeps the last 5,000 events and shows the count of the hidden events.
+- The dashboard has unit tests with Vitest (`apps/dashboard/test/`, environment `node`) for its `.ts` modules. A source test reads the `.vue` files as text and fails when a CSS class is defined in two files again or when `(e as Error).message` comes back.
+- `uiConfig()` does not keep a failed request. `useChanges` loads the data one time on mount. The first open of the stream does not load again, a reconnect does.

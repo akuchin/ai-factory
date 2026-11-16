@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { diffLines } from 'diff';
 import {
@@ -7,11 +7,14 @@ import {
   previewBlockCount,
   splitBlocks,
   type SpecCommentDto,
+  type SpecCommentState,
   type TaskDetailDto,
 } from '@ai-factory/shared';
 import { api } from '../api';
+import { useAsyncAction } from '../composables/useAsyncAction';
 import { time } from '../format';
 import MarkdownBlock from './MarkdownBlock.vue';
+import SpecComment from './SpecComment.vue';
 
 const props = defineProps<{ task: TaskDetailDto }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -23,8 +26,7 @@ const view = ref<'document' | 'changes'>('document');
 const composer = ref<string | null>(null);
 const draft = ref('');
 const generalDraft = ref('');
-const busy = ref(false);
-const error = ref<string | null>(null);
+const { busy, error, run: runAction } = useAsyncAction();
 
 const versions = computed(() => props.task.specVersions);
 const latest = computed(() => versions.value.at(-1) ?? null);
@@ -65,8 +67,17 @@ async function openFromHash(hash: string) {
 onMounted(() => openFromHash(route.hash));
 watch(() => route.hash, openFromHash);
 
-const commentsOf = (blockId: string) =>
-  props.task.comments.filter((c) => c.version === current.value?.version && c.blockId === blockId);
+const commentsByBlock = computed(() => {
+  const map = new Map<string, SpecCommentDto[]>();
+  for (const c of props.task.comments) {
+    if (c.version !== current.value?.version) continue;
+    const list = map.get(c.blockId);
+    if (list) list.push(c);
+    else map.set(c.blockId, [c]);
+  }
+  return map;
+});
+const commentsOf = (blockId: string) => commentsByBlock.value.get(blockId) ?? [];
 const generalComments = computed(() =>
   props.task.comments.filter((c) => c.version === current.value?.version && isGeneralComment(c)),
 );
@@ -83,16 +94,7 @@ const changes = computed(() =>
 const approved = computed(() => props.task.approvedSpec);
 
 async function run(fn: () => Promise<unknown>) {
-  busy.value = true;
-  error.value = null;
-  try {
-    await fn();
-    emit('changed');
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    busy.value = false;
-  }
+  if (await runAction(fn)) emit('changed');
 }
 
 function openComposer(blockId: string) {
@@ -100,23 +102,16 @@ function openComposer(blockId: string) {
   draft.value = '';
 }
 
-const addComment = (blockId: string) =>
+const addComment = (blockId: string, text: Ref<string>) =>
   run(async () => {
-    if (!current.value || !draft.value.trim()) return;
-    await api.addComment(props.task.id, { version: current.value.version, blockId, body: draft.value.trim() });
-    composer.value = null;
-    draft.value = '';
+    if (!current.value || !text.value.trim()) return;
+    await api.addComment(props.task.id, { version: current.value.version, blockId, body: text.value.trim() });
+    text.value = '';
+    if (blockId) composer.value = null;
   });
-const addGeneralComment = () =>
-  run(async () => {
-    if (!current.value || !generalDraft.value.trim()) return;
-    await api.addComment(props.task.id, {
-      version: current.value.version,
-      blockId: '',
-      body: generalDraft.value.trim(),
-    });
-    generalDraft.value = '';
-  });
+// A template unwraps a ref, so it cannot pass the draft ref itself.
+const commentOnSpec = () => addComment('', generalDraft);
+const commentOnBlock = (blockId: string) => addComment(blockId, draft);
 const removeComment = (c: SpecCommentDto) => run(() => api.removeComment(props.task.id, c.id));
 const resolveComment = (c: SpecCommentDto) => run(() => api.resolveComment(props.task.id, c.id));
 const approve = () => run(() => api.approveSpec(props.task.id, current.value!.version));
@@ -126,7 +121,7 @@ const requestChanges = () => run(() => api.requestChanges(props.task.id));
 const quoteOf = (text: string) =>
   !text ? 'General comment' : (text.split('\n').find((l) => l.trim() && !/^\s*```/.test(l)) ?? text);
 
-const stateTone: Record<string, string> = { open: 'warn', answered: 'info', resolved: 'ok' };
+const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info', resolved: 'ok' };
 </script>
 
 <template>
@@ -138,15 +133,15 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
           v-for="v in versions"
           :key="v.version"
           class="ver"
-          :class="{ on: v.version === selected }"
+          :class="{ active: v.version === selected }"
           @click="selected = v.version"
         >
           v{{ v.version }}<span v-if="approved?.version === v.version" title="Approved"> ✓</span>
         </button>
       </div>
       <div class="views" v-if="previous">
-        <button :class="{ on: view === 'document' }" @click="view = 'document'">Document</button>
-        <button :class="{ on: view === 'changes' }" @click="view = 'changes'">
+        <button :class="{ active: view === 'document' }" @click="view = 'document'">Document</button>
+        <button :class="{ active: view === 'changes' }" @click="view = 'changes'">
           Changes from v{{ previous.version }}
         </button>
       </div>
@@ -160,7 +155,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
     </div>
 
     <p v-if="error" class="error-box">{{ error }}</p>
-    <p v-if="reviewing" class="hint">
+    <p v-if="reviewing" class="review-hint">
       The spec waits for your review. Use 💬 next to a block to comment, or write a comment on the whole spec. "Request
       changes" sends all open comments to the agent in one run.
     </p>
@@ -179,12 +174,12 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
 
     <div v-if="replies.length" class="replies">
       <h3>Replies of the agent in v{{ current?.version }}</h3>
-      <div v-for="c in replies" :id="`reply-${c.id}`" :key="c.id" class="comment">
+      <div v-for="c in replies" :id="`reply-${c.id}`" :key="c.id" class="reply-card">
         <div class="quote">{{ quoteOf(c.blockText) }}</div>
         <div><b>{{ c.author }}</b> (v{{ c.version }}): {{ c.body }}</div>
-        <div class="reply">↳ <b>agent</b>: {{ c.reply }}</div>
+        <div class="reply-line">↳ <b>agent</b>: {{ c.reply }}</div>
         <div class="row">
-          <span class="badge" :class="stateTone[c.state]">{{ c.state }}</span>
+          <span class="badge" :class="TONE[c.state]">{{ c.state }}</span>
           <button
             v-if="c.state === 'answered' && inReview"
             class="small-btn"
@@ -214,34 +209,25 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
     <div v-else class="blocks">
       <div v-if="generalComments.length || reviewing" class="general">
         <h3 v-if="generalComments.length">General comments</h3>
-        <div v-for="c in generalComments" :id="`comment-${c.id}`" :key="c.id" class="comment">
-          <div><b>{{ c.author }}</b> · <span class="sub">{{ time(c.createdAt) }}</span></div>
-          <div class="body">{{ c.body }}</div>
-          <div v-if="c.reply" class="reply">↳ <b>agent</b> (v{{ c.replyVersion }}): {{ c.reply }}</div>
-          <div class="row">
-            <span class="badge" :class="stateTone[c.state]">{{ c.state }}</span>
-            <button v-if="c.state === 'open' && reviewing" class="small-btn" :disabled="busy" @click="removeComment(c)">
-              Remove
-            </button>
-            <button
-              v-if="c.state === 'answered' && inReview"
-              class="small-btn"
-              :disabled="busy"
-              @click="resolveComment(c)"
-            >
-              Resolve
-            </button>
-          </div>
-        </div>
+        <SpecComment
+          v-for="c in generalComments"
+          :key="c.id"
+          :comment="c"
+          :can-remove="c.state === 'open' && reviewing"
+          :can-resolve="c.state === 'answered' && inReview"
+          :busy="busy"
+          @remove="removeComment(c)"
+          @resolve="resolveComment(c)"
+        />
         <div v-if="reviewing" class="composer general-composer">
           <textarea
             v-model="generalDraft"
             rows="3"
             placeholder="Comment on the whole spec"
-            @keydown.meta.enter="addGeneralComment"
+            @keydown.meta.enter="commentOnSpec()"
           ></textarea>
           <div class="row">
-            <button class="primary" :disabled="busy || !generalDraft.trim()" @click="addGeneralComment">
+            <button class="primary" :disabled="busy || !generalDraft.trim()" @click="commentOnSpec()">
               Add comment
             </button>
             <span class="sub small">⌘ Enter</span>
@@ -252,7 +238,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
         v-for="(b, i) in shownBlocks"
         :id="`block-${b.id}`"
         :key="b.id"
-        class="block"
+        class="spec-block"
         :class="{
           commented: commentsOf(b.id).length,
           active: composer === b.id,
@@ -273,40 +259,31 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
             </button>
           </div>
         </div>
-        <div v-for="c in commentsOf(b.id)" :id="`comment-${c.id}`" :key="c.id" class="comment">
-          <div><b>{{ c.author }}</b> · <span class="sub">{{ time(c.createdAt) }}</span></div>
-          <div class="body">{{ c.body }}</div>
-          <div v-if="c.reply" class="reply">↳ <b>agent</b> (v{{ c.replyVersion }}): {{ c.reply }}</div>
-          <div class="row">
-            <span class="badge" :class="stateTone[c.state]">{{ c.state }}</span>
-            <button v-if="c.state === 'open' && reviewing" class="small-btn" :disabled="busy" @click="removeComment(c)">
-              Remove
-            </button>
-            <button
-              v-if="c.state === 'answered' && inReview"
-              class="small-btn"
-              :disabled="busy"
-              @click="resolveComment(c)"
-            >
-              Resolve
-            </button>
-          </div>
-        </div>
+        <SpecComment
+          v-for="c in commentsOf(b.id)"
+          :key="c.id"
+          :comment="c"
+          :can-remove="c.state === 'open' && reviewing"
+          :can-resolve="c.state === 'answered' && inReview"
+          :busy="busy"
+          @remove="removeComment(c)"
+          @resolve="resolveComment(c)"
+        />
         <div v-if="composer === b.id" class="composer">
           <textarea
             v-model="draft"
             rows="3"
             placeholder="What must change in this block?"
-            @keydown.meta.enter="addComment(b.id)"
+            @keydown.meta.enter="commentOnBlock(b.id)"
           ></textarea>
           <div class="row">
-            <button class="primary" :disabled="busy || !draft.trim()" @click="addComment(b.id)">Add comment</button>
+            <button class="primary" :disabled="busy || !draft.trim()" @click="commentOnBlock(b.id)">Add comment</button>
             <button @click="composer = null">Cancel</button>
             <span class="sub small">⌘ Enter</span>
           </div>
         </div>
       </div>
-      <button v-if="collapsible" class="small-btn more" @click="expanded = !expanded">
+      <button v-if="collapsible" class="small-btn more-blocks" @click="expanded = !expanded">
         {{ expanded ? 'Less' : 'More...' }}
       </button>
     </div>
@@ -341,21 +318,18 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
   padding: 2px 10px;
   font-size: 12.5px;
 }
-.ver.on,
-.views button.on {
+.ver.active,
+.views button.active {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
 }
-.hint {
+.review-hint {
   background: var(--warn-soft);
   color: var(--warn);
   border-radius: 6px;
   padding: 8px 12px;
   margin: 0 0 10px;
-}
-.small {
-  font-size: 12.5px;
 }
 .wrap {
   white-space: normal;
@@ -371,31 +345,31 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
 .general-composer {
   margin-left: 0;
 }
-.blocks {
+.spec-blocks {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
-.block {
+.spec-block {
   border-left: 3px solid transparent;
   padding: 4px 8px;
   border-radius: 4px;
 }
-.block:hover {
+.spec-block:hover {
   background: var(--surface-2);
 }
-.block.fade {
+.spec-block.fade {
   -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent);
   mask-image: linear-gradient(to bottom, #000 40%, transparent);
 }
-.more {
+.more-blocks {
   align-self: flex-start;
   margin-top: 4px;
 }
-.block.commented {
+.spec-block.commented {
   border-left-color: var(--warn);
 }
-.block.active {
+.spec-block.active {
   border-left-color: var(--accent);
   background: var(--accent-soft);
 }
@@ -414,12 +388,8 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
   align-items: center;
   opacity: 0.85;
 }
-.small-btn {
-  padding: 1px 8px;
-  font-size: 12.5px;
-}
-.comment {
-  margin: 6px 0 4px 12px;
+.reply-card {
+  margin: 6px 0 4px;
   padding: 6px 10px;
   border-radius: 6px;
   background: var(--surface);
@@ -428,10 +398,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
   flex-direction: column;
   gap: 3px;
 }
-.comment .body {
-  white-space: pre-wrap;
-}
-.reply {
+.reply-line {
   white-space: pre-wrap;
   color: var(--muted);
 }
@@ -443,26 +410,11 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
 .composer {
   margin: 6px 0 4px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-.composer textarea {
-  font: inherit;
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  resize: vertical;
 }
 .replies {
   margin-bottom: 12px;
@@ -470,9 +422,6 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
 .replies h3 {
   font-size: 13px;
   margin: 0 0 4px;
-}
-.replies .comment {
-  margin-left: 0;
 }
 .diff pre {
   margin: 0;

@@ -10,6 +10,7 @@ import {
   type TimeStats,
 } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
+import { useAsyncAction } from '../composables/useAsyncAction';
 import { duration } from '../format';
 
 /** Times show the median and the maximum, not the average. */
@@ -20,8 +21,7 @@ const route = useRoute();
 const router = useRouter();
 const repos = ref<string[]>([]);
 const report = ref<FlowReportDto | null>(null);
-const error = ref<string | null>(null);
-const loading = ref(false);
+const { busy: loading, error, run } = useAsyncAction();
 
 const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '');
 const repo = computed(() => q('repo') || null);
@@ -49,15 +49,9 @@ async function load() {
   // The period is parsed again on each load: "-14 days" moves with the time.
   const p = parsePeriod(fromText.value, toText.value);
   if (!p.ok) return;
-  loading.value = true;
-  try {
+  await run(async () => {
     report.value = await api.flowReport({ repo: repo.value, from: p.from.toISOString(), to: p.to.toISOString() });
-    error.value = null;
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    loading.value = false;
-  }
+  });
 }
 useChanges(['tasks'], load);
 watch(() => [repo.value, fromText.value, toText.value], load);
@@ -112,7 +106,7 @@ const statRows = (s: TimeStats) => [
     <form class="period" @submit.prevent="applyPeriod">
       <label>From <input v-model="fromInput" placeholder="-14 days or 2026-11-01" @change="applyPeriod"></label>
       <label>To <input v-model="toInput" placeholder="now" @change="applyPeriod"></label>
-      <span class="presets">
+      <span class="segmented presets">
         <button
           v-for="p in PRESETS"
           :key="p"
@@ -149,39 +143,39 @@ const statRows = (s: TimeStats) => [
           >From the label <code>factory</code> to the merge of the PR. Only the PRs that merged in the period.</span
         >
       </div>
-      <div class="stats">
-        <div class="card stat">
+      <div class="kpi-grid">
+        <div class="card kpi">
           <div class="label">Merged PRs</div>
           <div class="value">{{ report.leadTime.stats.count }}</div>
         </div>
-        <div v-for="s in statRows(report.leadTime.stats)" :key="s.label" class="card stat">
+        <div v-for="s in statRows(report.leadTime.stats)" :key="s.label" class="card kpi">
           <div class="label">{{ s.label }} lead time</div>
           <div class="value">{{ s.value }}</div>
         </div>
-        <div class="card stat">
+        <div class="card kpi">
           <div class="label">Label → PR ready</div>
           <div class="value small-value">{{ time(report.leadTime.toPr.medianMs) }}</div>
           <div class="sub">max {{ time(report.leadTime.toPr.maxMs) }}</div>
         </div>
-        <div class="card stat">
+        <div class="card kpi">
           <div class="label">PR ready → merge</div>
           <div class="value small-value">{{ time(report.leadTime.prWait.medianMs) }}</div>
           <div class="sub">max {{ time(report.leadTime.prWait.maxMs) }}</div>
         </div>
-        <div class="card stat">
+        <div class="card kpi">
           <div class="label">Closed with no merge</div>
-          <div class="value" :class="{ warn: report.leadTime.closedUnmerged.length }">
+          <div class="value" :class="{ 'value-warn': report.leadTime.closedUnmerged.length }">
             {{ report.leadTime.closedUnmerged.length }}
           </div>
           <div class="sub">not in the lead time</div>
         </div>
-        <div class="card stat">
+        <div class="card kpi">
           <div class="label">Open PRs now</div>
           <div class="value">{{ report.leadTime.openPrs }}</div>
           <div class="sub">the factory follows them</div>
         </div>
       </div>
-      <div v-if="report.leadTime.rows.length" class="card table-box">
+      <div v-if="report.leadTime.rows.length" class="card table-box wide-first">
         <table>
           <thead>
             <tr>
@@ -213,7 +207,7 @@ const statRows = (s: TimeStats) => [
         </table>
       </div>
       <div v-else class="card quiet">No PR merged in the period.</div>
-      <div v-if="report.leadTime.closedUnmerged.length" class="card table-box">
+      <div v-if="report.leadTime.closedUnmerged.length" class="card table-box wide-first">
         <table>
           <thead>
             <tr>
@@ -245,18 +239,18 @@ const statRows = (s: TimeStats) => [
           >The time that a spec waits in "Spec review" for a person. Only the waits that ended in the period.</span
         >
       </div>
-      <div class="stats">
-        <div class="card stat">
+      <div class="kpi-grid">
+        <div class="card kpi">
           <div class="label">Reviews</div>
           <div class="value">{{ report.specReview.stats.count }}</div>
         </div>
-        <div v-for="s in statRows(report.specReview.stats)" :key="s.label" class="card stat">
+        <div v-for="s in statRows(report.specReview.stats)" :key="s.label" class="card kpi">
           <div class="label">{{ s.label }} wait</div>
           <div class="value">{{ s.value }}</div>
         </div>
-        <div class="card stat">
+        <div class="card kpi">
           <div class="label">Waiting now</div>
-          <div class="value" :class="{ warn: report.specReview.waitingNow.length }">
+          <div class="value" :class="{ 'value-warn': report.specReview.waitingNow.length }">
             {{ report.specReview.waitingNow.length }}
           </div>
           <div v-if="report.specReview.waitingNow.length" class="sub">
@@ -264,7 +258,7 @@ const statRows = (s: TimeStats) => [
           </div>
         </div>
       </div>
-      <div v-if="report.specReview.waitingNow.length" class="card table-box">
+      <div v-if="report.specReview.waitingNow.length" class="card table-box wide-first">
         <table>
           <thead>
             <tr>
@@ -292,18 +286,18 @@ const statRows = (s: TimeStats) => [
         <h2>Spec rework</h2>
         <span class="sub hint">New spec runs in the period, by cause. The first spec run of a task is not rework.</span>
       </div>
-      <div class="stats">
-        <div class="card stat">
+      <div class="kpi-grid">
+        <div class="card kpi">
           <div class="label">Tasks with spec runs</div>
           <div class="value">{{ report.rework.tasksWithSpecRuns }}</div>
           <div class="sub">{{ report.rework.rows.length }} with rework</div>
         </div>
-        <div v-for="c in REWORK_CAUSES" :key="c" class="card stat">
+        <div v-for="c in REWORK_CAUSES" :key="c" class="card kpi">
           <div class="label">{{ REWORK_CAUSE_TITLES[c] }}</div>
           <div class="value">{{ report.rework.totals[c] }}</div>
         </div>
       </div>
-      <div v-if="report.rework.rows.length" class="card table-box">
+      <div v-if="report.rework.rows.length" class="card table-box wide-first">
         <table>
           <thead>
             <tr>
@@ -331,46 +325,11 @@ const statRows = (s: TimeStats) => [
 </template>
 
 <style scoped>
-.head-left {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  flex-wrap: wrap;
-}
 .filters-bar {
   display: flex;
   flex-direction: column;
   gap: 10px;
   margin-bottom: 20px;
-}
-.segmented,
-.presets {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  align-self: flex-start;
-  background: var(--surface-2);
-  border-radius: 8px;
-  flex-wrap: wrap;
-}
-.segmented button,
-.presets button {
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--muted);
-  padding: 5px 12px;
-  font-weight: 500;
-}
-.segmented button:hover:not(:disabled),
-.presets button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--text);
-}
-.segmented button.on,
-.presets button.on {
-  background: var(--surface);
-  border-color: var(--border);
-  color: var(--text);
 }
 .period {
   display: flex;
@@ -393,12 +352,6 @@ const statRows = (s: TimeStats) => [
   background: var(--surface);
   color: var(--text);
 }
-.small {
-  font-size: 13px;
-}
-.bad {
-  color: var(--bad);
-}
 .note {
   background: var(--info-soft);
   color: var(--info);
@@ -407,87 +360,47 @@ const statRows = (s: TimeStats) => [
   margin: 0 0 16px;
 }
 
-.block {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 28px;
+.presets {
+  align-self: flex-start;
 }
-.block-head {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.block-head h2 {
-  margin: 0;
-  font-size: 16px;
-}
-.hint {
-  font-size: 13px;
-}
-
-.stats {
+.kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 10px;
 }
-.stat {
+.kpi {
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 12px 14px;
 }
-.stat .label {
+.kpi .label {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
 }
-.stat .value {
+.kpi .value {
   font-size: 22px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.stat .value.small-value {
+.kpi .small-value {
   font-size: 18px;
 }
-.stat .value.warn {
+.kpi .value-warn {
   color: var(--warn);
 }
-.stat .sub {
+.kpi .sub {
   font-size: 12px;
 }
-.quiet {
-  color: var(--muted);
-}
 
-.table-box {
-  padding: 0;
-  overflow-x: auto;
-}
-.table-box table {
-  min-width: 640px;
-}
-.table-box th,
-.table-box td {
-  padding: 9px 14px;
-  vertical-align: middle;
-}
-.table-box th {
-  white-space: nowrap;
-}
-.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 .nowrap {
   white-space: nowrap;
 }
 .title {
   margin-left: 6px;
 }
-.table-box td:first-child {
+.wide-first td:first-child {
   min-width: 240px;
 }
 </style>

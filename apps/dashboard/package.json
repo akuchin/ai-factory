@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "typecheck": "vue-tsc --noEmit -p ."
+    "typecheck": "vue-tsc --noEmit -p .",
+    "test": "vitest run"
   },
   "dependencies": {
     "@ai-factory/shared": "workspace:*",
@@ -20,6 +21,7 @@
     "typescript": "~5.9.3",
     "vite": "^8.3.8",
     "vue-tsc": "^3.3.14",
-    "@types/markdown-it": "14.1.2"
+    "@types/markdown-it": "14.1.2",
+    "vitest": "^5.1.0"
   }
 }

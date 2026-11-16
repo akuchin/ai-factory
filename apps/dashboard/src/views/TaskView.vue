@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   CANCELLABLE_STATES,
   RETRYABLE_STATES,
@@ -10,7 +10,9 @@ import {
   type Usage,
 } from '@ai-factory/shared';
 import { api, uiConfig, useChanges } from '../api';
-import { cost, duration, time, tokens } from '../format';
+import { useAsyncAction } from '../composables/useAsyncAction';
+import { useNow } from '../composables/useNow';
+import { cost, duration, taskWorkMs, time, tokens } from '../format';
 import StateBadge from '../components/StateBadge.vue';
 import LogView from '../components/LogView.vue';
 import SpecReview from '../components/SpecReview.vue';
@@ -23,21 +25,16 @@ const ATTENTION_STATES: readonly TaskState[] = ['needs_spec_change', 'failed', '
 const props = defineProps<{ id: number }>();
 
 const task = ref<TaskDetailDto | null>(null);
-const error = ref<string | null>(null);
-const busy = ref(false);
+const { busy, error, run, load } = useAsyncAction();
 const selectedRun = ref<string | null>(null);
 const pinned = ref(false);
 const liveUsage = ref<Usage | null>(null);
 const temporalLink = ref<string | null>(null);
-const now = ref(Date.now());
-let tick: ReturnType<typeof setInterval>;
-onMounted(() => (tick = setInterval(() => (now.value = Date.now()), 1000)));
-onBeforeUnmount(() => clearInterval(tick));
+const now = useNow();
 
-async function load() {
-  try {
+const refresh = () =>
+  load(async () => {
     task.value = await api.task(props.id);
-    error.value = null;
     const runs = task.value.runs;
     // Follow the newest run, unless the person selected an older run.
     if (!pinned.value || !runs.some((r) => r.id === selectedRun.value)) {
@@ -48,12 +45,9 @@ async function load() {
     const cfg = await uiConfig();
     const workflowId = encodeURIComponent(task.value.workflowId);
     temporalLink.value = `${cfg.temporalUiUrl}/namespaces/${cfg.temporalNamespace}/workflows/${workflowId}`;
-  } catch (e) {
-    error.value = (e as Error).message;
-  }
-}
-useChanges(['tasks'], load);
-watch(() => props.id, load);
+  });
+useChanges(['tasks'], refresh);
+watch(() => props.id, refresh);
 
 function selectRun(id: string, isNewest: boolean) {
   pinned.value = !isNewest;
@@ -68,20 +62,11 @@ async function act(action: 'stop' | 'retry' | 'cancel') {
     !window.confirm('Cancel the task? The current run stops, and the task cannot continue. The branch stays.')
   )
     return;
-  busy.value = true;
-  try {
-    await (action === 'stop'
-      ? api.stop(task.value.id)
-      : action === 'retry'
-        ? api.retry(task.value.id)
-        : api.cancel(task.value.id));
-    pinned.value = false;
-    await load();
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    busy.value = false;
-  }
+  const id = task.value.id;
+  const ok = await run(() => (action === 'stop' ? api.stop(id) : action === 'retry' ? api.retry(id) : api.cancel(id)));
+  if (!ok) return;
+  pinned.value = false;
+  await refresh();
 }
 
 const simulated = computed(() => !!task.value?.runs.some((r) => r.agent === 'simulated'));
@@ -90,11 +75,7 @@ const canRetry = computed(() => !!task.value && RETRYABLE_STATES.includes(task.v
 const canCancel = computed(() => !!task.value && CANCELLABLE_STATES.includes(task.value.state));
 const selectedEvidence = computed(() => task.value?.runs.find((r) => r.id === selectedRun.value)?.evidence ?? null);
 const activeRun = computed(() => task.value?.runs.find((r) => r.state === 'running') ?? null);
-const workMs = computed(() => {
-  const t = task.value;
-  if (!t) return 0;
-  return t.runMs + (t.activeRunStartedAt ? now.value - Date.parse(t.activeRunStartedAt) : 0);
-});
+const workMs = computed(() => (task.value ? taskWorkMs(task.value, now.value) : 0));
 /** The task cost plus the cost of the active run, which the database adds only at the end of the run. */
 const totalCost = computed(() => {
   const t = task.value;
@@ -154,7 +135,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
     </div>
 
     <p v-if="task.error && ATTENTION_STATES.includes(task.state)" class="error-box">{{ task.error }}</p>
-    <p v-if="task.note" class="card note">{{ task.note }}</p>
+    <p v-if="task.note" class="card task-note">{{ task.note }}</p>
     <p v-if="!task.labelPresent" class="badge warn">The issue no longer has the label. The task continues.</p>
     <p v-if="task.branch || task.prUrl || task.withRepos.length" class="card git">
       <span v-if="task.branch"
@@ -169,8 +150,8 @@ function runMs(r: TaskDetailDto['runs'][number]) {
         <a v-if="w.prUrl" :href="w.prUrl" target="_blank" rel="noopener">PR #{{ w.prNumber }} ↗</a>
       </span>
     </p>
-    <ProblemPanel :task="task" @changed="load" />
-    <SpecReview v-if="task.specVersions.length || task.state === 'spec_running'" :task="task" @changed="load" />
+    <ProblemPanel :task="task" @changed="refresh" />
+    <SpecReview v-if="task.specVersions.length || task.state === 'spec_running'" :task="task" @changed="refresh" />
     <details v-if="task.pipeline" class="card pipeline">
       <summary>Pipeline <span class="sub small">from {{ task.pipeline.source }}</span></summary>
       <table>
@@ -275,11 +256,6 @@ function runMs(r: TaskDetailDto['runs'][number]) {
 </template>
 
 <style scoped>
-.actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 .stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -296,13 +272,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
   font-size: 18px;
   font-variant-numeric: tabular-nums;
 }
-.small {
-  font-size: 12.5px;
-}
-.bad {
-  color: var(--bad);
-}
-.note {
+.task-note {
   margin: 0 0 14px;
 }
 .git {

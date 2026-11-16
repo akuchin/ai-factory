@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, ref, shallowRef, triggerRef, watch } from 'vue';
 import type { RunEvent, Usage } from '@ai-factory/shared';
 import { cost, duration, time, tokens } from '../format';
+import { appendEvent } from '../log';
 
 const props = defineProps<{ runId: string }>();
-const emit = defineEmits<{ usage: [Usage]; finished: [] }>();
+const emit = defineEmits<{ usage: [Usage] }>();
 
-const events = ref<RunEvent[]>([]);
+const events = shallowRef<RunEvent[]>([]);
+const hidden = ref(0);
 const status = ref<'connecting' | 'live' | 'ended' | 'reconnecting'>('connecting');
 const follow = ref(true);
 const box = ref<HTMLElement | null>(null);
@@ -15,22 +17,24 @@ let source: EventSource | null = null;
 function connect(runId: string) {
   source?.close();
   events.value = [];
+  hidden.value = 0;
   status.value = 'connecting';
   // EventSource sends Last-Event-ID after a lost connection. The server continues from there.
   source = new EventSource(`/api/runs/${runId}/events`);
   source.onopen = () => (status.value = 'live');
   source.onmessage = (e) => {
     const ev = JSON.parse(e.data) as RunEvent;
-    const last = events.value[events.value.length - 1];
-    if (last && ev.seq <= last.seq) return;
-    events.value.push(ev);
+    const before = events.value.length;
+    const dropped = appendEvent(events.value, ev);
+    if (events.value.length === before && !dropped) return;
+    hidden.value += dropped;
+    triggerRef(events);
     if (ev.type === 'usage') emit('usage', ev.usage);
     if (follow.value) void nextTick(() => box.value?.scrollTo({ top: box.value.scrollHeight }));
   };
   source.addEventListener('end', () => {
     status.value = 'ended';
     source?.close();
-    emit('finished');
   });
   source.onerror = () => {
     if (status.value !== 'ended') status.value = 'reconnecting';
@@ -81,11 +85,11 @@ function text(e: RunEvent): string {
 }
 
 function kind(e: RunEvent): string {
-  if (e.type === 'log') return `log ${e.level}`;
+  if (e.type === 'log') return `log-${e.level}`;
   if (e.type === 'message') return `message ${e.role}`;
-  if (e.type === 'tool.result') return `tool-result ${e.ok ? '' : 'bad'}`;
+  if (e.type === 'tool.result') return `tool-result ${e.ok ? '' : 'failed-result'}`;
   if (e.type === 'finding') return `finding ${e.finding.severity}`;
-  if (e.type === 'run.finished') return `finished ${e.outcome}`;
+  if (e.type === 'run.finished') return `finished-${e.outcome}`;
   return e.type.replace('.', '-');
 }
 </script>
@@ -96,11 +100,12 @@ function kind(e: RunEvent): string {
       <span class="badge" :class="{ info: status === 'live', warn: status === 'reconnecting', ok: status === 'ended' }">
         <span class="dot" :class="{ live: status === 'live' }"></span>{{ status }}
       </span>
-      <span class="sub">{{ events.length }} events</span>
+      <span class="sub">{{ events.length + hidden }} events</span>
       <label class="sub follow"><input v-model="follow" type="checkbox"> follow</label>
     </div>
     <div ref="box" class="logbox" @scroll="onScroll">
-      <div v-if="events.length === 0" class="line muted">Waiting for events…</div>
+      <div v-if="hidden" class="line line-muted">{{ hidden }} earlier events are hidden.</div>
+      <div v-if="events.length === 0" class="line line-muted">Waiting for events…</div>
       <div v-for="e in events" :key="e.seq" class="line" :class="kind(e)">
         <span class="ts">{{ time(e.ts) }}</span>
         <span class="src">{{ e.source }}</span>
@@ -151,48 +156,48 @@ function kind(e: RunEvent): string {
 .ts,
 .src,
 .type {
-  color: #6c7a8b;
+  color: var(--log-muted);
 }
-.muted {
-  color: #6c7a8b;
+.line-muted {
+  color: var(--log-muted);
   display: block;
 }
 .message.assistant .text {
-  color: #e9eef5;
+  color: var(--log-strong);
 }
 .message.system .text {
-  color: #9fb3c8;
+  color: var(--log-system);
   font-style: italic;
 }
 .tool-call .text {
-  color: #8fb8ff;
+  color: var(--log-tool);
 }
 .tool-result .text {
-  color: #9fd7a5;
+  color: var(--log-result);
 }
-.tool-result.bad .text,
-.log.error .text,
-.finished.failed .text {
-  color: #ff8787;
+.tool-result.failed-result .text,
+.log-error .text,
+.finished-failed .text {
+  color: var(--log-error);
 }
-.log.warn .text,
-.finished.interrupted .text,
-.finished.cancelled .text {
-  color: #ffc078;
+.log-warn .text,
+.finished-interrupted .text,
+.finished-cancelled .text {
+  color: var(--log-warn);
 }
 .usage .text {
-  color: #b197fc;
+  color: var(--log-usage);
 }
 .finding .text {
-  color: #ffd43b;
+  color: var(--log-finding);
 }
 .finding.blocking .text {
-  color: #ff8787;
+  color: var(--log-error);
   font-weight: 600;
 }
 .run-started .text,
-.finished.succeeded .text {
-  color: #69db7c;
+.finished-succeeded .text {
+  color: var(--log-ok);
   font-weight: 600;
 }
 .src:empty {

@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { RETRYABLE_STATES, STOPPABLE_STATES, TASK_STATE_INFO, taskStage, type TaskDto, type TaskState } from '@ai-factory/shared';
+import {
+  RETRYABLE_STATES,
+  STOPPABLE_STATES,
+  TASK_STATE_INFO,
+  taskStage,
+  type TaskDto,
+  type TaskState,
+} from '@ai-factory/shared';
 import { api, useChanges } from '../api';
-import { ago, cost, duration } from '../format';
+import { useAsyncAction } from '../composables/useAsyncAction';
+import { useNow } from '../composables/useNow';
+import { ago, cost, duration, taskWorkMs } from '../format';
 import StateBadge from '../components/StateBadge.vue';
 import PrLinks from '../components/PrLinks.vue';
 
@@ -18,24 +27,18 @@ const route = useRoute();
 const router = useRouter();
 
 const tasks = ref<TaskDto[]>([]);
-const error = ref<string | null>(null);
-const busy = ref<number | null>(null);
+const { busy, error, run, load } = useAsyncAction();
+const actingId = ref<number | null>(null);
 const showAllDone = ref(false);
 const showCancelled = ref(false);
 const filter = ref<Filter>('all');
-const now = ref(Date.now());
-let tick: ReturnType<typeof setInterval>;
-onMounted(() => (tick = setInterval(() => (now.value = Date.now()), 1000)));
-onBeforeUnmount(() => clearInterval(tick));
+const now = useNow();
 
-useChanges(['tasks'], async () => {
-  try {
+useChanges(['tasks'], () =>
+  load(async () => {
     tasks.value = await api.tasks();
-    error.value = null;
-  } catch (e) {
-    error.value = (e as Error).message;
-  }
-});
+  }),
+);
 
 // The view comes from the URL. Without it, the last view that the person selected.
 function storedView(): View {
@@ -121,9 +124,6 @@ function stageTone(t: TaskDto): string {
   return 'info';
 }
 
-function workMs(t: TaskDto): number {
-  return t.runMs + (t.activeRunStartedAt ? now.value - Date.parse(t.activeRunStartedAt) : 0);
-}
 function waitingMs(t: TaskDto): number {
   return now.value - Date.parse(t.updatedAt);
 }
@@ -148,15 +148,9 @@ const canRetry = (t: TaskDto) => RETRYABLE_STATES.includes(t.state);
 const canStop = (t: TaskDto) => STOPPABLE_STATES.includes(t.state);
 
 async function act(t: TaskDto, action: 'stop' | 'retry') {
-  busy.value = t.id;
-  try {
-    await (action === 'stop' ? api.stop(t.id) : api.retry(t.id));
-    error.value = null;
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    busy.value = null;
-  }
+  actingId.value = t.id;
+  await run(() => (action === 'stop' ? api.stop(t.id) : api.retry(t.id)));
+  actingId.value = null;
 }
 </script>
 
@@ -189,24 +183,31 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
       </div>
       <div v-if="attention.length === 0" class="card quiet">Nothing waits for you.</div>
       <div v-else class="attention-grid">
-        <article v-for="t in attention" :key="t.id" class="card attention" :class="{ failed: t.state === 'failed' }">
-          <div class="row">
+        <article
+          v-for="t in attention"
+          :key="t.id"
+          class="card attention"
+          :class="{ 'attention-failed': t.state === 'failed' }"
+        >
+          <div class="spread">
             <RouterLink :to="`/tasks/${t.id}`" class="mono sub">{{ t.repo }}#{{ t.issueNumber }}</RouterLink>
             <StateBadge :state="t.state" />
           </div>
-          <RouterLink :to="`/tasks/${t.id}`" class="title">{{ t.title }}</RouterLink>
-          <div class="detail" :class="{ bad: t.state === 'failed' }">{{ attentionText(t) }}</div>
+          <RouterLink :to="`/tasks/${t.id}`" class="attention-title">{{ t.title }}</RouterLink>
+          <div class="detail" :class="{ 'detail-failed': t.state === 'failed' }">{{ attentionText(t) }}</div>
           <div class="sub small">
             <template v-if="t.step"
               >step {{ t.step }}<template v-if="t.round > 0"> · fix round {{ t.round }}</template> ·
             </template>
             waits {{ duration(waitingMs(t)) }}
           </div>
-          <div class="actions">
+          <div class="actions attention-actions">
             <RouterLink v-if="reviewLink(t)" :to="reviewLink(t)!.to" class="button primary">{{
               reviewLink(t)!.title
             }}</RouterLink>
-            <button v-if="canRetry(t)" class="primary" :disabled="busy === t.id" @click="act(t, 'retry')">Retry</button>
+            <button v-if="canRetry(t)" class="primary" :disabled="busy && actingId === t.id" @click="act(t, 'retry')">
+              Retry
+            </button>
             <RouterLink :to="`/tasks/${t.id}`" class="button">Open log</RouterLink>
           </div>
         </article>
@@ -223,10 +224,10 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
         <div v-for="l in lanes" :key="l.id" class="lane" :class="{ dim: l.tasks.length === 0 }">
           <header><span>{{ l.title }}</span><span class="count">{{ l.tasks.length }}</span></header>
           <RouterLink v-for="t in l.tasks" :key="t.id" :to="`/tasks/${t.id}`" class="mini">
-            <div class="row">
+            <div class="spread">
               <span class="mono sub">#{{ t.issueNumber }}</span>
               <span v-if="t.activeRunStartedAt" class="live-meta">
-                <span class="dot live"></span>{{ duration(workMs(t)) }} · {{ cost(t.costUsd) }}
+                <span class="dot live"></span>{{ duration(taskWorkMs(t, now)) }} · {{ cost(t.costUsd) }}
               </span>
               <span v-else class="sub small">{{ ago(t.updatedAt, now) }}</span>
             </div>
@@ -286,7 +287,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   </template>
 
   <template v-else>
-    <div class="filters" role="group" aria-label="Filter tasks">
+    <div class="segmented filters" role="group" aria-label="Filter tasks">
       <button
         v-for="f in FILTERS"
         :key="f.id"
@@ -294,7 +295,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
         :aria-pressed="filter === f.id"
         @click="filter = f.id"
       >
-        {{ f.title }} <span class="n" :class="{ warn: f.id === 'attention' && f.n > 0 }">{{ f.n }}</span>
+        {{ f.title }} <span class="n" :class="{ hot: f.id === 'attention' && f.n > 0 }">{{ f.n }}</span>
       </button>
     </div>
     <div class="card table-box">
@@ -319,12 +320,12 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
               </RouterLink>
             </td>
             <td>
-              <div class="stages" :class="stageTone(t)" :title="STAGES[stage(t)]">
+              <div class="stages" :class="`stages-${stageTone(t)}`" :title="STAGES[stage(t)]">
                 <span
                   v-for="(s, i) in STAGES"
                   :key="s"
                   class="seg"
-                  :class="{ past: i < stage(t), cur: i === stage(t), all: t.state === 'pr_ready' }"
+                  :class="{ 'seg-past': i < stage(t), cur: i === stage(t), all: t.state === 'pr_ready' }"
                 ></span>
               </div>
               <div class="sub small">{{ stage(t) + 1 }} of {{ STAGES.length }} · {{ STAGES[stage(t)] }}</div>
@@ -337,7 +338,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
             </td>
             <td class="num">
               <span v-if="t.activeRunStartedAt" class="live-meta"
-                ><span class="dot live"></span>{{ duration(workMs(t)) }}</span
+                ><span class="dot live"></span>{{ duration(taskWorkMs(t, now)) }}</span
               >
               <template v-else>{{ t.runMs ? duration(t.runMs) : '—' }}</template>
             </td>
@@ -350,12 +351,17 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
               <button
                 v-else-if="canRetry(t)"
                 class="primary small-btn"
-                :disabled="busy === t.id"
+                :disabled="busy && actingId === t.id"
                 @click="act(t, 'retry')"
               >
                 Retry
               </button>
-              <button v-else-if="canStop(t)" class="danger small-btn" :disabled="busy === t.id" @click="act(t, 'stop')">
+              <button
+                v-else-if="canStop(t)"
+                class="danger small-btn"
+                :disabled="busy && actingId === t.id"
+                @click="act(t, 'stop')"
+              >
                 Stop
               </button>
               <PrLinks v-else-if="t.prUrl || t.withPrs.length" :task="t" buttons />
@@ -371,46 +377,12 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
 </template>
 
 <style scoped>
-.head-left {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  flex-wrap: wrap;
-}
 .summary b {
   color: var(--text);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.segmented,
-.filters {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--surface-2);
-  border-radius: 8px;
-  flex-wrap: wrap;
-}
-.segmented button,
-.filters button {
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--muted);
-  padding: 5px 12px;
-  font-weight: 500;
-}
-.segmented button:hover:not(:disabled),
-.filters button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--text);
-}
-.segmented button.on,
-.filters button.on {
-  background: var(--surface);
-  border-color: var(--border);
-  color: var(--text);
-}
 .filters {
   margin-bottom: 12px;
 }
@@ -420,30 +392,11 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   font-variant-numeric: tabular-nums;
   margin-left: 4px;
 }
-.n.warn {
+.n.hot {
   color: var(--warn);
   font-weight: 600;
 }
 
-.block {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 28px;
-}
-.block-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.block-head h2 {
-  margin: 0;
-  font-size: 16px;
-}
-.hint {
-  font-size: 13px;
-}
 .toggle {
   margin-left: auto;
   display: flex;
@@ -452,22 +405,12 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   font-size: 13px;
   cursor: pointer;
 }
-.quiet {
-  color: var(--muted);
-  padding: 12px 16px;
-}
 
-.row {
+.spread {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-}
-.small {
-  font-size: 12.5px;
-}
-.bad {
-  color: var(--bad);
 }
 .warn-text {
   color: var(--warn);
@@ -483,10 +426,10 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   flex-direction: column;
   gap: 6px;
 }
-.attention.failed {
+.attention-failed {
   border-color: color-mix(in srgb, var(--bad) 35%, var(--border));
 }
-.attention .title {
+.attention-title {
   font-weight: 600;
   font-size: 15px;
   color: var(--text);
@@ -500,13 +443,10 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.detail.bad {
+.detail-failed {
   color: var(--bad);
 }
-.actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+.attention-actions {
   margin-top: 6px;
 }
 
@@ -533,10 +473,6 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
 .button.primary:hover {
   filter: brightness(1.1);
   background: var(--accent);
-}
-.small-btn {
-  padding: 3px 10px;
-  font-size: 12.5px;
 }
 
 .lanes {
@@ -593,26 +529,6 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   white-space: nowrap;
 }
 
-.table-box {
-  padding: 0;
-  overflow-x: auto;
-}
-.table-box table {
-  min-width: 760px;
-}
-.table-box th,
-.table-box td {
-  padding: 10px 14px;
-  vertical-align: middle;
-}
-.table-box th {
-  white-space: nowrap;
-}
-.num {
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
 .cell-title {
   color: var(--text);
   font-weight: 500;
@@ -633,7 +549,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   padding: 10px 14px;
 }
 
-.table-box table.tasks {
+table.tasks {
   min-width: 1000px;
 }
 .tasks tr.hot td {
@@ -664,16 +580,16 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   margin-bottom: 4px;
   --c: var(--info);
 }
-.stages.ok {
+.stages-ok {
   --c: var(--ok);
 }
-.stages.bad {
+.stages-bad {
   --c: var(--bad);
 }
-.stages.warn {
+.stages-warn {
   --c: var(--warn);
 }
-.stages.muted {
+.stages-muted {
   --c: var(--muted);
 }
 .seg {
@@ -682,7 +598,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   border-radius: 4px;
   background: var(--border);
 }
-.seg.past {
+.seg-past {
   background: var(--ok);
 }
 .seg.cur {

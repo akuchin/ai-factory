@@ -356,3 +356,8 @@ Date: 2026-11-16. Issue: #14.
 - Prettier with ESLint. Not selected: it needs two tools and a set of plugins (`typescript-eslint`, `eslint-plugin-vue`, `eslint-config-prettier`) with settings that must agree. Biome is one dependency with one settings file, and it is fast. ESLint with `eslint-plugin-vue` checks the Vue templates better, but `vue-tsc` already checks the templates of the project.
 - Biome formatting of Markdown, YAML, and HTML. Not selected: Biome 2.6.8 changed the prompt files and the documents. The tests of the prompts compare their exact text.
 - Condition that can change the result: the Vue rules of Biome become as complete as `eslint-plugin-vue`, or the project needs a rule that only ESLint has.
+
+## Dashboard tests
+
+- Component tests with `@vue/test-utils` and a DOM library (`jsdom` or `happy-dom`). Not selected: more dependencies for small logic in the components. The logic that needs a test moves to `.ts` files, and a source test checks the `.vue` files as text.
+- Condition that can change the result: a component gets logic that cannot move to a `.ts` file.

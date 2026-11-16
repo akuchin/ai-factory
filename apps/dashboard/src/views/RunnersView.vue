@@ -2,28 +2,25 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import type { RunnerDto } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
+import { useAsyncAction } from '../composables/useAsyncAction';
 import { ago } from '../format';
 
 const runners = ref<RunnerDto[]>([]);
-const error = ref<string | null>(null);
+const { error, load } = useAsyncAction();
 const now = ref(Date.now());
 
-async function load() {
-  try {
+const refresh = () =>
+  load(async () => {
     runners.value = await api.runners();
-    error.value = null;
-  } catch (e) {
-    error.value = (e as Error).message;
-  }
-}
-useChanges(['runners', 'tasks'], load);
+  });
+useChanges(['runners', 'tasks'], refresh);
 // The online state depends on the time of the last heartbeat, so reload it regularly.
 let timer: ReturnType<typeof setInterval>;
 onMounted(
   () =>
     (timer = setInterval(() => {
       now.value = Date.now();
-      void load();
+      void refresh();
     }, 10000)),
 );
 onBeforeUnmount(() => clearInterval(timer));
@@ -80,14 +77,6 @@ onBeforeUnmount(() => clearInterval(timer));
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-.head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.head h2 {
-  margin: 0;
 }
 .slots {
   display: flex;

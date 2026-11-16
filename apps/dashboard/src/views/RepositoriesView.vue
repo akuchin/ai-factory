@@ -2,32 +2,20 @@
 import { ref } from 'vue';
 import type { CheckStatus, RepositoryDto } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
+import { useAsyncAction } from '../composables/useAsyncAction';
 import { ago } from '../format';
 
 const repos = ref<RepositoryDto[]>([]);
-const error = ref<string | null>(null);
-const checking = ref(false);
+const { busy: checking, error, run, load } = useAsyncAction();
 
-async function load() {
-  try {
+const refresh = () =>
+  load(async () => {
     repos.value = await api.repositories();
-    error.value = null;
-  } catch (e) {
-    error.value = (e as Error).message;
-  }
-}
-useChanges(['repositories'], load);
+  });
+useChanges(['repositories'], refresh);
 
 async function recheck() {
-  checking.value = true;
-  try {
-    await api.recheck();
-    await load();
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    checking.value = false;
-  }
+  if (await run(() => api.recheck())) await refresh();
 }
 
 const ICON: Record<CheckStatus, string> = { ok: '✓', fail: '✗', note: 'i', unknown: '?' };
@@ -73,16 +61,6 @@ const TONE: Record<CheckStatus, string> = { ok: 'ok', fail: 'bad', note: 'info',
   gap: 10px;
   margin-bottom: 12px;
 }
-.head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.head h2 {
-  margin: 0;
-}
 .checks {
   list-style: none;
   margin: 0;
@@ -101,11 +79,5 @@ const TONE: Record<CheckStatus, string> = { ok: 'ok', fail: 'bad', note: 'info',
   justify-content: center;
   padding: 0;
   font-weight: 700;
-}
-.small {
-  font-size: 12.5px;
-}
-.bad {
-  color: var(--bad);
 }
 </style>

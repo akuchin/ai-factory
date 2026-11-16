@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watchEffect } from 'vue';
+import { errorText } from '../format';
 import { mermaidSource, renderMarkdown, renderMermaid } from '../markdown';
 
 /** A Mermaid block shows as a diagram, and also as source if the diagram is not correct. */
@@ -22,7 +23,7 @@ watchEffect(async () => {
     document.querySelectorAll('[id^="dmmd-"]').forEach((el) => {
       el.remove();
     });
-    error.value = (e as Error).message ?? String(e);
+    error.value = errorText(e);
     html.value = '';
   }
 });

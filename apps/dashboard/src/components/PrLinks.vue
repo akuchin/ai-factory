@@ -125,10 +125,6 @@ onBeforeUnmount(close);
   flex-wrap: wrap;
   gap: 4px 10px;
 }
-.small-btn {
-  padding: 3px 10px;
-  font-size: 12.5px;
-}
 .pr-menu {
   position: fixed;
   z-index: 50;

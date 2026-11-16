@@ -4,7 +4,7 @@ import { TASK_STATE_INFO, type RunState, type TaskState } from '@ai-factory/shar
 
 const props = defineProps<{ state: TaskState | RunState }>();
 
-const TONE: Record<string, string> = {
+const TONE: Record<TaskState | RunState, string> = {
   queued: '',
   spec_running: 'info',
   spec_review: 'warn',
@@ -19,7 +19,7 @@ const TONE: Record<string, string> = {
   succeeded: 'ok',
   interrupted: 'warn',
 };
-const LIVE = new Set(['spec_running', 'coding', 'reviewing', 'running']);
+const LIVE = new Set<TaskState | RunState>(['spec_running', 'coding', 'reviewing', 'running']);
 
 const title = computed(() =>
   props.state in TASK_STATE_INFO ? TASK_STATE_INFO[props.state as TaskState].title : props.state,

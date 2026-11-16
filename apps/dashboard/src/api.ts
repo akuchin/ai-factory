@@ -54,6 +54,7 @@ export const api = {
 export function useChanges(types: StreamMessage['type'][], onChange: () => void) {
   let source: EventSource | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let opened = false;
   // Many changes come in a burst. One reload for each burst is enough.
   const schedule = () => {
     if (timer) return;
@@ -69,7 +70,10 @@ export function useChanges(types: StreamMessage['type'][], onChange: () => void)
       const msg = JSON.parse(e.data) as StreamMessage;
       if (types.includes(msg.type)) schedule();
     };
-    source.onopen = schedule;
+    source.onopen = () => {
+      if (opened) schedule();
+      opened = true;
+    };
   });
   onBeforeUnmount(() => {
     source?.close();
@@ -78,4 +82,8 @@ export function useChanges(types: StreamMessage['type'][], onChange: () => void)
 }
 
 let configPromise: Promise<UiConfigDto> | null = null;
-export const uiConfig = () => (configPromise ??= api.config());
+export const uiConfig = () =>
+  (configPromise ??= api.config().catch((e) => {
+    configPromise = null;
+    throw e;
+  }));
