@@ -90,16 +90,19 @@ export class Store {
   /** Runs `fn` in a transaction on one client. An error rolls the transaction back and goes to the caller. */
   private async transaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
+    let failure: Error | undefined;
     try {
       await client.query('begin');
       const result = await fn(client);
       await client.query('commit');
       return result;
     } catch (err) {
-      await client.query('rollback');
+      failure = err instanceof Error ? err : new Error(String(err));
+      await client.query('rollback').catch(() => undefined);
       throw err;
     } finally {
-      client.release();
+      // A truthy value destroys the client: it may be broken.
+      client.release(failure);
     }
   }
 

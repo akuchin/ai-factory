@@ -9,6 +9,18 @@ export interface MirrorRepo {
   tokenEnv: string;
 }
 
+/** A failed git command. exitCode is null when git did not start. */
+export class GitError extends Error {
+  constructor(
+    message: string,
+    readonly args: string[],
+    readonly exitCode: number | null,
+  ) {
+    super(message);
+    this.name = 'GitError';
+  }
+}
+
 /**
  * A bare Git repository in the data folder of the factory. One mirror for each target repository.
  *
@@ -69,10 +81,10 @@ export class GitMirror {
       let err = '';
       child.stdout!.on('data', (c: Buffer) => (out += c.toString('utf8')));
       child.stderr!.on('data', (c: Buffer) => (err += c.toString('utf8')));
-      child.on('error', (e) => reject(new Error(`Cannot start git: ${e.message}`)));
+      child.on('error', (e) => reject(new GitError(`Cannot start git: ${e.message}`, args, null)));
       child.on('close', (code) => {
         if (code === 0) resolve(out.trim());
-        else reject(new Error(`git ${args[0]} failed (exit code ${code}): ${err.trim()}`));
+        else reject(new GitError(`git ${args[0]} failed (exit code ${code}): ${err.trim()}`, args, code));
       });
     });
   }
@@ -114,12 +126,18 @@ export class GitMirror {
   /** The commit of a local branch, or null. */
   tip(repo: string, branch: string): Promise<string | null> {
     return this.serial(repo, async () => {
-      try {
-        return await this.git(this.path(repo), ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
-      } catch {
-        return null;
-      }
+      return this.revIfExists(this.path(repo), `refs/heads/${branch}`);
     });
+  }
+
+  /** The commit of a ref, or null if the ref does not exist. Only exit code 1 of "rev-parse --quiet" means "missing". */
+  private async revIfExists(dir: string, ref: string): Promise<string | null> {
+    try {
+      return await this.git(dir, ['rev-parse', '--verify', '--quiet', ref]);
+    } catch (err) {
+      if (err instanceof GitError && err.exitCode === 1) return null;
+      throw err;
+    }
   }
 
   /** Makes a bundle with the full history of the refs. */
@@ -188,14 +206,9 @@ export class GitMirror {
   ): Promise<string> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
-      let parent: string;
-      let old = '';
-      try {
-        parent = await this.git(dir, ['rev-parse', '--verify', '--quiet', `refs/heads/${c.branch}`]);
-        old = parent;
-      } catch {
-        parent = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
-      }
+      const found = await this.revIfExists(dir, `refs/heads/${c.branch}`);
+      const old = found ?? '';
+      const parent = found ?? (await this.git(dir, ['rev-parse', '--verify', c.baseRef]));
       const index = join(dir, `tmp-${randomUUID()}.index`);
       try {
         const env = { GIT_INDEX_FILE: index };

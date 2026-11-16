@@ -8,6 +8,7 @@ type Call = { who: 'pool' | 'client'; text: string; values?: unknown[] };
 function fake(opts: { rows?: unknown[]; rowCount?: number; fail?: (text: string) => Error | undefined } = {}) {
   const calls: Call[] = [];
   let released = 0;
+  const releaseArgs: unknown[] = [];
   const run = (who: Call['who']) => async (text: string, values?: unknown[]) => {
     calls.push({ who, text, values });
     const err = opts.fail?.(text);
@@ -16,11 +17,11 @@ function fake(opts: { rows?: unknown[]; rowCount?: number; fail?: (text: string)
   };
   const pool = {
     query: run('pool'),
-    connect: async () => ({ query: run('client'), release: () => void released++ }),
+    connect: async () => ({ query: run('client'), release: (e?: unknown) => void (released++, releaseArgs.push(e)) }),
   };
   const store = new Store(pool as unknown as pg.Pool);
   const texts = () => calls.map((c) => c.text.trim().split(/\s+/).slice(0, 3).join(' '));
-  return { store, calls, texts, released: () => released };
+  return { store, calls, texts, released: () => released, releaseArgs };
 }
 
 const created = new Date('2026-01-02T03:04:05.000Z');
@@ -154,5 +155,30 @@ describe('Store comment changes', () => {
       expect(await one.store[method](1, 2)).toBe(true);
       expect(one.calls.some((c) => c.text.includes('pg_notify'))).toBe(true);
     }
+  });
+});
+
+describe('Store.transaction failure', () => {
+  const sync = (f: ReturnType<typeof fake>) => f.store.syncRepositories([{ repo: 'o/r', label: 'l', tokenEnv: 'T' }]);
+
+  it('T14: a rollback error does not hide the first error', async () => {
+    const a = new Error('A');
+    const f = fake({ fail: (t) => (/rollback/.test(t) ? new Error('B') : /insert|update/i.test(t) ? a : undefined) });
+    await expect(sync(f)).rejects.toBe(a);
+    expect(f.releaseArgs).toEqual([a]);
+  });
+
+  it('T15: a successful transaction releases with undefined', async () => {
+    const f = fake();
+    await sync(f);
+    expect(f.releaseArgs).toEqual([undefined]);
+  });
+
+  it('T16: a query error with a good rollback is thrown and released', async () => {
+    const a = new Error('A');
+    const f = fake({ fail: (t) => (/insert|update/i.test(t) ? a : undefined) });
+    await expect(sync(f)).rejects.toBe(a);
+    expect(f.releaseArgs).toEqual([a]);
+    expect(f.texts()).toContain('rollback');
   });
 });

@@ -17,7 +17,7 @@ export class SimulatedRunner implements Runner {
     readonly slots: number,
   ) {}
 
-  async start(spec: WorkspaceSpec, emit: Emit): Promise<Workspace> {
+  async start(spec: WorkspaceSpec, emit: Emit, _signal?: AbortSignal): Promise<Workspace> {
     const id = `${this.name}-ws-${++this.counter}`;
     this.workspaces.set(id, { spec, files: new Map() });
     emit('runner', {

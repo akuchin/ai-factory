@@ -3,7 +3,7 @@ import { dirname, posix } from 'node:path';
 import type { Emit } from '@ai-factory/shared';
 import type { ExecOptions, FileBundle, Runner, RunnerHealth, Workspace, WorkspaceSpec } from './types';
 import { packTar, unpackTar } from './tar';
-import { AbortError, errorMessage } from '../util';
+import { AbortError, abortableSleep, errorMessage } from '../util';
 
 const dec = new TextDecoder();
 
@@ -67,7 +67,10 @@ export class DockerRunner implements Runner {
     if (this.host !== 'local') env.DOCKER_HOST = this.host;
     return new Promise((resolve, reject) => {
       if (opts.signal?.aborted) return reject(new AbortError());
-      const child = spawn('docker', args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn('docker', args, {
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
       const out: Buffer[] = [];
       let stderr = '';
       const stdoutLines = opts.onStdout ? lineSplitter(opts.onStdout) : null;
@@ -87,7 +90,11 @@ export class DockerRunner implements Runner {
         opts.signal?.removeEventListener('abort', onAbort);
         stdoutLines?.end();
         stderrLines?.end();
-        resolve({ exitCode: code ?? 1, stdout: new Uint8Array(Buffer.concat(out)), stderr });
+        resolve({
+          exitCode: code ?? 1,
+          stdout: new Uint8Array(Buffer.concat(out)),
+          stderr,
+        });
       });
       child.stdin.on('error', () => undefined);
       if (opts.input) child.stdin.end(opts.input);
@@ -101,7 +108,26 @@ export class DockerRunner implements Runner {
     return r;
   }
 
-  async start(spec: WorkspaceSpec, emit: Emit): Promise<Workspace> {
+  async start(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace> {
+    if (signal?.aborted) throw new AbortError();
+    try {
+      return await this.startRun(spec, emit, signal);
+    } catch (err) {
+      // No signal: the cleanup also runs after a cancel. A cleanup error must not hide the first error.
+      try {
+        await this.removeRun(spec.runId);
+      } catch (cleanupErr) {
+        emit('runner', {
+          type: 'log',
+          level: 'warn',
+          text: `Cannot remove the containers of the failed start: ${errorMessage(cleanupErr)}`,
+        });
+      }
+      throw err;
+    }
+  }
+
+  private async startRun(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace> {
     const name = `factory-${spec.taskId}-${spec.runId.slice(0, 8)}`;
     const labels = ['--label', `${LABEL}=${spec.runId}`, '--label', `ai-factory.task=${spec.taskId}`];
     const args = ['run', '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
@@ -109,12 +135,7 @@ export class DockerRunner implements Runner {
     // "-e NAME" takes the value from the environment of the docker client. The value is not in the arguments.
     for (const key of Object.keys(spec.env)) args.push('--env', key);
     if (spec.docker) {
-      try {
-        await this.startDind(name, labels, emit);
-      } catch (err) {
-        await this.removeRun(spec.runId);
-        throw err;
-      }
+      await this.startDind(name, labels, emit, signal);
       // Literal values: they are not secrets, and DOCKER_HOST must not go to the environment of the docker client.
       args.push(
         '--network',
@@ -132,16 +153,20 @@ export class DockerRunner implements Runner {
       level: 'info',
       text: `Starting container ${name} (image ${spec.image}) on ${this.host}.`,
     });
-    const r = await this.call(args, { env: spec.env });
+    const r = await this.call(args, { env: spec.env, signal });
+    if (signal?.aborted) throw new AbortError();
     if (r.exitCode !== 0) {
-      if (spec.docker) await this.removeRun(spec.runId);
       const hint = /No such image|pull access denied|not found/i.test(r.stderr)
         ? ' Build the image with "pnpm images".'
         : '';
       throw new Error(`Cannot start the container: ${r.stderr.trim()}${hint}`);
     }
     const id = dec.decode(r.stdout).trim().slice(0, 12);
-    emit('runner', { type: 'log', level: 'info', text: `Started container ${id}.` });
+    emit('runner', {
+      type: 'log',
+      level: 'info',
+      text: `Started container ${id}.`,
+    });
     return { id, runner: this.name, runId: spec.runId };
   }
 
@@ -150,26 +175,38 @@ export class DockerRunner implements Runner {
    * The daemon listens on tcp://docker:2375 with no TLS. Only the containers of this network can connect.
    * The images that the tests pull stay in the anonymous volume of the sidecar. "remove" deletes it.
    */
-  private async startDind(name: string, labels: string[], emit: Emit): Promise<void> {
-    emit('runner', { type: 'log', level: 'info', text: `Starting the Docker daemon of the run (${DIND_IMAGE}).` });
-    await this.must(['network', 'create', ...labels, name]);
-    await this.must([
-      'run',
-      '--detach',
-      '--privileged',
-      '--name',
-      `${name}-docker`,
-      ...labels,
-      '--network',
-      name,
-      '--network-alias',
-      DIND_ALIAS,
-      '--env',
-      'DOCKER_TLS_CERTDIR=',
-      DIND_IMAGE,
-    ]);
+  private async startDind(name: string, labels: string[], emit: Emit, signal?: AbortSignal): Promise<void> {
+    emit('runner', {
+      type: 'log',
+      level: 'info',
+      text: `Starting the Docker daemon of the run (${DIND_IMAGE}).`,
+    });
+    await this.must(['network', 'create', ...labels, name], { signal });
+    if (signal?.aborted) throw new AbortError();
+    await this.must(
+      [
+        'run',
+        '--detach',
+        '--privileged',
+        '--name',
+        `${name}-docker`,
+        ...labels,
+        '--network',
+        name,
+        '--network-alias',
+        DIND_ALIAS,
+        '--env',
+        'DOCKER_TLS_CERTDIR=',
+        DIND_IMAGE,
+      ],
+      { signal },
+    );
+    if (signal?.aborted) throw new AbortError();
     for (let i = 0; i < DIND_READY_SECONDS; i++) {
-      const r = await this.call(['exec', `${name}-docker`, 'docker', 'version', '--format', '{{.Server.Version}}']);
+      const r = await this.call(['exec', `${name}-docker`, 'docker', 'version', '--format', '{{.Server.Version}}'], {
+        signal,
+      });
+      if (signal?.aborted) throw new AbortError();
       if (r.exitCode === 0) {
         emit('runner', {
           type: 'log',
@@ -178,7 +215,23 @@ export class DockerRunner implements Runner {
         });
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      // A stopped sidecar never gets ready: do not wait for the limit.
+      let detail = '';
+      try {
+        const s = await this.call(['inspect', '-f', '{{.State.Running}}', `${name}-docker`], { signal });
+        if (signal?.aborted) throw new AbortError();
+        if (s.exitCode !== 0) detail = s.stderr.trim();
+        else if (dec.decode(s.stdout).trim() === 'false') detail = 'The container is not running.';
+        else detail = '';
+        if (s.exitCode === 0 && detail === '') {
+          await abortableSleep(1000, signal);
+          continue;
+        }
+      } catch (err) {
+        if (err instanceof AbortError) throw err;
+        detail = errorMessage(err);
+      }
+      throw new Error(`The Docker daemon of the run stopped before it was ready. ${detail}`.trim());
     }
     throw new Error(`The Docker daemon of the run did not start in ${DIND_READY_SECONDS} s.`);
   }
@@ -218,7 +271,9 @@ export class DockerRunner implements Runner {
   async copyIn(ws: Workspace, files: FileBundle, mode?: number): Promise<void> {
     if (Object.keys(files).length === 0) return;
     // "-a" keeps the owner from the tar headers (uid 1000, the user "agent" of the agent images).
-    await this.must(['cp', '-a', '-', `${ws.id}:${WORK_DIR}`], { input: packTar(files, mode) });
+    await this.must(['cp', '-a', '-', `${ws.id}:${WORK_DIR}`], {
+      input: packTar(files, mode),
+    });
   }
 
   async exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }> {
@@ -303,7 +358,11 @@ export class DockerRunner implements Runner {
   async health(): Promise<RunnerHealth> {
     try {
       const r = await this.call(['version', '--format', '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}']);
-      if (r.exitCode !== 0) return { ok: false, detail: r.stderr.trim() || 'docker version failed' };
+      if (r.exitCode !== 0)
+        return {
+          ok: false,
+          detail: r.stderr.trim() || 'docker version failed',
+        };
       return { ok: true, detail: `Docker ${dec.decode(r.stdout).trim()}` };
     } catch (err) {
       return { ok: false, detail: errorMessage(err) };

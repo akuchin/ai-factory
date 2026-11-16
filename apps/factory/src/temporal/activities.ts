@@ -994,7 +994,7 @@ async function executeInWorkspace(
   branch: string,
 ): Promise<void> {
   const { emit, signal } = control;
-  const workspace = await runner.start(spec, emit);
+  const workspace = await runner.start(spec, emit, control.signal);
   try {
     const result = await agent.run(agentInput, { runner, workspace, emit, signal });
     exec.result = result;
