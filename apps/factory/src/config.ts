@@ -49,6 +49,9 @@ export const COPILOT_MODELS: Record<ModelTier, string> = {
   light: 'claude-haiku-5.5',
 };
 
+/** The IDs of the agents of the factory. main.ts makes one agent for each ID. */
+const AgentId = z.enum(['simulated', 'claude-code', 'copilot-cli']);
+
 const ModelMap = z.partialRecord(z.enum(MODEL_TIERS), z.string().regex(/^[A-Za-z0-9._:\[\]-]+$/, 'use a model alias or a model name'));
 
 const FileSchema = z.object({
@@ -56,8 +59,8 @@ const FileSchema = z.object({
   gitAuthor: GitAuthor,
   pollIntervalSeconds: z.number().int().min(5).default(30),
   checkIntervalSeconds: z.number().int().min(30).default(300),
-  /** The agent of all steps: "simulated", "claude-code", or "copilot-cli". */
-  agent: z.enum(['simulated', 'claude-code', 'copilot-cli']).default('simulated'),
+  /** The agent of all steps: "simulated", "claude-code", or "copilot-cli". A repository can set its own agent. */
+  agent: AgentId.default('simulated'),
   claude: z
     .object({
       /**
@@ -141,6 +144,8 @@ const FileSchema = z.object({
         environment: z.string().optional(),
         /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
         gitAuthor: GitAuthor.optional(),
+        /** The agent of the steps of this repository. Empty: "agent" of the factory. A step in pipeline.yaml can set its own agent. */
+        agent: AgentId.optional(),
         /**
          * More repositories of the task. Each one is a checkout in /work/repo/<path>, on the same task branch.
          * The agent can change them. The factory opens a PR in each repository that has new commits.
@@ -194,6 +199,11 @@ export interface Config extends Omit<FileConfig, 'repositories'> {
   secretEnvNames: string[];
 }
 
+/** The agent of the steps of a repository that pipeline.yaml does not change. */
+export function agentFor(config: Pick<Config, 'agent'>, repo: Pick<RepoConfig, 'agent'>): string {
+  return repo.agent ?? config.agent;
+}
+
 /** Reads factory.yaml and the environment. Token values stay in the environment. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const path = resolve(env.FACTORY_CONFIG ?? 'factory.yaml');
@@ -245,8 +255,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       places.set(name, where);
     }
   }
-  if (parsed.data.agent !== 'simulated' && parsed.data.runners.every((r) => r.type !== 'docker')) {
-    throw new Error(`The configuration file ${path} is not correct: the agent "${parsed.data.agent}" needs a runner of the type "docker".`);
+  const realAgent = [parsed.data.agent, ...repositories.map((r) => r.agent)].find((a) => a && a !== 'simulated');
+  if (realAgent && parsed.data.runners.every((r) => r.type !== 'docker')) {
+    throw new Error(`The configuration file ${path} is not correct: the agent "${realAgent}" needs a runner of the type "docker".`);
   }
   const databaseUrl = env.FACTORY_DATABASE_URL;
   if (!databaseUrl) throw new Error('Set the environment variable FACTORY_DATABASE_URL.');

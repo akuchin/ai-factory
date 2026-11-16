@@ -5,7 +5,7 @@ import { ClaudeCodeAgent } from './agent/claude-code';
 import { CopilotCliAgent } from './agent/copilot-cli';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
-import { loadConfig } from './config';
+import { agentFor, loadConfig } from './config';
 import { migrate } from './db/migrations';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
@@ -48,7 +48,8 @@ async function main() {
 
   const redactor = new Redactor(config.secretEnvNames);
   const github = new GitHubClient(config.github.write);
-  log('main', `Agent: ${config.agent}. GitHub writes: ${config.github.write ? 'on' : 'off'}.`);
+  const repoAgents = config.repositories.filter((r) => r.agent).map((r) => `${r.repo}: ${r.agent}`);
+  log('main', `Agent: ${config.agent}${repoAgents.length ? ` (${repoAgents.join(', ')})` : ''}. GitHub writes: ${config.github.write ? 'on' : 'off'}.`);
   const mirror = new GitMirror(config.dataDir);
   const runners: Runner[] = config.runners.map((r) =>
     r.type === 'docker' ? new DockerRunner(r.name, r.host, r.slots) : new SimulatedRunner(r.name, r.host, r.slots),
@@ -108,7 +109,7 @@ async function main() {
           r.repo,
           await github.check(r, async (text, read) => {
             try {
-              await buildPipeline(text, { defaultAgent: config.agent, agents: Object.keys(agents), readFile: read, source: 'check', grantedSecrets: grantedSecrets(config, r) });
+              await buildPipeline(text, { defaultAgent: agentFor(config, r), agents: Object.keys(agents), readFile: read, source: 'check', grantedSecrets: grantedSecrets(config, r) });
               return null;
             } catch (err) {
               if (err instanceof PipelineError) return err.message;

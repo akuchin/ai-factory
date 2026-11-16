@@ -23,7 +23,7 @@ import type { Agent, AgentInput, AgentResult, RepositoryInput, WithCheckoutInput
 import { buildPipeline, PIPELINE_PATH, PipelineError, specPathFor } from '../pipeline/load';
 import { checkMermaid } from '../pipeline/mermaid';
 import type { Runner, Workspace } from '../runner/types';
-import type { Config } from '../config';
+import { agentFor, type Config } from '../config';
 import type { Store } from '../db/store';
 import { Redactor, RunEventLog, runLogPath } from '../events/log';
 import type { GitMirror } from '../git/mirror';
@@ -164,7 +164,7 @@ export function createActivities(deps: Deps) {
       const text = await reader.read(PIPELINE_PATH);
       try {
         const pipeline = await buildPipeline(text, {
-          defaultAgent: config.agent,
+          defaultAgent: agentFor(config, repo),
           agents: Object.keys(agents),
           readFile: reader.read,
           source: text === null ? 'default' : `${PIPELINE_PATH}@${reader.sha.slice(0, 7)}`,
@@ -189,7 +189,7 @@ export function createActivities(deps: Deps) {
       }
       const { pipeline } = await store.getTaskExtra(task.id);
       const path = specPathFor(pipeline?.specPath ?? '', task.issueNumber, task.title);
-      const codeAgent = agents[pipeline?.code.agent ?? config.agent];
+      const codeAgent = agents[pipeline?.code.agent ?? agentFor(config, repoOf(task.repo))];
       if (!codeAgent?.needsRepository) {
         // The simulated agent has no repository. Only record the approval.
         await store.setApprovedSpec(task.id, input.version, path, 'simulated');

@@ -61,7 +61,8 @@ repositories:
   - repo: akuchin/kknow            # owner/name on GitHub
     tokenEnv: KKNOW_GITHUB_TOKEN   # the NAME of the variable with the GitHub token, not the token
     label: factory                 # the factory takes the issues with this label. Default: factory
-    environment: rust-tauri        # a template from "environments". No value: the image from claude.image
+    environment: rust-tauri        # a template from "environments". No value: the image of the agent
+    agent: copilot-cli             # optional: the agent of this repository. No value: "agent" of the factory
     gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
       name: Your Name
       email: you@example.com
@@ -176,7 +177,7 @@ steps:
 
 | Setting | Meaning |
 |---|---|
-| `agent` | `claude-code`, `copilot-cli`, or `simulated`. The simulated agent needs no tokens and no containers. |
+| `agent` | `claude-code`, `copilot-cli`, or `simulated`. The simulated agent needs no tokens and no containers. `agent` of a repository replaces it for that repository. |
 | `claude.models` | The model of each model level (`x-strong`, `strong`, `base`, `light`) for Claude Code. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. See "Model levels" in `docs/PIPELINE.md`. |
 | `claude.credentialEnv` | The names of the variables with the Claude credentials. The factory gives the first variable that is set to the agent container. |
 | `copilot.models` | The model of each model level for Copilot CLI: a Copilot model ID. The defaults are `claude-opus-5.5` (`x-strong` and `strong`), `claude-sonnet-5.5`, and `claude-haiku-5.5`. |

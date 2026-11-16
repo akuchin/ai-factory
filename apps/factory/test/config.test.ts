@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '../src/config';
+import { agentFor, loadConfig } from '../src/config';
 
 function load(yaml: string) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-config-'));
@@ -61,6 +61,24 @@ repositories:
     expect(() => load(`${base}copilot:\n  model: x\n${repos}`)).toThrow(/model/);
     // A real agent needs a Docker runner.
     expect(() => load(`${base.replace('agent: simulated', 'agent: copilot-cli')}${repos}`)).toThrow(/"copilot-cli" needs a runner/);
+  });
+
+  it('gives a repository its own agent, and the agent of the factory to the other repositories', () => {
+    const docker = 'runners:\n  - { name: local-docker, type: docker }\n';
+    const config = load(`${base}${docker}
+repositories:
+  - repo: org/one
+    tokenEnv: ONE_TOKEN
+  - repo: org/two
+    tokenEnv: TWO_TOKEN
+    agent: copilot-cli
+`);
+    expect(config.agent).toBe('simulated');
+    expect(agentFor(config, config.repositories[0]!)).toBe('simulated');
+    expect(agentFor(config, config.repositories[1]!)).toBe('copilot-cli');
+    // A real agent of one repository needs a Docker runner, as the agent of the factory does.
+    expect(() => load(`${base}repositories:\n  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    agent: copilot-cli\n`)).toThrow(/"copilot-cli" needs a runner/);
+    expect(() => load(`${base}repositories:\n  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    agent: codex\n`)).toThrow(/not correct/);
   });
 
   it('rejects a Git author with no valid email', () => {
