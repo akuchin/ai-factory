@@ -74,6 +74,11 @@ export class ScriptedAgent implements Agent {
   readonly defaultImage = 'gate/scripted';
   constructor(private readonly script: Script) {}
 
+  /** The gate agents use no model. The run saves no model name. */
+  modelFor(): string | null {
+    return null;
+  }
+
   async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
     const { delayMs, ...r } = this.script(input);
     if (delayMs) await new Promise((res) => setTimeout(res, delayMs));
@@ -94,6 +99,11 @@ export class GitEditAgent implements Agent {
   readonly needsRepository = true;
   readonly defaultImage = 'gate/git';
   constructor(private readonly edits: (input: AgentInput) => Record<string, string>) {}
+
+  /** The gate agents use no model. The run saves no model name. */
+  modelFor(): string | null {
+    return null;
+  }
 
   async run(input: AgentInput): Promise<AgentResult> {
     const r = input.repository;
