@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { agentFor, loadConfig } from '../src/config';
+import { AGENT_IDS, agentFor, loadConfig } from '../src/config';
 
 function load(yaml: string) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-config-'));
@@ -22,6 +22,37 @@ environments:
 `;
 
 describe('loadConfig', () => {
+  const oneRepo = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
+  const defaults = {
+    claude: { models: { 'x-strong': 'fable', strong: 'opus', base: 'sonnet', light: 'haiku' }, credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'], image: 'factory/agent-base:1' },
+    github: { write: false },
+    simulation: { stepSeconds: 12 },
+    temporal: { namespace: 'default', taskQueue: 'factory', uiUrl: 'http://localhost:8233' },
+  };
+
+  it('gives the defaults of the settings blocks that factory.yaml does not have', () => {
+    const config = load(`${base}${oneRepo}`);
+    expect(config.claude).toEqual(defaults.claude);
+    expect(config.copilot).toEqual({ ...defaults.claude, models: config.copilot.models, credentialEnv: ['COPILOT_GITHUB_TOKEN'] });
+    expect(Object.keys(config.copilot.models).sort()).toEqual(Object.keys(defaults.claude.models).sort());
+    expect(config.github).toEqual(defaults.github);
+    expect(config.simulation).toEqual(defaults.simulation);
+    expect(config.temporal).toEqual(defaults.temporal);
+  });
+
+  it('fills the other fields of a block that has only some fields', () => {
+    const config = load(`${base}claude: { image: 'custom:1' }\ntemporal: { namespace: n }\n${oneRepo}`);
+    expect(config.claude).toEqual({ ...defaults.claude, image: 'custom:1' });
+    expect(config.temporal).toEqual({ ...defaults.temporal, namespace: 'n' });
+  });
+
+  it('has one list of agent IDs', () => {
+    expect(AGENT_IDS).toEqual(['simulated', 'claude-code', 'copilot-cli']);
+    const runner = 'runners:\n  - { name: d, type: docker }\n';
+    expect(load(`${base.replace('agent: simulated', 'agent: claude-code')}${runner}${oneRepo}`).agent).toBe('claude-code');
+    expect(() => load(`${base.replace('agent: simulated', 'agent: other')}${oneRepo}`)).toThrow();
+  });
+
   it('keeps the Git author of a repository', () => {
     const config = load(`${base}
 repositories:

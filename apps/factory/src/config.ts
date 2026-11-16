@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { parse } from 'yaml';
 import { MODEL_TIERS, type ModelTier } from '@ai-factory/shared';
 import { z } from 'zod';
+import { CLAUDE_TOKEN_ENV } from './agent/claude-code';
+import { COPILOT_TOKEN_ENV } from './agent/copilot-cli';
 
 const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
 const EnvName = z.string().regex(/^[A-Z_][A-Z0-9_]*$/, 'use the name of an environment variable');
@@ -50,7 +52,9 @@ export const COPILOT_MODELS: Record<ModelTier, string> = {
 };
 
 /** The IDs of the agents of the factory. main.ts makes one agent for each ID. */
-const AgentId = z.enum(['simulated', 'claude-code', 'copilot-cli']);
+export const AGENT_IDS = ['simulated', 'claude-code', 'copilot-cli'] as const;
+export type AgentId = (typeof AGENT_IDS)[number];
+const AgentIdSchema = z.enum(AGENT_IDS);
 
 const ModelMap = z.partialRecord(z.enum(MODEL_TIERS), z.string().regex(/^[A-Za-z0-9._:\[\]-]+$/, 'use a model alias or a model name'));
 
@@ -60,7 +64,7 @@ const FileSchema = z.object({
   pollIntervalSeconds: z.number().int().min(5).default(30),
   checkIntervalSeconds: z.number().int().min(30).default(300),
   /** The agent of all steps: "simulated", "claude-code", or "copilot-cli". A repository can set its own agent. */
-  agent: AgentId.default('simulated'),
+  agent: AgentIdSchema.default('simulated'),
   claude: z
     .object({
       /**
@@ -69,13 +73,13 @@ const FileSchema = z.object({
        */
       models: ModelMap.default({}),
       /** The names of the variables with the credentials. The first variable that is set goes to the container. */
-      credentialEnv: z.array(EnvName).min(1).default(['CLAUDE_CODE_OAUTH_TOKEN']),
+      credentialEnv: z.array(EnvName).min(1).default([CLAUDE_TOKEN_ENV]),
       /** The image when the repository has no environment. */
       image: z.string().default('factory/agent-base:1'),
     })
     // strict: the old key "model" gives a clear error, not a silent change of the model.
     .strict()
-    .default({ models: {}, credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'], image: 'factory/agent-base:1' })
+    .prefault({})
     .transform((c) => ({ ...c, models: { ...CLAUDE_MODELS, ...c.models } as Record<ModelTier, string> })),
   copilot: z
     .object({
@@ -88,12 +92,12 @@ const FileSchema = z.object({
        * The names of the variables with the token: a fine-grained personal access token with the account
        * permission "Copilot Requests" only. The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
        */
-      credentialEnv: z.array(EnvName).min(1).default(['COPILOT_GITHUB_TOKEN']),
+      credentialEnv: z.array(EnvName).min(1).default([COPILOT_TOKEN_ENV]),
       /** The image when the repository has no environment. */
       image: z.string().default('factory/agent-base:1'),
     })
     .strict()
-    .default({ models: {}, credentialEnv: ['COPILOT_GITHUB_TOKEN'], image: 'factory/agent-base:1' })
+    .prefault({})
     .transform((c) => ({ ...c, models: { ...COPILOT_MODELS, ...c.models } as Record<ModelTier, string> })),
   github: z
     .object({
@@ -103,7 +107,7 @@ const FileSchema = z.object({
        */
       write: z.boolean().default(false),
     })
-    .default({ write: false }),
+    .prefault({}),
   /**
    * Project secrets: a name and a source. The source is a file on the factory machine or a variable of the factory.
    * The values are not in factory.yaml, the target repository, or the database.
@@ -138,7 +142,7 @@ const FileSchema = z.object({
       /** The average time of one simulated step, in seconds. */
       stepSeconds: z.number().min(1).default(12),
     })
-    .default({ stepSeconds: 12 }),
+    .prefault({}),
   repositories: z
     .array(
       z.object({
@@ -150,7 +154,7 @@ const FileSchema = z.object({
         /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
         gitAuthor: GitAuthor.optional(),
         /** The agent of the steps of this repository. Empty: "agent" of the factory. A step in pipeline.yaml can set its own agent. */
-        agent: AgentId.optional(),
+        agent: AgentIdSchema.optional(),
         /**
          * More repositories of the task. Each one is a checkout in /work/repo/<path>, on the same task branch.
          * The agent can change them. The factory opens a PR in each repository that has new commits.
@@ -176,7 +180,7 @@ const FileSchema = z.object({
       taskQueue: z.string().default('factory'),
       uiUrl: z.string().url().default('http://localhost:8233'),
     })
-    .default({ namespace: 'default', taskQueue: 'factory', uiUrl: 'http://localhost:8233' }),
+    .prefault({}),
 });
 
 export type FileConfig = z.infer<typeof FileSchema>;
@@ -224,7 +228,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const bad = (text: string) => new Error(`The configuration file ${path} is not correct: ${text}`);
   // The variables of the factory itself must not change in the container.
-  const reserved = new Set(['HOME', 'PATH', 'USER', 'COPILOT_GITHUB_TOKEN', ...parsed.data.claude.credentialEnv, ...parsed.data.copilot.credentialEnv]);
+  const reserved = new Set(['HOME', 'PATH', 'USER', COPILOT_TOKEN_ENV, ...parsed.data.claude.credentialEnv, ...parsed.data.copilot.credentialEnv]);
   for (const [name, e] of Object.entries(parsed.data.environments)) {
     for (const secret of [...e.files.map((f) => f.secret), ...Object.values(e.env)]) {
       if (!parsed.data.secrets[secret]) throw bad(`the environment "${name}" uses the secret "${secret}", but "secrets" has no such secret.`);
@@ -279,7 +283,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secretEnvNames: [
       ...new Set([
         ...repositories.flatMap((r) => [r.tokenEnv, ...r.with.map((w) => w.tokenEnv)]),
-        'CLAUDE_CODE_OAUTH_TOKEN',
+        CLAUDE_TOKEN_ENV,
         ...parsed.data.claude.credentialEnv,
         ...parsed.data.copilot.credentialEnv,
         ...Object.values(parsed.data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),

@@ -2,6 +2,9 @@ import { ClaudeStreamParser } from './claude-stream';
 import { type AgentStream, ContainerAgent, type ContainerAgentSettings } from './container-agent';
 import type { AgentInput } from './types';
 
+/** The variable with the Claude Code token. An environment must not set it. */
+export const CLAUDE_TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
+
 /** The settings of Claude Code in factory.yaml. The models are model aliases or full model names. */
 export type ClaudeCodeSettings = ContainerAgentSettings;
 

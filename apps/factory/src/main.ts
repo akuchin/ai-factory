@@ -5,7 +5,7 @@ import { ClaudeCodeAgent } from './agent/claude-code';
 import { CopilotCliAgent } from './agent/copilot-cli';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
-import { loadConfig } from './config';
+import { type AgentId, loadConfig } from './config';
 import { migrate } from './db/migrations';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
@@ -61,7 +61,7 @@ async function main() {
   const pool = new RunnerPool(runners, store);
   // A template with a variable that the catalog does not know stops the start of the factory.
   const prompts = await PromptService.create();
-  const agents: Record<string, Agent> = {
+  const agents: Record<AgentId, Agent> = {
     simulated: new SimulatedAgent(config.simulation.stepSeconds),
     'claude-code': new ClaudeCodeAgent(config.claude, prompts),
     'copilot-cli': new CopilotCliAgent(config.copilot, prompts),
