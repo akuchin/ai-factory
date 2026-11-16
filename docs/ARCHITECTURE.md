@@ -71,7 +71,7 @@ flowchart TB
         http["HTTP server<br/>http/server.ts, Fastify"]
         worker["Temporal worker"]
         wf["taskWorkflow<br/>temporal/workflows.ts"]
-        act["Activities<br/>temporal/activities.ts"]
+        act["Activities<br/>temporal/activities.ts<br/>agent-step.ts, task.ts, pull-request.ts"]
         pipe["Pipeline loader<br/>pipeline/load.ts"]
         mmd["Mermaid check<br/>pipeline/mermaid.ts"]
         agents["Agents<br/>ClaudeCodeAgent, SimulatedAgent"]

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EventBody, EventSource } from '@ai-factory/shared';
+import type { AgentResult } from '../src/agent/types';
 import { SecretError } from '../src/secrets';
 import { decideAbort, describeInput, inputParts, parseCheckFindings } from '../src/temporal/activities';
 
@@ -37,8 +38,9 @@ describe('describeInput', () => {
 
 describe('decideAbort', () => {
   const step = { maxSeconds: 600, maxCostUsd: 2.5 };
-  const decide = (reason: Parameters<typeof decideAbort>[0], thrown: unknown = null, hasResult = true) =>
-    decideAbort(reason, thrown, hasResult, step);
+  const result = { outcome: 'succeeded', summary: 'Done.' } as AgentResult;
+  const decide = (reason: Parameters<typeof decideAbort>[0], thrown: unknown = null, r: AgentResult | null = result) =>
+    decideAbort(reason, thrown, r, step);
 
   it('maps each reason', () => {
     expect(decide('stop')).toEqual({ kind: 'cancel' });
@@ -53,16 +55,16 @@ describe('decideAbort', () => {
   });
 
   it('gives a secret error as a result', () => {
-    expect(decide(null, new SecretError('bad secret'), false)).toEqual({ kind: 'secret', error: 'bad secret' });
+    expect(decide(null, new SecretError('bad secret'), null)).toEqual({ kind: 'secret', error: 'bad secret' });
   });
 
   it('gives an infrastructure error for another error or no result', () => {
     expect(decide(null, new Error('boom'))).toEqual({ kind: 'infra', error: 'Infrastructure error: boom' });
-    expect(decide(null, null, false)).toMatchObject({ kind: 'infra' });
+    expect(decide(null, null, null)).toMatchObject({ kind: 'infra' });
   });
 
   it('continues with a normal result', () => {
-    expect(decide(null)).toEqual({ kind: 'continue' });
+    expect(decide(null)).toEqual({ kind: 'continue', result });
   });
 });
 

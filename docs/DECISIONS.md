@@ -1246,3 +1246,15 @@ Date: 2026-11-16.
 - The comments in configuration examples (`factory.example.yaml`, `compose.yaml`) stay. They tell a person how to set a value.
 - `.ai-factory/` did not change in the cleanup task, because only a person changes that folder.
 - No linter rule finds such comments. A review finds them.
+
+## Activities by concern
+
+Date: 2026-11-16. Issue: #39.
+
+- The code of the activities is in modules in `apps/factory/src/temporal/`: `deps`, `run-control`, `check`, `status`, `pull-request`, `agent-input`, `step-result`, `agent-step`, and `task`. `createActivities` in `activities.ts` only joins them. `activities.ts` re-exports the names that other files import.
+  - A function that needs a service gets `deps: Deps` (or a part of it) as a parameter. A module keeps no state at module level, except constants.
+  - No file in this folder has more than about 300 lines.
+- The agent run returns its result. `runInSlot` and `executeInWorkspace` return a `RunAttempt` (`result`, `checkResult`, `baseSha`, `error`) and do not write into an object of the caller. `runInSlot` does not throw, so the run record still gets the model of the agent result after a failed check.
+- `decideAbort` gets the agent result (or `null`). The `continue` decision carries it.
+- Only `runAgentStep` calls `startControl` and `control.dispose()`. This is the rule of #29.
+- New tests cover `commitSpec`, `openPullRequest`, and the announcement of the PR (`test/pull-request.test.ts`).

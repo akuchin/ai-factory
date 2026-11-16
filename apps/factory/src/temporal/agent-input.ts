@@ -1,0 +1,183 @@
+import type { Emit, PipelineCheck, PipelineStep } from '@ai-factory/shared';
+import type { Agent, AgentInput, RepositoryInput, WithCheckoutInput } from '../agent/types';
+import type { RepoConfig } from '../config';
+import type { MirrorRepo } from '../git/mirror';
+import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
+import { branchFor, dec, type Deps, type StepInput, type Task } from './deps';
+
+export interface RunContext {
+  input: StepInput;
+  task: Task;
+  repo: RepoConfig;
+  agent: Agent;
+  base: Pick<AgentInput, 'taskId' | 'runId' | 'step' | 'round' | 'attempt' | 'previousOutcomes' | 'issue'>;
+  modelTier: NonNullable<PipelineStep['model']>;
+  model: string | null;
+}
+
+export interface CollectedInputs {
+  checkpoint: { version: number; content: Uint8Array } | null;
+  spec: { version: number; content: string } | null;
+  comments: { id: number; blockText: string; body: string; author: string }[];
+  problem: string | null;
+  specBase: { old: string; current: string } | null;
+  check: PipelineCheck | null;
+  prepare: AgentInput['prepare'];
+}
+
+/** "main at abc1234, branch factory/5 (new). Bundle: 1.2 MB." */
+function describeCheckout(
+  f: { defaultBranch: string; baseSha: string; tip: string | null; bundle: Uint8Array },
+  branch: string,
+): string {
+  const tip = f.tip ? `at ${f.tip.slice(0, 7)}` : '(new)';
+  const mb = (f.bundle.length / 1024 / 1024).toFixed(1);
+  return `${f.defaultBranch} at ${f.baseSha.slice(0, 7)}, branch ${branch} ${tip}. Bundle: ${mb} MB.`;
+}
+
+/** The container gets only a bundle and no GitHub token. */
+export async function prepareRepository(
+  { config, mirror }: Deps,
+  repo: RepoConfig,
+  task: Task,
+  emit: Emit,
+): Promise<RepositoryInput> {
+  const branch = branchFor(task.issueNumber);
+  const bundleFor = async (m: MirrorRepo) => {
+    const { defaultBranch, baseSha } = await mirror.fetch(m);
+    const tip = await mirror.tip(m.repo, branch);
+    const bundle = await mirror.bundle(m.repo, [
+      `refs/remotes/origin/${defaultBranch}`,
+      ...(tip ? [`refs/heads/${branch}`] : []),
+    ]);
+    return { defaultBranch, baseSha, tip, bundle };
+  };
+  const main = await bundleFor(repo);
+  const withCheckouts: WithCheckoutInput[] = [];
+  for (const w of repo.with) {
+    const f = await bundleFor(w);
+    withCheckouts.push({
+      repo: w.repo,
+      path: w.path,
+      bundle: f.bundle,
+      defaultBranch: f.defaultBranch,
+      baseSha: f.baseSha,
+      branchTip: f.tip,
+    });
+    emit('factory', {
+      type: 'log',
+      level: 'info',
+      text: `With ${w.repo} in /work/repo/${w.path}: ${describeCheckout(f, branch)}`,
+    });
+  }
+  emit('factory', { type: 'log', level: 'info', text: `Repository: ${describeCheckout(main, branch)}` });
+  return {
+    bundle: main.bundle,
+    defaultBranch: main.defaultBranch,
+    baseSha: main.baseSha,
+    branch,
+    branchTip: main.tip,
+    gitAuthor: repo.gitAuthor ?? config.gitAuthor,
+    with: withCheckouts,
+  };
+}
+
+/** The factory reads the secrets in each run, so a new file works with no restart. */
+export function loadSecrets(
+  { config, redactor }: Deps,
+  repo: RepoConfig,
+  step: PipelineStep,
+  agent: Agent,
+  emit: Emit,
+) {
+  const secrets = agent.needsRepository ? resolveStepSecrets(config, repo, step) : NO_SECRETS;
+  for (const f of secrets.files) redactor.add(secretValues(dec.decode(f.content)));
+  for (const v of Object.values(secrets.env)) redactor.add(secretValues(v));
+  if (secrets.files.length || Object.keys(secrets.env).length) {
+    emit('factory', { type: 'log', level: 'info', text: `Project secrets: ${describeSecrets(secrets)}.` });
+  }
+  return secrets;
+}
+
+/** It marks the comments as sent. */
+export async function collectInputs(
+  { store }: Deps,
+  run: RunContext,
+  baseSha: string | null,
+): Promise<CollectedInputs> {
+  const { input, base } = run;
+  const { taskId, step } = base;
+  const checkpoint = await store.latestCheckpoint(taskId);
+  const lastSpec = (await store.listSpecVersions(taskId)).at(-1) ?? null;
+  // A new spec run gets no spec. A revision gets the last version. Other steps get the approved spec.
+  const spec = step.role === 'spec' && (input.specMode ?? 'new') === 'new' ? null : lastSpec;
+  const comments = step.role === 'spec' && input.specMode === 'revise' ? await store.openComments(taskId) : [];
+  await store.markCommentsSent(
+    comments.map((c) => c.id),
+    base.runId,
+  );
+  const problem =
+    step.role === 'spec' && input.specMode === 'problem'
+      ? ((await store.latestProblem(taskId))?.content ?? null)
+      : null;
+  const specBase =
+    step.role === 'spec' && spec && lastSpec?.baseSha && baseSha && lastSpec.baseSha !== baseSha
+      ? { old: lastSpec.baseSha, current: baseSha }
+      : null;
+  const check = step.role === 'code' ? (input.check ?? null) : null;
+  // A task from before the prepare setting has no value.
+  const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
+  return { checkpoint, spec, comments, problem, specBase, check, prepare };
+}
+
+export function describeInput(parts: string[]): string {
+  return `Input: ${parts.join(', ')}.`;
+}
+
+export function inputParts(
+  c: {
+    checkpoint: { version: number } | null;
+    spec: { version: number } | null;
+    comments: unknown[];
+    problem: string | null;
+    specBase: { old: string } | null;
+    check: { source: string } | null;
+    prepare: { source: string } | null;
+  },
+  input: { findings: unknown[]; instruction?: string | null },
+): string[] {
+  return [
+    'issue text',
+    c.checkpoint ? `checkpoint v${c.checkpoint.version}` : 'no checkpoint',
+    c.spec ? `spec v${c.spec.version}` : 'no spec',
+    ...(input.findings.length ? [`${input.findings.length} findings`] : []),
+    ...(c.comments.length ? [`${c.comments.length} comments`] : []),
+    ...(c.problem ? ['problem report'] : []),
+    ...(input.instruction ? ['instruction of a person'] : []),
+    ...(c.check ? [`check (${c.check.source})`] : []),
+    ...(c.prepare ? [`prepare (${c.prepare.source})`] : []),
+    ...(c.specBase ? [`base moved from ${c.specBase.old.slice(0, 7)}`] : []),
+  ];
+}
+
+export function buildAgentInput(
+  run: RunContext,
+  c: CollectedInputs,
+  secrets: AgentInput['secrets'],
+  repository: RepositoryInput | undefined,
+): AgentInput {
+  return {
+    ...run.base,
+    checkpoint: c.checkpoint?.content ?? null,
+    findings: run.input.findings,
+    spec: c.spec?.content ?? null,
+    comments: c.comments.map((x) => ({ id: x.id, blockText: x.blockText, body: x.body, author: x.author })),
+    problem: c.problem,
+    specBase: c.specBase,
+    instruction: run.input.instruction ?? null,
+    check: c.check ? { script: c.check.script } : null,
+    prepare: run.agent.needsRepository ? c.prepare : null,
+    secrets,
+    repository,
+  };
+}

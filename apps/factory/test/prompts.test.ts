@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AGENT_OUTPUTS, agentInputs, inputBundle, SCRIPT_OUTPUTS } from '../src/agent/container-agent';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
@@ -200,8 +200,15 @@ describe('prompt templates', () => {
     it('has each file in /work/out that the code reads in the table', () => {
       const known = new Set([...Object.values(AGENT_OUTPUTS).flat(), ...SCRIPT_OUTPUTS]);
       const read = new Set<string>();
-      for (const file of ['../src/agent/container-agent.ts', '../src/temporal/activities.ts']) {
-        const code = readFileSync(new URL(file, import.meta.url), 'utf8');
+      const temporal = new URL('../src/temporal/', import.meta.url);
+      const files = [
+        new URL('../src/agent/container-agent.ts', import.meta.url),
+        ...readdirSync(temporal)
+          .filter((f) => f.endsWith('.ts'))
+          .map((f) => new URL(f, temporal)),
+      ];
+      for (const file of files) {
+        const code = readFileSync(file, 'utf8');
         for (const m of code.matchAll(/\['out\/([\w.-]+)'\]/g)) read.add(m[1]!);
       }
       expect(read.size).toBeGreaterThan(5);

@@ -1,0 +1,254 @@
+import { randomUUID } from 'node:crypto';
+import { basename, dirname } from 'node:path';
+import { Context } from '@temporalio/activity';
+import { ApplicationFailure } from '@temporalio/common';
+import { DEFAULT_MODEL_TIER, type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
+import type { Agent, AgentInput, AgentResult } from '../agent/types';
+import { type Redactor, RunEventLog, runLogPath } from '../events/log';
+import type { Runner, WorkspaceSpec } from '../runner/types';
+import type { RunnerPool } from '../runner/pool';
+import { errorMessage, log } from '../util';
+import {
+  buildAgentInput,
+  collectInputs,
+  describeInput,
+  inputParts,
+  loadSecrets,
+  prepareRepository,
+  type RunContext,
+} from './agent-input';
+import { runCheck } from './check';
+import { branchFor, type CheckResult, type Deps, repoOf, requireTask, type StepResult, type StepInput } from './deps';
+import { classifyAbort, makeFinish, type RunControl, startControl } from './run-control';
+import { keepsWork, persistResult, readEvidence, type SavedResult } from './step-result';
+
+export interface RunAttempt {
+  result: AgentResult | null;
+  checkResult: CheckResult | null;
+  baseSha: string | null;
+  /** null: no error. */
+  error: unknown;
+}
+
+export function closeInterruptedLogs(paths: string[], redactor: Redactor): void {
+  for (const path of paths) {
+    const taskId = Number(basename(dirname(path)));
+    const runId = basename(path, '.jsonl');
+    new RunEventLog(path, taskId, runId, redactor).emit('factory', {
+      type: 'run.finished',
+      outcome: 'interrupted',
+      durationMs: 0,
+      usage: ZERO_USAGE,
+      error: 'The factory stopped during the run. Temporal starts the step again.',
+    });
+  }
+}
+
+/** The caller owns the timers. */
+async function withRunnerSlot<T>(
+  { pool }: Deps,
+  ctx: Context,
+  run: RunContext,
+  control: RunControl,
+  fn: (runner: Runner) => Promise<T>,
+): Promise<T> {
+  let lease: Awaited<ReturnType<RunnerPool['acquire']>> | null = null;
+  try {
+    control.emit('factory', { type: 'log', level: 'info', text: `Waiting for a free runner slot.` });
+    lease = await pool.acquire(
+      control.signal,
+      () => ctx.heartbeat({ runId: run.base.runId }),
+      (r) => (run.agent.needsRepository ? r.type === 'docker' : true),
+    );
+    return await fn(lease.runner);
+  } finally {
+    await lease?.release();
+  }
+}
+
+async function executeInWorkspace(o: {
+  runner: Runner;
+  spec: WorkspaceSpec;
+  agentInput: AgentInput;
+  agent: Agent;
+  check: PipelineCheck | null;
+  control: RunControl;
+  baseSha: string | null;
+  branch: string;
+}): Promise<Omit<RunAttempt, 'baseSha'>> {
+  const { runner, agentInput, agent, check, control } = o;
+  const { emit, signal } = control;
+  let result: AgentResult | null = null;
+  let checkResult: CheckResult | null = null;
+  try {
+    const workspace = await runner.start(o.spec, emit, signal);
+    try {
+      result = await agent.run(agentInput, { runner, workspace, emit, signal });
+      if (check && result.outcome === 'succeeded' && !signal.aborted) {
+        checkResult = await runCheck(runner, workspace, check, {
+          baseSha: o.baseSha ?? '',
+          branch: o.branch,
+          round: agentInput.round,
+          issueBody: agentInput.issue.body,
+          signal,
+          emit,
+        });
+      } else if (agentInput.step.role === 'code' && !check && result.outcome === 'succeeded') {
+        emit('factory', {
+          type: 'log',
+          level: 'info',
+          text: 'The pipeline has no check. The factory uses the result of the agent.',
+        });
+      }
+    } finally {
+      await runner.remove(workspace).catch((err) => log('runner', `remove failed: ${errorMessage(err)}`));
+      emit('runner', { type: 'log', level: 'info', text: `Removed workspace ${workspace.id}.` });
+    }
+  } catch (error) {
+    return { result, checkResult, error };
+  }
+  return { result, checkResult, error: null };
+}
+
+/** It does not throw: the caller needs the parts that were ready before an error. */
+async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: RunControl): Promise<RunAttempt> {
+  const { input, task, repo, agent, base } = run;
+  const { emit } = control;
+  let baseSha: string | null = null;
+  let attempt: Omit<RunAttempt, 'baseSha'> = { result: null, checkResult: null, error: null };
+  try {
+    const repository = agent.needsRepository ? await prepareRepository(deps, repo, task, emit) : undefined;
+    baseSha = repository?.baseSha ?? null;
+    const secrets = loadSecrets(deps, repo, base.step, agent, emit);
+    attempt = await withRunnerSlot(deps, ctx, run, control, async (runner) => {
+      await deps.store.setRunRunner(base.runId, runner.name);
+      emit('factory', {
+        type: 'run.started',
+        step: base.step.name,
+        role: base.step.role,
+        agent: agent.id,
+        runner: runner.name,
+        round: base.round,
+        attempt: base.attempt,
+        modelTier: run.modelTier,
+        model: run.model,
+      });
+      const inputs = await collectInputs(deps, run, baseSha);
+      emit('factory', { type: 'log', level: 'info', text: describeInput(inputParts(inputs, input)) });
+      const environment = repo.environment ? deps.config.environments[repo.environment] : undefined;
+      const spec: WorkspaceSpec = {
+        taskId: base.taskId,
+        runId: base.runId,
+        image: environment?.image ?? agent.defaultImage,
+        env: {},
+        volumes: environment?.volumes ?? [],
+        docker: environment?.docker ?? false,
+      };
+      return executeInWorkspace({
+        runner,
+        spec,
+        agentInput: buildAgentInput(run, inputs, secrets, repository),
+        agent,
+        check: inputs.check,
+        control,
+        baseSha,
+        branch: branchFor(task.issueNumber),
+      });
+    });
+  } catch (error) {
+    return { ...attempt, baseSha, error };
+  }
+  return { ...attempt, baseSha };
+}
+
+export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepResult> {
+  const { config, store, github, agents, redactor } = deps;
+  const ctx = Context.current();
+  const { taskId, step, round } = input;
+
+  const task = await requireTask(store, taskId);
+  const repo = repoOf(config, task.repo);
+  const agent = agents[step.agent];
+  if (!agent) throw ApplicationFailure.nonRetryable(`The agent "${step.agent}" does not exist.`);
+
+  closeInterruptedLogs(await store.markInterrupted(taskId, step.name), redactor);
+  const previousOutcomes = await store.previousOutcomes(taskId, step.name);
+
+  // Each run reads the current issue text. The factory saves the text that the run used.
+  const issue = await github.issueSnapshot(repo, task.issueNumber);
+
+  const runId = randomUUID();
+  const logPath = runLogPath(config.dataDir, taskId, runId);
+  const events = new RunEventLog(logPath, taskId, runId, redactor);
+  const attemptNumber = previousOutcomes.length + 1;
+  // A task from before the model levels has steps with no level.
+  const modelTier = step.model ?? DEFAULT_MODEL_TIER;
+  const model = agent.modelFor(modelTier);
+  await store.startRun({
+    id: runId,
+    taskId,
+    step: step.name,
+    role: step.role,
+    round,
+    attempt: attemptNumber,
+    agent: agent.id,
+    modelTier,
+    model,
+    issueSnapshot: issue,
+    logPath,
+  });
+
+  const started = Date.now();
+  const control = startControl(ctx, step, events, runId);
+  try {
+    const base = { taskId, runId, step, round, attempt: attemptNumber, previousOutcomes, issue };
+    const attempt = await runInSlot(deps, ctx, { input, task, repo, agent, base, modelTier, model }, control);
+    control.stopTimeLimit();
+
+    const finish = makeFinish(store, runId, control, Date.now() - started, attempt.result?.model);
+    const verdict = await classifyAbort(step, control, attempt.error, attempt.result, finish);
+    if ('done' in verdict) return verdict.done;
+    const { result } = verdict;
+
+    let saved: SavedResult;
+    try {
+      saved = await persistResult(deps, {
+        task,
+        repo,
+        step,
+        runId,
+        result,
+        checkResult: attempt.checkResult,
+        baseSha: attempt.baseSha,
+        emit: control.emit,
+      });
+    } catch (err) {
+      await finish('failed', 'failed', { error: `Cannot save the result: ${errorMessage(err)}` });
+      throw err;
+    }
+
+    if (keepsWork(result) && result.checkpoint) {
+      const version = await store.saveCheckpoint(taskId, runId, result.checkpoint);
+      control.emit('factory', { type: 'log', level: 'info', text: `Saved checkpoint v${version}.` });
+    }
+    await finish(result.outcome === 'succeeded' ? 'succeeded' : 'failed', result.outcome, {
+      summary: result.summary,
+      error: result.error,
+      findings: saved.findings,
+      usage: result.usage,
+      evidence: readEvidence(deps, result, step.role),
+    });
+    return {
+      step: step.name,
+      outcome: result.outcome,
+      summary: result.summary,
+      findings: saved.findings,
+      error: result.error,
+      checkFailed: attempt.checkResult ? !attempt.checkResult.passed : undefined,
+      specVersion: saved.specVersion,
+      mermaidErrors: saved.specVersion !== undefined ? saved.mermaidErrors.length : undefined,
+    };
+  } finally {
+    control.dispose();
+  }
+}

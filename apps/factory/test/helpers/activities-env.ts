@@ -113,7 +113,14 @@ export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
 }
 
 /** A method that the in-memory Store does not have stops the test with its name. */
-function memoryStore(issue: IssueSnapshot, save: { delayMs?: number; fails?: boolean } = {}) {
+function memoryStore(
+  issue: IssueSnapshot,
+  save: { delayMs?: number; fails?: boolean } = {},
+  extra: { pipeline: Pipeline | null; approvedSpec: { version: number; path: string } | null } = {
+    pipeline: null,
+    approvedSpec: null,
+  },
+) {
   const task = {
     id: 1,
     repo: REPO,
@@ -130,9 +137,22 @@ function memoryStore(issue: IssueSnapshot, save: { delayMs?: number; fails?: boo
   const problems: string[] = [];
   const checkpoints: Uint8Array[] = [];
   const branches: { branch: string; head: string }[] = [];
+  const approved: { version: number; path: string; sha: string }[] = [];
+  const prs: { number: number; url: string }[] = [];
+  const statusLabels: string[] = [];
+  const taskRepos: { repo: string; branch: string }[] = [];
   const impl: Record<string, (...a: any[]) => unknown> = {
     getTask: async () => ({ ...task }),
-    getTaskExtra: async () => ({ pipeline: null, specChanges: 0, approvedSpec: null }),
+    getTaskExtra: async () => ({ specChanges: 0, ...extra }),
+    latestSpec: async () => specs.at(-1) ?? null,
+    setApprovedSpec: async (_id: number, version: number, path: string, sha: string) =>
+      void approved.push({ version, path, sha }),
+    listTaskRepos: async () => taskRepos,
+    listRuns: async () => [],
+    listProblems: async () => [],
+    setTaskPr: async (_id: number, number: number, url: string) => void prs.push({ number, url }),
+    setStatusLabel: async (_id: number, label: string) => void statusLabels.push(label),
+    setTaskRepoPr: async () => undefined,
     markInterrupted: async () => [],
     previousOutcomes: async (_id: number, step: string) =>
       runs.filter((r) => r.step === step).map((r) => r.state as RunState),
@@ -158,7 +178,11 @@ function memoryStore(issue: IssueSnapshot, save: { delayMs?: number; fails?: boo
     addComment: async (c: { body: string; blockId: string }) => void comments.push(c),
     addProblem: async (_id: number, _run: string, content: string) => void problems.push(content),
     saveCheckpoint: async (_id: number, _run: string, content: Uint8Array) => checkpoints.push(content),
-    setTaskBranch: async (_id: number, branch: string, head: string) => void branches.push({ branch, head }),
+    setTaskBranch: async (_id: number, branch: string, head: string) => {
+      task.branch = branch;
+      task.headSha = head;
+      branches.push({ branch, head });
+    },
     notify: async () => undefined,
     setRunnerBusy: async () => undefined,
   };
@@ -171,7 +195,7 @@ function memoryStore(issue: IssueSnapshot, save: { delayMs?: number; fails?: boo
       return fn;
     },
   });
-  return { store, runs, specs, comments, problems, checkpoints, branches };
+  return { store, runs, specs, comments, problems, checkpoints, branches, approved, prs, statusLabels, extra };
 }
 
 export interface ActivityEnvOptions {
@@ -184,6 +208,30 @@ export interface ActivityEnvOptions {
   /** A spec save (`Store.saveSpec`) that waits this time. It makes `persistResult` slow. */
   saveDelayMs?: number;
   saveFails?: boolean;
+  /** Replaces fields of the fake GitHub client. */
+  github?: Record<string, unknown>;
+  pipeline?: Pipeline;
+}
+
+export interface GitHubCalls {
+  setStatusLabel: unknown[][];
+  comment: unknown[][];
+  upsertPullRequest: { head: string; base: string; title: string; body: string; draft: boolean }[];
+}
+
+/** `created` is the value that `upsertPullRequest` gives back. */
+export function recordingGitHub(o: { created?: boolean } = {}) {
+  const calls: GitHubCalls = { setStatusLabel: [], comment: [], upsertPullRequest: [] };
+  const github = {
+    write: true,
+    setStatusLabel: async (...a: unknown[]) => void calls.setStatusLabel.push(a),
+    comment: async (...a: unknown[]) => void calls.comment.push(a),
+    upsertPullRequest: async (_r: unknown, pr: GitHubCalls['upsertPullRequest'][number]) => {
+      calls.upsertPullRequest.push(pr);
+      return { number: 7, url: `https://github.com/${REPO}/pull/7`, created: o.created ?? true };
+    },
+  };
+  return { github, calls };
 }
 
 /** Only GitHub and PostgreSQL are fakes. */
@@ -236,15 +284,21 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     write: false,
     issueSnapshot: async () => ({ ...issue }),
     defaultBranchReader: async () => ({ sha: git(work, 'rev-parse', 'HEAD').trim(), read: async () => null }),
+    ...opts.github,
   };
-  const mem = memoryStore(issue, { delayMs: opts.saveDelayMs, fails: opts.saveFails });
+  const mem = memoryStore(
+    issue,
+    { delayMs: opts.saveDelayMs, fails: opts.saveFails },
+    { pipeline: opts.pipeline ?? null, approvedSpec: null },
+  );
   const runner = opts.runner ?? (opts.docker ? dockerLikeRunner() : new SimulatedRunner('test-sim', 'local', 2));
   const agents: Record<string, Agent> = { simulated: new SimulatedAgent(0), ...opts.agents };
+  const mirror = new GitMirror(config.dataDir, processEnv, () => origin);
   const activities = createActivities({
     config,
     store: mem.store as never,
     github: github as never,
-    mirror: new GitMirror(config.dataDir, processEnv, () => origin),
+    mirror,
     pool: new RunnerPool([runner], mem.store as never),
     agents,
     redactor: new Redactor([]),
@@ -273,6 +327,9 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   return {
     ...mem,
     env,
+    activities,
+    origin,
+    mirrorPath: mirror.path(REPO),
     heartbeats,
     run,
     stepInput,

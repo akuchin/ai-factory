@@ -1,0 +1,158 @@
+import { type Emit, type Finding, type MermaidError, type PipelineStep, splitBlocks } from '@ai-factory/shared';
+import type { AgentResult } from '../agent/types';
+import type { RepoConfig } from '../config';
+import type { MirrorRepo } from '../git/mirror';
+import { checkMermaid } from '../pipeline/mermaid';
+import { errorMessage } from '../util';
+import { branchFor, type CheckResult, dec, type Deps, PROTECTED_PATHS, type Task } from './deps';
+
+/** In characters. A GitHub PR body has a limit of 65536 characters. */
+const EVIDENCE_MAX = 20_000;
+
+export interface SavedResult {
+  findings: Finding[];
+  specVersion: number | undefined;
+  mermaidErrors: MermaidError[];
+}
+
+/** A blocked code run keeps its commits: the person decides about the spec later. */
+export const keepsWork = (result: AgentResult) => result.outcome === 'succeeded' || result.outcome === 'blocked';
+
+function protectedFinding(bad: string[]): Finding {
+  return {
+    source: 'factory',
+    severity: 'blocking',
+    title: 'The agent changed protected files',
+    detail:
+      `Remove the changes in these files from the branch: ${bad.join(', ')}. ` +
+      `The agents must not change ${PROTECTED_PATHS.join(' or ')}.`,
+  };
+}
+
+function splitBlocksSafe(markdown: string) {
+  try {
+    return splitBlocks(markdown);
+  } catch {
+    return [];
+  }
+}
+
+export async function persistResult(
+  deps: Deps,
+  p: {
+    task: Task;
+    repo: RepoConfig;
+    step: PipelineStep;
+    runId: string;
+    result: AgentResult;
+    checkResult: CheckResult | null;
+    baseSha: string | null;
+    emit: Emit;
+  },
+): Promise<SavedResult> {
+  const { store } = deps;
+  const { task, step, result, emit } = p;
+  const findings = [...result.findings];
+  const bad = keepsWork(result) ? await importBranches(deps, task, p.repo, result, emit) : [];
+  if (bad.length) {
+    const f = protectedFinding(bad);
+    findings.push(f);
+    emit('factory', { type: 'finding', finding: f });
+  }
+  if (p.checkResult && !p.checkResult.passed) findings.push(...p.checkResult.findings);
+
+  let saved: Omit<SavedResult, 'findings'> = { specVersion: undefined, mermaidErrors: [] };
+  const specFile = result.outputs['out/spec.md'];
+  if (result.outcome === 'succeeded' && step.role === 'spec' && specFile) {
+    saved = await saveSpecOutput(deps, task.id, p.runId, dec.decode(specFile), p.baseSha, result.replies ?? [], emit);
+  }
+  if (result.outcome === 'blocked' && step.role === 'code') {
+    await store.addProblem(task.id, p.runId, result.problem ?? result.error ?? 'The agent gave no report.');
+    emit('factory', {
+      type: 'log',
+      level: 'warn',
+      text: 'Saved the problem report. The task needs a decision about the spec.',
+    });
+  }
+  return { findings, ...saved };
+}
+
+/** Returns the changed protected files. */
+async function importBranches(
+  { mirror, store }: Deps,
+  task: Task,
+  repo: RepoConfig,
+  result: AgentResult,
+  emit: Emit,
+): Promise<string[]> {
+  const branch = branchFor(task.issueNumber);
+  const targets: { m: MirrorRepo; prefix: string; bundle: Uint8Array | undefined; main: boolean }[] = [
+    { m: repo, prefix: '', bundle: result.branchBundle, main: true },
+    ...repo.with.map((w) => ({ m: w, prefix: `${w.path}/`, bundle: result.withBundles?.[w.repo], main: false })),
+  ];
+  const bad: string[] = [];
+  for (const x of targets) {
+    if (!x.bundle) continue;
+    const head = await mirror.importBranch(x.m.repo, x.bundle, branch);
+    if (x.main) await store.setTaskBranch(task.id, branch, head);
+    else await store.setTaskRepoBranch(task.id, x.m.repo, branch, head);
+    emit('factory', {
+      type: 'log',
+      level: 'info',
+      text: `Took the commits of the agent: ${branch} of ${x.m.repo} is at ${head.slice(0, 7)}.`,
+    });
+    const { defaultBranch } = await mirror.fetch(x.m);
+    const changed = await mirror.changedFiles(x.m.repo, `refs/remotes/origin/${defaultBranch}`, branch);
+    bad.push(...changed.filter((f) => PROTECTED_PATHS.some((p) => f.startsWith(p))).map((f) => `${x.prefix}${f}`));
+  }
+  return bad;
+}
+
+async function saveSpecOutput(
+  { store }: Deps,
+  taskId: number,
+  runId: string,
+  content: string,
+  baseSha: string | null,
+  replies: { id: number; reply: string }[],
+  emit: Emit,
+): Promise<{ specVersion: number; mermaidErrors: MermaidError[] }> {
+  let mermaidErrors: MermaidError[] = [];
+  try {
+    mermaidErrors = await checkMermaid(content);
+  } catch (err) {
+    emit('factory', { type: 'log', level: 'warn', text: `Cannot check the Mermaid diagrams: ${errorMessage(err)}` });
+  }
+  const specVersion = await store.saveSpec(taskId, runId, content, { baseSha, mermaidErrors });
+  await store.applyReplies(runId, specVersion, new Map(replies.map((r) => [r.id, r.reply])));
+  for (const e of mermaidErrors) {
+    const block = splitBlocksSafe(content).find((b) => b.id === e.blockId);
+    await store.addComment({
+      taskId,
+      version: specVersion,
+      blockId: e.blockId,
+      blockText: block?.text ?? '',
+      body: `Diagram ${e.index} is not correct Mermaid. Fix the syntax.\n\n${e.message}`,
+      author: 'factory',
+    });
+  }
+  const mermaidNote = mermaidErrors.length
+    ? ` ${mermaidErrors.length} Mermaid diagrams are not correct. The factory added comments.`
+    : '';
+  emit('factory', {
+    type: 'log',
+    level: mermaidErrors.length ? 'warn' : 'info',
+    text: `Saved spec v${specVersion}.${mermaidNote}`,
+  });
+  return { specVersion, mermaidErrors };
+}
+
+/** The evidence goes to the PR, so the log rules for secrets apply to it too. */
+export function readEvidence({ redactor }: Deps, result: AgentResult, role: PipelineStep['role']): string | undefined {
+  const file = role === 'code' || role === 'qa' ? result.outputs['out/evidence.md'] : undefined;
+  if (!file) return undefined;
+  const text = redactor.redact(dec.decode(file));
+  return text.length > EVIDENCE_MAX
+    ? `${text.slice(0, EVIDENCE_MAX)}\n\n(The factory cut the evidence at ${EVIDENCE_MAX} characters.)`
+    : text;
+}
