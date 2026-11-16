@@ -663,6 +663,12 @@ sequenceDiagram
   - Reason: the factory needs only Node.js and pnpm. The image `factory/agent-rust-tauri:1` is large and has Rust, Tauri, and Chromium.
   - The agent container gets no Docker socket. The Docker test skips, because the image `factory/agent-base:1` is not in the container.
   - `.ai-factory/pipeline.yaml` of the factory: `prepare` runs `pnpm install --frozen-lockfile`, and `check` runs `.ai-factory/check.sh`. See "Dogfooding".
+- `factory/agent-java25-gradle:1` is for Java projects with Gradle, for example `your-org/catalog-api` (Micronaut, Log4j 2, the MongoDB driver, Lombok). Date: 2026-11-16.
+  - Tools with fixed versions: Azul Zulu JDK 25.0.5 and `mongod` 8.0.38. The archives have a SHA-256 check. Reason: the project team uses Azul Zulu. MongoDB has no Debian 12 build for arm64, so the image uses the Ubuntu 22.04 build. It works on Debian 12.
+  - Gradle is not in the image. The project uses its Gradle wrapper. The libraries are Gradle dependencies, not image tools.
+  - The template `java25-gradle` uses the volume `factory-cache-gradle` on `/cache`. `GRADLE_USER_HOME` is `/cache/gradle`: the wrapper, the dependencies, and the build cache stay in the volume.
+  - The factory does not make a native image, so the image has no GraalVM. CI makes the native image. Reason from the author: a native build is slow and needs 4 to 8 GB of memory.
+  - The tests use a local `mongod`, because the agent container has no Docker socket. The prepare script of the project starts it: `mongod --fork --dbpath /tmp/mongo --logpath /tmp/mongo.log`. The image sets `MONGODB_URI=mongodb://localhost:27017`. Micronaut reads it as `mongodb.uri`, so Micronaut Test Resources does not try to start a container.
 - The command `pnpm images` builds the images. A remote runner host needs the same images.
 
 ### Environment templates

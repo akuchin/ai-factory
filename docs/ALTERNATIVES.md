@@ -35,6 +35,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | `with` only for reading, one task for each project repository, a branch name for each repository | Approach, tasks in more than one repository | Not selected |
 | Preparation in the image, in `factory.yaml`, only in the code step, or by the agent | Approach, preparation of the workspace | Not selected |
 | Gate tests with fake activities, a PostgreSQL in WASM, a copy of `.ai-factory/` from the base, a PR mark for rule files | Approach, dogfooding | Not selected |
+| MongoDB in Testcontainers or embedded, unit tests only, `mongod` from the `mongo` image, Gradle in the image, `nativeCompile` in the check, GraalVM, Temurin | Approach, Java image | Not selected |
 | Own migration code, postgres-migrations, dbmate, Flyway, graphile-migrate, Kysely, Drizzle | Tool, database migrations | Not selected |
 | Prompts in TypeScript strings, the order of the parts and the conditions in Mustache, `.mustache` files, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
 
@@ -264,6 +265,19 @@ Date: 2026-11-15.
 - A copy of `.ai-factory/` from `FACTORY_BASE_SHA` before the gate tests. Not selected: a local run then changes the working tree of the person. `check.sh` compares the folder and fails on a difference.
 - A mark on each PR that changes rule files. Rejected: the mark matched almost all merges (alarm fatigue).
 - An LLM review of each change of the rules. Not selected now: not necessary for the first version.
+
+## Java image
+
+Date: 2026-11-16. The selected design is in "Agent images" (`factory/agent-java25-gradle:1`) in `docs/DECISIONS.md`.
+
+- MongoDB in Testcontainers or in the `docker-compose` Gradle plugin. Not possible: the agent container has no Docker socket. The socket gives root access to the host.
+- Embedded MongoDB (flapdoodle) in the tests. Not selected: it changes the dependencies of the project for the factory only. It also downloads `mongod` in each run when the cache is empty.
+- Unit tests only, with no MongoDB. Not selected: the agent then cannot check the repository code.
+- `mongod` from the image `mongo:8.0`. Not selected: that image is on Ubuntu 24.04. Its `mongod` can need a newer glibc than Debian 12 has.
+- Gradle in the image. Not selected: the Gradle wrapper of the project sets the version.
+- `nativeCompile` in the check. Rejected by the author: CI makes the native image.
+- GraalVM in place of Azul Zulu. Rejected by the author: the factory makes no native image, so `native-image` is not necessary.
+- Eclipse Temurin. Rejected by the author: the project team uses Azul Zulu.
 
 ## Database migrations
 
