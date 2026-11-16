@@ -642,6 +642,8 @@ sequenceDiagram
 - The task branch is `factory/<issue number>`. It stays in the mirror until the PR step. The next runs of the task get it in the bundle.
 - If the agent leaves changes that it did not commit, the factory script commits them with a clear message. The work does not go away.
 - Commits and PRs have no co-author line and no other attribution. The factory starts Claude Code with empty `attribution` settings. The finish script removes a `Co-Authored-By` line from the new commits if one is there.
+- A `code` run succeeds if this run made new commits, or if the task branch of a repository had commits before the run. A fix round with no new commits is not a failure when the branch already has work. The code names this check `branchHasCommits`. Date: 2026-11-16. Issue: #40.
+  - A stricter rule (only new commits count) is possible. It is not selected now, because the refactor of #40 must not change the behavior.
 - The factory owns the task branch `factory/<issue number>` and pushes it with `--force`. Date: 2026-11-16. Issue: #14.
   - A person must not push to this branch. The next push of the factory removes the commits of a person with no warning.
   - Reason: the mirror is the source of the branch. The factory does not fetch the task branch back from GitHub.

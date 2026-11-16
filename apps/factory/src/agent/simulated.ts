@@ -1,5 +1,5 @@
 import { DEFAULT_MODEL_TIER, type Finding, type ModelTier, type Usage, ZERO_USAGE } from '@ai-factory/shared';
-import type { Agent, AgentContext, AgentInput, AgentResult } from './types';
+import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
 import { abortableSleep } from '../util';
 
 const enc = new TextEncoder();
@@ -125,18 +125,12 @@ export class SimulatedAgent implements Agent {
     const failRole = input.step.role === 'code' ? 'fail' : input.step.role === 'spec' ? 'specfail' : null;
     const failNow = failRole !== null && markers.has(failRole) && !input.previousOutcomes.includes('failed');
     if (failNow) {
-      return {
-        outcome: 'failed',
-        summary: failRole === 'fail' ? 'The tests failed.' : 'The spec run failed.',
-        error:
-          failRole === 'fail'
-            ? 'Simulated failure (sim:fail): 2 tests failed in ParserTest.'
-            : 'Simulated failure (sim:specfail): the agent lost the connection to the model.',
-        checkpoint: null,
-        outputs: {},
-        findings: [],
-        usage,
-      };
+      return failedResult(
+        failRole === 'fail'
+          ? 'Simulated failure (sim:fail): 2 tests failed in ParserTest.'
+          : 'Simulated failure (sim:specfail): the agent lost the connection to the model.',
+        { summary: failRole === 'fail' ? 'The tests failed.' : 'The spec run failed.', usage },
+      );
     }
 
     const findings = this.findings(input, markers);

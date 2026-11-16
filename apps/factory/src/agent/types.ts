@@ -1,4 +1,13 @@
-import type { Emit, Finding, ModelTier, PipelineStep, RunOutcome, RunState, Usage } from '@ai-factory/shared';
+import {
+  type Emit,
+  type Finding,
+  type ModelTier,
+  type PipelineStep,
+  type RunOutcome,
+  type RunState,
+  type Usage,
+  ZERO_USAGE,
+} from '@ai-factory/shared';
 import type { FileBundle, Runner, Workspace } from '../runner/types';
 import type { StepSecrets } from '../secrets';
 
@@ -101,6 +110,22 @@ export interface AgentResult {
   replies?: { id: number; reply: string }[];
   /** Code step with the outcome "blocked": the problem report. */
   problem?: string;
+}
+
+export function failedResult(
+  error: string,
+  opts: { summary?: string; usage?: Usage; outputs?: FileBundle; model?: string } = {},
+): AgentResult {
+  return {
+    outcome: 'failed',
+    summary: opts.summary ?? 'The agent run failed.',
+    error,
+    checkpoint: null,
+    outputs: opts.outputs ?? {},
+    findings: [],
+    usage: opts.usage ?? ZERO_USAGE,
+    model: opts.model,
+  };
 }
 
 export interface Agent {

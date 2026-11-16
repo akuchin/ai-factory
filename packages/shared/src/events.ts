@@ -15,7 +15,8 @@ export interface Usage {
 
 export const ZERO_USAGE: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0 };
 
-export type FindingSeverity = 'blocking' | 'major' | 'minor' | 'info';
+export const FINDING_SEVERITIES = ['blocking', 'major', 'minor', 'info'] as const;
+export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
 
 export interface Finding {
   /** The role that found the problem, for example "review" or "qa". */
@@ -27,7 +28,8 @@ export interface Finding {
   line?: number;
 }
 
-export type RunOutcome = 'succeeded' | 'failed' | 'blocked' | 'cancelled';
+export const RUN_OUTCOMES = ['succeeded', 'failed', 'blocked', 'cancelled'] as const;
+export type RunOutcome = (typeof RUN_OUTCOMES)[number];
 
 /** The factory adds the common fields. */
 export type EventBody =
