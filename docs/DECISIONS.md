@@ -24,9 +24,9 @@ The project starts as a pet project. The author plans to propose it for the main
 - The agent is Claude Code in headless mode (`claude -p`).
 - The first version uses the Claude Code subscription of the author. The command `claude setup-token` gives a token for remote machines.
 - The agent and the model provider are configuration, not code. The planned change is to GitHub Copilot or Azure AI Foundry.
-- The code has an `Agent` interface. Claude Code is the first implementation.
+- The code has an `Agent` interface. Claude Code is the first implementation. Copilot CLI is the second one (2026-11-16). See "Copilot CLI agent".
 - Azure AI Foundry changes only the model provider. Claude Code stays the agent.
-- GitHub Copilot is a different agent. It needs a second implementation of the `Agent` interface.
+- GitHub Copilot is a different agent. It needs a second implementation of the `Agent` interface. The class `ContainerAgent` has the file and Git flow of a run. Claude Code and Copilot CLI give only the command line and the parser of the output.
 - The `Agent` interface defines one event format for logs, cost, and results. The Claude Code implementation converts `--output-format stream-json` to this format. The dashboard reads only this format.
 - The credentials are a setting. A change from a subscription token to an API key needs no code change.
 
@@ -211,7 +211,7 @@ Reason: the old board had 8 columns of the same width. Most columns were empty, 
 
 - Reaction to review comments and failed CI. The planned behavior: the factory creates a new task for the fix.
 - Jira.
-- A second agent, for example GitHub Copilot. The `Agent` interface exists from the first version.
+- A second agent, for example GitHub Copilot. The `Agent` interface exists from the first version. Copilot CLI was added on 2026-11-16.
 
 ## Open questions
 
@@ -648,7 +648,7 @@ sequenceDiagram
 
 ### Agent images
 
-- `factory/agent-base:1` contains Node.js, Git, and Claude Code with a fixed version. The user `agent` (uid 1000) runs the agent, because Claude Code refuses to skip the permission checks for root.
+- `factory/agent-base:1` contains Node.js, Git, Claude Code, and Copilot CLI with fixed versions. `COPILOT_AUTO_UPDATE=false` stops the self-update of Copilot CLI. The user `agent` (uid 1000) runs the agent, because Claude Code refuses to skip the permission checks for root.
 - Project images start from the base image. `factory/agent-rust-tauri:1` adds Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
 - `factory/agent-akamai:1` is one image for all Akamai repositories of `your-org`: the wrapper `edge-tools`, `edge-terraform`, `edge-workers`, and `edge-sandboxes`. Date: 2026-11-13.
   - Tools with fixed versions: uv, Python 3.12, Terraform, shellcheck, netcat, lsof, Java 17, and the Akamai CLI. `sbx` needs `lsof` to find the sandbox client (added on 2026-11-14). The versions are the same as in the `mise.toml` files of these repositories. The Terraform archive and the Akamai CLI binary have a SHA-256 check.
@@ -721,6 +721,22 @@ Date: 2026-11-13.
 - Claude Code gives the exact cost only at the end of a run. During the run, the factory estimates the cost from the tokens and the model price. The price table is in `apps/factory/src/agent/prices.ts`. The exact cost replaces the estimate at the end.
 - The estimate is usually too low: Claude Code reports the output tokens of a message before the message ends. Claude Code applies the cost limit itself with `--max-budget-usd`. The factory also stops a run when the estimate goes above the limit.
 
+### Copilot CLI agent
+
+Decided on 2026-11-16. The author tested Copilot CLI 1.0.112 in `factory/agent-base:1` before the change.
+
+- The agent ID is `copilot-cli`. `agent: copilot-cli` in `factory.yaml` or in a step of `pipeline.yaml` selects it.
+- The command is `copilot --output-format json --yolo --no-ask-user --no-auto-update --disable-builtin-mcps --disable-client-telemetry --secret-env-vars COPILOT_GITHUB_TOKEN --max-ai-credits <limit> --usage-output-file /work/copilot-usage.json --model <model>`. The prompt goes through stdin.
+- The token is a fine-grained personal access token with only the account permission "Copilot Requests". It has no access to the code of the repositories. The rule "the agent container gets no GitHub token" stays correct for the repositories.
+- Copilot CLI reads the token only from `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN`. The setting `copilot.credentialEnv` gives the names of the variables of the factory. The factory gives the value of the first variable that is set to the `copilot` command as `COPILOT_GITHUB_TOKEN`.
+- `--secret-env-vars` removes the token from the shell commands of the agent. The test on 2026-11-16 showed an empty value in the shell of the agent.
+- `--disable-builtin-mcps` removes the GitHub MCP server. Without it, the agent can use GitHub with the token.
+- Copilot CLI has no model aliases and no Fable model. The defaults of `copilot.models` are `claude-opus-5.5` for `x-strong` and `strong`, `claude-sonnet-5.5` for `base`, and `claude-haiku-5.5` for `light`. The account and its organization decide which models are available.
+- The cost unit is the AI credit. One AI credit is 0.01 USD. The factory gives `maxCostUsd / 0.01` as `--max-ai-credits`. Copilot CLI refuses a limit below 30 AI credits, so a step limit below 0.30 USD becomes 0.30 USD. The limit is soft: one model call can go above it.
+- During the run, the cost comes from the `session.usage_checkpoint` lines of the output. The output has no token counts. At the end, the factory reads `/work/copilot-usage.json`: the exact cost and the tokens of each model. The file is not in `/work/out`, because the agent does not write it.
+- The finish script removes the `Co-authored-by: Copilot` line, as for Claude Code.
+- Copilot CLI reads `AGENTS.md` and the skills in `.agents/skills`, `.github/skills`, and `.claude/skills`.
+
 ### Spec in stage 2
 
 - The factory saves each spec in the table `spec_versions`. The code, review, and QA steps get the last version as `/work/in/spec.md`.
@@ -789,7 +805,7 @@ steps:
 Decided on 2026-11-16.
 
 - A pipeline step names a model level, not a model. The levels are `x-strong`, `strong`, `base`, and `light`.
-- `factory.yaml` gives the model of each level for each agent. For Claude Code, the setting is `claude.models`. The defaults are `fable`, `opus`, `sonnet`, and `haiku`.
+- `factory.yaml` gives the model of each level for each agent. For Claude Code, the setting is `claude.models`. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. For Copilot CLI, the setting is `copilot.models`. See "Copilot CLI agent".
 - Reason: the planned change to GitHub Copilot or Azure AI Foundry changes only `factory.yaml`. The `pipeline.yaml` files of the projects do not change.
 - The spec step uses `strong`. The code, review, and QA steps use `base`. A spec error costs a full code round and a review, so the spec gets the stronger model.
 - The `Agent` interface has `modelFor(level)`. The factory saves the level and the model of each run in `runs.model_tier` and `runs.model`. At the start, `model` is the name from `factory.yaml`. At the end, it is the model ID that the agent reported, for example `claude-opus-5-5`.

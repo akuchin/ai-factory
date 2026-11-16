@@ -35,6 +35,8 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
 
    Only the `claude` command in the agent container gets `CLAUDE_CODE_OAUTH_TOKEN`. The GitHub tokens stay in the factory.
 
+   For Copilot CLI (`agent: copilot-cli`), make a fine-grained personal access token on GitHub: **Settings** > **Developer settings** > **Fine-grained tokens**. Select your account as **Resource owner** and **Public repositories (read-only)**. On the **Account** tab, add only **Copilot Requests**. Set the variable that `copilot.credentialEnv` names, and add it to `compose.yaml`. Only the `copilot` command gets the token, as `COPILOT_GITHUB_TOKEN`.
+
 6. Build the agent images:
 
    ```sh
@@ -43,7 +45,7 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
 
    The images are:
 
-   - `factory/agent-base:1`: Node.js, Git, Claude Code, and `mermaid-check`.
+   - `factory/agent-base:1`: Node.js, Git, Claude Code, Copilot CLI, and `mermaid-check`.
    - `factory/agent-rust-tauri:1`: Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
    - `factory/agent-node:1`: pnpm for Node.js projects, for example `akuchin/ai-factory`.
    - `factory/agent-akamai:1`: the Akamai repositories of `your-org`. Python 3.12 with uv, Terraform, shellcheck, Java 17, the Akamai CLI with its packages, and the Sandbox Client. Only public tools: no private code.
@@ -174,9 +176,11 @@ steps:
 
 | Setting | Meaning |
 |---|---|
-| `agent` | `claude-code` or `simulated`. The simulated agent needs no tokens and no containers. |
+| `agent` | `claude-code`, `copilot-cli`, or `simulated`. The simulated agent needs no tokens and no containers. |
 | `claude.models` | The model of each model level (`x-strong`, `strong`, `base`, `light`) for Claude Code. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. See "Model levels" in `docs/PIPELINE.md`. |
 | `claude.credentialEnv` | The names of the variables with the Claude credentials. The factory gives the first variable that is set to the agent container. |
+| `copilot.models` | The model of each model level for Copilot CLI: a Copilot model ID. The defaults are `claude-opus-5.5` (`x-strong` and `strong`), `claude-sonnet-5.5`, and `claude-haiku-5.5`. |
+| `copilot.credentialEnv` | The names of the variables with the Copilot token. The default is `COPILOT_GITHUB_TOKEN`. The container gets the value as `COPILOT_GITHUB_TOKEN`. |
 | `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
 | `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. |
 
@@ -257,7 +261,7 @@ pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running
 |---|---|
 | `apps/factory` | The server: HTTP API, Temporal worker, GitHub poller |
 | `apps/factory/src/temporal` | The task workflow and its activities |
-| `apps/factory/src/agent` | The `Agent` interface, the Claude Code agent, its prompts, and the simulated agent |
+| `apps/factory/src/agent` | The `Agent` interface, the container agents (Claude Code and Copilot CLI), and the simulated agent |
 | `apps/factory/src/runner` | The `Runner` interface, the Docker runner, and the simulated runner |
 | `apps/factory/src/git` | The Git mirrors of the target repositories |
 | `apps/factory/src/pipeline` | `pipeline.yaml` validation and the Mermaid check |

@@ -38,6 +38,17 @@ export const CLAUDE_MODELS: Record<ModelTier, string> = {
   light: 'haiku',
 };
 
+/**
+ * The model of each level for Copilot CLI. factory.yaml can replace each value.
+ * Copilot CLI has no model aliases and no Fable model. The values are Copilot model IDs.
+ */
+export const COPILOT_MODELS: Record<ModelTier, string> = {
+  'x-strong': 'claude-opus-5.5',
+  strong: 'claude-opus-5.5',
+  base: 'claude-sonnet-5.5',
+  light: 'claude-haiku-5.5',
+};
+
 const ModelMap = z.partialRecord(z.enum(MODEL_TIERS), z.string().regex(/^[A-Za-z0-9._:\[\]-]+$/, 'use a model alias or a model name'));
 
 const FileSchema = z.object({
@@ -45,8 +56,8 @@ const FileSchema = z.object({
   gitAuthor: GitAuthor,
   pollIntervalSeconds: z.number().int().min(5).default(30),
   checkIntervalSeconds: z.number().int().min(30).default(300),
-  /** The agent of all steps: "simulated" or "claude-code". */
-  agent: z.enum(['simulated', 'claude-code']).default('simulated'),
+  /** The agent of all steps: "simulated", "claude-code", or "copilot-cli". */
+  agent: z.enum(['simulated', 'claude-code', 'copilot-cli']).default('simulated'),
   claude: z
     .object({
       /**
@@ -63,6 +74,24 @@ const FileSchema = z.object({
     .strict()
     .default({ models: {}, credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'], image: 'factory/agent-base:1' })
     .transform((c) => ({ ...c, models: { ...CLAUDE_MODELS, ...c.models } as Record<ModelTier, string> })),
+  copilot: z
+    .object({
+      /**
+       * The model of each model level: a Copilot model ID, for example "claude-sonnet-5.5".
+       * A level that is not in the list uses the default value. See COPILOT_MODELS.
+       */
+      models: ModelMap.default({}),
+      /**
+       * The names of the variables with the token: a fine-grained personal access token with the account
+       * permission "Copilot Requests" only. The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
+       */
+      credentialEnv: z.array(EnvName).min(1).default(['COPILOT_GITHUB_TOKEN']),
+      /** The image when the repository has no environment. */
+      image: z.string().default('factory/agent-base:1'),
+    })
+    .strict()
+    .default({ models: {}, credentialEnv: ['COPILOT_GITHUB_TOKEN'], image: 'factory/agent-base:1' })
+    .transform((c) => ({ ...c, models: { ...COPILOT_MODELS, ...c.models } as Record<ModelTier, string> })),
   github: z
     .object({
       /**
@@ -180,7 +209,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const bad = (text: string) => new Error(`The configuration file ${path} is not correct: ${text}`);
   // The variables of the factory itself must not change in the container.
-  const reserved = new Set(['HOME', 'PATH', 'USER', ...parsed.data.claude.credentialEnv]);
+  const reserved = new Set(['HOME', 'PATH', 'USER', 'COPILOT_GITHUB_TOKEN', ...parsed.data.claude.credentialEnv, ...parsed.data.copilot.credentialEnv]);
   for (const [name, e] of Object.entries(parsed.data.environments)) {
     for (const secret of [...e.files.map((f) => f.secret), ...Object.values(e.env)]) {
       if (!parsed.data.secrets[secret]) throw bad(`the environment "${name}" uses the secret "${secret}", but "secrets" has no such secret.`);
@@ -216,8 +245,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       places.set(name, where);
     }
   }
-  if (parsed.data.agent === 'claude-code' && parsed.data.runners.every((r) => r.type !== 'docker')) {
-    throw new Error(`The configuration file ${path} is not correct: the agent "claude-code" needs a runner of the type "docker".`);
+  if (parsed.data.agent !== 'simulated' && parsed.data.runners.every((r) => r.type !== 'docker')) {
+    throw new Error(`The configuration file ${path} is not correct: the agent "${parsed.data.agent}" needs a runner of the type "docker".`);
   }
   const databaseUrl = env.FACTORY_DATABASE_URL;
   if (!databaseUrl) throw new Error('Set the environment variable FACTORY_DATABASE_URL.');
@@ -236,6 +265,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         ...repositories.flatMap((r) => [r.tokenEnv, ...r.with.map((w) => w.tokenEnv)]),
         'CLAUDE_CODE_OAUTH_TOKEN',
         ...parsed.data.claude.credentialEnv,
+        ...parsed.data.copilot.credentialEnv,
         ...Object.values(parsed.data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
       ]),
     ],

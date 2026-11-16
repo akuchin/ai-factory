@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AGENT_OUTPUTS, agentInputs, inputBundle, SCRIPT_OUTPUTS } from '../src/agent/claude-code';
+import { AGENT_OUTPUTS, agentInputs, inputBundle, SCRIPT_OUTPUTS } from '../src/agent/container-agent';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 import { checkTemplate, parseTemplate, PromptService } from '../src/prompts/service';
 import { FilePromptSource, PromptError, promptFile, type PromptSource } from '../src/prompts/source';
@@ -167,7 +167,7 @@ describe('prompt templates', () => {
     it('has each file in /work/out that the code reads in the table', () => {
       const known = new Set([...Object.values(AGENT_OUTPUTS).flat(), ...SCRIPT_OUTPUTS]);
       const read = new Set<string>();
-      for (const file of ['../src/agent/claude-code.ts', '../src/temporal/activities.ts']) {
+      for (const file of ['../src/agent/container-agent.ts', '../src/temporal/activities.ts']) {
         const code = readFileSync(new URL(file, import.meta.url), 'utf8');
         for (const m of code.matchAll(/\['out\/([\w.-]+)'\]/g)) read.add(m[1]!);
       }

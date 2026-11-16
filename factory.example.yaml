@@ -8,7 +8,7 @@ gitAuthor:
 
 pollIntervalSeconds: 30
 
-# The agent of all steps: "simulated" (test events, no containers) or "claude-code".
+# The agent of all steps: "simulated" (test events, no containers), "claude-code", or "copilot-cli".
 agent: claude-code
 simulation:
   stepSeconds: 12
@@ -24,6 +24,18 @@ claude:
   # The first variable that is set goes to the agent container. ANTHROPIC_API_KEY also works.
   credentialEnv: [CLAUDE_CODE_OAUTH_TOKEN]
   # The image for repositories with no environment.
+  image: factory/agent-base:1
+
+copilot:
+  # The model of each model level: a Copilot model ID. Copilot CLI has no aliases and no Fable model.
+  # models:
+  #   x-strong: claude-opus-5.5
+  #   strong: claude-opus-5.5
+  #   base: claude-sonnet-5.5
+  #   light: claude-haiku-5.5
+  # A fine-grained personal access token with only the account permission "Copilot Requests".
+  # The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
+  credentialEnv: [COPILOT_GITHUB_TOKEN]
   image: factory/agent-base:1
 
 github:
