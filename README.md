@@ -75,6 +75,7 @@ environments:
         path: /cache
       - name: factory-cargo-registry
         path: /usr/local/cargo/registry
+    docker: false                       # true: each run gets its own Docker daemon, for example for Testcontainers
 
 github:
   write: false   # false: read only, the branch stays in the factory. true: push, PR, labels, comments

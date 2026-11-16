@@ -668,7 +668,7 @@ sequenceDiagram
   - Gradle is not in the image. The project uses its Gradle wrapper. The libraries are Gradle dependencies, not image tools.
   - The template `java25-gradle` uses the volume `factory-cache-gradle` on `/cache`. `GRADLE_USER_HOME` is `/cache/gradle`: the wrapper, the dependencies, and the build cache stay in the volume.
   - The factory does not make a native image, so the image has no GraalVM. CI makes the native image. Reason from the author: a native build is slow and needs 4 to 8 GB of memory.
-  - The tests use a local `mongod`, because the agent container has no Docker socket. The prepare script of the project starts it: `mongod --fork --dbpath /tmp/mongo --logpath /tmp/mongo.log`. The image sets `MONGODB_URI=mongodb://localhost:27017`. Micronaut reads it as `mongodb.uri`, so Micronaut Test Resources does not try to start a container.
+  - The tests start MongoDB with Testcontainers, as in CI. The template `java25-gradle` sets `docker: true`. See "Docker in a run". Changed on 2026-11-16: first the image set `MONGODB_URI` for a local `mongod`. Then the tests in CI had no MongoDB, because the team uses Testcontainers there. `mongod` stays in the image for the old prepare scripts.
 - The command `pnpm images` builds the images. A remote runner host needs the same images.
 
 ### Environment templates
@@ -687,6 +687,21 @@ Date: 2026-11-16.
 - GitHub has no API that makes a fine-grained token. The skill opens the token form with values from the URL: the name, the description, the owner, the expiry, and Contents, Pull requests, and Issues with write access.
 - The URL cannot select the repository. The person selects it, clicks **Generate token**, and copies the token.
 - The script takes the token from the clipboard. It checks access to the repository and to no other repository. It writes the token in `mise.local.toml`, adds the variable to `compose.yaml`, checks `tokenEnv` in `factory.yaml`, and clears the clipboard. It never prints the token.
+
+### Docker in a run
+
+Date: 2026-11-16.
+
+- An environment template can set `docker: true`. Then each run gets its own Docker daemon. The default is `false`.
+- The Docker runner makes a network for the run and starts a `docker:29.9.2-dind` container in it with the network alias `docker`. The workspace joins the network and gets `DOCKER_HOST=tcp://docker:2375` and `TESTCONTAINERS_HOST_OVERRIDE=docker`.
+- The daemon has no TLS. Only the containers of the network of the run can connect to it.
+- The check of the project runs in the workspace, so it also has the daemon.
+- `remove` deletes the workspace, the sidecar with its volume (the images that the tests pulled), and the network. `listOrphans` also finds a network with no container.
+- The workspace never gets the Docker socket of the host.
+- Reason: teams test with Testcontainers in CI. With no Docker, the agent cannot run the same tests, and a factory-only test setup breaks CI.
+- Caution: the sidecar is privileged. The agent controls its daemon and can start a privileged container in it. Such a container can get to the host kernel and devices. On Docker Desktop, the host is the Linux VM that also runs the factory. This is much harder than with the host socket, but it is not full isolation. Set `docker: true` only for repositories with trusted issue authors.
+- Each run pulls its images again, because the sidecar volume goes away with the run. A shared image cache is possible later.
+- `pnpm images` also pulls the `docker:dind` image.
 
 ### Git author of a repository
 

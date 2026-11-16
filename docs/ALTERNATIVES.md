@@ -37,6 +37,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | Gate tests with fake activities, a PostgreSQL in WASM, a copy of `.ai-factory/` from the base, a PR mark for rule files | Approach, dogfooding | Not selected |
 | MongoDB in Testcontainers or embedded, unit tests only, `mongod` from the `mongo` image, Gradle in the image, `nativeCompile` in the check, GraalVM, Temurin | Approach, Java image | Not selected |
 | An API for fine-grained tokens, a classic token, browser automation, a GitHub App | Approach, token of a repository | Not selected. A GitHub App is possible later. |
+| The host Docker socket, Test Resources with a local `mongod`, Sysbox, rootless dind, one shared daemon | Approach, Docker in a run | Not selected. Sysbox is possible later. |
 | Own migration code, postgres-migrations, dbmate, Flyway, graphile-migrate, Kysely, Drizzle | Tool, database migrations | Not selected |
 | Prompts in TypeScript strings, the order of the parts and the conditions in Mustache, `.mustache` files, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
 
@@ -271,7 +272,8 @@ Date: 2026-11-15.
 
 Date: 2026-11-16. The selected design is in "Agent images" (`factory/agent-java25-gradle:1`) in `docs/DECISIONS.md`.
 
-- MongoDB in Testcontainers or in the `docker-compose` Gradle plugin. Not possible: the agent container has no Docker socket. The socket gives root access to the host.
+- MongoDB in Testcontainers or in the `docker-compose` Gradle plugin. First not possible: the agent container had no Docker socket. Now selected with "Docker in a run" (2026-11-16).
+- A local `mongod` with `MONGODB_URI` in the image. Used first, then replaced: the tests then needed MongoDB on localhost, and CI of the team has no `mongod`.
 - Embedded MongoDB (flapdoodle) in the tests. Not selected: it changes the dependencies of the project for the factory only. It also downloads `mongod` in each run when the cache is empty.
 - Unit tests only, with no MongoDB. Not selected: the agent then cannot check the repository code.
 - `mongod` from the image `mongo:8.0`. Not selected: that image is on Ubuntu 24.04. Its `mongod` can need a newer glibc than Debian 12 has.
@@ -288,6 +290,16 @@ Date: 2026-11-16. The selected design is in "Token of a repository" in `docs/DEC
 - A classic token. Not selected: a classic token gets access to all repositories of the account.
 - Browser automation of the full form. Not selected: GitHub can ask for the password or 2FA again (sudo mode), and the form changes. A person must still confirm.
 - A GitHub App with an installation token for each repository. Not selected now: it needs an app in each organization and an approval of an organization owner. Possible later, because it removes the manual tokens and the 50 token limit.
+
+## Docker in a run
+
+Date: 2026-11-16. The selected design is in "Docker in a run" in `docs/DECISIONS.md`.
+
+- The Docker socket of the host in the workspace. Rejected: the agent then gets root access to the host and to all containers, also the factory, PostgreSQL, and Temporal. One injected line in an issue is enough.
+- Micronaut Test Resources with a local `mongod` in the factory and Testcontainers in CI. Not selected by the author: the tests in the factory then are not the same as in CI, and each new service needs a tool in the image.
+- The Sysbox runtime for an unprivileged Docker daemon. Not selected now: it must be installed on each runner host, and Docker Desktop on macOS does not support it. Possible later for a Linux runner.
+- Rootless `docker:dind-rootless`. Not selected now: it usually also needs `--privileged` or special kernel settings, and Testcontainers has limits with it.
+- One shared Docker daemon for all runs. Not selected: the runs then see and can change the containers of other runs.
 
 ## Database migrations
 

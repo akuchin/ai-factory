@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 # An agent image for Java projects with Gradle, for example your-org/catalog-api:
 #   Azul Zulu JDK 25         the JDK of the build and the tests. The factory makes no native image: CI makes it.
-#   mongod                   a local MongoDB for the tests. The agent container has no Docker socket,
-#                            so Testcontainers and the docker-compose plugin cannot start MongoDB.
+#   mongod                   a local MongoDB. Not necessary with "docker: true" of the template: then the tests
+#                            start MongoDB with Testcontainers, as in CI. It stays for the old prepare scripts.
 # Gradle is not in the image: the project uses its Gradle wrapper. Micronaut, Log4j 2, the MongoDB driver,
 # and Lombok are Gradle dependencies. Gradle keeps them in /cache/gradle: the runner keeps it in a volume.
 #
@@ -47,12 +47,10 @@ RUN case "${TARGETARCH}" in arm64) arch=aarch64 ;; amd64) arch=x86_64 ;; *) echo
  && rm -rf "/tmp/${name}" "/tmp/${name}.tgz" \
  && mongod --version
 
-# MONGODB_URI: Micronaut reads it as mongodb.uri. Micronaut Test Resources then does not start a container.
-# The prepare script of the project starts mongod: mongod --fork --dbpath /tmp/mongo --logpath /tmp/mongo.log
+# No MONGODB_URI: the tests get MongoDB as in CI (Testcontainers with the Docker daemon of the run).
 ENV JAVA_HOME=/opt/java/zulu \
     PATH=/opt/java/zulu/bin:$PATH \
-    GRADLE_USER_HOME=/cache/gradle \
-    MONGODB_URI=mongodb://localhost:27017
+    GRADLE_USER_HOME=/cache/gradle
 RUN java -version \
  && mkdir -p /cache/gradle \
  && chown -R agent:agent /cache

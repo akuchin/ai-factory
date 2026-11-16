@@ -125,6 +125,11 @@ const FileSchema = z.object({
         files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()).default([]),
         /** Environment variables of the container: the name of the variable and the name of the secret. */
         env: z.record(EnvName, SecretName).default({}),
+        /**
+         * true: each run gets its own Docker daemon (a docker:dind sidecar), for example for Testcontainers.
+         * The sidecar is privileged. See "Docker in a run" in docs/DECISIONS.md.
+         */
+        docker: z.boolean().default(false),
       }),
     )
     .default({}),
