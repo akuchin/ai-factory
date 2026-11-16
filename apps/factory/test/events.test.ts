@@ -6,6 +6,7 @@ import { defaultPipeline, type RunEvent } from '@ai-factory/shared';
 import { LogTail, Redactor, RunEventLog } from '../src/events/log';
 import { SimulatedAgent } from '../src/agent/simulated';
 import { SimulatedRunner } from '../src/runner/simulated';
+import type { Runner } from '../src/runner/types';
 import type { IssueSnapshot } from '../src/agent/types';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'factory-test-'));
@@ -65,6 +66,22 @@ describe('RunEventLog', () => {
   });
 });
 
+function forwardOnly(r: Runner): Runner {
+  return {
+    name: r.name,
+    type: r.type,
+    host: r.host,
+    slots: r.slots,
+    start: (...a) => r.start(...a),
+    copyIn: (...a) => r.copyIn(...a),
+    exec: (...a) => r.exec(...a),
+    copyOut: (...a) => r.copyOut(...a),
+    remove: (...a) => r.remove(...a),
+    listOrphans: (...a) => r.listOrphans(...a),
+    health: () => r.health(),
+  };
+}
+
 describe('SimulatedAgent', () => {
   const issue = (body: string): IssueSnapshot => ({
     repo: 'a/b',
@@ -79,10 +96,12 @@ describe('SimulatedAgent', () => {
   async function run(
     role: 'spec' | 'code' | 'review' | 'qa',
     body: string,
-    extra: { round?: number; previousOutcomes?: never[] | 'failed'[]; checkpoint?: Uint8Array } = {},
+    extra: { round?: number; previousOutcomes?: never[] | 'failed'[]; checkpoint?: Uint8Array; wrap?: boolean } = {},
   ) {
-    const runner = new SimulatedRunner('sim', 'local', 1);
+    const inner = new SimulatedRunner('sim', 'local', 1);
+    const runner: Runner = extra.wrap ? forwardOnly(inner) : inner;
     const events: string[] = [];
+    const full: { type: string; [k: string]: unknown }[] = [];
     const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
     const p = defaultPipeline('simulated');
     const step = [p.spec, p.code, ...p.checks].find((s) => s.role === role)!;
@@ -105,9 +124,17 @@ describe('SimulatedAgent', () => {
         findings: [],
         spec: null,
       },
-      { runner, workspace: ws, emit: (_s, b) => events.push(b.type), signal: new AbortController().signal },
+      {
+        runner,
+        workspace: ws,
+        emit: (_s, b) => {
+          events.push(b.type);
+          full.push(b as never);
+        },
+        signal: new AbortController().signal,
+      },
     );
-    return { result, events };
+    return { result, events, full };
   }
 
   it('returns a checkpoint that grows with each step', async () => {
@@ -123,6 +150,17 @@ describe('SimulatedAgent', () => {
   it('fails the code step one time with sim:fail', async () => {
     expect((await run('code', 'sim:fail')).result.outcome).toBe('failed');
     expect((await run('code', 'sim:fail', { previousOutcomes: ['failed'] })).result.outcome).toBe('succeeded');
+  });
+
+  it('shows the original command and the exit code of a simulated exec (R7)', async () => {
+    const { full } = await run('code', 'sim:fail');
+    expect(full.find((e) => e.type === 'tool.call' && e.input === './gradlew test')).toBeDefined();
+    expect(full.find((e) => e.type === 'tool.result' && String(e.output).startsWith('exit code 1'))).toBeDefined();
+  });
+
+  it('returns its files on a runner that forwards only the Runner methods (R9)', async () => {
+    const { result } = await run('spec', 'text', { wrap: true });
+    expect(Object.keys(result.outputs).sort()).toEqual(['out/notes.md', 'out/spec.md']);
   });
 
   it('returns a blocking review finding only in the first round with sim:review', async () => {

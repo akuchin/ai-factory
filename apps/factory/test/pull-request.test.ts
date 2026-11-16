@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { ApplicationFailure } from '@temporalio/common';
 import { afterEach, describe, expect, it } from 'vitest';
 import { defaultPipeline, TASK_STATE_INFO } from '@ai-factory/shared';
+import { SIMULATED_SHA } from '../src/agent/simulated';
 import { specPathFor } from '../src/pipeline/load';
 import { activityEnv, GitEditAgent, recordingGitHub } from './helpers/activities-env';
 
@@ -29,8 +30,8 @@ describe('commitSpec and openPullRequest', () => {
     env = await activityEnv();
     withSpec(env);
     const r = await env.activities.commitSpec({ taskId: 1, version: 1 });
-    expect(r.sha).toBe('simulated');
-    expect(env.approved).toEqual([{ version: 1, path: r.path, sha: 'simulated' }]);
+    expect(r.sha).toBe(SIMULATED_SHA);
+    expect(env.approved).toEqual([{ version: 1, path: r.path, sha: SIMULATED_SHA }]);
     expect(env.branches).toEqual([]);
   });
 

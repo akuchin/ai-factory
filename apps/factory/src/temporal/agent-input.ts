@@ -1,5 +1,5 @@
 import type { Emit, PipelineCheck, PipelineStep } from '@ai-factory/shared';
-import type { Agent, AgentInput, RepositoryInput, WithCheckoutInput } from '../agent/types';
+import { type Agent, type AgentInput, agentTraits, type RepositoryInput, type WithCheckoutInput } from '../agent/types';
 import type { RepoConfig } from '../config';
 import type { MirrorRepo } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
@@ -90,7 +90,7 @@ export function loadSecrets(
   agent: Agent,
   emit: Emit,
 ) {
-  const secrets = agent.needsRepository ? resolveStepSecrets(config, repo, step) : NO_SECRETS;
+  const secrets = agentTraits(agent).usesWorkspaceInputs ? resolveStepSecrets(config, repo, step) : NO_SECRETS;
   for (const f of secrets.files) redactor.add(secretValues(dec.decode(f.content)));
   for (const v of Object.values(secrets.env)) redactor.add(secretValues(v));
   if (secrets.files.length || Object.keys(secrets.env).length) {
@@ -176,7 +176,7 @@ export function buildAgentInput(
     specBase: c.specBase,
     instruction: run.input.instruction ?? null,
     check: c.check ? { script: c.check.script } : null,
-    prepare: run.agent.needsRepository ? c.prepare : null,
+    prepare: agentTraits(run.agent).usesWorkspaceInputs ? c.prepare : null,
     secrets,
     repository,
   };

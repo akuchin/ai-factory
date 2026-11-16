@@ -2,6 +2,9 @@ import { DEFAULT_MODEL_TIER, type Finding, type ModelTier, type Usage, ZERO_USAG
 import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
 import { abortableSleep } from '../util';
 
+/** The stored commit ID of a spec approval with no repository. */
+export const SIMULATED_SHA = 'simulated';
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -25,7 +28,9 @@ type Action =
 /** Markers in the issue text change its behavior. See "Simulation triggers" in docs/DECISIONS.md. */
 export class SimulatedAgent implements Agent {
   readonly id = 'simulated';
-  readonly needsRepository = false;
+  readonly requiredRunnerType = null;
+  readonly usesRepository = false;
+  readonly usesWorkspaceInputs = false;
   readonly defaultImage = 'factory/agent:simulated';
 
   constructor(private readonly stepSeconds: number) {}
@@ -73,9 +78,12 @@ export class SimulatedAgent implements Agent {
         const id = `call-${++callId}`;
         emit('agent', { type: 'tool.call', callId: id, name: 'Bash', input: a.cmd.join(' ') });
         const out: string[] = [];
-        const { exitCode } = await runner.exec(workspace, a.cmd, {
+        const simPath = `sim/exec/${callId}.json`;
+        await runner.copyIn(workspace, {
+          [simPath]: enc.encode(JSON.stringify({ stdout: a.stdout, exitCode: a.exitCode ?? 0, durationMs: pause })),
+        });
+        const { exitCode } = await runner.exec(workspace, ['sim-exec', simPath], {
           signal,
-          simulate: { durationMs: pause, stdout: a.stdout, exitCode: a.exitCode },
           onStdout: (line) => {
             out.push(line);
             emit('runner', { type: 'log', level: 'info', text: line });
@@ -141,10 +149,7 @@ export class SimulatedAgent implements Agent {
     const resultPath = input.step.role === 'spec' ? 'out/spec.md' : `out/${input.step.name}.md`;
     const resultText =
       input.step.role === 'spec' ? simulatedSpec(input, markers) : `# ${input.step.name}\n\nSimulated result.\n`;
-    if ('writeFile' in runner && typeof runner.writeFile === 'function') {
-      runner.writeFile(workspace, 'out/notes.md', enc.encode(notes));
-      runner.writeFile(workspace, resultPath, enc.encode(resultText));
-    }
+    await runner.copyIn(workspace, { 'out/notes.md': enc.encode(notes), [resultPath]: enc.encode(resultText) });
     const out = await runner.copyOut(workspace, ['out/notes.md', resultPath]);
     for (const [name, content] of Object.entries(out)) emit('agent', { type: 'artifact', name, bytes: content.length });
 
@@ -300,23 +305,6 @@ export class SimulatedAgent implements Agent {
 }
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
-
-/** sim:check fails in the first round. */
-export function simulatedCheck(issueBody: string, round: number): { exitCode: number; stdout: string[] } {
-  if (/sim:check/.test(issueBody) && round === 0) {
-    return {
-      exitCode: 1,
-      stdout: [
-        '> Task :test',
-        'ParserTest > unicodeInput() FAILED',
-        '    expected: <[é]> but was: <[]>',
-        '1 test failed',
-        'BUILD FAILED in 7s',
-      ],
-    };
-  }
-  return { exitCode: 0, stdout: ['> Task :test', '15 tests completed', 'BUILD SUCCESSFUL in 6s'] };
-}
 
 function simulatedSpec(input: AgentInput, markers: Set<string>): string {
   const first = input.spec === null;

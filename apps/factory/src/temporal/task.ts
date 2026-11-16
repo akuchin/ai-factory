@@ -1,6 +1,8 @@
 import { ApplicationFailure } from '@temporalio/common';
 import { type Pipeline, type SpecProblemAction, TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
+import { SIMULATED_SHA } from '../agent/simulated';
 import { agentFor } from '../config';
+import { agentTraits } from '../agent/types';
 import { buildPipeline, PIPELINE_PATH, PipelineError, specPathFor } from '../pipeline/load';
 import { grantedSecrets } from '../secrets';
 import { log } from '../util';
@@ -62,10 +64,10 @@ export async function commitSpec(
   const { pipeline } = await store.getTaskExtra(task.id);
   const path = specPathFor(pipeline?.specPath ?? '', task.issueNumber, task.title);
   const codeAgent = agents[pipeline?.code.agent ?? agentFor(config, repoOf(config, task.repo))];
-  if (!codeAgent?.needsRepository) {
+  if (!codeAgent || !agentTraits(codeAgent).usesRepository) {
     // The simulated agent has no repository. Only record the approval.
-    await store.setApprovedSpec(task.id, input.version, path, 'simulated');
-    return { path, sha: 'simulated' };
+    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA);
+    return { path, sha: SIMULATED_SHA };
   }
   const repo = repoOf(config, task.repo);
   const { defaultBranch } = await mirror.fetch(repo);

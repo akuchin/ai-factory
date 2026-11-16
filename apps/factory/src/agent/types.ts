@@ -78,7 +78,7 @@ export interface AgentInput {
   prepare: { script: string; source: string; maxSeconds: number } | null;
   /** The prepare script and the agent get them. Empty for the spec step. */
   secrets?: StepSecrets;
-  /** Only for agents with needsRepository. */
+  /** Only for agents with usesRepository. */
   repository?: RepositoryInput;
 }
 
@@ -130,11 +130,31 @@ export function failedResult(
 
 export interface Agent {
   readonly id: string;
-  /** true: the factory gives the agent the repository as a bundle. */
-  readonly needsRepository: boolean;
+  /** The run goes only to a runner of this type. null: any runner. */
+  readonly requiredRunnerType: 'docker' | null;
+  /** true: the factory gives the agent the repository as a bundle, and commitSpec commits the spec to the task branch. */
+  readonly usesRepository: boolean;
+  /** true: the factory loads the project secrets and gives the prepare script. */
+  readonly usesWorkspaceInputs: boolean;
+  /** Old name. Use the three fields above. */
+  readonly needsRepository?: boolean;
   /** The container image when the repository has no environment in factory.yaml. */
   readonly defaultImage: string;
   /** null: the agent uses its default model. */
   modelFor(tier: ModelTier): string | null;
   run(input: AgentInput, ctx: AgentContext): Promise<AgentResult>;
+}
+
+export function agentTraits(agent: Partial<Agent>): {
+  requiredRunnerType: 'docker' | null;
+  usesRepository: boolean;
+  usesWorkspaceInputs: boolean;
+} {
+  // The agents of .ai-factory/gates/harness.ts (a person changes that file) still declare only needsRepository.
+  const legacy = agent.needsRepository === true;
+  return {
+    requiredRunnerType: agent.requiredRunnerType !== undefined ? agent.requiredRunnerType : legacy ? 'docker' : null,
+    usesRepository: agent.usesRepository ?? legacy,
+    usesWorkspaceInputs: agent.usesWorkspaceInputs ?? legacy,
+  };
 }

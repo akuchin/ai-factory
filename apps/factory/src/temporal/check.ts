@@ -1,5 +1,4 @@
 import type { Emit, Finding, PipelineCheck } from '@ai-factory/shared';
-import { simulatedCheck } from '../agent/simulated';
 import { execWithTimeout, type ExecWithTimeoutResult } from '../runner/exec-with-timeout';
 import type { Runner, Workspace } from '../runner/types';
 import { type CheckResult, dec, enc } from './deps';
@@ -10,7 +9,6 @@ export type CheckRunOptions = {
   baseSha: string;
   branch: string;
   round: number;
-  issueBody: string;
   signal: AbortSignal;
   emit: Emit;
 };
@@ -47,7 +45,6 @@ function execCheck(
   check: PipelineCheck,
   o: CheckRunOptions,
 ): Promise<ExecWithTimeoutResult> {
-  const sim = runner.type === 'simulated' ? simulatedCheck(o.issueBody, o.round) : null;
   return execWithTimeout(
     runner,
     workspace,
@@ -59,7 +56,6 @@ function execCheck(
       prefix: 'check',
       tailLines: CHECK_TAIL_LINES,
       env: { FACTORY_BASE_SHA: o.baseSha, FACTORY_BRANCH: o.branch, FACTORY_ROUND: String(o.round) },
-      simulate: sim ? { durationMs: 1500, stdout: sim.stdout, exitCode: sim.exitCode } : undefined,
     },
   );
 }

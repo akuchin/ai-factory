@@ -1,6 +1,6 @@
 import type { Emit } from '@ai-factory/shared';
 import { AbortError } from '../util';
-import type { ExecOptions, Runner, Workspace } from './types';
+import type { Runner, Workspace } from './types';
 
 export interface ExecWithTimeoutOptions {
   maxSeconds: number;
@@ -10,7 +10,6 @@ export interface ExecWithTimeoutOptions {
   tailLines: number;
   env?: Record<string, string>;
   skipBlankLines?: boolean;
-  simulate?: ExecOptions['simulate'];
 }
 
 export interface ExecWithTimeoutResult {
@@ -54,7 +53,6 @@ export async function execWithTimeout(
       env: o.env,
       onStdout: keep('info'),
       onStderr: keep('warn'),
-      ...(o.simulate ? { simulate: o.simulate } : {}),
     }));
   } catch (err) {
     if (o.signal.aborted || !timedOut) throw err;

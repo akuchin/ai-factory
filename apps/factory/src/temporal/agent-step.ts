@@ -3,7 +3,7 @@ import { basename, dirname } from 'node:path';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
 import { DEFAULT_MODEL_TIER, type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
-import type { Agent, AgentInput, AgentResult } from '../agent/types';
+import { type Agent, type AgentInput, type AgentResult, agentTraits } from '../agent/types';
 import { type Redactor, RunEventLog, runLogPath } from '../events/log';
 import type { Runner, WorkspaceSpec } from '../runner/types';
 import type { RunnerPool } from '../runner/pool';
@@ -58,7 +58,10 @@ async function withRunnerSlot<T>(
     lease = await pool.acquire(
       control.signal,
       () => ctx.heartbeat({ runId: run.base.runId }),
-      (r) => (run.agent.needsRepository ? r.type === 'docker' : true),
+      (r) => {
+        const required = agentTraits(run.agent).requiredRunnerType;
+        return required === null || r.type === required;
+      },
     );
     return await fn(lease.runner);
   } finally {
@@ -89,7 +92,6 @@ async function executeInWorkspace(o: {
           baseSha: o.baseSha ?? '',
           branch: o.branch,
           round: agentInput.round,
-          issueBody: agentInput.issue.body,
           signal,
           emit,
         });
@@ -117,7 +119,7 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
   let baseSha: string | null = null;
   let attempt: Omit<RunAttempt, 'baseSha'> = { result: null, checkResult: null, error: null };
   try {
-    const repository = agent.needsRepository ? await prepareRepository(deps, repo, task, emit) : undefined;
+    const repository = agentTraits(agent).usesRepository ? await prepareRepository(deps, repo, task, emit) : undefined;
     baseSha = repository?.baseSha ?? null;
     const secrets = loadSecrets(deps, repo, base.step, agent, emit);
     attempt = await withRunnerSlot(deps, ctx, run, control, async (runner) => {

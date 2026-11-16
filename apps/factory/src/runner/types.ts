@@ -30,8 +30,6 @@ export interface ExecOptions {
   onStdout?: (line: string) => void;
   onStderr?: (line: string) => void;
   signal: AbortSignal;
-  /** Only the simulated runner uses it. */
-  simulate?: { durationMs: number; stdout: string[]; exitCode?: number };
 }
 
 export interface RunnerHealth {

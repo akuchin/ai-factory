@@ -31,7 +31,9 @@ export type Script = (input: AgentInput, ctx: AgentContext) => Promise<Partial<A
 
 export class ScriptedAgent implements Agent {
   readonly id = 'scripted';
-  readonly needsRepository = false;
+  readonly requiredRunnerType = null;
+  readonly usesRepository = false;
+  readonly usesWorkspaceInputs = false;
   readonly defaultImage = 'test/scripted';
   constructor(private readonly script: Script) {}
   modelFor(): string | null {
@@ -53,7 +55,9 @@ export class ScriptedAgent implements Agent {
 
 export class GitEditAgent implements Agent {
   readonly id = 'git-edit';
-  readonly needsRepository = true;
+  readonly requiredRunnerType = 'docker' as const;
+  readonly usesRepository = true;
+  readonly usesWorkspaceInputs = true;
   readonly defaultImage = 'test/git-edit';
   constructor(private readonly files: Record<string, string>) {}
   modelFor(): string | null {
@@ -61,7 +65,7 @@ export class GitEditAgent implements Agent {
   }
   async run(input: AgentInput): Promise<AgentResult> {
     const r = input.repository;
-    if (!r) throw new Error('The factory gave no repository to an agent with needsRepository.');
+    if (!r) throw new Error('The factory gave no repository to an agent with usesRepository.');
     const dir = mkdtempSync(join(tmpdir(), 'test-agent-'));
     try {
       const git = (...args: string[]) =>

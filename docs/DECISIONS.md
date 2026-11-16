@@ -607,6 +607,14 @@ In stage 1, the factory does not set labels in GitHub. The spec step approves th
 - `Agent` receives the input files, the last checkpoint, the findings of the last round, and the limits. It returns an outcome, a new checkpoint, output files, findings, and the usage.
 - An agent failure is a result, not an exception. Temporal repeats an activity only after an infrastructure error.
 
+### Simulation stays in the simulated classes
+
+- `SimulatedRunner` gets a responder in its constructor: a function that makes the output of a command from the command, the files of the workspace, and the environment. `defaultResponder` handles the check command, `sim-exec`, and all other commands. `Runner`, `ExecOptions`, and the check code carry no simulation data.
+- `SimulatedAgent` gives the output of a command in a file `sim/exec/<n>.json` that it copies in, and runs `['sim-exec', path]`. It writes its result files with `copyIn`. `SimulatedRunner` has no `writeFile` and no `readFile`.
+- `Agent.needsRepository` is replaced by three fields: `requiredRunnerType` (`'docker'` or `null`), `usesRepository` (repository bundle and the commit of the spec), and `usesWorkspaceInputs` (project secrets and the `prepare` script). Code uses `agentTraits(agent)`.
+- `agentTraits` falls back to the old `needsRepository`, because a person must still change the agents of `.ai-factory/gates/harness.ts`. After that change, a later task removes the fallback.
+- `SIMULATED_SHA` is the stored commit ID of a spec approval with no repository. Its value is `simulated`.
+
 ### Simulation triggers
 
 The simulated agent reads markers in the issue text. The markers help to test the dashboard.

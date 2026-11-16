@@ -186,7 +186,9 @@ export function agentInputs(files: FileBundle): string[] {
 export abstract class ContainerAgent implements Agent {
   abstract readonly id: string;
   protected abstract readonly label: string;
-  readonly needsRepository = true;
+  readonly requiredRunnerType = 'docker' as const;
+  readonly usesRepository = true;
+  readonly usesWorkspaceInputs = true;
   readonly defaultImage: string;
 
   constructor(

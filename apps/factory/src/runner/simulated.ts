@@ -1,6 +1,7 @@
 import type { Emit } from '@ai-factory/shared';
 import type { ExecOptions, FileBundle, Runner, RunnerHealth, Workspace, WorkspaceSpec } from './types';
 import { abortableSleep } from '../util';
+import { defaultResponder, type SimulatedResponder } from './simulated-responder';
 
 /** It keeps the copy rule: the agent sees only the files that the factory copied in. */
 export class SimulatedRunner implements Runner {
@@ -12,6 +13,7 @@ export class SimulatedRunner implements Runner {
     readonly name: string,
     readonly host: string,
     readonly slots: number,
+    private readonly responder: SimulatedResponder = defaultResponder,
   ) {}
 
   async start(spec: WorkspaceSpec, emit: Emit, _signal?: AbortSignal): Promise<Workspace> {
@@ -31,24 +33,15 @@ export class SimulatedRunner implements Runner {
   }
 
   async exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }> {
-    this.get(ws);
-    const sim = opts.simulate ?? { durationMs: 200, stdout: [`$ ${cmd.join(' ')}`] };
+    const w = this.get(ws);
+    const sim = this.responder(cmd, { files: w.files, env: opts.env ?? {} });
     const lines = sim.stdout.length > 0 ? sim.stdout : [''];
     const pause = sim.durationMs / lines.length;
     for (const line of lines) {
       await abortableSleep(pause, opts.signal);
       opts.onStdout?.(line);
     }
-    return { exitCode: sim.exitCode ?? 0 };
-  }
-
-  /** The agent writes its result with this method. A real container writes files itself. */
-  writeFile(ws: Workspace, path: string, content: Uint8Array): void {
-    this.get(ws).files.set(path, content);
-  }
-
-  readFile(ws: Workspace, path: string): Uint8Array | undefined {
-    return this.get(ws).files.get(path);
+    return { exitCode: sim.exitCode };
   }
 
   async copyOut(ws: Workspace, paths: string[]): Promise<FileBundle> {
