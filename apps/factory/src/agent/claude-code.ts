@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL_TIER, type Finding, type FindingSeverity, type ModelTier, type RunOutcome, ZERO_USAGE } from '@ai-factory/shared';
+import { DEFAULT_MODEL_TIER, type Finding, type FindingSeverity, type ModelTier, type RunOutcome, type StepRole, ZERO_USAGE } from '@ai-factory/shared';
 import { z } from 'zod';
 import type { FileBundle } from '../runner/types';
 import { AbortError } from '../util';
@@ -203,6 +203,24 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
   }
   return files;
 }
+
+/**
+ * The files in /work/out that the agent writes and the factory reads, for each role.
+ * The prompt of the role must name each file. test/prompts.test.ts checks it,
+ * and it checks that each read of a file in /work/out in the code is in this table.
+ */
+export const AGENT_OUTPUTS: Record<StepRole, string[]> = {
+  spec: ['result.json', 'spec.md', 'replies.json', 'notes.md'],
+  code: ['result.json', 'problem.md', 'notes.md', 'evidence.md'],
+  review: ['result.json', 'findings.json'],
+  qa: ['result.json', 'findings.json', 'evidence.md'],
+};
+
+/**
+ * The files in /work/out that a script writes, not the agent. The prompt does not name them.
+ * branch.bundle: finish.sh. check.json: the check of the project, in a separate container after the run.
+ */
+export const SCRIPT_OUTPUTS = ['branch.bundle', 'check.json'];
 
 /** The files in /work/in that only the scripts of the factory use. The prompt does not list them. */
 const SCRIPT_INPUTS = new Set(['prompt.md', 'setup.sh', 'finish.sh', 'repo.bundle', 'prepare-run.sh', 'with.tsv']);

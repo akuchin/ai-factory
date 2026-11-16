@@ -71,6 +71,16 @@ The Claude Code agent makes the list of the files from the files that it copies 
 The files that only the factory scripts use are not in the list, for example `setup.sh`.
 A file with no text in `inputs.yaml` stops the run. A test makes sure that each file of the agent has a text.
 
+## Output files
+
+`AGENT_OUTPUTS` in `apps/factory/src/agent/claude-code.ts` lists the files in `/work/out` that the agent writes and the factory reads, for each role.
+Tests in `test/prompts.test.ts` make sure of two things:
+
+- The prompt of each role names each output file of the role.
+- Each read of a file in `/work/out` in `claude-code.ts` and `activities.ts` is in `AGENT_OUTPUTS` or in `SCRIPT_OUTPUTS`.
+
+When you add an output file, add it to `AGENT_OUTPUTS` and describe it in the contract of the role.
+
 ## Project text
 
 `instructions` and `extraInstructions` in `.ai-factory/pipeline.yaml` are plain text, not templates.
