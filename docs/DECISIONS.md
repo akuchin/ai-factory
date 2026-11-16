@@ -572,6 +572,7 @@ In stage 1, the factory does not set labels in GitHub. The spec step approves th
 - The "Stop" button cancels the current run. The task goes to the state `stopped`. The workflow stays alive.
 - The "Retry" button starts the failed or stopped step again from the last checkpoint. It works in the states `stopped` and `failed`.
 - The dashboard has no "Cancel" button in stage 1.
+- A "Stop" or "Cancel" at any time stops the task before the next agent step starts, also during the save of the state. The workflow checks the flags again after the state save and before it starts the agent. The "Cancel" section uses the same rule.
 
 ### Restart of the factory
 

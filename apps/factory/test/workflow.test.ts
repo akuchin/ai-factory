@@ -57,7 +57,7 @@ interface Driver {
 async function runWorkflow(
   behaviors: Partial<Record<string, Behavior>>,
   drive?: (h: Driver) => Promise<void>,
-  opts: { pipeline?: Partial<Pipeline>; pipelineErrors?: number; prErrors?: number } = {},
+  opts: { pipeline?: Partial<Pipeline>; pipelineErrors?: number; prErrors?: number; slowState?: TaskState } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number }[] = [];
   const calls: StepInput[] = [];
@@ -68,6 +68,7 @@ async function runWorkflow(
   let specVersion = 0;
   let pipelineErrors = opts.pipelineErrors ?? 0;
   let prErrors = opts.prErrors ?? 0;
+  let slowPending = opts.slowState !== undefined;
   const pipeline: Pipeline = { ...defaultPipeline('simulated'), specApproval: 'auto', ...opts.pipeline };
 
   const worker = await Worker.create({
@@ -79,6 +80,10 @@ async function runWorkflow(
     activities: {
       async recordState(s: { state: TaskState; step: string | null; round: number }) {
         states.push({ state: s.state, step: s.step, round: s.round });
+        if (slowPending && s.state === opts.slowState) {
+          slowPending = false;
+          await new Promise((r) => setTimeout(r, 500));
+        }
       },
       async openPullRequest(i: { draft: boolean }) {
         if (prErrors > 0) {
@@ -203,6 +208,50 @@ describe('taskWorkflow', () => {
     );
     expect(states).toEqual(['queued', 'spec_running', 'coding', 'stopped', 'coding', 'reviewing', 'pr_ready']);
     expect(counts.code).toBe(2);
+  });
+
+  it('stop during the state save of coding starts no agent step', async () => {
+    const { states, counts } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('coding');
+        await signal('stop');
+        await waitState('stopped');
+        await signal('retry');
+      },
+      { slowState: 'coding' },
+    );
+    expect(states).toEqual(['queued', 'spec_running', 'coding', 'stopped', 'coding', 'reviewing', 'pr_ready']);
+    expect(counts.code).toBe(1);
+  });
+
+  it('stop during the state save of spec_running starts no agent step', async () => {
+    const { states, counts } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('spec_running');
+        await signal('stop');
+        await waitState('stopped');
+        await signal('retry');
+      },
+      { slowState: 'spec_running' },
+    );
+    expect(states.slice(0, 4)).toEqual(['queued', 'spec_running', 'stopped', 'spec_running']);
+    expect(counts.spec).toBe(1);
+  });
+
+  it('cancel during the state save starts no agent step', async () => {
+    const { result, states, counts } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('coding');
+        await signal('cancel');
+      },
+      { slowState: 'coding' },
+    );
+    expect(result.cancelled).toBe(true);
+    expect(counts.code).toBeUndefined();
+    expect(states.at(-1)).toBe('cancelled');
   });
 
   it('shows a pipeline error and reads the pipeline again after retry', async () => {

@@ -128,6 +128,9 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         await setState('stopped', stepName, { error: 'Stopped by a person.' });
       } else {
         await setState(steps[0]!.state, stepName);
+        // A signal during setState finds no running scope. Check the flags before the agent starts.
+        if (cancelRequested) throw new TaskCancelled();
+        if (stopRequested) continue;
         const scope = new CancellationScope();
         running = scope;
         const settled = await scope.run(() =>
