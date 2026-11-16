@@ -331,3 +331,7 @@ Date: 2026-11-16. The selected design is in "Prompt templates" in `docs/DECISION
 ## Store changes of many rows
 
 - One `insert ... select from unnest(...) on conflict do update` for `syncRepositories` and `syncRunners`. Not selected: the config can contain a name two times, and PostgreSQL then fails with "cannot affect row a second time". The loop in a transaction keeps the result (the last item wins).
+
+## Short spec on the task page
+
+- A cut by the screen height with CSS `max-height`. Not selected: it cuts a diagram in the middle, and the line count of the issue is the Markdown source.

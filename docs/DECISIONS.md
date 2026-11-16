@@ -76,6 +76,8 @@ After the approval, the factory commits the approved spec as a file to the task 
 - The dashboard renders the Markdown and the Mermaid diagrams.
 - GitHub also renders Mermaid in Markdown files. The committed spec shows the same diagrams in the PR.
 
+Outside the review, the task page shows the first blocks of the spec up to 15 lines, a fade, and the button **More...**. The review shows the full spec. A link to a block or a comment also shows the full spec. Date: 2026-11-16.
+
 The spec page has three modes.
 
 - Preview: the rendered document with diagrams. This is the default mode.

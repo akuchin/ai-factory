@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { diffLines } from 'diff';
-import { isGeneralComment, splitBlocks, type SpecCommentDto, type TaskDetailDto } from '@ai-factory/shared';
+import { isGeneralComment, previewBlockCount, splitBlocks, type SpecCommentDto, type TaskDetailDto } from '@ai-factory/shared';
 import { api } from '../api';
 import { time } from '../format';
 import MarkdownBlock from './MarkdownBlock.vue';
@@ -9,7 +10,9 @@ import MarkdownBlock from './MarkdownBlock.vue';
 const props = defineProps<{ task: TaskDetailDto }>();
 const emit = defineEmits<{ changed: [] }>();
 
+const route = useRoute();
 const selected = ref<number | null>(null);
+const expanded = ref(false);
 const view = ref<'document' | 'changes'>('document');
 const composer = ref<string | null>(null);
 const draft = ref('');
@@ -33,7 +36,24 @@ const isLatest = computed(() => !!current.value && current.value.version === lat
 const reviewing = computed(() => props.task.state === 'spec_review' && isLatest.value);
 
 const blocks = computed(() => (current.value ? splitBlocks(current.value.content) : []));
+const previewCount = computed(() => previewBlockCount(blocks.value));
+const collapsible = computed(() => !reviewing.value && previewCount.value < blocks.value.length);
+const shownBlocks = computed(() => (collapsible.value && !expanded.value ? blocks.value.slice(0, previewCount.value) : blocks.value));
 const previousHashes = computed(() => new Set(previous.value ? splitBlocks(previous.value.content).map((b) => b.hash) : []));
+
+watch(selected, () => {
+  expanded.value = false;
+});
+
+/** A link to a block or a comment shows the full spec and scrolls to the target. */
+async function openFromHash(hash: string) {
+  if (!/^#(block|comment|reply)-/.test(hash)) return;
+  expanded.value = true;
+  await nextTick();
+  document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'center' });
+}
+onMounted(() => openFromHash(route.hash));
+watch(() => route.hash, openFromHash);
 
 const commentsOf = (blockId: string) =>
   props.task.comments.filter((c) => c.version === current.value?.version && c.blockId === blockId);
@@ -135,7 +155,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
 
     <div v-if="replies.length" class="replies">
       <h3>Replies of the agent in v{{ current?.version }}</h3>
-      <div v-for="c in replies" :key="c.id" class="comment">
+      <div v-for="c in replies" :id="`reply-${c.id}`" :key="c.id" class="comment">
         <div class="quote">{{ quoteOf(c.blockText) }}</div>
         <div><b>{{ c.author }}</b> (v{{ c.version }}): {{ c.body }}</div>
         <div class="reply">↳ <b>agent</b>: {{ c.reply }}</div>
@@ -163,7 +183,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
     <div v-else class="blocks">
       <div v-if="generalComments.length || reviewing" class="general">
         <h3 v-if="generalComments.length">General comments</h3>
-        <div v-for="c in generalComments" :key="c.id" class="comment">
+        <div v-for="c in generalComments" :id="`comment-${c.id}`" :key="c.id" class="comment">
           <div><b>{{ c.author }}</b> · <span class="sub">{{ time(c.createdAt) }}</span></div>
           <div class="body">{{ c.body }}</div>
           <div v-if="c.reply" class="reply">↳ <b>agent</b> (v{{ c.replyVersion }}): {{ c.reply }}</div>
@@ -181,7 +201,13 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
           </div>
         </div>
       </div>
-      <div v-for="b in blocks" :key="b.id" class="block" :class="{ commented: commentsOf(b.id).length, active: composer === b.id }">
+      <div
+        v-for="(b, i) in shownBlocks"
+        :id="`block-${b.id}`"
+        :key="b.id"
+        class="block"
+        :class="{ commented: commentsOf(b.id).length, active: composer === b.id, fade: collapsible && !expanded && i === shownBlocks.length - 1 }"
+      >
         <div class="block-main">
           <MarkdownBlock :text="b.text" :mermaid="b.kind === 'mermaid'" />
           <div class="block-side">
@@ -189,7 +215,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
             <button v-if="reviewing" class="small-btn" title="Comment on this block" @click="openComposer(b.id)">💬</button>
           </div>
         </div>
-        <div v-for="c in commentsOf(b.id)" :key="c.id" class="comment">
+        <div v-for="c in commentsOf(b.id)" :id="`comment-${c.id}`" :key="c.id" class="comment">
           <div><b>{{ c.author }}</b> · <span class="sub">{{ time(c.createdAt) }}</span></div>
           <div class="body">{{ c.body }}</div>
           <div v-if="c.reply" class="reply">↳ <b>agent</b> (v{{ c.replyVersion }}): {{ c.reply }}</div>
@@ -208,6 +234,7 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
           </div>
         </div>
       </div>
+      <button v-if="collapsible" class="small-btn more" @click="expanded = !expanded">{{ expanded ? 'Less' : 'More...' }}</button>
     </div>
   </section>
 </template>
@@ -229,6 +256,8 @@ const stateTone: Record<string, string> = { open: 'warn', answered: 'info', reso
 .blocks { display: flex; flex-direction: column; gap: 2px; }
 .block { border-left: 3px solid transparent; padding: 4px 8px; border-radius: 4px; }
 .block:hover { background: var(--surface-2); }
+.block.fade { -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent); mask-image: linear-gradient(to bottom, #000 40%, transparent); }
+.more { align-self: flex-start; margin-top: 4px; }
 .block.commented { border-left-color: var(--warn); }
 .block.active { border-left-color: var(--accent); background: var(--accent-soft); }
 .block-main { display: flex; gap: 10px; align-items: flex-start; }

@@ -88,3 +88,16 @@ export function splitBlocks(markdown: string): SpecBlock[] {
 export function blockAtLine(blocks: SpecBlock[], line: number): SpecBlock | undefined {
   return blocks.find((b) => line >= b.startLine && line < b.endLine);
 }
+
+/** The count of lines of the short spec outside the review. */
+export const SPEC_PREVIEW_LINES = 15;
+
+/** The count of the first blocks that the short spec shows. A block is never cut. */
+export function previewBlockCount(blocks: SpecBlock[], maxLines = SPEC_PREVIEW_LINES): number {
+  let total = 0;
+  for (let i = 0; i < blocks.length; i++) {
+    total += blocks[i]!.text.split('\n').length;
+    if (total >= maxLines) return i + 1;
+  }
+  return blocks.length;
+}
