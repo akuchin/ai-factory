@@ -920,7 +920,9 @@ The flow is in the section "Wrong spec during the code step". Stage 3 implements
 - `check.run` in `pipeline.yaml` is the check of the project. It is a path to a script in `.ai-factory/` or one shell command.
 - The factory reads the script from the default branch. It copies the script to `/work/in/check.sh` and runs this copy. It does not run the file in `/work/repo`. The reason: the agent can change files in the task branch.
 - The factory runs the check after each successful code run, in the same container. The build output of the agent stays, so the check is fast.
-- The code prompt tells the agent to run `sh /work/in/check.sh` before the end of its work.
+- The code prompt tells the agent to run `/work/in/check.sh` before the end of its work.
+- The check script and the prepare script are executable files in the container. The factory runs them directly, so the `#!` line selects the interpreter, for example `#!/usr/bin/env bash`. A script with no `#!` line runs with `sh`. Date: 2026-11-16.
+  - Reason: the factory ran the scripts with `sh` (dash in the images). A bash script failed: `set: Illegal option -o pipefail`. Bash is the usual language of these scripts.
 
 Contract of the script:
 

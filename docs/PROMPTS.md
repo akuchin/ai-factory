@@ -53,7 +53,7 @@ vars: [branch, defaultBranch, hasCheck]
 ---
 You are on the branch {{branch}}. The base branch is origin/{{defaultBranch}}.
 {{#hasCheck}}
-- Before the end of your work, run: sh /work/in/check.sh.
+- Before the end of your work, run: /work/in/check.sh.
 {{/hasCheck}}
 ```
 

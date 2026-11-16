@@ -103,6 +103,9 @@ if [ -f /work/in/with.tsv ]; then
 fi
 `;
 
+/** The input files that the container gets as executable files: the scripts of the project. */
+const EXECUTABLE_INPUTS = ['in/check.sh', 'in/prepare.sh'];
+
 /**
  * Runs the prepare script of the project in /work/repo. Then, in each repository:
  * - a change of a file that Git tracks stops the run: the preparation must not change the code;
@@ -110,7 +113,8 @@ fi
  */
 const PREPARE_SCRIPT = `set -eu
 cd /work/repo
-sh /work/in/prepare.sh
+# The script is executable: its "#!" line selects the interpreter, for example bash.
+/work/in/prepare.sh
 # guard <folder>
 guard() {
   cd "$1"
@@ -334,7 +338,12 @@ export abstract class ContainerAgent implements Agent {
     });
     emit('factory', { type: 'log', level: 'info', text: `Prompt (${templates.join(', ')}):\n${prompt}` });
     files['in/prompt.md'] = enc.encode(prompt);
+    // The project scripts are executable, so their "#!" line selects the interpreter (for example bash).
+    const scripts: FileBundle = {};
+    for (const k of EXECUTABLE_INPUTS) if (files[k]) { scripts[k] = files[k]; delete files[k]; }
     await runner.copyIn(workspace, files);
+    if (Object.keys(scripts).length) await runner.copyIn(workspace, scripts, 0o755);
+    Object.assign(files, scripts);
     emit('runner', { type: 'log', level: 'info', text: `Copied the input: ${Object.keys(files).join(', ')}.` });
 
     const stderrTail: string[] = [];

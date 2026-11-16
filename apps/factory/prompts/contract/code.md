@@ -13,7 +13,7 @@ You are on the branch {{branch}}. The base branch is origin/{{defaultBranch}}.
   and commit there on the branch {{branch}}. The factory opens a PR in each repository that has new commits.
 {{/hasWith}}
 {{#hasCheck}}
-- Before the end of your work, run: sh /work/in/check.sh. It must exit with code 0. The factory runs it again after your run.
+- Before the end of your work, run: /work/in/check.sh. It must exit with code 0. The factory runs it again after your run.
 {{/hasCheck}}
 - Optional: /work/out/evidence.md: the evidence of your checks in Markdown, for example a table. The PR shows it.
 {{#isFixRound}}
