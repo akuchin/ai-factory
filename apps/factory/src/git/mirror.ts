@@ -203,7 +203,12 @@ export class GitMirror {
     });
   }
 
-  /** Pushes the task branch to GitHub. */
+  /**
+   * Pushes the task branch to GitHub.
+   * The push uses `--force` because the factory owns the task branch. A person must not push to it:
+   * the mirror is the source of the branch, and the next push removes the commits of a person.
+   * See "Repository transfer" in `docs/DECISIONS.md`.
+   */
   push(r: MirrorRepo, branch: string): Promise<void> {
     return this.serial(r.repo, async () => {
       await this.git(this.path(r.repo), ['push', '--quiet', '--force', 'origin', `refs/heads/${branch}:refs/heads/${branch}`], this.authEnv(r));

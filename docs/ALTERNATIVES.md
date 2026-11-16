@@ -40,6 +40,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | The host Docker socket, Test Resources with a local `mongod`, Sysbox, rootless dind, one shared daemon | Approach, Docker in a run | Not selected. Sysbox is possible later. |
 | Own migration code, postgres-migrations, dbmate, Flyway, graphile-migrate, Kysely, Drizzle | Tool, database migrations | Not selected |
 | Prompts in TypeScript strings, the order of the parts and the conditions in Mustache, `.mustache` files, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
+| `git push --force-with-lease`, or a fetch and a check before the push | Approach, push of the task branch | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -335,6 +336,13 @@ Date: 2026-11-16. The selected design is in "Prompt templates" in `docs/DECISION
 ## Short spec on the task page
 
 - A cut by the screen height with CSS `max-height`. Not selected: it cuts a diagram in the middle, and the line count of the issue is the Markdown source.
+
+## Push of the task branch
+
+Date: 2026-11-16. Issue: #14.
+
+- `git push --force-with-lease`, or a fetch and a check before the push, so that the push refuses to overwrite the commits of a person. Not selected: the factory then must stop the task or merge the foreign commits. The agent runs on the mirror copy, so this is more code and more states for a rare case. The documented rule is enough for stage 1 to 3.
+- Condition that can change the result: many users push to task branches.
 
 ## Tests of the store
 

@@ -236,6 +236,8 @@ A repository can configure its pipeline in `.ai-factory/pipeline.yaml`: the spec
 
 The agent container gets no GitHub token. The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the branch `factory/<issue number>` itself.
 
+Do not push to the branch `factory/<issue number>`. The factory owns it and pushes it with `--force`. The next push of the factory removes your commits with no warning. To ask for a change, write a comment in the dashboard or a comment on the PR.
+
 The simulated agent reads markers in the issue text:
 
 | Marker | Result |

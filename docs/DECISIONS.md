@@ -639,7 +639,11 @@ sequenceDiagram
 - The task branch is `factory/<issue number>`. It stays in the mirror until the PR step. The next runs of the task get it in the bundle.
 - If the agent leaves changes that it did not commit, the factory script commits them with a clear message. The work does not go away.
 - Commits and PRs have no co-author line and no other attribution. The factory starts Claude Code with empty `attribution` settings. The finish script removes a `Co-Authored-By` line from the new commits if one is there.
-- The factory owns the task branch. The push uses `--force`.
+- The factory owns the task branch `factory/<issue number>` and pushes it with `--force`. Date: 2026-11-16. Issue: #14.
+  - A person must not push to this branch. The next push of the factory removes the commits of a person with no warning.
+  - Reason: the mirror is the source of the branch. The factory does not fetch the task branch back from GitHub.
+  - A person who wants a change writes a spec comment or an instruction in the dashboard, or a comment on the PR. After the merge or close of the PR, the person can make their own branch.
+  - A push that refuses to overwrite the commits of a person is not selected. See `docs/ALTERNATIVES.md`.
 
 ### Docker runner
 
