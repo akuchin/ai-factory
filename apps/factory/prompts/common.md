@@ -1,4 +1,7 @@
-{{! The start of each prompt. The folders and the rules that each role must obey. }}
+---
+description: The start of each prompt. The folders and the rules that each role must obey.
+vars: []
+---
 You are an agent of AI Factory. AI Factory moves a GitHub issue to a pull request.
 You run headless in a disposable container. No person answers questions during the run: decide yourself.
 

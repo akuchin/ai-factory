@@ -1,4 +1,7 @@
-{{! The default role text of the spec step. The "instructions" of a project replace it. }}
+---
+description: The default role text of the spec step. The "instructions" of a project replace it.
+vars: []
+---
 Your role: spec writer.
 
 1. Read the issue. Examine the code that the issue touches.

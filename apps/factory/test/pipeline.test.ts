@@ -72,9 +72,8 @@ steps:
   });
 
   it('tells the agent that the factory prepared the workspace', () => {
-    const c = { role: 'code' as const, branch: 'factory/1', defaultBranch: 'main', round: 0, hasSpec: true, hasNotes: false, hasFindings: false,
-      comments: 0, hasProblem: false, specBase: null, hasInstruction: false, hasCheck: false };
-    expect(buildPrompt({ ...c, hasPrepare: true })).toContain('/work/in/prepare.sh');
+    const c = { role: 'code' as const, branch: 'factory/1', defaultBranch: 'main', round: 0, inputs: ['issue.md', 'spec.md'], specBase: null };
+    expect(buildPrompt({ ...c, inputs: [...c.inputs, 'prepare.sh'] })).toContain('/work/in/prepare.sh');
     expect(buildPrompt(c)).not.toContain('prepare.sh');
   });
 
@@ -104,8 +103,7 @@ steps:
   });
 
   it('tells the agent the paths of the secrets, not the values', () => {
-    const c = { role: 'code' as const, branch: 'factory/1', defaultBranch: 'main', round: 0, hasSpec: true, hasNotes: false, hasFindings: false,
-      comments: 0, hasProblem: false, specBase: null, hasInstruction: false, hasCheck: false };
+    const c = { role: 'code' as const, branch: 'factory/1', defaultBranch: 'main', round: 0, inputs: ['issue.md', 'spec.md'], specBase: null };
     expect(buildPrompt({ ...c, secrets: ['/home/agent/.edgerc', '$API_TOKEN'] })).toContain('Project secrets: /home/agent/.edgerc, $API_TOKEN.');
     expect(buildPrompt(c)).not.toContain('Project secrets');
   });
@@ -173,14 +171,8 @@ describe('buildPrompt', () => {
     branch: 'factory/1',
     defaultBranch: 'main',
     round: 0,
-    hasSpec: true,
-    hasNotes: false,
-    hasFindings: false,
-    comments: 0,
-    hasProblem: false,
+    inputs: ['issue.md', 'spec.md', 'check.sh'],
     specBase: null,
-    hasInstruction: false,
-    hasCheck: true,
   };
 
   it('keeps the contract when the project replaces the role text', () => {
@@ -193,7 +185,7 @@ describe('buildPrompt', () => {
   });
 
   it('asks the spec agent for replies and a Mermaid check', () => {
-    const p = buildPrompt({ ...base, role: 'spec', comments: 2, specBase: { old: 'a'.repeat(40), current: 'b'.repeat(40) } });
+    const p = buildPrompt({ ...base, role: 'spec', inputs: ['issue.md', 'comments.json', 'spec-base.txt'], specBase: { old: 'a'.repeat(40), current: 'b'.repeat(40) } });
     expect(p).toContain('/work/out/replies.json');
     expect(p).toContain('mermaid-check /work/out/spec.md');
     expect(p).toContain('git diff aaaaaaaaaaaa origin/main');

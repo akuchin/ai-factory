@@ -36,7 +36,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | Preparation in the image, in `factory.yaml`, only in the code step, or by the agent | Approach, preparation of the workspace | Not selected |
 | Gate tests with fake activities, a PostgreSQL in WASM, a copy of `.ai-factory/` from the base, a PR mark for rule files | Approach, dogfooding | Not selected |
 | Own migration code, postgres-migrations, dbmate, Flyway, graphile-migrate, Kysely, Drizzle | Tool, database migrations | Not selected |
-| Prompts in TypeScript strings, `.md` files with a YAML front matter, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
+| Prompts in TypeScript strings, the order of the parts and the conditions in Mustache, `.mustache` files, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -280,10 +280,12 @@ Date: 2026-11-16. Source: npm registry and knowledge of the assistant. `node-pg-
 Date: 2026-11-16. The selected design is in "Prompt templates" in `docs/DECISIONS.md`.
 
 - Prompts in TypeScript strings with string interpolation. Rejected by the author: a person must read the code to read or change a prompt.
-- `.md` files with a YAML front matter (`description` and a `vars` list). Rejected by the author: the IDE does not show the Mustache syntax in a `.md` file. The `vars` list repeated the names that the parser already gives.
+- The order of the parts and the conditions in Mustache: a `run` file with partials, sections in sections, and a flag for each input file. Rejected by the author: `run`, `inputs`, and `with` had almost no text, only conditions. Mustache made the logic hard to read. The code now puts the parts in order, and the input texts are data in `inputs.yaml`.
+- `.mustache` files with a description comment `{{! ... }}` and no `vars` list. Tried, then rejected by the author: the IDE showed the Mustache syntax, but the variables of a file were not visible at its top. After the logic moved to the code, the templates have few tags, so the syntax colors are less important.
 - Handlebars. Not selected: it has helpers with logic in the text. LangSmith does not keep prompts in this format.
 - Own template syntax. Not selected: the `mustache` library is small, and its parser gives the variable names for the check.
 - One template for each role with all parts in it. Not selected: the four files then repeat the shared parts.
+- The per-role rules for more repositories in separate `with/<role>` files. Not selected: each rule is one line. It is one optional line in the contract of the role.
 - Templates for `instructions` and `extraInstructions` of a project. Not selected now by the author: a project gets no template engine. Possible later with a short list of permitted variables.
 - The files in place of a remote source that is not available. Rejected: the prompt then changes with no sign in the log.
 - The contract from a remote source. Rejected: the contract has the safety rules. It must change with the code that checks them.

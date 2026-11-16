@@ -1,50 +1,75 @@
 # AI Factory: prompts
 
-The factory makes the prompt of each agent run from template files in `apps/factory/prompts/`.
-The templates use the Mustache format. The code gives the values of the variables.
+The factory makes the prompt of each agent run from the files in `apps/factory/prompts/`.
+The files contain the text. The code puts the parts in order and selects the parts for the role.
 
-## Files
+## Parts of the prompt
 
-| File | Content |
-|---|---|
-| `run.mustache` | The order of the parts. It inserts the other files as partials. |
-| `common.mustache` | The folders and the rules for all roles. |
-| `inputs.mustache` | The list of the input files in `/work/in` and of the project secrets. |
-| `contract/spec.mustache` | The result files of the spec step. |
-| `contract/code.mustache` | The branch, the commit rules, and the check of the code step. |
-| `contract/check.mustache` | The findings format of the review step and the QA step. |
-| `with.mustache` | The other repositories of the task. |
-| `notes.mustache` | The notes file of the spec step and the code step. |
-| `role/<role>.mustache` | The default role text. `instructions` in `.ai-factory/pipeline.yaml` replaces it. |
+`PromptService.render()` in `apps/factory/src/prompts/service.ts` puts the parts in this order:
+
+| Part | File | When |
+|---|---|---|
+| Common rules | `common.md` | Always. |
+| Role text | `role/<role>.md` | If the step has no `instructions`. Else the `instructions` text. |
+| Input files | `inputs.yaml` | Always. Only the files of the run. |
+| Other repositories | `with.md` | If the task has more repositories. |
+| Contract | `contract/spec.md`, `contract/code.md`, `contract/check.md` | Always. Review and QA use `check`. |
+| Notes | `notes.md` | The spec step and the code step. |
+| Project rules | No file | If the step has `extraInstructions`. |
 
 The role files are the only part that a project can replace. The other files are the contract of the factory.
 
-## Format of a template file
+## Templates
 
-A template file has the extension `.mustache`. The IDE then shows the Mustache syntax. JetBrains IDEs use the bundled Handlebars/Mustache plugin.
+A template file is a Markdown file with a YAML front matter. Then the Mustache text follows.
 
-The file starts with a Mustache comment that tells what the file contains. The comment is necessary. It is not in the prompt.
+- `description`: what the file contains.
+- `vars`: the variables that the text uses. Do not add the fields of a list item, for example `path` in `{{#with}}`.
 
-```mustache
-{{! The contract of the code step. }}
+The factory compares `vars` with the text. A missing name or a name that the text does not use stops the start.
+
+A template is flat text. It can only do these things:
+
+- Insert a value: `{{branch}}`. The factory does not escape HTML characters.
+- Show one or more lines if a flag is true: `{{#hasCheck}}...{{/hasCheck}}`.
+- Repeat lines for each item of a list: `{{#with}}...{{/with}}`.
+
+The factory examines all templates when it starts. These things stop the start:
+
+- A file with no front matter, or with a wrong `vars` list.
+- A variable that is not in the catalog. A name with a dot.
+- A section in a section.
+- An inverted section (`{{^name}}`), a partial (`{{> name}}`), or a change of the tag delimiters.
+
+If a template needs a new condition, add a flag to `PromptVars` and calculate it in `toVars()`.
+For example, `isFixRound` is `round > 0`.
+
+Example:
+
+```markdown
+---
+description: The contract of the code step.
+vars: [branch, defaultBranch, hasCheck]
+---
 You are on the branch {{branch}}. The base branch is origin/{{defaultBranch}}.
 {{#hasCheck}}
 - Before the end of your work, run: sh /work/in/check.sh.
 {{/hasCheck}}
 ```
 
-## Rules for the templates
+## Input files
 
-- Use only the variables of the catalog below. A name with a dot is not permitted.
-- Use `{{name}}` to insert a value. The factory does not escape HTML characters.
-- Use `{{#flag}}...{{/flag}}` to show lines, and `{{^flag}}...{{/flag}}` to hide them.
-- Use `{{#with}}...{{/with}}` to repeat lines for each item of a list.
-- Only `run.mustache` can use partials (`{{> name}}`), `roleText`, and `extraInstructions`.
-- Do not change the tag delimiters.
-- Put the logic in `toVars()` in `apps/factory/src/prompts/vars.ts`, not in a template. For example, `isFixRound` is `round > 0`.
-- The factory removes repeated empty lines. A hidden section can leave its empty lines.
+`inputs.yaml` gives the text of each file that the factory puts in `/work/in` for the agent.
+The prompt lists only the files of the run, in the order of `inputs.yaml`.
 
-The factory examines all templates when it starts. A name that is not in the catalog stops the start.
+- `files`: the file name and its text. A file can have a different text for a role. Then give `default` and the roles.
+- `secrets`: the line of the project secrets. The prompt has it only if the step gets secrets.
+
+A text can insert a variable of the catalog, with the same rules as a template.
+
+The Claude Code agent makes the list of the files from the files that it copies to `/work/in`.
+The files that only the factory scripts use are not in the list, for example `setup.sh`.
+A file with no text in `inputs.yaml` stops the run. A test makes sure that each file of the agent has a text.
 
 ## Project text
 
@@ -58,45 +83,30 @@ To add a variable, add it to `PromptVars` and `toVars()`, then update this table
 
 | Variable | Description |
 | --- | --- |
-| `role` | The role of the step. |
-| `isSpec` | True for the spec step. |
-| `isCode` | True for the code step. |
-| `isQa` | True for the QA step. |
-| `isCheckRole` | True for the review step and the QA step. |
 | `branch` | The task branch, for example factory/7-add-login. |
 | `defaultBranch` | The base branch of the main repository, without "origin/". |
 | `round` | The fix round. 0 is the first code run. |
 | `isFixRound` | True if round is more than 0. |
-| `hasSpec` | /work/in/spec.md is available: the last spec version (spec step) or the approved spec. |
-| `hasNotes` | /work/in/notes.md is available: the notes of the earlier runs. |
-| `writesNotes` | The step writes /work/out/notes.md: the spec step and the code step. |
-| `hasFindings` | /work/in/findings.json is available: the blocking findings of the last round. |
-| `comments` | Spec step: the number of open review comments in /work/in/comments.json. |
-| `hasComments` | Spec step: comments is more than 0. |
-| `hasProblem` | Spec step: /work/in/problem.md is available: a problem report of the code step. |
+| `isQa` | True for the QA step. The review step and the QA step have the same contract file. |
+| `hasCheck` | /work/in/check.sh is available: the check of the project. |
+| `hasComments` | Spec step: /work/in/comments.json is available: the open review comments. |
 | `hasSpecBase` | Spec step: the base branch moved after the last spec version. |
 | `specBaseShort` | Spec step: the first 12 characters of the commit of the last spec version. Empty if hasSpecBase is false. |
-| `hasInstruction` | Code step: /work/in/instruction.md is available: an instruction of a person. |
-| `hasCheck` | /work/in/check.sh is available: the check of the project. |
-| `hasPrepare` | The factory ran /work/in/prepare.sh before the run. |
-| `hasSecrets` | The step gets project secrets. |
 | `secretList` | The paths and the variable names of the project secrets, separated by ", ". Never the values. |
 | `hasWith` | The task has more repositories. |
 | `with` | The more repositories of the task. Each item has repo, path, and defaultBranch. |
-| `roleText` | Only in run.md. The role file, or the "instructions" of the project. Inserted as plain text. |
-| `extraInstructions` | Only in run.md. The "extraInstructions" of the project, or empty. Inserted as plain text. |
 
 ## Versions
 
-The version of a template is the first 12 characters of the SHA-256 hash of its file.
-The run log shows the ID and the version of each template in the line "Prompt (...)".
+The version of a file is the first 12 characters of the SHA-256 hash of the file.
+The run log shows the ID and the version of each file in the line "Prompt (...)".
 For example: `contract/code@3f9a01b2c4d5`.
 
 ## Sources
 
-`PromptSource` gives the templates. `FilePromptSource` reads `apps/factory/prompts/`. It is the only source now.
+`PromptSource` gives the files. `FilePromptSource` reads `apps/factory/prompts/`. It is the only source now.
 
-- The run file, the shared parts, and the contracts always come from the files of the factory.
+- The common rules, the input texts, and the contracts always come from the files of the factory.
 - The role files can come from a different source later, for example LangSmith.
 - A different source must give a fixed version, not "latest".
 - If a source is not available, the start of the factory stops. The factory does not use the files in place of the source.

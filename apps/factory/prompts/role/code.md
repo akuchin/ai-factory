@@ -1,4 +1,7 @@
-{{! The default role text of the code step. The "instructions" of a project replace it. }}
+---
+description: The default role text of the code step. The "instructions" of a project replace it.
+vars: []
+---
 Your role: developer.
 
 1. Implement the spec. Keep the change small and in the style of the project.

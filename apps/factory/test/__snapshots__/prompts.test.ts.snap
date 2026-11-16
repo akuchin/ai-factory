@@ -122,21 +122,21 @@ Input:
 - /work/in/spec.md: the approved spec.
 - /work/in/check.sh: the check of the project. The factory runs the same script after your run.
 
+More repositories of this task. Each one is a separate Git checkout on the branch factory/7-add-login.
+They are not files of the main repository in /work/repo.
+- /work/repo/api: acme/api. The base branch is origin/main.
+- /work/repo/web: acme/web. The base branch is origin/develop.
+
 You are on the branch factory/7-add-login. The base branch is origin/main.
 - Commit your work on the branch with clear commit messages. Do not change the Git author. Do not add a Co-Authored-By line.
 - Do not rewrite the commits of earlier runs.
 - If a requirement is not possible, or two requirements conflict, stop and write "blocked" in result.json.
   Explain the problem and propose a spec change in /work/out/problem.md. Commit the work that you have.
 - In the "summary" of result.json, list the differences from the spec, if there are any.
+- Change another repository only if the task needs it. Run git in the folder of the repository that you change,
+  and commit there on the branch factory/7-add-login. The factory opens a PR in each repository that has new commits.
 - Before the end of your work, run: sh /work/in/check.sh. It must exit with code 0. The factory runs it again after your run.
 - Optional: /work/out/evidence.md: the evidence of your checks in Markdown, for example a table. The PR shows it.
-
-More repositories of this task. Each one is a separate Git checkout on the branch factory/7-add-login.
-They are not files of the main repository in /work/repo.
-- /work/repo/api: acme/api. The base branch is origin/main.
-- /work/repo/web: acme/web. The base branch is origin/develop.
-Change a repository only if the task needs it. Run git in the folder of the repository that you change,
-and commit there on the branch factory/7-add-login. The factory opens a PR in each repository that has new commits.
 
 Notes file: /work/out/notes.md is your memory for the next runs of this task.
 Write in it the related files, your findings, and the reasons for your decisions. Keep it short: 30 lines or less.
@@ -211,20 +211,18 @@ Input:
 - /work/in/issue.md: the issue text and its comments.
 - /work/in/spec.md: the approved spec.
 
-You are on the branch factory/7-add-login. See the change with: git diff origin/main...HEAD
-- Do not change the code. Do not commit.
-- Write /work/out/findings.json: a JSON array. Each item:
-  {"severity": "blocking" | "major" | "minor" | "info", "title": "...", "detail": "...", "file": "path", "line": 1}
-  Write [] if you have no findings.
-- Optional: /work/out/evidence.md: the evidence of your checks in Markdown, for example a table. The PR shows it.
-
 More repositories of this task. Each one is a separate Git checkout on the branch factory/7-add-login.
 They are not files of the main repository in /work/repo.
 - /work/repo/api: acme/api. The base branch is origin/main.
 - /work/repo/web: acme/web. The base branch is origin/develop.
-See the change in each repository:
-  git -C /work/repo/api diff origin/main...HEAD
-  git -C /work/repo/web diff origin/develop...HEAD"
+
+You are on the branch factory/7-add-login. See the change with: git diff origin/main...HEAD
+- See the change in each other repository with: git -C /work/repo/<path> diff origin/<its base branch>...HEAD
+- Do not change the code. Do not commit.
+- Write /work/out/findings.json: a JSON array. Each item:
+  {"severity": "blocking" | "major" | "minor" | "info", "title": "...", "detail": "...", "file": "path", "line": 1}
+  Write [] if you have no findings.
+- Optional: /work/out/evidence.md: the evidence of your checks in Markdown, for example a table. The PR shows it."
 `;
 
 exports[`prompt snapshots > review 1`] = `
@@ -288,19 +286,17 @@ Input:
 - /work/in/issue.md: the issue text and its comments.
 - /work/in/spec.md: the approved spec.
 
-You are on the branch factory/7-add-login. See the change with: git diff origin/main...HEAD
-- Do not change the code. Do not commit.
-- Write /work/out/findings.json: a JSON array. Each item:
-  {"severity": "blocking" | "major" | "minor" | "info", "title": "...", "detail": "...", "file": "path", "line": 1}
-  Write [] if you have no findings.
-
 More repositories of this task. Each one is a separate Git checkout on the branch factory/7-add-login.
 They are not files of the main repository in /work/repo.
 - /work/repo/api: acme/api. The base branch is origin/main.
 - /work/repo/web: acme/web. The base branch is origin/develop.
-See the change in each repository:
-  git -C /work/repo/api diff origin/main...HEAD
-  git -C /work/repo/web diff origin/develop...HEAD
+
+You are on the branch factory/7-add-login. See the change with: git diff origin/main...HEAD
+- See the change in each other repository with: git -C /work/repo/<path> diff origin/<its base branch>...HEAD
+- Do not change the code. Do not commit.
+- Write /work/out/findings.json: a JSON array. Each item:
+  {"severity": "blocking" | "major" | "minor" | "info", "title": "...", "detail": "...", "file": "path", "line": 1}
+  Write [] if you have no findings.
 
 Project rules:
 Check the docs."
@@ -379,7 +375,7 @@ Input:
 - /work/in/issue.md: the issue text and its comments.
 - /work/in/spec.md: the last spec version.
 - /work/in/notes.md: the notes of the earlier runs of this task.
-- /work/in/comments.json: 3 review comments on the spec. Each one has an id, the block text, and the comment. A comment with an empty block text is about the whole spec.
+- /work/in/comments.json: the open review comments on the spec. Each one has an id, the block text, and the comment. A comment with an empty block text is about the whole spec.
 - /work/in/problem.md: a problem that the developer found in the approved spec, with a proposed change.
 - /work/in/spec-base.txt: the commit of the last spec version and the current commit of the base branch.
 - /work/in/prepare.sh: the preparation of the project. The factory ran it before your run: the tools and dependencies are ready. Do not run it again.
@@ -394,8 +390,7 @@ Output:
 - /work/out/replies.json: one reply for each comment: [{"id": 12, "reply": "Changed R2: ..." }].
   Write what you changed, or why you did not change the spec.
 - Do not change the code. Do not commit.
-
-The base branch moved after the last spec version. Examine only the changes: git diff aaaaaaaaaaaa origin/main
+- The base branch moved after the last spec version. Examine only the changes: git diff aaaaaaaaaaaa origin/main
 
 Notes file: /work/out/notes.md is your memory for the next runs of this task.
 Write in it the related files, your findings, and the reasons for your decisions. Keep it short: 30 lines or less.
@@ -431,6 +426,11 @@ Your role: spec writer.
 Input:
 - /work/in/issue.md: the issue text and its comments.
 
+More repositories of this task. Each one is a separate Git checkout on the branch factory/7-add-login.
+They are not files of the main repository in /work/repo.
+- /work/repo/api: acme/api. The base branch is origin/main.
+- /work/repo/web: acme/web. The base branch is origin/develop.
+
 Output:
 - /work/out/spec.md: the full spec in Markdown. You can add Mermaid diagrams in \`\`\`mermaid blocks.
   Before the end of the run, run: mermaid-check /work/out/spec.md. Fix each diagram that it reports.
@@ -438,13 +438,8 @@ Output:
   to find a wrong approach and to reject the spec quickly. Write 5 to 10 short lines in plain words:
   the problem, the idea of the solution, the main changes (files, modules, data), what does not change,
   and the risks or the assumptions. Use no requirement IDs and no code. Update it in each spec version.
+- Examine the repositories that the issue touches. In the spec, write which repository each change goes to.
 - Do not change the code. Do not commit.
-
-More repositories of this task. Each one is a separate Git checkout on the branch factory/7-add-login.
-They are not files of the main repository in /work/repo.
-- /work/repo/api: acme/api. The base branch is origin/main.
-- /work/repo/web: acme/web. The base branch is origin/develop.
-Examine the repositories that the issue touches. In the spec, write which repository each change goes to.
 
 Notes file: /work/out/notes.md is your memory for the next runs of this task.
 Write in it the related files, your findings, and the reasons for your decisions. Keep it short: 30 lines or less.

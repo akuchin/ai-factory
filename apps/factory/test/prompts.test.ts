@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checkTemplate, PromptService } from '../src/prompts/service';
-import { FilePromptSource, parseTemplateFile, PromptError, type PromptSource } from '../src/prompts/source';
+import { agentInputs, inputBundle } from '../src/agent/claude-code';
+import type { AgentInput, RepositoryInput } from '../src/agent/types';
+import { checkTemplate, parseTemplate, PromptService } from '../src/prompts/service';
+import { FilePromptSource, PromptError, promptFile, type PromptSource } from '../src/prompts/source';
 import { type PromptContext, varsTable } from '../src/prompts/vars';
 
 /**
@@ -9,20 +11,14 @@ import { type PromptContext, varsTable } from '../src/prompts/vars';
  * Examine the snapshot diff, then update the snapshots with "vitest run -u".
  */
 const prompts = await PromptService.create();
-const render = async (c: PromptContext): Promise<string> => prompts.render(c).text;
+const render = (c: PromptContext): string => prompts.render(c).text;
 
 const base: Omit<PromptContext, 'role'> = {
   branch: 'factory/7-add-login',
   defaultBranch: 'main',
   round: 0,
-  hasSpec: false,
-  hasNotes: false,
-  hasFindings: false,
-  comments: 0,
-  hasProblem: false,
+  inputs: ['issue.md'],
   specBase: null,
-  hasInstruction: false,
-  hasCheck: false,
 };
 
 const withRepos = [
@@ -35,12 +31,8 @@ const cases: Record<string, PromptContext> = {
   'spec next version': {
     ...base,
     role: 'spec',
-    hasSpec: true,
-    hasNotes: true,
-    comments: 3,
-    hasProblem: true,
+    inputs: ['issue.md', 'spec.md', 'notes.md', 'comments.json', 'problem.md', 'spec-base.txt', 'prepare.sh'],
     specBase: { old: 'a'.repeat(40), current: 'b'.repeat(40) },
-    hasPrepare: true,
   },
   'spec with repositories and rules': {
     ...base,
@@ -48,90 +40,122 @@ const cases: Record<string, PromptContext> = {
     with: withRepos,
     extraInstructions: '  Write the spec in Simplified Technical English.\n',
   },
-  'code first run': { ...base, role: 'code', hasSpec: true, hasCheck: true, hasPrepare: true },
+  'code first run': { ...base, role: 'code', inputs: ['issue.md', 'spec.md', 'check.sh', 'prepare.sh'] },
   'code fix round': {
     ...base,
     role: 'code',
     round: 2,
-    hasSpec: true,
-    hasNotes: true,
-    hasFindings: true,
-    hasInstruction: true,
+    inputs: ['issue.md', 'spec.md', 'notes.md', 'findings.json', 'instruction.md'],
     secrets: ['/home/agent/.edgerc', '$API_TOKEN'],
   },
   'code with repositories and project role text': {
     ...base,
     role: 'code',
-    hasSpec: true,
-    hasCheck: true,
+    inputs: ['issue.md', 'spec.md', 'check.sh'],
     with: withRepos,
     instructions: 'Your role: careful developer.\n\nUse small commits.',
     extraInstructions: 'Use clippy.',
   },
-  'review': { ...base, role: 'review', hasSpec: true },
-  'review with repositories': { ...base, role: 'review', hasSpec: true, with: withRepos, extraInstructions: 'Check the docs.' },
-  'qa': { ...base, role: 'qa', hasSpec: true, hasPrepare: true },
-  'qa with repositories': { ...base, role: 'qa', hasSpec: true, with: withRepos },
+  'review': { ...base, role: 'review', inputs: ['issue.md', 'spec.md'] },
+  'review with repositories': { ...base, role: 'review', inputs: ['issue.md', 'spec.md'], with: withRepos, extraInstructions: 'Check the docs.' },
+  'qa': { ...base, role: 'qa', inputs: ['issue.md', 'spec.md', 'prepare.sh'] },
+  'qa with repositories': { ...base, role: 'qa', inputs: ['issue.md', 'spec.md'], with: withRepos },
 };
 
 describe('prompt snapshots', () => {
   for (const [name, c] of Object.entries(cases)) {
-    it(name, async () => {
-      expect(await render(c)).toMatchSnapshot();
+    it(name, () => {
+      expect(render(c)).toMatchSnapshot();
     });
   }
 });
 
-const tpl = (id: string, text: string) => parseTemplateFile(id, `{{! A test template. }}\n${text}`);
+const check = (text: string) => () => checkTemplate('test', text);
+const template = (vars: string[], text: string) =>
+  promptFile('notes', `---\ndescription: A test template.\nvars: [${vars.join(', ')}]\n---\n${text}`);
 
 describe('prompt templates', () => {
   it('refuses a variable that is not in the catalog', () => {
-    expect(() => checkTemplate(tpl('notes', 'On {{branchName}}.'))).toThrow(/"branchName" is not in the catalog/);
+    expect(check('On {{branchName}}.')).toThrow(/"branchName" is not in the catalog/);
   });
 
   it('accepts the fields of a list item only in the section of the list', () => {
-    expect(() => checkTemplate(tpl('with', '{{#with}}{{path}} {{repo}}{{/with}}'))).not.toThrow();
-    expect(() => checkTemplate(tpl('with', '{{path}}'))).toThrow(/"path" is not in the catalog/);
+    expect(check('{{#with}}{{path}} {{repo}}{{/with}}')).not.toThrow();
+    expect(check('{{path}}')).toThrow(/"path" is not in the catalog/);
   });
 
-  it('keeps the partials and the project text in "run"', () => {
-    expect(() => checkTemplate(tpl('notes', '{{> common}}'))).toThrow(/only "run" can use a partial/);
-    expect(() => checkTemplate(tpl('run', '{{> secrets}}'))).toThrow(/partial "secrets" is not known/);
-    expect(() => checkTemplate(tpl('role/code', '{{{roleText}}}'))).toThrow(/only "run" can use "roleText"/);
-    expect(() => checkTemplate(tpl('notes', '{{=<% %>=}}'))).toThrow(/delimiters/);
+  it('accepts only flat templates', () => {
+    expect(check('{{#hasCheck}}\nRun the check.\n{{/hasCheck}}')).not.toThrow();
+    expect(check('{{#hasWith}}{{#isQa}}x{{/isQa}}{{/hasWith}}')).toThrow(/do not put the section "isQa" in a section/);
+    expect(check('{{#hasWith}}{{#with}}{{path}}{{/with}}{{/hasWith}}')).toThrow(/in a section/);
+    expect(check('{{^hasCheck}}x{{/hasCheck}}')).toThrow(/inverted section/);
+    expect(check('{{> common}}')).toThrow(/do not use a partial/);
+    expect(check('{{=<% %>=}}')).toThrow(/delimiters/);
   });
 
-  it('needs a description comment at the start of the file', () => {
-    expect(() => parseTemplateFile('notes', 'Text.')).toThrow(/must start with a comment/);
-    expect(() => parseTemplateFile('notes', '{{!   }}\nText.')).toThrow(PromptError);
-    expect(parseTemplateFile('notes', '{{! Two\n    lines. }}\nText.').description).toBe('Two lines.');
+  it('needs a front matter with a description and the used variables', () => {
+    expect(parseTemplate(template(['branch', 'with'], 'On {{branch}}.\n{{#with}}{{path}}{{/with}}')).vars).toEqual(['branch', 'with']);
+    expect(() => parseTemplate(promptFile('notes', 'Text.'))).toThrow(/start the file with a front matter/);
+    expect(() => parseTemplate(promptFile('notes', '---\nvars: []\n---\nText.'))).toThrow(/description/);
+    expect(() => parseTemplate(template([], 'On {{branch}}.'))).toThrow(/add these names to "vars".*branch/);
+    expect(() => parseTemplate(template(['branch', 'round'], 'On {{branch}}.'))).toThrow(/does not use these names.*round/);
   });
 
   it('does not escape HTML characters', () => {
-    const p = prompts.render({ ...base, role: 'code', branch: 'factory/7-"a"&<b>' }).text;
+    const p = render({ ...base, role: 'code', branch: 'factory/7-"a"&<b>' });
     expect(p).toContain('You are on the branch factory/7-"a"&<b>.');
     expect(p).toContain('{"outcome": "succeeded"');
   });
 
   it('does not render the project text as a template', () => {
-    const p = prompts.render({ ...base, role: 'code', instructions: 'Role {{branch}}.', extraInstructions: 'Rule {{> common}}.' }).text;
+    const p = render({ ...base, role: 'code', instructions: 'Role {{branch}}.', extraInstructions: 'Rule {{> common}}.' });
     expect(p).toContain('Role {{branch}}.');
-    expect(p).toContain('Rule {{> common}}.');
+    expect(p.endsWith('Project rules:\nRule {{> common}}.')).toBe(true);
   });
 
-  it('gives the ID and the version of each template', () => {
+  it('gives the ID and the version of each file', () => {
     const r = prompts.render({ ...base, role: 'review' });
-    expect(r.templates.some((t) => t.startsWith('contract/check@'))).toBe(true);
-    expect(r.templates.some((t) => t.startsWith('role/review@'))).toBe(true);
+    expect(r.templates.map((t) => t.split('@')[0])).toEqual(['common', 'role/review', 'inputs', 'contract/check']);
     expect(r.templates.every((t) => /^[a-z/]+@[0-9a-f]{12}$/.test(t))).toBe(true);
     const own = prompts.render({ ...base, role: 'review', instructions: 'Own role.' });
     expect(own.templates.some((t) => t.startsWith('role/'))).toBe(false);
   });
 
+  it('lists only the input files of the run, with the text of the role', () => {
+    const spec = render({ ...base, role: 'spec', inputs: ['issue.md', 'spec.md'] });
+    expect(spec).toContain('- /work/in/spec.md: the last spec version.');
+    expect(spec).not.toContain('notes.md: the notes');
+    expect(render({ ...base, role: 'code', inputs: ['issue.md', 'spec.md'] })).toContain('- /work/in/spec.md: the approved spec.');
+    expect(() => render({ ...base, role: 'code', inputs: ['issue.md', 'unknown.txt'] })).toThrow(/no text for these files in \/work\/in: unknown.txt/);
+  });
+
+  it('has a text for each file that the Claude Code agent gives to the agent', () => {
+    const repo = { bundle: new Uint8Array(), defaultBranch: 'main', baseSha: 'a', branch: 'factory/1', branchTip: null, with: [
+      { repo: 'acme/api', path: 'api', defaultBranch: 'main', baseSha: 'b', branchTip: null, bundle: new Uint8Array() },
+    ] } as unknown as RepositoryInput;
+    const input = {
+      issue: { repo: 'acme/app', number: 1, title: 'T', body: '', url: '', comments: [], readAt: '' },
+      spec: 'Spec.',
+      checkpoint: new Uint8Array([1]),
+      findings: [{ severity: 'blocking', title: 'x' }],
+      comments: [{ id: 1, blockText: '', body: 'c', author: 'a' }],
+      problem: 'P.',
+      specBase: { old: 'a'.repeat(40), current: 'b'.repeat(40) },
+      instruction: 'I.',
+      check: { script: 'true' },
+      prepare: { script: 'true', source: 'command', maxSeconds: 60 },
+    } as unknown as AgentInput;
+    const inputs = agentInputs(inputBundle(input, repo));
+    expect(inputs).toHaveLength(10);
+    for (const role of ['spec', 'code', 'review', 'qa'] as const) {
+      expect(() => render({ ...base, role, inputs, specBase: input.specBase })).not.toThrow();
+    }
+  });
+
   it('takes the role files from a separate source', async () => {
     const files = new FilePromptSource();
     const roles: PromptSource = {
-      get: async (id) => (id === 'role/qa' ? tpl('role/qa', 'Remote QA role on {{branch}}.') : files.get(id)),
+      get: async (id) => (id === 'role/qa' ? promptFile(id, '---\ndescription: Remote.\nvars: [branch]\n---\nRemote QA role on {{branch}}.') : files.get(id)),
     };
     const s = await PromptService.create({ factory: files, roles });
     const p = s.render({ ...base, role: 'qa' }).text;
@@ -141,7 +165,7 @@ describe('prompt templates', () => {
 
   it('stops the start if a source gives a wrong template', async () => {
     const files = new FilePromptSource();
-    const roles: PromptSource = { get: async (id) => (id === 'role/qa' ? tpl('role/qa', '{{nope}}') : files.get(id)) };
+    const roles: PromptSource = { get: async (id) => (id === 'role/qa' ? promptFile(id, '---\ndescription: Remote.\nvars: []\n---\n{{nope}}') : files.get(id)) };
     await expect(PromptService.create({ factory: files, roles })).rejects.toThrow(/"nope" is not in the catalog/);
   });
 
