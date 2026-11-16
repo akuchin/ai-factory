@@ -47,27 +47,95 @@ export interface ChangeSource {
 
 type TaskRow = NonNullable<Awaited<ReturnType<Store['getTask']>>>;
 
-/** Holds one LISTEN connection and sends each change to all board streams. */
-class ChangeHub {
+export interface ListenClient {
+  on(event: 'notification', fn: (n: { payload?: string }) => void): unknown;
+  on(event: 'error', fn: (err: Error) => void): unknown;
+  connect(): Promise<unknown>;
+  query(sql: string): Promise<unknown>;
+  end(): Promise<void>;
+}
+
+export interface ChangeHubOptions {
+  newClient?: () => ListenClient;
+  minDelayMs?: number;
+  maxDelayMs?: number;
+}
+
+/** Holds one LISTEN connection and sends each change to all board streams. It reconnects with a growing wait. */
+export class ChangeHub {
   private readonly clients = new Set<(m: StreamMessage) => void>();
-  private conn: pg.Client | null = null;
+  private conn: ListenClient | null = null;
+  private stopped = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly minDelayMs: number;
+  private readonly maxDelayMs: number;
+  private delay: number;
+  private readonly newClient: () => ListenClient;
 
-  constructor(private readonly url: string) {}
+  constructor(
+    url: string,
+    opts: ChangeHubOptions = {},
+  ) {
+    this.newClient = opts.newClient ?? (() => new pg.Client({ connectionString: url }));
+    this.minDelayMs = opts.minDelayMs ?? 1000;
+    this.maxDelayMs = opts.maxDelayMs ?? 30000;
+    this.delay = this.minDelayMs;
+  }
 
-  async start(): Promise<void> {
-    const conn = new pg.Client({ connectionString: this.url });
-    conn.on('notification', (n) => {
+  private async connectOnce(): Promise<void> {
+    const client = this.newClient();
+    client.on('notification', (n) => {
+      if (client !== this.conn) return;
       const type = n.payload as StreamMessage['type'];
       for (const c of this.clients) c({ type });
     });
-    conn.on('error', (err) => {
+    client.on('error', (err) => {
+      if (client !== this.conn) return;
       log('http', `LISTEN connection error: ${errorMessage(err)}. Reconnecting.`);
       this.conn = null;
-      setTimeout(() => void this.start().catch(() => undefined), 2000);
+      client.end().catch(() => undefined);
+      this.scheduleReconnect();
     });
-    await conn.connect();
-    await conn.query(`listen ${CHANGES_CHANNEL}`);
-    this.conn = conn;
+    try {
+      await client.connect();
+      await client.query(`listen ${CHANGES_CHANNEL}`);
+    } catch (err) {
+      client.end().catch(() => undefined);
+      throw err;
+    }
+    if (this.stopped) {
+      client.end().catch(() => undefined);
+      return;
+    }
+    this.conn = client;
+  }
+
+  async start(): Promise<void> {
+    await this.connectOnce();
+  }
+
+  private scheduleReconnect(): void {
+    if (this.stopped || this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.connectOnce().then(
+        () => {
+          if (this.stopped) return;
+          this.delay = this.minDelayMs;
+          log('http', 'LISTEN connection is up again.');
+          for (const c of this.clients) {
+            c({ type: 'tasks' });
+            c({ type: 'runners' });
+            c({ type: 'repositories' });
+          }
+        },
+        (err) => {
+          log('http', `LISTEN reconnect failed: ${errorMessage(err)}`);
+          this.delay = Math.min(this.delay * 2, this.maxDelayMs);
+          this.scheduleReconnect();
+        },
+      );
+    }, this.delay);
   }
 
   subscribe(fn: (m: StreamMessage) => void): () => void {
@@ -76,7 +144,12 @@ class ChangeHub {
   }
 
   async stop(): Promise<void> {
-    await this.conn?.end().catch(() => undefined);
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const conn = this.conn;
+    this.conn = null;
+    await conn?.end().catch(() => undefined);
   }
 }
 
@@ -357,9 +430,11 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       stream.send({}, { event: 'end' });
       return stream.end();
     }
+    if (stream.closed) return;
     let ticks = 0;
     let inFlight = false;
     const timer = setInterval(() => {
+      if (stream.closed) return clearInterval(timer);
       if (inFlight) return;
       inFlight = true;
       pump()

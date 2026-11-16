@@ -597,6 +597,8 @@ In stage 1, the factory does not set labels in GitHub. The spec step approves th
 - The factory sets `seq` and `ts`. It replaces token values with `***` before it writes an event.
 - The dashboard receives the live log through Server-Sent Events (SSE). After a lost connection, the dashboard sends the last `seq`. The server continues from that event.
 - The board receives changes through SSE. PostgreSQL `LISTEN` and `NOTIFY` send the changes to the server.
+- The board listener reconnects until it succeeds. The wait starts at 1 s, doubles after each failure, and stops at 30 s. The listener ends each broken client. After a reconnect, it sends one `tasks`, `runners`, and `repositories` message, so the dashboard reads the lists again. A failure of the first connection still stops the factory start. `stop()` cancels the pending reconnect.
+- The live log route stops its timer and does no read after the client disconnects.
 
 ### Agent and Runner interfaces
 

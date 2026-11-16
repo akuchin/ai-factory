@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StreamMessage } from '@ai-factory/shared';
+import { ChangeHub, type ListenClient } from '../src/http/server';
+
+class Fake implements ListenClient {
+  ended = 0;
+  failConnect = false;
+  pendingConnect: (() => void) | null = null;
+  holdConnect = false;
+  private n: ((n: { payload?: string }) => void) | null = null;
+  private e: ((err: Error) => void) | null = null;
+  on(event: string, fn: (...a: never[]) => void): this {
+    if (event === 'notification') this.n = fn as never;
+    else this.e = fn as never;
+    return this;
+  }
+  async connect() {
+    if (this.holdConnect) await new Promise<void>((r) => (this.pendingConnect = r));
+    if (this.failConnect) throw new Error('down');
+  }
+  async query() {}
+  async end() {
+    this.ended++;
+  }
+  emitError() {
+    this.e?.(new Error('lost'));
+  }
+  notify(payload: string) {
+    this.n?.({ payload });
+  }
+}
+
+function make(setupClient: (c: Fake, i: number) => void = () => undefined) {
+  const clients: Fake[] = [];
+  const hub = new ChangeHub('x', {
+    newClient: () => {
+      const c = new Fake();
+      setupClient(c, clients.length);
+      clients.push(c);
+      return c;
+    },
+  });
+  const msgs: string[] = [];
+  hub.subscribe((m: StreamMessage) => msgs.push(m.type));
+  return { hub, clients, msgs };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('ChangeHub', () => {
+  it('reconnects with a growing wait and reloads the lists (R1, R2, R3, R6)', async () => {
+    const { hub, clients, msgs } = make((c, i) => (c.failConnect = i === 1 || i === 2));
+    await hub.start();
+    clients[0]!.emitError();
+    expect(clients[0]!.ended).toBe(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(clients).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(clients).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(clients).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(clients).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(clients).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(clients).toHaveLength(4);
+    expect(clients[1]!.ended).toBe(1);
+    expect(clients[2]!.ended).toBe(1);
+    expect(msgs).toEqual(['tasks', 'runners', 'repositories']);
+    clients[3]!.notify('tasks');
+    expect(msgs).toHaveLength(4);
+  });
+
+  it('starts again at the minimum wait after a success, and caps the wait (R3)', async () => {
+    const { hub, clients } = make((c, i) => (c.failConnect = i >= 1 && i <= 7));
+    await hub.start();
+    clients[0]!.emitError();
+    // waits: 1, 2, 4, 8, 16, 30, 30 s
+    await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000 + 8000 + 16000 + 30000 + 30000);
+    expect(clients).toHaveLength(8);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(clients).toHaveLength(9);
+    clients[8]!.emitError();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(clients).toHaveLength(10);
+  });
+
+  it('makes one reconnect for two errors (R4)', async () => {
+    const { hub, clients } = make();
+    await hub.start();
+    clients[0]!.emitError();
+    clients[0]!.emitError();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(clients).toHaveLength(2);
+  });
+
+  it('ignores events of an old client (R5)', async () => {
+    const { hub, clients, msgs } = make();
+    await hub.start();
+    clients[0]!.emitError();
+    await vi.advanceTimersByTimeAsync(1000);
+    msgs.length = 0;
+    clients[0]!.notify('tasks');
+    clients[0]!.emitError();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(msgs).toEqual([]);
+    expect(clients).toHaveLength(2);
+  });
+
+  it('makes no client after stop() in a wait (R7)', async () => {
+    const { hub, clients } = make();
+    await hub.start();
+    clients[0]!.emitError();
+    await hub.stop();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(clients).toHaveLength(1);
+  });
+
+  it('ends the client when stop() came during connect (R7)', async () => {
+    const { hub, clients, msgs } = make((c, i) => (c.holdConnect = i === 1));
+    await hub.start();
+    clients[0]!.emitError();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(clients).toHaveLength(2);
+    await hub.stop();
+    clients[1]!.pendingConnect?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(clients[1]!.ended).toBe(1);
+    expect(msgs).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(clients).toHaveLength(2);
+  });
+
+  it('rejects at the first failure and does not retry (R9)', async () => {
+    const { hub, clients } = make((c) => (c.failConnect = true));
+    await expect(hub.start()).rejects.toThrow('down');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(clients).toHaveLength(1);
+  });
+});

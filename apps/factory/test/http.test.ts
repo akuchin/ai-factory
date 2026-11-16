@@ -1,11 +1,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { request } from 'node:http';
+import { describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
 import type { Store } from '../src/db/store';
 import { buildHttpApp } from '../src/http/server';
+import { LogTail } from '../src/events/log';
 import { parseId, parseUuid } from '../src/http/params';
 
 type Fake = Record<string, (...a: any[]) => unknown>;
@@ -412,6 +414,54 @@ describe('error answers', () => {
       expect((await get(a, '/tasks/1')).body).toContain('app');
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('live log stream and a closed client', () => {
+  const RUN = '00000000-0000-0000-0000-000000000001';
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  async function open(read: () => Promise<[]>) {
+    const spy = vi.spyOn(LogTail.prototype, 'read').mockImplementation(read);
+    const { app } = setup({ store: { getRun: async () => ({ id: RUN, logPath: '/no/such/log.jsonl' }) } });
+    const a = await app;
+    await a.listen({ port: 0, host: '127.0.0.1' });
+    const port = (a.server.address() as { port: number }).port;
+    const req = request({ host: '127.0.0.1', port, path: `/api/runs/${RUN}/events` });
+    req.on('error', () => undefined);
+    req.end();
+    return { spy, a, req };
+  }
+
+  it('starts no timer when the client left during the first read', async () => {
+    let release: () => void = () => undefined;
+    const { spy, a, req } = await open(() => new Promise<[]>((r) => (release = () => r([]))));
+    try {
+      while (spy.mock.calls.length === 0) await sleep(10);
+      req.destroy();
+      await sleep(100);
+      release();
+      await sleep(1000);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+      await a.close();
+    }
+  });
+
+  it('stops the timer after the client left', async () => {
+    const { spy, a, req } = await open(async () => []);
+    try {
+      while (spy.mock.calls.length < 2) await sleep(20);
+      req.destroy();
+      await sleep(50);
+      const n = spy.mock.calls.length;
+      await sleep(1000);
+      expect(spy.mock.calls.length).toBeLessThanOrEqual(n + 1);
+    } finally {
+      spy.mockRestore();
+      await a.close();
     }
   });
 });

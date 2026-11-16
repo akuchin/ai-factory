@@ -313,6 +313,7 @@ flowchart LR
 
 - The run stream sends the events of one run. Each event has a sequence number. The dashboard sends `Last-Event-ID` to continue after a lost connection.
 - The board stream sends only the type of the change. The dashboard then reads the lists again from the API.
+- If the `LISTEN` connection breaks, the hub reconnects with a wait of 1 s to 30 s. After a reconnect, it sends one message of each type, so the dashboard reads the lists again.
 
 ## Data
 
