@@ -3,7 +3,7 @@ import { dirname, posix } from 'node:path';
 import type { Emit } from '@ai-factory/shared';
 import type { ExecOptions, FileBundle, Runner, RunnerHealth, Workspace, WorkspaceSpec } from './types';
 import { packTar, unpackTar } from './tar';
-import { errorMessage } from '../util';
+import { AbortError, errorMessage } from '../util';
 
 const dec = new TextDecoder();
 
@@ -66,6 +66,7 @@ export class DockerRunner implements Runner {
     const env: NodeJS.ProcessEnv = { ...this.env, ...opts.env };
     if (this.host !== 'local') env.DOCKER_HOST = this.host;
     return new Promise((resolve, reject) => {
+      if (opts.signal?.aborted) return reject(new AbortError());
       const child = spawn('docker', args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
       const out: Buffer[] = [];
       let stderr = '';
@@ -221,6 +222,7 @@ export class DockerRunner implements Runner {
   }
 
   async exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }> {
+    if (opts.signal.aborted) throw new AbortError();
     const args = ['exec', '--workdir', WORK_DIR];
     for (const key of Object.keys(opts.env ?? {})) args.push('--env', key);
     args.push(ws.id, ...cmd);

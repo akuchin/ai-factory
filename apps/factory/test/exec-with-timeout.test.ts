@@ -26,6 +26,18 @@ const base = (emit: Emit, signal = new AbortController().signal) => ({
 });
 
 describe('execWithTimeout', () => {
+  it('rejects with AbortError and does not run the command when the signal is already aborted', async () => {
+    let calls = 0;
+    const run = fake(async () => {
+      calls++;
+      return { exitCode: 0 };
+    });
+    const ac = new AbortController();
+    ac.abort();
+    await expect(execWithTimeout(run, ws, ['x'], base(setup().emit, ac.signal))).rejects.toBeInstanceOf(AbortError);
+    expect(calls).toBe(0);
+  });
+
   it('returns the exit code', async () => {
     const { emit } = setup();
     for (const code of [0, 3]) {

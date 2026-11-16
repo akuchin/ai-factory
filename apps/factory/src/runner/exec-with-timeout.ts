@@ -33,6 +33,7 @@ export async function execWithTimeout(
   cmd: string[],
   o: ExecWithTimeoutOptions,
 ): Promise<ExecWithTimeoutResult> {
+  if (o.signal.aborted) throw new AbortError();
   const tail: string[] = [];
   const keep = (level: 'info' | 'warn') => (line: string) => {
     if (o.skipBlankLines && !line.trim()) return;
