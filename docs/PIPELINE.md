@@ -75,6 +75,8 @@ The path must obey these rules:
 
 If `run` is a path such as `.ai-factory/check.sh`, the script must exist on the default branch. Other values run as one shell command with `set -e`.
 
+The factory runs a script as an executable file. Its `#!` line selects the interpreter, for example `#!/usr/bin/env bash`. A script with no `#!` line runs with `sh` (dash in the Debian images). The same rule applies to the prepare script.
+
 The check runs in `/work/repo` after each successful code run:
 
 - Exit code 0 means that the check passed. Other exit codes give a blocking finding with the last 200 lines of the output.

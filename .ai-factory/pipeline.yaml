@@ -25,7 +25,7 @@ steps:
       Read CLAUDE.md, docs/DECISIONS.md, and docs/ALTERNATIVES.md before you change the code.
       Record each new decision in docs/DECISIONS.md. Record each rejected tool or approach in docs/ALTERNATIVES.md.
       Write the documents in Simplified Technical English.
-      Run "sh /work/in/check.sh" before each commit. It runs the gate tests, the type check, and the tests.
+      Run "/work/in/check.sh" before each commit. It runs the gate tests, the type check, and the tests.
       Do not change files in .ai-factory/. The gate tests in .ai-factory/gates/ belong to a person.
   review:
     secrets: []

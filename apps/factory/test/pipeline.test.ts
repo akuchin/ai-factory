@@ -180,7 +180,7 @@ describe('buildPrompt', () => {
     expect(p).toContain('Project role text.');
     expect(p).not.toContain('Your role: developer.');
     expect(p).toContain('/work/out/result.json');
-    expect(p).toContain('sh /work/in/check.sh');
+    expect(p).toContain('run: /work/in/check.sh');
     expect(p.trim().endsWith('Use clippy.')).toBe(true);
   });
 

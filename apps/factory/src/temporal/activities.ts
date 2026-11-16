@@ -736,7 +736,8 @@ async function runCheck(
 ): Promise<{ passed: boolean; findings: Finding[] }> {
   const { emit } = o;
   emit('factory', { type: 'log', level: 'info', text: `Running the check of the project (${check.source}, limit ${check.maxSeconds} s).` });
-  await runner.copyIn(workspace, { 'check/check.sh': new TextEncoder().encode(check.script) });
+  // Executable: the "#!" line of the script selects the interpreter, for example bash.
+  await runner.copyIn(workspace, { 'check/check.sh': new TextEncoder().encode(check.script) }, 0o755);
   const lines: string[] = [];
   const keep = (level: 'info' | 'warn') => (line: string) => {
     emit('runner', { type: 'log', level, text: `[check] ${line}` });
@@ -757,7 +758,7 @@ async function runCheck(
     const sim = runner.type === 'simulated' ? simulatedCheck(o.issueBody, o.round) : null;
     ({ exitCode } = await runner.exec(
       workspace,
-      ['sh', '-c', 'rm -f /work/out/check.json; mkdir -p /work/out; cd /work/repo && exec sh /work/check/check.sh'],
+      ['sh', '-c', 'rm -f /work/out/check.json; mkdir -p /work/out; cd /work/repo && exec /work/check/check.sh'],
       {
         signal: ac.signal,
         env: { FACTORY_BASE_SHA: o.baseSha, FACTORY_BRANCH: o.branch, FACTORY_ROUND: String(o.round) },
