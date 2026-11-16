@@ -112,6 +112,7 @@ flowchart TB
 |---|---|
 | `main.ts` | Reads `factory.yaml`, runs the database migrations, and marks old runs as interrupted. It removes orphan containers and starts the other parts. |
 | `Poller` | Reads the labeled issues each 30 seconds. It creates a task and starts one workflow for each new issue. |
+| `RepoChecker` | Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A call during a running check gets that check. |
 | HTTP server | Serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals. |
 | `taskWorkflow` | Decides the order of the steps. It has no files, no network, and no clock, because Temporal replays it after a restart. |
 | Activities | Do all work with the outside world: GitHub, Git, the runners, the database, and the files. |

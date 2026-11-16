@@ -5,17 +5,16 @@ import { ClaudeCodeAgent } from './agent/claude-code';
 import { CopilotCliAgent } from './agent/copilot-cli';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
-import { agentFor, loadConfig } from './config';
+import { loadConfig } from './config';
 import { migrate } from './db/migrations';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
 import { GitMirror } from './git/mirror';
 import { GitHubClient } from './github/github';
 import { startHttpServer } from './http/server';
-import { buildPipeline, PipelineError } from './pipeline/load';
 import { PromptService } from './prompts/service';
 import { Poller } from './poller';
-import { grantedSecrets } from './secrets';
+import { RepoChecker } from './repo-checker';
 import { RunnerPool } from './runner/pool';
 import { DockerRunner } from './runner/docker';
 import { SimulatedRunner } from './runner/simulated';
@@ -102,30 +101,10 @@ async function main() {
   });
 
   const poller = new Poller(config, store, github, temporal);
-  const checkRepositories = async () => {
-    for (const r of config.repositories) {
-      try {
-        await store.setRepoChecks(
-          r.repo,
-          await github.check(r, async (text, read) => {
-            try {
-              await buildPipeline(text, { defaultAgent: agentFor(config, r), agents: Object.keys(agents), readFile: read, source: 'check', grantedSecrets: grantedSecrets(config, r) });
-              return null;
-            } catch (err) {
-              if (err instanceof PipelineError) return err.message;
-              throw err;
-            }
-          }, r.with),
-        );
-      } catch (err) {
-        log('checks', `${r.repo}: ${errorMessage(err)}`);
-      }
-    }
-  };
-  const http = await startHttpServer({ config, store, temporal, recheckRepositories: checkRepositories });
+  const checker = new RepoChecker({ config, store, github, agentNames: Object.keys(agents) });
+  const http = await startHttpServer({ config, store, temporal, recheckRepositories: () => checker.checkAll() });
 
-  void checkRepositories();
-  const checkTimer = setInterval(() => void checkRepositories(), config.checkIntervalSeconds * 1000);
+  checker.start();
   const runnerTimer = setInterval(() => void store.touchRunners(runners.map((r) => r.name)).catch(() => undefined), 10000);
   poller.start();
 
@@ -135,7 +114,7 @@ async function main() {
   // The worker stops after SIGINT or SIGTERM.
   log('main', 'Stopping.');
   poller.stop();
-  clearInterval(checkTimer);
+  checker.stop();
   clearInterval(runnerTimer);
   await http.close();
   await connection.close();
