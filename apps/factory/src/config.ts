@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
+import { MODEL_TIERS, type ModelTier } from '@ai-factory/shared';
 import { z } from 'zod';
 
 const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
@@ -29,6 +30,16 @@ const SecretPath = z
   .refine((p) => !p.split('/').includes('..') && !p.endsWith('/'), 'use the path of a file')
   .refine((p) => p !== '/work' && !p.startsWith('/work/'), 'the folder /work belongs to the factory');
 
+/** The model of each level for Claude Code. factory.yaml can replace each value. */
+export const CLAUDE_MODELS: Record<ModelTier, string> = {
+  'x-strong': 'fable',
+  strong: 'opus',
+  base: 'sonnet',
+  light: 'haiku',
+};
+
+const ModelMap = z.partialRecord(z.enum(MODEL_TIERS), z.string().regex(/^[A-Za-z0-9._:\[\]-]+$/, 'use a model alias or a model name'));
+
 const FileSchema = z.object({
   publicUrl: z.string().url(),
   gitAuthor: GitAuthor,
@@ -38,14 +49,20 @@ const FileSchema = z.object({
   agent: z.enum(['simulated', 'claude-code']).default('simulated'),
   claude: z
     .object({
-      /** A model alias or a full model name. Empty: the default model of Claude Code. */
-      model: z.string().optional(),
+      /**
+       * The model of each model level: a model alias or a full model name.
+       * A level that is not in the list uses the default value. See CLAUDE_MODELS.
+       */
+      models: ModelMap.default({}),
       /** The names of the variables with the credentials. The first variable that is set goes to the container. */
       credentialEnv: z.array(EnvName).min(1).default(['CLAUDE_CODE_OAUTH_TOKEN']),
       /** The image when the repository has no environment. */
       image: z.string().default('factory/agent-base:1'),
     })
-    .default({ credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'], image: 'factory/agent-base:1' }),
+    // strict: the old key "model" gives a clear error, not a silent change of the model.
+    .strict()
+    .default({ models: {}, credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'], image: 'factory/agent-base:1' })
+    .transform((c) => ({ ...c, models: { ...CLAUDE_MODELS, ...c.models } as Record<ModelTier, string> })),
   github: z
     .object({
       /**

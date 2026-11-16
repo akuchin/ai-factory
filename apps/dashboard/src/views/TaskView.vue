@@ -159,7 +159,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
           <tr v-for="s in [task.pipeline.spec, task.pipeline.code, ...task.pipeline.checks]" :key="s.name">
             <th>Step {{ s.name }}</th>
             <td>
-              {{ s.agent }} · {{ Math.round(s.maxSeconds / 60) }} min · ${{ s.maxCostUsd }}
+              {{ s.agent }}<template v-if="s.model"> · model {{ s.model }}</template> · {{ Math.round(s.maxSeconds / 60) }} min · ${{ s.maxCostUsd }}
               <span v-if="s.instructions" class="badge accent">own instructions</span>
               <span v-if="s.extraInstructions" class="badge">extra instructions</span>
             </td>
@@ -186,7 +186,10 @@ function runMs(r: TaskDetailDto['runs'][number]) {
           <div class="sub small">
             round {{ r.round }} · attempt {{ r.attempt }} · {{ r.runner ?? 'waiting' }} · {{ time(r.startedAt) }}
           </div>
-          <div class="sub small">{{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }}</div>
+          <div class="sub small">
+            {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }}<template v-if="r.modelTier || r.model">
+              · <span :title="`model level ${r.modelTier ?? 'not known'}`">{{ r.model ?? 'default model' }}</span><template v-if="r.modelTier"> ({{ r.modelTier }})</template></template>
+          </div>
           <div v-if="r.summary" class="small">{{ r.summary }}</div>
           <div v-if="r.error" class="small bad">{{ r.error }}</div>
           <div v-if="r.findings.length" class="small">

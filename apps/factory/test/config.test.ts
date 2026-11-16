@@ -37,6 +37,16 @@ repositories:
     expect(config.secretEnvNames).toContain('TWO_TOKEN');
   });
 
+  it('gives the Claude Code model of each level and keeps the defaults of the other levels', () => {
+    const repos = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
+    expect(load(`${base}${repos}`).claude.models).toEqual({ 'x-strong': 'fable', strong: 'opus', base: 'sonnet', light: 'haiku' });
+    const config = load(`${base}claude:\n  models:\n    base: claude-sonnet-5-5\n${repos}`);
+    expect(config.claude.models).toMatchObject({ strong: 'opus', base: 'claude-sonnet-5-5' });
+    // The old key "model" and an unknown level give an error, not a silent change of the model.
+    expect(() => load(`${base}claude:\n  model: opus\n${repos}`)).toThrow(/model/);
+    expect(() => load(`${base}claude:\n  models:\n    medium: opus\n${repos}`)).toThrow(/not correct/);
+  });
+
   it('rejects a Git author with no valid email', () => {
     expect(() =>
       load(`${base}

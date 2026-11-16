@@ -14,8 +14,13 @@ simulation:
   stepSeconds: 12
 
 claude:
-  # A model alias or a full model name. Remove the line to use the default model of Claude Code.
-  # model: sonnet
+  # The model of each model level. A pipeline step names a level, not a model (docs/PIPELINE.md).
+  # Use a model alias or a full model name. A level that is not in the list keeps the value below.
+  # models:
+  #   x-strong: fable
+  #   strong: opus
+  #   base: sonnet
+  #   light: haiku
   # The first variable that is set goes to the agent container. ANTHROPIC_API_KEY also works.
   credentialEnv: [CLAUDE_CODE_OAUTH_TOKEN]
   # The image for repositories with no environment.

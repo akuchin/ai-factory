@@ -59,7 +59,7 @@ async function main() {
   const pool = new RunnerPool(runners, store);
   const agents: Record<string, Agent> = {
     simulated: new SimulatedAgent(config.simulation.stepSeconds),
-    'claude-code': new ClaudeCodeAgent({ ...config.claude }),
+    'claude-code': new ClaudeCodeAgent(config.claude),
   };
 
   // This process runs no agent now. All "running" runs belong to a stopped process.

@@ -48,6 +48,15 @@ steps:
     expect(p.check).toEqual({ script: 'cargo test\n', source: '.ai-factory/check.sh', maxSeconds: 600 });
   });
 
+  it('gives the model level strong to the spec step and base to the other steps', async () => {
+    const p = await buildPipeline(null, opts);
+    expect([p.spec.model, p.code.model, ...p.checks.map((c) => c.model)]).toEqual(['strong', 'base', 'base', 'base']);
+    const o = await buildPipeline('version: 1\nsteps:\n  review:\n    model: x-strong\n  qa:\n    model: light\n', opts);
+    expect(o.checks.map((c) => c.model)).toEqual(['x-strong', 'light']);
+    expect(o.spec.model).toBe('strong');
+    await expect(buildPipeline('version: 1\nsteps:\n  code:\n    model: opus\n', opts)).rejects.toThrow(PipelineError);
+  });
+
   it('reads the prepare script with its default limit', async () => {
     const p = await buildPipeline('version: 1\nprepare:\n  run: .ai-factory/prepare.sh\n', opts);
     expect(p.prepare).toEqual({ script: 'npm ci\n', source: '.ai-factory/prepare.sh', maxSeconds: 600 });

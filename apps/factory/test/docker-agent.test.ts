@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defaultPipeline, type EventBody } from '@ai-factory/shared';
 import { ClaudeCodeAgent } from '../src/agent/claude-code';
+import { CLAUDE_MODELS } from '../src/config';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 import type { StepSecrets } from '../src/secrets';
 import { GitMirror } from '../src/git/mirror';
@@ -30,6 +31,7 @@ const FAKE_CLAUDE = `#!/bin/sh
 prompt=$(cat)
 [ -n "$TEST_CLAUDE_TOKEN" ] || { echo "no credentials" >&2; exit 3; }
 if env | grep -q GITHUB; then echo "a GitHub variable is in the container" >&2; exit 4; fi
+echo "$@" > /work/out/args.txt
 echo '{"type":"system","subtype":"init","model":"fake-model"}'
 if [ -f /home/agent/.edgerc ]; then
   { stat -c '%a %U' /home/agent/.edgerc; cat /home/agent/.edgerc; } > /work/out/secret-file.txt
@@ -65,7 +67,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   const repoSettings = { repo: 'owner/demo', tokenEnv: 'TEST_GITHUB_TOKEN' };
   const toolsSettings = { repo: 'owner/tools', tokenEnv: 'TEST_GITHUB_TOKEN' };
   let toolsOrigin: string;
-  const agent = new ClaudeCodeAgent({ credentialEnv: ['TEST_CLAUDE_TOKEN'], image: IMAGE }, env);
+  const agent = new ClaudeCodeAgent({ models: CLAUDE_MODELS, credentialEnv: ['TEST_CLAUDE_TOKEN'], image: IMAGE }, env);
 
   beforeAll(() => {
     const b64 = Buffer.from(FAKE_CLAUDE).toString('base64');
@@ -156,6 +158,8 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(result.summary).toBe('Added hello.txt.');
     expect(new TextDecoder().decode(result.checkpoint!)).toContain('added hello.txt');
     expect(result.usage.costUsd).toBe(0.01);
+    expect(result.model).toBe('fake-model');
+    expect(new TextDecoder().decode(result.outputs['out/args.txt']!)).toContain('--model sonnet');
     expect(events.some((e) => e.type === 'tool.call' && e.name === 'Bash')).toBe(true);
 
     const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);

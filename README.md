@@ -175,7 +175,7 @@ steps:
 | Setting | Meaning |
 |---|---|
 | `agent` | `claude-code` or `simulated`. The simulated agent needs no tokens and no containers. |
-| `claude.model` | A model alias or name. No value: the default model of Claude Code. |
+| `claude.models` | The model of each model level (`x-strong`, `strong`, `base`, `light`) for Claude Code. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. See "Model levels" in `docs/PIPELINE.md`. |
 | `claude.credentialEnv` | The names of the variables with the Claude credentials. The factory gives the first variable that is set to the agent container. |
 | `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
 | `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. |

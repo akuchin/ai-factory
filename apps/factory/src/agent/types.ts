@@ -1,4 +1,4 @@
-import type { Emit, Finding, PipelineStep, RunOutcome, RunState, Usage } from '@ai-factory/shared';
+import type { Emit, Finding, ModelTier, PipelineStep, RunOutcome, RunState, Usage } from '@ai-factory/shared';
 import type { FileBundle, Runner, Workspace } from '../runner/types';
 import type { StepSecrets } from '../secrets';
 
@@ -94,6 +94,8 @@ export interface AgentResult {
   outputs: FileBundle;
   findings: Finding[];
   usage: Usage;
+  /** The model that the agent reports, for example "claude-opus-5-5". Empty: not known. */
+  model?: string;
   error?: string;
   /** The new commits of the task branch as a git bundle. The factory imports them. */
   branchBundle?: Uint8Array;
@@ -115,5 +117,7 @@ export interface Agent {
   readonly needsRepository: boolean;
   /** The container image when the repository has no environment in factory.yaml. */
   readonly defaultImage: string;
+  /** The model of a model level from factory.yaml. null: the agent uses its default model. */
+  modelFor(tier: ModelTier): string | null;
   run(input: AgentInput, ctx: AgentContext): Promise<AgentResult>;
 }

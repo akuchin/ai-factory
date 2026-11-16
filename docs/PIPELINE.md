@@ -24,10 +24,10 @@ maxFixRounds: 3
 maxSpecChanges: 3
 # No check: the factory does not run a project check.
 steps:
-  spec:   { maxMinutes: 30, maxCostUsd: 2 }
-  code:   { maxMinutes: 60, maxCostUsd: 5 }
-  review: { maxMinutes: 30, maxCostUsd: 2 }
-  qa:     { maxMinutes: 30, maxCostUsd: 2 }
+  spec:   { model: strong, maxMinutes: 30, maxCostUsd: 2 }
+  code:   { model: base,   maxMinutes: 60, maxCostUsd: 5 }
+  review: { model: base,   maxMinutes: 30, maxCostUsd: 2 }
+  qa:     { model: base,   maxMinutes: 30, maxCostUsd: 2 }
 ```
 
 Each step uses the agent from `agent` in `factory.yaml`.
@@ -108,6 +108,7 @@ The keys of `steps` are `spec`, `code`, `review`, and `qa`. Each step can set th
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `agent` | `claude-code`, `simulated` | `agent` from `factory.yaml` | The agent of the step. |
+| `model` | `x-strong`, `strong`, `base`, `light` | `strong` for `spec`, `base` for the other steps | The model level of the step. See [Model levels](#model-levels). |
 | `maxMinutes` | A number above 0, 1440 or less | See [Default pipeline](#default-pipeline) | The time limit of one run. |
 | `maxCostUsd` | A number above 0, 1000 or less | See [Default pipeline](#default-pipeline) | The cost limit of one run, in US dollars. |
 | `instructions` | Text | The role text of the factory | Replaces the role text of the factory prompt. |
@@ -115,6 +116,21 @@ The keys of `steps` are `spec`, `code`, `review`, and `qa`. Each step can set th
 | `secrets` | A list of secret names from `factory.yaml` | No secrets | The project secrets of the step. Not permitted for `spec`. |
 
 The role texts of the factory are in `apps/factory/src/agent/prompts.ts`.
+
+### Model levels
+
+A step names a model level, not a model. `claude.models` in `factory.yaml` gives the model of each level. When the factory changes the agent, the pipeline files do not change.
+
+| Level | Use | Default model of `claude-code` |
+|---|---|---|
+| `x-strong` | The most difficult work | `fable` |
+| `strong` | Plans and specs | `opus` |
+| `base` | Code, review, and QA | `sonnet` |
+| `light` | Small and simple work | `haiku` |
+
+An alias such as `opus` gives the latest model of the family. A full model name, for example `claude-opus-5-5`, keeps one model.
+
+The run list on the task page shows the model and the level of each run. At the start of the run, it shows the name from `factory.yaml`. After the run, it shows the full model ID that the agent reported.
 
 ### secrets
 
