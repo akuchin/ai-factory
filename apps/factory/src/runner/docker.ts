@@ -8,6 +8,10 @@ import { errorMessage } from '../util';
 /** The folder of the run in the container. All paths of copyIn and copyOut are relative to it. */
 export const WORK_DIR = '/work';
 const LABEL = 'ai-factory.run';
+/** The Docker daemon of a run with "docker: true". The workspace finds it by the network alias "docker". */
+export const DIND_IMAGE = 'docker:29.9.2-dind';
+const DIND_ALIAS = 'docker';
+const DIND_READY_SECONDS = 60;
 
 interface DockerCall {
   input?: Uint8Array;
@@ -96,27 +100,74 @@ export class DockerRunner implements Runner {
 
   async start(spec: WorkspaceSpec, emit: Emit): Promise<Workspace> {
     const name = `factory-${spec.taskId}-${spec.runId.slice(0, 8)}`;
-    const args = [
-      'run', '--detach', '--init',
-      '--name', name,
-      '--label', `${LABEL}=${spec.runId}`,
-      '--label', `ai-factory.task=${spec.taskId}`,
-      '--workdir', WORK_DIR,
-    ];
+    const labels = ['--label', `${LABEL}=${spec.runId}`, '--label', `ai-factory.task=${spec.taskId}`];
+    const args = ['run', '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
     for (const v of spec.volumes ?? []) args.push('--volume', `${v.name}:${v.path}`);
     // "-e NAME" takes the value from the environment of the docker client. The value is not in the arguments.
     for (const key of Object.keys(spec.env)) args.push('--env', key);
+    if (spec.docker) {
+      try {
+        await this.startDind(name, labels, emit);
+      } catch (err) {
+        await this.removeRun(spec.runId);
+        throw err;
+      }
+      // Literal values: they are not secrets, and DOCKER_HOST must not go to the environment of the docker client.
+      args.push('--network', name, '--env', `DOCKER_HOST=tcp://${DIND_ALIAS}:2375`, '--env', `TESTCONTAINERS_HOST_OVERRIDE=${DIND_ALIAS}`);
+    }
     args.push(spec.image, 'sleep', 'infinity');
 
     emit('runner', { type: 'log', level: 'info', text: `Starting container ${name} (image ${spec.image}) on ${this.host}.` });
     const r = await this.call(args, { env: spec.env });
     if (r.exitCode !== 0) {
+      if (spec.docker) await this.removeRun(spec.runId);
       const hint = /No such image|pull access denied|not found/i.test(r.stderr) ? ' Build the image with "pnpm images".' : '';
       throw new Error(`Cannot start the container: ${r.stderr.trim()}${hint}`);
     }
     const id = new TextDecoder().decode(r.stdout).trim().slice(0, 12);
     emit('runner', { type: 'log', level: 'info', text: `Started container ${id}.` });
     return { id, runner: this.name, runId: spec.runId };
+  }
+
+  /**
+   * Starts the Docker daemon of a run: a network with the name of the run and a docker:dind container in it.
+   * The daemon listens on tcp://docker:2375 with no TLS. Only the containers of this network can connect.
+   * The images that the tests pull stay in the anonymous volume of the sidecar. "remove" deletes it.
+   */
+  private async startDind(name: string, labels: string[], emit: Emit): Promise<void> {
+    emit('runner', { type: 'log', level: 'info', text: `Starting the Docker daemon of the run (${DIND_IMAGE}).` });
+    await this.must(['network', 'create', ...labels, name]);
+    await this.must([
+      'run', '--detach', '--privileged',
+      '--name', `${name}-docker`, ...labels,
+      '--network', name, '--network-alias', DIND_ALIAS,
+      '--env', 'DOCKER_TLS_CERTDIR=',
+      DIND_IMAGE,
+    ]);
+    for (let i = 0; i < DIND_READY_SECONDS; i++) {
+      const r = await this.call(['exec', `${name}-docker`, 'docker', 'version', '--format', '{{.Server.Version}}']);
+      if (r.exitCode === 0) {
+        emit('runner', { type: 'log', level: 'info', text: `The Docker daemon of the run is ready (Docker ${new TextDecoder().decode(r.stdout).trim()}).` });
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    throw new Error(`The Docker daemon of the run did not start in ${DIND_READY_SECONDS} s.`);
+  }
+
+  /** Removes all containers and the network of a run: the workspace and the Docker sidecar. */
+  private async removeRun(runId: string): Promise<void> {
+    const filter = `label=${LABEL}=${runId}`;
+    const ids = new TextDecoder().decode((await this.must(['ps', '--all', '--quiet', '--filter', filter])).stdout).split('\n').filter(Boolean);
+    if (ids.length) {
+      const r = await this.call(['rm', '--force', '--volumes', ...ids]);
+      if (r.exitCode !== 0 && !/No such container/i.test(r.stderr)) throw new Error(`docker rm failed: ${r.stderr.trim()}`);
+    }
+    const nets = new TextDecoder().decode((await this.must(['network', 'ls', '--quiet', '--filter', filter])).stdout).split('\n').filter(Boolean);
+    if (nets.length) {
+      const r = await this.call(['network', 'rm', ...nets]);
+      if (r.exitCode !== 0 && !/No such network|not found/i.test(r.stderr)) throw new Error(`docker network rm failed: ${r.stderr.trim()}`);
+    }
   }
 
   async copyIn(ws: Workspace, files: FileBundle, mode?: number): Promise<void> {
@@ -164,20 +215,28 @@ export class DockerRunner implements Runner {
     return out;
   }
 
+  /** Removes the workspace and, if the run has them, its Docker sidecar and its network. */
   async remove(ws: Workspace): Promise<void> {
     const r = await this.call(['rm', '--force', '--volumes', ws.id]);
     if (r.exitCode !== 0 && !/No such container/i.test(r.stderr)) {
       throw new Error(`docker rm failed: ${r.stderr.trim()}`);
     }
+    await this.removeRun(ws.runId);
   }
 
   async listOrphans(activeRunIds: Set<string>): Promise<Workspace[]> {
-    const r = await this.must(['ps', '--all', '--filter', `label=${LABEL}`, '--format', `{{.ID}}\t{{.Label "${LABEL}"}}`]);
-    return new TextDecoder()
-      .decode(r.stdout)
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => line.split('\t') as [string, string])
+    const rows = async (args: string[]) =>
+      new TextDecoder()
+        .decode((await this.must(args)).stdout)
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => line.split('\t') as [string, string]);
+    const containers = await rows(['ps', '--all', '--filter', `label=${LABEL}`, '--format', `{{.ID}}\t{{.Label "${LABEL}"}}`]);
+    // A network of a run with no container: the run stopped between "network create" and the start of the sidecar.
+    // "remove" of a workspace also removes the network of its run.
+    const networks = await rows(['network', 'ls', '--filter', `label=${LABEL}`, '--format', `{{.Name}}\t{{.Label "${LABEL}"}}`]);
+    const withContainer = new Set(containers.map(([, runId]) => runId));
+    return [...containers, ...networks.filter(([, runId]) => !withContainer.has(runId))]
       .filter(([, runId]) => !activeRunIds.has(runId))
       .map(([id, runId]) => ({ id, runner: this.name, runId }));
   }

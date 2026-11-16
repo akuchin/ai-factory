@@ -12,6 +12,11 @@ export interface WorkspaceSpec {
   env: Record<string, string>;
   /** Named volumes on the runner host, for example build caches. They are not factory folders. */
   volumes?: { name: string; path: string }[];
+  /**
+   * A Docker daemon for the run, for example for Testcontainers. The Docker runner starts a docker:dind sidecar
+   * in a network of the run. The workspace gets DOCKER_HOST. The host socket is never in the workspace.
+   */
+  docker?: boolean;
 }
 
 export interface Workspace {

@@ -82,6 +82,8 @@ environments:
     volumes:
       - name: factory-cache-gradle
         path: /cache
+    # Each run gets its own Docker daemon (a docker:dind sidecar): the tests use Testcontainers, as in CI.
+    docker: true
 
 repositories:
   - repo: akuchin/kknow

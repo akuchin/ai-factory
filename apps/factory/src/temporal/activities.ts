@@ -495,6 +495,7 @@ export function createActivities(deps: Deps) {
             image: environment?.image ?? agent.defaultImage,
             env: {},
             volumes: environment?.volumes ?? [],
+            docker: environment?.docker ?? false,
           },
           emit,
         );

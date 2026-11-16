@@ -23,6 +23,7 @@ const config = {
       volumes: [],
       files: [{ secret: 'akamai-edgerc', path: '/home/agent/.edgerc' }],
       env: { API_TOKEN: 'api-token' },
+      docker: false,
     },
   },
 };
