@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import type pg from 'pg';
+import { Store } from '../src/db/store';
+
+type Call = { who: 'pool' | 'client'; text: string; values?: unknown[] };
+
+/** A fake pg.Pool. It records each query and gives the prepared rows. `fail` makes a query throw. */
+function fake(opts: { rows?: unknown[]; fail?: (text: string) => Error | undefined } = {}) {
+  const calls: Call[] = [];
+  let released = 0;
+  const run = (who: Call['who']) => async (text: string, values?: unknown[]) => {
+    calls.push({ who, text, values });
+    const err = opts.fail?.(text);
+    if (err) throw err;
+    return { rows: opts.rows ?? [], rowCount: (opts.rows ?? []).length };
+  };
+  const pool = {
+    query: run('pool'),
+    connect: async () => ({ query: run('client'), release: () => void released++ }),
+  };
+  const store = new Store(pool as unknown as pg.Pool);
+  const texts = () => calls.map((c) => c.text.trim().split(/\s+/).slice(0, 3).join(' '));
+  return { store, calls, texts, released: () => released };
+}
+
+const created = new Date('2026-01-02T03:04:05.000Z');
+const versionRow = { version: 2, content: 'x', base_sha: null, run_id: 'r', created_at: created, mermaid_errors: [] };
+const problemRow = { id: 4, run_id: 'r', content: 'c', action: null, instruction: null, created_at: created, resolved_at: null };
+
+describe('Store one-row reads', () => {
+  it('getSpecVersion reads one row', async () => {
+    const f = fake({ rows: [versionRow] });
+    const v = await f.store.getSpecVersion(1, 2);
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0]!.text).toContain('where task_id = $1 and version = $2');
+    expect(f.calls[0]!.values).toEqual([1, 2]);
+    expect(v).toEqual({ version: 2, content: 'x', baseSha: null, runId: 'r', createdAt: created.toISOString(), mermaidErrors: [] });
+  });
+
+  it('getSpecVersion gives null for no row', async () => {
+    expect(await fake().store.getSpecVersion(1, 2)).toBeNull();
+  });
+
+  it('latestProblem reads one row', async () => {
+    const f = fake({ rows: [problemRow] });
+    const p = await f.store.latestProblem(1);
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0]!.text).toContain('order by id desc limit 1');
+    expect(p).toMatchObject({ id: 4, runId: 'r', createdAt: created.toISOString(), resolvedAt: null });
+    expect(await fake().store.latestProblem(1)).toBeNull();
+  });
+});
+
+describe('Store.applyReplies', () => {
+  it('sends one statement with two arrays', async () => {
+    const f = fake();
+    await f.store.applyReplies('run', 3, new Map([[5, 'ok'], [7, 'no']]));
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0]!.values).toEqual(['run', [5, 7], ['ok', 'no'], 'The agent gave no reply to this comment.', 3]);
+  });
+
+  it('accepts an empty map', async () => {
+    const f = fake();
+    await f.store.applyReplies('run', 1, new Map());
+    expect(f.calls[0]!.values).toEqual(['run', [], [], 'The agent gave no reply to this comment.', 1]);
+  });
+});
+
+describe('Store transactions', () => {
+  const repos = [
+    { repo: 'a/a', label: 'a', tokenEnv: 'A' },
+    { repo: 'b/b', label: 'b', tokenEnv: 'B' },
+  ];
+
+  it('syncRepositories uses one transaction on one client', async () => {
+    const f = fake();
+    await f.store.syncRepositories(repos);
+    expect(f.texts()).toEqual(['begin', 'insert into repositories', 'insert into repositories', 'delete from repositories', 'commit']);
+    expect(f.calls.every((c) => c.who === 'client')).toBe(true);
+    expect(f.released()).toBe(1);
+  });
+
+  it('syncRepositories rolls back on an error', async () => {
+    const boom = new Error('boom');
+    let inserts = 0;
+    const f = fake({ fail: (t) => (t.includes('insert into') && ++inserts === 2 ? boom : undefined) });
+    await expect(f.store.syncRepositories(repos)).rejects.toBe(boom);
+    expect(f.texts()).toContain('rollback');
+    expect(f.texts()).not.toContain('commit');
+    expect(f.released()).toBe(1);
+  });
+
+  it('syncRunners notifies after the commit only', async () => {
+    const f = fake();
+    await f.store.syncRunners([{ name: 'r1', type: 'docker', host: 'h', slots: 1 }]);
+    const t = f.texts();
+    expect(t.indexOf('commit')).toBeGreaterThan(-1);
+    expect(t.indexOf('select pg_notify($1, $2)')).toBeGreaterThan(t.indexOf('commit'));
+
+    const g = fake({ fail: (t) => (t.startsWith('delete') ? new Error('x') : undefined) });
+    await expect(g.store.syncRunners([])).rejects.toThrow('x');
+    expect(g.texts()).toContain('rollback');
+    expect(g.texts().some((x) => x.includes('pg_notify'))).toBe(false);
+  });
+
+  it('finishRun keeps its transaction', async () => {
+    const f = fake({ rows: [{ task_id: 1 }] });
+    await f.store.finishRun('run', {
+      state: 'succeeded',
+      findings: [],
+      usage: { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
+      durationMs: 1,
+    });
+    expect(f.texts()).toEqual(['begin', 'update runs set', 'update tasks set', 'commit', 'select pg_notify($1, $2)']);
+    expect(f.released()).toBe(1);
+  });
+});

@@ -327,3 +327,7 @@ Date: 2026-11-16. The selected design is in "Prompt templates" in `docs/DECISION
 - The contracts in YAML, as lists of rules with a "when" flag. Not selected: the gain is small, and YAML needs quotes for text with ": " or a "{" at the start. The file then does not look like the prompt.
 - The contracts in the code, next to the parsers of the output files. Not selected: about half of a contract is behavior text that a person tunes. A test connects the contract with the parsers.
 - The contract from a remote source. Rejected: the contract has the safety rules. It must change with the code that checks them.
+
+## Store changes of many rows
+
+- One `insert ... select from unnest(...) on conflict do update` for `syncRepositories` and `syncRunners`. Not selected: the config can contain a name two times, and PostgreSQL then fails with "cannot affect row a second time". The loop in a transaction keeps the result (the last item wins).

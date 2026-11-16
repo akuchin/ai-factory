@@ -4,6 +4,7 @@ import type {
   MermaidError,
   Pipeline,
   SpecCommentDto,
+  SpecCommentState,
   SpecProblemAction,
   SpecProblemDto,
   SpecVersionDto,
@@ -15,6 +16,7 @@ import type {
   StreamMessage,
   TaskDto,
   TaskRepoDto,
+  WithPrDto,
   TaskState,
   Usage,
 } from '@ai-factory/shared';
@@ -85,6 +87,22 @@ export class Store {
     await this.pool.end();
   }
 
+  /** Runs `fn` in a transaction on one client. An error rolls the transaction back and goes to the caller. */
+  private async transaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('begin');
+      const result = await fn(client);
+      await client.query('commit');
+      return result;
+    } catch (err) {
+      await client.query('rollback');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
   async notify(message: StreamMessage['type']): Promise<void> {
     await this.pool.query('select pg_notify($1, $2)', [CHANGES_CHANNEL, message]);
   }
@@ -92,14 +110,16 @@ export class Store {
   // Repositories
 
   async syncRepositories(repos: { repo: string; label: string; tokenEnv: string }[]): Promise<void> {
-    for (const r of repos) {
-      await this.pool.query(
-        `insert into repositories (repo, label, token_env) values ($1, $2, $3)
-         on conflict (repo) do update set label = excluded.label, token_env = excluded.token_env`,
-        [r.repo, r.label, r.tokenEnv],
-      );
-    }
-    await this.pool.query('delete from repositories where not (repo = any($1))', [repos.map((r) => r.repo)]);
+    await this.transaction(async (client) => {
+      for (const r of repos) {
+        await client.query(
+          `insert into repositories (repo, label, token_env) values ($1, $2, $3)
+           on conflict (repo) do update set label = excluded.label, token_env = excluded.token_env`,
+          [r.repo, r.label, r.tokenEnv],
+        );
+      }
+      await client.query('delete from repositories where not (repo = any($1))', [repos.map((r) => r.repo)]);
+    });
   }
 
   async setRepoPoll(repo: string, error: string | null): Promise<void> {
@@ -118,7 +138,7 @@ export class Store {
   }
 
   async listRepositories(env: NodeJS.ProcessEnv): Promise<RepositoryDto[]> {
-    const { rows } = await this.pool.query('select * from repositories order by repo');
+    const { rows } = await this.pool.query<RepositoryRow>('select * from repositories order by repo');
     return rows.map((r) => ({
       repo: r.repo,
       label: r.label,
@@ -142,26 +162,27 @@ export class Store {
     issue: IssueRef,
     workflowId: string,
   ): Promise<{ id: number; workflowStarted: boolean; createdAt: Date; labeledAt: Date | null }> {
-    const answer = (r: { id: number; workflow_started: boolean; created_at: Date; labeled_at: Date | null }) => ({
+    const answer = (r: EnsuredTaskRow) => ({
       id: r.id,
       workflowStarted: r.workflow_started,
       createdAt: r.created_at,
       labeledAt: r.labeled_at,
     });
-    // Read first. An insert with "on conflict" uses a sequence value on each poll.
-    const existing = await this.pool.query(
+    // Update the title first. Send the insert only if no row exists:
+    // an insert with "on conflict" uses a sequence value on each poll.
+    const existing = await this.pool.query<EnsuredTaskRow>(
       `update tasks set title = $3 where repo = $1 and issue_number = $2 returning id, workflow_started, created_at, labeled_at`,
       [repo, issue.number, issue.title],
     );
     if (existing.rows[0]) return answer(existing.rows[0]);
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<EnsuredTaskRow>(
       `insert into tasks (repo, issue_number, title, issue_url, workflow_id, state)
        values ($1, $2, $3, $4, $5, 'queued')
        on conflict (repo, issue_number) do update set title = excluded.title
        returning id, workflow_started, created_at, labeled_at`,
       [repo, issue.number, issue.title, issue.url, workflowId],
     );
-    return answer(rows[0]);
+    return answer(rows[0]!);
   }
 
   async setLabeledAt(taskId: number, at: Date): Promise<void> {
@@ -209,12 +230,12 @@ export class Store {
   }
 
   async listTasks(): Promise<TaskDto[]> {
-    const { rows } = await this.pool.query(`${TASK_SELECT} order by t.created_at desc`);
+    const { rows } = await this.pool.query<TaskRow>(`${TASK_SELECT} order by t.created_at desc`);
     return rows.map(toTask);
   }
 
   async getTask(id: number): Promise<TaskDto | null> {
-    const { rows } = await this.pool.query(`${TASK_SELECT} where t.id = $1`, [id]);
+    const { rows } = await this.pool.query<TaskRow>(`${TASK_SELECT} where t.id = $1`, [id]);
     return rows[0] ? toTask(rows[0]) : null;
   }
 
@@ -222,7 +243,7 @@ export class Store {
 
   /** Marks the runs that a stopped factory process left in the state "running". */
   async markInterrupted(taskId: number, step: string): Promise<string[]> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{ log_path: string }>(
       `update runs set state = 'interrupted', finished_at = now(), error = 'The factory stopped during the run.'
        where task_id = $1 and step = $2 and state = 'running' returning id, log_path`,
       [taskId, step],
@@ -232,7 +253,7 @@ export class Store {
 
   /** At the start, the process runs no agent. Each "running" run belongs to a stopped process. */
   async markAllInterrupted(): Promise<string[]> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{ log_path: string }>(
       `update runs set state = 'interrupted', finished_at = now(), error = 'The factory stopped during the run.'
        where state = 'running' returning log_path`,
     );
@@ -241,7 +262,7 @@ export class Store {
   }
 
   async previousOutcomes(taskId: number, step: string): Promise<RunState[]> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{ state: RunState }>(
       'select state from runs where task_id = $1 and step = $2 order by started_at',
       [taskId, step],
     );
@@ -275,10 +296,8 @@ export class Store {
       model?: string;
     },
   ): Promise<void> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('begin');
-      const { rows } = await client.query(
+    await this.transaction(async (client) => {
+      const { rows } = await client.query<{ task_id: number }>(
         `update runs set state = $2, summary = $3, error = $4, findings = $5, cost_usd = $6, input_tokens = $7,
            output_tokens = $8, cache_read_tokens = $9, evidence = $10, model = coalesce($11, model), finished_at = now()
          where id = $1 and state = 'running' returning task_id`,
@@ -303,30 +322,24 @@ export class Store {
           [rows[0].task_id, f.usage.costUsd, f.durationMs, f.usage.inputTokens, f.usage.outputTokens],
         );
       }
-      await client.query('commit');
-    } catch (err) {
-      await client.query('rollback');
-      throw err;
-    } finally {
-      client.release();
-    }
+    });
     await this.notify('tasks');
   }
 
   async listRuns(taskId: number): Promise<RunDto[]> {
-    const { rows } = await this.pool.query('select * from runs where task_id = $1 order by started_at', [taskId]);
+    const { rows } = await this.pool.query<RunRow>('select * from runs where task_id = $1 order by started_at', [taskId]);
     return rows.map(toRun);
   }
 
   async getRun(runId: string): Promise<(RunDto & { logPath: string }) | null> {
-    const { rows } = await this.pool.query('select * from runs where id = $1', [runId]);
+    const { rows } = await this.pool.query<RunRow>('select * from runs where id = $1', [runId]);
     return rows[0] ? { ...toRun(rows[0]), logPath: rows[0].log_path } : null;
   }
 
   // Checkpoints
 
   async latestCheckpoint(taskId: number): Promise<{ version: number; content: Uint8Array } | null> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{ version: number; content: Buffer }>(
       'select version, content from checkpoints where task_id = $1 order by version desc limit 1',
       [taskId],
     );
@@ -334,26 +347,26 @@ export class Store {
   }
 
   async saveCheckpoint(taskId: number, runId: string, content: Uint8Array): Promise<number> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{ version: number }>(
       `insert into checkpoints (task_id, version, run_id, content)
        select $1, coalesce(max(version), 0) + 1, $2, $3 from checkpoints where task_id = $1
        returning version`,
       [taskId, runId, Buffer.from(content)],
     );
-    return rows[0].version;
+    return rows[0]!.version;
   }
 
   async checkpointVersion(taskId: number): Promise<number> {
-    const { rows } = await this.pool.query('select coalesce(max(version), 0) v from checkpoints where task_id = $1', [
+    const { rows } = await this.pool.query<{ v: number }>('select coalesce(max(version), 0) v from checkpoints where task_id = $1', [
       taskId,
     ]);
-    return rows[0].v;
+    return rows[0]!.v;
   }
 
   // Spec versions
 
   async latestSpec(taskId: number): Promise<{ version: number; content: string } | null> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{ version: number; content: string }>(
       'select version, content from spec_versions where task_id = $1 order by version desc limit 1',
       [taskId],
     );
@@ -366,47 +379,47 @@ export class Store {
     content: string,
     extra: { baseSha?: string | null; mermaidErrors?: MermaidError[] } = {},
   ): Promise<number> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{ version: number }>(
       `insert into spec_versions (task_id, version, run_id, content, base_sha, mermaid_errors)
        select $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5 from spec_versions where task_id = $1
        returning version`,
       [taskId, runId, content, extra.baseSha ?? null, JSON.stringify(extra.mermaidErrors ?? [])],
     );
     await this.notify('tasks');
-    return rows[0].version;
+    return rows[0]!.version;
   }
 
   async listSpecVersions(taskId: number): Promise<SpecVersionDto[]> {
-    const { rows } = await this.pool.query('select * from spec_versions where task_id = $1 order by version', [taskId]);
-    return rows.map((r) => ({
-      version: r.version,
-      content: r.content,
-      baseSha: r.base_sha,
-      runId: r.run_id,
-      createdAt: iso(r.created_at)!,
-      mermaidErrors: r.mermaid_errors,
-    }));
+    const { rows } = await this.pool.query<SpecVersionRow>(
+      'select * from spec_versions where task_id = $1 order by version',
+      [taskId],
+    );
+    return rows.map(toSpecVersion);
   }
 
   async getSpecVersion(taskId: number, version: number): Promise<SpecVersionDto | null> {
-    return (await this.listSpecVersions(taskId)).find((v) => v.version === version) ?? null;
+    const { rows } = await this.pool.query<SpecVersionRow>(
+      'select * from spec_versions where task_id = $1 and version = $2',
+      [taskId, version],
+    );
+    return rows[0] ? toSpecVersion(rows[0]) : null;
   }
 
   // Spec comments
 
   async listComments(taskId: number): Promise<SpecCommentDto[]> {
-    const { rows } = await this.pool.query('select * from spec_comments where task_id = $1 order by id', [taskId]);
+    const { rows } = await this.pool.query<SpecCommentRow>('select * from spec_comments where task_id = $1 order by id', [taskId]);
     return rows.map(toComment);
   }
 
   async addComment(c: { taskId: number; version: number; blockId: string; blockText: string; body: string; author: string }): Promise<SpecCommentDto> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<SpecCommentRow>(
       `insert into spec_comments (task_id, version, block_id, block_text, body, author)
        values ($1, $2, $3, $4, $5, $6) returning *`,
       [c.taskId, c.version, c.blockId, c.blockText, c.body, c.author],
     );
     await this.notify('tasks');
-    return toComment(rows[0]);
+    return toComment(rows[0]!);
   }
 
   /** Removes an open comment that no run used yet. */
@@ -429,7 +442,7 @@ export class Store {
   }
 
   async openComments(taskId: number): Promise<SpecCommentDto[]> {
-    const { rows } = await this.pool.query(`select * from spec_comments where task_id = $1 and state = 'open' order by id`, [taskId]);
+    const { rows } = await this.pool.query<SpecCommentRow>(`select * from spec_comments where task_id = $1 and state = 'open' order by id`, [taskId]);
     return rows.map(toComment);
   }
 
@@ -440,35 +453,43 @@ export class Store {
 
   /** Saves the replies of a successful spec run. Each comment that the run got is then "answered". */
   async applyReplies(runId: string, version: number, replies: Map<number, string>): Promise<void> {
-    const { rows } = await this.pool.query(`select id from spec_comments where sent_run_id = $1 and state = 'open'`, [runId]);
-    for (const r of rows) {
-      await this.pool.query(
-        `update spec_comments set state = 'answered', reply = $2, reply_version = $3, updated_at = now() where id = $1`,
-        [r.id, replies.get(r.id) ?? 'The agent gave no reply to this comment.', version],
-      );
-    }
+    // One statement: PostgreSQL applies it fully or not at all.
+    await this.pool.query(
+      `update spec_comments c
+       set state = 'answered',
+         reply = coalesce(
+           (select r.reply from unnest($2::bigint[], $3::text[]) as r(id, reply) where r.id = c.id),
+           $4),
+         reply_version = $5,
+         updated_at = now()
+       where c.sent_run_id = $1 and c.state = 'open'`,
+      [runId, [...replies.keys()], [...replies.values()], 'The agent gave no reply to this comment.', version],
+    );
   }
 
   // Problem reports
 
   async addProblem(taskId: number, runId: string, content: string): Promise<number> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{ id: number }>(
       'insert into spec_problems (task_id, run_id, content) values ($1, $2, $3) returning id',
       [taskId, runId, content],
     );
     await this.notify('tasks');
-    return rows[0].id;
+    return rows[0]!.id;
   }
 
   async listProblems(taskId: number): Promise<SpecProblemDto[]> {
-    const { rows } = await this.pool.query('select * from spec_problems where task_id = $1 order by id', [taskId]);
+    const { rows } = await this.pool.query<SpecProblemRow>('select * from spec_problems where task_id = $1 order by id', [taskId]);
     return rows.map(toProblem);
   }
 
   /** The last problem report. The spec run of "Change the spec" uses it. */
   async latestProblem(taskId: number): Promise<SpecProblemDto | null> {
-    const list = await this.listProblems(taskId);
-    return list.at(-1) ?? null;
+    const { rows } = await this.pool.query<SpecProblemRow>(
+      'select * from spec_problems where task_id = $1 order by id desc limit 1',
+      [taskId],
+    );
+    return rows[0] ? toProblem(rows[0]) : null;
   }
 
   async resolveProblem(taskId: number, action: SpecProblemAction, instruction: string | null): Promise<void> {
@@ -492,7 +513,13 @@ export class Store {
     specChanges: number;
     approvedSpec: { version: number; path: string; sha: string } | null;
   }> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{
+      pipeline: Pipeline | null;
+      spec_changes: number;
+      approved_spec_version: number | null;
+      approved_spec_path: string | null;
+      approved_spec_sha: string | null;
+    }>(
       'select pipeline, spec_changes, approved_spec_version, approved_spec_path, approved_spec_sha from tasks where id = $1',
       [taskId],
     );
@@ -502,7 +529,7 @@ export class Store {
       specChanges: r?.spec_changes ?? 0,
       approvedSpec:
         r?.approved_spec_version != null
-          ? { version: r.approved_spec_version, path: r.approved_spec_path, sha: r.approved_spec_sha }
+          ? { version: r.approved_spec_version, path: r.approved_spec_path!, sha: r.approved_spec_sha! }
           : null,
     };
   }
@@ -548,9 +575,13 @@ export class Store {
 
   /** The "with" repositories in which the task has a branch. */
   async listTaskRepos(taskId: number): Promise<TaskRepoDto[]> {
-    const { rows } = await this.pool.query('select repo, branch, head_sha, pr_number, pr_url from task_repos where task_id = $1 order by repo', [
-      taskId,
-    ]);
+    const { rows } = await this.pool.query<{
+      repo: string;
+      branch: string;
+      head_sha: string;
+      pr_number: number | null;
+      pr_url: string | null;
+    }>('select repo, branch, head_sha, pr_number, pr_url from task_repos where task_id = $1 order by repo', [taskId]);
     return rows.map((r) => ({ repo: r.repo, branch: r.branch, headSha: r.head_sha, prNumber: r.pr_number, prUrl: r.pr_url }));
   }
 
@@ -561,7 +592,7 @@ export class Store {
 
   /** The tasks in pr_ready with a PR that is not merged and not closed. The poller follows these PRs. */
   async listFollowedPrs(repo: string): Promise<{ taskId: number; prNumber: number }[]> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{ id: number; pr_number: number }>(
       `select id, pr_number from tasks
        where repo = $1 and state = 'pr_ready' and pr_number is not null and pr_merged_at is null and pr_closed_at is null
        order by id`,
@@ -590,7 +621,19 @@ export class Store {
     from: Date,
     to: Date,
   ): Promise<{ tasks: FactTask[]; log: StateLogRow[]; logSince: Date | null; openPrs: number }> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<{
+      id: number;
+      repo: string;
+      issue_number: number;
+      title: string;
+      state: TaskState;
+      created_at: Date;
+      labeled_at: Date | null;
+      pr_number: number | null;
+      pr_url: string | null;
+      pr_merged_at: Date | null;
+      pr_closed_at: Date | null;
+    }>(
       `select t.id, t.repo, t.issue_number, t.title, t.state, t.created_at, t.labeled_at,
          t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at
        from tasks t
@@ -616,12 +659,12 @@ export class Store {
       prClosedAt: r.pr_closed_at,
     }));
     const ids = tasks.map((t) => t.id);
-    const log = await this.pool.query(
+    const log = await this.pool.query<{ task_id: number; state: TaskState; step: string | null; at: Date }>(
       'select task_id, state, step, at from task_state_log where task_id = any($1) order by task_id, id',
       [ids],
     );
-    const since = await this.pool.query('select min(at) as at from task_state_log');
-    const open = await this.pool.query(
+    const since = await this.pool.query<{ at: Date | null }>('select min(at) as at from task_state_log');
+    const open = await this.pool.query<{ n: number }>(
       `select count(*)::int as n from tasks
        where ($1::text is null or repo = $1) and state = 'pr_ready' and pr_number is not null
          and pr_merged_at is null and pr_closed_at is null`,
@@ -631,7 +674,7 @@ export class Store {
       tasks,
       log: log.rows.map((r) => ({ taskId: r.task_id, state: r.state, step: r.step, at: r.at })),
       logSince: since.rows[0]?.at ?? null,
-      openPrs: open.rows[0].n,
+      openPrs: open.rows[0]!.n,
     };
   }
 
@@ -642,15 +685,17 @@ export class Store {
   // Runners
 
   async syncRunners(runners: { name: string; type: string; host: string; slots: number }[]): Promise<void> {
-    for (const r of runners) {
-      await this.pool.query(
-        `insert into runners (name, type, host, slots, busy, last_seen_at) values ($1, $2, $3, $4, 0, now())
-         on conflict (name) do update set type = excluded.type, host = excluded.host, slots = excluded.slots,
-           busy = 0, last_seen_at = now()`,
-        [r.name, r.type, r.host, r.slots],
-      );
-    }
-    await this.pool.query('delete from runners where not (name = any($1))', [runners.map((r) => r.name)]);
+    await this.transaction(async (client) => {
+      for (const r of runners) {
+        await client.query(
+          `insert into runners (name, type, host, slots, busy, last_seen_at) values ($1, $2, $3, $4, 0, now())
+           on conflict (name) do update set type = excluded.type, host = excluded.host, slots = excluded.slots,
+             busy = 0, last_seen_at = now()`,
+          [r.name, r.type, r.host, r.slots],
+        );
+      }
+      await client.query('delete from runners where not (name = any($1))', [runners.map((r) => r.name)]);
+    });
     await this.notify('runners');
   }
 
@@ -664,7 +709,7 @@ export class Store {
   }
 
   async listRunners(offlineAfterSeconds: number): Promise<RunnerDto[]> {
-    const { rows } = await this.pool.query(
+    const { rows } = await this.pool.query<RunnerRow>(
       `select r.*, (r.last_seen_at > now() - make_interval(secs => $1)) as online,
          coalesce((select json_agg(json_build_object('runId', x.id, 'taskId', x.task_id, 'step', x.step))
                    from runs x where x.runner = r.name and x.state = 'running'), '[]') as active
@@ -699,8 +744,7 @@ const TASK_SELECT = `
     where r.task_id = t.id and r.pr_number is not null
   ) w on true`;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function toTask(r: any): TaskDto {
+function toTask(r: TaskRow): TaskDto {
   return {
     id: r.id,
     repo: r.repo,
@@ -735,8 +779,7 @@ function toTask(r: any): TaskDto {
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function toComment(r: any): SpecCommentDto {
+function toComment(r: SpecCommentRow): SpecCommentDto {
   return {
     id: r.id,
     version: r.version,
@@ -751,8 +794,7 @@ function toComment(r: any): SpecCommentDto {
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function toProblem(r: any): SpecProblemDto {
+function toProblem(r: SpecProblemRow): SpecProblemDto {
   return {
     id: r.id,
     runId: r.run_id,
@@ -764,8 +806,7 @@ function toProblem(r: any): SpecProblemDto {
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function toRun(r: any): RunDto {
+function toRun(r: RunRow): RunDto {
   return {
     id: r.id,
     taskId: r.task_id,
@@ -791,4 +832,136 @@ function toRun(r: any): RunDto {
     startedAt: iso(r.started_at)!,
     finishedAt: iso(r.finished_at),
   };
+}
+
+function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
+  return {
+    version: r.version,
+    content: r.content,
+    baseSha: r.base_sha,
+    runId: r.run_id,
+    createdAt: iso(r.created_at)!,
+    mermaidErrors: r.mermaid_errors,
+  };
+}
+
+// Row types. They have the types that `pg` returns.
+
+interface EnsuredTaskRow {
+  id: number;
+  workflow_started: boolean;
+  created_at: Date;
+  labeled_at: Date | null;
+}
+
+interface RepositoryRow {
+  repo: string;
+  label: string;
+  token_env: string;
+  checks: RepoCheck[];
+  checked_at: Date | null;
+  last_poll_at: Date | null;
+  last_poll_error: string | null;
+}
+
+/** The row of `TASK_SELECT`: the table row and three more columns. */
+interface TaskRow {
+  id: number;
+  repo: string;
+  issue_number: number;
+  title: string;
+  issue_url: string;
+  workflow_id: string;
+  state: TaskState;
+  step: string | null;
+  round: number;
+  note: string | null;
+  error: string | null;
+  label_present: boolean;
+  cost_usd: number;
+  run_ms: number;
+  input_tokens: number;
+  output_tokens: number;
+  created_at: Date;
+  updated_at: Date;
+  finished_at: Date | null;
+  branch: string | null;
+  head_sha: string | null;
+  pr_number: number | null;
+  pr_url: string | null;
+  status_label: string | null;
+  labeled_at: Date | null;
+  pr_merged_at: Date | null;
+  pr_closed_at: Date | null;
+  active_run_id: string | null;
+  active_run_started_at: Date | null;
+  with_prs: WithPrDto[] | null;
+}
+
+interface RunRow {
+  id: string;
+  task_id: number;
+  step: string;
+  role: string;
+  round: number;
+  attempt: number;
+  agent: string;
+  model_tier: string | null;
+  model: string | null;
+  runner: string | null;
+  state: RunState;
+  summary: string | null;
+  error: string | null;
+  findings: Finding[];
+  evidence: string | null;
+  log_path: string;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  started_at: Date;
+  finished_at: Date | null;
+}
+
+interface SpecCommentRow {
+  id: number;
+  version: number;
+  block_id: string;
+  block_text: string;
+  body: string;
+  author: string;
+  state: SpecCommentState;
+  reply: string | null;
+  reply_version: number | null;
+  created_at: Date;
+}
+
+interface SpecProblemRow {
+  id: number;
+  run_id: string;
+  content: string;
+  action: SpecProblemAction | null;
+  instruction: string | null;
+  created_at: Date;
+  resolved_at: Date | null;
+}
+
+interface SpecVersionRow {
+  version: number;
+  content: string;
+  base_sha: string | null;
+  run_id: string;
+  created_at: Date;
+  mermaid_errors: MermaidError[];
+}
+
+interface RunnerRow {
+  name: string;
+  type: string;
+  host: string;
+  slots: number;
+  busy: number;
+  last_seen_at: Date | null;
+  online: boolean;
+  active: { runId: string; taskId: number; step: string }[];
 }

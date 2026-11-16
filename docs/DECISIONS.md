@@ -1166,6 +1166,15 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - `buildHttpApp` builds the app and does not listen. `startHttpServer` adds the database listener and the port. Route tests call `buildHttpApp` with a fake store.
 - `LogTail.read` runs calls at the same time one after the other, and the live log route does not start a new read while a read runs. Reason: two reads at the same time sent an event two times.
 
+### Store changes of many rows
+
+- A `Store` method that changes more than one row uses one statement or one transaction. An error then leaves the old data.
+- The private helper `Store.transaction` does `begin`, `commit`, `rollback`, and `release`. `finishRun`, `syncRepositories`, and `syncRunners` use it. A notification goes out after the commit.
+- `applyReplies` is one `update` with two array parameters (`unnest`).
+- A read of one row asks the database for one row.
+- The Store has row types for the database rows. The row mappers do not use `any`.
+- `apps/factory/test/store.test.ts` checks the SQL calls with a fake `pg.Pool`.
+
 ## Alternatives considered
 
 The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the author examined and did not select. It contains the reason for each one.
