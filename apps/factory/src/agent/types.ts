@@ -156,8 +156,10 @@ export function agentTraits(agent: Partial<Agent>): {
 } {
   // The agents of .ai-factory/gates/harness.ts (a person changes that file) still declare only needsRepository.
   const legacy = agent.needsRepository === true;
+  let requiredRunnerType: 'docker' | null = legacy ? 'docker' : null;
+  if (agent.requiredRunnerType !== undefined) requiredRunnerType = agent.requiredRunnerType;
   return {
-    requiredRunnerType: agent.requiredRunnerType !== undefined ? agent.requiredRunnerType : legacy ? 'docker' : null,
+    requiredRunnerType,
     usesRepository: agent.usesRepository ?? legacy,
     usesWorkspaceInputs: agent.usesWorkspaceInputs ?? legacy,
   };

@@ -8,7 +8,8 @@ const API = join(__dirname, '..', '..', '..', 'packages', 'shared', 'src', 'api.
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
     const p = join(dir, n);
-    return statSync(p).isDirectory() ? files(p) : p.endsWith('.ts') ? [p] : [];
+    if (statSync(p).isDirectory()) return files(p);
+    return p.endsWith('.ts') ? [p] : [];
   });
 }
 

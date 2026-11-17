@@ -99,9 +99,11 @@ export class CopilotStreamParser implements AgentStream {
       case 'result': {
         const exitCode = Number(msg.exitCode ?? 0);
         const isError = exitCode !== 0 || this.error !== null;
+        let subtype = 'success';
+        if (isError) subtype = this.error ? 'error' : `exit code ${exitCode}`;
         this.result = {
           isError,
-          subtype: isError ? (this.error ? 'error' : `exit code ${exitCode}`) : 'success',
+          subtype,
           text: isError ? (this.error ?? this.lastText) : this.lastText,
         };
         events.push({ type: 'usage', usage: this.usage() });

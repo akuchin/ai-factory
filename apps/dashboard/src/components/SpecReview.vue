@@ -95,6 +95,12 @@ const changes = computed(() =>
   current.value && previous.value ? diffLines(previous.value.content, current.value.content) : [],
 );
 
+function partClass(part: { added?: boolean; removed?: boolean }) {
+  if (part.added) return 'add';
+  if (part.removed) return 'del';
+  return 'same';
+}
+
 const approved = computed(() => props.task.approvedSpec);
 
 async function run(fn: () => Promise<unknown>) {
@@ -225,11 +231,7 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
     <div v-if="!current" class="empty">The spec comes after the first spec run.</div>
 
     <div v-else-if="view === 'changes' && previous" class="diff">
-      <pre
-        v-for="(part, i) in changes"
-        :key="i"
-        :class="part.added ? 'add' : part.removed ? 'del' : 'same'"
-      >{{ part.value }}</pre>
+      <pre v-for="(part, i) in changes" :key="i" :class="partClass(part)">{{ part.value }}</pre>
     </div>
 
     <div v-else class="blocks">

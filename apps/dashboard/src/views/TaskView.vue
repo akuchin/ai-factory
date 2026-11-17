@@ -64,7 +64,11 @@ async function act(action: 'stop' | 'retry' | 'cancel') {
   )
     return;
   const id = task.value.id;
-  const ok = await run(() => (action === 'stop' ? api.stop(id) : action === 'retry' ? api.retry(id) : api.cancel(id)));
+  const ok = await run(() => {
+    if (action === 'stop') return api.stop(id);
+    if (action === 'retry') return api.retry(id);
+    return api.cancel(id);
+  });
   if (!ok) return;
   pinned.value = false;
   await refresh();

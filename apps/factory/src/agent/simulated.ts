@@ -138,7 +138,9 @@ export class SimulatedAgent implements Agent {
     }
 
     // sim:fail fails the first code run. sim:specfail fails the first spec run.
-    const failRole = input.step.role === 'code' ? 'fail' : input.step.role === 'spec' ? 'specfail' : null;
+    let failRole: 'fail' | 'specfail' | null = null;
+    if (input.step.role === 'code') failRole = 'fail';
+    else if (input.step.role === 'spec') failRole = 'specfail';
     const failNow = failRole !== null && markers.has(failRole) && !input.previousOutcomes.includes('failed');
     if (failNow) {
       return failedResult(
@@ -177,20 +179,25 @@ export class SimulatedAgent implements Agent {
       findings,
       usage,
       model: this.modelFor(input.step.model ?? DEFAULT_MODEL_TIER),
-      replies:
-        input.step.role === 'spec'
-          ? input.comments.map((c) => ({
-              id: c.id,
-              reply: `Changed the spec: "${c.body.slice(0, 60)}". See the section "Changes".`,
-            }))
-          : input.step.role === 'code' && input.prReview
-            ? input.prReview.comments.map((c) =>
-                c.body.trim().endsWith('?')
-                  ? { id: c.id, reply: 'No change: the check stops a parse of an empty file.' }
-                  : { id: c.id, reply: `Done: ${c.body.slice(0, 60)}` },
-              )
-            : undefined,
+      replies: this.replies(input),
     };
+  }
+
+  private replies(input: AgentInput): AgentResult['replies'] {
+    if (input.step.role === 'spec') {
+      return input.comments.map((c) => ({
+        id: c.id,
+        reply: `Changed the spec: "${c.body.slice(0, 60)}". See the section "Changes".`,
+      }));
+    }
+    if (input.step.role === 'code' && input.prReview) {
+      return input.prReview.comments.map((c) =>
+        c.body.trim().endsWith('?')
+          ? { id: c.id, reply: 'No change: the check stops a parse of an empty file.' }
+          : { id: c.id, reply: `Done: ${c.body.slice(0, 60)}` },
+      );
+    }
+    return undefined;
   }
 
   /** sim:blocked: the code step stops until the spec has R5 or a person gives an instruction. */
