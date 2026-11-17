@@ -630,6 +630,7 @@ A status label shows what a person must do, not the step of the task. The factor
 - The factory creates one task for each issue. It checks the database, not only the workflow ID. The reason: Temporal removes closed workflows after the retention period.
 - The poller is a timer in the factory process. It is not a workflow.
 - If a person removes the label during a task, the factory does not stop the task in stage 1. The dashboard shows a "label removed" mark. The final behavior is an open question.
+- The factory updates the "label removed" mark only for tasks in these states: `queued`, `spec_running`, `spec_review`, `coding`, `reviewing`, `needs_spec_change`, `stopped`, and `failed`. The reason: a merged PR closes the issue, and the poller reads only open issues, so the factory cannot tell a removed label from a closed issue. After the PR is ready, the mark keeps its last value. Migration `0013` cleared the wrong mark of the finished tasks.
 
 ### Run events
 

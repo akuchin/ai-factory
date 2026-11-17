@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { NO_POSTGRES, usePostgres } from './helpers/postgres';
 
@@ -72,6 +73,41 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect((await finishedAt(t.id))!.getTime()).toBe(first!.getTime());
       await set(t.id, 'queued', null, false);
       expect(await finishedAt(t.id)).toBeNull();
+    });
+  });
+
+  describe('syncLabelPresence', () => {
+    const labelPresent = async (id: number) =>
+      (await db.pool.query<{ l: boolean }>('select label_present as l from tasks where id = $1', [id])).rows[0]!.l;
+
+    it.each(['merged', 'pr_ready'])('T2: keeps the mark of a %s task', async (state) => {
+      const t = await newTask();
+      await set(t.id, state, null);
+      await db.store.syncLabelPresence(REPO, []);
+      expect(await labelPresent(t.id)).toBe(true);
+    });
+
+    it('T3: updates the mark of an active task', async () => {
+      const t = await newTask();
+      await set(t.id, 'coding', null);
+      await db.store.syncLabelPresence(REPO, []);
+      expect(await labelPresent(t.id)).toBe(false);
+      await db.store.syncLabelPresence(REPO, [t.number]);
+      expect(await labelPresent(t.id)).toBe(true);
+    });
+
+    it('T5: the migration 0013 clears the mark of finished tasks only', async () => {
+      const merged = await newTask();
+      const coding = await newTask();
+      await set(merged.id, 'merged', null, true);
+      await set(coding.id, 'coding', null);
+      await db.pool.query('update tasks set label_present = false where id = any($1)', [[merged.id, coding.id]]);
+      const sql = readFileSync(new URL('../migrations/0013_label_present_finished.sql', import.meta.url), 'utf8').split(
+        '-- Up Migration',
+      )[1]!;
+      await db.pool.query(sql);
+      expect(await labelPresent(merged.id)).toBe(true);
+      expect(await labelPresent(coding.id)).toBe(false);
     });
   });
 
