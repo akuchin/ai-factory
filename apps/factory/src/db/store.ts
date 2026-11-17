@@ -24,6 +24,7 @@ import {
   type WithPrDto,
   type TaskState,
   type Usage,
+  LABEL_TRACKED_STATES,
 } from '@ai-factory/shared';
 import type { MermaidError, SpecAnswer, SpecApprovalKind, SpecProblemAction, SpecQuestion } from '@ai-factory/shared';
 import { iso } from '../util';
@@ -291,8 +292,8 @@ export class Store {
   async syncLabelPresence(repo: string, labeledIssueNumbers: number[]): Promise<void> {
     const { rowCount } = await this.pool.query(
       `update tasks set label_present = (issue_number = any($2)), updated_at = now()
-       where repo = $1 and label_present <> (issue_number = any($2))`,
-      [repo, labeledIssueNumbers],
+       where repo = $1 and state = any($3) and label_present <> (issue_number = any($2))`,
+      [repo, labeledIssueNumbers, LABEL_TRACKED_STATES],
     );
     if ((rowCount ?? 0) > 0) await this.notify('tasks');
   }

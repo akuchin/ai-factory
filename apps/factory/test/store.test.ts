@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type pg from 'pg';
+import { LABEL_TRACKED_STATES } from '@ai-factory/shared';
 import { Store } from '../src/db/store';
 
 type Call = { who: 'pool' | 'client'; text: string; values?: unknown[] };
@@ -157,6 +158,27 @@ describe('Store notifications', () => {
     await f.store.syncLabelPresence('a/a', [1]);
     await f.store.markInterrupted(1, 'code');
     expect(f.calls.some((c) => c.text.includes('pg_notify'))).toBe(false);
+  });
+
+  it('T1: syncLabelPresence updates only the label-tracked states', async () => {
+    const f = fake({ rows: [], rowCount: 0 });
+    await f.store.syncLabelPresence('a/a', [1]);
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0]!.values).toEqual(['a/a', [1], LABEL_TRACKED_STATES]);
+    expect(f.calls[0]!.text).toContain('state = any($3)');
+  });
+
+  it('T4: LABEL_TRACKED_STATES is the list of the active, stopped, and failed states', () => {
+    expect([...LABEL_TRACKED_STATES]).toEqual([
+      'queued',
+      'spec_running',
+      'spec_review',
+      'coding',
+      'reviewing',
+      'needs_spec_change',
+      'stopped',
+      'failed',
+    ]);
   });
 
   it('markCommentsSent with no ID sends no query', async () => {

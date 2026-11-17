@@ -67,6 +67,20 @@ export function taskStage(state: TaskState, stepState: TaskState | null): number
 }
 
 export const STOPPABLE_STATES: readonly TaskState[] = ['queued', 'spec_running', 'coding', 'reviewing'];
+/**
+ * Not a filter of `final`: pr_ready is not final, but a merged PR closes the issue and the poller
+ * reads only open issues, so the mark must not change after the PR is ready.
+ */
+export const LABEL_TRACKED_STATES: readonly TaskState[] = [
+  'queued',
+  'spec_running',
+  'spec_review',
+  'coding',
+  'reviewing',
+  'needs_spec_change',
+  'stopped',
+  'failed',
+];
 export const RETRYABLE_STATES: readonly TaskState[] = ['stopped', 'failed'];
 export const CANCELLABLE_STATES: readonly TaskState[] = TASK_STATES.filter((s) => !TASK_STATE_INFO[s].final);
 /** The poller follows the PR of a task in these states. */
