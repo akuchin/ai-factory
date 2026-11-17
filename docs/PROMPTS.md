@@ -13,7 +13,7 @@ The files contain the text. The code puts the parts in order and selects the par
 | Role text | `role/<role>.md` | If the step has no `instructions`. Else the `instructions` text. |
 | Input files | `inputs.yaml` | Always. Only the files of the run. |
 | Other repositories | `with.md` | If the task has more repositories. |
-| Contract | `contract/spec.md`, `contract/code.md`, `contract/check.md` | Always. Review and QA use `check`. |
+| Contract | `contract/spec.md`, `contract/code.md`, `contract/check.md`, `contract/triage.md` | Always. Review and QA use `check`. |
 | Notes | `notes.md` | The spec step and the code step. |
 | Project rules | No file | If the step has `extraInstructions`. |
 
@@ -100,7 +100,8 @@ To add a variable, add it to `PromptVars` and `toVars()`, then update this table
 | `isQa` | True for the QA step. The review step and the QA step have the same contract file. |
 | `hasCheck` | /work/in/check.sh is available: the check of the project. |
 | `hasComments` | Spec step: /work/in/comments.json is available: the open review comments. |
-| `hasPrReview` | Code step: /work/in/pr-review.json is available: the "Request changes" review of the PR. |
+| `hasPrReview` | /work/in/pr-review.json is available: the "Request changes" review of the PR. |
+| `hasPrTests` | QA step: /work/in/pr-tests.json is available: the tests that the reviewer of the PR asked for. |
 | `hasSpecBase` | Spec step: the base branch moved after the last spec version. |
 | `specBaseShort` | Spec step: the first 12 characters of the commit of the last spec version. Empty if hasSpecBase is false. |
 | `secretList` | The paths and the variable names of the project secrets, separated by ", ". Never the values. |

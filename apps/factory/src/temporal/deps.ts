@@ -1,5 +1,5 @@
 import { ApplicationFailure } from '@temporalio/common';
-import type { Finding, PipelineCheck, PipelineStep, RunOutcome } from '@ai-factory/shared';
+import type { Finding, PipelineCheck, PipelineStep, PrRoute, RunOutcome } from '@ai-factory/shared';
 import type { Agent } from '../agent/types';
 import type { Config } from '../config';
 import type { Store, Task } from '../db/store';
@@ -19,9 +19,12 @@ export interface StepResult {
   mermaidErrors?: number;
   /** Spec step: the number of open questions. null: the questions file is missing or not correct. */
   openQuestions?: number | null;
+  /** Triage step: the route of the PR round. */
+  prRoute?: PrRoute;
 }
 
-export type SpecMode = 'new' | 'revise' | 'problem';
+/** "pr_feedback": a new version of the approved spec for a PR review with "spec" remarks. */
+export type SpecMode = 'new' | 'revise' | 'problem' | 'pr_feedback';
 
 export interface StepInput {
   taskId: number;

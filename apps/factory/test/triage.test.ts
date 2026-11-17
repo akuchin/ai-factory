@@ -1,0 +1,208 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { defaultPipeline, prRoute, routeOverride } from '@ai-factory/shared';
+import { TriageFile } from '../src/agent/container-agent';
+import { prRoundComment } from '../src/github/pr';
+import { simulatedPrRound } from '../src/github/simulated-pr';
+import { prTestCases } from '../src/temporal/pr-review';
+import { activityEnv, recordingGitHub } from './helpers/activities-env';
+
+describe('the route of a PR round', () => {
+  it('goes to the spec for one "spec" remark, to replies for only "no_change", and else to the code', () => {
+    expect(prRoute(['code', 'spec', 'no_change'], null)).toBe('spec');
+    expect(prRoute(['no_change', 'no_change'], null)).toBe('reply');
+    expect(prRoute(['code', 'test', 'no_change'], null)).toBe('code');
+    expect(prRoute([], null)).toBe('code');
+  });
+
+  it('follows the override of the reviewer', () => {
+    expect(prRoute(['spec'], 'code')).toBe('code');
+    expect(prRoute(['no_change'], 'code')).toBe('code');
+    expect(prRoute(['code'], 'spec')).toBe('spec');
+  });
+
+  it('reads the override from a line of a review text, and "spec" wins', () => {
+    expect(routeOverride(['Please fix.\n\nfactory: spec'])).toBe('spec');
+    expect(routeOverride(['  Factory: CODE  \nrename it'])).toBe('code');
+    expect(routeOverride(['factory: code', 'factory: spec'])).toBe('spec');
+    expect(routeOverride(['The factory: spec is wrong.', ''])).toBeNull();
+  });
+});
+
+describe('the triage file', () => {
+  it('gives "code" to an unknown kind and drops an empty reply', () => {
+    const t = TriageFile.parse({ threads: [{ id: 1, kind: 'maybe', reply: '  ' }] });
+    expect(t).toEqual({ reviews: [], threads: [{ id: 1, kind: 'code', reason: '', reply: null }] });
+  });
+
+  it('refuses a file with no list', () => {
+    expect(TriageFile.safeParse({ threads: 'x' }).success).toBe(false);
+  });
+});
+
+describe('the triage step', () => {
+  type Env = Awaited<ReturnType<typeof activityEnv>>;
+  let env: Env | null = null;
+  afterEach(() => env?.cleanup());
+
+  /** The PR round 1 of a simulated PR, as startPrRound saves it. */
+  const open = async (marker: string, override: 'spec' | 'code' | null = null) => {
+    const e = await activityEnv({ issueBody: `Do it. ${marker}` });
+    env = e;
+    const round = simulatedPrRound(marker);
+    e.prReviews.push(
+      ...round.reviews.map((r, i) => ({
+        ...r,
+        prRound: 1,
+        submittedAt: null,
+        kind: null,
+        kindReason: null,
+        comments:
+          i === 0
+            ? round.comments.map((c) => ({ ...c, reply: null, repliedAt: null, kind: null, kindReason: null }))
+            : [],
+      })),
+    );
+    e.prRounds.push({ prRound: 1, route: override === 'spec' ? 'spec' : null, override });
+    return e;
+  };
+  const triageStep = () => defaultPipeline('simulated').triage!;
+
+  it('classifies each remark and gives the route "code" for a rename, a test, and a question', async () => {
+    const e = await open('sim:prreview');
+    const r = await e.run({ taskId: 1, step: triageStep(), round: 0, prRound: 1, findings: [] });
+    expect(r.prRoute).toBe('code');
+    const saved = e.triages[0]!;
+    expect(saved.triage.reviews.map((x) => x.kind)).toEqual(['test']);
+    expect(saved.triage.threads.map((x) => [x.id, x.kind])).toEqual([
+      [101, 'code'],
+      [102, 'no_change'],
+    ]);
+    expect(saved.triage.threads[1]!.reply).toContain('No change');
+  });
+
+  it('gives the route "spec" for a remark about the approach', async () => {
+    const e = await open('sim:prspec');
+    const r = await e.run({ taskId: 1, step: triageStep(), round: 0, prRound: 1, findings: [] });
+    expect(r.prRoute).toBe('spec');
+  });
+
+  it('gives the route "reply" for only a question', async () => {
+    const e = await open('sim:prreply');
+    const r = await e.run({ taskId: 1, step: triageStep(), round: 0, prRound: 1, findings: [] });
+    expect(r.prRoute).toBe('reply');
+  });
+
+  it('keeps the override "code" of the reviewer for a remark about the approach', async () => {
+    const e = await open('sim:prspec', 'code');
+    const r = await e.run({ taskId: 1, step: triageStep(), round: 0, prRound: 1, findings: [] });
+    expect(r.prRoute).toBe('code');
+    expect(e.triages[0]!.triage.threads.map((x) => x.kind)).toContain('spec');
+  });
+
+  it('gives the tests of the review to the QA step of the PR round', async () => {
+    const e = await open('sim:prreview');
+    await e.run({ taskId: 1, step: triageStep(), round: 0, prRound: 1, findings: [] });
+    const review = e.prReviews[0]!;
+    review.kind = 'test';
+    review.kindReason = 'A test for an empty input.';
+    const qa = defaultPipeline('simulated').checks.find((s) => s.role === 'qa')!;
+    await e.run({ taskId: 1, step: qa, round: 0, prRound: 1, findings: [] });
+    const qaRun = e.runs.find((x) => x.step === 'qa')!;
+    expect(e.events(qaRun.id).some((ev) => String(ev.text ?? '').includes('1 tests of the PR review'))).toBe(true);
+  });
+});
+
+describe('prTestCases', () => {
+  it('takes the review texts and the threads of the kind "test"', () => {
+    const cases = prTestCases({
+      reviews: [{ id: 1, author: 'a', body: 'Add a test.', kind: 'test', reason: 'r' }],
+      comments: [
+        { id: 2, path: 'a.ts', line: 3, author: 'a', body: 'Rename.', earlier: false, kind: 'code', reason: '' },
+        { id: 3, path: 'a.ts', line: 9, author: 'a', body: 'Test it.', earlier: false, kind: 'test', reason: 'x' },
+      ],
+    });
+    expect(cases).toEqual([
+      { id: 1, path: null, line: null, remark: 'Add a test.', reason: 'r' },
+      { id: 3, path: 'a.ts', line: 9, remark: 'Test it.', reason: 'x' },
+    ]);
+  });
+});
+
+describe('answerPrRound', () => {
+  type Env = Awaited<ReturnType<typeof activityEnv>>;
+  let env: Env | null = null;
+  afterEach(() => env?.cleanup());
+
+  const ready = async (end: { open: boolean; mergedAt: Date | null; closedAt: Date | null }) => {
+    const rec = recordingGitHub({ created: false });
+    const e = await activityEnv({ github: { ...rec.github, pullRequestEnd: async () => end } });
+    env = e;
+    e.task.prNumber = 7;
+    e.prReviews.push({
+      id: 50,
+      prRound: 1,
+      author: 'alice',
+      body: 'One question.',
+      url: null,
+      submittedAt: null,
+      kind: 'no_change',
+      kindReason: 'A question.',
+      comments: [
+        {
+          id: 102,
+          path: 'a.ts',
+          line: 3,
+          author: 'alice',
+          body: 'Why?',
+          earlier: false,
+          reply: 'Because of the empty file.',
+          repliedAt: null,
+          kind: 'no_change',
+          kindReason: 'A question.',
+        },
+      ],
+    });
+    e.prRounds.push({ prRound: 1, route: 'reply', override: null });
+    return { e, calls: rec.calls };
+  };
+
+  it('posts the replies of the triage, comments on the PR, requests the review, and does not push', async () => {
+    const { e, calls } = await ready({ open: true, mergedAt: null, closedAt: null });
+    const r = await e.activities.answerPrRound({ taskId: 1, prRound: 1 });
+    expect(r.ended).toBeUndefined();
+    expect(calls.upsertPullRequest).toHaveLength(0);
+    expect(calls.replyToReviewComment.map((c) => [c[1], c[2], c[3]])).toEqual([
+      [7, 102, 'AI Factory: Because of the empty file.'],
+    ]);
+    const prComment = String(calls.comment.find((c) => c[1] === 7)?.[2]);
+    expect(prComment).toContain('Triage: no change: 2. Route: only replies');
+    expect(calls.requestReviewers).toEqual([[expect.anything(), 7, ['alice']]]);
+  });
+
+  it('posts nothing when the PR merged during the triage', async () => {
+    const { e, calls } = await ready({ open: false, mergedAt: new Date(), closedAt: new Date() });
+    const r = await e.activities.answerPrRound({ taskId: 1, prRound: 1 });
+    expect(r.ended).toBe('merged');
+    expect(calls.replyToReviewComment).toHaveLength(0);
+  });
+});
+
+describe('prRoundComment with the triage', () => {
+  const base = { prRound: 2, reviewers: ['alice'], summaries: [], replies: 1, draft: false, taskUrl: 'http://t/1' };
+
+  it('tells the counts, the route, the override, and the new spec version', () => {
+    const text = prRoundComment({
+      ...base,
+      triage: { route: 'spec', override: 'spec', counts: { code: 1, test: 0, spec: 2, no_change: 0 } },
+      specVersion: 3,
+    });
+    expect(text).toContain(
+      'Triage: code: 1, spec: 2. Route: a new spec version, then a change of the code. ' +
+        'The reviewer selected it with "factory: spec". The approved spec is now v3.',
+    );
+  });
+
+  it('has no triage line for a round with no triage', () => {
+    expect(prRoundComment({ ...base, triage: null })).not.toContain('Triage');
+  });
+});

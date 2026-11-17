@@ -9,6 +9,7 @@ import {
   defineQuery,
   defineSignal,
   isCancellation,
+  patched,
   proxyActivities,
   setHandler,
 } from '@temporalio/workflow';
@@ -16,9 +17,12 @@ import {
   DEFAULT_MAX_PR_ROUNDS,
   DEFAULT_PR_CLOSED_DAYS,
   DEFAULT_QUESTION_TIMEOUT_MINUTES,
+  defaultTriageStep,
   type Finding,
   type Pipeline,
   type PipelineStep,
+  type PrRoute,
+  type PrRouteOverride,
   type SpecApprovalKind,
   type SpecProblemAction,
   type TaskState,
@@ -62,11 +66,25 @@ export interface TaskWorkflowResult {
   prRounds?: number;
 }
 
-const { recordState, openPullRequest, loadPipeline, commitSpec, recordDecision, acceptRecommended, startPrRound } =
-  proxyActivities<Activities>({
-    startToCloseTimeout: '2 minutes',
-    retry: { initialInterval: '1s', maximumInterval: '30s', maximumAttempts: 20 },
-  });
+const {
+  recordState,
+  openPullRequest,
+  loadPipeline,
+  commitSpec,
+  recordDecision,
+  acceptRecommended,
+  startPrRound,
+  answerPrRound,
+} = proxyActivities<Activities>({
+  startToCloseTimeout: '2 minutes',
+  retry: { initialInterval: '1s', maximumInterval: '30s', maximumAttempts: 20 },
+});
+
+/**
+ * A workflow that was in a PR round at the deploy of the triage replays its history with no triage step.
+ * Its round keeps the route of that time: a fix round in the code.
+ */
+const TRIAGE_PATCH = 'pr-triage';
 
 function agentStep(step: PipelineStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
@@ -290,6 +308,15 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     }
   }
 
+  /** The override "spec" needs no triage: the spec agent reads all remarks. */
+  async function triagePrRound(pipeline: Pipeline, override: PrRouteOverride | null | undefined): Promise<PrRoute> {
+    if (!patched(TRIAGE_PATCH)) return 'code';
+    if (override === 'spec') return 'spec';
+    // A task from before the triage has no triage step in its pipeline.
+    const r = await runOne(pipeline.triage ?? defaultTriageStep(pipeline.code.agent));
+    return r.prRoute ?? 'code';
+  }
+
   /** A push over the commits of a person waits for "Retry" (overwrite) or "Cancel". */
   async function publishPr(draft: boolean, findings: Finding[]) {
     let overwrite = false;
@@ -450,21 +477,36 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         prRounds: prRound,
       });
       const pr = await publishPr(draft, allFindings);
-      const next = await followPr(pipeline, pr.note, pr.ended ? { kind: pr.ended } : null);
-      if ('end' in next) return result(next.end === 'merged');
+      let note = pr.note;
+      let ended = pr.ended;
+      let route: Exclude<PrRoute, 'reply'>;
+      for (;;) {
+        const next = await followPr(pipeline, note, ended ? { kind: ended } : null);
+        if ('end' in next) return result(next.end === 'merged');
 
-      const maxPrRounds = pipeline.maxPrRounds ?? DEFAULT_MAX_PR_ROUNDS;
-      if (prRound >= maxPrRounds) {
-        await setState('failed', 'pr', {
-          error: `A new "Request changes" review came at the limit of PR rounds (${maxPrRounds}). "Retry" gives one more PR round.`,
-        });
-        await waitRetry();
+        const maxPrRounds = pipeline.maxPrRounds ?? DEFAULT_MAX_PR_ROUNDS;
+        if (prRound >= maxPrRounds) {
+          await setState('failed', 'pr', {
+            error: `A new "Request changes" review came at the limit of PR rounds (${maxPrRounds}). "Retry" gives one more PR round.`,
+          });
+          await waitRetry();
+        }
+        prRound++;
+        round = 0;
+        lastReviewId = Math.max(lastReviewId, ...next.reviewIds);
+        const reviewIds = next.reviewIds;
+        const started = await guarded('pr', () => startPrRound({ taskId, prRound, reviewIds }));
+        const r = await triagePrRound(pipeline, started.override);
+        if (r !== 'reply') {
+          route = r;
+          break;
+        }
+        const answered = await guarded('pr', () => answerPrRound({ taskId, prRound }));
+        note = answered.note;
+        ended = answered.ended;
       }
-      prRound++;
-      lastReviewId = Math.max(lastReviewId, ...next.reviewIds);
-      const reviewIds = next.reviewIds;
-      await guarded('pr', () => startPrRound({ taskId, prRound, reviewIds }));
-      needSpec = false;
+      needSpec = route === 'spec';
+      if (needSpec) specMode = 'pr_feedback';
       reviewPending = true;
     }
   } catch (err) {

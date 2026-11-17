@@ -1,6 +1,7 @@
+import { type PrRouteOverride, routeOverride } from '@ai-factory/shared';
 import { type ReviewThread, TRUSTED_ASSOCIATIONS } from '../github/github';
 import { simulatedPrRound } from '../github/simulated-pr';
-import type { NewPrRound } from '../db/store';
+import type { NewPrRound, PrReviewInput, PrTestCase } from '../db/store';
 import { log } from '../util';
 import { type Deps, repoOf, requireTask } from './deps';
 
@@ -38,15 +39,21 @@ export function roundFromThreads(reviews: NewPrRound['reviews'], threads: Review
   });
 }
 
+export function prTestCases(input: PrReviewInput): PrTestCase[] {
+  return [...input.reviews.map((r) => ({ ...r, path: null, line: null })), ...input.comments].flatMap((x) =>
+    x.kind === 'test' ? [{ id: x.id, path: x.path, line: x.line, remark: x.body, reason: x.reason ?? '' }] : [],
+  );
+}
+
 /** A task with no PR number has a simulated PR. */
 export async function startPrRound(
   { config, store, github }: Deps,
   input: { taskId: number; prRound: number; reviewIds: number[] },
-): Promise<{ reviewers: string[]; comments: number }> {
+): Promise<{ reviewers: string[]; comments: number; override: PrRouteOverride | null }> {
   const task = await requireTask(store, input.taskId);
   let round: NewPrRound;
   if (task.prNumber === null) {
-    round = simulatedPrRound();
+    round = simulatedPrRound((await store.lastIssueBody(task.id)) ?? '');
   } else {
     const repo = repoOf(config, task.repo);
     const wanted = new Set(input.reviewIds);
@@ -61,12 +68,13 @@ export async function startPrRound(
   for (const id of input.reviewIds) {
     if (!known.has(id)) round.reviews.push({ id, author: UNKNOWN_AUTHOR, body: '', url: null, submittedAt: null });
   }
-  await store.startPrRound(task.id, input.prRound, round);
+  const override = routeOverride(round.reviews.map((r) => r.body));
+  await store.startPrRound(task.id, input.prRound, round, override);
   const reviewers = [...new Set(round.reviews.map((r) => r.author))];
   log(
     'pr',
     `task ${task.id}: PR round ${input.prRound} for the review of ${reviewers.join(', ')}, ` +
-      `${round.comments.length} threads.`,
+      `${round.comments.length} threads${override ? `, the reviewer set the route "${override}"` : ''}.`,
   );
-  return { reviewers, comments: round.comments.length };
+  return { reviewers, comments: round.comments.length, override };
 }

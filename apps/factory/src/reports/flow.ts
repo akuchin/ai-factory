@@ -26,7 +26,8 @@ export interface FlowInput {
  *   A PR that closed with no merge is a separate list.
  * - Spec review wait: the time in the state spec_review. Only the waits that ended in the period.
  * - Spec rework: each start of a spec run in the period, with the cause from the state before it:
- *   spec_review ("Request changes"), needs_spec_change ("Change the spec"), or failed in the spec step ("Retry").
+ *   spec_review ("Request changes"), needs_spec_change ("Change the spec"), the triage of a PR review ("PR review"),
+ *   or failed in the spec step ("Retry").
  */
 export function buildFlowReport(input: FlowInput): FlowReportDto {
   const { from, to, now } = input;
@@ -54,6 +55,8 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
       leadMs: ms(labeled, t.prMergedAt),
       toPrMs: prReady ? ms(labeled, prReady) : null,
       prWaitMs: prReady ? ms(prReady, t.prMergedAt) : null,
+      prRounds: t.prRound,
+      specApprovedBy: t.specApprovedBy,
     });
   }
   leadRows.sort((a, b) => b.leadMs - a.leadMs);
@@ -114,8 +117,30 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
       closedUnmerged,
       openPrs: input.openPrs,
     },
+    automation: automation(leadRows),
     specReview: { stats: timeStats(waits), waitingNow },
     rework: { totals, tasksWithSpecRuns, rows: reworkRows },
+  };
+}
+
+function automation(rows: LeadTimeRow[]): FlowReportDto['automation'] {
+  const specApprovals: FlowReportDto['automation']['specApprovals'] = {
+    person: 0,
+    auto: 0,
+    no_questions: 0,
+    timeout: 0,
+    unknown: 0,
+  };
+  for (const r of rows) specApprovals[r.specApprovedBy ?? 'unknown']++;
+  // The same median rule as for the times.
+  const rounds = timeStats(rows.map((r) => r.prRounds));
+  return {
+    specApprovals,
+    prRounds: {
+      median: rounds.medianMs,
+      max: rounds.maxMs,
+      tasksWithRounds: rows.filter((r) => r.prRounds > 0).length,
+    },
   };
 }
 
@@ -123,6 +148,8 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
 function reworkCause(prev: StateLogRow, row: StateLogRow): ReworkCause | null {
   if (prev.state === 'spec_review') return 'request_changes';
   if (prev.state === 'needs_spec_change') return 'spec_change';
+  // The triage of the PR review runs in the state "coding".
+  if (prev.step === 'triage') return 'pr_review';
   if (prev.state === 'failed' && prev.step === row.step) return 'retry_failed';
   return null;
 }

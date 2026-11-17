@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PROTECTED_TOP_DIRS, SecretName } from '../config';
 import {
   defaultPipeline,
+  defaultTriageStep,
   MODEL_TIERS,
   type Pipeline,
   type PipelineStep,
@@ -76,7 +77,13 @@ const FileSchema = z
       .strict()
       .optional(),
     steps: z
-      .object({ spec: Step.optional(), code: Step.optional(), review: Step.optional(), qa: Step.optional() })
+      .object({
+        spec: Step.optional(),
+        code: Step.optional(),
+        review: Step.optional(),
+        qa: Step.optional(),
+        triage: Step.optional(),
+      })
       .strict()
       .optional(),
   })
@@ -137,8 +144,8 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
       );
     }
     const secrets = over.secrets ?? [];
-    if (secrets.length && s.role === 'spec') {
-      throw new PipelineError(`${PIPELINE_PATH}: the step spec gets no secrets. Remove "secrets" from it.`);
+    if (secrets.length && (s.role === 'spec' || s.role === 'triage')) {
+      throw new PipelineError(`${PIPELINE_PATH}: the step ${s.name} gets no secrets. Remove "secrets" from it.`);
     }
     const notGranted = secrets.filter((x) => !o.grantedSecrets.includes(x));
     if (notGranted.length) {
@@ -176,6 +183,7 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     spec: step(base.spec),
     code: step(base.code),
     checks: base.checks.map(step),
+    triage: step(base.triage ?? defaultTriageStep(o.defaultAgent)),
     maxFixRounds: f.maxFixRounds ?? base.maxFixRounds,
     specApproval: f.specApproval ?? base.specApproval,
     questionTimeoutMinutes: f.questionTimeoutMinutes ?? base.questionTimeoutMinutes,

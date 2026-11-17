@@ -2,6 +2,7 @@ import type { Finding, Usage } from './events';
 import type { Pipeline, StepRole } from './pipeline';
 import type { MermaidError, SpecAnswer, SpecApprovalKind, SpecProblemAction, SpecQuestion } from './spec';
 import type { RunState, TaskState } from './states';
+import type { PrRoute, PrRouteOverride, TriageKind } from './triage';
 
 export interface TaskDto {
   id: number;
@@ -151,10 +152,24 @@ export interface TaskDetailDto extends TaskDto {
   approvedSpec: { version: number; path: string; sha: string; by: SpecApprovalKind | null } | null;
   /** The "Request changes" reviews of the PR that started a rework round. */
   prReviews: PrReviewDto[];
+  prRounds: PrRoundDto[];
+}
+
+export interface PrRoundDto {
+  prRound: number;
+  /** null: the triage did not end yet. */
+  route: PrRoute | null;
+  override: PrRouteOverride | null;
+}
+
+/** null: the triage did not classify the remark, for example with the override "spec". */
+export interface TriageDto {
+  kind: TriageKind | null;
+  kindReason: string | null;
 }
 
 /** A GitHub review with the state "Request changes". */
-export interface PrReviewDto {
+export interface PrReviewDto extends TriageDto {
   /** The GitHub ID of the review. */
   id: number;
   prRound: number;
@@ -165,7 +180,7 @@ export interface PrReviewDto {
   comments: PrReviewCommentDto[];
 }
 
-export interface PrReviewCommentDto {
+export interface PrReviewCommentDto extends TriageDto {
   /** The GitHub ID of the first comment of the thread. The reply goes to this thread. */
   id: number;
   path: string | null;
@@ -174,7 +189,7 @@ export interface PrReviewCommentDto {
   body: string;
   /** True for an open thread of an earlier review. */
   earlier: boolean;
-  /** The reply of the code agent. null: no reply yet. */
+  /** The reply of the code agent, or of the triage for a "no_change" thread. null: no reply yet. */
   reply: string | null;
   repliedAt: string | null;
 }
@@ -256,6 +271,9 @@ export interface LeadTimeRow extends ReportTaskRef {
   toPrMs: number | null;
   /** From the state pr_ready to the merge. */
   prWaitMs: number | null;
+  prRounds: number;
+  /** The approval of the last spec version. null: an approval from before this field. */
+  specApprovedBy: SpecApprovalKind | null;
 }
 
 export interface ClosedPrRow extends ReportTaskRef {
@@ -264,12 +282,13 @@ export interface ClosedPrRow extends ReportTaskRef {
   closedAt: string;
 }
 
-export const REWORK_CAUSES = ['request_changes', 'spec_change', 'retry_failed'] as const;
+export const REWORK_CAUSES = ['request_changes', 'spec_change', 'pr_review', 'retry_failed'] as const;
 export type ReworkCause = (typeof REWORK_CAUSES)[number];
 
 export const REWORK_CAUSE_TITLES: Record<ReworkCause, string> = {
   request_changes: 'Request changes',
   spec_change: 'Change the spec',
+  pr_review: 'PR review',
   retry_failed: 'Retry after failed',
 };
 
@@ -295,6 +314,13 @@ export interface FlowReportDto {
     closedUnmerged: ClosedPrRow[];
     /** The PRs that the factory follows now: open, not merged, not closed. */
     openPrs: number;
+  };
+  /** The tasks of the lead time: how often a person had to take part. */
+  automation: {
+    /** The approvals of the last spec version. "unknown": an approval from before this field. */
+    specApprovals: Record<SpecApprovalKind | 'unknown', number>;
+    /** The PR rounds of each task. */
+    prRounds: { median: number | null; max: number | null; tasksWithRounds: number };
   };
   specReview: {
     /** The waits that ended in the period. */

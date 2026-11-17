@@ -1,10 +1,11 @@
 import { type Emit, type PipelineCheck, type PipelineStep, shortSha } from '@ai-factory/shared';
 import { type Agent, type AgentInput, agentTraits, type RepositoryInput, type WithCheckoutInput } from '../agent/types';
 import type { RepoConfig } from '../config';
-import type { PrReviewInput } from '../db/store';
+import type { PrReviewInput, PrTestCase } from '../db/store';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
 import { branchFor, dec, type Deps, type StepInput, type Task } from './deps';
+import { prTestCases } from './pr-review';
 
 export interface RunContext {
   input: StepInput;
@@ -25,6 +26,7 @@ export interface CollectedInputs {
   check: PipelineCheck | null;
   prepare: AgentInput['prepare'];
   prReview: PrReviewInput | null;
+  prTests: PrTestCase[];
 }
 
 /** "main at abc1234, branch factory/5 (new). Bundle: 1.2 MB." */
@@ -126,9 +128,14 @@ export async function collectInputs(
   const check = step.role === 'code' ? (input.check ?? null) : null;
   // A task from before the prepare setting has no value.
   const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
-  const prReview =
-    step.role === 'code' && input.prReview && input.prRound ? await store.prReviewInput(taskId, input.prRound) : null;
-  return { checkpoint, spec, comments, problem, specBase, check, prepare, prReview };
+  const prRound = input.prRound ?? 0;
+  const wantsReview =
+    (step.role === 'code' && input.prReview) ||
+    step.role === 'triage' ||
+    (step.role === 'spec' && input.specMode === 'pr_feedback');
+  const prReview = wantsReview && prRound ? await store.prReviewInput(taskId, prRound) : null;
+  const prTests = step.role === 'qa' && prRound ? prTestCases(await store.prReviewInput(taskId, prRound)) : [];
+  return { checkpoint, spec, comments, problem, specBase, check, prepare, prReview, prTests };
 }
 
 export function describeInput(parts: string[]): string {
@@ -145,6 +152,7 @@ export function inputParts(
     check: { source: string } | null;
     prepare: { source: string } | null;
     prReview?: { comments: unknown[] } | null;
+    prTests?: unknown[];
   },
   input: { findings: unknown[]; instruction?: string | null },
 ): string[] {
@@ -157,6 +165,7 @@ export function inputParts(
     ...(c.problem ? ['problem report'] : []),
     ...(input.instruction ? ['instruction of a person'] : []),
     ...(c.prReview ? [`PR review with ${c.prReview.comments.length} threads`] : []),
+    ...(c.prTests?.length ? [`${c.prTests.length} tests of the PR review`] : []),
     ...(c.check ? [`check (${c.check.source})`] : []),
     ...(c.prepare ? [`prepare (${c.prepare.source})`] : []),
     ...(c.specBase ? [`base moved from ${shortSha(c.specBase.old)}`] : []),
@@ -181,6 +190,7 @@ export function buildAgentInput(
     check: c.check ? { script: c.check.script } : null,
     prepare: agentTraits(run.agent).usesWorkspaceInputs ? c.prepare : null,
     prReview: c.prReview,
+    prTests: c.prTests,
     secrets,
     repository,
   };

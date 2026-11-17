@@ -4,13 +4,17 @@ import {
   type MermaidError,
   type PipelineStep,
   PROTECTED_DIRS,
+  type PrRoute,
+  prRoute,
   type SpecQuestion,
   shortSha,
+  TRIAGE_KINDS,
   splitBlocks,
 } from '@ai-factory/shared';
 import { parseQuestions } from '../agent/questions';
 import type { AgentResult } from '../agent/types';
 import type { RepoConfig } from '../config';
+import type { TriageResult } from '../db/store';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { checkMermaid } from '../pipeline/mermaid';
 import { errorMessage } from '../util';
@@ -25,6 +29,7 @@ export interface SavedResult {
   mermaidErrors: MermaidError[];
   /** null: the questions file is missing or not correct. */
   questions: SpecQuestion[] | null;
+  prRoute?: PrRoute;
 }
 
 /** A blocked code run keeps its commits: the person decides about the spec later. */
@@ -61,6 +66,7 @@ export async function persistResult(
     baseSha: string | null;
     /** The PR round of a code run with the PR review. */
     prReviewRound?: number | null;
+    prRound?: number;
     emit: Emit;
   },
 ): Promise<SavedResult> {
@@ -94,6 +100,9 @@ export async function persistResult(
     await store.savePrReplies(task.id, p.prReviewRound, p.runId, new Map(replies.map((r) => [r.id, r.reply])));
     emit('factory', { type: 'log', level: 'info', text: `Saved ${replies.length} replies to the PR review threads.` });
   }
+  if (result.outcome === 'succeeded' && step.role === 'triage' && p.prRound && result.triage) {
+    saved = { ...saved, prRoute: await saveTriage(deps, task.id, p.prRound, p.runId, result.triage, emit) };
+  }
   if (result.outcome === 'blocked' && step.role === 'code') {
     await store.addProblem(task.id, p.runId, result.problem ?? result.error ?? 'The agent gave no report.');
     emit('factory', {
@@ -103,6 +112,43 @@ export async function persistResult(
     });
   }
   return { findings, ...saved };
+}
+
+/** A remark that the triage did not classify gets the kind "code": a fix round is the route of the rounds before the triage. */
+async function saveTriage(
+  { store }: Deps,
+  taskId: number,
+  prRound: number,
+  runId: string,
+  triage: TriageResult,
+  emit: Emit,
+): Promise<PrRoute> {
+  const input = await store.prReviewInput(taskId, prRound);
+  const missing = 'The triage gave no kind. The factory selected "code".';
+  const reviews = input.reviews
+    .filter((r) => r.body.trim())
+    .map((r) => triage.reviews.find((x) => x.id === r.id) ?? { id: r.id, kind: 'code' as const, reason: missing });
+  const threads = input.comments.map(
+    (c) =>
+      triage.threads.find((x) => x.id === c.id) ?? { id: c.id, kind: 'code' as const, reason: missing, reply: null },
+  );
+  const { override } = await store.prRoundInfo(taskId, prRound);
+  const route = prRoute(
+    [...reviews, ...threads].map((x) => x.kind),
+    override,
+  );
+  await store.saveTriage(taskId, prRound, runId, { reviews, threads }, route);
+  const counts = TRIAGE_KINDS.map((k) => [k, [...reviews, ...threads].filter((x) => x.kind === k).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([k, n]) => `${n} ${k}`);
+  emit('factory', {
+    type: 'log',
+    level: 'info',
+    text:
+      `Triage of PR round ${prRound}: ${counts.join(', ') || 'no remarks'}. Route: ${route}` +
+      `${override ? ` (the reviewer set "factory: ${override}")` : ''}.`,
+  });
+  return route;
 }
 
 /** Returns the changed protected files. */

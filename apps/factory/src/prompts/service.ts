@@ -7,15 +7,25 @@ import { errorMessage } from '../util';
 import { LIST_ITEM_VARS, type PromptContext, PromptVars, toVars, type VarName } from './vars';
 
 /** A project cannot change these texts. */
-const FACTORY_IDS = ['common', 'inputs', 'with', 'notes', 'contract/spec', 'contract/code', 'contract/check'] as const;
+const FACTORY_IDS = [
+  'common',
+  'inputs',
+  'with',
+  'notes',
+  'contract/spec',
+  'contract/code',
+  'contract/check',
+  'contract/triage',
+] as const;
 /** The role files. `instructions` of a project replaces the role file of its step. */
-const ROLE_IDS = ['role/spec', 'role/code', 'role/review', 'role/qa'] as const;
+const ROLE_IDS = ['role/spec', 'role/code', 'role/review', 'role/qa', 'role/triage'] as const;
 
 const CONTRACT_OF: Record<StepRole, string> = {
   spec: 'contract/spec',
   code: 'contract/code',
   review: 'contract/check',
   qa: 'contract/check',
+  triage: 'contract/triage',
 };
 
 const WRITES_NOTES: ReadonlySet<StepRole> = new Set(['spec', 'code']);
@@ -29,6 +39,7 @@ const RoleTexts = z.strictObject({
   code: z.string().min(1).optional(),
   review: z.string().min(1).optional(),
   qa: z.string().min(1).optional(),
+  triage: z.string().min(1).optional(),
 });
 
 const InputsFile = z.strictObject({

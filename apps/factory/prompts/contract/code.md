@@ -19,7 +19,9 @@ You are on the branch {{branch}}. The base branch is origin/{{defaultBranch}}.
 {{#hasPrReview}}
 The PR is open, and a reviewer selected "Request changes". Do the changes of /work/in/pr-review.json on the same branch.
 - The review text and the threads have priority over the spec. Do not change other things.
-- A thread can be a question or a remark with no change. Then change nothing for it, and answer it.
+- The "kind" of each remark tells what to do: "code": change the code. "test": add or change a test.
+  "spec": the spec has a new version for it. "no_change": change nothing, and answer it.
+- A remark with no "kind" can be a question or a remark with no change. Then change nothing for it, and answer it.
 - A thread with "earlier": true is an open thread of an earlier review. Do it only if it is not done yet.
 - /work/out/replies.json: one reply for each thread: [{"id": 123, "reply": "Renamed helper to parseInput."}].
   Write what you changed, or why you did not change the code. The factory posts each reply in the thread.

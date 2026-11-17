@@ -1,6 +1,6 @@
 import type { TaskState } from './states';
 
-export type StepRole = 'spec' | 'code' | 'review' | 'qa';
+export type StepRole = 'spec' | 'code' | 'review' | 'qa' | 'triage';
 
 /**
  * The model level of a step. The pipeline names a level, not a model, so a change of the agent
@@ -61,6 +61,11 @@ export interface Pipeline {
   code: PipelineStep;
   /** These steps run at the same time after each code step. */
   checks: PipelineStep[];
+  /**
+   * It classifies the remarks of a "Request changes" review before a PR round.
+   * A task from before the triage has no value. The workflow then uses defaultTriageStep().
+   */
+  triage?: PipelineStep;
   maxFixRounds: number;
   specApproval: SpecApprovalMode;
   /**
@@ -107,6 +112,7 @@ export function defaultPipeline(agent: string): Pipeline {
       { name: 'review', role: 'review', agent, model: 'base', state: 'reviewing', maxSeconds: 1800, maxCostUsd: 2 },
       { name: 'qa', role: 'qa', agent, model: 'base', state: 'reviewing', maxSeconds: 1800, maxCostUsd: 2 },
     ],
+    triage: defaultTriageStep(agent),
     maxFixRounds: 3,
     specApproval: 'manual',
     questionTimeoutMinutes: DEFAULT_QUESTION_TIMEOUT_MINUTES,
@@ -118,6 +124,10 @@ export function defaultPipeline(agent: string): Pipeline {
     prepare: null,
     source: 'default',
   };
+}
+
+export function defaultTriageStep(agent: string): PipelineStep {
+  return { name: 'triage', role: 'triage', agent, model: 'light', state: 'coding', maxSeconds: 600, maxCostUsd: 0.5 };
 }
 
 export const PROTECTED_DIRS = ['.ai-factory/', '.github/workflows/'] as const;

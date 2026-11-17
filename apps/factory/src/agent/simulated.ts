@@ -3,9 +3,11 @@ import {
   type Finding,
   type ModelTier,
   type SpecQuestion,
+  type TriageKind,
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
+import type { TriageResult } from '../db/store';
 import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
 import { abortableSleep } from '../util';
 import { roundUsd } from './text';
@@ -156,9 +158,16 @@ export class SimulatedAgent implements Agent {
 
     const summary = this.summary(input, findings);
     const notes = `${notesIn}${notesIn ? '\n' : ''}- ${input.step.name} (round ${input.round}): ${summary}`;
-    const resultPath = input.step.role === 'spec' ? 'out/spec.md' : `out/${input.step.name}.md`;
-    const resultText =
-      input.step.role === 'spec' ? simulatedSpec(input, markers) : `# ${input.step.name}\n\nSimulated result.\n`;
+    const triage = input.step.role === 'triage' ? simulatedTriage(input) : undefined;
+    let resultPath = `out/${input.step.name}.md`;
+    let resultText = `# ${input.step.name}\n\nSimulated result.\n`;
+    if (input.step.role === 'spec') {
+      resultPath = 'out/spec.md';
+      resultText = simulatedSpec(input, markers);
+    } else if (triage) {
+      resultPath = 'out/triage.json';
+      resultText = JSON.stringify(triage, null, 2);
+    }
     const questions: Record<string, Uint8Array> =
       input.step.role === 'spec'
         ? { 'out/questions.json': enc.encode(JSON.stringify(simulatedQuestions(input, markers), null, 2)) }
@@ -180,6 +189,7 @@ export class SimulatedAgent implements Agent {
       usage,
       model: this.modelFor(input.step.model ?? DEFAULT_MODEL_TIER),
       replies: this.replies(input),
+      ...(triage ? { triage } : {}),
     };
   }
 
@@ -210,6 +220,7 @@ export class SimulatedAgent implements Agent {
     switch (input.step.role) {
       case 'spec':
         if (input.problem) return 'Changed the spec for the problem report: added R5.';
+        if (input.prReview) return 'Changed the spec for the PR review: the parser reads the file as a stream.';
         if (input.comments.length) return `Changed the spec for ${input.comments.length} comments.`;
         return 'Wrote the first spec version with 2 diagrams.';
       case 'code':
@@ -223,6 +234,8 @@ export class SimulatedAgent implements Agent {
           : `Approved with ${findings.length} notes.`;
       case 'qa':
         return blocking ? `Found ${blocking} requirements with no test.` : 'All requirements have tests.';
+      case 'triage':
+        return `Classified ${(input.prReview?.comments.length ?? 0) + (input.prReview?.reviews.length ?? 0)} remarks of the PR review.`;
     }
   }
 
@@ -323,6 +336,12 @@ export class SimulatedAgent implements Agent {
           { kind: 'tool', name: 'Read', input: 'src/main/kotlin/Parser.kt', output: '239 lines' },
           { kind: 'think', text: 'I compare the change with the spec.' },
         ];
+      case 'triage':
+        return [
+          { kind: 'think', text: 'I read the PR review and the spec.' },
+          { kind: 'tool', name: 'Read', input: 'in/pr-review.json', output: 'review and threads' },
+          { kind: 'think', text: 'I give each remark a kind.' },
+        ];
       case 'qa':
         return [
           { kind: 'think', text: 'I list the requirements of the spec and the issue.' },
@@ -332,6 +351,32 @@ export class SimulatedAgent implements Agent {
         ];
     }
   }
+}
+
+/** A question gets "no_change", the approach gets "spec", a test gets "test". Other remarks get "code". */
+function simulatedKind(text: string): TriageKind {
+  if (/\?\s*$|question/i.test(text)) return 'no_change';
+  if (/approach/i.test(text)) return 'spec';
+  if (/\btest/i.test(text)) return 'test';
+  return 'code';
+}
+
+function simulatedTriage(input: AgentInput): TriageResult {
+  const review = input.prReview ?? { reviews: [], comments: [] };
+  return {
+    reviews: review.reviews
+      .filter((r) => r.body.trim())
+      .map((r) => ({ id: r.id, kind: simulatedKind(r.body), reason: 'Simulated triage.' })),
+    threads: review.comments.map((c) => {
+      const kind = simulatedKind(c.body);
+      return {
+        id: c.id,
+        kind,
+        reason: 'Simulated triage.',
+        reply: kind === 'no_change' ? 'No change: the check stops a parse of an empty file.' : null,
+      };
+    }),
+  };
 }
 
 /** sim:questions: the first spec version has two questions. A revision with answers has none. */
@@ -362,6 +407,7 @@ function simulatedSpec(input: AgentInput, markers: Set<string>): string {
   const changes: string[] = [];
   for (const c of input.comments) changes.push(`- Comment ${c.id}: ${c.body.replace(/\s+/g, ' ').slice(0, 80)}`);
   if (input.problem) changes.push('- The problem report of the code step: added R5, changed R2.');
+  if (input.prReview) changes.push('- The PR review: the parser reads the file as a stream.');
   const r5 = input.problem || (input.spec ?? '').includes('**R5**');
   return `# Spec: ${input.issue.title}
 

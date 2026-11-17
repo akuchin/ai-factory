@@ -1,4 +1,4 @@
-import { type Finding, shortSha, TASK_STATE_INFO } from '@ai-factory/shared';
+import { type Finding, shortSha, TASK_STATE_INFO, TRIAGE_KINDS, type TriageKind } from '@ai-factory/shared';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
@@ -87,15 +87,21 @@ async function answerReviews(
 ): Promise<void> {
   const { config, store, github } = deps;
   const repo = repoOf(config, task.repo);
-  const reviews = (await store.listPrReviews(task.id)).filter(
-    (r) => r.prRound === p.prRound && r.author !== UNKNOWN_AUTHOR,
-  );
+  const round = (await store.listPrReviews(task.id)).filter((r) => r.prRound === p.prRound);
+  const reviews = round.filter((r) => r.author !== UNKNOWN_AUTHOR);
   const reviewers = [...new Set(reviews.map((r) => r.author))];
+  const info = await store.prRoundInfo(task.id, p.prRound);
+  const kinds = [...round, ...round.flatMap((r) => r.comments)].flatMap((x) => (x.kind ? [x.kind] : []));
+  const counts = Object.fromEntries(TRIAGE_KINDS.map((k) => [k, kinds.filter((x) => x === k).length])) as Record<
+    TriageKind,
+    number
+  >;
+  const { approvedSpec } = info.route === 'spec' ? await store.getTaskExtra(task.id) : { approvedSpec: null };
   let replies = 0;
   for (const c of await store.unpostedPrReplies(task.id, p.prRound)) {
     const text = c.reply?.trim()
       ? `AI Factory: ${c.reply.trim()}`
-      : `AI Factory: the code agent gave no reply to this thread. See the comment of PR round ${p.prRound}.`;
+      : `AI Factory: the agents gave no reply to this thread. See the comment of PR round ${p.prRound}.`;
     try {
       await github.replyToReviewComment(repo, pr, c.id, text);
       await store.markPrReplied(task.id, p.prRound, c.id);
@@ -105,7 +111,18 @@ async function answerReviews(
     }
   }
   try {
-    await github.comment(repo, pr, prRoundComment({ ...p, reviewers, replies, taskUrl: taskUrl(config, task.id) }));
+    await github.comment(
+      repo,
+      pr,
+      prRoundComment({
+        ...p,
+        reviewers,
+        replies,
+        taskUrl: taskUrl(config, task.id),
+        triage: info.route ? { route: info.route, override: info.override, counts } : null,
+        specVersion: approvedSpec?.version ?? null,
+      }),
+    );
   } catch (err) {
     log('github', `task ${task.id}: cannot comment on PR #${pr}: ${errorMessage(err)}`);
   }
@@ -115,6 +132,39 @@ async function answerReviews(
   } catch (err) {
     log('github', `task ${task.id}: cannot request a review from ${reviewers.join(', ')}: ${errorMessage(err)}`);
   }
+}
+
+/**
+ * The route "reply" of a PR round: the triage found only questions and remarks with no change.
+ * The factory posts the replies of the triage and requests the review again. It does not push.
+ */
+export async function answerPrRound(
+  deps: Deps,
+  input: { taskId: number; prRound: number },
+): Promise<{ note: string; ended?: 'merged' | 'closed' }> {
+  const { config, store, github } = deps;
+  const task = await requireTask(store, input.taskId);
+  if (!github.write || task.prNumber === null) {
+    const why = task.prNumber === null ? 'no PR' : 'GitHub writes are off';
+    const note = `PR round ${input.prRound}: only replies, no change of the code. Simulated replies (${why}).`;
+    log('pr', `task ${task.id}: ${note}`);
+    await publishStatus(deps, input.taskId, 'pr_ready');
+    return { note };
+  }
+  const repo = repoOf(config, task.repo);
+  const end = await github.pullRequestEnd(repo, task.prNumber);
+  if (!end.open) {
+    await store.setPrEnd(task.id, end);
+    const ended = end.mergedAt ? 'merged' : 'closed';
+    const note = `No replies: the PR #${task.prNumber} was ${ended} during PR round ${input.prRound}.`;
+    log('pr', `task ${task.id}: ${note}`);
+    return { note, ended };
+  }
+  await answerReviews(deps, task, task.prNumber, { prRound: input.prRound, draft: false, summaries: [] });
+  await publishStatus(deps, input.taskId, 'pr_ready');
+  const note = `PR round ${input.prRound}: only replies, no change of the code. The factory answered the review.`;
+  log('pr', `task ${task.id}: ${note}`);
+  return { note };
 }
 
 /** A GitHub error does not stop the task. */

@@ -66,6 +66,10 @@ const cases: Record<string, PromptContext> = {
   },
   qa: { ...base, role: 'qa', inputs: ['issue.md', 'spec.md', 'prepare.sh'] },
   'qa with repositories': { ...base, role: 'qa', inputs: ['issue.md', 'spec.md'], with: withRepos },
+  'qa with the tests of the PR review': { ...base, role: 'qa', inputs: ['issue.md', 'spec.md', 'pr-tests.json'] },
+  triage: { ...base, role: 'triage', inputs: ['issue.md', 'spec.md', 'notes.md', 'pr-review.json'] },
+  'spec for the PR review': { ...base, role: 'spec', inputs: ['issue.md', 'spec.md', 'pr-review.json'] },
+  'code with the PR review': { ...base, role: 'code', inputs: ['issue.md', 'spec.md', 'pr-review.json'] },
 };
 
 describe('prompt snapshots', () => {
@@ -181,7 +185,7 @@ describe('prompt templates', () => {
     } as unknown as AgentInput;
     const inputs = agentInputs(inputBundle(input, repo));
     expect(inputs).toHaveLength(10);
-    for (const role of ['spec', 'code', 'review', 'qa'] as const) {
+    for (const role of ['spec', 'code', 'review', 'qa', 'triage'] as const) {
       expect(() => render({ ...base, role, inputs, specBase: input.specBase })).not.toThrow();
     }
   });
@@ -196,7 +200,7 @@ describe('prompt templates', () => {
         specBase: null,
       });
 
-    for (const role of ['spec', 'code', 'review', 'qa'] as const) {
+    for (const role of ['spec', 'code', 'review', 'qa', 'triage'] as const) {
       it(`names each output file of the ${role} step in its prompt`, () => {
         const p = full(role);
         for (const name of AGENT_OUTPUTS[role]) expect(p, `/work/out/${name}`).toContain(`/work/out/${name}`);

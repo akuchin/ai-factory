@@ -1,7 +1,7 @@
 import { runAgentStep } from './agent-step';
 import type { Deps, StepInput } from './deps';
 import { startPrRound } from './pr-review';
-import { openPullRequest } from './pull-request';
+import { answerPrRound, openPullRequest } from './pull-request';
 import { acceptRecommended, commitSpec, loadPipeline, recordDecision, recordState } from './task';
 
 export { closeInterruptedLogs } from './agent-step';
@@ -19,6 +19,7 @@ export function createActivities(deps: Deps) {
     recordDecision: (input: Parameters<typeof recordDecision>[1]) => recordDecision(deps, input),
     openPullRequest: (input: Parameters<typeof openPullRequest>[1]) => openPullRequest(deps, input),
     startPrRound: (input: Parameters<typeof startPrRound>[1]) => startPrRound(deps, input),
+    answerPrRound: (input: Parameters<typeof answerPrRound>[1]) => answerPrRound(deps, input),
     runAgentStep: (input: StepInput) => runAgentStep(deps, input),
   };
 }

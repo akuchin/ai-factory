@@ -72,6 +72,8 @@ function task(id: number, p: Partial<FactTask> = {}): FactTask {
     prUrl: null,
     prMergedAt: null,
     prClosedAt: null,
+    prRound: 0,
+    specApprovedBy: null,
     ...p,
   };
 }
@@ -105,6 +107,36 @@ describe('buildFlowReport', () => {
     expect(r.leadTime.rows[1]).toMatchObject({ leadMs: 19 * H, toPrMs: null, prWaitMs: null });
     expect(r.leadTime.prWait).toEqual({ count: 1, medianMs: 8 * H, maxMs: 8 * H });
     expect(r.leadTime.closedUnmerged.map((x) => x.taskId)).toEqual([4]);
+  });
+
+  it('counts a new spec version after the triage of a PR review as rework', () => {
+    const r = report(
+      [task(1, { state: 'coding' })],
+      log(1, [
+        ['spec_running', 'spec', -40],
+        ['pr_ready', null, -30],
+        ['coding', 'triage', -20],
+        ['spec_running', 'spec', -19],
+      ]),
+    );
+    expect(r.rework.totals).toMatchObject({ pr_review: 1, request_changes: 0 });
+  });
+
+  it('counts the spec approvals and the PR rounds of the merged tasks', () => {
+    const merged = { prMergedAt: at(-2) };
+    const r = report(
+      [
+        task(1, { ...merged, prRound: 0, specApprovedBy: 'no_questions' }),
+        task(2, { ...merged, prRound: 2, specApprovedBy: 'person' }),
+        task(3, { ...merged, prRound: 1, specApprovedBy: 'timeout' }),
+        task(4, { ...merged, prRound: 3, specApprovedBy: null }),
+        // Not merged: not counted.
+        task(5, { prRound: 5, specApprovedBy: 'auto' }),
+      ],
+      [],
+    );
+    expect(r.automation.specApprovals).toEqual({ person: 1, auto: 0, no_questions: 1, timeout: 1, unknown: 1 });
+    expect(r.automation.prRounds).toEqual({ median: 1.5, max: 3, tasksWithRounds: 3 });
   });
 
   it('measures the spec review waits that ended in the period, and the waits now', () => {
@@ -161,7 +193,7 @@ describe('buildFlowReport', () => {
         ]),
       ],
     );
-    expect(r.rework.totals).toEqual({ request_changes: 1, spec_change: 1, retry_failed: 1 });
+    expect(r.rework.totals).toEqual({ request_changes: 1, spec_change: 1, pr_review: 0, retry_failed: 1 });
     expect(r.rework.tasksWithSpecRuns).toBe(2);
     expect(r.rework.rows).toMatchObject([
       { taskId: 1, total: 3, counts: { request_changes: 1, spec_change: 1, retry_failed: 1 } },

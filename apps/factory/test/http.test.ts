@@ -37,6 +37,7 @@ const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: s
     listComments: () => wait([]),
     listProblems: () => wait([]),
     listPrReviews: () => wait([]),
+    listPrRounds: () => wait([]),
     getTaskExtra: () =>
       wait({ pipeline: { ...defaultPipeline('simulated'), maxSpecChanges: 2 }, specChanges: 2, approvedSpec: null }),
     getSpecVersion: async (_id, v) => (v === 2 ? specVersionRow({ version: 2, content: '## Goal\n\nx\n' }) : null),

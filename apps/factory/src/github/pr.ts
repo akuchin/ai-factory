@@ -1,4 +1,14 @@
-import { type Finding, shortSha, type SpecAnswer, type SpecApprovalKind, type SpecQuestion } from '@ai-factory/shared';
+import {
+  type Finding,
+  type PrRoute,
+  type PrRouteOverride,
+  shortSha,
+  type SpecAnswer,
+  type SpecApprovalKind,
+  type SpecQuestion,
+  TRIAGE_KINDS,
+  type TriageKind,
+} from '@ai-factory/shared';
 
 export interface PrSpecAnswer {
   version: number;
@@ -80,15 +90,38 @@ export function prRoundComment(p: {
   replies: number;
   draft: boolean;
   taskUrl: string;
+  /** null: a round with no triage, for example from before the triage. */
+  triage?: { route: PrRoute; override: PrRouteOverride | null; counts: Record<TriageKind, number> } | null;
+  /** The route "spec": the new spec version of the round. */
+  specVersion?: number | null;
 }): string {
   const who = p.reviewers.map((r) => `@${r}`).join(', ');
   const parts = [`AI Factory: PR round ${p.prRound} is done. It answers the "Request changes" review of ${who}.`];
+  if (p.triage) parts.push(triageLine(p.triage, p.specVersion ?? null));
   const summary = p.summaries.filter((x) => x.trim());
   if (summary.length) parts.push(summary.map((x) => `- ${x.replace(/\s+/g, ' ').trim()}`).join('\n'));
   if (p.replies) parts.push(`The factory answered ${p.replies} review threads.`);
   if (p.draft) parts.push('The review round limit is reached. Open findings remain: see the PR description.');
   parts.push(`Task page: ${p.taskUrl}`);
   return parts.join('\n\n');
+}
+
+const ROUTE_TEXT: Record<PrRoute, string> = {
+  spec: 'a new spec version, then a change of the code',
+  code: 'a change of the code, with no spec change',
+  reply: 'only replies, with no change of the code',
+};
+
+const KIND_TEXT: Record<TriageKind, string> = { code: 'code', test: 'test', spec: 'spec', no_change: 'no change' };
+
+function triageLine(
+  t: { route: PrRoute; override: PrRouteOverride | null; counts: Record<TriageKind, number> },
+  specVersion: number | null,
+): string {
+  const counts = TRIAGE_KINDS.filter((k) => t.counts[k] > 0).map((k) => `${KIND_TEXT[k]}: ${t.counts[k]}`);
+  const why = t.override ? ` The reviewer selected it with "factory: ${t.override}".` : '';
+  const spec = t.route === 'spec' && specVersion !== null ? ` The approved spec is now v${specVersion}.` : '';
+  return `Triage: ${counts.join(', ') || 'no remarks'}. Route: ${ROUTE_TEXT[t.route]}.${why}${spec}`;
 }
 
 function findingLine(f: Finding): string {

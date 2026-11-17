@@ -84,7 +84,7 @@ Decision: the new mode `specApproval: questions`. `manual` stays the default. `d
 - The task records how the spec was approved: `person`, `auto`, `no_questions`, or `timeout` (the column `tasks.approved_spec_by`). The dashboard and the PR show it. The PR has the section "Answers to the open questions".
 - The workflow uses a Temporal timer (`condition` with a timeout). The timer continues after a restart of the factory.
 
-The next stages: the GitHub App is in "GitHub App access", the reaction to the PR is in "PR rounds". The triage of the review comments is not decided yet.
+The next stages: the GitHub App is in "GitHub App access", the reaction to the PR is in "PR rounds", and the triage of the review comments is in "PR review triage".
 
 ### Spec format and view
 
@@ -1040,7 +1040,9 @@ Results:
 - `sim:check`: the check fails in the first round.
 - `sim:questions`: spec version 1 has two open questions. A revision has no questions. Added on 2026-11-17.
 - `sim:specfail`: the first spec run fails. Added on 2026-11-15 to test the spec rework cause "Retry after failed".
-- `sim:prreview`: a task with a simulated PR gets one "Request changes" review with two threads. One thread is a question. Added on 2026-11-17.
+- `sim:prreview`: a task with a simulated PR gets one "Request changes" review with two threads. One thread is a question. Added on 2026-11-17. The triage gives the route "code".
+- `sim:prspec`: the same, but one thread is about the approach. The triage gives the route "spec". Added on 2026-11-17.
+- `sim:prreply`: the same, but the review has only a question. The triage gives the route "reply". Added on 2026-11-17.
 
 ### Deployment of stage 3
 
@@ -1155,7 +1157,7 @@ stateDiagram-v2
 - The first code run of the round gets `/work/in/pr-review.json`. The review has priority over the spec. The agent writes one reply for each thread to `/work/out/replies.json`.
 - The spec does not change in a PR round. Then the usual review and QA run, with the fix rounds and `maxFixRounds`. The runs keep the PR round (`runs.pr_round`). The round counter starts again at 0.
 - If the code agent reports "blocked", the usual rules of `needs_spec_change` apply. "Change the spec" writes a new spec version, and the code step starts again with no PR review.
-- The triage of the review comments (code, test, spec, no change) is the next stage.
+- Since the triage (see "PR review triage"), the code step of a PR round is one of three routes. The spec can change in the route "spec".
 
 ### After the push
 
@@ -1431,3 +1433,76 @@ Date: 2026-11-17. Status: decision.
 - The database keeps the access of a repository as text in `repositories.auth` (migration `0009`).
 - The skill `github-app` (`.agents/skills/github-app/`) tells the steps to make and install an App. Its script saves the App ID and the key without a print and checks the key, the installation, and a token. The skill `repo-token` stays for the repositories with a token.
 
+
+## PR review triage
+
+Date: 2026-11-17. Status: decision. Stage 3 of the plan "less waiting for a person on small issues". It needs "PR rounds".
+
+The problem: each PR round went to the code, also when a remark needed a new approach, or when a remark was only a question.
+
+Decision: before the work of a PR round, a cheap step `triage` gives each remark one kind. The kinds select the route of the round.
+
+```mermaid
+flowchart LR
+    review["Request changes"] --> start[startPrRound]
+    start -- "factory: spec" --> spec
+    start --> triage
+    triage -- "a spec remark" --> spec["new spec version, approval rules"]
+    triage -- "only no_change" --> reply["replies, no push"]
+    triage -- "other" --> code
+    spec --> code["code, review, QA"]
+    code --> push["push, replies, review request"]
+    reply --> wait[pr_ready]
+    push --> wait
+```
+
+### Kinds and routes
+
+- A remark is a review text that is not empty, or a thread. The kinds:
+  - `code`: a small change in the code.
+  - `test`: add or change a test.
+  - `spec`: the approach is wrong. The spec must change before the code.
+  - `no_change`: a question or a remark. An answer is enough.
+- The route:
+  - One `spec` remark or more: `spec`. The spec step writes a new version (`specMode: 'pr_feedback'`). The rules of `specApproval` apply again: with `questions` and no open questions, the factory approves the version. Then the code step runs with the PR review.
+  - All remarks are `no_change`: `reply`. The factory posts the replies of the triage, writes the comment of the round, and requests the review again. It does not push. The task goes back to `pr_ready`.
+  - Else: `code`. A fix round in the code, as before the triage.
+  - No remark: `code`, as before the triage.
+- A remark with no kind in the triage file gets `code`. An unknown kind also becomes `code`. Reason: `code` is the route of the PR rounds before the triage, so a wrong file cannot skip the work.
+- The triage file is necessary. A missing or incorrect `/work/out/triage.json` fails the run, as a missing `findings.json` of the review. "Retry" starts the triage again.
+- The `spec` route is not a "Change the spec" of `needs_spec_change`. It does not count in `maxSpecChanges`. The limit of the PR rounds applies.
+
+### Override of the reviewer
+
+- A line `factory: spec` or `factory: code` in the text of a "Request changes" review sets the route. The case of the letters is not important. The line must be the only text on its line.
+- With two reviews in one round, `spec` wins. Reason: a new spec version is the safer route.
+- `factory: spec`: no triage run. The spec agent reads all remarks.
+- `factory: code`: the triage runs, because its kinds help the code step and the QA step. The route is `code`, also for `spec` remarks and when all remarks are `no_change`.
+- The factory reads the line, not the agent. Reason: a rule of the factory, not a decision of a model.
+
+### Inputs and outputs
+
+- The triage gets `/work/in/pr-review.json`, the issue, the approved spec, the notes, and the repository. It does not commit. It gets no project secrets (`steps.triage.secrets` is refused, as for the spec).
+- It writes `/work/out/triage.json`: `{"reviews": [{id, kind, reason}], "threads": [{id, kind, reason, reply}]}`. `reply` is only for `no_change`.
+- After the triage, `pr-review.json` of the spec step and of the code step has `kind` and `reason` for each remark.
+- The code step does not get the `code` and `test` remarks as `findings.json`. Reason: `pr-review.json` already has them with the IDs for the replies. One list with kinds is clearer than two lists. `findings.json` stays for the blocking findings of the fix rounds.
+- The QA step of each run of the PR round gets `/work/in/pr-tests.json`: the `test` remarks. Each one is a main requirement: with no test, QA writes a blocking finding. So the fix rounds continue until the tests exist.
+- A `no_change` thread gets the reply of the triage. A later code run of the round can replace it.
+
+### Pipeline
+
+- `steps.triage` in `pipeline.yaml`, with the same keys as the other steps. The default: model level `light`, 10 minutes, 0.5 USD.
+- The triage runs in the state `coding` with the step `triage`. Reason: no new state, label, or board lane.
+- A task from before this change has no triage step in its pipeline. The workflow then uses the default triage step.
+
+### Data
+
+- Migration `0011`: `pr_reviews.kind`, `pr_reviews.kind_reason`, `pr_review_comments.kind`, `pr_review_comments.kind_reason`, and the table `pr_rounds` (the route, the override, and the run of the triage).
+- The task page shows the kind and the reason of each remark, and the route of each round. The comment of the round on the PR tells the counts of the kinds, the route, the override, and the new spec version.
+- The Reports page has the block "Work with no person": the share of the automatic spec approvals and the PR rounds of each task (`tasks.pr_round`), for the tasks that merged in the period. A new spec run after the triage is the rework cause "PR review".
+
+### Deployment
+
+- The workflow uses the Temporal patch `pr-triage`. A workflow that is in a PR round at the deploy replays its history with no triage step. Its round keeps the route `code`. Reason: the triage and the code step use the same activity `runAgentStep`, so a replay with no patch would give the result of a code run to the triage.
+- The workflows in `pr_ready` get the triage at the next review.
+- The gate tests do not reach a PR round. The harness does not change.

@@ -1,6 +1,6 @@
 ---
 description: The contract of the spec step. The result files of the spec step.
-vars: [hasComments, hasWith, hasSpecBase, specBaseShort, defaultBranch]
+vars: [hasComments, hasWith, hasSpecBase, specBaseShort, defaultBranch, hasPrReview]
 ---
 Output:
 - /work/out/spec.md: the full spec in Markdown. You can add Mermaid diagrams in ```mermaid blocks.
@@ -40,6 +40,12 @@ Output:
 - /work/out/replies.json: one reply for each comment: [{"id": 12, "reply": "Changed R2: ..." }].
   Write what you changed, or why you did not change the spec.
 {{/hasComments}}
+{{#hasPrReview}}
+- The PR is open, and a reviewer selected "Request changes". /work/in/pr-review.json has the review.
+  The approach must change: the triage found remarks of the kind "spec", or the reviewer wrote "factory: spec".
+  /work/in/spec.md is the approved spec. Write a new version of it for these remarks. Keep the other requirements.
+  Tell the change in "Risks and assumptions" of the Summary. Do not write replies: the code step answers the threads.
+{{/hasPrReview}}
 {{#hasWith}}
 - Examine the repositories that the issue touches. In the spec, write which repository each change goes to.
 {{/hasWith}}

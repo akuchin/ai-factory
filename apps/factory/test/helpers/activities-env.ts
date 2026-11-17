@@ -9,6 +9,8 @@ import {
   type Pipeline,
   type PipelineStep,
   type PrReviewDto,
+  type PrRoundDto,
+  type PrRoute,
   type RunState,
   type TaskRepoDto,
   ZERO_USAGE,
@@ -16,6 +18,7 @@ import {
   type SpecQuestion,
 } from '@ai-factory/shared';
 import { SimulatedAgent } from '../../src/agent/simulated';
+import type { TriageResult } from '../../src/db/store';
 import type { Agent, AgentContext, AgentInput, AgentResult, IssueSnapshot } from '../../src/agent/types';
 import { loadConfig } from '../../src/config';
 import { Redactor, runLogPath } from '../../src/events/log';
@@ -160,11 +163,43 @@ function memoryStore(
   const taskRepos: TaskRepoDto[] = [];
   const pushed = new Map<string, string>();
   const prReviews: PrReviewDto[] = [];
+  const prRounds: PrRoundDto[] = [];
+  const triages: { prRound: number; triage: TriageResult; route: PrRoute }[] = [];
   const replied: number[] = [];
   const impl = fakeStore({
     pushedSha: async (_id, repo) => pushed.get(repo ?? '') ?? null,
     setPushedSha: async (_id, repo, sha) => void pushed.set(repo ?? '', sha),
     listPrReviews: async () => prReviews,
+    listPrRounds: async () => prRounds,
+    prRoundInfo: async (_id, prRound) => {
+      const r = prRounds.find((x) => x.prRound === prRound);
+      return { override: r?.override ?? null, route: r?.route ?? null };
+    },
+    prReviewInput: async (_id, prRound) => {
+      const round = prReviews.filter((r) => r.prRound === prRound);
+      const mark = (x: { kind: PrReviewDto['kind']; kindReason: string | null }) =>
+        x.kind ? { kind: x.kind, reason: x.kindReason ?? '' } : {};
+      return {
+        reviews: round.map((r) => ({ id: r.id, author: r.author, body: r.body, ...mark(r) })),
+        comments: round
+          .flatMap((r) => r.comments)
+          .map((c) => ({
+            id: c.id,
+            path: c.path,
+            line: c.line,
+            author: c.author,
+            body: c.body,
+            earlier: c.earlier,
+            ...mark(c),
+          })),
+      };
+    },
+    saveTriage: async (_id, prRound, _run, triage, route) => {
+      triages.push({ prRound, triage, route });
+      const info = prRounds.find((x) => x.prRound === prRound);
+      if (info) info.route = route;
+      else prRounds.push({ prRound, route, override: null });
+    },
     unpostedPrReplies: async (_id, prRound) =>
       prReviews
         .filter((r) => r.prRound === prRound)
@@ -238,6 +273,7 @@ function memoryStore(
   );
   return {
     store,
+    task,
     runs,
     specs,
     comments,
@@ -252,6 +288,8 @@ function memoryStore(
     taskRepos,
     pushed,
     prReviews,
+    prRounds,
+    triages,
     replied,
   };
 }

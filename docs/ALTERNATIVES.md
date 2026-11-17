@@ -397,3 +397,15 @@ Date: 2026-11-17. The selected design is in "GitHub App access" in `docs/DECISIO
 - Webhooks of the App. Not selected: a webhook needs a public address. The factory still polls GitHub.
 - OAuth tokens of a user through the App. Not selected: the factory acts as itself, not as a person. This is open question 1.
 
+
+## Triage of the PR review
+
+Date: 2026-11-17. The selected design is in "PR review triage" in `docs/DECISIONS.md`.
+
+- The code agent decides itself if the spec must change. Not selected: a strong code model costs more than a light triage, and a spec change needs the approval rules before the code.
+- One kind for the whole review. Not selected: a review usually mixes questions, small fixes, and tests. The kind of each remark gives the replies and the QA cases.
+- The `code` and `test` remarks as `findings.json` of the code step. Not selected: `pr-review.json` already has them with the IDs of the threads. Two lists of the same remarks could disagree.
+- The route `spec` through `needs_spec_change` and a decision of a person. Not selected: the goal is less waiting for a person. The `specApproval` rules already decide when a person must see the spec.
+- A failed triage gives the route `code`. Not selected: the same rule as a missing `findings.json` of the review. A wrong file must be visible, and "Retry" is cheap.
+- A label on the PR for the override. Not selected: a line in the review text is in the same action as "Request changes", and the factory needs no new label.
+- A new task state `triage`. Not selected: it needs a new label and a board lane for a short step. The step name shows the triage.

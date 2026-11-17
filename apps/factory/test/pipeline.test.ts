@@ -155,6 +155,16 @@ steps:
     await expect(buildPipeline('version: 1\nmaxPrRounds: 11\n', opts)).rejects.toThrow(PipelineError);
   });
 
+  it('gives a light triage step, reads its settings, and gives it no secrets', async () => {
+    const base = await buildPipeline(null, opts);
+    expect(base.triage).toMatchObject({ role: 'triage', model: 'light', maxSeconds: 600, maxCostUsd: 0.5 });
+    const p = await buildPipeline('version: 1\nsteps:\n  triage:\n    model: base\n    maxMinutes: 5\n', opts);
+    expect(p.triage).toMatchObject({ model: 'base', maxSeconds: 300 });
+    await expect(buildPipeline('version: 1\nsteps:\n  triage:\n    secrets: [akamai-edgerc]\n', opts)).rejects.toThrow(
+      /triage gets no secrets/,
+    );
+  });
+
   it('refuses a file that is not correct', async () => {
     await expect(buildPipeline('version: 2\n', opts)).rejects.toThrow(PipelineError);
     await expect(buildPipeline('version: 1\nunknown: 1\n', opts)).rejects.toThrow(/unknown/);

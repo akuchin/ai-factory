@@ -225,6 +225,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
         checkResult: attempt.checkResult,
         baseSha: attempt.baseSha,
         prReviewRound: input.prReview && input.prRound ? input.prRound : null,
+        prRound: input.prRound ?? 0,
         emit: control.emit,
       });
     } catch (err) {
@@ -253,6 +254,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
       specVersion: saved.specVersion,
       mermaidErrors: saved.specVersion !== undefined ? saved.mermaidErrors.length : undefined,
       openQuestions: saved.specVersion !== undefined ? (saved.questions?.length ?? null) : undefined,
+      ...(saved.prRoute ? { prRoute: saved.prRoute } : {}),
     };
   } finally {
     control.dispose();

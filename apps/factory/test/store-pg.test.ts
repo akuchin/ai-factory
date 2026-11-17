@@ -354,6 +354,45 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       ]);
     });
 
+    it('P3: saves the triage, the reply of a "no_change" thread, the route, and the override', async () => {
+      const t = await newTask();
+      const run = await start(t.id);
+      await db.store.startPrRound(t.id, 1, round(55), 'code');
+      expect(await db.store.prRoundInfo(t.id, 1)).toEqual({ override: 'code', route: null });
+      await db.store.saveTriage(
+        t.id,
+        1,
+        run,
+        {
+          reviews: [{ id: 55, kind: 'test', reason: 'A test.' }],
+          threads: [
+            { id: 101, kind: 'code', reason: 'A rename.', reply: 'not used' },
+            { id: 90, kind: 'no_change', reason: 'A question.', reply: 'Because.' },
+          ],
+        },
+        'code',
+      );
+      const input = await db.store.prReviewInput(t.id, 1);
+      expect(input.reviews).toEqual([{ id: 55, author: 'alice', body: 'Fix', kind: 'test', reason: 'A test.' }]);
+      expect(input.comments.map((c) => [c.id, c.kind])).toEqual([
+        [101, 'code'],
+        [90, 'no_change'],
+      ]);
+      expect(await db.store.unpostedPrReplies(t.id, 1)).toEqual([
+        { id: 90, reply: 'Because.' },
+        { id: 101, reply: null },
+      ]);
+      expect(await db.store.listPrRounds(t.id)).toEqual([{ prRound: 1, route: 'code', override: 'code' }]);
+      const [dto] = await db.store.listPrReviews(t.id);
+      expect(dto).toMatchObject({ kind: 'test', kindReason: 'A test.' });
+    });
+
+    it('P4: the override "spec" gives the route with no triage', async () => {
+      const t = await newTask();
+      await db.store.startPrRound(t.id, 1, round(55), 'spec');
+      expect(await db.store.prRoundInfo(t.id, 1)).toEqual({ override: 'spec', route: 'spec' });
+    });
+
     it('P2: the same thread in the next round is a new row, and pr_review_id does not go down', async () => {
       const t = await newTask();
       await db.store.startPrRound(t.id, 1, round(55));

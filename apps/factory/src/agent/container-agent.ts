@@ -6,6 +6,7 @@ import {
   type ModelTier,
   type StepRole,
   RUN_OUTCOMES,
+  TRIAGE_KINDS,
   type Usage,
 } from '@ai-factory/shared';
 import { readFileSync } from 'node:fs';
@@ -19,6 +20,7 @@ import { AgentRunSession, makeLog } from './run-session';
 import { shQuote } from './shell';
 import { MAX_ERROR_TEXT, MAX_TEXT } from './text';
 import type { PromptService } from '../prompts/service';
+import type { TriageResult } from '../db/store';
 import {
   type Agent,
   type AgentContext,
@@ -59,6 +61,27 @@ export const FindingsFile = z.array(
     line: z.number().int().optional().catch(undefined),
   }),
 );
+
+/** A kind that is not known becomes "code": a fix round is the route of the PR rounds before the triage. */
+const TriageKindField = z.enum(TRIAGE_KINDS).catch('code');
+export const TriageFile = z.object({
+  reviews: z
+    .array(z.object({ id: z.number().int(), kind: TriageKindField, reason: z.string().default('') }))
+    .default([]),
+  threads: z
+    .array(
+      z.object({
+        id: z.number().int(),
+        kind: TriageKindField,
+        reason: z.string().default(''),
+        reply: z
+          .string()
+          .nullish()
+          .transform((r) => r?.trim() || null),
+      }),
+    )
+    .default([]),
+});
 
 const SCRIPTS_DIR = new URL('../../scripts/', import.meta.url);
 
@@ -118,6 +141,7 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
     );
   if (input.instruction !== null) files['in/instruction.md'] = enc.encode(input.instruction);
   if (input.prReview) files['in/pr-review.json'] = enc.encode(JSON.stringify(input.prReview, null, 2));
+  if (input.prTests?.length) files['in/pr-tests.json'] = enc.encode(JSON.stringify(input.prTests, null, 2));
   if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
   if (input.prepare) {
     files['in/prepare.sh'] = enc.encode(input.prepare.script);
@@ -143,6 +167,7 @@ export const AGENT_OUTPUTS: Record<StepRole, string[]> = {
   code: ['result.json', 'problem.md', 'notes.md', 'evidence.md', 'replies.json'],
   review: ['result.json', 'findings.json'],
   qa: ['result.json', 'findings.json', 'evidence.md'],
+  triage: ['result.json', 'triage.json'],
 };
 
 /**
@@ -426,6 +451,13 @@ export abstract class ContainerAgent implements Agent {
       findings = read;
     }
     if (role === 'spec' && !out['out/spec.md']) return fail('The agent did not write out/spec.md.');
+    let triage: TriageResult | undefined;
+    if (role === 'triage') {
+      const raw = out['out/triage.json'];
+      const parsed = raw ? TriageFile.safeParse(safeJson(dec.decode(raw))) : null;
+      if (!parsed?.success) return fail('The agent did not write a correct out/triage.json.');
+      triage = parsed.data;
+    }
     const replies =
       (role === 'spec' && input.comments.length) || (role === 'code' && input.prReview?.comments.length)
         ? readReplies(out, emit)
@@ -449,6 +481,7 @@ export abstract class ContainerAgent implements Agent {
       branchBundle,
       withBundles,
       replies,
+      ...(triage ? { triage } : {}),
     };
   }
 }

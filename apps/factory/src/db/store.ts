@@ -5,6 +5,10 @@ import {
   type Pipeline,
   PR_FOLLOWED_STATES,
   type PrReviewDto,
+  type PrRoundDto,
+  type PrRoute,
+  type PrRouteOverride,
+  type TriageKind,
   type SpecCommentDto,
   type SpecCommentState,
   type SpecProblemDto,
@@ -74,10 +78,37 @@ export interface Task {
   prReviewId: number | null;
 }
 
-/** The input of the first code run of a PR round. */
+/** The kind and the reason are there only after the triage. */
+interface TriageMark {
+  kind?: TriageKind;
+  reason?: string;
+}
+
+/** The input of the triage, of the spec run for the PR review, and of the first code run of a PR round. */
 export interface PrReviewInput {
-  reviews: { id: number; author: string; body: string }[];
-  comments: { id: number; path: string | null; line: number | null; author: string; body: string; earlier: boolean }[];
+  reviews: ({ id: number; author: string; body: string } & TriageMark)[];
+  comments: ({
+    id: number;
+    path: string | null;
+    line: number | null;
+    author: string;
+    body: string;
+    earlier: boolean;
+  } & TriageMark)[];
+}
+
+/** A review text or a thread of the kind "test". The QA step of the PR round needs a test for it. */
+export interface PrTestCase {
+  id: number;
+  path: string | null;
+  line: number | null;
+  remark: string;
+  reason: string;
+}
+
+export interface TriageResult {
+  reviews: { id: number; kind: TriageKind; reason: string }[];
+  threads: { id: number; kind: TriageKind; reason: string; reply: string | null }[];
 }
 
 export interface FollowedPr {
@@ -107,6 +138,8 @@ export interface FactTask {
   prUrl: string | null;
   prMergedAt: Date | null;
   prClosedAt: Date | null;
+  prRound: number;
+  specApprovedBy: SpecApprovalKind | null;
 }
 
 export interface StateLogRow {
@@ -793,8 +826,16 @@ export class Store {
       ]);
   }
 
-  /** It saves the reviews and the threads of a new PR round in one transaction. */
-  async startPrRound(taskId: number, prRound: number, input: NewPrRound): Promise<void> {
+  /**
+   * It saves the reviews and the threads of a new PR round in one transaction.
+   * With the override "spec" the route is known now: the round has no triage.
+   */
+  async startPrRound(
+    taskId: number,
+    prRound: number,
+    input: NewPrRound,
+    override: PrRouteOverride | null = null,
+  ): Promise<void> {
     const lastReview = Math.max(...input.reviews.map((r) => r.id));
     await this.transaction(async (client) => {
       for (const r of input.reviews) {
@@ -812,6 +853,11 @@ export class Store {
         );
       }
       await client.query(
+        `insert into pr_rounds (task_id, pr_round, override, route) values ($1, $2, $3, $4)
+         on conflict (task_id, pr_round) do nothing`,
+        [taskId, prRound, override, override === 'spec' ? 'spec' : null],
+      );
+      await client.query(
         `update tasks set pr_round = $2, pr_review_id = greatest(coalesce(pr_review_id, 0), $3), updated_at = now()
          where id = $1`,
         [taskId, prRound, lastReview],
@@ -821,16 +867,71 @@ export class Store {
   }
 
   async prReviewInput(taskId: number, prRound: number): Promise<PrReviewInput> {
-    const reviews = await this.pool.query<{ id: number; author: string; body: string }>(
-      'select id, author, body from pr_reviews where task_id = $1 and pr_round = $2 order by id',
+    type Mark = { kind: TriageKind | null; kind_reason: string | null };
+    const mark = <T extends Mark>({ kind, kind_reason, ...rest }: T) => ({
+      ...rest,
+      ...(kind ? { kind, reason: kind_reason ?? '' } : {}),
+    });
+    const reviews = await this.pool.query<{ id: number; author: string; body: string } & Mark>(
+      'select id, author, body, kind, kind_reason from pr_reviews where task_id = $1 and pr_round = $2 order by id',
       [taskId, prRound],
     );
-    const comments = await this.pool.query<PrReviewInput['comments'][number]>(
-      `select id, path, line, author, body, earlier from pr_review_comments
+    const comments = await this.pool.query<Omit<PrReviewInput['comments'][number], keyof TriageMark> & Mark>(
+      `select id, path, line, author, body, earlier, kind, kind_reason from pr_review_comments
        where task_id = $1 and pr_round = $2 order by earlier, id`,
       [taskId, prRound],
     );
-    return { reviews: reviews.rows, comments: comments.rows };
+    return { reviews: reviews.rows.map(mark), comments: comments.rows.map(mark) };
+  }
+
+  async prRoundInfo(
+    taskId: number,
+    prRound: number,
+  ): Promise<{ override: PrRouteOverride | null; route: PrRoute | null }> {
+    const { rows } = await this.pool.query<{ override: PrRouteOverride | null; route: PrRoute | null }>(
+      'select override, route from pr_rounds where task_id = $1 and pr_round = $2',
+      [taskId, prRound],
+    );
+    return rows[0] ?? { override: null, route: null };
+  }
+
+  /**
+   * A "no_change" thread gets the reply of the triage. A later code run of the round can replace it.
+   * A kind for an unknown ID is ignored.
+   */
+  async saveTriage(taskId: number, prRound: number, runId: string, t: TriageResult, route: PrRoute): Promise<void> {
+    await this.transaction(async (client) => {
+      for (const r of t.reviews) {
+        await client.query(
+          'update pr_reviews set kind = $4, kind_reason = $5 where task_id = $1 and pr_round = $2 and id = $3',
+          [taskId, prRound, r.id, r.kind, r.reason],
+        );
+      }
+      for (const c of t.threads) {
+        await client.query(
+          `update pr_review_comments set kind = $4, kind_reason = $5,
+             reply = case when $4 = 'no_change' and $6::text is not null then $6 else reply end,
+             reply_run_id = case when $4 = 'no_change' and $6::text is not null then $7::uuid else reply_run_id end
+           where task_id = $1 and pr_round = $2 and id = $3`,
+          [taskId, prRound, c.id, c.kind, c.reason, c.reply, runId],
+        );
+      }
+      await client.query(
+        `insert into pr_rounds (task_id, pr_round, route, triage_run_id) values ($1, $2, $3, $4)
+         on conflict (task_id, pr_round) do update set route = excluded.route, triage_run_id = excluded.triage_run_id`,
+        [taskId, prRound, route, runId],
+      );
+    });
+    await this.notify('tasks');
+  }
+
+  async listPrRounds(taskId: number): Promise<PrRoundDto[]> {
+    const { rows } = await this.pool.query<{
+      pr_round: number;
+      route: PrRoute | null;
+      override: PrRouteOverride | null;
+    }>('select pr_round, route, override from pr_rounds where task_id = $1 order by pr_round', [taskId]);
+    return rows.map((r) => ({ prRound: r.pr_round, route: r.route, override: r.override }));
   }
 
   /** A reply for an unknown ID is ignored. */
@@ -870,7 +971,12 @@ export class Store {
       body: string;
       url: string | null;
       submitted_at: Date | null;
-    }>('select id, pr_round, author, body, url, submitted_at from pr_reviews where task_id = $1 order by id', [taskId]);
+      kind: TriageKind | null;
+      kind_reason: string | null;
+    }>(
+      'select id, pr_round, author, body, url, submitted_at, kind, kind_reason from pr_reviews where task_id = $1 order by id',
+      [taskId],
+    );
     const comments = await this.pool.query<{
       id: number;
       pr_round: number;
@@ -881,8 +987,11 @@ export class Store {
       earlier: boolean;
       reply: string | null;
       replied_at: Date | null;
+      kind: TriageKind | null;
+      kind_reason: string | null;
     }>(
-      `select id, pr_round, path, line, author, body, earlier, reply, replied_at from pr_review_comments
+      `select id, pr_round, path, line, author, body, earlier, reply, replied_at, kind, kind_reason
+       from pr_review_comments
        where task_id = $1 order by pr_round, earlier, id`,
       [taskId],
     );
@@ -896,6 +1005,8 @@ export class Store {
       body: r.body,
       url: r.url,
       submittedAt: iso(r.submitted_at),
+      kind: r.kind,
+      kindReason: r.kind_reason,
       comments:
         firstOfRound.get(r.pr_round) === r.id
           ? comments.rows
@@ -909,6 +1020,8 @@ export class Store {
                 earlier: c.earlier,
                 reply: c.reply,
                 repliedAt: iso(c.replied_at),
+                kind: c.kind,
+                kindReason: c.kind_reason,
               }))
           : [],
     }));
@@ -940,9 +1053,11 @@ export class Store {
       pr_url: string | null;
       pr_merged_at: Date | null;
       pr_closed_at: Date | null;
+      pr_round: number;
+      approved_spec_by: SpecApprovalKind | null;
     }>(
       `select t.id, t.repo, t.issue_number, t.title, t.state, t.created_at, t.labeled_at,
-         t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at
+         t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at, t.pr_round, t.approved_spec_by
        from tasks t
        where ($1::text is null or t.repo = $1)
          and (t.state = 'spec_review'
@@ -964,6 +1079,8 @@ export class Store {
       prUrl: r.pr_url,
       prMergedAt: r.pr_merged_at,
       prClosedAt: r.pr_closed_at,
+      prRound: r.pr_round,
+      specApprovedBy: r.approved_spec_by,
     }));
     const ids = tasks.map((t) => t.id);
     const log = await this.pool.query<{ task_id: number; state: TaskState; step: string | null; at: Date }>(

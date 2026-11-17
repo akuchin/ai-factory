@@ -73,6 +73,8 @@ async function runWorkflow(
     prConflicts?: number;
     /** The PR step of a PR round finds the PR in this state. */
     prEnded?: 'merged' | 'closed';
+    /** The route that the reviewer sets with "factory: spec" or "factory: code". */
+    override?: 'spec' | 'code';
   } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number }[] = [];
@@ -89,6 +91,7 @@ async function runWorkflow(
   let prConflicts = opts.prConflicts ?? 0;
   const prCalls: { prRound?: number; overwrite?: boolean }[] = [];
   const prRounds: { prRound: number; reviewIds: number[] }[] = [];
+  const answers: number[] = [];
   let slowPending = opts.slowState !== undefined;
   const pipeline: Pipeline = { ...defaultPipeline('simulated'), specApproval: 'auto', ...opts.pipeline };
 
@@ -137,7 +140,12 @@ async function runWorkflow(
       },
       async startPrRound(i: { prRound: number; reviewIds: number[] }) {
         prRounds.push({ prRound: i.prRound, reviewIds: i.reviewIds });
-        return { reviewers: ['alice'], comments: 1 };
+        return { reviewers: ['alice'], comments: 1, override: opts.override ?? null };
+      },
+      async answerPrRound(i: { prRound: number }) {
+        answers.push(i.prRound);
+        if (opts.prEnded) return { note: 'ended', ended: opts.prEnded };
+        return { note: 'replies' };
       },
       async recordDecision(d: { action: string; instruction: string | null; specChanges: number }) {
         decisions.push(d);
@@ -208,6 +216,7 @@ async function runWorkflow(
     accepts,
     prCalls,
     prRounds,
+    answers,
   };
 }
 
@@ -582,8 +591,10 @@ describe('taskWorkflow after the PR', () => {
       },
       { autoMerge: false },
     );
-    expect(states.slice(-5)).toEqual(['pr_ready', 'coding', 'reviewing', 'pr_ready', 'merged']);
+    expect(states.slice(-6)).toEqual(['pr_ready', 'coding', 'coding', 'reviewing', 'pr_ready', 'merged']);
     expect(prRounds).toEqual([{ prRound: 1, reviewIds: [7] }]);
+    // The triage runs first and gives no route: a fix round in the code.
+    expect(calls.filter((c) => c.step.role === 'triage').map((c) => [c.prRound, c.round])).toEqual([[1, 0]]);
     const codes = calls.filter((c) => c.step.role === 'code');
     expect(codes).toHaveLength(2);
     expect(codes[1]).toMatchObject({ prRound: 1, prReview: true, round: 0, findings: [] });
@@ -593,6 +604,85 @@ describe('taskWorkflow after the PR', () => {
     expect(calls.filter((c) => c.step.role === 'review').at(-1)!.prRound).toBe(1);
     expect(prCalls.map((c) => c.prRound)).toEqual([0, 1]);
     expect(result).toMatchObject({ merged: true, prRounds: 1 });
+  });
+
+  it('writes a new spec version for the route "spec", then changes the code with the review', async () => {
+    const { calls, commits, prCalls } = await runWorkflow(
+      { triage: () => ok('triage', [], { prRoute: 'spec' }) },
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal(review(7));
+        await waitState('pr_ready', 2);
+      },
+    );
+    const specs = calls.filter((c) => c.step.role === 'spec');
+    expect(specs.map((c) => [c.specMode, c.prRound ?? 0])).toEqual([
+      ['new', 0],
+      ['pr_feedback', 1],
+    ]);
+    expect(commits).toEqual([1, 2]);
+    const codes = calls.filter((c) => c.step.role === 'code' && c.prRound === 1);
+    expect(codes.map((c) => c.prReview ?? false)).toEqual([true]);
+    expect(prCalls.map((c) => c.prRound)).toEqual([0, 1]);
+  });
+
+  it('waits for the spec approval of a person in the route "spec" with the mode "manual"', async () => {
+    const { states } = await runWorkflow(
+      { triage: () => ok('triage', [], { prRoute: 'spec' }) },
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal({ approve: 1 });
+        await waitState('pr_ready');
+        await signal(review(7));
+        await waitState('spec_review', 2);
+        await signal({ approve: 2 });
+        await waitState('pr_ready', 2);
+      },
+      { pipeline: { specApproval: 'manual' } },
+    );
+    expect(states.filter((s) => s === 'spec_review')).toHaveLength(2);
+  });
+
+  it('only answers the review for the route "reply" and waits for the next review', async () => {
+    const { calls, prCalls, answers, states } = await runWorkflow(
+      { triage: () => ok('triage', [], { prRoute: 'reply' }) },
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal(review(7));
+        await waitState('pr_ready', 2);
+      },
+    );
+    expect(answers).toEqual([1]);
+    expect(prCalls.map((c) => c.prRound)).toEqual([0]);
+    expect(calls.filter((c) => c.step.role === 'code')).toHaveLength(1);
+    expect(states.slice(-3)).toEqual(['pr_ready', 'coding', 'pr_ready']);
+  });
+
+  it('runs no triage when the reviewer selects "factory: spec"', async () => {
+    const { calls } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal(review(7));
+        await waitState('pr_ready', 2);
+      },
+      { override: 'spec' },
+    );
+    expect(calls.filter((c) => c.step.role === 'triage')).toHaveLength(0);
+    expect(calls.filter((c) => c.step.role === 'spec').map((c) => c.specMode)).toEqual(['new', 'pr_feedback']);
+  });
+
+  it('uses the default triage step for a pipeline from before the triage', async () => {
+    const { calls } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal(review(7));
+        await waitState('pr_ready', 2);
+      },
+      { pipeline: { triage: undefined } },
+    );
+    expect(calls.filter((c) => c.step.role === 'triage').map((c) => c.step.model)).toEqual(['light']);
   });
 
   it('gives the review only to the first code run of the PR round', async () => {
@@ -714,5 +804,18 @@ describe('taskWorkflow after the PR', () => {
     );
     expect(result).toMatchObject({ merged: true, prRounds: 1 });
     expect(states.slice(-3)).toEqual(['coding', 'reviewing', 'merged']);
+  });
+
+  it('ends without a wait when the PR merged before the replies of the route "reply"', async () => {
+    const { states, result } = await runWorkflow(
+      { triage: () => ok('triage', [], { prRoute: 'reply' }) },
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal(review(1));
+      },
+      { autoMerge: false, prEnded: 'merged' },
+    );
+    expect(result).toMatchObject({ merged: true, prRounds: 1 });
+    expect(states.at(-1)).toBe('merged');
   });
 });

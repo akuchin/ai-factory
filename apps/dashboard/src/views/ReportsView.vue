@@ -16,6 +16,12 @@ import { date, dateTime, duration } from '../format';
 
 /** Times show the median and the maximum, not the average. */
 const PRESETS = ['-7 days', DEFAULT_REPORT_FROM, '-3 months'];
+const APPROVAL_KINDS = [
+  { kind: 'person', label: 'Approved by a person' },
+  { kind: 'no_questions', label: 'No open questions' },
+  { kind: 'timeout', label: 'Questions timeout' },
+  { kind: 'auto', label: 'Mode "auto"' },
+] as const;
 
 const route = useRoute();
 const router = useRouter();
@@ -61,6 +67,14 @@ void api
   .catch(() => undefined);
 
 const longestWait = computed(() => report.value?.specReview.waitingNow[0]?.waitMs ?? 0);
+const autoApprovals = computed(() => {
+  const a = report.value?.automation.specApprovals;
+  return a ? a.auto + a.no_questions + a.timeout : 0;
+});
+const autoApprovalShare = computed(() => {
+  const n = report.value?.leadTime.rows.length ?? 0;
+  return n ? `${Math.round((autoApprovals.value / n) * 100)}%` : '—';
+});
 const durationOrDash = (v: number | null) => (v === null ? '—' : duration(v));
 const taskName = (t: ReportTaskRef) => (repo.value ? `#${t.issueNumber}` : `${t.repo}#${t.issueNumber}`);
 
@@ -221,6 +235,41 @@ const statRows = (s: TimeStats) => [
             </tr>
           </tbody>
         </table>
+      </div>
+    </section>
+
+    <section class="block">
+      <div class="block-head">
+        <h2>Work with no person</h2>
+        <span class="sub hint"
+          >The tasks of the lead time: how their last spec was approved, and the PR rounds after "Request
+          changes".</span
+        >
+      </div>
+      <div class="kpi-grid">
+        <div class="card kpi">
+          <div class="label">Automatic spec approvals</div>
+          <div class="value">{{ autoApprovalShare }}</div>
+          <div class="sub">
+            {{ autoApprovals }} of {{ report.leadTime.rows.length
+            }}<template v-if="report.automation.specApprovals.unknown">
+              · {{ report.automation.specApprovals.unknown }} not known</template
+            >
+          </div>
+        </div>
+        <div v-for="k in APPROVAL_KINDS" :key="k.kind" class="card kpi">
+          <div class="label">{{ k.label }}</div>
+          <div class="value">{{ report.automation.specApprovals[k.kind] }}</div>
+        </div>
+        <div class="card kpi">
+          <div class="label">PR rounds per task</div>
+          <div class="value small-value">{{ report.automation.prRounds.median ?? '—' }}</div>
+          <div class="sub">max {{ report.automation.prRounds.max ?? '—' }}</div>
+        </div>
+        <div class="card kpi">
+          <div class="label">Tasks with PR rounds</div>
+          <div class="value">{{ report.automation.prRounds.tasksWithRounds }}</div>
+        </div>
       </div>
     </section>
 

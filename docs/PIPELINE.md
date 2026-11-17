@@ -31,6 +31,7 @@ steps:
   code:   { model: base,   maxMinutes: 60, maxCostUsd: 5 }
   review: { model: base,   maxMinutes: 30, maxCostUsd: 2 }
   qa:     { model: base,   maxMinutes: 30, maxCostUsd: 2 }
+  triage: { model: light,  maxMinutes: 10, maxCostUsd: 0.5 }
 ```
 
 Each step uses the agent of the repository: `agent` of the repository in `factory.yaml`, or else `agent` of the factory.
@@ -80,12 +81,29 @@ When the task gets to `maxFixRounds` and a blocking finding remains:
 After the PR, the task waits for the merge, the close, or a review with the state **Request changes**.
 
 - A "Request changes" review of a person with the role `OWNER`, `MEMBER`, or `COLLABORATOR` starts a PR round. The factory ignores the reviews of other people.
-- The code step gets the review text and the open review threads. The spec does not change. Then review and QA run, with the fix rounds of `maxFixRounds`. The factory pushes to the same branch and PR.
-- After the push, the factory replies in each thread, writes one comment on the PR, and requests a review again from the reviewer.
+- First the step `triage` gives each remark (a review text or a thread) a kind: `code`, `test`, `spec`, or `no_change`. See [Triage of the PR review](#triage-of-the-pr-review).
+- Route `code`: the code step gets the review text, the open review threads, and their kinds. The spec does not change. Then review and QA run, with the fix rounds of `maxFixRounds`. The factory pushes to the same branch and PR.
+- Route `spec`: the spec step writes a new spec version first. The rules of `specApproval` apply. Then the code step, review, and QA run as in the route `code`.
+- Route `reply`: no code step and no push. The factory posts the replies of the triage.
+- After the push or the replies, the factory replies in each thread, writes one comment on the PR, and requests a review again from the reviewer.
 - "Approve" and "Comment" reviews start nothing.
 - A new review at `maxPrRounds` puts the task in `failed`. **Retry** gives one more PR round.
 - A close with no merge: the task goes to `pr_closed`. To continue, reopen the PR in `prClosedDays` and select "Request changes". After this time the task ends.
 - If a person pushed to the task branch, the factory does not push. The task goes to `failed`. **Retry** overwrites the branch. **Cancel** keeps it.
+
+### Triage of the PR review
+
+| Kind | Meaning | What happens |
+|---|---|---|
+| `code` | A small change in the code. | The code step changes it. |
+| `test` | Add or change a test. | The code step adds it. QA writes a blocking finding while the test is missing. |
+| `spec` | The approach is wrong. | The round gets a new spec version before the code. |
+| `no_change` | A question or a remark. | Only an answer in the thread. |
+
+- One `spec` remark or more gives the route `spec`. Only `no_change` remarks give the route `reply`. Other rounds use the route `code`.
+- The reviewer can set the route with a line in the text of the review: `factory: spec` or `factory: code`. With `factory: spec`, the triage does not run.
+- A remark that the triage did not classify gets `code`.
+- The task page and the comment of the round on the PR show the kinds and the route.
 
 ### specPath
 
@@ -126,9 +144,9 @@ The check runs in `/work/repo` after each successful code run:
 
 The preparation makes the workspace the same in each run, so the agent does not install the tools and the dependencies itself.
 
-It runs in `/work/repo` in each run of each step (spec, code, review, and QA), after the repositories are ready and before the agent starts:
+It runs in `/work/repo` in each run of each step (spec, code, review, QA, and triage), after the repositories are ready and before the agent starts:
 
-- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, or `qa`. The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, or `triage`. The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
 - The file `/work/in/with.tsv` lists the checkouts of the `with` repositories, if the task has them.
 - Exit code 0 means that the preparation is done. Another exit code, or the time limit, stops the run: the run fails, and the agent does not start. **Retry** starts the step again.
 - The preparation must not change a file that Git tracks, for example a lock file. Then the run fails with the list of the files. Use the frozen mode of the package manager, for example `npm ci` or `uv sync --frozen`.
@@ -138,17 +156,17 @@ It runs in `/work/repo` in each run of each step (spec, code, review, and QA), a
 
 ### steps
 
-The keys of `steps` are `spec`, `code`, `review`, and `qa`. Each step can set these keys:
+The keys of `steps` are `spec`, `code`, `review`, `qa`, and `triage`. Each step can set these keys:
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `agent` | `claude-code`, `copilot-cli`, `simulated` | The agent of the repository in `factory.yaml` | The agent of the step. |
-| `model` | `x-strong`, `strong`, `base`, `light` | `strong` for `spec`, `base` for the other steps | The model level of the step. See [Model levels](#model-levels). |
+| `model` | `x-strong`, `strong`, `base`, `light` | `strong` for `spec`, `light` for `triage`, `base` for the other steps | The model level of the step. See [Model levels](#model-levels). |
 | `maxMinutes` | A number above 0, 1440 or less | See [Default pipeline](#default-pipeline) | The time limit of one run. |
 | `maxCostUsd` | A number above 0, 1000 or less | See [Default pipeline](#default-pipeline) | The cost limit of one run, in US dollars. |
 | `instructions` | Text | The role text of the factory | Replaces the role text of the factory prompt. |
 | `extraInstructions` | Text | No text | Adds text after the role text. |
-| `secrets` | A list of secret names from `factory.yaml` | No secrets | The project secrets of the step. Not permitted for `spec`. |
+| `secrets` | A list of secret names from `factory.yaml` | No secrets | The project secrets of the step. Not permitted for `spec` and `triage`. |
 
 The role texts of the factory are in `apps/factory/prompts/role/`. `instructions` and `extraInstructions` are plain text, not templates. See [PROMPTS.md](PROMPTS.md).
 
@@ -221,4 +239,6 @@ steps:
     secrets: [akamai-edgerc]    # factory.yaml must grant it to the environment of the repository
   review:
     maxCostUsd: 3               # the other keys of review keep the default values
+  triage:
+    model: base                 # the classification of the PR review remarks. Default: light
 ```

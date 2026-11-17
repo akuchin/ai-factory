@@ -339,6 +339,8 @@ describe('openPullRequest after a push of a person and in a PR round', () => {
       earlier: false,
       reply,
       repliedAt: null,
+      kind: null,
+      kindReason: null,
     });
     e.prReviews.push({
       id: 50,
@@ -347,6 +349,8 @@ describe('openPullRequest after a push of a person and in a PR round', () => {
       body: 'Please fix',
       url: 'https://github.com/test/demo/pull/7#pullrequestreview-50',
       submittedAt: null,
+      kind: null,
+      kindReason: null,
       comments: [comment(101, 'Renamed it.'), comment(102, null)],
     });
     await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [], prRound: 1 });
