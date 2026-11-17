@@ -264,3 +264,102 @@ describe('PRs in more than one repository', () => {
     expect(body).toContain('- test/extra: https://github.com/test/extra/pull/7');
   });
 });
+
+describe('openPullRequest after a push of a person and in a PR round', () => {
+  let env: Env | null = null;
+  afterEach(() => env?.cleanup());
+
+  const ready = async (github: ReturnType<typeof recordingGitHub>['github']) => {
+    env = await activityEnv({
+      agents: { 'git-edit': new GitEditAgent({}) },
+      pipeline: defaultPipeline('git-edit'),
+      github,
+    });
+    env.specs.push({ version: 1, content: '# Spec', mermaidErrors: [] });
+    await env.activities.commitSpec({ taskId: 1, version: 1 });
+    return env;
+  };
+
+  /** A person pushes one commit to the task branch on GitHub. */
+  const foreignPush = (e: Env): string => {
+    const clone = `${e.origin}-clone`;
+    execFileSync('git', ['clone', '-q', '-b', 'factory/1', e.origin, clone]);
+    execFileSync('git', [
+      '-C',
+      clone,
+      '-c',
+      'user.name=P',
+      '-c',
+      'user.email=p@example.com',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'Fix of a person',
+    ]);
+    execFileSync('git', ['-C', clone, 'push', '-q', 'origin', 'factory/1']);
+    return git(clone, 'rev-parse', 'HEAD').trim();
+  };
+
+  it('P1: refuses to overwrite a commit of a person and overwrites after the decision', async () => {
+    const { github, calls } = recordingGitHub();
+    const e = await ready(github);
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    const person = foreignPush(e);
+
+    const refused = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(refused.conflict).toContain('commits that the factory did not push');
+    expect(git(e.origin, 'rev-parse', 'refs/heads/factory/1').trim()).toBe(person);
+    expect(calls.upsertPullRequest).toHaveLength(1);
+
+    const forced = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [], overwrite: true });
+    expect(forced.conflict).toBeUndefined();
+    expect(git(e.origin, 'rev-parse', 'refs/heads/factory/1').trim()).toBe(e.branches[0]!.head);
+  });
+
+  it('P2: pushes again with no check when the remote branch is at the last push', async () => {
+    const { github, calls } = recordingGitHub();
+    const e = await ready(github);
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    const r = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(r.conflict).toBeUndefined();
+    expect(calls.upsertPullRequest).toHaveLength(2);
+    expect(e.pushed.get('')).toBe(e.branches[0]!.head);
+  });
+
+  it('P3: answers each thread one time, comments on the PR, and requests the review again', async () => {
+    const { github, calls } = recordingGitHub({ created: false });
+    const e = await ready(github);
+    const comment = (id: number, reply: string | null) => ({
+      id,
+      path: 'a.ts',
+      line: 1,
+      author: 'alice',
+      body: 'x',
+      earlier: false,
+      reply,
+      repliedAt: null,
+    });
+    e.prReviews.push({
+      id: 50,
+      prRound: 1,
+      author: 'alice',
+      body: 'Please fix',
+      url: 'https://github.com/test/demo/pull/7#pullrequestreview-50',
+      submittedAt: null,
+      comments: [comment(101, 'Renamed it.'), comment(102, null)],
+    });
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [], prRound: 1 });
+    expect(calls.replyToReviewComment.map((c) => [c[1], c[2], c[3]])).toEqual([
+      [7, 101, 'AI Factory: Renamed it.'],
+      [7, 102, expect.stringContaining('gave no reply')],
+    ]);
+    const prComment = calls.comment.find((c) => c[1] === 7);
+    expect(prComment?.[2]).toContain('PR round 1 is done');
+    expect(prComment?.[2]).toContain('@alice');
+    expect(calls.requestReviewers).toEqual([[expect.anything(), 7, ['alice']]]);
+
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [], prRound: 1 });
+    expect(calls.replyToReviewComment).toHaveLength(2);
+  });
+});

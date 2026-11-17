@@ -13,6 +13,8 @@ import {
   setHandler,
 } from '@temporalio/workflow';
 import {
+  DEFAULT_MAX_PR_ROUNDS,
+  DEFAULT_PR_CLOSED_DAYS,
   DEFAULT_QUESTION_TIMEOUT_MINUTES,
   type Finding,
   type Pipeline,
@@ -33,6 +35,19 @@ export const resolveProblemSignal =
   defineSignal<[{ action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null }]>('resolveProblem');
 export const stateQuery = defineQuery<{ state: TaskState; step: string | null; round: number }>('state');
 
+/** The poller sends what it sees on GitHub. The workflow takes only the events that it waits for. */
+export type PrEvent =
+  | { kind: 'merged' }
+  | { kind: 'closed' }
+  | { kind: 'reopened' }
+  | { kind: 'review'; reviewIds: number[] };
+export const prEventSignal = defineSignal<[PrEvent]>('prEvent');
+
+const WAITED_PR_EVENTS: Partial<Record<TaskState, PrEvent['kind'][]>> = {
+  pr_ready: ['merged', 'closed', 'review'],
+  pr_closed: ['merged', 'reopened'],
+};
+
 export interface TaskWorkflowInput {
   taskId: number;
 }
@@ -42,9 +57,11 @@ export interface TaskWorkflowResult {
   rounds: number;
   openFindings: number;
   cancelled?: boolean;
+  merged?: boolean;
+  prRounds?: number;
 }
 
-const { recordState, openPullRequest, loadPipeline, commitSpec, recordDecision, acceptRecommended } =
+const { recordState, openPullRequest, loadPipeline, commitSpec, recordDecision, acceptRecommended, startPrRound } =
   proxyActivities<Activities>({
     startToCloseTimeout: '2 minutes',
     retry: { initialInterval: '1s', maximumInterval: '30s', maximumAttempts: 20 },
@@ -66,7 +83,7 @@ function agentStep(step: PipelineStep, check: Pipeline['check']) {
 
 class TaskCancelled extends Error {}
 
-type StepExtras = Pick<StepInput, 'specMode' | 'instruction' | 'check'> & { findings?: Finding[] };
+type StepExtras = Pick<StepInput, 'specMode' | 'instruction' | 'check' | 'prReview'> & { findings?: Finding[] };
 
 export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkflowResult> {
   const { taskId } = input;
@@ -80,6 +97,9 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
   let running: CancellationScope | null = null;
   let current: { state: TaskState; step: string | null; round: number } = { state: 'queued', step: null, round: 0 };
   let round = 0;
+  let prRound = 0;
+  let lastReviewId = 0;
+  let prEvent: PrEvent | null = null;
 
   setHandler(stopSignal, () => {
     stopRequested = true;
@@ -102,6 +122,19 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
   setHandler(resolveProblemSignal, (d) => {
     if (current.state === 'needs_spec_change') decision = d;
   });
+  setHandler(prEventSignal, (e) => {
+    if (!WAITED_PR_EVENTS[current.state]?.includes(e.kind)) return;
+    if (e.kind !== 'review') {
+      prEvent = e;
+      return;
+    }
+    // A merge or a close that came first wins. Two reviews before the next poll go to one PR round.
+    const fresh = e.reviewIds.filter((id) => id > lastReviewId);
+    const pending = prEvent?.kind === 'review' ? prEvent.reviewIds : [];
+    if (fresh.length && (prEvent === null || prEvent.kind === 'review')) {
+      prEvent = { kind: 'review', reviewIds: [...new Set([...pending, ...fresh])] };
+    }
+  });
   setHandler(stateQuery, () => current);
 
   async function setState(state: TaskState, step: string | null, extra: { note?: string; error?: string } = {}) {
@@ -121,6 +154,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
 
   // TypeScript narrows `decision` to null in the workflow body: the signal handler sets it.
   const takeDecision = () => decision;
+  const takePrEvent = () => prEvent;
 
   async function waitRetry(): Promise<void> {
     await waitFor(() => retryRequested);
@@ -154,9 +188,11 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
                 taskId,
                 step: s,
                 round,
+                ...(prRound ? { prRound } : {}),
                 findings: s.role === 'code' ? (extras.findings ?? []) : [],
                 ...(s.role === 'spec' ? { specMode: extras.specMode ?? 'new' } : {}),
                 ...(s.role === 'code' ? { instruction: extras.instruction ?? null, check: extras.check ?? null } : {}),
+                ...(s.role === 'code' && extras.prReview ? { prReview: true } : {}),
               }),
             ),
           ),
@@ -253,6 +289,60 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     }
   }
 
+  /** A push over the commits of a person waits for "Retry" (overwrite) or "Cancel". */
+  async function publishPr(draft: boolean, findings: Finding[]) {
+    let overwrite = false;
+    for (;;) {
+      const pr = await guarded('pr', () => openPullRequest({ taskId, draft, findings, prRound, overwrite }));
+      if (!pr.conflict) return pr;
+      await setState('failed', 'pr', { error: pr.conflict });
+      await waitRetry();
+      overwrite = true;
+    }
+  }
+
+  /**
+   * The task waits for the merge, the close, or a "Request changes" review of the PR.
+   * After a close with no merge, it waits prClosedDays for a reopen.
+   * `first`: the PR step found the PR merged or closed during a PR round.
+   */
+  async function followPr(
+    pipeline: Pipeline,
+    note: string,
+    first: PrEvent | null,
+  ): Promise<{ end: 'merged' | 'closed' } | { reviewIds: number[] }> {
+    let e = first;
+    prEvent = null;
+    if (!e) await setState('pr_ready', null, { note });
+    for (;;) {
+      if (!e) {
+        await waitFor(() => prEvent !== null);
+        e = takePrEvent();
+        prEvent = null;
+        continue;
+      }
+      if (e.kind === 'review') return { reviewIds: e.reviewIds };
+      if (e.kind === 'merged') {
+        await setState('merged', null, { note: 'The PR is merged.' });
+        return { end: 'merged' };
+      }
+      const days = pipeline.prClosedDays ?? DEFAULT_PR_CLOSED_DAYS;
+      await setState('pr_closed', null, {
+        note: `The PR is closed with no merge. To continue, reopen it in ${days} days and select "Request changes".`,
+      });
+      if (!(await waitFor(() => prEvent !== null, days * 24 * 3600_000))) {
+        await setState('pr_closed', null, { note: `The PR is closed with no merge. No reopen in ${days} days.` });
+        return { end: 'closed' };
+      }
+      e = takePrEvent();
+      prEvent = null;
+      if (e?.kind === 'reopened') {
+        e = null;
+        await setState('pr_ready', null, { note: 'The PR is open again.' });
+      }
+    }
+  }
+
   try {
     await setState('queued', null);
 
@@ -270,9 +360,14 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     let specMode: SpecMode = 'new';
     let specChanges = 0;
     let instruction: string | null = null;
+    let needSpec = true;
+    // The first code run of a PR round gets the review. It keeps it after "Continue" on a blocked run.
+    let reviewPending = false;
     for (;;) {
-      const { version, by } = await specStage(pipeline, specMode);
-      await guarded('spec', () => commitSpec({ taskId, version, by }));
+      if (needSpec) {
+        const { version, by } = await specStage(pipeline, specMode);
+        await guarded('spec', () => commitSpec({ taskId, version, by }));
+      }
       round = 0;
 
       let findings: Finding[] = [];
@@ -280,7 +375,12 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       let draft = false;
       let changeSpec = false;
       for (;;) {
-        const code = await runOne(pipeline.code, { findings, instruction, check: pipeline.check });
+        const code = await runOne(pipeline.code, {
+          findings,
+          instruction,
+          check: pipeline.check,
+          prReview: reviewPending,
+        });
         if (code.outcome === 'blocked') {
           decision = null;
           await setState('needs_spec_change', 'code', {
@@ -303,6 +403,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
           instruction = [instruction, d.instruction].filter(Boolean).join('\n\n') || null;
           continue;
         }
+        reviewPending = false;
 
         // The factory findings (the check and protected files) come before review and QA.
         const gate = code.findings.filter((f) => f.severity === 'blocking');
@@ -334,13 +435,36 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       }
       if (changeSpec) {
         specMode = 'problem';
+        needSpec = true;
+        reviewPending = false;
         continue;
       }
 
-      const pr = await guarded('pr', () => openPullRequest({ taskId, draft, findings: allFindings }));
-      await setState('pr_ready', null, { note: pr.note });
       const openFindings = draft ? allFindings.filter((f) => f.severity === 'blocking').length : 0;
-      return { draft, rounds: round, openFindings };
+      const result = (merged: boolean): TaskWorkflowResult => ({
+        draft,
+        rounds: round,
+        openFindings,
+        merged,
+        prRounds: prRound,
+      });
+      const pr = await publishPr(draft, allFindings);
+      const next = await followPr(pipeline, pr.note, pr.ended ? { kind: pr.ended } : null);
+      if ('end' in next) return result(next.end === 'merged');
+
+      const maxPrRounds = pipeline.maxPrRounds ?? DEFAULT_MAX_PR_ROUNDS;
+      if (prRound >= maxPrRounds) {
+        await setState('failed', 'pr', {
+          error: `A new "Request changes" review came at the limit of PR rounds (${maxPrRounds}). "Retry" gives one more PR round.`,
+        });
+        await waitRetry();
+      }
+      prRound++;
+      lastReviewId = Math.max(lastReviewId, ...next.reviewIds);
+      const reviewIds = next.reviewIds;
+      await guarded('pr', () => startPrRound({ taskId, prRound, reviewIds }));
+      needSpec = false;
+      reviewPending = true;
     }
   } catch (err) {
     if (!(err instanceof TaskCancelled)) throw err;

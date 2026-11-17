@@ -52,6 +52,8 @@ const FileSchema = z
       .optional(),
     maxFixRounds: z.number().int().min(0).max(10).optional(),
     maxSpecChanges: z.number().int().min(0).max(10).optional(),
+    maxPrRounds: z.number().int().min(0).max(10).optional(),
+    prClosedDays: z.number().int().min(1).max(90).optional(),
     check: z
       .object({
         /** A script in .ai-factory/ or one shell command. */
@@ -179,6 +181,8 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     questionTimeoutMinutes: f.questionTimeoutMinutes ?? base.questionTimeoutMinutes,
     specPath: f.specPath ?? base.specPath,
     maxSpecChanges: f.maxSpecChanges ?? base.maxSpecChanges,
+    maxPrRounds: f.maxPrRounds ?? base.maxPrRounds,
+    prClosedDays: f.prClosedDays ?? base.prClosedDays,
     check,
     prepare,
     source: o.source,

@@ -23,6 +23,8 @@ questionTimeoutMinutes: 180
 specPath: docs/specs/{issue}-{slug}.md
 maxFixRounds: 3
 maxSpecChanges: 3
+maxPrRounds: 3
+prClosedDays: 14
 # No check: the factory does not run a project check.
 steps:
   spec:   { model: strong, maxMinutes: 30, maxCostUsd: 2 }
@@ -45,6 +47,8 @@ Each step uses the agent of the repository: `agent` of the repository in `factor
 | `specPath` | A relative path | `docs/specs/{issue}-{slug}.md` | The path of the spec file in the repository. See [specPath](#specpath). |
 | `maxFixRounds` | An integer from 0 to 10 | `3` | The maximum number of fix rounds. A fix round is one more code run after a blocking finding. See [Round limits](#round-limits). |
 | `maxSpecChanges` | An integer from 0 to 10 | `3` | The maximum number of spec changes after the code agent reports a blocking problem in the spec. After the last change, only **Continue** or **Cancel** is possible. |
+| `maxPrRounds` | An integer from 0 to 10 | `3` | The maximum number of PR rounds. A PR round starts after a "Request changes" review of the PR. See [PR rounds](#pr-rounds). |
+| `prClosedDays` | An integer from 1 to 90 | `14` | After a close of the PR with no merge, the task waits this number of days for a reopen. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
 | `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
 | `steps` | An object | — | The settings of the steps. See [steps](#steps). |
@@ -70,6 +74,18 @@ When the task gets to `maxFixRounds` and a blocking finding remains:
 
 - A finding of the review or the QA: the factory opens a draft PR.
 - A finding of the check or of the factory (for example, a change of a protected file): the task fails. **Retry** gives one more fix round.
+
+### PR rounds
+
+After the PR, the task waits for the merge, the close, or a review with the state **Request changes**.
+
+- A "Request changes" review of a person with the role `OWNER`, `MEMBER`, or `COLLABORATOR` starts a PR round. The factory ignores the reviews of other people.
+- The code step gets the review text and the open review threads. The spec does not change. Then review and QA run, with the fix rounds of `maxFixRounds`. The factory pushes to the same branch and PR.
+- After the push, the factory replies in each thread, writes one comment on the PR, and requests a review again from the reviewer.
+- "Approve" and "Comment" reviews start nothing.
+- A new review at `maxPrRounds` puts the task in `failed`. **Retry** gives one more PR round.
+- A close with no merge: the task goes to `pr_closed`. To continue, reopen the PR in `prClosedDays` and select "Request changes". After this time the task ends.
+- If a person pushed to the task branch, the factory does not push. The task goes to `failed`. **Retry** overwrites the branch. **Cancel** keeps it.
 
 ### specPath
 
@@ -188,6 +204,8 @@ specApproval: manual            # manual: a person approves each spec. auto: no 
 specPath: docs/specs/{issue}-{slug}.md
 maxFixRounds: 3                 # code runs after blocking findings
 maxSpecChanges: 3
+maxPrRounds: 3                  # rounds after a "Request changes" review of the PR
+prClosedDays: 14                # a closed PR waits this number of days for a reopen
 check:
   run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command
   maxSeconds: 900

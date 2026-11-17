@@ -72,6 +72,10 @@ export interface Pipeline {
   specPath: string;
   /** The maximum number of returns to "needs_spec_change" with a new spec. */
   maxSpecChanges: number;
+  /** The maximum number of rework rounds after a "Request changes" review of the PR. A task from before has no value. */
+  maxPrRounds?: number;
+  /** After a close with no merge, the task waits this number of days for a reopen. A task from before has no value. */
+  prClosedDays?: number;
   check: PipelineCheck | null;
   /**
    * The preparation of the workspace. The factory runs it in each run after the repositories are ready
@@ -108,6 +112,8 @@ export function defaultPipeline(agent: string): Pipeline {
     questionTimeoutMinutes: DEFAULT_QUESTION_TIMEOUT_MINUTES,
     specPath: DEFAULT_SPEC_PATH,
     maxSpecChanges: DEFAULT_MAX_SPEC_CHANGES,
+    maxPrRounds: DEFAULT_MAX_PR_ROUNDS,
+    prClosedDays: DEFAULT_PR_CLOSED_DAYS,
     check: null,
     prepare: null,
     source: 'default',
@@ -119,3 +125,7 @@ export const PROTECTED_DIRS = ['.ai-factory/', '.github/workflows/'] as const;
 export const DEFAULT_MAX_SPEC_CHANGES = 3;
 
 export const DEFAULT_QUESTION_TIMEOUT_MINUTES = 180;
+
+export const DEFAULT_MAX_PR_ROUNDS = 3;
+
+export const DEFAULT_PR_CLOSED_DAYS = 14;

@@ -8,6 +8,7 @@ import {
   type MermaidError,
   type Pipeline,
   type PipelineStep,
+  type PrReviewDto,
   type RunState,
   type TaskRepoDto,
   ZERO_USAGE,
@@ -157,7 +158,21 @@ function memoryStore(
   const repoPrs: { repo: string; number: number; url: string }[] = [];
   const statusLabels: string[] = [];
   const taskRepos: TaskRepoDto[] = [];
+  const pushed = new Map<string, string>();
+  const prReviews: PrReviewDto[] = [];
+  const replied: number[] = [];
   const impl = fakeStore({
+    pushedSha: async (_id, repo) => pushed.get(repo ?? '') ?? null,
+    setPushedSha: async (_id, repo, sha) => void pushed.set(repo ?? '', sha),
+    listPrReviews: async () => prReviews,
+    unpostedPrReplies: async (_id, prRound) =>
+      prReviews
+        .filter((r) => r.prRound === prRound)
+        .flatMap((r) => r.comments)
+        .filter((c) => !replied.includes(c.id))
+        .map((c) => ({ id: c.id, reply: c.reply })),
+    markPrReplied: async (_id, _round, id) => void replied.push(id),
+    setPrEnd: async () => undefined,
     getTask: async () => ({ ...task }),
     getTaskExtra: async () => ({ specChanges: 0, ...extra }),
     latestSpec: async () => specs.at(-1) ?? null,
@@ -235,6 +250,9 @@ function memoryStore(
     statusLabels,
     extra,
     taskRepos,
+    pushed,
+    prReviews,
+    replied,
   };
 }
 
@@ -260,22 +278,35 @@ type GitHubFake =
   | 'setStatusLabel'
   | 'comment'
   | 'upsertPullRequest'
+  | 'replyToReviewComment'
+  | 'requestReviewers'
+  | 'pullRequestEnd'
   | 'issueSnapshot'
   | 'defaultBranchReader';
 
 export interface GitHubCalls {
   setStatusLabel: unknown[][];
   comment: unknown[][];
+  replyToReviewComment: unknown[][];
+  requestReviewers: unknown[][];
   upsertPullRequest: { repo: string; head: string; base: string; title: string; body: string; draft: boolean }[];
 }
 
 /** `created` is the value that `upsertPullRequest` gives back. The PR numbers are 7, 8, ... */
 export function recordingGitHub(o: { created?: boolean } = {}) {
-  const calls: GitHubCalls = { setStatusLabel: [], comment: [], upsertPullRequest: [] };
+  const calls: GitHubCalls = {
+    setStatusLabel: [],
+    comment: [],
+    upsertPullRequest: [],
+    replyToReviewComment: [],
+    requestReviewers: [],
+  };
   const github = fakeGitHub({
     write: true,
     setStatusLabel: async (...a) => void calls.setStatusLabel.push(a),
     comment: async (...a) => void calls.comment.push(a),
+    replyToReviewComment: async (...a) => void calls.replyToReviewComment.push(a),
+    requestReviewers: async (...a) => void calls.requestReviewers.push(a),
     upsertPullRequest: async (r, pr) => {
       calls.upsertPullRequest.push({ repo: r.repo, ...pr });
       const number = 6 + calls.upsertPullRequest.length;

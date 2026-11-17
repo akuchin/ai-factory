@@ -36,6 +36,7 @@ const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: s
     listSpecVersions: () => wait([]),
     listComments: () => wait([]),
     listProblems: () => wait([]),
+    listPrReviews: () => wait([]),
     getTaskExtra: () =>
       wait({ pipeline: { ...defaultPipeline('simulated'), maxSpecChanges: 2 }, specChanges: 2, approvedSpec: null }),
     getSpecVersion: async (_id, v) => (v === 2 ? specVersionRow({ version: 2, content: '## Goal\n\nx\n' }) : null),
@@ -387,7 +388,7 @@ describe('stop, retry, and cancel', () => {
   const cases: { route: string; ok: TaskState; bad: TaskState; signal: string }[] = [
     { route: 'stop', ok: 'coding', bad: 'failed', signal: 'stop' },
     { route: 'retry', ok: 'failed', bad: 'coding', signal: 'retry' },
-    { route: 'cancel', ok: 'coding', bad: 'pr_ready', signal: 'cancel' },
+    { route: 'cancel', ok: 'pr_ready', bad: 'merged', signal: 'cancel' },
   ];
   for (const c of cases) {
     it(`R15: ${c.route} sends the signal one time in the state "${c.ok}"`, async () => {

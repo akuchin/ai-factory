@@ -9,6 +9,7 @@ import {
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
+import type { PrReviewInput } from '../db/store';
 import type { FileBundle, Runner, Workspace } from '../runner/types';
 import type { StepSecrets } from '../secrets';
 
@@ -73,6 +74,8 @@ export interface AgentInput {
   specBase: { old: string; current: string } | null;
   /** Code step: the instruction of a person after "Continue". */
   instruction: string | null;
+  /** Code step: the "Request changes" review of the PR in the first run of a PR round. */
+  prReview?: PrReviewInput | null;
   /** Code step: the check of the project. The agent can run it. The factory runs its own copy after the run. */
   check: { script: string } | null;
   /** It runs after the repository setup, before the agent. */
@@ -107,7 +110,7 @@ export interface AgentResult {
   branchBundle?: Uint8Array;
   /** The new commits in the "with" repositories, by owner/name. */
   withBundles?: Record<string, Uint8Array>;
-  /** Spec step: one reply for each review comment. */
+  /** Spec step: one reply for each review comment. Code step of a PR round: one reply for each review thread. */
   replies?: { id: number; reply: string }[];
   /** Code step with the outcome "blocked": the problem report. */
   problem?: string;

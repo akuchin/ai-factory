@@ -345,6 +345,18 @@ Date: 2026-11-16. Issue: #14.
 
 - `git push --force-with-lease`, or a fetch and a check before the push, so that the push refuses to overwrite the commits of a person. Not selected: the factory then must stop the task or merge the foreign commits. The agent runs on the mirror copy, so this is more code and more states for a rare case. The documented rule is enough for stage 1 to 3.
 - Condition that can change the result: many users push to task branches.
+- 2026-11-17: the condition came with the PR rounds. A person can push to the branch between two rounds. The check before the push and `--force-with-lease` are selected. See "PR rounds" in `docs/DECISIONS.md`.
+
+## Reaction to the PR review
+
+Date: 2026-11-17. The selected way: a "Request changes" review starts a PR round. See "PR rounds" in `docs/DECISIONS.md`.
+
+- A command `@ai_factory redo` in a comment. Not selected: "Request changes" is the usual way of GitHub, a person does not have to learn it, and it does not mix with normal text. The command is possible as a fallback with no GitHub App.
+- A new start of the task after a close of the PR. Not selected: a close usually means "not necessary", and a person then has no way to stop the factory.
+- A new task for each fix (the plan before 2026-11-17). Not selected: the PR, the branch, and the history of the task do not continue.
+- A start of a closed workflow again when a person reopens the PR after `prClosedDays`. Not selected now: the poller must follow closed tasks, and the workflow needs a second start mode. A person adds the label again for a new task.
+- A webhook of the GitHub App. Not selected: the factory polls GitHub, and a webhook needs a public address.
+- The REST API for the review threads. Not selected: it has no "resolved" state of a thread. The factory reads the threads with a GraphQL query.
 
 ## Tests of the store
 

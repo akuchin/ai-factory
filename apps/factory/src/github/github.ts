@@ -29,7 +29,83 @@ const ALLOWED_WRITES = new Set([
   'POST /repos/{owner}/{repo}/issues/{issue_number}/comments',
   'POST /repos/{owner}/{repo}/pulls',
   'PATCH /repos/{owner}/{repo}/pulls/{pull_number}',
+  'POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies',
+  'POST /repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers',
 ]);
+
+/**
+ * GraphQL sends each request as a POST, also a read. The factory sends only queries.
+ * The REST API has no "resolved" state of a review thread, so the factory reads the threads with GraphQL.
+ */
+export function isGraphqlQuery(query: unknown): boolean {
+  return typeof query === 'string' && /^\s*(query\b|\{)/.test(query.replace(/^\s*#.*$/gm, ''));
+}
+
+/**
+ * The factory gives the text of a review to an agent. In a public repository anybody can write a review,
+ * so the factory takes only the reviews of these people (prompt injection).
+ */
+export const TRUSTED_ASSOCIATIONS: readonly string[] = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+
+export interface PrReview {
+  id: number;
+  /** For example CHANGES_REQUESTED, APPROVED, COMMENTED. */
+  state: string;
+  author: string;
+  association: string;
+  body: string;
+  url: string | null;
+  submittedAt: Date | null;
+}
+
+export interface ReviewThread {
+  resolved: boolean;
+  path: string | null;
+  line: number | null;
+  comments: { id: number; author: string; association: string; body: string; reviewId: number | null }[];
+}
+
+const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100) {
+        nodes {
+          isResolved
+          path
+          line
+          originalLine
+          comments(first: 50) {
+            nodes { databaseId body authorAssociation author { login } pullRequestReview { databaseId } }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+interface ThreadsAnswer {
+  repository: {
+    pullRequest: {
+      reviewThreads: {
+        nodes: {
+          isResolved: boolean;
+          path: string | null;
+          line: number | null;
+          originalLine: number | null;
+          comments: {
+            nodes: {
+              databaseId: number;
+              body: string;
+              authorAssociation: string;
+              author: { login: string } | null;
+              pullRequestReview: { databaseId: number } | null;
+            }[];
+          };
+        }[];
+      };
+    } | null;
+  } | null;
+}
 
 /**
  * With write=false the factory sends only GET requests.
@@ -56,6 +132,10 @@ export class GitHubClient {
     });
     octokit.hook.before('request', (options) => {
       if (options.method === 'GET' || options.method === 'HEAD') return;
+      if (options.method === 'POST' && options.url === '/graphql') {
+        if (isGraphqlQuery(options.query)) return;
+        throw new Error('The factory sends only GraphQL queries, not mutations.');
+      }
       const route = `${options.method} ${options.url}`;
       if (!this.write) throw new Error(`GitHub writes are off (github.write: false). The factory refused ${route}.`);
       if (!ALLOWED_WRITES.has(route)) throw new Error(`The factory does not send this request: ${route}.`);
@@ -93,13 +173,55 @@ export class GitHubClient {
     return lastLabeledAt(events, r.label, notAfter);
   }
 
-  /** Both are null for an open PR. */
-  async pullRequestEnd(r: RepoSettings, number: number): Promise<{ mergedAt: Date | null; closedAt: Date | null }> {
+  /** Both dates are null for an open PR. */
+  async pullRequestEnd(
+    r: RepoSettings,
+    number: number,
+  ): Promise<{ open: boolean; mergedAt: Date | null; closedAt: Date | null }> {
     const { data } = await this.client(r).pulls.get({ ...this.split(r.repo), pull_number: number });
+    const open = data.state === 'open';
     return {
+      open,
       mergedAt: data.merged_at ? new Date(data.merged_at) : null,
-      closedAt: data.closed_at ? new Date(data.closed_at) : null,
+      closedAt: !open && data.closed_at ? new Date(data.closed_at) : null,
     };
+  }
+
+  async listReviews(r: RepoSettings, number: number): Promise<PrReview[]> {
+    const gh = this.client(r);
+    const items = await gh.paginate(gh.pulls.listReviews, {
+      ...this.split(r.repo),
+      pull_number: number,
+      per_page: 100,
+    });
+    return items.map((x) => ({
+      id: x.id,
+      state: x.state,
+      author: x.user?.login ?? 'unknown',
+      association: x.author_association,
+      body: x.body ?? '',
+      url: x.html_url ?? null,
+      submittedAt: x.submitted_at ? new Date(x.submitted_at) : null,
+    }));
+  }
+
+  /** The first 100 threads with the first 50 comments of each. */
+  async reviewThreads(r: RepoSettings, number: number): Promise<ReviewThread[]> {
+    const { owner, repo } = this.split(r.repo);
+    const data = await this.client(r).graphql<ThreadsAnswer>(THREADS_QUERY, { owner, name: repo, number });
+    const nodes = data.repository?.pullRequest?.reviewThreads.nodes ?? [];
+    return nodes.map((t) => ({
+      resolved: t.isResolved,
+      path: t.path,
+      line: t.line ?? t.originalLine,
+      comments: t.comments.nodes.map((c) => ({
+        id: c.databaseId,
+        author: c.author?.login ?? 'unknown',
+        association: c.authorAssociation,
+        body: c.body,
+        reviewId: c.pullRequestReview?.databaseId ?? null,
+      })),
+    }));
   }
 
   async issueSnapshot(r: RepoSettings, number: number): Promise<IssueSnapshot> {
@@ -183,6 +305,21 @@ export class GitHubClient {
 
   async comment(r: RepoSettings, issueNumber: number, body: string): Promise<void> {
     await this.client(r).issues.createComment({ ...this.split(r.repo), issue_number: issueNumber, body });
+  }
+
+  async replyToReviewComment(r: RepoSettings, number: number, commentId: number, body: string): Promise<void> {
+    await this.client(r).pulls.createReplyForReviewComment({
+      ...this.split(r.repo),
+      pull_number: number,
+      comment_id: commentId,
+      body,
+    });
+  }
+
+  /** A request to a person who already reviewed the PR is a "re-request" in GitHub. */
+  async requestReviewers(r: RepoSettings, number: number, logins: string[]): Promise<void> {
+    if (!logins.length) return;
+    await this.client(r).pulls.requestReviewers({ ...this.split(r.repo), pull_number: number, reviewers: logins });
   }
 
   async upsertPullRequest(

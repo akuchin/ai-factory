@@ -100,6 +100,7 @@ To add a variable, add it to `PromptVars` and `toVars()`, then update this table
 | `isQa` | True for the QA step. The review step and the QA step have the same contract file. |
 | `hasCheck` | /work/in/check.sh is available: the check of the project. |
 | `hasComments` | Spec step: /work/in/comments.json is available: the open review comments. |
+| `hasPrReview` | Code step: /work/in/pr-review.json is available: the "Request changes" review of the PR. |
 | `hasSpecBase` | Spec step: the base branch moved after the last spec version. |
 | `specBaseShort` | Spec step: the first 12 characters of the commit of the last spec version. Empty if hasSpecBase is false. |
 | `secretList` | The paths and the variable names of the project secrets, separated by ", ". Never the values. |

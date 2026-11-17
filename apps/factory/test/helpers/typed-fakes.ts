@@ -53,6 +53,8 @@ export function taskRow(o: Partial<Task> = {}): Task {
     labeledAt: null,
     prMergedAt: null,
     prClosedAt: null,
+    prRound: 0,
+    prReviewId: null,
     ...o,
   };
 }
@@ -93,6 +95,7 @@ export function runRow(o: Partial<RunDto> = {}): RunDto {
     step: 'code',
     role: 'code',
     round: 0,
+    prRound: 0,
     attempt: 1,
     agent: 'simulated',
     modelTier: null,

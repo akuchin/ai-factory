@@ -1,6 +1,7 @@
 import { type Emit, type PipelineCheck, type PipelineStep, shortSha } from '@ai-factory/shared';
 import { type Agent, type AgentInput, agentTraits, type RepositoryInput, type WithCheckoutInput } from '../agent/types';
 import type { RepoConfig } from '../config';
+import type { PrReviewInput } from '../db/store';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
 import { branchFor, dec, type Deps, type StepInput, type Task } from './deps';
@@ -23,6 +24,7 @@ export interface CollectedInputs {
   specBase: { old: string; current: string } | null;
   check: PipelineCheck | null;
   prepare: AgentInput['prepare'];
+  prReview: PrReviewInput | null;
 }
 
 /** "main at abc1234, branch factory/5 (new). Bundle: 1.2 MB." */
@@ -124,7 +126,9 @@ export async function collectInputs(
   const check = step.role === 'code' ? (input.check ?? null) : null;
   // A task from before the prepare setting has no value.
   const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
-  return { checkpoint, spec, comments, problem, specBase, check, prepare };
+  const prReview =
+    step.role === 'code' && input.prReview && input.prRound ? await store.prReviewInput(taskId, input.prRound) : null;
+  return { checkpoint, spec, comments, problem, specBase, check, prepare, prReview };
 }
 
 export function describeInput(parts: string[]): string {
@@ -140,6 +144,7 @@ export function inputParts(
     specBase: { old: string } | null;
     check: { source: string } | null;
     prepare: { source: string } | null;
+    prReview?: { comments: unknown[] } | null;
   },
   input: { findings: unknown[]; instruction?: string | null },
 ): string[] {
@@ -151,6 +156,7 @@ export function inputParts(
     ...(c.comments.length ? [`${c.comments.length} comments`] : []),
     ...(c.problem ? ['problem report'] : []),
     ...(input.instruction ? ['instruction of a person'] : []),
+    ...(c.prReview ? [`PR review with ${c.prReview.comments.length} threads`] : []),
     ...(c.check ? [`check (${c.check.source})`] : []),
     ...(c.prepare ? [`prepare (${c.prepare.source})`] : []),
     ...(c.specBase ? [`base moved from ${shortSha(c.specBase.old)}`] : []),
@@ -174,6 +180,7 @@ export function buildAgentInput(
     instruction: run.input.instruction ?? null,
     check: c.check ? { script: c.check.script } : null,
     prepare: agentTraits(run.agent).usesWorkspaceInputs ? c.prepare : null,
+    prReview: c.prReview,
     secrets,
     repository,
   };

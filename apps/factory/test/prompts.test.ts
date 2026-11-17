@@ -188,7 +188,13 @@ describe('prompt templates', () => {
 
   describe('the output files', () => {
     const full = (role: PromptContext['role']): string =>
-      render({ ...base, role, round: 1, inputs: ['issue.md', 'spec.md', 'comments.json', 'check.sh'], specBase: null });
+      render({
+        ...base,
+        role,
+        round: 1,
+        inputs: ['issue.md', 'spec.md', 'comments.json', 'check.sh', 'pr-review.json'],
+        specBase: null,
+      });
 
     for (const role of ['spec', 'code', 'review', 'qa'] as const) {
       it(`names each output file of the ${role} step in its prompt`, () => {

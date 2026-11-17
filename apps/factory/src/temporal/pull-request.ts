@@ -1,9 +1,10 @@
-import { type Finding, TASK_STATE_INFO } from '@ai-factory/shared';
+import { type Finding, shortSha, TASK_STATE_INFO } from '@ai-factory/shared';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
-import { prBody, prEvidence, specAnswers } from '../github/pr';
+import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
 import { type Deps, repoOf, requireTask, type Task, taskUrl } from './deps';
+import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from './status';
 
 async function approvedSpecLink(deps: Deps, taskId: number, repo: string, branch: string | null) {
@@ -19,29 +20,101 @@ async function approvedSpecLink(deps: Deps, taskId: number, repo: string, branch
   };
 }
 
-/** With skipEmpty and no new commits, it does nothing and returns null. */
-async function pushAndUpsert(
-  { mirror, github }: Deps,
+interface PushTarget {
+  settings: RepoSettings;
+  /** null: the main repository. */
+  key: string | null;
+  defaultBranch: string;
+  commits: { sha: string; subject: string }[];
+  /** The remote branch must be at this commit before the push. undefined: overwrite. */
+  lease?: string;
+}
+
+type Prepared = PushTarget & { conflict: string | null };
+
+/**
+ * The remote branch must be at the commit of the last push of the factory. Another commit is a push of a person,
+ * and the force push of the mirror would remove it. A branch that the factory did not push yet has no check.
+ */
+async function preparePush(
+  { mirror, store }: Deps,
+  taskId: number,
   settings: RepoSettings,
+  key: string | null,
   branch: string,
-  o: {
-    title: string;
-    draft: boolean;
-    skipEmpty: boolean;
-    body: (commits: { sha: string; subject: string }[]) => string;
-  },
-): Promise<{ number: number; url: string; created: boolean } | null> {
+  overwrite: boolean,
+): Promise<Prepared> {
   const { defaultBranch } = await mirror.fetch(settings);
   const commits = await mirror.log(settings.repo, originRef(defaultBranch), branch);
-  if (o.skipEmpty && !commits.length) return null;
-  await mirror.push(settings, branch);
-  return github.upsertPullRequest(settings, {
+  const base = { settings, key, defaultBranch, commits };
+  if (overwrite) return { ...base, conflict: null };
+  const pushed = await store.pushedSha(taskId, key);
+  const remote = await mirror.remoteSha(settings, branch);
+  if (pushed !== null && remote !== null && remote !== pushed) {
+    return {
+      ...base,
+      conflict: `${settings.repo}: ${branch} is at ${shortSha(remote)}, the last push of the factory is ${shortSha(pushed)}`,
+    };
+  }
+  // The lease closes the gap between the check and the push.
+  return { ...base, lease: remote ?? '', conflict: null };
+}
+
+async function pushAndUpsert(
+  { mirror, github, store }: Deps,
+  taskId: number,
+  t: PushTarget,
+  branch: string,
+  o: { title: string; draft: boolean; body: (commits: { sha: string; subject: string }[]) => string },
+): Promise<{ number: number; url: string; created: boolean }> {
+  const sha = await mirror.push(t.settings, branch, t.lease);
+  await store.setPushedSha(taskId, t.key, sha);
+  return github.upsertPullRequest(t.settings, {
     head: branch,
-    base: defaultBranch,
+    base: t.defaultBranch,
     title: o.title,
     draft: o.draft,
-    body: o.body(commits),
+    body: o.body(t.commits),
   });
+}
+
+/** A GitHub error does not stop the task. A repeated PR step does not reply to a thread two times. */
+async function answerReviews(
+  deps: Deps,
+  task: Task,
+  pr: number,
+  p: { prRound: number; draft: boolean; summaries: string[] },
+): Promise<void> {
+  const { config, store, github } = deps;
+  const repo = repoOf(config, task.repo);
+  const reviews = (await store.listPrReviews(task.id)).filter(
+    (r) => r.prRound === p.prRound && r.author !== UNKNOWN_AUTHOR,
+  );
+  const reviewers = [...new Set(reviews.map((r) => r.author))];
+  let replies = 0;
+  for (const c of await store.unpostedPrReplies(task.id, p.prRound)) {
+    const text = c.reply?.trim()
+      ? `AI Factory: ${c.reply.trim()}`
+      : `AI Factory: the code agent gave no reply to this thread. See the comment of PR round ${p.prRound}.`;
+    try {
+      await github.replyToReviewComment(repo, pr, c.id, text);
+      await store.markPrReplied(task.id, p.prRound, c.id);
+      replies++;
+    } catch (err) {
+      log('github', `task ${task.id}: cannot reply to the review comment ${c.id}: ${errorMessage(err)}`);
+    }
+  }
+  try {
+    await github.comment(repo, pr, prRoundComment({ ...p, reviewers, replies, taskUrl: taskUrl(config, task.id) }));
+  } catch (err) {
+    log('github', `task ${task.id}: cannot comment on PR #${pr}: ${errorMessage(err)}`);
+  }
+  try {
+    // In GitHub the PR then waits for the reviewer.
+    await github.requestReviewers(repo, pr, reviewers);
+  } catch (err) {
+    log('github', `task ${task.id}: cannot request a review from ${reviewers.join(', ')}: ${errorMessage(err)}`);
+  }
 }
 
 /** A GitHub error does not stop the task. */
@@ -77,8 +150,9 @@ async function announcePullRequests(
 /** With github.write: false, or with no branch (the simulated agent), it only records what a real run would do. */
 export async function openPullRequest(
   deps: Deps,
-  input: { taskId: number; draft: boolean; findings: Finding[] },
-): Promise<{ note: string }> {
+  input: { taskId: number; draft: boolean; findings: Finding[]; prRound?: number; overwrite?: boolean },
+): Promise<{ note: string; conflict?: string; ended?: 'merged' | 'closed' }> {
+  const prRound = input.prRound ?? 0;
   const { config, store, github } = deps;
   const blocking = input.findings.filter((f) => f.severity === 'blocking').length;
   const notes = input.findings.length - blocking;
@@ -98,6 +172,17 @@ export async function openPullRequest(
   }
 
   const repo = repoOf(config, task.repo);
+  if (prRound > 0 && task.prNumber !== null) {
+    // A person can merge or close the PR during a PR round. A push then opens no new PR.
+    const end = await github.pullRequestEnd(repo, task.prNumber);
+    if (!end.open) {
+      await store.setPrEnd(task.id, end);
+      const ended = end.mergedAt ? 'merged' : 'closed';
+      const note = `No push: the PR #${task.prNumber} was ${ended} during PR round ${prRound}.`;
+      log('pr', `task ${task.id}: ${note}`);
+      return { note, ended };
+    }
+  }
   const runs = await store.listRuns(task.id);
   const common = {
     issueNumber: task.issueNumber,
@@ -105,39 +190,55 @@ export async function openPullRequest(
     draft: input.draft,
     codeSummaries: runs
       .filter((r) => r.role === 'code' && r.state === 'succeeded')
-      .map((r) => ({ round: r.round, summary: r.summary ?? '' })),
+      .map((r) => ({ round: r.round, prRound: r.prRound, summary: r.summary ?? '' })),
     spec: await approvedSpecLink(deps, task.id, task.repo, task.branch),
     answers: specAnswers(await store.listSpecVersions(task.id)),
     instructions: (await store.listProblems(task.id)).flatMap((p) =>
       p.action === 'continue' && p.instruction ? [p.instruction] : [],
     ),
   };
-  const opened: { repo: string; number: number; url: string; created: boolean }[] = [];
-
-  // The PR of the main repository lists the PRs of the "with" repositories, so they come first.
+  const overwrite = input.overwrite ?? false;
+  const withTargets: Prepared[] = [];
   for (const w of repo.with) {
     if (!withBranches.some((x) => x.repo === w.repo)) continue;
-    const pr = await pushAndUpsert(deps, { repo: w.repo, auth: w.auth, label: repo.label }, branch, {
+    const settings = { repo: w.repo, auth: w.auth, label: repo.label };
+    withTargets.push(await preparePush(deps, task.id, settings, w.repo, branch, overwrite));
+  }
+  const mainTarget = task.branch ? await preparePush(deps, task.id, repo, null, task.branch, overwrite) : null;
+  const conflicts = [...withTargets, ...(mainTarget ? [mainTarget] : [])].flatMap((t) =>
+    t.conflict ? [t.conflict] : [],
+  );
+  if (conflicts.length) {
+    const conflict =
+      `The task branch has commits that the factory did not push (${conflicts.join('; ')}). ` +
+      'The push would remove them. "Retry" overwrites the branch. "Cancel" keeps it and stops the task.';
+    log('pr', `task ${task.id}: ${conflict}`);
+    return { note: conflict, conflict };
+  }
+
+  const opened: { repo: string; number: number; url: string; created: boolean }[] = [];
+  // The PR of the main repository lists the PRs of the "with" repositories, so they come first.
+  for (const t of withTargets) {
+    if (!t.commits.length || t.key === null) continue;
+    const pr = await pushAndUpsert(deps, task.id, t, branch, {
       title: task.title,
       draft: input.draft,
-      skipEmpty: true,
       body: (commits) => prBody({ ...common, partOf: `${task.repo}#${task.issueNumber}`, findings: [], commits }),
     });
-    if (!pr) continue;
-    await store.setTaskRepoPr(task.id, w.repo, pr.number, pr.url);
-    opened.push({ repo: w.repo, ...pr });
+    await store.setTaskRepoPr(task.id, t.key, pr.number, pr.url);
+    opened.push({ repo: t.key, ...pr });
   }
 
   const evidence = prEvidence(runs);
   const related = opened.map((o) => ({ repo: o.repo, number: o.number, url: o.url }));
-  const main = task.branch
-    ? await pushAndUpsert(deps, repo, task.branch, {
-        title: task.title,
-        draft: input.draft,
-        skipEmpty: false,
-        body: (commits) => prBody({ ...common, findings: input.findings, commits, evidence, related }),
-      })
-    : null;
+  const main =
+    mainTarget && task.branch
+      ? await pushAndUpsert(deps, task.id, mainTarget, task.branch, {
+          title: task.title,
+          draft: input.draft,
+          body: (commits) => prBody({ ...common, findings: input.findings, commits, evidence, related }),
+        })
+      : null;
   const first = main ?? opened[0];
   if (!first) {
     const note = 'No PR: the task branches have no new commits.';
@@ -148,6 +249,12 @@ export async function openPullRequest(
   await store.setTaskPr(task.id, first.number, first.url);
   const all = [...(main ? [{ repo: task.repo, ...main }] : []), ...opened];
   await announcePullRequests(deps, task, all, input.draft);
+  if (prRound > 0) {
+    const summaries = runs
+      .filter((r) => r.role === 'code' && r.state === 'succeeded' && r.prRound === prRound)
+      .map((r) => r.summary ?? '');
+    await answerReviews(deps, task, first.number, { prRound, draft: input.draft, summaries });
+  }
   const prs = all.map((x) => `${x.repo}#${x.number}`).join(', ');
   const open = input.draft ? blocking : 0;
   const note = `${input.draft ? 'Draft PR' : 'PR'} ${prs}. Open findings: ${open}. Review notes: ${notes}.`;

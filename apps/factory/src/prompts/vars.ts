@@ -41,6 +41,9 @@ export const PromptVars = z.strictObject({
   isQa: z.boolean().describe('True for the QA step. The review step and the QA step have the same contract file.'),
   hasCheck: z.boolean().describe('/work/in/check.sh is available: the check of the project.'),
   hasComments: z.boolean().describe('Spec step: /work/in/comments.json is available: the open review comments.'),
+  hasPrReview: z
+    .boolean()
+    .describe('Code step: /work/in/pr-review.json is available: the "Request changes" review of the PR.'),
   hasSpecBase: z.boolean().describe('Spec step: the base branch moved after the last spec version.'),
   specBaseShort: z
     .string()
@@ -70,6 +73,7 @@ export function toVars(c: PromptContext): PromptVars {
     isQa: c.role === 'qa',
     hasCheck: c.inputs.includes('check.sh'),
     hasComments: c.inputs.includes('comments.json'),
+    hasPrReview: c.inputs.includes('pr-review.json'),
     hasSpecBase: c.specBase !== null,
     specBaseShort: c.specBase ? c.specBase.old.slice(0, 12) : '',
     secretList: (c.secrets ?? []).join(', '),

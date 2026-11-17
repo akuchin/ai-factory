@@ -146,6 +146,15 @@ steps:
     await expect(buildPipeline('version: 1\nspecApproval: maybe\n', opts)).rejects.toThrow(PipelineError);
   });
 
+  it('reads the limits of the PR rounds', async () => {
+    const base = await buildPipeline(null, opts);
+    expect([base.maxPrRounds, base.prClosedDays]).toEqual([3, 14]);
+    const p = await buildPipeline('version: 1\nmaxPrRounds: 1\nprClosedDays: 30\n', opts);
+    expect([p.maxPrRounds, p.prClosedDays]).toEqual([1, 30]);
+    await expect(buildPipeline('version: 1\nprClosedDays: 0\n', opts)).rejects.toThrow(PipelineError);
+    await expect(buildPipeline('version: 1\nmaxPrRounds: 11\n', opts)).rejects.toThrow(PipelineError);
+  });
+
   it('refuses a file that is not correct', async () => {
     await expect(buildPipeline('version: 2\n', opts)).rejects.toThrow(PipelineError);
     await expect(buildPipeline('version: 1\nunknown: 1\n', opts)).rejects.toThrow(/unknown/);

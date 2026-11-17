@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue';
 import {
   CANCELLABLE_STATES,
+  DEFAULT_MAX_PR_ROUNDS,
+  DEFAULT_PR_CLOSED_DAYS,
   ERROR_SHOWN_STATES,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
@@ -18,6 +20,7 @@ import StateBadge from '../components/StateBadge.vue';
 import LogView from '../components/LogView.vue';
 import SpecReview from '../components/SpecReview.vue';
 import ProblemPanel from '../components/ProblemPanel.vue';
+import PrReviewPanel from '../components/PrReviewPanel.vue';
 import MarkdownBlock from '../components/MarkdownBlock.vue';
 
 const props = defineProps<{ id: number }>();
@@ -118,7 +121,10 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       <div class="card stat">
         <span class="sub">Step</span>
         <b>{{ task.step ?? '—' }}</b>
-        <span class="sub small">fix round {{ task.round }} · checkpoint v{{ task.checkpointVersion }}</span>
+        <span class="sub small"
+          ><template v-if="task.prRound">PR round {{ task.prRound }} · </template>fix round {{ task.round }} ·
+          checkpoint v{{ task.checkpointVersion }}</span
+        >
       </div>
       <div class="card stat">
         <span class="sub">Agent run time</span>
@@ -150,6 +156,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       </span>
     </p>
     <ProblemPanel :task="task" @changed="refresh" />
+    <PrReviewPanel :task="task" />
     <SpecReview v-if="task.specVersions.length || task.state === 'spec_running'" :task="task" @changed="refresh" />
     <details v-if="task.pipeline" class="card pipeline">
       <summary>Pipeline <span class="sub small">from {{ task.pipeline.source }}</span></summary>
@@ -185,7 +192,11 @@ function runMs(r: TaskDetailDto['runs'][number]) {
           </tr>
           <tr>
             <th>Limits</th>
-            <td>{{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes</td>
+            <td>
+              {{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes ·
+              {{ task.pipeline.maxPrRounds ?? DEFAULT_MAX_PR_ROUNDS }} PR rounds · a closed PR waits
+              {{ task.pipeline.prClosedDays ?? DEFAULT_PR_CLOSED_DAYS }} days
+            </td>
           </tr>
           <tr v-for="s in [task.pipeline.spec, task.pipeline.code, ...task.pipeline.checks]" :key="s.name">
             <th>Step {{ s.name }}</th>
@@ -216,7 +227,8 @@ function runMs(r: TaskDetailDto['runs'][number]) {
             <StateBadge :state="r.state" />
           </div>
           <div class="sub small">
-            round {{ r.round }} · attempt {{ r.attempt }} · {{ r.runner ?? 'waiting' }} · {{ time(r.startedAt) }}
+            <template v-if="r.prRound">PR round {{ r.prRound }} · </template>round {{ r.round }} · attempt
+            {{ r.attempt }} · {{ r.runner ?? 'waiting' }} · {{ time(r.startedAt) }}
           </div>
           <div class="sub small">
             {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }} · <span title="agent">{{ r.agent }}</span

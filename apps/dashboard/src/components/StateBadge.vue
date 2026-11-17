@@ -12,6 +12,8 @@ const TONE: Record<TaskState | RunState, string> = {
   reviewing: 'accent',
   needs_spec_change: 'warn',
   pr_ready: 'ok',
+  pr_closed: '',
+  merged: 'accent',
   stopped: 'warn',
   failed: 'bad',
   cancelled: '',

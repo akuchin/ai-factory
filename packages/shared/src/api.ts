@@ -42,6 +42,8 @@ export interface TaskDto {
   prMergedAt: string | null;
   /** Closed with no merge. */
   prClosedAt: string | null;
+  /** The number of rework rounds after a "Request changes" review of the PR. 0 before the first one. */
+  prRound: number;
 }
 
 export interface WithPrDto {
@@ -56,6 +58,8 @@ export interface RunDto {
   step: string;
   role: StepRole;
   round: number;
+  /** 0 before the first "Request changes" review of the PR. */
+  prRound: number;
   attempt: number;
   agent: string;
   /** null for a run from before the levels. */
@@ -145,6 +149,34 @@ export interface TaskDetailDto extends TaskDto {
   specChanges: number;
   /** The approved version that the factory committed to the task branch. */
   approvedSpec: { version: number; path: string; sha: string; by: SpecApprovalKind | null } | null;
+  /** The "Request changes" reviews of the PR that started a rework round. */
+  prReviews: PrReviewDto[];
+}
+
+/** A GitHub review with the state "Request changes". */
+export interface PrReviewDto {
+  /** The GitHub ID of the review. */
+  id: number;
+  prRound: number;
+  author: string;
+  body: string;
+  url: string | null;
+  submittedAt: string | null;
+  comments: PrReviewCommentDto[];
+}
+
+export interface PrReviewCommentDto {
+  /** The GitHub ID of the first comment of the thread. The reply goes to this thread. */
+  id: number;
+  path: string | null;
+  line: number | null;
+  author: string;
+  body: string;
+  /** True for an open thread of an earlier review. */
+  earlier: boolean;
+  /** The reply of the code agent. null: no reply yet. */
+  reply: string | null;
+  repliedAt: string | null;
 }
 
 export interface TaskStateDto {

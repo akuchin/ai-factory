@@ -59,6 +59,8 @@ export async function persistResult(
     result: AgentResult;
     checkResult: CheckResult | null;
     baseSha: string | null;
+    /** The PR round of a code run with the PR review. */
+    prReviewRound?: number | null;
     emit: Emit;
   },
 ): Promise<SavedResult> {
@@ -86,6 +88,11 @@ export async function persistResult(
       replies: result.replies ?? [],
       emit,
     });
+  }
+  if (keepsWork(result) && step.role === 'code' && p.prReviewRound) {
+    const replies = result.replies ?? [];
+    await store.savePrReplies(task.id, p.prReviewRound, p.runId, new Map(replies.map((r) => [r.id, r.reply])));
+    emit('factory', { type: 'log', level: 'info', text: `Saved ${replies.length} replies to the PR review threads.` });
   }
   if (result.outcome === 'blocked' && step.role === 'code') {
     await store.addProblem(task.id, p.runId, result.problem ?? result.error ?? 'The agent gave no report.');

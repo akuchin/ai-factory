@@ -183,7 +183,13 @@ export class SimulatedAgent implements Agent {
               id: c.id,
               reply: `Changed the spec: "${c.body.slice(0, 60)}". See the section "Changes".`,
             }))
-          : undefined,
+          : input.step.role === 'code' && input.prReview
+            ? input.prReview.comments.map((c) =>
+                c.body.trim().endsWith('?')
+                  ? { id: c.id, reply: 'No change: the check stops a parse of an empty file.' }
+                  : { id: c.id, reply: `Done: ${c.body.slice(0, 60)}` },
+              )
+            : undefined,
     };
   }
 
@@ -200,6 +206,7 @@ export class SimulatedAgent implements Agent {
         if (input.comments.length) return `Changed the spec for ${input.comments.length} comments.`;
         return 'Wrote the first spec version with 2 diagrams.';
       case 'code':
+        if (input.prReview) return `Changed the code for the PR review: ${input.prReview.comments.length} threads.`;
         return input.findings.length
           ? `Fixed ${input.findings.length} findings from round ${input.round - 1}.`
           : 'Implemented the change. 14 tests pass.';

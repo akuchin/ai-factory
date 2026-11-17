@@ -61,11 +61,13 @@ function setView(v: View) {
   router.replace({ query: { ...route.query, view: v } });
 }
 
+const DONE_STATES: readonly TaskState[] = ['pr_ready', 'pr_closed', 'merged'];
+
 const GROUP_ORDER: Record<Group, number> = { attention: 0, active: 1, done: 2, cancelled: 3 };
 
 function group(t: TaskDto): Group {
   if (NEEDS_PERSON_STATES.includes(t.state)) return 'attention';
-  if (t.state === 'pr_ready') return 'done';
+  if (DONE_STATES.includes(t.state)) return 'done';
   if (t.state === 'cancelled') return 'cancelled';
   return 'active';
 }
@@ -103,7 +105,7 @@ const FILTERS = computed(() => [
   { id: 'all' as const, title: 'All', n: tasks.value.length },
   { id: 'attention' as const, title: 'Needs you', n: attention.value.length },
   { id: 'active' as const, title: 'In progress', n: active.value.length },
-  { id: 'done' as const, title: 'PR ready', n: done.value.length },
+  { id: 'done' as const, title: 'Done', n: done.value.length },
   { id: 'cancelled' as const, title: 'Cancelled', n: cancelled.value.length },
 ]);
 const tableRows = computed(() =>
@@ -112,12 +114,12 @@ const tableRows = computed(() =>
     .sort((a, b) => GROUP_ORDER[group(a)] - GROUP_ORDER[group(b)] || byUpdated(a, b)),
 );
 
-const STAGES = ['Queued', 'Spec', 'Spec review', 'Coding', 'Review & QA', 'PR ready'];
+const STAGES = ['Queued', 'Spec', 'Spec review', 'Coding', 'Review & QA', 'PR'];
 function stage(t: TaskDto): number {
   return taskStage(t.state, t.stepState);
 }
 function stageTone(t: TaskDto): string {
-  if (t.state === 'pr_ready') return 'ok';
+  if (DONE_STATES.includes(t.state)) return 'ok';
   if (t.state === 'failed') return 'bad';
   if (NEEDS_PERSON_STATES.includes(t.state)) return 'warn';
   if (t.state === 'cancelled') return 'muted';
@@ -231,7 +233,11 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
               <span v-else class="sub small">{{ ago(t.updatedAt, now) }}</span>
             </div>
             <div class="mini-title">{{ t.title }}</div>
-            <div v-if="t.round > 0" class="sub small">fix round {{ t.round }}</div>
+            <div v-if="t.prRound > 0 || t.round > 0" class="sub small">
+              <template v-if="t.prRound > 0">PR round {{ t.prRound }}</template
+              ><template v-if="t.prRound > 0 && t.round > 0"> · </template
+              ><template v-if="t.round > 0">fix round {{ t.round }}</template>
+            </div>
           </RouterLink>
         </div>
       </div>
@@ -240,7 +246,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
     <section class="block">
       <div class="block-head">
         <h2>Done</h2>
-        <span class="badge" :class="done.length ? 'ok' : ''">{{ done.length }} PR ready</span>
+        <span class="badge" :class="done.length ? 'ok' : ''">{{ done.length }} with a PR</span>
         <label class="toggle sub">
           <input v-model="showCancelled" type="checkbox"> Show cancelled ({{ cancelled.length }})
         </label>
@@ -324,7 +330,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
                   v-for="(s, i) in STAGES"
                   :key="s"
                   class="seg"
-                  :class="{ 'seg-past': i < stage(t), cur: i === stage(t), all: t.state === 'pr_ready' }"
+                  :class="{ 'seg-past': i < stage(t), cur: i === stage(t), all: DONE_STATES.includes(t.state) }"
                 ></span>
               </div>
               <div class="sub small">{{ stage(t) + 1 }} of {{ STAGES.length }} · {{ STAGES[stage(t)] }}</div>

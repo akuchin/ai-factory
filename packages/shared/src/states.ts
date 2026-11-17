@@ -7,6 +7,8 @@ export const TASK_STATES = [
   'reviewing',
   'needs_spec_change',
   'pr_ready',
+  'pr_closed',
+  'merged',
   'stopped',
   'failed',
   'cancelled',
@@ -17,7 +19,10 @@ export type TaskState = (typeof TASK_STATES)[number];
 export interface TaskStateInfo {
   label: string;
   title: string;
-  /** True if the workflow does no more work in this state. */
+  /**
+   * True if the workflow does no more work in this state. A task in pr_closed still comes back to pr_ready
+   * when a person reopens the PR in time.
+   */
   final: boolean;
   /** The color of the GitHub label, 6 hex digits. */
   color: string;
@@ -35,7 +40,9 @@ export const TASK_STATE_INFO: Record<TaskState, TaskStateInfo> = {
     final: false,
     color: 'c5def5',
   },
-  pr_ready: { label: 'factory-pr-ready', title: 'PR ready', final: true, color: '0e8a16' },
+  pr_ready: { label: 'factory-pr-ready', title: 'PR ready', final: false, color: '0e8a16' },
+  pr_closed: { label: 'factory-pr-closed', title: 'PR closed', final: true, color: 'c5def5' },
+  merged: { label: 'factory-merged', title: 'Merged', final: true, color: '6f42c1' },
   stopped: { label: 'factory-stopped', title: 'Stopped', final: false, color: 'c5def5' },
   failed: { label: 'factory-failed', title: 'Failed', final: false, color: 'd73a4a' },
   cancelled: { label: 'factory-cancelled', title: 'Cancelled', final: true, color: 'c5def5' },
@@ -49,6 +56,8 @@ export const STAGE_OF: Partial<Record<TaskState, number>> = {
   needs_spec_change: 3,
   reviewing: 4,
   pr_ready: 5,
+  pr_closed: 5,
+  merged: 5,
 };
 
 export function taskStage(state: TaskState, stepState: TaskState | null): number {
@@ -60,6 +69,8 @@ export function taskStage(state: TaskState, stepState: TaskState | null): number
 export const STOPPABLE_STATES: readonly TaskState[] = ['queued', 'spec_running', 'coding', 'reviewing'];
 export const RETRYABLE_STATES: readonly TaskState[] = ['stopped', 'failed'];
 export const CANCELLABLE_STATES: readonly TaskState[] = TASK_STATES.filter((s) => !TASK_STATE_INFO[s].final);
+/** The poller follows the PR of a task in these states. */
+export const PR_FOLLOWED_STATES: readonly TaskState[] = ['pr_ready', 'pr_closed'];
 
 export const RUN_STATES = ['running', 'succeeded', 'failed', 'cancelled', 'interrupted'] as const;
 export type RunState = (typeof RUN_STATES)[number];

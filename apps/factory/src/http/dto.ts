@@ -2,7 +2,8 @@ import type { TaskDto } from '@ai-factory/shared';
 import type { Task } from '../db/store';
 import { iso } from '../util';
 
-export function toTaskDto(t: Task): TaskDto {
+export function toTaskDto(task: Task): TaskDto {
+  const { prReviewId: _, ...t } = task;
   return {
     ...t,
     activeRunStartedAt: iso(t.activeRunStartedAt),

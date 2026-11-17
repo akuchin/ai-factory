@@ -19,9 +19,9 @@ export interface PrBodyInput {
   draft: boolean;
   /**
    * The summaries of the successful code runs, oldest first. The first one describes the change and lists
-   * the differences from the spec. The next ones are the fix rounds.
+   * the differences from the spec. The next ones are the fix rounds and the PR rounds.
    */
-  codeSummaries: { round: number; summary: string }[];
+  codeSummaries: { round: number; prRound?: number; summary: string }[];
   findings: Finding[];
   /** The approved spec file in the task branch. */
   spec: {
@@ -54,16 +54,41 @@ export function specAnswers(
 }
 
 export function prEvidence(
-  runs: { role: string; round: number; state: string; evidence: string | null }[],
+  runs: { role: string; round: number; prRound?: number; state: string; evidence: string | null }[],
 ): { title: string; text: string }[] {
   const ok = runs.filter((r) => r.state === 'succeeded' && r.evidence?.trim());
   const code = ok.filter((r) => r.role === 'code').at(-1);
   if (!code) return [];
-  const qa = ok.filter((r) => r.role === 'qa' && r.round === code.round).at(-1);
+  const qa = ok
+    .filter((r) => r.role === 'qa' && r.round === code.round && (r.prRound ?? 0) === (code.prRound ?? 0))
+    .at(-1);
   return [
-    { title: `Developer, round ${code.round}`, text: code.evidence?.trim() ?? '' },
-    ...(qa ? [{ title: `QA, round ${qa.round}`, text: qa.evidence?.trim() ?? '' }] : []),
+    { title: `Developer, ${roundName(code)}`, text: code.evidence?.trim() ?? '' },
+    ...(qa ? [{ title: `QA, ${roundName(qa)}`, text: qa.evidence?.trim() ?? '' }] : []),
   ];
+}
+
+function roundName(r: { round: number; prRound?: number }): string {
+  return r.prRound ? `PR round ${r.prRound}, round ${r.round}` : `round ${r.round}`;
+}
+
+/** The comment on the PR after the push of a PR round. */
+export function prRoundComment(p: {
+  prRound: number;
+  reviewers: string[];
+  summaries: string[];
+  replies: number;
+  draft: boolean;
+  taskUrl: string;
+}): string {
+  const who = p.reviewers.map((r) => `@${r}`).join(', ');
+  const parts = [`AI Factory: PR round ${p.prRound} is done. It answers the "Request changes" review of ${who}.`];
+  const summary = p.summaries.filter((x) => x.trim());
+  if (summary.length) parts.push(summary.map((x) => `- ${x.replace(/\s+/g, ' ').trim()}`).join('\n'));
+  if (p.replies) parts.push(`The factory answered ${p.replies} review threads.`);
+  if (p.draft) parts.push('The review round limit is reached. Open findings remain: see the PR description.');
+  parts.push(`Task page: ${p.taskUrl}`);
+  return parts.join('\n\n');
 }
 
 function findingLine(f: Finding): string {
@@ -114,7 +139,7 @@ export function prBody(p: PrBodyInput): string {
   if (main) parts.push(`## Summary\n\n${main.summary}`);
   if (fixes.length) {
     parts.push(
-      `## Fix rounds\n\n${fixes.map((c) => `- Round ${c.round}: ${c.summary.replace(/\s+/g, ' ').trim()}`).join('\n')}`,
+      `## Fix rounds\n\n${fixes.map((c) => `- ${capitalize(roundName(c))}: ${c.summary.replace(/\s+/g, ' ').trim()}`).join('\n')}`,
     );
   }
   if (p.instructions.length) {
@@ -132,3 +157,5 @@ export function prBody(p: PrBodyInput): string {
   parts.push('---\nOpened by AI Factory.');
   return parts.join('\n\n');
 }
+
+const capitalize = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);

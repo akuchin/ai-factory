@@ -221,16 +221,18 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   app.get(
     '/api/tasks/:id',
     withTask(async (task) => {
-      const [withRepos, runs, checkpointVersion, spec, specVersions, comments, problems, extra] = await Promise.all([
-        store.listTaskRepos(task.id),
-        store.listRuns(task.id),
-        store.checkpointVersion(task.id),
-        store.latestSpec(task.id),
-        store.listSpecVersions(task.id),
-        store.listComments(task.id),
-        store.listProblems(task.id),
-        store.getTaskExtra(task.id),
-      ]);
+      const [withRepos, runs, checkpointVersion, spec, specVersions, comments, problems, extra, prReviews] =
+        await Promise.all([
+          store.listTaskRepos(task.id),
+          store.listRuns(task.id),
+          store.checkpointVersion(task.id),
+          store.latestSpec(task.id),
+          store.listSpecVersions(task.id),
+          store.listComments(task.id),
+          store.listProblems(task.id),
+          store.getTaskExtra(task.id),
+          store.listPrReviews(task.id),
+        ]);
       const detail: TaskDetailDto = {
         ...toTaskDto(task),
         withRepos,
@@ -241,6 +243,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
         comments,
         problems,
         ...extra,
+        prReviews,
       };
       return detail;
     }),

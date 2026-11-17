@@ -193,6 +193,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
     step: step.name,
     role: step.role,
     round,
+    prRound: input.prRound ?? 0,
     attempt: attemptNumber,
     agent: agent.id,
     modelTier,
@@ -223,6 +224,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
         result,
         checkResult: attempt.checkResult,
         baseSha: attempt.baseSha,
+        prReviewRound: input.prReview && input.prRound ? input.prRound : null,
         emit: control.emit,
       });
     } catch (err) {

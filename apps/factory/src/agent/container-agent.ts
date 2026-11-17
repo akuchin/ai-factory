@@ -117,6 +117,7 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
       `last spec version: ${input.specBase.old}\ncurrent base: ${input.specBase.current}\n`,
     );
   if (input.instruction !== null) files['in/instruction.md'] = enc.encode(input.instruction);
+  if (input.prReview) files['in/pr-review.json'] = enc.encode(JSON.stringify(input.prReview, null, 2));
   if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
   if (input.prepare) {
     files['in/prepare.sh'] = enc.encode(input.prepare.script);
@@ -139,7 +140,7 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
  */
 export const AGENT_OUTPUTS: Record<StepRole, string[]> = {
   spec: ['result.json', 'spec.md', 'questions.json', 'replies.json', 'notes.md'],
-  code: ['result.json', 'problem.md', 'notes.md', 'evidence.md'],
+  code: ['result.json', 'problem.md', 'notes.md', 'evidence.md', 'replies.json'],
   review: ['result.json', 'findings.json'],
   qa: ['result.json', 'findings.json', 'evidence.md'],
 };
@@ -425,7 +426,10 @@ export abstract class ContainerAgent implements Agent {
       findings = read;
     }
     if (role === 'spec' && !out['out/spec.md']) return fail('The agent did not write out/spec.md.');
-    const replies = role === 'spec' && input.comments.length ? readReplies(out, emit) : undefined;
+    const replies =
+      (role === 'spec' && input.comments.length) || (role === 'code' && input.prReview?.comments.length)
+        ? readReplies(out, emit)
+        : undefined;
     const { branchBundle, withBundles, branchHasCommits } = collectBundles(out, session.repo);
     const problemFile = out['out/problem.md'];
     const decided = decideOutcome({
@@ -474,7 +478,7 @@ function readReplies(out: FileBundle, emit: Emit): { id: number; reply: string }
   emit('factory', {
     type: 'log',
     level: 'warn',
-    text: 'out/replies.json is missing or not correct. The comments get no reply.',
+    text: 'out/replies.json is missing or not correct. The comments get no reply from the agent.',
   });
   return undefined;
 }

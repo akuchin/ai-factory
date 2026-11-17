@@ -147,7 +147,12 @@ stateDiagram-v2
     reviewing --> coding: blocking finding, round below the limit
     reviewing --> pr_ready: no blocking findings
     reviewing --> pr_ready: round limit, draft PR
-    pr_ready --> [*]
+    pr_ready --> coding: Request changes, PR round
+    pr_ready --> merged: merge
+    pr_ready --> pr_closed: close with no merge
+    pr_closed --> pr_ready: reopen
+    pr_closed --> [*]: no reopen in prClosedDays
+    merged --> [*]
 
     spec_running --> failed
     coding --> failed

@@ -1,22 +1,25 @@
 import pg from 'pg';
-import type {
-  Finding,
-  Pipeline,
-  SpecCommentDto,
-  SpecCommentState,
-  SpecProblemDto,
-  SpecVersionDto,
-  RepoCheck,
-  RepositoryDto,
-  RunDto,
-  RunState,
-  RunnerDto,
-  StepRole,
-  StreamMessage,
-  TaskRepoDto,
-  WithPrDto,
-  TaskState,
-  Usage,
+import {
+  DEFAULT_PR_CLOSED_DAYS,
+  type Finding,
+  type Pipeline,
+  PR_FOLLOWED_STATES,
+  type PrReviewDto,
+  type SpecCommentDto,
+  type SpecCommentState,
+  type SpecProblemDto,
+  type SpecVersionDto,
+  type RepoCheck,
+  type RepositoryDto,
+  type RunDto,
+  type RunState,
+  type RunnerDto,
+  type StepRole,
+  type StreamMessage,
+  type TaskRepoDto,
+  type WithPrDto,
+  type TaskState,
+  type Usage,
 } from '@ai-factory/shared';
 import type { MermaidError, SpecAnswer, SpecApprovalKind, SpecProblemAction, SpecQuestion } from '@ai-factory/shared';
 import { iso } from '../util';
@@ -66,6 +69,30 @@ export interface Task {
   labeledAt: Date | null;
   prMergedAt: Date | null;
   prClosedAt: Date | null;
+  prRound: number;
+  /** The last "Request changes" review that the workflow took. */
+  prReviewId: number | null;
+}
+
+/** The input of the first code run of a PR round. */
+export interface PrReviewInput {
+  reviews: { id: number; author: string; body: string }[];
+  comments: { id: number; path: string | null; line: number | null; author: string; body: string; earlier: boolean }[];
+}
+
+export interface FollowedPr {
+  taskId: number;
+  /** null: a simulated PR. */
+  prNumber: number | null;
+  state: TaskState;
+  workflowId: string;
+  prReviewId: number | null;
+}
+
+export interface NewPrRound {
+  reviews: (PrReviewInput['reviews'][number] & { url: string | null; submittedAt: Date | null })[];
+  /** reviewId is null for a thread with no known review. */
+  comments: (PrReviewInput['comments'][number] & { reviewId: number | null })[];
 }
 
 export interface FactTask {
@@ -95,6 +122,7 @@ export interface NewRun {
   step: string;
   role: StepRole;
   round: number;
+  prRound: number;
   attempt: number;
   agent: string;
   modelTier: string;
@@ -310,9 +338,9 @@ export class Store {
   async startRun(r: NewRun): Promise<void> {
     await this.pool.query(
       `insert into runs (
-         id, task_id, step, role, round, attempt, agent, model_tier, model, state, issue_snapshot, log_path
+         id, task_id, step, role, round, attempt, agent, model_tier, model, state, issue_snapshot, log_path, pr_round
        )
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running', $10, $11)`,
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running', $10, $11, $12)`,
       [
         r.id,
         r.taskId,
@@ -325,6 +353,7 @@ export class Store {
         r.model,
         JSON.stringify(r.issueSnapshot),
         r.logPath,
+        r.prRound,
       ],
     );
     await this.notify('tasks');
@@ -703,15 +732,186 @@ export class Store {
     await this.notify('tasks');
   }
 
-  async listFollowedPrs(repo: string): Promise<{ taskId: number; prNumber: number }[]> {
-    const { rows } = await this.pool.query<{ id: number; pr_number: number }>(
-      `select id, pr_number from tasks
-       where repo = $1 and state = 'pr_ready' and pr_number is not null
-         and pr_merged_at is null and pr_closed_at is null
+  /**
+   * A task in pr_closed stays in the list for prClosedDays: the poller sees a reopen.
+   * After that time the workflow is closed.
+   */
+  async listFollowedPrs(repo: string): Promise<FollowedPr[]> {
+    const { rows } = await this.pool.query<{
+      id: number;
+      pr_number: number | null;
+      state: TaskState;
+      workflow_id: string;
+      pr_review_id: number | null;
+    }>(
+      `select id, pr_number, state, workflow_id, pr_review_id from tasks
+       where repo = $1 and state = any($2) and pr_merged_at is null
+         and (pr_closed_at is null
+           or (state = 'pr_closed'
+             and pr_closed_at > now() - make_interval(days => coalesce((pipeline->>'prClosedDays')::int, $3))))
        order by id`,
-      [repo],
+      [repo, PR_FOLLOWED_STATES, DEFAULT_PR_CLOSED_DAYS],
     );
-    return rows.map((r) => ({ taskId: r.id, prNumber: r.pr_number }));
+    return rows.map((r) => ({
+      taskId: r.id,
+      prNumber: r.pr_number,
+      state: r.state,
+      workflowId: r.workflow_id,
+      prReviewId: r.pr_review_id,
+    }));
+  }
+
+  /** The issue text that the last run read. The simulated PR reads its markers. */
+  async lastIssueBody(taskId: number): Promise<string | null> {
+    const { rows } = await this.pool.query<{ body: string | null }>(
+      `select issue_snapshot->>'body' as body from runs
+       where task_id = $1 and issue_snapshot is not null order by started_at desc limit 1`,
+      [taskId],
+    );
+    return rows[0]?.body ?? null;
+  }
+
+  /** repo null: the main repository of the task. */
+  async pushedSha(taskId: number, repo: string | null): Promise<string | null> {
+    const { rows } =
+      repo === null
+        ? await this.pool.query<{ sha: string | null }>('select pushed_sha as sha from tasks where id = $1', [taskId])
+        : await this.pool.query<{ sha: string | null }>(
+            'select pushed_sha as sha from task_repos where task_id = $1 and repo = $2',
+            [taskId, repo],
+          );
+    return rows[0]?.sha ?? null;
+  }
+
+  async setPushedSha(taskId: number, repo: string | null, sha: string): Promise<void> {
+    if (repo === null) await this.pool.query('update tasks set pushed_sha = $2 where id = $1', [taskId, sha]);
+    else
+      await this.pool.query('update task_repos set pushed_sha = $3 where task_id = $1 and repo = $2', [
+        taskId,
+        repo,
+        sha,
+      ]);
+  }
+
+  /** It saves the reviews and the threads of a new PR round in one transaction. */
+  async startPrRound(taskId: number, prRound: number, input: NewPrRound): Promise<void> {
+    const lastReview = Math.max(...input.reviews.map((r) => r.id));
+    await this.transaction(async (client) => {
+      for (const r of input.reviews) {
+        await client.query(
+          `insert into pr_reviews (task_id, id, pr_round, author, body, url, submitted_at)
+           values ($1, $2, $3, $4, $5, $6, $7) on conflict (task_id, id) do nothing`,
+          [taskId, r.id, prRound, r.author, r.body, r.url, r.submittedAt],
+        );
+      }
+      for (const c of input.comments) {
+        await client.query(
+          `insert into pr_review_comments (task_id, pr_round, id, review_id, path, line, author, body, earlier)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (task_id, pr_round, id) do nothing`,
+          [taskId, prRound, c.id, c.reviewId, c.path, c.line, c.author, c.body, c.earlier],
+        );
+      }
+      await client.query(
+        `update tasks set pr_round = $2, pr_review_id = greatest(coalesce(pr_review_id, 0), $3), updated_at = now()
+         where id = $1`,
+        [taskId, prRound, lastReview],
+      );
+    });
+    await this.notify('tasks');
+  }
+
+  async prReviewInput(taskId: number, prRound: number): Promise<PrReviewInput> {
+    const reviews = await this.pool.query<{ id: number; author: string; body: string }>(
+      'select id, author, body from pr_reviews where task_id = $1 and pr_round = $2 order by id',
+      [taskId, prRound],
+    );
+    const comments = await this.pool.query<PrReviewInput['comments'][number]>(
+      `select id, path, line, author, body, earlier from pr_review_comments
+       where task_id = $1 and pr_round = $2 order by earlier, id`,
+      [taskId, prRound],
+    );
+    return { reviews: reviews.rows, comments: comments.rows };
+  }
+
+  /** A reply for an unknown ID is ignored. */
+  async savePrReplies(taskId: number, prRound: number, runId: string, replies: Map<number, string>): Promise<void> {
+    for (const [id, reply] of replies) {
+      await this.pool.query(
+        `update pr_review_comments set reply = $4, reply_run_id = $5
+         where task_id = $1 and pr_round = $2 and id = $3`,
+        [taskId, prRound, id, reply, runId],
+      );
+    }
+    if (replies.size) await this.notify('tasks');
+  }
+
+  /** The threads that have no reply in GitHub yet. A repeated PR step does not post a reply two times. */
+  async unpostedPrReplies(taskId: number, prRound: number): Promise<{ id: number; reply: string | null }[]> {
+    const { rows } = await this.pool.query<{ id: number; reply: string | null }>(
+      `select id, reply from pr_review_comments
+       where task_id = $1 and pr_round = $2 and replied_at is null order by id`,
+      [taskId, prRound],
+    );
+    return rows;
+  }
+
+  async markPrReplied(taskId: number, prRound: number, id: number): Promise<void> {
+    await this.pool.query(
+      'update pr_review_comments set replied_at = now() where task_id = $1 and pr_round = $2 and id = $3',
+      [taskId, prRound, id],
+    );
+  }
+
+  async listPrReviews(taskId: number): Promise<PrReviewDto[]> {
+    const reviews = await this.pool.query<{
+      id: number;
+      pr_round: number;
+      author: string;
+      body: string;
+      url: string | null;
+      submitted_at: Date | null;
+    }>('select id, pr_round, author, body, url, submitted_at from pr_reviews where task_id = $1 order by id', [taskId]);
+    const comments = await this.pool.query<{
+      id: number;
+      pr_round: number;
+      path: string | null;
+      line: number | null;
+      author: string;
+      body: string;
+      earlier: boolean;
+      reply: string | null;
+      replied_at: Date | null;
+    }>(
+      `select id, pr_round, path, line, author, body, earlier, reply, replied_at from pr_review_comments
+       where task_id = $1 order by pr_round, earlier, id`,
+      [taskId],
+    );
+    // The threads of a round go to the first review of the round.
+    const firstOfRound = new Map<number, number>();
+    for (const r of reviews.rows) if (!firstOfRound.has(r.pr_round)) firstOfRound.set(r.pr_round, r.id);
+    return reviews.rows.map((r) => ({
+      id: r.id,
+      prRound: r.pr_round,
+      author: r.author,
+      body: r.body,
+      url: r.url,
+      submittedAt: iso(r.submitted_at),
+      comments:
+        firstOfRound.get(r.pr_round) === r.id
+          ? comments.rows
+              .filter((c) => c.pr_round === r.pr_round)
+              .map((c) => ({
+                id: c.id,
+                path: c.path,
+                line: c.line,
+                author: c.author,
+                body: c.body,
+                earlier: c.earlier,
+                reply: c.reply,
+                repliedAt: iso(c.replied_at),
+              }))
+          : [],
+    }));
   }
 
   async setPrEnd(taskId: number, end: { mergedAt: Date | null; closedAt: Date | null }): Promise<void> {
@@ -894,6 +1094,8 @@ function toTask(r: TaskRow): Task {
     labeledAt: r.labeled_at,
     prMergedAt: r.pr_merged_at,
     prClosedAt: r.pr_closed_at,
+    prRound: r.pr_round,
+    prReviewId: r.pr_review_id,
   };
 }
 
@@ -931,6 +1133,7 @@ function toRun(r: RunRow): RunDto {
     step: r.step,
     role: r.role,
     round: r.round,
+    prRound: r.pr_round,
     attempt: r.attempt,
     agent: r.agent,
     modelTier: r.model_tier ?? null,
@@ -1011,6 +1214,8 @@ interface TaskRow {
   labeled_at: Date | null;
   pr_merged_at: Date | null;
   pr_closed_at: Date | null;
+  pr_round: number;
+  pr_review_id: number | null;
   active_run_id: string | null;
   active_run_started_at: Date | null;
   with_prs: WithPrDto[] | null;
@@ -1022,6 +1227,7 @@ interface RunRow {
   step: string;
   role: StepRole;
   round: number;
+  pr_round: number;
   attempt: number;
   agent: string;
   model_tier: string | null;

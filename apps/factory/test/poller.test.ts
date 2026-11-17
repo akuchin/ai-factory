@@ -1,5 +1,8 @@
+import { WorkflowNotFoundError } from '@temporalio/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
+import type { FollowedPr } from '../src/db/store';
+import type { PrReview } from '../src/github/github';
 import { Poller } from '../src/poller';
 
 const config = {
@@ -8,7 +11,16 @@ const config = {
   repositories: [{ repo: 'o/a' }, { repo: 'o/b' }],
 } as unknown as Config;
 
-function setup(opts: { setRepoPoll?: () => Promise<void> } = {}) {
+function setup(
+  opts: {
+    setRepoPoll?: () => Promise<void>;
+    followed?: FollowedPr[];
+    end?: { open: boolean; mergedAt: Date | null; closedAt: Date | null };
+    reviews?: Partial<PrReview>[];
+    issueBody?: string;
+    signal?: () => Promise<void>;
+  } = {},
+) {
   const store = {
     setRepoPoll: vi.fn((_repo: string, _err: string | null) =>
       opts.setRepoPoll ? opts.setRepoPoll() : Promise.resolve(),
@@ -18,17 +30,51 @@ function setup(opts: { setRepoPoll?: () => Promise<void> } = {}) {
     ensureTask: vi.fn(),
     markWorkflowStarted: vi.fn(),
     setLabeledAt: vi.fn(),
-    listFollowedPrs: vi.fn(async () => []),
+    listFollowedPrs: vi.fn(async (repo: string) => (repo === 'o/a' ? (opts.followed ?? []) : [])),
+    setPrEnd: vi.fn(async () => {}),
+    lastIssueBody: vi.fn(async () => opts.issueBody ?? null),
   };
   const github = {
     listLabeledIssues: vi.fn(async () => []),
     labeledAt: vi.fn(),
-    pullRequestEnd: vi.fn(),
+    pullRequestEnd: vi.fn(async () => opts.end ?? { open: true, mergedAt: null, closedAt: null }),
+    listReviews: vi.fn(async () =>
+      (opts.reviews ?? []).map((r) => ({
+        id: 1,
+        state: 'CHANGES_REQUESTED',
+        author: 'alice',
+        association: 'MEMBER',
+        body: '',
+        url: null,
+        submittedAt: null,
+        ...r,
+      })),
+    ),
   };
-  const temporal = { workflow: { start: vi.fn() } };
+  const signals: { workflowId: string; event: unknown }[] = [];
+  const temporal = {
+    workflow: {
+      start: vi.fn(),
+      getHandle: (workflowId: string) => ({
+        signal: async (_def: unknown, event: unknown) => {
+          if (opts.signal) await opts.signal();
+          signals.push({ workflowId, event });
+        },
+      }),
+    },
+  };
   const poller = new Poller(config, store as never, github as never, temporal as never);
-  return { poller, store, github };
+  return { poller, store, github, signals };
 }
+
+const followed = (o: Partial<FollowedPr> = {}): FollowedPr => ({
+  taskId: 5,
+  prNumber: 9,
+  state: 'pr_ready',
+  workflowId: 'task:o/a#5',
+  prReviewId: null,
+  ...o,
+});
 
 const logged = (spy: { mock: { calls: unknown[][] } }, text: string) =>
   spy.mock.calls.some((c) => String(c[0]).includes('[poller]') && String(c[0]).includes(text));
@@ -72,5 +118,76 @@ describe('Poller', () => {
     expect(store.setRepoPoll).toHaveBeenCalledWith('o/b', null);
     expect(store.setRepoPoll).toHaveBeenCalledTimes(2);
     expect(store.notify).not.toHaveBeenCalled();
+  });
+
+  describe('the PR follow-up', () => {
+    it('P1: sends the merge and saves the end of the lead time', async () => {
+      const mergedAt = new Date('2026-11-17T10:00:00Z');
+      const { poller, store, signals } = setup({
+        followed: [followed()],
+        end: { open: false, mergedAt, closedAt: mergedAt },
+      });
+      await poller.pollAll();
+      expect(store.setPrEnd).toHaveBeenCalledWith(5, { open: false, mergedAt, closedAt: mergedAt });
+      expect(signals).toEqual([{ workflowId: 'task:o/a#5', event: { kind: 'merged' } }]);
+    });
+
+    it('P2: sends a close for pr_ready and a reopen for pr_closed', async () => {
+      const closedAt = new Date();
+      const closed = setup({ followed: [followed()], end: { open: false, mergedAt: null, closedAt } });
+      await closed.poller.pollAll();
+      expect(closed.signals.map((s) => s.event)).toEqual([{ kind: 'closed' }]);
+
+      const reopened = setup({ followed: [followed({ state: 'pr_closed' })] });
+      await reopened.poller.pollAll();
+      expect(reopened.store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt: null, closedAt: null });
+      expect(reopened.signals.map((s) => s.event)).toEqual([{ kind: 'reopened' }]);
+    });
+
+    it('P3: sends only new "Request changes" reviews of trusted people', async () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      const { poller, signals } = setup({
+        followed: [followed({ prReviewId: 10 })],
+        reviews: [
+          { id: 9 },
+          { id: 11, state: 'APPROVED' },
+          { id: 12, state: 'COMMENTED' },
+          { id: 13 },
+          { id: 14, association: 'NONE', author: 'stranger' },
+          { id: 15, association: 'OWNER' },
+        ],
+      });
+      await poller.pollAll();
+      expect(signals.map((s) => s.event)).toEqual([{ kind: 'review', reviewIds: [13, 15] }]);
+    });
+
+    it('P4: sends nothing for an open PR with no new review', async () => {
+      const { poller, signals } = setup({ followed: [followed({ prReviewId: 3 })], reviews: [{ id: 3 }] });
+      await poller.pollAll();
+      expect(signals).toEqual([]);
+    });
+
+    it('P5: a simulated PR gets one review with sim:prreview', async () => {
+      const first = setup({ followed: [followed({ prNumber: null })], issueBody: 'Do it. sim:prreview' });
+      await first.poller.pollAll();
+      expect(first.signals.map((s) => s.event)).toEqual([{ kind: 'review', reviewIds: [1] }]);
+      expect(first.github.pullRequestEnd).not.toHaveBeenCalled();
+
+      const after = setup({ followed: [followed({ prNumber: null, prReviewId: 1 })], issueBody: 'sim:prreview' });
+      await after.poller.pollAll();
+      expect(after.signals).toEqual([]);
+    });
+
+    it('P6: a task with no workflow logs one time', async () => {
+      const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const { poller } = setup({
+        followed: [followed()],
+        reviews: [{ id: 2 }],
+        signal: () => Promise.reject(new WorkflowNotFoundError('gone', 'task:o/a#5', undefined)),
+      });
+      await poller.pollAll();
+      await poller.pollAll();
+      expect(spy.mock.calls.filter((c) => String(c[0]).includes('has no running workflow'))).toHaveLength(1);
+    });
   });
 });

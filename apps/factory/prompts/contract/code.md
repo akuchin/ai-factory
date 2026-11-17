@@ -1,6 +1,6 @@
 ---
 description: The contract of the code step. The branch, the commit rules, and the check.
-vars: [branch, defaultBranch, hasWith, hasCheck, isFixRound, round]
+vars: [branch, defaultBranch, hasWith, hasCheck, isFixRound, round, hasPrReview]
 ---
 You are on the branch {{branch}}. The base branch is origin/{{defaultBranch}}.
 - Commit your work on the branch with clear commit messages. Do not change the Git author. Do not add a Co-Authored-By line.
@@ -16,6 +16,14 @@ You are on the branch {{branch}}. The base branch is origin/{{defaultBranch}}.
 - Before the end of your work, run: /work/in/check.sh. It must exit with code 0. The factory runs it again after your run.
 {{/hasCheck}}
 - Optional: /work/out/evidence.md: the evidence of your checks in Markdown, for example a table. The PR shows it.
+{{#hasPrReview}}
+The PR is open, and a reviewer selected "Request changes". Do the changes of /work/in/pr-review.json on the same branch.
+- The review text and the threads have priority over the spec. Do not change other things.
+- A thread can be a question or a remark with no change. Then change nothing for it, and answer it.
+- A thread with "earlier": true is an open thread of an earlier review. Do it only if it is not done yet.
+- /work/out/replies.json: one reply for each thread: [{"id": 123, "reply": "Renamed helper to parseInput."}].
+  Write what you changed, or why you did not change the code. The factory posts each reply in the thread.
+{{/hasPrReview}}
 {{#isFixRound}}
 This is fix round {{round}}. Fix the findings in /work/in/findings.json. Do not change other things.
 {{/isFixRound}}

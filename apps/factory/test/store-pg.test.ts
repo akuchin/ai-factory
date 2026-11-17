@@ -35,6 +35,7 @@ const start = async (taskId: number, model: string | null = null) => {
     step: 'code',
     role: 'code',
     round: 0,
+    prRound: 0,
     attempt: 1,
     agent: 'simulated',
     modelTier: 'base',
@@ -318,6 +319,76 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         'The agent gave no reply to this comment.',
       ]);
       expect((await byId(other.id)).get(stranger.id)).toMatchObject({ state: 'open', reply: null });
+    });
+  });
+
+  describe('PR rounds', () => {
+    const round = (reviewId: number) => ({
+      reviews: [{ id: reviewId, author: 'alice', body: 'Fix', url: null, submittedAt: null }],
+      comments: [
+        { id: 101, reviewId, path: 'a.ts', line: 3, author: 'alice', body: 'Rename', earlier: false },
+        { id: 90, reviewId: 1, path: null, line: null, author: 'bob', body: 'Old', earlier: true },
+      ],
+    });
+
+    it('P1: saves a round, the input of the agent, the replies, and the posted replies', async () => {
+      const t = await newTask();
+      const run = await start(t.id);
+      await db.store.startPrRound(t.id, 1, round(55));
+      const task = await db.store.getTask(t.id);
+      expect([task?.prRound, task?.prReviewId]).toEqual([1, 55]);
+      const input = await db.store.prReviewInput(t.id, 1);
+      expect(input.reviews).toEqual([{ id: 55, author: 'alice', body: 'Fix' }]);
+      expect(input.comments.map((c) => [c.id, c.earlier])).toEqual([
+        [101, false],
+        [90, true],
+      ]);
+      await db.store.savePrReplies(t.id, 1, run, new Map([[101, 'Renamed.']]));
+      await db.store.markPrReplied(t.id, 1, 90);
+      expect(await db.store.unpostedPrReplies(t.id, 1)).toEqual([{ id: 101, reply: 'Renamed.' }]);
+      const [dto] = await db.store.listPrReviews(t.id);
+      expect(dto).toMatchObject({ id: 55, prRound: 1, author: 'alice' });
+      expect(dto!.comments.map((c) => [c.id, c.reply, c.repliedAt !== null])).toEqual([
+        [101, 'Renamed.', false],
+        [90, null, true],
+      ]);
+    });
+
+    it('P2: the same thread in the next round is a new row, and pr_review_id does not go down', async () => {
+      const t = await newTask();
+      await db.store.startPrRound(t.id, 1, round(55));
+      await db.store.startPrRound(t.id, 2, { ...round(40), reviews: [{ ...round(40).reviews[0]!, id: 40 }] });
+      expect((await db.store.getTask(t.id))?.prReviewId).toBe(55);
+      expect((await db.store.prReviewInput(t.id, 2)).comments).toHaveLength(2);
+    });
+
+    it('P3: follows pr_ready and a recent pr_closed, not a merge or an old close', async () => {
+      const ready = await newTask();
+      const closed = await newTask();
+      const old = await newTask();
+      const merged = await newTask();
+      for (const t of [ready, closed, old, merged]) await set(t.id, 'pr_ready', null);
+      await set(closed.id, 'pr_closed', null, true);
+      await set(old.id, 'pr_closed', null, true);
+      await db.store.setPrEnd(closed.id, { mergedAt: null, closedAt: new Date() });
+      await db.store.setPrEnd(old.id, { mergedAt: null, closedAt: new Date(Date.now() - 20 * 86400_000) });
+      await db.store.setPrEnd(merged.id, { mergedAt: new Date(), closedAt: new Date() });
+      const ids = (await db.store.listFollowedPrs(REPO)).map((p) => p.taskId);
+      expect(ids).toEqual(expect.arrayContaining([ready.id, closed.id]));
+      expect(ids).not.toContain(old.id);
+      expect(ids).not.toContain(merged.id);
+    });
+
+    it('P4: keeps the commit of the last push for each repository', async () => {
+      const t = await newTask();
+      expect(await db.store.pushedSha(t.id, null)).toBeNull();
+      await db.store.setPushedSha(t.id, null, 'abc');
+      await db.store.setTaskRepoBranch(t.id, 'test/extra', 'factory/1', 'def');
+      await db.store.setPushedSha(t.id, 'test/extra', 'def');
+      expect([await db.store.pushedSha(t.id, null), await db.store.pushedSha(t.id, 'test/extra')]).toEqual([
+        'abc',
+        'def',
+      ]);
     });
   });
 });

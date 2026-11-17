@@ -27,6 +27,10 @@ export interface StepInput {
   taskId: number;
   step: PipelineStep;
   round: number;
+  /** 0 before the first "Request changes" review of the PR. */
+  prRound?: number;
+  /** Code step: the first run of a PR round gets the review. */
+  prReview?: boolean;
   findings: Finding[];
   specMode?: SpecMode;
   /** Code step after "Continue". */

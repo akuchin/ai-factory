@@ -233,18 +233,28 @@ export class GitMirror {
     });
   }
 
-  /**
-   * The push uses `--force` because the factory owns the task branch. A person must not push to it:
-   * the mirror is the source of the branch, and the next push removes the commits of a person.
-   * See "Repository transfer" in `docs/DECISIONS.md`.
-   */
-  push(r: MirrorRepo, branch: string): Promise<void> {
+  /** null: the branch does not exist on GitHub. */
+  remoteSha(r: MirrorRepo, branch: string): Promise<string | null> {
     return this.serial(r.repo, async () => {
-      await this.git(
-        this.path(r.repo),
-        ['push', '--quiet', '--force', 'origin', `refs/heads/${branch}:refs/heads/${branch}`],
-        await this.authEnv(r),
-      );
+      const dir = await this.ensure(r);
+      const out = await this.git(dir, ['ls-remote', 'origin', `refs/heads/${branch}`], await this.authEnv(r));
+      return out.split(/\s+/)[0] || null;
+    });
+  }
+
+  /**
+   * The mirror is the source of the task branch, so the push replaces the remote branch.
+   * With `lease`, Git refuses the push if the remote branch is not at this commit: a person pushed to it after the
+   * factory. With no lease, the push overwrites the branch. Returns the pushed commit.
+   * See "Push of the task branch" in `docs/DECISIONS.md`.
+   */
+  push(r: MirrorRepo, branch: string, lease?: string): Promise<string> {
+    return this.serial(r.repo, async () => {
+      const ref = `refs/heads/${branch}`;
+      const force = lease === undefined ? '--force' : `--force-with-lease=${ref}:${lease}`;
+      const dir = this.path(r.repo);
+      await this.git(dir, ['push', '--quiet', force, 'origin', `${ref}:${ref}`], await this.authEnv(r));
+      return this.git(dir, ['rev-parse', ref]);
     });
   }
 }

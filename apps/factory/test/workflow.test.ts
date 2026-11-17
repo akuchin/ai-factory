@@ -9,6 +9,8 @@ import type { StepInput, StepResult } from '../src/temporal/activities';
 import {
   approveSpecSignal,
   cancelSignal,
+  type PrEvent,
+  prEventSignal,
   requestChangesSignal,
   resolveProblemSignal,
   retrySignal,
@@ -45,7 +47,8 @@ type Signal =
   | 'cancel'
   | 'requestChanges'
   | { approve: number }
-  | { resolve: 'change_spec' | 'continue'; instruction?: string };
+  | { resolve: 'change_spec' | 'continue'; instruction?: string }
+  | { pr: PrEvent };
 
 interface Driver {
   signal: (s: Signal) => Promise<void>;
@@ -64,6 +67,12 @@ async function runWorkflow(
     prErrors?: number;
     slowState?: TaskState;
     acceptRecommended?: boolean;
+    /** Default true: the harness merges the PR at the end, so the workflow ends. */
+    autoMerge?: boolean;
+    /** The PR step finds a push of a person this number of times. */
+    prConflicts?: number;
+    /** The PR step of a PR round finds the PR in this state. */
+    prEnded?: 'merged' | 'closed';
   } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number }[] = [];
@@ -77,6 +86,9 @@ async function runWorkflow(
   let specVersion = 0;
   let pipelineErrors = opts.pipelineErrors ?? 0;
   let prErrors = opts.prErrors ?? 0;
+  let prConflicts = opts.prConflicts ?? 0;
+  const prCalls: { prRound?: number; overwrite?: boolean }[] = [];
+  const prRounds: { prRound: number; reviewIds: number[] }[] = [];
   let slowPending = opts.slowState !== undefined;
   const pipeline: Pipeline = { ...defaultPipeline('simulated'), specApproval: 'auto', ...opts.pipeline };
 
@@ -94,7 +106,13 @@ async function runWorkflow(
           await new Promise((r) => setTimeout(r, 500));
         }
       },
-      async openPullRequest(i: { draft: boolean }) {
+      async openPullRequest(i: { draft: boolean; prRound?: number; overwrite?: boolean }) {
+        prCalls.push({ prRound: i.prRound, overwrite: i.overwrite });
+        if (prConflicts > 0 && !i.overwrite) {
+          prConflicts--;
+          return { note: 'conflict', conflict: 'The task branch has commits that the factory did not push.' };
+        }
+        if (opts.prEnded && i.prRound) return { note: 'ended', ended: opts.prEnded };
         if (prErrors > 0) {
           prErrors--;
           throw ApplicationFailure.nonRetryable('Resource not accessible by personal access token');
@@ -117,6 +135,10 @@ async function runWorkflow(
         accepts++;
         return { accepted: opts.acceptRecommended ?? true };
       },
+      async startPrRound(i: { prRound: number; reviewIds: number[] }) {
+        prRounds.push({ prRound: i.prRound, reviewIds: i.reviewIds });
+        return { reviewers: ['alice'], comments: 1 };
+      },
       async recordDecision(d: { action: string; instruction: string | null; specChanges: number }) {
         decisions.push(d);
       },
@@ -134,6 +156,7 @@ async function runWorkflow(
   });
 
   const workflowId = `wf-${taskQueue}`;
+  let autoMerged = false;
   const result = await worker.runUntil(async () => {
     const handle = await env.client.workflow.start(taskWorkflow, { taskQueue, workflowId, args: [{ taskId: 1 }] });
     if (drive) {
@@ -144,6 +167,7 @@ async function runWorkflow(
           if (s === 'cancel') return handle.signal(cancelSignal);
           if (s === 'requestChanges') return handle.signal(requestChangesSignal);
           if ('approve' in s) return handle.signal(approveSpecSignal, { version: s.approve });
+          if ('pr' in s) return handle.signal(prEventSignal, s.pr);
           return handle.signal(resolveProblemSignal, { action: s.resolve, instruction: s.instruction ?? null });
         },
         accepts: () => accepts,
@@ -155,9 +179,36 @@ async function runWorkflow(
         },
       });
     }
+    // Do not wait for the result before the merge: with no timer, the test server skips time to the timeout.
+    if (opts.autoMerge ?? true) {
+      for (let i = 0; i < 400; i++) {
+        const last = states.at(-1)?.state;
+        if (last === 'pr_ready') {
+          autoMerged = true;
+          await handle.signal(prEventSignal, { kind: 'merged' });
+          break;
+        }
+        if (last === 'cancelled' || last === 'merged' || last === 'pr_closed') break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    }
     return handle.result();
   });
-  return { result, states: states.map((s) => s.state), calls, counts, commits, decisions, approvals, accepts };
+  const seen = states.map((s) => s.state);
+  // The merge of the harness is not a part of the case.
+  if (autoMerged && seen.at(-1) === 'merged') seen.pop();
+  return {
+    result,
+    states: seen,
+    calls,
+    counts,
+    commits,
+    decisions,
+    approvals,
+    accepts,
+    prCalls,
+    prRounds,
+  };
 }
 
 // The gate cases (spec approval, round limit, protected files, blocked run, old approval) are in .ai-factory/gates/.
@@ -167,7 +218,7 @@ describe('taskWorkflow', () => {
     expect(states).toEqual(['queued', 'spec_running', 'coding', 'reviewing', 'pr_ready']);
     expect(counts).toEqual({ spec: 1, code: 1, review: 1, qa: 1 });
     expect(commits).toEqual([1]);
-    expect(result).toEqual({ draft: false, rounds: 0, openFindings: 0 });
+    expect(result).toEqual({ draft: false, rounds: 0, openFindings: 0, merged: true, prRounds: 0 });
   });
 
   it('sends blocking findings back to the code step', async () => {
@@ -357,7 +408,14 @@ describe('spec approval with open questions', () => {
   });
 
   it('takes the recommended options after the timeout', async () => {
-    const { states, approvals, accepts } = await runWorkflow({ spec: withQuestions(2) }, undefined, questions(30));
+    const { states, approvals, accepts } = await runWorkflow(
+      { spec: withQuestions(2) },
+      async ({ waitState }) => {
+        await waitState('spec_review');
+        await env.sleep('31 minutes');
+      },
+      questions(30),
+    );
     expect(states).toContain('spec_review');
     expect(accepts).toBe(1);
     expect(approvals).toEqual(['timeout']);
@@ -507,5 +565,154 @@ describe('check of the project', () => {
     const check = { script: 'exit 0', source: 'command', maxSeconds: 60 };
     const { calls } = await runWorkflow({}, undefined, { pipeline: { check } });
     expect(calls.find((c) => c.step.role === 'code')!.check).toEqual(check);
+  });
+});
+
+describe('taskWorkflow after the PR', () => {
+  const review = (...reviewIds: number[]): Signal => ({ pr: { kind: 'review', reviewIds } });
+
+  it('does a PR round after "Request changes" and ends at the merge', async () => {
+    const { result, states, calls, prCalls, prRounds } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal(review(7));
+        await waitState('pr_ready', 2);
+        await signal({ pr: { kind: 'merged' } });
+      },
+      { autoMerge: false },
+    );
+    expect(states.slice(-5)).toEqual(['pr_ready', 'coding', 'reviewing', 'pr_ready', 'merged']);
+    expect(prRounds).toEqual([{ prRound: 1, reviewIds: [7] }]);
+    const codes = calls.filter((c) => c.step.role === 'code');
+    expect(codes).toHaveLength(2);
+    expect(codes[1]).toMatchObject({ prRound: 1, prReview: true, round: 0, findings: [] });
+    expect(codes[0]!.prReview).toBeUndefined();
+    // The spec does not run again.
+    expect(calls.filter((c) => c.step.role === 'spec')).toHaveLength(1);
+    expect(calls.filter((c) => c.step.role === 'review').at(-1)!.prRound).toBe(1);
+    expect(prCalls.map((c) => c.prRound)).toEqual([0, 1]);
+    expect(result).toMatchObject({ merged: true, prRounds: 1 });
+  });
+
+  it('gives the review only to the first code run of the PR round', async () => {
+    const { calls } = await runWorkflow(
+      { review: (i) => ok('review', i.prRound === 1 && i.round === 0 ? [blocking] : []) },
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal(review(7));
+        await waitState('pr_ready', 2);
+      },
+    );
+    const codes = calls.filter((c) => c.step.role === 'code' && c.prRound === 1);
+    expect(codes.map((c) => [c.round, c.prReview ?? false])).toEqual([
+      [0, true],
+      [1, false],
+    ]);
+  });
+
+  it('ignores a review that it took before', async () => {
+    const { prRounds } = await runWorkflow({}, async ({ signal, waitState }) => {
+      await waitState('pr_ready');
+      await signal(review(7));
+      await waitState('pr_ready', 2);
+      await signal(review(7));
+      await signal(review(5, 9));
+      await waitState('pr_ready', 3);
+    });
+    expect(prRounds).toEqual([
+      { prRound: 1, reviewIds: [7] },
+      { prRound: 2, reviewIds: [9] },
+    ]);
+  });
+
+  it('ignores a review during the work and a reopen of an open PR', async () => {
+    const slowCode = async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      return ok('code');
+    };
+    const { prRounds, states } = await runWorkflow({ code: slowCode }, async ({ signal, waitState }) => {
+      await waitState('coding');
+      await signal(review(3));
+      await waitState('pr_ready');
+      await signal({ pr: { kind: 'reopened' } });
+    });
+    expect(prRounds).toEqual([]);
+    expect(states.filter((s) => s === 'coding')).toHaveLength(1);
+  });
+
+  it('waits after a close and ends when nobody reopens the PR in time', async () => {
+    const { result, states } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal({ pr: { kind: 'closed' } });
+        await waitState('pr_closed');
+        await env.sleep('3 days');
+      },
+      { autoMerge: false, pipeline: { prClosedDays: 2 } },
+    );
+    expect(states.slice(-3)).toEqual(['pr_ready', 'pr_closed', 'pr_closed']);
+    expect(result).toMatchObject({ merged: false, prRounds: 0 });
+  });
+
+  it('comes back after a reopen and takes a new review', async () => {
+    const { prRounds, states } = await runWorkflow({}, async ({ signal, waitState }) => {
+      await waitState('pr_ready');
+      await signal({ pr: { kind: 'closed' } });
+      await waitState('pr_closed');
+      // A review of a closed PR does not start a round.
+      await signal(review(4));
+      await signal({ pr: { kind: 'reopened' } });
+      await waitState('pr_ready', 2);
+      await signal(review(4));
+      await waitState('pr_ready', 3);
+    });
+    expect(prRounds).toEqual([{ prRound: 1, reviewIds: [4] }]);
+    expect(states).toContain('pr_closed');
+  });
+
+  it('fails at the limit of PR rounds and gives one more round after retry', async () => {
+    const { prRounds, states } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal(review(1));
+        await waitState('pr_ready', 2);
+        await signal(review(2));
+        await waitState('failed');
+        await signal('retry');
+        await waitState('pr_ready', 3);
+      },
+      { pipeline: { maxPrRounds: 1 } },
+    );
+    expect(prRounds.map((r) => r.prRound)).toEqual([1, 2]);
+    expect(states.filter((s) => s === 'failed')).toHaveLength(1);
+  });
+
+  it('waits for a person when the branch has foreign commits, and overwrites after retry', async () => {
+    const { states, prCalls } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('failed');
+        await signal('retry');
+      },
+      { prConflicts: 1 },
+    );
+    expect(prCalls.map((c) => c.overwrite)).toEqual([false, true]);
+    expect(states.slice(-3)).toEqual(['reviewing', 'failed', 'pr_ready']);
+  });
+
+  it('ends without a wait when the PR merged during the PR round', async () => {
+    const { states, result } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal(review(1));
+      },
+      { autoMerge: false, prEnded: 'merged' },
+    );
+    expect(result).toMatchObject({ merged: true, prRounds: 1 });
+    expect(states.slice(-3)).toEqual(['coding', 'reviewing', 'merged']);
   });
 });

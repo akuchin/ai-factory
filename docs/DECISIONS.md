@@ -84,7 +84,7 @@ Decision: the new mode `specApproval: questions`. `manual` stays the default. `d
 - The task records how the spec was approved: `person`, `auto`, `no_questions`, or `timeout` (the column `tasks.approved_spec_by`). The dashboard and the PR show it. The PR has the section "Answers to the open questions".
 - The workflow uses a Temporal timer (`condition` with a timeout). The timer continues after a restart of the factory.
 
-The next stages (the reaction to the PR, the triage of the review comments, and a GitHub App) are not decided yet.
+The next stages: the GitHub App is in "GitHub App access", the reaction to the PR is in "PR rounds". The triage of the review comments is not decided yet.
 
 ### Spec format and view
 
@@ -189,8 +189,8 @@ The board has two views. A switch at the top of the board selects the view. The 
 - "Inbox" is the default view. It has three sections:
   1. "Needs you": the tasks in `spec_review`, `needs_spec_change`, `failed` and `stopped`. Each card shows the reason and the next action ("Review spec", "Decide", "Retry").
   2. "In progress": four lanes, "Queued", "Spec", "Coding" and "Review & QA". The cards are small. A live task shows its run time and cost.
-  3. "Done": a table of the tasks in `pr_ready`. The table shows 5 rows first. The cancelled tasks are hidden. A check box shows them.
-- "Table" shows all tasks in one list. Filter tabs select a group: "All", "Needs you", "In progress", "PR ready", "Cancelled". Each row shows the pipeline stage as a bar with 6 parts and one action button. The tasks that wait for a person are at the top.
+  3. "Done": a table of the tasks in `pr_ready`, `pr_closed` and `merged`. The table shows 5 rows first. The cancelled tasks are hidden. A check box shows them.
+- "Table" shows all tasks in one list. Filter tabs select a group: "All", "Needs you", "In progress", "Done", "Cancelled". Each row shows the pipeline stage as a bar with 6 parts and one action button. The tasks that wait for a person are at the top.
 
 Reason: the old board had 8 columns of the same width. Most columns were empty, and the tasks that wait for a person looked the same as the other tasks.
 
@@ -235,7 +235,8 @@ Reason: the old board had 8 columns of the same width. Most columns were empty, 
 
 ## Not in the first version
 
-- Reaction to review comments and failed CI. The planned behavior: the factory creates a new task for the fix.
+- Reaction to failed CI.
+- The reaction to a "Request changes" review of the PR was here as "the factory creates a new task for the fix". On 2026-11-17 it changed: the same task does a PR round. See "PR rounds".
 - Jira.
 - A second agent, for example GitHub Copilot. The `Agent` interface exists from the first version. Copilot CLI was added on 2026-11-16.
 
@@ -582,7 +583,9 @@ The Temporal workflow owns the state. The database keeps a copy for the dashboar
 | `coding` | `factory-coding` | The agent writes the code and the tests. |
 | `reviewing` | `factory-review` | The review agent and the QA agent check the code. |
 | `needs_spec_change` | `factory-needs-spec-change` | The agent found a blocking problem in the spec. |
-| `pr_ready` | `factory-pr-ready` | The PR is open. |
+| `pr_ready` | `factory-pr-ready` | The PR is open. The task waits for the merge, the close, or a "Request changes" review. |
+| `pr_closed` | `factory-pr-closed` | The PR is closed with no merge. The task waits `prClosedDays` for a reopen. |
+| `merged` | `factory-merged` | The PR is merged. This state is final. |
 | `stopped` | `factory-stopped` | A person stopped the task. |
 | `failed` | `factory-failed` | A step failed. |
 | `cancelled` | `factory-cancelled` | The task is cancelled. This state is final. |
@@ -675,10 +678,9 @@ sequenceDiagram
 - A `code` run succeeds if this run made new commits, or if the task branch of a repository had commits before the run. A fix round with no new commits is not a failure when the branch already has work. The code names this check `branchHasCommits`. Date: 2026-11-16. Issue: #40.
   - A stricter rule (only new commits count) is possible. It is not selected now, because the refactor of #40 must not change the behavior.
 - The factory owns the task branch `factory/<issue number>` and pushes it with `--force`. Date: 2026-11-16. Issue: #14.
-  - A person must not push to this branch. The next push of the factory removes the commits of a person with no warning.
+  - A person must not push to this branch. Since 2026-11-17 the factory stops before it removes the commits of a person. See "Push of the task branch" in "PR rounds".
   - Reason: the mirror is the source of the branch. The factory does not fetch the task branch back from GitHub.
-  - A person who wants a change writes a spec comment or an instruction in the dashboard, or a comment on the PR. After the merge or close of the PR, the person can make their own branch.
-  - A push that refuses to overwrite the commits of a person is not selected. See `docs/ALTERNATIVES.md`.
+  - A person who wants a change writes a spec comment or an instruction in the dashboard, or a "Request changes" review on the PR. After the merge or close of the PR, the person can make their own branch.
 
 ### Docker runner
 
@@ -823,7 +825,8 @@ Decided on 2026-11-16. The author tested Copilot CLI 1.0.112 in `factory/agent-b
 ### GitHub writes
 
 - The setting `github.write` turns the writes on. The default is `false`: the factory only reads GitHub.
-- The GitHub client sends only the write requests in a fixed list: labels, issue comments, and the create and update of a PR. It refuses all other write requests.
+- The GitHub client sends only the write requests in a fixed list: labels, issue comments, the create and update of a PR, a reply in a review thread, and a review request. It refuses all other write requests.
+- GraphQL sends each request as a `POST /graphql`. The client lets through only a query, not a mutation. The factory reads the review threads with GraphQL, because the REST API has no "resolved" state of a thread.
 - The issue has one status label at a time. The factory removes its other status labels. The label `factory` stays.
 - The factory adds a comment to the issue when a step fails and when it opens a PR. Each comment has the link to the task page.
 - An error of a label or a comment does not stop the task. The factory writes it to its log.
@@ -1037,6 +1040,7 @@ Results:
 - `sim:check`: the check fails in the first round.
 - `sim:questions`: spec version 1 has two open questions. A revision has no questions. Added on 2026-11-17.
 - `sim:specfail`: the first spec run fails. Added on 2026-11-15 to test the spec rework cause "Retry after failed".
+- `sim:prreview`: a task with a simulated PR gets one "Request changes" review with two threads. One thread is a question. Added on 2026-11-17.
 
 ### Deployment of stage 3
 
@@ -1107,6 +1111,87 @@ Nice to have, not necessary:
 
 The current level is enough for the pet project and for public repositories. Examine the list again before the corporate version.
 
+## PR rounds
+
+Date: 2026-11-17. Status: decision. Stage 2 of the plan "less waiting for a person on small issues". It needs a GitHub App (see "GitHub App access"): the author of a PR cannot select "Request changes" on their own PR.
+
+The problem: a fix after the PR review needed a new task. The PR, the branch, and the history of the task did not continue.
+
+Decision: the task continues after the PR. A "Request changes" review of the PR starts a PR round in the same task, branch, and PR.
+
+```mermaid
+stateDiagram-v2
+    pr_ready --> merged: merge
+    pr_ready --> pr_closed: close with no merge
+    pr_closed --> pr_ready: reopen in prClosedDays
+    pr_closed --> merged: merge
+    pr_closed --> [*]: no reopen in prClosedDays
+    pr_ready --> coding: "Request changes", PR round + 1
+    coding --> reviewing
+    reviewing --> pr_ready: push, replies, review request
+    merged --> [*]
+```
+
+### Signals
+
+- The poller reads the PR of each task in `pr_ready` and `pr_closed`. It sends the signal `prEvent` to the workflow: `merged`, `closed`, `reopened`, or `review` with the IDs of the new reviews.
+- The workflow takes only the events that it waits for. In `pr_ready`: `merged`, `closed`, `review`. In `pr_closed`: `merged`, `reopened`. A review during a PR round has no effect. The next poll after the round sends it again.
+- A close with no merge means "not necessary", not "change it". The task goes to `pr_closed` and waits `prClosedDays` (default 14) with a Temporal timer. To continue, a person reopens the PR and selects "Request changes".
+- After `prClosedDays` with no reopen, the workflow ends. The poller stops to follow the PR. A later reopen has no effect: a person adds the label again for a new task. Reason: less code, and the poller does not start closed workflows again.
+- "Approve" and "Comment" start nothing. The factory does not take the comments of a "Comment" review before a "Request changes": a reviewer can write the comments in parts.
+- The task keeps the ID of the last review that the workflow took (`tasks.pr_review_id`). The poller sends only `CHANGES_REQUESTED` reviews with a larger ID. The workflow also keeps the ID, so a repeated signal starts no second round.
+- Two reviews before one poll go to one PR round.
+- A task with no running workflow (for example, a task from before this change) gets no signal. The log tells it one time. The lead time still ends at the merge.
+
+### Who can start a PR round
+
+- The factory takes a review only from a person with `author_association` `OWNER`, `MEMBER`, or `COLLABORATOR`. In a public repository anybody can write a review, and the text goes to an agent (prompt injection). The log tells about an ignored review one time.
+- In a thread, the factory takes the first comment only from a trusted person. It takes the replies of trusted people and its own replies (they start with "AI Factory:").
+
+### Input of a PR round
+
+- The activity `startPrRound` reads the reviews and the review threads from GitHub and saves them (the tables `pr_reviews` and `pr_review_comments`, migration `0010`).
+- The input: the texts of the new reviews, the open threads of these reviews (file, line, text), and the open threads of earlier reviews (`earlier: true`).
+- The first code run of the round gets `/work/in/pr-review.json`. The review has priority over the spec. The agent writes one reply for each thread to `/work/out/replies.json`.
+- The spec does not change in a PR round. Then the usual review and QA run, with the fix rounds and `maxFixRounds`. The runs keep the PR round (`runs.pr_round`). The round counter starts again at 0.
+- If the code agent reports "blocked", the usual rules of `needs_spec_change` apply. "Change the spec" writes a new spec version, and the code step starts again with no PR review.
+- The triage of the review comments (code, test, spec, no change) is the next stage.
+
+### After the push
+
+- The factory replies in each thread: the reply of the agent, or a text that the agent gave no reply. It marks each posted reply (`replied_at`), so a repeated PR step does not reply two times.
+- It writes one comment on the PR with the summary of the round and the task link.
+- It requests a review again from each author of the reviews of the round. GitHub then shows that the PR waits for the reviewer.
+- An error of a reply, a comment, or a review request does not stop the task. The factory writes it to its log.
+- If a person merged or closed the PR during the round, the factory does not push. It does not open a new PR. The task goes to `merged` or `pr_closed`.
+
+### Limits
+
+- `maxPrRounds` in `pipeline.yaml` (default 3). A new review at the limit puts the task in `failed`. "Retry" gives one more PR round.
+- `prClosedDays` in `pipeline.yaml` (default 14).
+
+### Push of the task branch
+
+- The factory keeps the commit of its last push in each repository of the task (`tasks.pushed_sha`, `task_repos.pushed_sha`).
+- Before a push, it reads the remote branch (`git ls-remote`). If the remote branch is at another commit, a person pushed to it. The factory does not push. The task goes to `failed` with the two commits.
+  - "Retry" overwrites the branch with `--force`. "Cancel" stops the task. The branch on GitHub stays.
+- With no conflict, the push uses `--force-with-lease` with the commit that the factory read. A push of a person between the check and the push fails, and does not go away.
+- A branch that the factory did not push before has no check, as before this change.
+- The factory checks all repositories of the task before it pushes one. A conflict in one repository stops the push of all of them.
+
+### States and the dashboard
+
+- `pr_ready` is not final now. The new states are `pr_closed` and `merged`. See "Task states and status labels".
+- A PR round uses the states `coding` and `reviewing`. The board and the task page show "PR round N". Reason: Stop, Retry, the labels, and the board lanes work with no change.
+- "Cancel" works in `pr_ready`. The workflow then ends, and the PR stays.
+- The task page shows the reviews of each PR round, the threads, and the replies.
+
+### Deployment
+
+- The workflows of the active tasks continue with the new code. The commands before the PR step are the same. After the PR step, the new code waits for the PR.
+- The workflows of the tasks in `pr_ready` from before this change are closed. They get no PR round.
+- The gate harness `.ai-factory/gates/harness.ts` waited for the end of the workflow at `pr_ready`. Only a person changes it: the harness now merges the PR in `result()`.
+
 ## Process facts and the Reports page
 
 Date: 2026-11-15.
@@ -1138,7 +1223,7 @@ Goal: find the bottleneck of the flow, and see if a change makes the flow better
 - The log gets no new row if the state and the step are the same as in the last row. A repeated activity then adds no row.
 - The log starts with migration 6. The spec facts have no data before this time. The page shows the start of the log.
 - The task has three new fields: `labeled_at`, `pr_merged_at`, and `pr_closed_at`.
-- After `pr_ready`, the poller reads the PR of the main repository on each poll. It stops after the merge or the close. The task state stays `pr_ready`.
+- After `pr_ready`, the poller reads the PR of the main repository on each poll. It stops after the merge, or `prClosedDays` after the close. Since 2026-11-17 the task goes to `merged` or `pr_closed`. See "PR rounds".
 
 ### Page
 
