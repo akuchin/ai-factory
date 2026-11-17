@@ -62,6 +62,16 @@ secrets:
 
 # Environment templates. "pnpm images" builds the images. The volumes keep the build caches on the runner host.
 environments:
+  # Rust apps on GPUI, for example akuchin/dataz. The Git checkouts keep gpui-component for its examples.
+  rust-gpui:
+    image: factory/agent-rust-gpui:1
+    volumes:
+      - name: factory-cache-rust-gpui
+        path: /cache
+      - name: factory-cargo-registry
+        path: /usr/local/cargo/registry
+      - name: factory-cargo-git
+        path: /usr/local/cargo/git
   rust-tauri:
     image: factory/agent-rust-tauri:1
     volumes:
@@ -92,6 +102,11 @@ environments:
 
 repositories:
   # Each repository sets one of the two: "app" (a name in github.apps) or "tokenEnv" (a fine-grained token).
+  - repo: akuchin/dataz
+    app: personal
+    label: factory
+    environment: rust-gpui
+
   - repo: akuchin/kknow
     app: personal
     label: factory
