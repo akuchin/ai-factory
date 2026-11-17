@@ -39,8 +39,8 @@ function fake(opts: { rows?: unknown[]; rowCount?: number; fail?: (text: string)
 
 describe('Store transactions', () => {
   const repos = [
-    { repo: 'a/a', label: 'a', tokenEnv: 'A' },
-    { repo: 'b/b', label: 'b', tokenEnv: 'B' },
+    { repo: 'a/a', label: 'a', auth: 'token A' },
+    { repo: 'b/b', label: 'b', auth: 'token B' },
   ];
 
   it('syncRepositories uses one transaction on one client', async () => {
@@ -100,7 +100,7 @@ describe('Store comment changes', () => {
 });
 
 describe('Store.transaction failure', () => {
-  const sync = (f: ReturnType<typeof fake>) => f.store.syncRepositories([{ repo: 'o/r', label: 'l', tokenEnv: 'T' }]);
+  const sync = (f: ReturnType<typeof fake>) => f.store.syncRepositories([{ repo: 'o/r', label: 'l', auth: 'token T' }]);
 
   it('T14: a rollback error does not hide the first error', async () => {
     const a = new Error('A');

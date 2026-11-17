@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GitError, GitMirror } from '../src/git/mirror';
 
-const R = { repo: 'o/r', tokenEnv: 'X' };
+const R = { repo: 'o/r', auth: { kind: 'token' as const, tokenEnv: 'X' } };
 const author = { name: 'T', email: 't@example.com' };
 let data: string;
 let mirror: GitMirror;

@@ -174,7 +174,11 @@ describe('PRs in more than one repository', () => {
   const MAIN = 'test/demo';
   const BASE = 'refs/remotes/origin/main';
   const author = { name: 'Test', email: 'test@example.com' };
-  const settings = (repo: string) => ({ repo, tokenEnv: 'TEST_GITHUB_TOKEN', label: 'factory' });
+  const settings = (repo: string) => ({
+    repo,
+    auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' },
+    label: 'factory',
+  });
 
   /** A branch of a "with" repository: with a commit, or at the tip of the default branch. */
   const withBranch = async (e: Env, repo: string, changed: boolean) => {

@@ -49,7 +49,7 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     TEST_COPILOT_SOURCE: 'fake-copilot-token',
   };
   const runner = new DockerRunner('test', 'local', 1, env);
-  const repoSettings = { repo: 'owner/demo', tokenEnv: 'TEST_GITHUB_TOKEN' };
+  const repoSettings = { repo: 'owner/demo', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
   let image: string;
   let agent: CopilotCliAgent;
 

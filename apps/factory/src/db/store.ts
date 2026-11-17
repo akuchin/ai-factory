@@ -138,13 +138,13 @@ export class Store {
     await this.pool.query('select pg_notify($1, $2)', [CHANGES_CHANNEL, message]);
   }
 
-  async syncRepositories(repos: { repo: string; label: string; tokenEnv: string }[]): Promise<void> {
+  async syncRepositories(repos: { repo: string; label: string; auth: string }[]): Promise<void> {
     await this.transaction(async (client) => {
       for (const r of repos) {
         await client.query(
-          `insert into repositories (repo, label, token_env) values ($1, $2, $3)
-           on conflict (repo) do update set label = excluded.label, token_env = excluded.token_env`,
-          [r.repo, r.label, r.tokenEnv],
+          `insert into repositories (repo, label, auth) values ($1, $2, $3)
+           on conflict (repo) do update set label = excluded.label, auth = excluded.auth`,
+          [r.repo, r.label, r.auth],
         );
       }
       await client.query('delete from repositories where not (repo = any($1))', [repos.map((r) => r.repo)]);
@@ -168,12 +168,12 @@ export class Store {
     await this.notify('repositories');
   }
 
-  async listRepositories(): Promise<Omit<RepositoryDto, 'tokenPresent'>[]> {
+  async listRepositories(): Promise<Omit<RepositoryDto, 'authPresent'>[]> {
     const { rows } = await this.pool.query<RepositoryRow>('select * from repositories order by repo');
     return rows.map((r) => ({
       repo: r.repo,
       label: r.label,
-      tokenEnv: r.token_env,
+      auth: r.auth,
       checks: r.checks,
       checkedAt: iso(r.checked_at),
       lastPollAt: iso(r.last_poll_at),
@@ -975,7 +975,7 @@ interface EnsuredTaskRow {
 interface RepositoryRow {
   repo: string;
   label: string;
-  token_env: string;
+  auth: string;
   checks: RepoCheck[];
   checked_at: Date | null;
   last_poll_at: Date | null;

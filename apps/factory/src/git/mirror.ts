@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { requireEnv } from '../env';
+import { type GitHubAuth, GitHubTokens } from '../github/auth';
 
 export const originRef = (branch: string) => `refs/remotes/origin/${branch}`;
 
 export interface MirrorRepo {
   repo: string;
-  tokenEnv: string;
+  auth: GitHubAuth;
 }
 
 /** exitCode is null when git did not start. */
@@ -40,6 +40,7 @@ export class GitMirror {
     private readonly env: NodeJS.ProcessEnv = process.env,
     /** Tests use a local folder. */
     private readonly remoteUrl: (repo: string) => string = (repo) => `https://github.com/${repo}.git`,
+    private readonly tokens: GitHubTokens = new GitHubTokens(env),
   ) {}
 
   path(repo: string): string {
@@ -55,8 +56,8 @@ export class GitMirror {
   }
 
   /** The token goes to Git as an HTTP header in the environment. It is not in the arguments or in a file. */
-  private authEnv(r: MirrorRepo): NodeJS.ProcessEnv {
-    const token = requireEnv(this.env, r.tokenEnv);
+  private async authEnv(r: MirrorRepo): Promise<NodeJS.ProcessEnv> {
+    const token = await this.tokens.token(r.repo, r.auth);
     const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
     return {
       GIT_CONFIG_COUNT: '1',
@@ -102,7 +103,7 @@ export class GitMirror {
   fetch(r: MirrorRepo): Promise<{ defaultBranch: string; baseSha: string }> {
     return this.serial(r.repo, async () => {
       const dir = await this.ensure(r);
-      const env = this.authEnv(r);
+      const env = await this.authEnv(r);
       const head = await this.git(dir, ['ls-remote', '--symref', 'origin', 'HEAD'], env);
       const defaultBranch = /ref: refs\/heads\/(\S+)\s+HEAD/.exec(head)?.[1];
       if (!defaultBranch) throw new Error(`Cannot find the default branch of ${r.repo}.`);
@@ -242,7 +243,7 @@ export class GitMirror {
       await this.git(
         this.path(r.repo),
         ['push', '--quiet', '--force', 'origin', `refs/heads/${branch}:refs/heads/${branch}`],
-        this.authEnv(r),
+        await this.authEnv(r),
       );
     });
   }

@@ -5,6 +5,8 @@ description: Make a fine-grained GitHub token for one repository of AI Factory (
 
 # Token for a factory repository
 
+A GitHub App is the first choice: see the skill `github-app`. Use a token when the owner of the repository does not permit an App.
+
 GitHub has no API that makes a fine-grained personal access token. `gh` cannot make one.
 This skill opens the GitHub form with all values filled from the URL: the name, the description,
 the owner, the expiry, and the permissions Contents, Pull requests, Issues (read and write).
@@ -20,7 +22,7 @@ The script takes the token from the clipboard, checks it, saves it, and clears t
 The script is `.agents/skills/repo-token/scripts/repo-token.sh`. Run it from the repository root.
 
 1. The variable name: the script takes `tokenEnv` from `factory.yaml` if the repository is there.
-   Else the default is `<REPO>_GITHUB_TOKEN`. Give `ENV_NAME` only for a different name.
+   Else the default is `<REPO>_GITHUB_TOKEN`. A repository with `app` in `factory.yaml` needs no token. Give `ENV_NAME` only for a different name.
 2. Open the form:
 
    ```sh

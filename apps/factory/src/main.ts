@@ -10,6 +10,7 @@ import { migrate } from './db/migrations';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
 import { GitMirror } from './git/mirror';
+import { describeAuth, GitHubTokens } from './github/auth';
 import { GitHubClient } from './github/github';
 import { startHttpServer } from './http/server';
 import { PromptService } from './prompts/service';
@@ -37,23 +38,25 @@ async function retry<T>(what: string, fn: () => Promise<T>, attempts = 60): Prom
 async function main() {
   const config = loadConfig();
   log('main', `Repositories: ${config.repositories.map((r) => r.repo).join(', ')}`);
+  const tokens = new GitHubTokens();
   for (const r of config.repositories) {
-    if (!process.env[r.tokenEnv]) log('main', `Warning: ${r.tokenEnv} is not set. ${r.repo} cannot be polled.`);
+    const missing = tokens.missingEnv(r.auth);
+    if (missing) log('main', `Warning: ${missing} is not set. ${r.repo} cannot be polled.`);
   }
 
   const store = Store.connect(config.databaseUrl);
   await retry('PostgreSQL', () => migrate(store.pool));
-  await store.syncRepositories(config.repositories);
+  await store.syncRepositories(config.repositories.map((r) => ({ ...r, auth: describeAuth(r.auth) })));
 
   const redactor = new Redactor(config.secretEnvNames);
-  const github = new GitHubClient(config.github.write);
+  const github = new GitHubClient(config.github.write, tokens);
   const repoAgents = config.repositories.filter((r) => r.agent).map((r) => `${r.repo}: ${r.agent}`);
   log(
     'main',
     `Agent: ${config.agent}${repoAgents.length ? ` (${repoAgents.join(', ')})` : ''}. ` +
       `GitHub writes: ${config.github.write ? 'on' : 'off'}.`,
   );
-  const mirror = new GitMirror(config.dataDir);
+  const mirror = new GitMirror(config.dataDir, process.env, undefined, tokens);
   const runners: Runner[] = config.runners.map((r) =>
     r.type === 'docker' ? new DockerRunner(r.name, r.host, r.slots) : new SimulatedRunner(r.name, r.host, r.slots),
   );

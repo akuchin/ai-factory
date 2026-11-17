@@ -29,7 +29,7 @@ describe('loadConfig', () => {
       credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'],
       image: 'factory/agent-base:1',
     },
-    github: { write: false },
+    github: { write: false, apps: {} },
     simulation: { stepSeconds: 12 },
     temporal: { namespace: 'default', taskQueue: 'factory', uiUrl: 'http://localhost:8233' },
   };
@@ -153,10 +153,53 @@ repositories:
       - { repo: org/sandboxes, path: sbx, tokenEnv: SBX_TOKEN }
 `);
     expect(config.repositories[0]?.with).toEqual([
-      { repo: 'org/tools', path: 'tools', tokenEnv: 'MAIN_TOKEN' },
-      { repo: 'org/sandboxes', path: 'sbx', tokenEnv: 'SBX_TOKEN' },
+      { repo: 'org/tools', path: 'tools', auth: { kind: 'token', tokenEnv: 'MAIN_TOKEN' } },
+      { repo: 'org/sandboxes', path: 'sbx', auth: { kind: 'token', tokenEnv: 'SBX_TOKEN' } },
     ]);
     expect(config.secretEnvNames).toEqual(expect.arrayContaining(['MAIN_TOKEN', 'SBX_TOKEN']));
+  });
+
+  describe('GitHub access of each repository', () => {
+    const apps = `
+github:
+  apps:
+    personal: { appIdEnv: PERSONAL_APP_ID, privateKeyEnv: PERSONAL_APP_KEY }
+`;
+    const app = { kind: 'app', app: 'personal', appIdEnv: 'PERSONAL_APP_ID', privateKeyEnv: 'PERSONAL_APP_KEY' };
+
+    it('selects an App or a token for each repository and each "with" repository', () => {
+      const config = load(`${base}${apps}
+repositories:
+  - repo: org/main
+    app: personal
+    with:
+      - org/tools
+      - { repo: org/other, tokenEnv: OTHER_TOKEN }
+  - repo: org/old
+    tokenEnv: OLD_TOKEN
+`);
+      const [main, old] = config.repositories;
+      expect(main?.auth).toEqual(app);
+      expect(main?.with.map((w) => w.auth)).toEqual([app, { kind: 'token', tokenEnv: 'OTHER_TOKEN' }]);
+      expect(old?.auth).toEqual({ kind: 'token', tokenEnv: 'OLD_TOKEN' });
+      expect(config.secretEnvNames).toEqual(expect.arrayContaining(['PERSONAL_APP_KEY', 'OTHER_TOKEN', 'OLD_TOKEN']));
+      expect(config.secretEnvNames).not.toContain('PERSONAL_APP_ID');
+    });
+
+    it('refuses an unknown App, both kinds of access, and no access', () => {
+      expect(() => load(`${base}${apps}repositories:\n  - repo: org/one\n    app: work\n`)).toThrow(
+        /uses the app "work", but github.apps has no such app/,
+      );
+      expect(() =>
+        load(`${base}${apps}repositories:\n  - repo: org/one\n    app: personal\n    tokenEnv: ONE_TOKEN\n`),
+      ).toThrow(/has "tokenEnv" and "app"/);
+      expect(() => load(`${base}repositories:\n  - repo: org/one\n`)).toThrow(/has no GitHub access/);
+      expect(() =>
+        load(
+          `${base}repositories:\n  - repo: org/one\n    tokenEnv: T\n    with:\n      - { repo: org/two, app: x }\n`,
+        ),
+      ).toThrow(/org\/two uses the app "x"/);
+    });
   });
 
   it.each([

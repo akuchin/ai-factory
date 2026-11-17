@@ -60,6 +60,9 @@ export function usePostgres(): TestPostgres {
       url.pathname = `/${name}`;
       const storePool = new pg.Pool({ connectionString: url.toString() });
       const readPool = new pg.Pool({ connectionString: url.toString(), max: 2 });
+      // "drop database ... with (force)" can end a connection that the pool still closes. PostgreSQL then sends
+      // the error 57P01, and a pool with no "error" listener throws it outside of the tests.
+      for (const p of [storePool, readPool, admin]) p.on('error', () => undefined);
       cleanups.push(async () => {
         await storePool.end();
         await readPool.end();

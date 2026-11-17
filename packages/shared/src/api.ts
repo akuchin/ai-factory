@@ -180,8 +180,10 @@ export interface RepoCheck {
 export interface RepositoryDto {
   repo: string;
   label: string;
-  tokenEnv: string;
-  tokenPresent: boolean;
+  /** "token <variable>" or "app <name>". */
+  auth: string;
+  /** All variables of the access are set. */
+  authPresent: boolean;
   checks: RepoCheck[];
   checkedAt: string | null;
   lastPollAt: string | null;

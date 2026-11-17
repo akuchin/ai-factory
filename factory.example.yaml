@@ -41,8 +41,14 @@ copilot:
 github:
   # false: the factory only reads GitHub. The task branch stays in the factory.
   # true: the factory pushes the branch, opens the PR, and sets the status labels and comments.
-  # The token then needs Contents, Pull requests, and Issues with write access.
+  # The App or the token then needs Contents, Pull requests, and Issues with write access.
   write: false
+  # GitHub Apps by name. A repository selects one with "app". Write only the names of the variables:
+  # the App ID, and the private key (the PEM file, or the PEM file in base64 on one line).
+  apps:
+    personal:
+      appIdEnv: FACTORY_APP_ID
+      privateKeyEnv: FACTORY_APP_KEY
 
 # Project secrets: a name and a source. The values are not in this file, the repositories, or the database.
 # file: a path in the factory container. compose.yaml mounts $FACTORY_SECRETS_DIR (default ~/.ai-factory/secrets) on /secrets.
@@ -85,8 +91,9 @@ environments:
     docker: true
 
 repositories:
+  # Each repository sets one of the two: "app" (a name in github.apps) or "tokenEnv" (a fine-grained token).
   - repo: akuchin/kknow
-    tokenEnv: KKNOW_GITHUB_TOKEN
+    app: personal
     label: factory
     environment: rust-tauri
   # - repo: your-org/edge-tools

@@ -82,7 +82,7 @@ function setup(
       dashboardDir: opts.dashboardDir ?? '/no/such/dir',
       publicUrl: 'http://factory.test',
       temporal: { uiUrl: 'http://temporal.test', namespace: 'default' },
-      repositories: [{ repo: 'a/b' }],
+      repositories: [{ repo: 'a/b', auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } }],
     } as unknown as Config,
     store: asStore(store),
     temporal: temporal as unknown as Client,
@@ -348,16 +348,18 @@ describe('routes with a correct request', () => {
     expect(s.json().updatedAt).toBe('2026-11-16T10:00:00.000Z');
   });
 
-  it('T4: tokenPresent comes from the environment', async () => {
-    const store = { listRepositories: async () => [repositoryRow({ repo: 'a/b', tokenEnv: 'FACTORY_TEST_TOKEN_X' })] };
+  it('T4: authPresent comes from the environment', async () => {
+    const store = {
+      listRepositories: async () => [repositoryRow({ repo: 'a/b', auth: 'token FACTORY_TEST_TOKEN_X' })],
+    };
     const a = await setup({ store }).app;
     process.env.FACTORY_TEST_TOKEN_X = 'v';
     try {
-      expect((await get(a, '/api/repositories')).json()[0].tokenPresent).toBe(true);
+      expect((await get(a, '/api/repositories')).json()[0].authPresent).toBe(true);
     } finally {
       delete process.env.FACTORY_TEST_TOKEN_X;
     }
-    expect((await get(a, '/api/repositories')).json()[0].tokenPresent).toBe(false);
+    expect((await get(a, '/api/repositories')).json()[0].authPresent).toBe(false);
   });
 
   it('R13: /api/reports/flow gives a report, for all repositories and for one', async () => {

@@ -27,14 +27,14 @@ const TONE: Record<CheckStatus, string> = { ok: 'ok', fail: 'bad', note: 'info',
     <h1>Repositories</h1>
     <button :disabled="checking" @click="recheck">{{ checking ? 'Checking…' : 'Check again' }}</button>
   </div>
-  <p class="sub">The list comes from <code>factory.yaml</code>. Token values stay in environment variables.</p>
+  <p class="sub">The list comes from <code>factory.yaml</code>. Tokens and App keys stay in environment variables.</p>
   <p v-if="error" class="error-box">{{ error }}</p>
   <section v-for="r in repos" :key="r.repo" class="card repo">
     <div class="head">
       <h2><a :href="`https://github.com/${r.repo}`" target="_blank" rel="noopener">{{ r.repo }}</a></h2>
       <span class="sub">
-        label <code>{{ r.label }}</code> · token <code>{{ r.tokenEnv }}</code>
-        <span class="badge" :class="r.tokenPresent ? 'ok' : 'bad'">{{ r.tokenPresent ? 'set' : 'not set' }}</span>
+        label <code>{{ r.label }}</code> · <code>{{ r.auth }}</code>
+        <span class="badge" :class="r.authPresent ? 'ok' : 'bad'">{{ r.authPresent ? 'set' : 'not set' }}</span>
       </span>
     </div>
     <ul class="checks">

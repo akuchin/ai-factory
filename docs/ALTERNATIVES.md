@@ -292,7 +292,7 @@ Date: 2026-11-16. The selected design is in "Token of a repository" in `docs/DEC
 - An API or `gh` command that makes a fine-grained token. Not possible: GitHub has no such API.
 - A classic token. Not selected: a classic token gets access to all repositories of the account.
 - Browser automation of the full form. Not selected: GitHub can ask for the password or 2FA again (sudo mode), and the form changes. A person must still confirm.
-- A GitHub App with an installation token for each repository. Not selected now: it needs an app in each organization and an approval of an organization owner. Possible later, because it removes the manual tokens and the 50 token limit.
+- A GitHub App with an installation token for each repository. Not selected now: it needs an app in each organization and an approval of an organization owner. Possible later, because it removes the manual tokens and the 50 token limit. Note of 2026-11-17: selected as an option for each repository. See "GitHub App access" below.
 
 ## Docker in a run
 
@@ -373,3 +373,15 @@ Date: 2026-11-17.
 - A new spec run for each answer. Not selected: the spec follows the recommended options, so the recommended answers need no run. Only other answers start a revision.
 - Approval when the questions file is missing or not correct. Not selected: a lost file must not approve a spec. The spec waits for a person.
 - `questions` as the default mode. Not selected for now: some repositories (for example the Akamai repositories) need a person for each spec. The project selects the mode in `pipeline.yaml`.
+
+## GitHub App access
+
+Date: 2026-11-17. The selected design is in "GitHub App access" in `docs/DECISIONS.md`.
+
+- One App for all repositories, selected by the owner of the repository. Not selected: the rule is not visible in `factory.yaml`, and one owner cannot use an App for some repositories and a token for others.
+- A public App that each account can install. Not selected: anyone could install it, and the factory needs no such reach. A private App for each owner is enough.
+- `@octokit/auth-app`. Not selected: it adds several packages for a JWT and one POST request. The factory needs its own lookup of the installation for each repository and its own margin before the end of a token.
+- One installation token for all repositories of the installation. Not selected: the token could see the other repositories. A token for one repository keeps the old rule.
+- Webhooks of the App. Not selected: a webhook needs a public address. The factory still polls GitHub.
+- OAuth tokens of a user through the App. Not selected: the factory acts as itself, not as a person. This is open question 1.
+

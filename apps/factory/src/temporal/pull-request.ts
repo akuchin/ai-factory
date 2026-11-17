@@ -117,7 +117,7 @@ export async function openPullRequest(
   // The PR of the main repository lists the PRs of the "with" repositories, so they come first.
   for (const w of repo.with) {
     if (!withBranches.some((x) => x.repo === w.repo)) continue;
-    const pr = await pushAndUpsert(deps, { repo: w.repo, tokenEnv: w.tokenEnv, label: repo.label }, branch, {
+    const pr = await pushAndUpsert(deps, { repo: w.repo, auth: w.auth, label: repo.label }, branch, {
       title: task.title,
       draft: input.draft,
       skipEmpty: true,

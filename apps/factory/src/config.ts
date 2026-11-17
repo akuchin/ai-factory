@@ -4,6 +4,7 @@ import { parse } from 'yaml';
 import { MODEL_TIERS, type ModelTier, PROTECTED_DIRS } from '@ai-factory/shared';
 import { z } from 'zod';
 import { CLAUDE_TOKEN_ENV } from './agent/claude-code';
+import type { GitHubAuth } from './github/auth';
 import { errorMessage } from './util';
 import { AGENT_CREDENTIAL_VARS } from './agent/credentials';
 import { COPILOT_TOKEN_ENV } from './agent/copilot-cli';
@@ -20,10 +21,13 @@ const WithPath = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'use one folder name')
   // Stricter than PROTECTED_DIRS: all of .github/ is reserved, not only .github/workflows/.
   .refine((p) => !['.git', ...PROTECTED_TOP_DIRS].includes(p), 'this folder name is reserved');
-/** A second repository of a task: "owner/name", or an object with the folder and the token. */
+const AppName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes');
+/** A second repository of a task: "owner/name", or an object with the folder and the GitHub access. */
 const WithRepo = z.union([
-  RepoName.transform((repo) => ({ repo, path: undefined, tokenEnv: undefined })),
-  z.object({ repo: RepoName, path: WithPath.optional(), tokenEnv: EnvName.optional() }).strict(),
+  RepoName.transform((repo) => ({ repo, path: undefined, tokenEnv: undefined, app: undefined })),
+  z
+    .object({ repo: RepoName, path: WithPath.optional(), tokenEnv: EnvName.optional(), app: AppName.optional() })
+    .strict(),
 ]);
 
 export const SecretName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes');
@@ -114,6 +118,11 @@ const FileSchema = z.object({
        * true: the factory pushes the task branch, opens the PR, and sets the status labels and comments.
        */
       write: z.boolean().default(false),
+      /**
+       * GitHub Apps by name. A repository selects one with "app". The values stay in the variables:
+       * the App ID, and the private key (the PEM file, or the PEM file in base64 on one line).
+       */
+      apps: z.record(AppName, z.object({ appIdEnv: EnvName, privateKeyEnv: EnvName }).strict()).default({}),
     })
     .prefault({}),
   /**
@@ -157,7 +166,9 @@ const FileSchema = z.object({
     .array(
       z.object({
         repo: RepoName,
-        tokenEnv: EnvName,
+        /** Set one of the two: a variable with a fine-grained token, or the name of an App in github.apps. */
+        tokenEnv: EnvName.optional(),
+        app: AppName.optional(),
         label: z.string().min(1).default('factory'),
         /** The name of an environment template. Empty: the image of the agent. */
         environment: z.string().optional(),
@@ -202,11 +213,14 @@ export interface WithRepoConfig {
   repo: string;
   /** The folder in /work/repo. Default: the name of the repository. */
   path: string;
-  /** Default: tokenEnv of the main repository. */
-  tokenEnv: string;
+  /** Default: the access of the main repository. */
+  auth: GitHubAuth;
 }
 
-export type RepoConfig = Omit<FileConfig['repositories'][number], 'with'> & { with: WithRepoConfig[] };
+export type RepoConfig = Omit<FileConfig['repositories'][number], 'with' | 'tokenEnv' | 'app'> & {
+  auth: GitHubAuth;
+  with: WithRepoConfig[];
+};
 
 export interface Config extends Omit<FileConfig, 'repositories'> {
   repositories: RepoConfig[];
@@ -261,14 +275,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         throw bad(`the environment "${name}" must not set the variable ${v}.`);
     }
   }
-  const repositories: RepoConfig[] = parsed.data.repositories.map((r) => {
+  const resolveAuth = (repo: string, a: { tokenEnv?: string; app?: string }): GitHubAuth | null => {
+    if (a.tokenEnv && a.app) throw bad(`${repo} has "tokenEnv" and "app". Set only one.`);
+    if (a.tokenEnv) return { kind: 'token', tokenEnv: a.tokenEnv };
+    if (!a.app) return null;
+    const app = parsed.data.github.apps[a.app];
+    if (!app) throw bad(`${repo} uses the app "${a.app}", but github.apps has no such app.`);
+    return { kind: 'app', app: a.app, ...app };
+  };
+  const repositories: RepoConfig[] = parsed.data.repositories.map(({ tokenEnv, app, ...r }) => {
     if (r.environment && !parsed.data.environments[r.environment]) {
       throw bad(`the environment "${r.environment}" of ${r.repo} does not exist.`);
     }
+    const auth = resolveAuth(r.repo, { tokenEnv, app });
+    if (!auth) throw bad(`${r.repo} has no GitHub access. Set "app" or "tokenEnv".`);
     const withRepos = r.with.map((w) => ({
       repo: w.repo,
       path: w.path ?? w.repo.split('/')[1] ?? '',
-      tokenEnv: w.tokenEnv ?? r.tokenEnv,
+      auth: resolveAuth(w.repo, w) ?? auth,
     }));
     for (const w of withRepos) {
       if (w.repo === r.repo) throw bad(`${r.repo} is in its own "with" list.`);
@@ -280,7 +304,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (dupRepo) throw bad(`${dupRepo.repo} is two times in the "with" list of ${r.repo}.`);
     const dupPath = dup('path');
     if (dupPath) throw bad(`two repositories in the "with" list of ${r.repo} use the folder "${dupPath.path}".`);
-    return { ...r, with: withRepos };
+    return { ...r, auth, with: withRepos };
   });
   // The task branch is factory/<issue> in each repository of the task. Two places of one repository give
   // two tasks with the same branch, for example issue 5 of the main repository and issue 5 of the other one.
@@ -315,7 +339,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dashboardDir: resolve(env.FACTORY_DASHBOARD_DIR ?? '../dashboard/dist'),
     secretEnvNames: [
       ...new Set([
-        ...repositories.flatMap((r) => [r.tokenEnv, ...r.with.map((w) => w.tokenEnv)]),
+        // The App ID is not a secret. A short number in the hidden list would hide parts of the log.
+        ...repositories
+          .flatMap((r) => [r.auth, ...r.with.map((w) => w.auth)])
+          .map((a) => (a.kind === 'token' ? a.tokenEnv : a.privateKeyEnv)),
         ...AGENT_CREDENTIAL_VARS,
         ...parsed.data.claude.credentialEnv,
         ...parsed.data.copilot.credentialEnv,

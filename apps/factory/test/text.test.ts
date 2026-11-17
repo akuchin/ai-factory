@@ -3,6 +3,7 @@ import { PROTECTED_DIRS, shortSha, TASK_STATE_INFO, TASK_STATES } from '@ai-fact
 import { clip, describeToolInput, roundUsd } from '../src/agent/text';
 import { envNotSetMessage, requireEnv } from '../src/env';
 import { originRef } from '../src/git/mirror';
+import { GitHubTokens } from '../src/github/auth';
 import { GitHubClient } from '../src/github/github';
 
 describe('agent text helpers', () => {
@@ -53,12 +54,12 @@ describe('label colors', () => {
 
   it('creates a label with the color of its state, and a default color for an unknown label', async () => {
     const created: { name: string; color: string }[] = [];
-    const gh = new GitHubClient(true, {});
+    const gh = new GitHubClient(true, new GitHubTokens({}));
     const fake = { issues: { createLabel: async (p: { name: string; color: string }) => void created.push(p) } };
     (gh as unknown as { client: () => unknown }).client = () => fake;
     const ensure = (name: string) =>
       (gh as unknown as { ensureLabel: (r: unknown, n: string) => Promise<void> }).ensureLabel(
-        { repo: 'o/n', tokenEnv: 'T', label: 'l' },
+        { repo: 'o/n', auth: { kind: 'token' as const, tokenEnv: 'T' }, label: 'l' },
         name,
       );
     await ensure('factory-failed');

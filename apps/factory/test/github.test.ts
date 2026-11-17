@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { fetchWithTimeout } from '../src/github/github';
+import { fetchWithTimeout } from '../src/github/fetch';
 
 describe('fetchWithTimeout', () => {
   let server: Server;

@@ -124,13 +124,13 @@ export function runnerRow(o: Partial<RunnerDto> = {}): RunnerDto {
   };
 }
 
-type RepositoryRow = Omit<RepositoryDto, 'tokenPresent'>;
+type RepositoryRow = Omit<RepositoryDto, 'authPresent'>;
 
 export function repositoryRow(o: Partial<RepositoryRow> = {}): RepositoryRow {
   return {
     repo: 'a/b',
     label: 'factory',
-    tokenEnv: 'TOKEN',
+    auth: 'token TOKEN',
     checks: [],
     checkedAt: null,
     lastPollAt: null,

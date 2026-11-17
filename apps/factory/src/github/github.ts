@@ -2,14 +2,16 @@ import { Octokit } from '@octokit/rest';
 import { type RepoCheck, TASK_STATE_INFO } from '@ai-factory/shared';
 import type { IssueSnapshot } from '../agent/types';
 import type { IssueRef } from '../db/store';
-import { envNotSetMessage, requireEnv } from '../env';
+import { envNotSetMessage } from '../env';
 import { errorMessage } from '../util';
+import { type GitHubAuth, GitHubTokens } from './auth';
+import { fetchWithTimeout } from './fetch';
 
 const DEFAULT_LABEL_COLOR = 'c5def5';
 
 export interface RepoSettings {
   repo: string;
-  tokenEnv: string;
+  auth: GitHubAuth;
   label: string;
 }
 
@@ -29,39 +31,22 @@ const ALLOWED_WRITES = new Set([
   'PATCH /repos/{owner}/{repo}/pulls/{pull_number}',
 ]);
 
-export const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
-
-export function fetchWithTimeout(
-  url: string | URL | Request,
-  init: RequestInit = {},
-  timeoutMs = GITHUB_REQUEST_TIMEOUT_MS,
-): Promise<Response> {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
-  return fetch(url, { ...init, signal }).catch((err: unknown) => {
-    if (timeout.aborted) throw new Error(`The GitHub request took more than ${timeoutMs} ms: ${String(url)}`);
-    throw err;
-  });
-}
-
 /**
  * With write=false the factory sends only GET requests.
  * With write=true it can also send the requests in ALLOWED_WRITES and no others.
  */
 export class GitHubClient {
-  private readonly clients = new Map<string, { token: string; octokit: Octokit }>();
+  private readonly clients = new Map<string, Octokit>();
 
   constructor(
     readonly write: boolean,
-    private readonly env: NodeJS.ProcessEnv = process.env,
+    private readonly tokens: GitHubTokens = new GitHubTokens(),
   ) {}
 
-  private client(r: RepoSettings): Octokit {
-    const token = requireEnv(this.env, r.tokenEnv);
+  private client(r: { repo: string; auth: GitHubAuth }): Octokit {
     const cached = this.clients.get(r.repo);
-    if (cached && cached.token === token) return cached.octokit;
+    if (cached) return cached;
     const octokit = new Octokit({
-      auth: token,
       userAgent: 'ai-factory',
       // @octokit/request 10 uses fetch and ignores "timeout". Without a limit, a lost connection hangs the poller for
       // hours.
@@ -75,7 +60,11 @@ export class GitHubClient {
       if (!this.write) throw new Error(`GitHub writes are off (github.write: false). The factory refused ${route}.`);
       if (!ALLOWED_WRITES.has(route)) throw new Error(`The factory does not send this request: ${route}.`);
     });
-    this.clients.set(r.repo, { token, octokit });
+    // An installation token lives 1 hour, so the client asks for the token before each request.
+    octokit.hook.before('request', async (options) => {
+      options.headers.authorization = `token ${await this.tokens.token(r.repo, r.auth)}`;
+    });
+    this.clients.set(r.repo, octokit);
     return octokit;
   }
 
@@ -222,45 +211,58 @@ export class GitHubClient {
   async check(
     r: RepoSettings,
     validatePipeline?: (text: string, read: (path: string) => Promise<string | null>) => Promise<string | null>,
-    withRepos: { repo: string; tokenEnv: string }[] = [],
+    withRepos: { repo: string; auth: GitHubAuth }[] = [],
   ): Promise<RepoCheck[]> {
+    const app = r.auth.kind === 'app';
     const checks: RepoCheck[] = [
-      { id: 'token_valid', title: 'The token is valid', status: 'unknown', detail: '' },
-      { id: 'token_access', title: 'The token has access to the repository', status: 'unknown', detail: '' },
+      { id: 'token_valid', title: app ? 'The App key is valid' : 'The token is valid', status: 'unknown', detail: '' },
+      {
+        id: 'token_access',
+        title: app ? 'The App is installed on the repository' : 'The token has access to the repository',
+        status: 'unknown',
+        detail: '',
+      },
       { id: 'label_exists', title: `The label "${r.label}" exists`, status: 'unknown', detail: '' },
       { id: 'config_folder', title: 'The .ai-factory/ folder and pipeline.yaml', status: 'unknown', detail: '' },
     ];
     const [valid, access, label, folder] = checks as [RepoCheck, RepoCheck, RepoCheck, RepoCheck];
 
-    if (!this.env[r.tokenEnv]) {
+    const missing = this.tokens.missingEnv(r.auth);
+    if (missing) {
       valid.status = 'fail';
-      valid.detail = envNotSetMessage(r.tokenEnv);
+      valid.detail = envNotSetMessage(missing);
       return checks;
     }
     const gh = this.client(r);
     const { owner, repo } = this.split(r.repo);
 
-    try {
-      const res = await gh.users.getAuthenticated();
-      valid.status = 'ok';
-      valid.detail = `Token of ${res.data.login}.`;
-    } catch (err) {
-      const status = httpStatus(err);
-      if (status === 401) {
-        valid.status = 'fail';
-        valid.detail = 'GitHub refused the token (401).';
-        return checks;
+    if (r.auth.kind === 'app') {
+      if (!(await this.checkApp(r.repo, r.auth, valid, access))) return checks;
+    } else {
+      try {
+        const res = await gh.users.getAuthenticated();
+        valid.status = 'ok';
+        valid.detail = `Token of ${res.data.login}.`;
+      } catch (err) {
+        const status = httpStatus(err);
+        if (status === 401) {
+          valid.status = 'fail';
+          valid.detail = 'GitHub refused the token (401).';
+          return checks;
+        }
+        // Some tokens cannot read /user. The next check shows if the token works.
+        valid.status = status === 403 ? 'ok' : 'fail';
+        valid.detail = status === 403 ? 'The token works, but it cannot read the user.' : errorMessage(err);
       }
-      // Some tokens cannot read /user. The next check shows if the token works.
-      valid.status = status === 403 ? 'ok' : 'fail';
-      valid.detail = status === 403 ? 'The token works, but it cannot read the user.' : errorMessage(err);
     }
 
     try {
       const { data } = await gh.repos.get({ owner, repo });
       await gh.issues.listForRepo({ owner, repo, per_page: 1 });
-      access.status = 'ok';
-      access.detail = `Access to ${data.full_name} (${data.private ? 'private' : 'public'}). Issues can be read.`;
+      // checkApp can find a missing permission before this check.
+      const appProblem = access.status === 'fail' ? ` ${access.detail}` : '';
+      access.status = appProblem ? 'fail' : 'ok';
+      access.detail = `Access to ${data.full_name} (${data.private ? 'private' : 'public'}). Issues can be read.${appProblem}`;
       const prs = await this.prAccessProblem(gh, r.repo);
       if (prs) {
         access.status = 'fail';
@@ -309,7 +311,7 @@ export class GitHubClient {
         folder.detail = errorMessage(err);
       }
     }
-    if (withRepos.length) checks.push(await this.checkWith(withRepos, r.label));
+    if (withRepos.length) checks.push(await this.checkWith(withRepos));
     return checks;
   }
 
@@ -329,24 +331,78 @@ export class GitHubClient {
     }
   }
 
-  private async checkWith(withRepos: { repo: string; tokenEnv: string }[], label: string): Promise<RepoCheck> {
+  /** Returns false when the next checks cannot run. */
+  private async checkApp(
+    repo: string,
+    auth: Extract<GitHubAuth, { kind: 'app' }>,
+    valid: RepoCheck,
+    access: RepoCheck,
+  ): Promise<boolean> {
+    let slug: string;
+    try {
+      slug = (await this.tokens.app(auth)).slug;
+      valid.status = 'ok';
+      valid.detail = `App ${slug}.`;
+    } catch (err) {
+      valid.status = 'fail';
+      valid.detail =
+        httpStatus(err) === 401
+          ? `GitHub refused the App key (401). Check ${auth.appIdEnv} and ${auth.privateKeyEnv}.`
+          : errorMessage(err);
+      return false;
+    }
+    try {
+      const inst = await this.tokens.installation(repo, auth);
+      const problem = this.appPermissionProblem(inst.permissions);
+      if (problem) {
+        access.status = 'fail';
+        access.detail = `${problem} Change the permissions of the App ${slug}, then accept them in the installation.`;
+      }
+      return true;
+    } catch (err) {
+      access.status = 'fail';
+      access.detail =
+        httpStatus(err) === 404
+          ? `The App ${slug} is not installed on ${repo}. Install it: https://github.com/apps/${slug}/installations/new`
+          : errorMessage(err);
+      return false;
+    }
+  }
+
+  /** With GitHub writes off, the factory only reads, and read access is enough. */
+  private appPermissionProblem(permissions: Record<string, string>): string | null {
+    const need = this.write ? ['write'] : ['read', 'write'];
+    const names: Record<string, string> = { contents: 'Contents', issues: 'Issues', pull_requests: 'Pull requests' };
+    const missing = Object.entries(names)
+      .filter(([key]) => !need.includes(permissions[key] ?? ''))
+      .map(([, name]) => `${name}: ${this.write ? 'Read and write' : 'Read'}`);
+    return missing.length ? `The App needs the permissions ${missing.join(', ')}.` : null;
+  }
+
+  private async checkWith(withRepos: { repo: string; auth: GitHubAuth }[]): Promise<RepoCheck> {
     const check: RepoCheck = {
       id: 'with_access',
-      title: 'The tokens have access to the "with" repositories',
+      title: 'GitHub access to the "with" repositories',
       status: 'ok',
       detail: '',
     };
     const lines: string[] = [];
     for (const w of withRepos) {
-      if (!this.env[w.tokenEnv]) {
+      const missing = this.tokens.missingEnv(w.auth);
+      if (missing) {
         check.status = 'fail';
-        lines.push(`${w.repo}: ${envNotSetMessage(w.tokenEnv).replace(/^T/, 't')}`);
+        lines.push(`${w.repo}: ${envNotSetMessage(missing).replace(/^T/, 't')}`);
         continue;
       }
       try {
-        const gh = this.client({ ...w, label });
+        const gh = this.client(w);
         const { data } = await gh.repos.get(this.split(w.repo));
-        const push = data.permissions?.push;
+        // An installation token has no user, so "permissions" of the repository are all false. The permissions
+        // of the App are in its installation.
+        const push =
+          w.auth.kind === 'app'
+            ? (await this.tokens.installation(w.repo, w.auth)).permissions.contents === 'write'
+            : data.permissions?.push;
         if (this.write && push === false) check.status = 'fail';
         const prs = await this.prAccessProblem(gh, w.repo);
         if (prs) check.status = 'fail';

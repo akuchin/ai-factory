@@ -59,7 +59,8 @@ Each repository has an entry in `repositories` in `factory.yaml`:
 ```yaml
 repositories:
   - repo: akuchin/kknow            # owner/name on GitHub
-    tokenEnv: KKNOW_GITHUB_TOKEN   # the NAME of the variable with the GitHub token, not the token
+    app: personal                  # the GitHub App from github.apps. Or tokenEnv (see below). Set only one
+    # tokenEnv: KKNOW_GITHUB_TOKEN # the NAME of the variable with the GitHub token, not the token
     label: factory                 # the factory takes the issues with this label. Default: factory
     environment: rust-tauri        # a template from "environments". No value: the image of the agent
     agent: copilot-cli             # optional: the agent of this repository. No value: "agent" of the factory
@@ -79,9 +80,32 @@ environments:
 
 github:
   write: false   # false: read only, the branch stays in the factory. true: push, PR, labels, comments
+  apps:          # GitHub Apps by name. The values stay in the variables
+    personal:
+      appIdEnv: FACTORY_APP_ID          # the NAME of the variable with the App ID
+      privateKeyEnv: FACTORY_APP_KEY    # the NAME of the variable with the private key (PEM, or PEM in base64)
 ```
 
-To add a repository:
+### GitHub access: an App or a token
+
+Each repository selects its access to GitHub: `app` or `tokenEnv`.
+
+- `app`: the factory uses a GitHub App. The factory gets an installation token for each repository itself. The token is valid for 1 hour and can see only this repository. The PRs, the comments, and the labels come from `<app>[bot]`. Then the author of the issue can select "Request changes" on the PR.
+- `tokenEnv`: the factory uses a fine-grained personal access token. The PRs come from the owner of the token.
+
+Use `app` when you can. Use `tokenEnv` when the organization does not let you install an App.
+
+To add a repository with an App:
+
+1. Make the App one time for each owner of repositories. The skill `github-app` tells the steps.
+   - **Permissions**: Contents, Issues, and Pull requests — Read and write. **Webhook**: not active.
+   - **Where can this GitHub App be installed?**: **Only on this account**. A private App can be installed only on the account that owns it. An organization needs its own App.
+2. Install the App on the repository: **Install App** → **Only select repositories**. To add a repository later, select **Configure** on the installation.
+3. Add the App to `github.apps` and set its two variables in `mise.local.toml` and in `compose.yaml`, as in steps 3 and 4 below.
+4. Add the entry to `repositories` with `app: <name>`.
+5. Start the factory again with `pnpm run up`. The page "Repositories" shows if the App is installed and has the permissions.
+
+To add a repository with a token:
 
 1. Make a fine-grained GitHub token at **GitHub → Settings → Developer settings → Fine-grained tokens**. The skill `repo-token` fills the form for you and does steps 3 and 4: ask the agent "make a token for <owner/repo>".
    - **Repository access**: select **Only select repositories** and select only this repository.
@@ -119,14 +143,14 @@ repositories:
       - your-org/edge-workers
       - repo: your-org/edge-sandboxes
         path: edge-sandboxes            # optional: the folder in /work/repo. Default: the repository name
-        tokenEnv: SANDBOXES_GITHUB_TOKEN         # optional. Default: tokenEnv of the main repository
+        tokenEnv: SANDBOXES_GITHUB_TOKEN         # optional: app or tokenEnv. Default: the access of the main repository
 ```
 
 - Each repository in `with` is a separate Git checkout in `/work/repo/<path>`, on the same task branch `factory/<issue>`.
 - The main repository ignores these folders. The factory writes them in `.git/info/exclude` of the main checkout.
 - The factory opens a PR in each repository that has new commits. The PR of the main repository closes the issue and lists the other PRs.
 - A repository can be in one place only: in `repositories` or in one `with` list. Two places give two tasks with the same branch name.
-- The token of each repository needs the same permissions as the token of the main repository.
+- The access of each repository needs the same permissions as the access of the main repository. A repository of another owner needs its own App or a token.
 - The check of the pipeline runs in `/work/repo`. The file `/work/in/with.tsv` lists the checkouts: path, repository, base branch, branch tip, and start commit.
 
 ### Project secrets
@@ -184,9 +208,10 @@ steps:
 | `copilot.models` | The model of each model level for Copilot CLI: a Copilot model ID. The defaults are `claude-opus-5.5` (`x-strong` and `strong`), `claude-sonnet-5.5`, and `claude-haiku-5.5`. |
 | `copilot.credentialEnv` | The names of the variables with the Copilot token. The default is `COPILOT_GITHUB_TOKEN`. The container gets the value as `COPILOT_GITHUB_TOKEN`. |
 | `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
+| `github.apps` | GitHub Apps by name: `appIdEnv` and `privateKeyEnv`. A repository selects one with `app`. See [GitHub access](#github-access-an-app-or-a-token). |
 | `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. |
 
-Caution: do not write token values in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
+Caution: do not write token values or App keys in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
 
 ## Start
 

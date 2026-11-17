@@ -15,7 +15,7 @@ The project starts as a pet project. The author plans to propose it for the main
 
 - The first version reads GitHub Issues.
 - Only the label `factory` on the issue starts a task. Only a person with write access to the repository can add a label.
-- The agent uses a GitHub token that has access to one repository only.
+- The agent uses a GitHub token that has access to one repository only. Since 2026-11-17 the token is an installation token of a GitHub App or a fine-grained token. See "GitHub App access".
 - The factory polls GitHub in the first version. A webhook needs a public address.
 - Jira support comes later.
 
@@ -243,7 +243,7 @@ Reason: the old board had 8 columns of the same width. Most columns were empty, 
 
 Deferred by the author:
 
-1. Does each task use the token of the person who started it, or one shared token?
+1. Does each task use the token of the person who started it, or one shared token? Partly closed on 2026-11-17: the shared identity of the factory is a GitHub App. See "GitHub App access". The token of the person stays open.
 2. How does the factory connect a Keycloak account to a GitHub account?
 3. How does a developer test a change of `.ai-factory/` before the merge?
 4. Where do the secrets of corporate repositories stay, and where can the code go?
@@ -1324,3 +1324,24 @@ Date: 2026-11-16. Issue: #43.
 - The log colors are CSS variables (`--log-*`) in `style.css`. The log keeps the last 5,000 events and shows the count of the hidden events.
 - The dashboard has unit tests with Vitest (`apps/dashboard/test/`, environment `node`) for its `.ts` modules. A source test reads the `.vue` files as text and fails when a CSS class is defined in two files again or when `(e as Error).message` comes back.
 - `uiConfig()` does not keep a failed request. `useChanges` loads the data one time on mount. The first open of the stream does not load again, a reconnect does.
+
+## GitHub App access
+
+Date: 2026-11-17. Status: decision.
+
+- Each repository selects its GitHub access in `factory.yaml`: `app: <name>` or `tokenEnv: <variable>`. It sets one of the two. A repository in `with` uses the access of the main repository, or sets its own.
+- `github.apps` lists the Apps by name: `appIdEnv` and `privateKeyEnv`. The values stay in the variables, as the token values. The key is the PEM file, or the PEM file in base64 on one line.
+- The factory makes the JWT of the App itself (RS256, `node:crypto`). It finds the installation of each repository with `GET /repos/{owner}/{repo}/installation` and keeps the ID.
+- The factory gets an installation token for one repository: `repositories: [<name>]`. The token can see only this repository, as a fine-grained token of one repository. GitHub gives it for 1 hour.
+- The factory keeps the token and gets a new one when less than 10 minutes are left. Reason: a fetch or a push must not start with a token that expires during the transfer.
+- The Octokit client and the Git mirror ask for the token before each request. The token stays out of the arguments, the remote address, and the files, as before.
+- If GitHub refuses a new token, the factory forgets the installation ID and looks for it again on the next call. A person can remove the repository from the installation.
+- The PRs, the comments, and the labels come from `<app>[bot]`. Then the author of the issue can select "Request changes" on the PR. The reaction of the factory to a review is a separate step.
+- The App has no webhook. The factory still polls GitHub.
+- The App of the factory itself is `ak-ai-factory` of the account `akuchin`, installed on `akuchin/ai-factory`. The variables are `FACTORY_APP_ID` and `FACTORY_APP_KEY`.
+- A private App can be installed only on the account that owns it. A repository of an organization needs an App of this organization, or a fine-grained token.
+- The page "Repositories" checks an App: the key is valid (`GET /app`), the App is installed on the repository, and the installation has Contents, Issues, and Pull requests (write access when `github.write` is on). The repository row shows `app <name>` or `token <variable>`.
+- The event log hides the value of the key variable. It does not hide the App ID: it is not a secret, and a short number in the hidden list would hide parts of the log.
+- The database keeps the access of a repository as text in `repositories.auth` (migration `0009`).
+- The skill `github-app` (`.agents/skills/github-app/`) tells the steps to make and install an App. Its script saves the App ID and the key without a print and checks the key, the installation, and a token. The skill `repo-token` stays for the repositories with a token.
+

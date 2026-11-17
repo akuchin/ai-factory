@@ -18,6 +18,7 @@ import {
   parsePeriod,
 } from '@ai-factory/shared';
 import type { Config } from '../config';
+import { authEnvNames } from '../github/auth';
 import { CHANGES_CHANNEL, type Store, type Task } from '../db/store';
 import { toTaskDto } from './dto';
 import { AnswerQuestionsBody, ApproveSpecBody, NewCommentBody, ResolveProblemBody } from './bodies';
@@ -513,7 +514,10 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   app.get('/api/runners', async () => store.listRunners(30));
 
   app.get('/api/repositories', async () =>
-    (await store.listRepositories()).map((r) => ({ ...r, tokenPresent: Boolean(process.env[r.tokenEnv]) })),
+    (await store.listRepositories()).map((r) => {
+      const auth = config.repositories.find((c) => c.repo === r.repo)?.auth;
+      return { ...r, authPresent: Boolean(auth && authEnvNames(auth).every((name) => process.env[name])) };
+    }),
   );
 
   app.post('/api/repositories/recheck', async () => {
