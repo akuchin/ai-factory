@@ -577,20 +577,38 @@ The Temporal workflow owns the state. The database keeps a copy for the dashboar
 
 | State | Label | Meaning |
 |---|---|---|
-| `queued` | `factory-queued` | The task waits for a runner. |
-| `spec_running` | `factory-spec` | The agent writes the spec. |
-| `spec_review` | `factory-spec-review` | The spec waits for a person. |
-| `coding` | `factory-coding` | The agent writes the code and the tests. |
-| `reviewing` | `factory-review` | The review agent and the QA agent check the code. |
-| `needs_spec_change` | `factory-needs-spec-change` | The agent found a blocking problem in the spec. |
+| `queued` | `factory-working` | The task waits for a runner. |
+| `spec_running` | `factory-working` | The agent writes the spec. |
+| `spec_review` | `factory-needs-you` | The spec waits for a person. |
+| `coding` | `factory-working` | The agent writes the code and the tests. |
+| `reviewing` | `factory-working` | The review agent and the QA agent check the code. |
+| `needs_spec_change` | `factory-needs-you` | The agent found a blocking problem in the spec. |
 | `pr_ready` | `factory-pr-ready` | The PR is open. The task waits for the merge, the close, or a "Request changes" review. |
-| `pr_closed` | `factory-pr-closed` | The PR is closed with no merge. The task waits `prClosedDays` for a reopen. |
-| `merged` | `factory-merged` | The PR is merged. This state is final. |
-| `stopped` | `factory-stopped` | A person stopped the task. |
+| `pr_closed` | `factory-done` | The PR is closed with no merge. The task waits `prClosedDays` for a reopen. |
+| `merged` | `factory-done` | The PR is merged. This state is final. |
+| `stopped` | `factory-needs-you` | A person stopped the task. |
 | `failed` | `factory-failed` | A step failed. |
-| `cancelled` | `factory-cancelled` | The task is cancelled. This state is final. |
+| `cancelled` | `factory-done` | The task is cancelled. This state is final. |
 
 In stage 1, the factory does not set labels in GitHub. The spec step approves the spec automatically, because the spec review comes in stage 3.
+
+### Five status labels
+
+Date: 2026-11-17.
+
+A status label shows what a person must do, not the step of the task. The factory keeps the 12 states. It shows 5 labels on GitHub:
+
+| Label | Color | States |
+|---|---|---|
+| `factory-working` | `c5def5` | `queued`, `spec_running`, `coding`, `reviewing` |
+| `factory-needs-you` | `fbca04` | `spec_review`, `needs_spec_change`, `stopped` |
+| `factory-failed` | `d73a4a` | `failed` |
+| `factory-pr-ready` | `0e8a16` | `pr_ready` |
+| `factory-done` | `6f42c1` | `merged`, `pr_closed`, `cancelled` |
+
+- A change between two states with the same label sends no request to GitHub. Fast steps add no events to the issue timeline. The dashboard and the status comment show the step.
+- For one release, `setStatusLabel` also removes the old labels (`OLD_STATUS_LABELS` in `apps/factory/src/github/github.ts`). Thus an issue of a task that started before the change does not keep an old label next to a new one. A later task removes the list.
+- The factory does not delete the old labels from the repositories. It sets the color of a label only when it creates the label.
 
 ### Stop and retry
 
@@ -1019,7 +1037,7 @@ Results:
 
 - The "Cancel" button works in all states that are not final. The dashboard asks for a confirmation.
 - "Cancel" stops the current run and ends the workflow. The task state is `cancelled`. The branch stays.
-- The factory sets the label `factory-cancelled`.
+- The factory sets the label `factory-done`.
 
 ### New run inputs and outputs
 

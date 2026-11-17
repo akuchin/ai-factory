@@ -18,6 +18,20 @@ export interface RepoSettings {
 /** The label "factory" that starts a task is not in this list. */
 export const STATUS_LABELS = [...new Set(Object.values(TASK_STATE_INFO).map((s) => s.label))];
 
+/** Labels of the old scheme with one label for each state. The factory still removes them, for one release, from the issues of tasks that started before the change. */
+const OLD_STATUS_LABELS = [
+  'factory-queued',
+  'factory-spec',
+  'factory-spec-review',
+  'factory-coding',
+  'factory-review',
+  'factory-needs-spec-change',
+  'factory-merged',
+  'factory-pr-closed',
+  'factory-stopped',
+  'factory-cancelled',
+];
+
 /**
  * The only write requests that the factory can send. The branch push goes through Git, not through this client.
  * The keys are the URL templates of Octokit.
@@ -279,7 +293,9 @@ export class GitHubClient {
     const where = { ...this.split(r.repo), issue_number: issueNumber };
     const { data: current } = await gh.issues.get(where);
     const names = current.labels.map((l) => (typeof l === 'string' ? l : (l.name ?? '')));
-    for (const old of names.filter((n) => n !== label && STATUS_LABELS.includes(n))) {
+    for (const old of names.filter(
+      (n) => n !== label && (STATUS_LABELS.includes(n) || OLD_STATUS_LABELS.includes(n)),
+    )) {
       await gh.issues.removeLabel({ ...where, name: old }).catch((err) => {
         if (httpStatus(err) !== 404) throw err;
       });

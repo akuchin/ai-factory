@@ -4,7 +4,7 @@ import { clip, describeToolInput, roundUsd } from '../src/agent/text';
 import { envNotSetMessage, requireEnv } from '../src/env';
 import { originRef } from '../src/git/mirror';
 import { GitHubTokens } from '../src/github/auth';
-import { GitHubClient } from '../src/github/github';
+import { GitHubClient, STATUS_LABELS } from '../src/github/github';
 
 describe('agent text helpers', () => {
   it('keeps a short text and cuts a long text with a note', () => {
@@ -64,6 +64,63 @@ describe('label colors', () => {
       );
     await ensure('factory-failed');
     await ensure('other');
-    expect(created.map((c) => c.color)).toEqual(['d73a4a', 'c5def5']);
+    await ensure('factory-needs-you');
+    await ensure('factory-done');
+    expect(created.map((c) => c.color)).toEqual(['d73a4a', 'c5def5', 'fbca04', '6f42c1']);
+  });
+
+  it('uses the 5 labels and one color for each label', () => {
+    const table: Record<string, [string, string]> = {
+      queued: ['factory-working', 'c5def5'],
+      spec_running: ['factory-working', 'c5def5'],
+      coding: ['factory-working', 'c5def5'],
+      reviewing: ['factory-working', 'c5def5'],
+      spec_review: ['factory-needs-you', 'fbca04'],
+      needs_spec_change: ['factory-needs-you', 'fbca04'],
+      stopped: ['factory-needs-you', 'fbca04'],
+      failed: ['factory-failed', 'd73a4a'],
+      pr_ready: ['factory-pr-ready', '0e8a16'],
+      merged: ['factory-done', '6f42c1'],
+      pr_closed: ['factory-done', '6f42c1'],
+      cancelled: ['factory-done', '6f42c1'],
+    };
+    for (const s of TASK_STATES) expect([TASK_STATE_INFO[s].label, TASK_STATE_INFO[s].color]).toEqual(table[s]);
+    expect([...STATUS_LABELS].sort()).toEqual(
+      ['factory-done', 'factory-failed', 'factory-needs-you', 'factory-pr-ready', 'factory-working'].sort(),
+    );
+  });
+});
+
+describe('setStatusLabel', () => {
+  const run = async (labels: string[], label: string) => {
+    const removed: string[] = [];
+    const added: string[][] = [];
+    const gh = new GitHubClient(true, new GitHubTokens({}));
+    const fake = {
+      issues: {
+        get: async () => ({ data: { labels: labels.map((name) => ({ name })) } }),
+        removeLabel: async (p: { name: string }) => void removed.push(p.name),
+        addLabels: async (p: { labels: string[] }) => void added.push(p.labels),
+      },
+    };
+    (gh as unknown as { client: () => unknown }).client = () => fake;
+    await gh.setStatusLabel(
+      { repo: 'o/n', auth: { kind: 'token' as const, tokenEnv: 'T' }, label: 'factory' },
+      1,
+      label,
+    );
+    return { removed, added };
+  };
+
+  it('removes an old status label and keeps other labels', async () => {
+    const r = await run(['factory', 'bug', 'factory-coding'], 'factory-working');
+    expect(r.removed).toEqual(['factory-coding']);
+    expect(r.added).toEqual([['factory-working']]);
+  });
+
+  it('sends no request when the label is set', async () => {
+    const r = await run(['factory', 'factory-working'], 'factory-working');
+    expect(r.removed).toEqual([]);
+    expect(r.added).toEqual([]);
   });
 });
