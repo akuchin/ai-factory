@@ -476,7 +476,13 @@ export async function startTask(o: GateOptions): Promise<GateTask> {
     await running.catch(() => undefined);
   });
 
-  const states = () => calls.filter((c) => c.name === 'recordState' && !c.error).map((c) => c.input.state as TaskState);
+  // After the PR the workflow waits for the merge. result() merges the PR, and states() does not show this end.
+  let mergeAt: number | null = null;
+  const states = () =>
+    calls
+      .slice(0, mergeAt ?? calls.length)
+      .filter((c) => c.name === 'recordState' && !c.error)
+      .map((c) => c.input.state as TaskState);
   const failIfBroken = () => {
     if (harnessErrors.length) throw harnessErrors[0];
   };
@@ -505,6 +511,19 @@ export async function startTask(o: GateOptions): Promise<GateTask> {
       failIfBroken();
     },
     result: async () => {
+      // Do not call handle.result() while the workflow waits for the PR: the test server then skips the time to the
+      // timeout of the workflow.
+      for (let i = 0; i < 1200; i++) {
+        failIfBroken();
+        const last = states().at(-1);
+        if (last === 'pr_ready') {
+          mergeAt = calls.length;
+          await handle.signal('prEvent', { kind: 'merged' });
+          break;
+        }
+        if (last === 'cancelled') break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
       const r = await Promise.race([
         handle.result(),
         new Promise<never>((_, reject) => {
