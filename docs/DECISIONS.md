@@ -1469,6 +1469,7 @@ flowchart LR
   - Else: `code`. A fix round in the code, as before the triage.
   - No remark: `code`, as before the triage.
 - A remark with no kind in the triage file gets `code`. An unknown kind also becomes `code`. Reason: `code` is the route of the PR rounds before the triage, so a wrong file cannot skip the work.
+- An item of the triage file with an ID that is not in the round has no effect. The factory writes one warning with these IDs. Reason: a wrong ID makes the correct remark get `code`, and the person must see why.
 - The triage file is necessary. A missing or incorrect `/work/out/triage.json` fails the run, as a missing `findings.json` of the review. "Retry" starts the triage again.
 - The `spec` route is not a "Change the spec" of `needs_spec_change`. It does not count in `maxSpecChanges`. The limit of the PR rounds applies.
 

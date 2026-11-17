@@ -124,6 +124,17 @@ async function saveTriage(
   emit: Emit,
 ): Promise<PrRoute> {
   const input = await store.prReviewInput(taskId, prRound);
+  const unknown = new Set([
+    ...triage.reviews.filter((x) => !input.reviews.some((r) => r.id === x.id)).map((x) => x.id),
+    ...triage.threads.filter((x) => !input.comments.some((c) => c.id === x.id)).map((x) => x.id),
+  ]);
+  if (unknown.size) {
+    emit('factory', {
+      type: 'log',
+      level: 'warn',
+      text: `The triage file has IDs that are not in the review: ${[...unknown].join(', ')}. The factory ignores them.`,
+    });
+  }
   const missing = 'The triage gave no kind. The factory selected "code".';
   const reviews = input.reviews
     .filter((r) => r.body.trim())

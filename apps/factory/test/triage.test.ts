@@ -4,6 +4,7 @@ import { TriageFile } from '../src/agent/container-agent';
 import { prRoundComment } from '../src/github/pr';
 import { simulatedPrRound } from '../src/github/simulated-pr';
 import { prTestCases } from '../src/temporal/pr-review';
+import { SimulatedAgent } from '../src/agent/simulated';
 import { activityEnv, recordingGitHub } from './helpers/activities-env';
 
 describe('the route of a PR round', () => {
@@ -79,6 +80,57 @@ describe('the triage step', () => {
       [102, 'no_change'],
     ]);
     expect(saved.triage.threads[1]!.reply).toContain('No change');
+    const events = e.events(e.runs.find((x) => x.step === 'triage')!.id);
+    expect(events.some((ev) => String(ev.text ?? '').includes('not in the review'))).toBe(false);
+  });
+
+  const WARNING = 'The triage file has IDs that are not in the review: 7, 9. The factory ignores them.';
+
+  it('warns about the IDs that are not in the round and keeps the result', async () => {
+    const sim = new SimulatedAgent(0);
+    const scripted = {
+      id: 'scripted',
+      requiredRunnerType: sim.requiredRunnerType,
+      usesRepository: sim.usesRepository,
+      usesWorkspaceInputs: sim.usesWorkspaceInputs,
+      defaultImage: sim.defaultImage,
+      modelFor: sim.modelFor.bind(sim),
+      async run(...args: Parameters<SimulatedAgent['run']>) {
+        const result = await sim.run(...args);
+        const triage = result.triage!;
+        triage.reviews.push({ id: 7, kind: 'spec', reason: 'x' });
+        triage.threads.push({ id: 9, kind: 'spec', reason: 'x', reply: null });
+        return result;
+      },
+    };
+    const e = await activityEnv({ issueBody: 'Do it. sim:prreview', agents: { scripted } });
+    env = e;
+    const round = simulatedPrRound('sim:prreview');
+    e.prReviews.push(
+      ...round.reviews.map((r, i) => ({
+        ...r,
+        prRound: 1,
+        submittedAt: null,
+        kind: null,
+        kindReason: null,
+        comments:
+          i === 0
+            ? round.comments.map((c) => ({ ...c, reply: null, repliedAt: null, kind: null, kindReason: null }))
+            : [],
+      })),
+    );
+    e.prRounds.push({ prRound: 1, route: null, override: null });
+    const step = { ...triageStep(), agent: 'scripted' };
+    const r = await e.run({ taskId: 1, step, round: 0, prRound: 1, findings: [] });
+    expect(r.prRoute).toBe('code');
+    const saved = e.triages[0]!;
+    expect(saved.triage.reviews.map((x) => x.kind)).toEqual(['test']);
+    expect(saved.triage.threads.map((x) => [x.id, x.kind])).toEqual([
+      [101, 'code'],
+      [102, 'no_change'],
+    ]);
+    const warns = e.events(e.runs.find((x) => x.step === 'triage')!.id).filter((ev) => ev.level === 'warn');
+    expect(warns.map((ev) => ev.text)).toEqual([WARNING]);
   });
 
   it('gives the route "spec" for a remark about the approach', async () => {
