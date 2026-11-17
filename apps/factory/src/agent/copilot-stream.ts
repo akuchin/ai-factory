@@ -1,26 +1,12 @@
 import { type EventBody, type Usage, ZERO_USAGE } from '@ai-factory/shared';
-import type { AgentStream, AgentStreamResult } from './container-agent';
+import { clip, describeToolInput, MAX_TOOL_OUTPUT, roundUsd } from './text';
+import type { AgentStream, AgentStreamResult } from './types';
 
 export const USD_PER_AI_CREDIT = 0.01;
 
-const MAX_TEXT = 4000;
-
-function clip(text: string, max = MAX_TEXT): string {
-  return text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters)` : text;
-}
-
 /** Copilot CLI reports the cost in nano AI credits. */
 export function nanoAiuToUsd(nanoAiu: number): number {
-  return Math.round((nanoAiu / 1e9) * USD_PER_AI_CREDIT * 10000) / 10000;
-}
-
-function describeInput(input: unknown): string {
-  if (!input || typeof input !== 'object') return clip(String(input ?? ''), 1000);
-  const o = input as Record<string, unknown>;
-  const pick = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
-  const main =
-    pick('command') ?? pick('path') ?? pick('file_path') ?? pick('pattern') ?? pick('url') ?? pick('description');
-  return clip(main ?? JSON.stringify(o), 1000);
+  return roundUsd((nanoAiu / 1e9) * USD_PER_AI_CREDIT);
 }
 
 /**
@@ -73,7 +59,7 @@ export class CopilotStreamParser implements AgentStream {
         for (const r of requests as { toolCallId?: string; name?: string; arguments?: unknown }[]) {
           if (!r.toolCallId || !r.name) continue;
           this.toolNames.set(r.toolCallId, r.name);
-          events.push({ type: 'tool.call', callId: r.toolCallId, name: r.name, input: describeInput(r.arguments) });
+          events.push({ type: 'tool.call', callId: r.toolCallId, name: r.name, input: describeToolInput(r.arguments) });
         }
         break;
       }
@@ -88,7 +74,7 @@ export class CopilotStreamParser implements AgentStream {
           callId,
           name: this.toolNames.get(callId) ?? 'tool',
           ok: data.success === true,
-          output: clip(content, 2000),
+          output: clip(content, MAX_TOOL_OUTPUT),
         });
         break;
       }

@@ -45,8 +45,6 @@ export interface Deps {
 export type { Task } from '../db/store';
 export type CheckResult = { passed: boolean; findings: Finding[] };
 
-export const PROTECTED_PATHS = ['.ai-factory/', '.github/workflows/'];
-
 export const branchFor = (issueNumber: number) => `factory/${issueNumber}`;
 
 export const dec = new TextDecoder();

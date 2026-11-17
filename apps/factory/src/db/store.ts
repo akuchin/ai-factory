@@ -21,6 +21,8 @@ import type {
 import type { MermaidError, SpecProblemAction } from '@ai-factory/shared';
 import { iso } from '../util';
 
+export const STOPPED_RUN_ERROR = 'The factory stopped during the run.';
+
 export const CHANGES_CHANNEL = 'factory_changes';
 
 /** Postgres returns bigint as text. The values here stay far below 2^53. */
@@ -278,9 +280,9 @@ export class Store {
 
   async markInterrupted(taskId: number, step: string): Promise<string[]> {
     const { rows } = await this.pool.query<{ log_path: string }>(
-      `update runs set state = 'interrupted', finished_at = now(), error = 'The factory stopped during the run.'
+      `update runs set state = 'interrupted', finished_at = now(), error = $3
        where task_id = $1 and step = $2 and state = 'running' returning id, log_path`,
-      [taskId, step],
+      [taskId, step, STOPPED_RUN_ERROR],
     );
     if (rows.length) await this.notify('tasks');
     return rows.map((r) => r.log_path);
@@ -289,8 +291,9 @@ export class Store {
   /** At the start, the process runs no agent. Each "running" run belongs to a stopped process. */
   async markAllInterrupted(): Promise<string[]> {
     const { rows } = await this.pool.query<{ log_path: string }>(
-      `update runs set state = 'interrupted', finished_at = now(), error = 'The factory stopped during the run.'
+      `update runs set state = 'interrupted', finished_at = now(), error = $1
        where state = 'running' returning log_path`,
+      [STOPPED_RUN_ERROR],
     );
     if (rows.length) await this.notify('tasks');
     return rows.map((r) => r.log_path);

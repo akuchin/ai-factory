@@ -164,6 +164,8 @@ repositories:
     ['a repository two times', '[org/tools, org/tools]', /two times/],
     ['two repositories in one folder', '[org/tools, { repo: other/tools }]', /use the folder "tools"/],
     ['a reserved folder', '[{ repo: org/tools, path: .github }]', /not correct/],
+    ['the folder .ai-factory', '[{ repo: org/tools, path: .ai-factory }]', /not correct/],
+    ['the folder .git', '[{ repo: org/tools, path: .git }]', /not correct/],
     ['a path with a slash', '[{ repo: org/tools, path: a/b }]', /not correct/],
     ['an unknown key', '[{ repo: org/tools, write: true }]', /not correct/],
   ])('rejects %s in "with"', (_name, list, error) => {

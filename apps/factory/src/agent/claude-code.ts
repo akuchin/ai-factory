@@ -1,5 +1,6 @@
 import { ClaudeStreamParser } from './claude-stream';
-import { type AgentStream, ContainerAgent, type ContainerAgentSettings } from './container-agent';
+import { ContainerAgent, type ContainerAgentSettings } from './container-agent';
+import type { AgentStream } from './types';
 import type { AgentInput } from './types';
 
 export const CLAUDE_TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';

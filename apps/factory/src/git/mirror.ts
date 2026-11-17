@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { requireEnv } from '../env';
+
+export const originRef = (branch: string) => `refs/remotes/origin/${branch}`;
 
 export interface MirrorRepo {
   repo: string;
@@ -53,8 +56,7 @@ export class GitMirror {
 
   /** The token goes to Git as an HTTP header in the environment. It is not in the arguments or in a file. */
   private authEnv(r: MirrorRepo): NodeJS.ProcessEnv {
-    const token = this.env[r.tokenEnv];
-    if (!token) throw new Error(`The environment variable ${r.tokenEnv} is not set.`);
+    const token = requireEnv(this.env, r.tokenEnv);
     const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
     return {
       GIT_CONFIG_COUNT: '1',
@@ -106,16 +108,10 @@ export class GitMirror {
       if (!defaultBranch) throw new Error(`Cannot find the default branch of ${r.repo}.`);
       await this.git(
         dir,
-        [
-          'fetch',
-          '--quiet',
-          '--no-tags',
-          'origin',
-          `+refs/heads/${defaultBranch}:refs/remotes/origin/${defaultBranch}`,
-        ],
+        ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${defaultBranch}:${originRef(defaultBranch)}`],
         env,
       );
-      const baseSha = await this.git(dir, ['rev-parse', `refs/remotes/origin/${defaultBranch}`]);
+      const baseSha = await this.git(dir, ['rev-parse', originRef(defaultBranch)]);
       return { defaultBranch, baseSha };
     });
   }

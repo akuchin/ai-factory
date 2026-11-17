@@ -4,6 +4,7 @@ import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
 import { DEFAULT_MODEL_TIER, type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
 import { type Agent, type AgentInput, type AgentResult, agentTraits } from '../agent/types';
+import { STOPPED_RUN_ERROR } from '../db/store';
 import { type Redactor, RunEventLog, runLogPath } from '../events/log';
 import type { Runner, WorkspaceSpec } from '../runner/types';
 import type { RunnerPool } from '../runner/pool';
@@ -39,7 +40,7 @@ export function closeInterruptedLogs(paths: string[], redactor: Redactor): void 
       outcome: 'interrupted',
       durationMs: 0,
       usage: ZERO_USAGE,
-      error: 'The factory stopped during the run. Temporal starts the step again.',
+      error: `${STOPPED_RUN_ERROR} Temporal starts the step again.`,
     });
   }
 }

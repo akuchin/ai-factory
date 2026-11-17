@@ -1,3 +1,5 @@
+import { roundUsd } from './text';
+
 /**
  * Model prices in USD for 1 million tokens. Source: the Anthropic price list, 2026-11-03.
  * Only for an estimate during a run. Claude Code gives the exact cost at the end of the run.
@@ -52,5 +54,5 @@ export function estimateCost(model: string | null, t: TokenCounts): number {
   const p = priceFor(model);
   if (!p) return 0;
   const usd = (t.input * p.input + t.output * p.output + t.cacheRead * p.cacheRead + t.cacheWrite * p.cacheWrite) / 1e6;
-  return Math.round(usd * 10000) / 10000;
+  return roundUsd(usd);
 }

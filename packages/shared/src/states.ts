@@ -19,23 +19,26 @@ export interface TaskStateInfo {
   title: string;
   /** True if the workflow does no more work in this state. */
   final: boolean;
+  /** The color of the GitHub label, 6 hex digits. */
+  color: string;
 }
 
 export const TASK_STATE_INFO: Record<TaskState, TaskStateInfo> = {
-  queued: { label: 'factory-queued', title: 'Queued', final: false },
-  spec_running: { label: 'factory-spec', title: 'Spec', final: false },
-  spec_review: { label: 'factory-spec-review', title: 'Spec review', final: false },
-  coding: { label: 'factory-coding', title: 'Coding', final: false },
-  reviewing: { label: 'factory-review', title: 'Review & QA', final: false },
+  queued: { label: 'factory-queued', title: 'Queued', final: false, color: 'c5def5' },
+  spec_running: { label: 'factory-spec', title: 'Spec', final: false, color: 'c5def5' },
+  spec_review: { label: 'factory-spec-review', title: 'Spec review', final: false, color: 'c5def5' },
+  coding: { label: 'factory-coding', title: 'Coding', final: false, color: 'c5def5' },
+  reviewing: { label: 'factory-review', title: 'Review & QA', final: false, color: 'c5def5' },
   needs_spec_change: {
     label: 'factory-needs-spec-change',
     title: 'Needs spec change',
     final: false,
+    color: 'c5def5',
   },
-  pr_ready: { label: 'factory-pr-ready', title: 'PR ready', final: true },
-  stopped: { label: 'factory-stopped', title: 'Stopped', final: false },
-  failed: { label: 'factory-failed', title: 'Failed', final: false },
-  cancelled: { label: 'factory-cancelled', title: 'Cancelled', final: true },
+  pr_ready: { label: 'factory-pr-ready', title: 'PR ready', final: true, color: '0e8a16' },
+  stopped: { label: 'factory-stopped', title: 'Stopped', final: false, color: 'c5def5' },
+  failed: { label: 'factory-failed', title: 'Failed', final: false, color: 'd73a4a' },
+  cancelled: { label: 'factory-cancelled', title: 'Cancelled', final: true, color: 'c5def5' },
 };
 
 export const STAGE_OF: Partial<Record<TaskState, number>> = {
@@ -60,3 +63,8 @@ export const CANCELLABLE_STATES: readonly TaskState[] = TASK_STATES.filter((s) =
 
 export const RUN_STATES = ['running', 'succeeded', 'failed', 'cancelled', 'interrupted'] as const;
 export type RunState = (typeof RUN_STATES)[number];
+
+export const NEEDS_PERSON_STATES: readonly TaskState[] = ['spec_review', 'needs_spec_change', 'failed', 'stopped'];
+export const ERROR_SHOWN_STATES: readonly TaskState[] = ['needs_spec_change', 'failed', 'stopped'];
+
+export const shortSha = (sha: string) => sha.slice(0, 7);

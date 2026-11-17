@@ -1,4 +1,4 @@
-import type { Finding } from '@ai-factory/shared';
+import { type Finding, shortSha } from '@ai-factory/shared';
 
 export interface PrBodyInput {
   issueNumber: number;
@@ -83,7 +83,7 @@ export function prBody(p: PrBodyInput): string {
   if (p.draft && blocking.length) parts.push(`## Open findings\n\n${blocking.map(findingLine).join('\n')}`);
   if (notes.length) parts.push(`## Review notes\n\n${notes.map(findingLine).join('\n')}`);
   if (p.commits.length) {
-    parts.push(`## Commits\n\n${p.commits.map((c) => `- ${c.sha.slice(0, 7)} ${c.subject}`).join('\n')}`);
+    parts.push(`## Commits\n\n${p.commits.map((c) => `- ${shortSha(c.sha)} ${c.subject}`).join('\n')}`);
   }
   parts.push('---\nOpened by AI Factory.');
   return parts.join('\n\n');

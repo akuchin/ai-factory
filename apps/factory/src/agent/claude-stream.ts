@@ -1,17 +1,13 @@
 import { type EventBody, type Usage, ZERO_USAGE } from '@ai-factory/shared';
 import { estimateCost, type TokenCounts } from './prices';
+import { clip, describeToolInput, MAX_TOOL_OUTPUT } from './text';
+import type { AgentStream } from './types';
 
 export interface ClaudeResult {
   isError: boolean;
   subtype: string;
   text: string;
   costUsd: number;
-}
-
-const MAX_TEXT = 4000;
-
-function clip(text: string, max = MAX_TEXT): string {
-  return text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters)` : text;
 }
 
 function toText(content: unknown): string {
@@ -25,15 +21,8 @@ function toText(content: unknown): string {
   return content == null ? '' : JSON.stringify(content);
 }
 
-function describeInput(input: Record<string, unknown>): string {
-  const pick = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : undefined);
-  const main =
-    pick('command') ?? pick('file_path') ?? pick('path') ?? pick('pattern') ?? pick('url') ?? pick('description');
-  return clip(main ?? JSON.stringify(input), 1000);
-}
-
 /** "claude -p --output-format stream-json --verbose" writes one JSON object on each line. */
-export class ClaudeStreamParser {
+export class ClaudeStreamParser implements AgentStream {
   private readonly toolNames = new Map<string, string>();
   /** Claude Code sends one line for each content block. The blocks of one message share the usage. */
   private readonly messageUsage = new Map<string, TokenCounts>();
@@ -107,7 +96,7 @@ export class ClaudeStreamParser {
             events.push({ type: 'message', role: 'assistant', text: clip(b.text) });
           } else if (b.type === 'tool_use' && b.id && b.name) {
             this.toolNames.set(b.id, b.name);
-            events.push({ type: 'tool.call', callId: b.id, name: b.name, input: describeInput(b.input ?? {}) });
+            events.push({ type: 'tool.call', callId: b.id, name: b.name, input: describeToolInput(b.input) });
           }
         }
         if (m.usage) events.push({ type: 'usage', usage: this.usage() });
@@ -125,7 +114,7 @@ export class ClaudeStreamParser {
             callId: b.tool_use_id,
             name,
             ok: !b.is_error,
-            output: clip(toText(b.content), 2000),
+            output: clip(toText(b.content), MAX_TOOL_OUTPUT),
           });
         }
         break;

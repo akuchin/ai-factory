@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { splitBlocks } from '@ai-factory/shared';
-import { buildPipeline, PipelineError, slugify, specPathFor } from '../src/pipeline/load';
+import { buildPipeline, PipelineError, slugify, specPathFor, tryBuildPipeline } from '../src/pipeline/load';
 import { checkMermaid } from '../src/pipeline/mermaid';
 import { PromptService } from '../src/prompts/service';
 import type { PromptContext } from '../src/prompts/vars';
@@ -16,6 +16,44 @@ const opts = {
   source: '.ai-factory/pipeline.yaml@abc1234',
   grantedSecrets: ['akamai-edgerc', 'api-token'],
 };
+
+describe('tryBuildPipeline', () => {
+  it('gives the pipeline or the error text of a PipelineError', async () => {
+    const bad = await tryBuildPipeline('version: [\n', opts);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error).toMatch(/YAML/);
+    const good = await tryBuildPipeline('version: 1\n', opts);
+    expect(good.ok).toBe(true);
+  });
+
+  it('throws an error that is not a PipelineError', async () => {
+    const read = async () => {
+      throw new Error('disk');
+    };
+    await expect(
+      tryBuildPipeline('version: 1\ncheck:\n  run: .ai-factory/x.sh\n', { ...opts, readFile: read }),
+    ).rejects.toThrow('disk');
+  });
+});
+
+describe('protected folders and secret names in the pipeline file', () => {
+  it.each(['.github/x.md', '.ai-factory/x.md'])('refuses the specPath %s', async (p) => {
+    await expect(buildPipeline(`version: 1\nspecPath: ${p}\n`, opts)).rejects.toThrow(/must not change/);
+  });
+
+  it('accepts a specPath outside them', async () => {
+    expect((await buildPipeline('version: 1\nspecPath: docs/specs/x.md\n', opts)).specPath).toBe('docs/specs/x.md');
+  });
+
+  it('refuses a bad secret name and accepts a good one', async () => {
+    await expect(buildPipeline('version: 1\nsteps:\n  code:\n    secrets: [Bad_Name]\n', opts)).rejects.toThrow(
+      /lowercase letters/,
+    );
+    await expect(
+      buildPipeline('version: 1\nsteps:\n  code:\n    secrets: [akamai-edgerc]\n', opts),
+    ).resolves.toBeDefined();
+  });
+});
 
 describe('buildPipeline', () => {
   it('gives the default pipeline with no file', async () => {

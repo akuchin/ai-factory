@@ -1,7 +1,7 @@
-import type { Emit, PipelineCheck, PipelineStep } from '@ai-factory/shared';
+import { type Emit, type PipelineCheck, type PipelineStep, shortSha } from '@ai-factory/shared';
 import { type Agent, type AgentInput, agentTraits, type RepositoryInput, type WithCheckoutInput } from '../agent/types';
 import type { RepoConfig } from '../config';
-import type { MirrorRepo } from '../git/mirror';
+import { type MirrorRepo, originRef } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
 import { branchFor, dec, type Deps, type StepInput, type Task } from './deps';
 
@@ -30,9 +30,9 @@ function describeCheckout(
   f: { defaultBranch: string; baseSha: string; tip: string | null; bundle: Uint8Array },
   branch: string,
 ): string {
-  const tip = f.tip ? `at ${f.tip.slice(0, 7)}` : '(new)';
+  const tip = f.tip ? `at ${shortSha(f.tip)}` : '(new)';
   const mb = (f.bundle.length / 1024 / 1024).toFixed(1);
-  return `${f.defaultBranch} at ${f.baseSha.slice(0, 7)}, branch ${branch} ${tip}. Bundle: ${mb} MB.`;
+  return `${f.defaultBranch} at ${shortSha(f.baseSha)}, branch ${branch} ${tip}. Bundle: ${mb} MB.`;
 }
 
 /** The container gets only a bundle and no GitHub token. */
@@ -46,10 +46,7 @@ export async function prepareRepository(
   const bundleFor = async (m: MirrorRepo) => {
     const { defaultBranch, baseSha } = await mirror.fetch(m);
     const tip = await mirror.tip(m.repo, branch);
-    const bundle = await mirror.bundle(m.repo, [
-      `refs/remotes/origin/${defaultBranch}`,
-      ...(tip ? [`refs/heads/${branch}`] : []),
-    ]);
+    const bundle = await mirror.bundle(m.repo, [originRef(defaultBranch), ...(tip ? [`refs/heads/${branch}`] : [])]);
     return { defaultBranch, baseSha, tip, bundle };
   };
   const main = await bundleFor(repo);
@@ -156,7 +153,7 @@ export function inputParts(
     ...(input.instruction ? ['instruction of a person'] : []),
     ...(c.check ? [`check (${c.check.source})`] : []),
     ...(c.prepare ? [`prepare (${c.prepare.source})`] : []),
-    ...(c.specBase ? [`base moved from ${c.specBase.old.slice(0, 7)}`] : []),
+    ...(c.specBase ? [`base moved from ${shortSha(c.specBase.old)}`] : []),
   ];
 }
 

@@ -272,3 +272,11 @@ export interface FlowReportDto {
     rows: ReworkRow[];
   };
 }
+
+export type OkDto = { ok: true };
+
+export interface NewCommentRequest {
+  version: number;
+  blockId: string;
+  body: string;
+}

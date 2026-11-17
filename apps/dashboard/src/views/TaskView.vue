@@ -2,11 +2,12 @@
 import { computed, ref, watch } from 'vue';
 import {
   CANCELLABLE_STATES,
+  ERROR_SHOWN_STATES,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
+  shortSha,
   TASK_STATE_INFO,
   type TaskDetailDto,
-  type TaskState,
   type Usage,
 } from '@ai-factory/shared';
 import { api, uiConfig, useChanges } from '../api';
@@ -18,9 +19,6 @@ import LogView from '../components/LogView.vue';
 import SpecReview from '../components/SpecReview.vue';
 import ProblemPanel from '../components/ProblemPanel.vue';
 import MarkdownBlock from '../components/MarkdownBlock.vue';
-
-/** The states that have an error text to show. */
-const ATTENTION_STATES: readonly TaskState[] = ['needs_spec_change', 'failed', 'stopped'];
 
 const props = defineProps<{ id: number }>();
 
@@ -134,19 +132,20 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       </div>
     </div>
 
-    <p v-if="task.error && ATTENTION_STATES.includes(task.state)" class="error-box">{{ task.error }}</p>
+    <p v-if="task.error && ERROR_SHOWN_STATES.includes(task.state)" class="error-box">{{ task.error }}</p>
     <p v-if="task.note" class="card task-note">{{ task.note }}</p>
     <p v-if="!task.labelPresent" class="badge warn">The issue no longer has the label. The task continues.</p>
     <p v-if="task.branch || task.prUrl || task.withRepos.length" class="card git">
       <span v-if="task.branch"
-        >Branch <code>{{ task.branch }}</code> at <code>{{ task.headSha?.slice(0, 7) }}</code></span
+        >Branch <code>{{ task.branch }}</code> at
+        <code>{{ task.headSha ? shortSha(task.headSha) : undefined }}</code></span
       >
       <a v-if="task.prUrl" :href="task.prUrl" target="_blank" rel="noopener">Pull request #{{ task.prNumber }} ↗</a>
       <span v-else-if="!task.withPrs.length" class="sub small"
         >No PR yet. The branch stays in the factory until the PR step.</span
       >
       <span v-for="w in task.withRepos" :key="w.repo">
-        <code>{{ w.repo }}</code> at <code>{{ w.headSha.slice(0, 7) }}</code>
+        <code>{{ w.repo }}</code> at <code>{{ shortSha(w.headSha) }}</code>
         <a v-if="w.prUrl" :href="w.prUrl" target="_blank" rel="noopener">PR #{{ w.prNumber }} ↗</a>
       </span>
     </p>

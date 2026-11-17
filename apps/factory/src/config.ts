@@ -1,13 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
-import { MODEL_TIERS, type ModelTier } from '@ai-factory/shared';
+import { MODEL_TIERS, type ModelTier, PROTECTED_DIRS } from '@ai-factory/shared';
 import { z } from 'zod';
 import { CLAUDE_TOKEN_ENV } from './agent/claude-code';
 import { errorMessage } from './util';
 import { AGENT_CREDENTIAL_VARS } from './agent/credentials';
 import { COPILOT_TOKEN_ENV } from './agent/copilot-cli';
 
+export const AGENT_BASE_IMAGE = 'factory/agent-base:1';
+
+export const PROTECTED_TOP_DIRS = PROTECTED_DIRS.map((d) => d.split('/')[0] ?? d);
 const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
 const EnvName = z.string().regex(/^[A-Z_][A-Z0-9_]*$/, 'use the name of an environment variable');
 const GitAuthor = z.object({ name: z.string().min(1), email: z.string().email() });
@@ -15,7 +18,8 @@ const GitAuthor = z.object({ name: z.string().min(1), email: z.string().email() 
 const WithPath = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'use one folder name')
-  .refine((p) => !['.git', '.github', '.ai-factory'].includes(p), 'this folder name is reserved');
+  // Stricter than PROTECTED_DIRS: all of .github/ is reserved, not only .github/workflows/.
+  .refine((p) => !['.git', ...PROTECTED_TOP_DIRS].includes(p), 'this folder name is reserved');
 /** A second repository of a task: "owner/name", or an object with the folder and the token. */
 const WithRepo = z.union([
   RepoName.transform((repo) => ({ repo, path: undefined, tokenEnv: undefined })),
@@ -78,7 +82,7 @@ const FileSchema = z.object({
       /** The names of the variables with the credentials. The first variable that is set goes to the container. */
       credentialEnv: z.array(EnvName).min(1).default([CLAUDE_TOKEN_ENV]),
       /** The image when the repository has no environment. */
-      image: z.string().default('factory/agent-base:1'),
+      image: z.string().default(AGENT_BASE_IMAGE),
     })
     // strict: the old key "model" gives a clear error, not a silent change of the model.
     .strict()
@@ -98,7 +102,7 @@ const FileSchema = z.object({
        */
       credentialEnv: z.array(EnvName).min(1).default([COPILOT_TOKEN_ENV]),
       /** The image when the repository has no environment. */
-      image: z.string().default('factory/agent-base:1'),
+      image: z.string().default(AGENT_BASE_IMAGE),
     })
     .strict()
     .prefault({})

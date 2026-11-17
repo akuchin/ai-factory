@@ -14,6 +14,7 @@ import {
   type TaskDetailDto,
   type TaskStateDto,
   type UiConfigDto,
+  DEFAULT_REPORT_FROM,
   parsePeriod,
 } from '@ai-factory/shared';
 import type { Config } from '../config';
@@ -474,7 +475,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       return reply.code(400).send({ error: `The repository ${repo} is not in factory.yaml.` });
     }
     const now = new Date();
-    const period = parsePeriod(q.from ?? '-30 days', q.to ?? '', now);
+    const period = parsePeriod(q.from ?? DEFAULT_REPORT_FROM, q.to ?? '', now);
     if (!period.ok) return reply.code(400).send({ error: period.error });
     const facts = await store.flowFacts(repo, period.from, period.to);
     return buildFlowReport({ repo, from: period.from, to: period.to, now, ...facts });

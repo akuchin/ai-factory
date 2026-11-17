@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import type { SpecProblemAction, TaskDetailDto } from '@ai-factory/shared';
+import {
+  DEFAULT_MAX_SPEC_CHANGES,
+  type ResolveAction,
+  type SpecProblemAction,
+  type TaskDetailDto,
+} from '@ai-factory/shared';
 import { api } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { time } from '../format';
@@ -15,7 +20,7 @@ const { busy, error, run } = useAsyncAction();
 const waiting = computed(() => props.task.state === 'needs_spec_change');
 const open = computed(() => (waiting.value ? (props.task.problems.at(-1) ?? null) : null));
 const past = computed(() => props.task.problems.filter((p) => p.resolvedAt));
-const limit = computed(() => props.task.pipeline?.maxSpecChanges ?? 3);
+const limit = computed(() => props.task.pipeline?.maxSpecChanges ?? DEFAULT_MAX_SPEC_CHANGES);
 const atLimit = computed(() => props.task.specChanges >= limit.value);
 
 const ACTION: Record<SpecProblemAction, string> = {
@@ -24,7 +29,7 @@ const ACTION: Record<SpecProblemAction, string> = {
   cancel: 'Cancelled',
 };
 
-async function resolve(action: 'change_spec' | 'continue') {
+async function resolve(action: ResolveAction) {
   const ok = await run(() =>
     api.resolveProblem(props.task.id, action, action === 'continue' ? instruction.value.trim() : undefined),
   );

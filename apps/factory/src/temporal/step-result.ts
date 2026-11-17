@@ -1,10 +1,18 @@
-import { type Emit, type Finding, type MermaidError, type PipelineStep, splitBlocks } from '@ai-factory/shared';
+import {
+  type Emit,
+  type Finding,
+  type MermaidError,
+  type PipelineStep,
+  PROTECTED_DIRS,
+  shortSha,
+  splitBlocks,
+} from '@ai-factory/shared';
 import type { AgentResult } from '../agent/types';
 import type { RepoConfig } from '../config';
-import type { MirrorRepo } from '../git/mirror';
+import { type MirrorRepo, originRef } from '../git/mirror';
 import { checkMermaid } from '../pipeline/mermaid';
 import { errorMessage } from '../util';
-import { branchFor, type CheckResult, dec, type Deps, PROTECTED_PATHS, type Task } from './deps';
+import { branchFor, type CheckResult, dec, type Deps, type Task } from './deps';
 
 /** In characters. A GitHub PR body has a limit of 65536 characters. */
 const EVIDENCE_MAX = 20_000;
@@ -25,7 +33,7 @@ function protectedFinding(bad: string[]): Finding {
     title: 'The agent changed protected files',
     detail:
       `Remove the changes in these files from the branch: ${bad.join(', ')}. ` +
-      `The agents must not change ${PROTECTED_PATHS.join(' or ')}.`,
+      `The agents must not change ${PROTECTED_DIRS.join(' or ')}.`,
   };
 }
 
@@ -99,11 +107,11 @@ async function importBranches(
     emit('factory', {
       type: 'log',
       level: 'info',
-      text: `Took the commits of the agent: ${branch} of ${x.m.repo} is at ${head.slice(0, 7)}.`,
+      text: `Took the commits of the agent: ${branch} of ${x.m.repo} is at ${shortSha(head)}.`,
     });
     const { defaultBranch } = await mirror.fetch(x.m);
-    const changed = await mirror.changedFiles(x.m.repo, `refs/remotes/origin/${defaultBranch}`, branch);
-    bad.push(...changed.filter((f) => PROTECTED_PATHS.some((p) => f.startsWith(p))).map((f) => `${x.prefix}${f}`));
+    const changed = await mirror.changedFiles(x.m.repo, originRef(defaultBranch), branch);
+    bad.push(...changed.filter((f) => PROTECTED_DIRS.some((p) => f.startsWith(p))).map((f) => `${x.prefix}${f}`));
   }
   return bad;
 }

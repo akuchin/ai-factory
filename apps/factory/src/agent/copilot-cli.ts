@@ -1,5 +1,6 @@
 import { type Usage, ZERO_USAGE } from '@ai-factory/shared';
-import { type AgentStream, ContainerAgent, type ContainerAgentSettings } from './container-agent';
+import { ContainerAgent, type ContainerAgentSettings } from './container-agent';
+import type { AgentStream } from './types';
 import { CopilotStreamParser, nanoAiuToUsd, USD_PER_AI_CREDIT } from './copilot-stream';
 import type { AgentContext, AgentInput } from './types';
 

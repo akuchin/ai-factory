@@ -2,7 +2,10 @@ import { Octokit } from '@octokit/rest';
 import { type RepoCheck, TASK_STATE_INFO } from '@ai-factory/shared';
 import type { IssueSnapshot } from '../agent/types';
 import type { IssueRef } from '../db/store';
+import { envNotSetMessage, requireEnv } from '../env';
 import { errorMessage } from '../util';
+
+const DEFAULT_LABEL_COLOR = 'c5def5';
 
 export interface RepoSettings {
   repo: string;
@@ -54,8 +57,7 @@ export class GitHubClient {
   ) {}
 
   private client(r: RepoSettings): Octokit {
-    const token = this.env[r.tokenEnv];
-    if (!token) throw new Error(`The environment variable ${r.tokenEnv} is not set.`);
+    const token = requireEnv(this.env, r.tokenEnv);
     const cached = this.clients.get(r.repo);
     if (cached && cached.token === token) return cached.octokit;
     const octokit = new Octokit({
@@ -182,7 +184,7 @@ export class GitHubClient {
   }
 
   private async ensureLabel(r: RepoSettings, name: string): Promise<void> {
-    const color = name === 'factory-failed' ? 'd73a4a' : name === 'factory-pr-ready' ? '0e8a16' : 'c5def5';
+    const color = Object.values(TASK_STATE_INFO).find((i) => i.label === name)?.color ?? DEFAULT_LABEL_COLOR;
     await this.client(r)
       .issues.createLabel({ ...this.split(r.repo), name, color, description: 'Status of the AI Factory task' })
       .catch((err) => {
@@ -232,7 +234,7 @@ export class GitHubClient {
 
     if (!this.env[r.tokenEnv]) {
       valid.status = 'fail';
-      valid.detail = `The environment variable ${r.tokenEnv} is not set.`;
+      valid.detail = envNotSetMessage(r.tokenEnv);
       return checks;
     }
     const gh = this.client(r);
@@ -338,7 +340,7 @@ export class GitHubClient {
     for (const w of withRepos) {
       if (!this.env[w.tokenEnv]) {
         check.status = 'fail';
-        lines.push(`${w.repo}: the environment variable ${w.tokenEnv} is not set.`);
+        lines.push(`${w.repo}: ${envNotSetMessage(w.tokenEnv).replace(/^T/, 't')}`);
         continue;
       }
       try {

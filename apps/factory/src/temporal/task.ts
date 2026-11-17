@@ -1,9 +1,10 @@
 import { ApplicationFailure } from '@temporalio/common';
-import { type Pipeline, type SpecProblemAction, TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
+import { type Pipeline, shortSha, type SpecProblemAction, TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import { SIMULATED_SHA } from '../agent/simulated';
 import { agentFor } from '../config';
 import { agentTraits } from '../agent/types';
-import { buildPipeline, PIPELINE_PATH, PipelineError, specPathFor } from '../pipeline/load';
+import { originRef } from '../git/mirror';
+import { PIPELINE_PATH, specPathFor, tryBuildPipeline } from '../pipeline/load';
 import { grantedSecrets } from '../secrets';
 import { log } from '../util';
 import { branchFor, type Deps, repoOf, requireTask, taskUrl } from './deps';
@@ -34,21 +35,17 @@ export async function loadPipeline(
   const repo = repoOf(config, task.repo);
   const reader = await github.defaultBranchReader(repo);
   const text = await reader.read(PIPELINE_PATH);
-  try {
-    const pipeline = await buildPipeline(text, {
-      defaultAgent: agentFor(config, repo),
-      agents: Object.keys(agents),
-      readFile: reader.read,
-      source: text === null ? 'default' : `${PIPELINE_PATH}@${reader.sha.slice(0, 7)}`,
-      grantedSecrets: grantedSecrets(config, repo),
-    });
-    await store.setTaskPipeline(task.id, pipeline);
-    log('pipeline', `task ${task.id}: pipeline from ${pipeline.source}.`);
-    return { ok: true, pipeline };
-  } catch (err) {
-    if (err instanceof PipelineError) return { ok: false, error: err.message };
-    throw err;
-  }
+  const built = await tryBuildPipeline(text, {
+    defaultAgent: agentFor(config, repo),
+    agents: Object.keys(agents),
+    readFile: reader.read,
+    source: text === null ? 'default' : `${PIPELINE_PATH}@${shortSha(reader.sha)}`,
+    grantedSecrets: grantedSecrets(config, repo),
+  });
+  if (!built.ok) return built;
+  await store.setTaskPipeline(task.id, built.pipeline);
+  log('pipeline', `task ${task.id}: pipeline from ${built.pipeline.source}.`);
+  return built;
 }
 
 /** The agent does not commit the spec. */
@@ -74,7 +71,7 @@ export async function commitSpec(
   const branch = branchFor(task.issueNumber);
   const sha = await mirror.commitFile(repo.repo, {
     branch,
-    baseRef: `refs/remotes/origin/${defaultBranch}`,
+    baseRef: originRef(defaultBranch),
     path,
     content: latest.content.endsWith('\n') ? latest.content : `${latest.content}\n`,
     message: `Add the approved spec v${input.version} for #${task.issueNumber}\n\nTask page: ${taskUrl(config, task.id)}`,
@@ -82,7 +79,7 @@ export async function commitSpec(
   });
   await store.setTaskBranch(task.id, branch, sha);
   await store.setApprovedSpec(task.id, input.version, path, sha);
-  log('spec', `task ${task.id}: committed spec v${input.version} to ${branch} as ${path} (${sha.slice(0, 7)}).`);
+  log('spec', `task ${task.id}: committed spec v${input.version} to ${branch} as ${path} (${shortSha(sha)}).`);
   return { path, sha };
 }
 

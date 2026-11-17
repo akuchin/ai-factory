@@ -1,4 +1,5 @@
 import type { RunOutcome, StepRole } from '@ai-factory/shared';
+import { MAX_SUMMARY } from './text';
 
 export interface DeclaredResult {
   outcome: Exclude<RunOutcome, 'cancelled'>;
@@ -35,7 +36,7 @@ export function decideOutcome(i: OutcomeInput): Outcome {
   const keepsNotes = (role === 'spec' || role === 'code') && (outcome === 'succeeded' || outcome === 'blocked');
   return {
     outcome,
-    summary: declared?.summary || i.lastAnswer.slice(0, 300) || `${role} finished.`,
+    summary: declared?.summary || i.lastAnswer.slice(0, MAX_SUMMARY) || `${role} finished.`,
     error: outcome === 'succeeded' ? undefined : (errorOrSummary ?? 'The agent did not finish the work.'),
     checkpoint: keepsNotes ? i.notes : null,
     problem: outcome === 'blocked' ? (i.problemText ?? errorOrSummary ?? 'The agent gave no report.') : undefined,

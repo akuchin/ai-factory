@@ -1,4 +1,5 @@
 import { type Finding, TASK_STATE_INFO } from '@ai-factory/shared';
+import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence } from '../github/pr';
 import { errorMessage, log } from '../util';
@@ -30,7 +31,7 @@ async function pushAndUpsert(
   },
 ): Promise<{ number: number; url: string; created: boolean } | null> {
   const { defaultBranch } = await mirror.fetch(settings);
-  const commits = await mirror.log(settings.repo, `refs/remotes/origin/${defaultBranch}`, branch);
+  const commits = await mirror.log(settings.repo, originRef(defaultBranch), branch);
   if (o.skipEmpty && !commits.length) return null;
   await mirror.push(settings, branch);
   return github.upsertPullRequest(settings, {

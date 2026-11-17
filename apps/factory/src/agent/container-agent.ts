@@ -2,7 +2,6 @@ import {
   DEFAULT_MODEL_TIER,
   FINDING_SEVERITIES,
   type Emit,
-  type EventBody,
   type Finding,
   type ModelTier,
   type StepRole,
@@ -18,12 +17,14 @@ import { AbortError } from '../util';
 import { decideOutcome, type DeclaredResult } from './outcome';
 import { AgentRunSession, makeLog } from './run-session';
 import { shQuote } from './shell';
+import { MAX_ERROR_TEXT, MAX_TEXT } from './text';
 import type { PromptService } from '../prompts/service';
 import {
   type Agent,
   type AgentContext,
   type AgentInput,
   type AgentResult,
+  type AgentStream,
   type IssueSnapshot,
   type RepositoryInput,
   failedResult,
@@ -37,21 +38,6 @@ export interface ContainerAgentSettings {
   /** The first variable that is set is used. */
   credentialEnv: string[];
   image: string;
-}
-
-export interface AgentStreamResult {
-  isError: boolean;
-  /** A short error kind or an exit code. */
-  subtype: string;
-  /** The last answer of the agent, or the error message. */
-  text: string;
-}
-
-export interface AgentStream {
-  push(line: string): EventBody[];
-  readonly result: AgentStreamResult | null;
-  readonly model: string | null;
-  usage(): Usage;
 }
 
 const DECLARED_OUTCOMES = RUN_OUTCOMES.filter((o): o is DeclaredResult['outcome'] => o !== 'cancelled');
@@ -258,7 +244,7 @@ export abstract class ContainerAgent implements Agent {
     const agentRun = await this.runAgentProcess(input, secrets.env, parser, session);
     await this.removeSecrets(session, secretPaths);
     if (parser.result?.text)
-      emit('agent', { type: 'message', role: 'assistant', text: parser.result.text.slice(0, 4000) });
+      emit('agent', { type: 'message', role: 'assistant', text: parser.result.text.slice(0, MAX_TEXT) });
     if (input.step.role === 'code')
       await session.mustExec(
         ['sh', '/work/in/finish.sh'],
@@ -427,7 +413,7 @@ export abstract class ContainerAgent implements Agent {
     if (parser.result.isError || exitCode !== 0) {
       return fail(
         `${this.label} returned an error (${parser.result.subtype || `exit code ${exitCode}`}): ` +
-          parser.result.text.slice(0, 500),
+          parser.result.text.slice(0, MAX_ERROR_TEXT),
       );
     }
 

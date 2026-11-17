@@ -1,7 +1,7 @@
 import { agentFor, type Config } from './config';
 import type { Store } from './db/store';
 import type { GitHubClient } from './github/github';
-import { buildPipeline, PipelineError } from './pipeline/load';
+import { tryBuildPipeline } from './pipeline/load';
 import { grantedSecrets } from './secrets';
 import { errorMessage, log } from './util';
 
@@ -48,19 +48,14 @@ export class RepoChecker {
           await github.check(
             r,
             async (text, read) => {
-              try {
-                await buildPipeline(text, {
-                  defaultAgent: agentFor(config, r),
-                  agents: agentNames,
-                  readFile: read,
-                  source: 'check',
-                  grantedSecrets: grantedSecrets(config, r),
-                });
-                return null;
-              } catch (err) {
-                if (err instanceof PipelineError) return err.message;
-                throw err;
-              }
+              const built = await tryBuildPipeline(text, {
+                defaultAgent: agentFor(config, r),
+                agents: agentNames,
+                readFile: read,
+                source: 'check',
+                grantedSecrets: grantedSecrets(config, r),
+              });
+              return built.ok ? null : built.error;
             },
             r.with,
           ),

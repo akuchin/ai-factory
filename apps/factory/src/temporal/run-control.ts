@@ -9,7 +9,7 @@ import {
   ZERO_USAGE,
 } from '@ai-factory/shared';
 import type { AgentResult } from '../agent/types';
-import type { Store } from '../db/store';
+import { STOPPED_RUN_ERROR, type Store } from '../db/store';
 import type { RunEventLog } from '../events/log';
 import { SecretError } from '../secrets';
 import { errorMessage } from '../util';
@@ -136,7 +136,7 @@ export async function classifyAbort(
       await finish('cancelled', 'cancelled', { error: 'Stopped by a person.' });
       throw new CancelledFailure('Stopped by a person.');
     case 'shutdown':
-      await finish('interrupted', 'interrupted', { error: 'The factory stopped during the run.' });
+      await finish('interrupted', 'interrupted', { error: STOPPED_RUN_ERROR });
       throw ApplicationFailure.retryable('The worker stopped during the run.', 'WorkerShutdown');
     // The factory saves nothing from a run above a limit.
     case 'limit':

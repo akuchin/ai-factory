@@ -1,6 +1,7 @@
 import { DEFAULT_MODEL_TIER, type Finding, type ModelTier, type Usage, ZERO_USAGE } from '@ai-factory/shared';
 import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
 import { abortableSleep } from '../util';
+import { roundUsd } from './text';
 
 /** The stored commit ID of a spec approval with no repository. */
 export const SIMULATED_SHA = 'simulated';
@@ -100,7 +101,7 @@ export class SimulatedAgent implements Agent {
       usage.inputTokens += Math.round(2000 + random() * 6000);
       usage.outputTokens += Math.round(200 + random() * 900);
       usage.cacheReadTokens += Math.round(random() * 4000);
-      usage.costUsd = round4((usage.inputTokens * 3 + usage.outputTokens * 15 + usage.cacheReadTokens * 0.3) / 1e6);
+      usage.costUsd = roundUsd((usage.inputTokens * 3 + usage.outputTokens * 15 + usage.cacheReadTokens * 0.3) / 1e6);
       emit('agent', { type: 'usage', usage: { ...usage } });
     }
 
@@ -303,8 +304,6 @@ export class SimulatedAgent implements Agent {
     }
   }
 }
-
-const round4 = (n: number) => Math.round(n * 10000) / 10000;
 
 function simulatedSpec(input: AgentInput, markers: Set<string>): string {
   const first = input.spec === null;

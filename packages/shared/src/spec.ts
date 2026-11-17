@@ -5,4 +5,6 @@ export interface MermaidError {
   message: string;
 }
 
-export type SpecProblemAction = 'change_spec' | 'continue' | 'cancel';
+export const RESOLVE_ACTIONS = ['change_spec', 'continue'] as const;
+export type ResolveAction = (typeof RESOLVE_ACTIONS)[number];
+export type SpecProblemAction = ResolveAction | 'cancel';

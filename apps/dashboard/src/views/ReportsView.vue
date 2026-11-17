@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
+  DEFAULT_REPORT_FROM,
   REWORK_CAUSES,
   REWORK_CAUSE_TITLES,
   parsePeriod,
@@ -14,8 +15,7 @@ import { useAsyncAction } from '../composables/useAsyncAction';
 import { date, dateTime, duration } from '../format';
 
 /** Times show the median and the maximum, not the average. */
-const DEFAULT_FROM = '-30 days';
-const PRESETS = ['-7 days', '-30 days', '-3 months'];
+const PRESETS = ['-7 days', DEFAULT_REPORT_FROM, '-3 months'];
 
 const route = useRoute();
 const router = useRouter();
@@ -25,7 +25,7 @@ const { busy: loading, error, run } = useAsyncAction();
 
 const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '');
 const repo = computed(() => q('repo') || null);
-const fromText = computed(() => (route.query.from === undefined ? DEFAULT_FROM : q('from')));
+const fromText = computed(() => (route.query.from === undefined ? DEFAULT_REPORT_FROM : q('from')));
 const toText = computed(() => q('to'));
 
 // They go to the URL on Enter, on a change of focus, or with a preset.

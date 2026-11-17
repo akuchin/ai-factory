@@ -1,5 +1,6 @@
 import {
   type Emit,
+  type EventBody,
   type Finding,
   type ModelTier,
   type PipelineStep,
@@ -157,4 +158,19 @@ export function agentTraits(agent: Partial<Agent>): {
     usesRepository: agent.usesRepository ?? legacy,
     usesWorkspaceInputs: agent.usesWorkspaceInputs ?? legacy,
   };
+}
+
+export interface AgentStreamResult {
+  isError: boolean;
+  /** A short error kind or an exit code. */
+  subtype: string;
+  /** The last answer of the agent, or the error message. */
+  text: string;
+}
+
+export interface AgentStream {
+  push(line: string): EventBody[];
+  readonly result: AgentStreamResult | null;
+  readonly model: string | null;
+  usage(): Usage;
 }

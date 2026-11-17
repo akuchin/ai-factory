@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { RETRYABLE_STATES, STOPPABLE_STATES, taskStage, type TaskDto, type TaskState } from '@ai-factory/shared';
+import {
+  NEEDS_PERSON_STATES,
+  RETRYABLE_STATES,
+  STOPPABLE_STATES,
+  taskStage,
+  type TaskDto,
+  type TaskState,
+} from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
@@ -54,11 +61,10 @@ function setView(v: View) {
   router.replace({ query: { ...route.query, view: v } });
 }
 
-const ATTENTION: readonly TaskState[] = ['spec_review', 'needs_spec_change', 'failed', 'stopped'];
 const GROUP_ORDER: Record<Group, number> = { attention: 0, active: 1, done: 2, cancelled: 3 };
 
 function group(t: TaskDto): Group {
-  if (ATTENTION.includes(t.state)) return 'attention';
+  if (NEEDS_PERSON_STATES.includes(t.state)) return 'attention';
   if (t.state === 'pr_ready') return 'done';
   if (t.state === 'cancelled') return 'cancelled';
   return 'active';
@@ -113,7 +119,7 @@ function stage(t: TaskDto): number {
 function stageTone(t: TaskDto): string {
   if (t.state === 'pr_ready') return 'ok';
   if (t.state === 'failed') return 'bad';
-  if (ATTENTION.includes(t.state)) return 'warn';
+  if (NEEDS_PERSON_STATES.includes(t.state)) return 'warn';
   if (t.state === 'cancelled') return 'muted';
   return 'info';
 }

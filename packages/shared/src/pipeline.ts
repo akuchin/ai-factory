@@ -94,9 +94,13 @@ export function defaultPipeline(agent: string): Pipeline {
     maxFixRounds: 3,
     specApproval: 'manual',
     specPath: DEFAULT_SPEC_PATH,
-    maxSpecChanges: 3,
+    maxSpecChanges: DEFAULT_MAX_SPEC_CHANGES,
     check: null,
     prepare: null,
     source: 'default',
   };
 }
+
+export const PROTECTED_DIRS = ['.ai-factory/', '.github/workflows/'] as const;
+
+export const DEFAULT_MAX_SPEC_CHANGES = 3;

@@ -5,6 +5,7 @@ import { diffLines } from 'diff';
 import {
   isGeneralComment,
   previewBlockCount,
+  shortSha,
   splitBlocks,
   type SpecCommentDto,
   type SpecCommentState,
@@ -165,7 +166,7 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
     </p>
     <p v-if="approved" class="sub small">
       Approved v{{ approved.version }}, committed to the task branch as <code>{{ approved.path }}</code>
-      <template v-if="approved.sha !== 'simulated'"> at <code>{{ approved.sha.slice(0, 7) }}</code></template>.
+      <template v-if="approved.sha !== 'simulated'"> at <code>{{ shortSha(approved.sha) }}</code></template>.
     </p>
     <p v-if="current?.mermaidErrors.length" class="badge bad wrap">
       The factory found {{ current.mermaidErrors.length }} Mermaid diagrams that are not correct in v{{
@@ -173,7 +174,7 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
       }}.
     </p>
     <p v-if="current?.baseSha" class="sub small">
-      Written on the base commit <code>{{ current.baseSha.slice(0, 7) }}</code> · {{ time(current.createdAt) }}
+      Written on the base commit <code>{{ shortSha(current.baseSha) }}</code> · {{ time(current.createdAt) }}
     </p>
 
     <div v-if="replies.length" class="replies">

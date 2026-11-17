@@ -12,6 +12,8 @@
  */
 export type PeriodEdge = 'from' | 'to';
 
+export const DEFAULT_REPORT_FROM = '-30 days';
+
 const UNITS: Record<string, 'hour' | 'day' | 'week' | 'month' | 'year'> = {
   h: 'hour',
   hour: 'hour',

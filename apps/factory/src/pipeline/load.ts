@@ -1,5 +1,6 @@
 import { parse } from 'yaml';
 import { z } from 'zod';
+import { PROTECTED_TOP_DIRS, SecretName } from '../config';
 import { defaultPipeline, MODEL_TIERS, type Pipeline, type PipelineStep } from '@ai-factory/shared';
 import { errorMessage } from '../util';
 
@@ -20,7 +21,7 @@ const Step = z
     instructions: z.string().min(1).optional(),
     extraInstructions: z.string().min(1).optional(),
     secrets: z
-      .array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use the name of a secret in factory.yaml'))
+      .array(SecretName)
       .refine((s) => new Set(s).size === s.length, 'a secret is two times in the list')
       .optional(),
   })
@@ -34,10 +35,8 @@ const FileSchema = z
       .string()
       .min(1)
       .refine((p) => !p.startsWith('/') && !p.split('/').includes('..'), 'use a relative path in the repository')
-      .refine(
-        (p) => !p.startsWith('.ai-factory/') && !p.startsWith('.github/'),
-        'the agents must not change this folder',
-      )
+      // Stricter than PROTECTED_DIRS: all of .github/ is refused, not only .github/workflows/.
+      .refine((p) => !PROTECTED_TOP_DIRS.some((d) => p.startsWith(`${d}/`)), 'the agents must not change this folder')
       .optional(),
     maxFixRounds: z.number().int().min(0).max(10).optional(),
     maxSpecChanges: z.number().int().min(0).max(10).optional(),
@@ -85,6 +84,18 @@ export interface LoadOptions {
   source: string;
   /** A step cannot ask for other secrets. */
   grantedSecrets: string[];
+}
+
+export async function tryBuildPipeline(
+  text: string | null,
+  o: LoadOptions,
+): Promise<{ ok: true; pipeline: Pipeline } | { ok: false; error: string }> {
+  try {
+    return { ok: true, pipeline: await buildPipeline(text, o) };
+  } catch (err) {
+    if (err instanceof PipelineError) return { ok: false, error: err.message };
+    throw err;
+  }
 }
 
 export async function buildPipeline(text: string | null, o: LoadOptions): Promise<Pipeline> {
