@@ -112,9 +112,14 @@ describe('setStatusLabel', () => {
     return { removed, added };
   };
 
-  it('removes an old status label and keeps other labels', async () => {
+  it('keeps an old label of the previous scheme', async () => {
     const r = await run(['factory', 'bug', 'factory-coding'], 'factory-working');
-    expect(r.removed).toEqual(['factory-coding']);
+    expect(r.removed).toEqual([]);
+  });
+
+  it('removes a current status label and keeps other labels', async () => {
+    const r = await run(['factory', 'bug', 'factory-needs-you'], 'factory-working');
+    expect(r.removed).toEqual(['factory-needs-you']);
     expect(r.added).toEqual([['factory-working']]);
   });
 

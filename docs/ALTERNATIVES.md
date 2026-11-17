@@ -415,3 +415,4 @@ Date: 2026-11-17. The selected design is in "PR review triage" in `docs/DECISION
 Date: 2026-11-17. The selected design is in "Five status labels" in `docs/DECISIONS.md`.
 
 - One label for each task state. Not selected: each fast step change adds two events to the issue timeline, and this is noise. The dashboard and the status comment already show the step.
+- The factory removes the old labels, for one release. Not selected: the repository owner removes them by hand, and the code stays clean.

@@ -607,7 +607,7 @@ A status label shows what a person must do, not the step of the task. The factor
 | `factory-done` | `6f42c1` | `merged`, `pr_closed`, `cancelled` |
 
 - A change between two states with the same label sends no request to GitHub. Fast steps add no events to the issue timeline. The dashboard and the status comment show the step.
-- For one release, `setStatusLabel` also removes the old labels (`OLD_STATUS_LABELS` in `apps/factory/src/github/github.ts`). Thus an issue of a task that started before the change does not keep an old label next to a new one. A later task removes the list.
+- The factory removes only the current status labels. The repository owner removes the old labels by hand.
 - The factory does not delete the old labels from the repositories. It sets the color of a label only when it creates the label.
 
 ### Stop and retry
