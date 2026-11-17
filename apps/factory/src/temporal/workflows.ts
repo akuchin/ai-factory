@@ -23,6 +23,7 @@ import {
   type SpecProblemAction,
   type TaskState,
 } from '@ai-factory/shared';
+import { errorText } from './error-text';
 import type { Activities, SpecMode, StepInput, StepResult } from './activities';
 
 export const stopSignal = defineSignal('stop');
@@ -209,7 +210,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         if (stopRequested || errors.some((e) => isCancellation(e.reason))) {
           await setState('stopped', stepName, { error: 'Stopped by a person.' });
         } else if (firstError) {
-          await setState('failed', stepName, { error: `Infrastructure error: ${describe(firstError.reason)}` });
+          await setState('failed', stepName, { error: `Infrastructure error: ${errorText(firstError.reason)}` });
         } else {
           const failed = results.find(
             (r) =>
@@ -235,7 +236,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         return await fn();
       } catch (err) {
         if (cancelRequested) throw new TaskCancelled();
-        await setState('failed', stepName, { error: describe(err) });
+        await setState('failed', stepName, { error: errorText(err) });
         await waitRetry();
       }
     }
@@ -477,12 +478,4 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
 
 function formatMinutes(m: number): string {
   return m % 60 === 0 ? `${m / 60} h` : `${m} min`;
-}
-
-function describe(err: unknown): string {
-  if (err instanceof Error) {
-    const cause = err.cause;
-    return cause instanceof Error ? `${err.message}: ${cause.message}` : err.message;
-  }
-  return String(err);
 }
