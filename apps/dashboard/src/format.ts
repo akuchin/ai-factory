@@ -1,3 +1,5 @@
+import { SPEC_APPROVAL_TITLES, type SpecApprovalKind } from '@ai-factory/shared';
+
 export function duration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '—';
   const s = Math.round(ms / 1000);
@@ -45,3 +47,7 @@ export const errorText = (e: unknown): string => (e instanceof Error ? e.message
 
 export const taskWorkMs = (t: { runMs: number; activeRunStartedAt: string | null }, now: number): number =>
   t.runMs + (t.activeRunStartedAt ? now - Date.parse(t.activeRunStartedAt) : 0);
+
+export const countOrDash = (n: number) => (n === 0 ? '—' : String(n));
+
+export const specApprovalShort = (k: SpecApprovalKind | null) => (k ? SPEC_APPROVAL_TITLES[k].short : '—');

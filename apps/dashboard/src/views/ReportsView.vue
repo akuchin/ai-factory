@@ -5,6 +5,8 @@ import {
   DEFAULT_REPORT_FROM,
   REWORK_CAUSES,
   REWORK_CAUSE_TITLES,
+  SPEC_APPROVAL_KINDS,
+  SPEC_APPROVAL_TITLES,
   parsePeriod,
   type FlowReportDto,
   type ReportTaskRef,
@@ -12,16 +14,10 @@ import {
 } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
-import { date, dateTime, duration } from '../format';
+import { countOrDash, date, dateTime, duration, specApprovalShort } from '../format';
 
 /** Times show the median and the maximum, not the average. */
 const PRESETS = ['-7 days', DEFAULT_REPORT_FROM, '-3 months'];
-const APPROVAL_KINDS = [
-  { kind: 'person', label: 'Approved by a person' },
-  { kind: 'no_questions', label: 'No open questions' },
-  { kind: 'timeout', label: 'Questions timeout' },
-  { kind: 'auto', label: 'Mode "auto"' },
-] as const;
 
 const route = useRoute();
 const router = useRouter();
@@ -192,6 +188,8 @@ const statRows = (s: TimeStats) => [
               <th class="num">Lead time</th>
               <th class="num">Label → PR ready</th>
               <th class="num">PR ready → merge</th>
+              <th class="num">PR rounds</th>
+              <th>Spec approval</th>
             </tr>
           </thead>
           <tbody>
@@ -208,6 +206,8 @@ const statRows = (s: TimeStats) => [
               <td class="num">{{ durationOrDash(r.leadMs) }}</td>
               <td class="num sub">{{ durationOrDash(r.toPrMs) }}</td>
               <td class="num sub">{{ durationOrDash(r.prWaitMs) }}</td>
+              <td class="num" :class="{ sub: !r.prRounds }">{{ countOrDash(r.prRounds) }}</td>
+              <td class="sub nowrap">{{ specApprovalShort(r.specApprovedBy) }}</td>
             </tr>
           </tbody>
         </table>
@@ -257,9 +257,9 @@ const statRows = (s: TimeStats) => [
             >
           </div>
         </div>
-        <div v-for="k in APPROVAL_KINDS" :key="k.kind" class="card kpi">
-          <div class="label">{{ k.label }}</div>
-          <div class="value">{{ report.automation.specApprovals[k.kind] }}</div>
+        <div v-for="k in SPEC_APPROVAL_KINDS" :key="k" class="card kpi">
+          <div class="label">{{ SPEC_APPROVAL_TITLES[k].title }}</div>
+          <div class="value">{{ report.automation.specApprovals[k] }}</div>
         </div>
         <div class="card kpi">
           <div class="label">PR rounds per task</div>

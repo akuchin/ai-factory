@@ -1500,6 +1500,7 @@ flowchart LR
 - Migration `0011`: `pr_reviews.kind`, `pr_reviews.kind_reason`, `pr_review_comments.kind`, `pr_review_comments.kind_reason`, and the table `pr_rounds` (the route, the override, and the run of the triage).
 - The task page shows the kind and the reason of each remark, and the route of each round. The comment of the round on the PR tells the counts of the kinds, the route, the override, and the new spec version.
 - The Reports page has the block "Work with no person": the share of the automatic spec approvals and the PR rounds of each task (`tasks.pr_round`), for the tasks that merged in the period. A new spec run after the triage is the rework cause "PR review".
+- The lead time table shows the PR rounds and the spec approval of each task. The approval texts (a long title for the cards, a short text for the table) are in `SPEC_APPROVAL_TITLES` in the shared package. The PR description keeps its own sentences (`APPROVAL_TEXT`).
 
 ### Deployment
 

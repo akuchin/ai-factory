@@ -292,6 +292,20 @@ export const REWORK_CAUSE_TITLES: Record<ReworkCause, string> = {
   retry_failed: 'Retry after failed',
 };
 
+export const SPEC_APPROVAL_KINDS = [
+  'person',
+  'no_questions',
+  'timeout',
+  'auto',
+] as const satisfies readonly SpecApprovalKind[];
+
+export const SPEC_APPROVAL_TITLES: Record<SpecApprovalKind, { title: string; short: string }> = {
+  person: { title: 'Approved by a person', short: 'person' },
+  no_questions: { title: 'No open questions', short: 'no questions' },
+  timeout: { title: 'Questions timeout', short: 'timeout' },
+  auto: { title: 'Mode "auto"', short: 'auto' },
+};
+
 export interface ReworkRow extends ReportTaskRef {
   counts: Record<ReworkCause, number>;
   total: number;
