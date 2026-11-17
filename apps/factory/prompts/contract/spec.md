@@ -25,6 +25,15 @@ Output:
   - Put no details of the tests, the encodings, the edge cases, or the counts of checks here.
     They go to the other sections.
   - Use no requirement IDs and no code blocks. Write not more than 15 lines. Update it in each spec version.
+- /work/out/questions.json: the open questions. Always write this file. Write [] if you have no open questions.
+  A question is open when the issue, the code, and the comments do not give the answer, and two answers give
+  different specs. Do not ask about a detail that you can decide from the code or the conventions of the repository.
+  Format: [{"id": "q1", "question": "...", "options": ["...", "..."], "recommended": 0}].
+  Each question has 2 to 5 options. "recommended" is the index of the option that you recommend.
+  Write the spec with the recommended option. The factory can approve the spec with the recommended options
+  when nobody answers. Write each option so that a person who does not know the code can select it,
+  and tell what changes in the result.
+  A decision that you took with no question goes to "Risks and assumptions" in the Summary.
 - In the "summary" of result.json, write one or two plain sentences: what the code step will change, and the result.
   Use no IDs, no patterns, and no counts of checks.
 {{#hasComments}}

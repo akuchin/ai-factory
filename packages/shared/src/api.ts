@@ -1,6 +1,6 @@
 import type { Finding, Usage } from './events';
 import type { Pipeline, StepRole } from './pipeline';
-import type { MermaidError, SpecProblemAction } from './spec';
+import type { MermaidError, SpecAnswer, SpecApprovalKind, SpecProblemAction, SpecQuestion } from './spec';
 import type { RunState, TaskState } from './states';
 
 export interface TaskDto {
@@ -105,6 +105,9 @@ export interface SpecVersionDto {
   runId: string;
   createdAt: string;
   mermaidErrors: MermaidError[];
+  /** null: the agent wrote no correct questions file, or the version is from before the questions. */
+  questions: SpecQuestion[] | null;
+  answers: SpecAnswer[];
 }
 
 /** The report of a code run with the outcome "blocked". */
@@ -141,7 +144,7 @@ export interface TaskDetailDto extends TaskDto {
   /** The number of returns to "needs_spec_change" that changed the spec. */
   specChanges: number;
   /** The approved version that the factory committed to the task branch. */
-  approvedSpec: { version: number; path: string; sha: string } | null;
+  approvedSpec: { version: number; path: string; sha: string; by: SpecApprovalKind | null } | null;
 }
 
 export interface TaskStateDto {
@@ -279,4 +282,9 @@ export interface NewCommentRequest {
   version: number;
   blockId: string;
   body: string;
+}
+
+export interface AnswerQuestionsRequest {
+  version: number;
+  answers: { questionId: string; choice: number | null; text?: string }[];
 }

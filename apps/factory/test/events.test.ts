@@ -160,7 +160,7 @@ describe('SimulatedAgent', () => {
 
   it('returns its files on a runner that forwards only the Runner methods (R9)', async () => {
     const { result } = await run('spec', 'text', { wrap: true });
-    expect(Object.keys(result.outputs).sort()).toEqual(['out/notes.md', 'out/spec.md']);
+    expect(Object.keys(result.outputs).sort()).toEqual(['out/notes.md', 'out/questions.json', 'out/spec.md']);
   });
 
   it('returns a blocking review finding only in the first round with sim:review', async () => {

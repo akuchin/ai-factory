@@ -138,7 +138,7 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
  * and it checks that each read of a file in /work/out in the code is in this table.
  */
 export const AGENT_OUTPUTS: Record<StepRole, string[]> = {
-  spec: ['result.json', 'spec.md', 'replies.json', 'notes.md'],
+  spec: ['result.json', 'spec.md', 'questions.json', 'replies.json', 'notes.md'],
   code: ['result.json', 'problem.md', 'notes.md', 'evidence.md'],
   review: ['result.json', 'findings.json'],
   qa: ['result.json', 'findings.json', 'evidence.md'],

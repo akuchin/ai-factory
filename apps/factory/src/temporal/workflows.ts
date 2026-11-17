@@ -12,7 +12,15 @@ import {
   proxyActivities,
   setHandler,
 } from '@temporalio/workflow';
-import type { Finding, Pipeline, PipelineStep, SpecProblemAction, TaskState } from '@ai-factory/shared';
+import {
+  DEFAULT_QUESTION_TIMEOUT_MINUTES,
+  type Finding,
+  type Pipeline,
+  type PipelineStep,
+  type SpecApprovalKind,
+  type SpecProblemAction,
+  type TaskState,
+} from '@ai-factory/shared';
 import type { Activities, SpecMode, StepInput, StepResult } from './activities';
 
 export const stopSignal = defineSignal('stop');
@@ -36,10 +44,11 @@ export interface TaskWorkflowResult {
   cancelled?: boolean;
 }
 
-const { recordState, openPullRequest, loadPipeline, commitSpec, recordDecision } = proxyActivities<Activities>({
-  startToCloseTimeout: '2 minutes',
-  retry: { initialInterval: '1s', maximumInterval: '30s', maximumAttempts: 20 },
-});
+const { recordState, openPullRequest, loadPipeline, commitSpec, recordDecision, acceptRecommended } =
+  proxyActivities<Activities>({
+    startToCloseTimeout: '2 minutes',
+    retry: { initialInterval: '1s', maximumInterval: '30s', maximumAttempts: 20 },
+  });
 
 function agentStep(step: PipelineStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
@@ -100,9 +109,14 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     await recordState({ taskId, state, step, round, ...extra });
   }
 
-  async function waitFor(fn: () => boolean): Promise<void> {
-    await condition(() => cancelRequested || fn());
+  /** Returns false after the timeout. */
+  async function waitFor(fn: () => boolean, timeoutMs?: number): Promise<boolean> {
+    const done =
+      timeoutMs === undefined
+        ? await condition(() => cancelRequested || fn()).then(() => true)
+        : await condition(() => cancelRequested || fn(), timeoutMs);
     if (cancelRequested) throw new TaskCancelled();
+    return done;
   }
 
   // TypeScript narrows `decision` to null in the workflow body: the signal handler sets it.
@@ -191,7 +205,10 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     }
   }
 
-  async function specStage(pipeline: Pipeline, firstMode: SpecMode): Promise<number> {
+  async function specStage(
+    pipeline: Pipeline,
+    firstMode: SpecMode,
+  ): Promise<{ version: number; by: SpecApprovalKind }> {
     let mode = firstMode;
     let autoFix = false;
     for (;;) {
@@ -204,14 +221,34 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         continue;
       }
       autoFix = false;
-      if (pipeline.specApproval === 'auto') return version;
+      if (pipeline.specApproval === 'auto') return { version, by: 'auto' };
+      const questionsMode = pipeline.specApproval === 'questions';
+      // A version with a Mermaid error after the automatic run waits for a person.
+      const clean = (r.mermaidErrors ?? 0) === 0;
+      if (questionsMode && clean && r.openQuestions === 0) return { version, by: 'no_questions' };
 
       approved = null;
       changesRequested = false;
       reviewVersion = version;
-      await setState('spec_review', 'spec', { note: `Spec v${version} waits for a review.` });
-      await waitFor(() => approved !== null || changesRequested);
-      if (approved !== null) return approved;
+      const questions = r.openQuestions ?? 0;
+      const timeoutMinutes = pipeline.questionTimeoutMinutes ?? DEFAULT_QUESTION_TIMEOUT_MINUTES;
+      const timed = questionsMode && clean && questions > 0 && timeoutMinutes > 0;
+      await setState('spec_review', 'spec', {
+        note: timed
+          ? `Spec v${version} has ${questions} open questions. ` +
+            `With no answer in ${formatMinutes(timeoutMinutes)} and no open comments, ` +
+            'the factory takes the recommended options.'
+          : `Spec v${version} waits for a review.`,
+      });
+      const reviewed = () => approved !== null || changesRequested;
+      if (timed && !(await waitFor(reviewed, timeoutMinutes * 60_000))) {
+        const { accepted } = await acceptRecommended({ taskId, version });
+        if (accepted) return { version, by: 'timeout' };
+        await waitFor(reviewed);
+      } else if (!timed) {
+        await waitFor(reviewed);
+      }
+      if (approved !== null) return { version: approved, by: 'person' };
       mode = 'revise';
     }
   }
@@ -234,8 +271,8 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     let specChanges = 0;
     let instruction: string | null = null;
     for (;;) {
-      const version = await specStage(pipeline, specMode);
-      await guarded('spec', () => commitSpec({ taskId, version }));
+      const { version, by } = await specStage(pipeline, specMode);
+      await guarded('spec', () => commitSpec({ taskId, version, by }));
       round = 0;
 
       let findings: Finding[] = [];
@@ -312,6 +349,10 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     );
     return { draft: false, rounds: round, openFindings: 0, cancelled: true };
   }
+}
+
+function formatMinutes(m: number): string {
+  return m % 60 === 0 ? `${m / 60} h` : `${m} min`;
 }
 
 function describe(err: unknown): string {

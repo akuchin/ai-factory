@@ -20,8 +20,8 @@ import {
 import type { Config } from '../config';
 import { CHANGES_CHANNEL, type Store, type Task } from '../db/store';
 import { toTaskDto } from './dto';
-import { ApproveSpecBody, NewCommentBody, ResolveProblemBody } from './bodies';
-import { checkNewComment } from './comments';
+import { AnswerQuestionsBody, ApproveSpecBody, NewCommentBody, ResolveProblemBody } from './bodies';
+import { checkAnswers, checkNewComment } from './comments';
 import { parseId, parseUuid } from './params';
 import { LogTail } from '../events/log';
 import { buildFlowReport } from '../reports/flow';
@@ -353,6 +353,35 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       }
       await temporal.workflow.getHandle(task.workflowId).signal(approveSpecSignal, { version });
       return { ok: true };
+    }),
+  );
+
+  app.post(
+    '/api/tasks/:id/spec/answers',
+    withTask(async (task, req, reply) => {
+      if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
+      const parsed = AnswerQuestionsBody.safeParse(req.body ?? {});
+      if (!parsed.success) return badBody(reply, parsed.error);
+      const latest = await store.latestSpec(task.id);
+      if (!latest || latest.version !== parsed.data.version) {
+        return reply
+          .code(409)
+          .send({ error: `Only the last version (v${latest?.version ?? 0}) can get answers. Reload the page.` });
+      }
+      const spec = await store.getSpecVersion(task.id, latest.version);
+      if (!spec) return reply.code(409).send({ error: 'The spec version does not exist.' });
+      const checked = checkAnswers(parsed.data, spec);
+      if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
+      await store.saveAnswers(task.id, spec.version, checked.answers);
+      for (const c of checked.comments) await store.addComment({ taskId: task.id, ...c, author: 'you' });
+      const handle = temporal.workflow.getHandle(task.workflowId);
+      // Open comments of the person also go to the revision. With them, the recommended answers are not enough.
+      if (checked.allRecommended && (await store.openComments(task.id)).length === 0) {
+        await handle.signal(approveSpecSignal, { version: spec.version });
+        return { ok: true, approved: true };
+      }
+      await handle.signal(requestChangesSignal);
+      return { ok: true, approved: false };
     }),
   );
 

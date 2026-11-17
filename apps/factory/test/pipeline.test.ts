@@ -60,6 +60,7 @@ describe('buildPipeline', () => {
     const p = await buildPipeline(null, opts);
     expect(p.source).toBe('default');
     expect(p.specApproval).toBe('manual');
+    expect(p.questionTimeoutMinutes).toBe(180);
     expect(p.check).toBeNull();
     expect(p.prepare).toBeNull();
     expect(p.code.agent).toBe('simulated');
@@ -133,6 +134,16 @@ steps:
     const p = await buildPipeline('version: 1\ncheck:\n  run: cargo test --workspace\n', opts);
     expect(p.check?.source).toBe('command');
     expect(p.check?.script).toContain('cargo test --workspace');
+  });
+
+  it('reads the "questions" mode and its timeout', async () => {
+    const p = await buildPipeline('version: 1\nspecApproval: questions\nquestionTimeoutMinutes: 60\n', opts);
+    expect(p.specApproval).toBe('questions');
+    expect(p.questionTimeoutMinutes).toBe(60);
+    const forever = await buildPipeline('version: 1\nquestionTimeoutMinutes: 0\n', opts);
+    expect(forever.questionTimeoutMinutes).toBe(0);
+    await expect(buildPipeline('version: 1\nquestionTimeoutMinutes: -1\n', opts)).rejects.toThrow(PipelineError);
+    await expect(buildPipeline('version: 1\nspecApproval: maybe\n', opts)).rejects.toThrow(PipelineError);
   });
 
   it('refuses a file that is not correct', async () => {

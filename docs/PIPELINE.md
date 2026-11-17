@@ -19,6 +19,7 @@ The function `defaultPipeline()` in `packages/shared/src/pipeline.ts` gives the 
 ```yaml
 version: 1
 specApproval: manual
+questionTimeoutMinutes: 180
 specPath: docs/specs/{issue}-{slug}.md
 maxFixRounds: 3
 maxSpecChanges: 3
@@ -39,13 +40,29 @@ Each step uses the agent of the repository: `agent` of the repository in `factor
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `version` | `1` | — | The version of the file format. Necessary. |
-| `specApproval` | `manual`, `auto` | `manual` | `manual`: a person approves each spec in the dashboard. `auto`: the factory continues with no review. |
+| `specApproval` | `manual`, `auto`, `questions` | `manual` | `manual`: a person approves each spec in the dashboard. `auto`: the factory continues with no review. `questions`: the factory approves a spec with no open questions. See [Open questions](#open-questions). |
+| `questionTimeoutMinutes` | An integer from 0 to 10080 | `180` | Only for `questions`. The time that the factory waits for the answers. After this time, it takes the recommended options. `0`: wait with no limit. |
 | `specPath` | A relative path | `docs/specs/{issue}-{slug}.md` | The path of the spec file in the repository. See [specPath](#specpath). |
 | `maxFixRounds` | An integer from 0 to 10 | `3` | The maximum number of fix rounds. A fix round is one more code run after a blocking finding. See [Round limits](#round-limits). |
 | `maxSpecChanges` | An integer from 0 to 10 | `3` | The maximum number of spec changes after the code agent reports a blocking problem in the spec. After the last change, only **Continue** or **Cancel** is possible. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
 | `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
 | `steps` | An object | — | The settings of the steps. See [steps](#steps). |
+
+### Open questions
+
+The spec agent writes the open questions of each spec version to `/work/out/questions.json`. Each question has 2 to 5 options and one recommended option. The spec text follows the recommended options. The dashboard shows the questions above the spec in all modes.
+
+With `specApproval: questions`:
+
+- No open questions: the factory approves the spec and starts the code step. No person takes part.
+- Open questions: the task goes to `spec_review`. The person selects an option or writes an own answer for each question.
+  - All answers are the recommended options, and the review has no open comments: the factory approves the spec.
+  - Another answer: the answer becomes a comment, and the agent writes a new spec version. The rules apply again to the new version.
+- No answer in `questionTimeoutMinutes`: the factory takes the recommended options and approves the spec. If the review has open comments, it does not approve the spec. The spec then waits for a person with no limit.
+- The questions file is missing or not correct, or a Mermaid error remains after the automatic fix: the spec waits for a person with no limit, as in `manual`.
+
+The PR shows the answers and how the spec was approved.
 
 ### Round limits
 

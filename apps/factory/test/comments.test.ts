@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isGeneralComment, splitBlocks } from '@ai-factory/shared';
-import { checkNewComment } from '../src/http/comments';
+import { checkAnswers, checkNewComment } from '../src/http/comments';
 import { PromptService } from '../src/prompts/service';
 import type { PromptContext } from '../src/prompts/vars';
 
@@ -52,5 +52,74 @@ describe('spec prompt', () => {
     };
     expect(buildPrompt(c)).toContain('A comment with an empty block text is about the whole spec.');
     expect(buildPrompt(c)).toContain('A comment with an empty "blockText" is about the whole spec');
+  });
+});
+
+describe('checkAnswers', () => {
+  const spec = {
+    version: 3,
+    questions: [
+      { id: 'q1', question: 'Which format?', options: ['JSON', 'YAML'], recommended: 0 },
+      { id: 'q2', question: 'Keep the flag?', options: ['Yes', 'No'], recommended: 1 },
+    ],
+  };
+
+  it('approves when all answers are the recommended options', () => {
+    const r = checkAnswers(
+      {
+        version: 3,
+        answers: [
+          { questionId: 'q1', choice: 0 },
+          { questionId: 'q2', choice: 1, text: '  ' },
+        ],
+      },
+      spec,
+    );
+    expect(r).toMatchObject({ ok: true, allRecommended: true, comments: [] });
+    if (r.ok) expect(r.answers.map((a) => a.by)).toEqual(['person', 'person']);
+  });
+
+  it('makes a general comment for another option and for an own answer', () => {
+    const r = checkAnswers(
+      {
+        version: 3,
+        answers: [
+          { questionId: 'q1', choice: 1 },
+          { questionId: 'q2', choice: null, text: 'Only for old clients' },
+        ],
+      },
+      spec,
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(r.allRecommended).toBe(false);
+    expect(r.comments).toEqual([
+      { version: 3, blockId: '', blockText: '', body: 'Answer to the question "Which format?": YAML' },
+      { version: 3, blockId: '', blockText: '', body: 'Answer to the question "Keep the flag?": Only for old clients' },
+    ]);
+  });
+
+  it('refuses a missing, unknown, repeated, or empty answer', () => {
+    const one = [{ questionId: 'q1', choice: 0 }];
+    expect(checkAnswers({ version: 3, answers: one }, spec)).toMatchObject({ ok: false, status: 400 });
+    expect(checkAnswers({ version: 3, answers: [...one, { questionId: 'q9', choice: 0 }] }, spec)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('q9'),
+    });
+    expect(checkAnswers({ version: 3, answers: [...one, ...one] }, spec)).toMatchObject({ ok: false });
+    expect(checkAnswers({ version: 3, answers: [...one, { questionId: 'q2', choice: null }] }, spec)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('Write your answer'),
+    });
+    expect(checkAnswers({ version: 3, answers: [...one, { questionId: 'q2', choice: 5 }] }, spec)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('no option 5'),
+    });
+  });
+
+  it('refuses answers for a version with no questions', () => {
+    expect(checkAnswers({ version: 3, answers: [] }, { version: 3, questions: null })).toMatchObject({
+      ok: false,
+      status: 409,
+    });
   });
 });

@@ -1,4 +1,10 @@
-import { splitBlocks, type SpecVersionDto } from '@ai-factory/shared';
+import {
+  type AnswerQuestionsRequest,
+  isRecommendedAnswer,
+  type SpecAnswer,
+  splitBlocks,
+  type SpecVersionDto,
+} from '@ai-factory/shared';
 
 export type NewComment = { version: number; blockId: string; blockText: string; body: string };
 export type CommentCheck = { ok: true; comment: NewComment } | { ok: false; status: 400; error: string };
@@ -21,4 +27,47 @@ export async function checkNewComment(
     blockText = block.text;
   }
   return { ok: true, comment: { version, blockId, blockText, body: text } };
+}
+
+export type AnswersCheck =
+  | { ok: true; answers: SpecAnswer[]; comments: NewComment[]; allRecommended: boolean }
+  | { ok: false; status: 400 | 409; error: string };
+
+/**
+ * Each question needs one answer. If all answers are the recommended options, the spec text is already correct,
+ * so the caller approves it. Other answers become general comments for a revision run.
+ */
+export function checkAnswers(
+  b: AnswerQuestionsRequest,
+  spec: Pick<SpecVersionDto, 'version' | 'questions'>,
+): AnswersCheck {
+  const questions = spec.questions ?? [];
+  if (!questions.length) return { ok: false, status: 409, error: `Spec v${spec.version} has no open questions.` };
+  const byId = new Map(b.answers.map((a) => [a.questionId, a]));
+  if (byId.size !== b.answers.length) return { ok: false, status: 400, error: 'Two answers have the same question.' };
+  const unknown = b.answers.find((a) => !questions.some((q) => q.id === a.questionId));
+  if (unknown) return { ok: false, status: 400, error: `The question "${unknown.questionId}" does not exist.` };
+
+  const answers: SpecAnswer[] = [];
+  const comments: NewComment[] = [];
+  for (const q of questions) {
+    const a = byId.get(q.id);
+    if (!a) return { ok: false, status: 400, error: `Answer the question "${q.question}".` };
+    const text = a.text?.trim() || null;
+    if (a.choice !== null && (a.choice < 0 || a.choice >= q.options.length)) {
+      return { ok: false, status: 400, error: `The question "${q.question}" has no option ${a.choice}.` };
+    }
+    if (a.choice === null && !text) return { ok: false, status: 400, error: `Write your answer to "${q.question}".` };
+    const answer: SpecAnswer = { questionId: q.id, choice: a.choice, text, by: 'person' };
+    answers.push(answer);
+    if (isRecommendedAnswer(q, answer)) continue;
+    const parts = [a.choice !== null ? q.options[a.choice] : null, text].filter(Boolean);
+    comments.push({
+      version: spec.version,
+      blockId: '',
+      blockText: '',
+      body: `Answer to the question "${q.question}": ${parts.join('. ')}`,
+    });
+  }
+  return { ok: true, answers, comments, allRecommended: comments.length === 0 };
 }

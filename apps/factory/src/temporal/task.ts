@@ -1,5 +1,12 @@
 import { ApplicationFailure } from '@temporalio/common';
-import { type Pipeline, shortSha, type SpecProblemAction, TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
+import {
+  type Pipeline,
+  shortSha,
+  type SpecApprovalKind,
+  type SpecProblemAction,
+  TASK_STATE_INFO,
+  type TaskState,
+} from '@ai-factory/shared';
 import { SIMULATED_SHA } from '../agent/simulated';
 import { agentFor } from '../config';
 import { agentTraits } from '../agent/types';
@@ -51,8 +58,9 @@ export async function loadPipeline(
 /** The agent does not commit the spec. */
 export async function commitSpec(
   { config, store, mirror, agents }: Deps,
-  input: { taskId: number; version: number },
+  input: { taskId: number; version: number; by?: SpecApprovalKind },
 ): Promise<{ path: string; sha: string }> {
+  const by = input.by ?? null;
   const task = await requireTask(store, input.taskId);
   const latest = await store.latestSpec(task.id);
   if (!latest || latest.version !== input.version) {
@@ -63,7 +71,7 @@ export async function commitSpec(
   const codeAgent = agents[pipeline?.code.agent ?? agentFor(config, repoOf(config, task.repo))];
   if (!codeAgent || !agentTraits(codeAgent).usesRepository) {
     // The simulated agent has no repository. Only record the approval.
-    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA);
+    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, by);
     return { path, sha: SIMULATED_SHA };
   }
   const repo = repoOf(config, task.repo);
@@ -78,7 +86,7 @@ export async function commitSpec(
     author: repo.gitAuthor ?? config.gitAuthor,
   });
   await store.setTaskBranch(task.id, branch, sha);
-  await store.setApprovedSpec(task.id, input.version, path, sha);
+  await store.setApprovedSpec(task.id, input.version, path, sha, by);
   log('spec', `task ${task.id}: committed spec v${input.version} to ${branch} as ${path} (${shortSha(sha)}).`);
   return { path, sha };
 }
@@ -89,4 +97,27 @@ export async function recordDecision(
 ): Promise<void> {
   await store.resolveProblem(input.taskId, input.action, input.instruction);
   await store.setSpecChanges(input.taskId, input.specChanges);
+}
+
+/**
+ * The timeout of the open questions. An open comment means that a person works on the review,
+ * so the factory does not approve the spec in place of this person.
+ */
+export async function acceptRecommended(
+  { store }: Deps,
+  input: { taskId: number; version: number },
+): Promise<{ accepted: boolean }> {
+  if ((await store.openComments(input.taskId)).length) return { accepted: false };
+  const spec = await store.getSpecVersion(input.taskId, input.version);
+  if (!spec?.questions) return { accepted: false };
+  const answered = new Set(spec.answers.map((a) => a.questionId));
+  await store.saveAnswers(
+    input.taskId,
+    input.version,
+    spec.questions
+      .filter((q) => !answered.has(q.id))
+      .map((q) => ({ questionId: q.id, choice: q.recommended, text: null, by: 'default' as const })),
+  );
+  log('spec', `task ${input.taskId}: no answer in time, took the recommended options of spec v${input.version}.`);
+  return { accepted: true };
 }

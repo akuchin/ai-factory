@@ -172,4 +172,18 @@ describe('runAgentStep', () => {
     expect(r.mermaidErrors).toBeGreaterThan(0);
     expect(t.specs[0]!.mermaidErrors.length).toBeGreaterThan(0);
   });
+
+  it('saves the open questions of the spec and gives their number', async () => {
+    const t = await open({ issueBody: 'Write a spec. sim:questions' });
+    const r = await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
+    expect(r.openQuestions).toBe(2);
+    expect(t.specs[0]!.questions?.map((q) => q.id)).toEqual(['q1', 'q2']);
+  });
+
+  it('gives 0 open questions for an empty questions file', async () => {
+    const t = await open({ issueBody: 'Write a spec.' });
+    const r = await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
+    expect(r.openQuestions).toBe(0);
+    expect(t.specs[0]!.questions).toEqual([]);
+  });
 });

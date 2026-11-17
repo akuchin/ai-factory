@@ -1,7 +1,13 @@
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { PROTECTED_TOP_DIRS, SecretName } from '../config';
-import { defaultPipeline, MODEL_TIERS, type Pipeline, type PipelineStep } from '@ai-factory/shared';
+import {
+  defaultPipeline,
+  MODEL_TIERS,
+  type Pipeline,
+  type PipelineStep,
+  SPEC_APPROVAL_MODES,
+} from '@ai-factory/shared';
 import { errorMessage } from '../util';
 
 export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
@@ -30,7 +36,13 @@ const Step = z
 const FileSchema = z
   .object({
     version: z.literal(1),
-    specApproval: z.enum(['manual', 'auto']).optional(),
+    specApproval: z.enum(SPEC_APPROVAL_MODES).optional(),
+    questionTimeoutMinutes: z
+      .number()
+      .int()
+      .min(0)
+      .max(7 * 24 * 60)
+      .optional(),
     specPath: z
       .string()
       .min(1)
@@ -164,6 +176,7 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     checks: base.checks.map(step),
     maxFixRounds: f.maxFixRounds ?? base.maxFixRounds,
     specApproval: f.specApproval ?? base.specApproval,
+    questionTimeoutMinutes: f.questionTimeoutMinutes ?? base.questionTimeoutMinutes,
     specPath: f.specPath ?? base.specPath,
     maxSpecChanges: f.maxSpecChanges ?? base.maxSpecChanges,
     check,

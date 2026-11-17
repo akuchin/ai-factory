@@ -1,8 +1,9 @@
 # The pipeline of the factory for its own repository. See docs/PIPELINE.md and "Dogfooding" in docs/DECISIONS.md.
 # Only a person changes the files in .ai-factory/, outside the factory.
 version: 1
-# A person approves each spec.
-specApproval: manual
+# The factory approves a spec with no open questions. With questions, it waits 2 hours for the answers.
+specApproval: questions
+questionTimeoutMinutes: 120
 prepare:
   run: pnpm install --frozen-lockfile
   maxSeconds: 600

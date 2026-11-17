@@ -250,6 +250,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
       checkFailed: attempt.checkResult ? !attempt.checkResult.passed : undefined,
       specVersion: saved.specVersion,
       mermaidErrors: saved.specVersion !== undefined ? saved.mermaidErrors.length : undefined,
+      openQuestions: saved.specVersion !== undefined ? (saved.questions?.length ?? null) : undefined,
     };
   } finally {
     control.dispose();

@@ -18,7 +18,7 @@ import type {
   TaskState,
   Usage,
 } from '@ai-factory/shared';
-import type { MermaidError, SpecProblemAction } from '@ai-factory/shared';
+import type { MermaidError, SpecAnswer, SpecApprovalKind, SpecProblemAction, SpecQuestion } from '@ai-factory/shared';
 import { iso } from '../util';
 
 export const STOPPED_RUN_ERROR = 'The factory stopped during the run.';
@@ -430,13 +430,20 @@ export class Store {
     taskId: number,
     runId: string,
     content: string,
-    extra: { baseSha?: string | null; mermaidErrors?: MermaidError[] } = {},
+    extra: { baseSha?: string | null; mermaidErrors?: MermaidError[]; questions?: SpecQuestion[] | null } = {},
   ): Promise<number> {
     const { rows } = await this.pool.query<{ version: number }>(
-      `insert into spec_versions (task_id, version, run_id, content, base_sha, mermaid_errors)
-       select $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5 from spec_versions where task_id = $1
+      `insert into spec_versions (task_id, version, run_id, content, base_sha, mermaid_errors, questions)
+       select $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5, $6 from spec_versions where task_id = $1
        returning version`,
-      [taskId, runId, content, extra.baseSha ?? null, JSON.stringify(extra.mermaidErrors ?? [])],
+      [
+        taskId,
+        runId,
+        content,
+        extra.baseSha ?? null,
+        JSON.stringify(extra.mermaidErrors ?? []),
+        extra.questions ? JSON.stringify(extra.questions) : null,
+      ],
     );
     await this.notify('tasks');
     return firstRow(rows, 'Insert of a spec version').version;
@@ -456,6 +463,20 @@ export class Store {
       [taskId, version],
     );
     return rows[0] ? toSpecVersion(rows[0]) : null;
+  }
+
+  /** A new answer to a question replaces the old one. */
+  async saveAnswers(taskId: number, version: number, answers: SpecAnswer[]): Promise<void> {
+    const spec = await this.getSpecVersion(taskId, version);
+    if (!spec) throw new Error(`Spec v${version} of task ${taskId} does not exist.`);
+    const ids = new Set(answers.map((a) => a.questionId));
+    const merged = [...spec.answers.filter((a) => !ids.has(a.questionId)), ...answers];
+    await this.pool.query('update spec_versions set answers = $3 where task_id = $1 and version = $2', [
+      taskId,
+      version,
+      JSON.stringify(merged),
+    ]);
+    await this.notify('tasks');
   }
 
   async listComments(taskId: number): Promise<SpecCommentDto[]> {
@@ -579,7 +600,7 @@ export class Store {
   async getTaskExtra(taskId: number): Promise<{
     pipeline: Pipeline | null;
     specChanges: number;
-    approvedSpec: { version: number; path: string; sha: string } | null;
+    approvedSpec: { version: number; path: string; sha: string; by: SpecApprovalKind | null } | null;
   }> {
     const { rows } = await this.pool.query<{
       pipeline: Pipeline | null;
@@ -587,8 +608,9 @@ export class Store {
       approved_spec_version: number | null;
       approved_spec_path: string | null;
       approved_spec_sha: string | null;
+      approved_spec_by: SpecApprovalKind | null;
     }>(
-      `select pipeline, spec_changes, approved_spec_version, approved_spec_path, approved_spec_sha
+      `select pipeline, spec_changes, approved_spec_version, approved_spec_path, approved_spec_sha, approved_spec_by
        from tasks where id = $1`,
       [taskId],
     );
@@ -598,7 +620,12 @@ export class Store {
       specChanges: r?.spec_changes ?? 0,
       approvedSpec:
         r?.approved_spec_version != null && r.approved_spec_path != null && r.approved_spec_sha != null
-          ? { version: r.approved_spec_version, path: r.approved_spec_path, sha: r.approved_spec_sha }
+          ? {
+              version: r.approved_spec_version,
+              path: r.approved_spec_path,
+              sha: r.approved_spec_sha,
+              by: r.approved_spec_by,
+            }
           : null,
     };
   }
@@ -608,11 +635,18 @@ export class Store {
     await this.notify('tasks');
   }
 
-  async setApprovedSpec(taskId: number, version: number, path: string, sha: string): Promise<void> {
+  async setApprovedSpec(
+    taskId: number,
+    version: number,
+    path: string,
+    sha: string,
+    by: SpecApprovalKind | null = null,
+  ): Promise<void> {
     await this.pool.query(
-      `update tasks set approved_spec_version = $2, approved_spec_path = $3, approved_spec_sha = $4, updated_at = now()
+      `update tasks set approved_spec_version = $2, approved_spec_path = $3, approved_spec_sha = $4,
+         approved_spec_by = $5, updated_at = now()
        where id = $1`,
-      [taskId, version, path, sha],
+      [taskId, version, path, sha, by],
     );
     await this.notify('tasks');
   }
@@ -926,6 +960,8 @@ function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
     runId: r.run_id,
     createdAt: iso(r.created_at),
     mermaidErrors: r.mermaid_errors,
+    questions: r.questions,
+    answers: r.answers,
   };
 }
 
@@ -1035,6 +1071,8 @@ interface SpecVersionRow {
   run_id: string;
   created_at: Date;
   mermaid_errors: MermaidError[];
+  questions: SpecQuestion[] | null;
+  answers: SpecAnswer[];
 }
 
 interface RunnerRow {

@@ -1,4 +1,5 @@
 import type {
+  AnswerQuestionsRequest,
   FlowReportDto,
   NewCommentRequest,
   OkDto,
@@ -37,6 +38,8 @@ export const api = {
   resolveComment: (id: number, commentId: number) =>
     request<OkDto>('POST', `/api/tasks/${id}/comments/${commentId}/resolve`),
   approveSpec: (id: number, version: number) => request<OkDto>('POST', `/api/tasks/${id}/spec/approve`, { version }),
+  answerQuestions: (id: number, body: AnswerQuestionsRequest) =>
+    request<OkDto & { approved: boolean }>('POST', `/api/tasks/${id}/spec/answers`, body),
   requestChanges: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/spec/request-changes`),
   resolveProblem: (id: number, action: ResolveAction, instruction?: string) =>
     request<OkDto>('POST', `/api/tasks/${id}/problem/resolve`, { action, instruction }),

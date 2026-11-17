@@ -326,6 +326,8 @@ Your role: spec writer.
    Requirements (numbered R1, R2, ...; each one can be tested), Design, Tests, Out of scope.
 3. If there are review comments, change the spec for each one, or explain why not in the reply.
    A comment with an empty "blockText" is about the whole spec, not about one block. Treat it like the other comments.
+   An answer to an open question of the last version comes as a comment that starts with "Answer to the question".
+   Change the spec for the answer. Do not ask this question again.
 4. If there is a problem report, change the spec to solve the problem. Keep the other requirements.
 
 Input:
@@ -354,6 +356,15 @@ Output:
   - Put no details of the tests, the encodings, the edge cases, or the counts of checks here.
     They go to the other sections.
   - Use no requirement IDs and no code blocks. Write not more than 15 lines. Update it in each spec version.
+- /work/out/questions.json: the open questions. Always write this file. Write [] if you have no open questions.
+  A question is open when the issue, the code, and the comments do not give the answer, and two answers give
+  different specs. Do not ask about a detail that you can decide from the code or the conventions of the repository.
+  Format: [{"id": "q1", "question": "...", "options": ["...", "..."], "recommended": 0}].
+  Each question has 2 to 5 options. "recommended" is the index of the option that you recommend.
+  Write the spec with the recommended option. The factory can approve the spec with the recommended options
+  when nobody answers. Write each option so that a person who does not know the code can select it,
+  and tell what changes in the result.
+  A decision that you took with no question goes to "Risks and assumptions" in the Summary.
 - In the "summary" of result.json, write one or two plain sentences: what the code step will change, and the result.
   Use no IDs, no patterns, and no counts of checks.
 - Do not change the code. Do not commit.
@@ -387,6 +398,8 @@ Your role: spec writer.
    Requirements (numbered R1, R2, ...; each one can be tested), Design, Tests, Out of scope.
 3. If there are review comments, change the spec for each one, or explain why not in the reply.
    A comment with an empty "blockText" is about the whole spec, not about one block. Treat it like the other comments.
+   An answer to an open question of the last version comes as a comment that starts with "Answer to the question".
+   Change the spec for the answer. Do not ask this question again.
 4. If there is a problem report, change the spec to solve the problem. Keep the other requirements.
 
 Input:
@@ -421,6 +434,15 @@ Output:
   - Put no details of the tests, the encodings, the edge cases, or the counts of checks here.
     They go to the other sections.
   - Use no requirement IDs and no code blocks. Write not more than 15 lines. Update it in each spec version.
+- /work/out/questions.json: the open questions. Always write this file. Write [] if you have no open questions.
+  A question is open when the issue, the code, and the comments do not give the answer, and two answers give
+  different specs. Do not ask about a detail that you can decide from the code or the conventions of the repository.
+  Format: [{"id": "q1", "question": "...", "options": ["...", "..."], "recommended": 0}].
+  Each question has 2 to 5 options. "recommended" is the index of the option that you recommend.
+  Write the spec with the recommended option. The factory can approve the spec with the recommended options
+  when nobody answers. Write each option so that a person who does not know the code can select it,
+  and tell what changes in the result.
+  A decision that you took with no question goes to "Risks and assumptions" in the Summary.
 - In the "summary" of result.json, write one or two plain sentences: what the code step will change, and the result.
   Use no IDs, no patterns, and no counts of checks.
 - /work/out/replies.json: one reply for each comment: [{"id": 12, "reply": "Changed R2: ..." }].
@@ -457,6 +479,8 @@ Your role: spec writer.
    Requirements (numbered R1, R2, ...; each one can be tested), Design, Tests, Out of scope.
 3. If there are review comments, change the spec for each one, or explain why not in the reply.
    A comment with an empty "blockText" is about the whole spec, not about one block. Treat it like the other comments.
+   An answer to an open question of the last version comes as a comment that starts with "Answer to the question".
+   Change the spec for the answer. Do not ask this question again.
 4. If there is a problem report, change the spec to solve the problem. Keep the other requirements.
 
 Input:
@@ -490,6 +514,15 @@ Output:
   - Put no details of the tests, the encodings, the edge cases, or the counts of checks here.
     They go to the other sections.
   - Use no requirement IDs and no code blocks. Write not more than 15 lines. Update it in each spec version.
+- /work/out/questions.json: the open questions. Always write this file. Write [] if you have no open questions.
+  A question is open when the issue, the code, and the comments do not give the answer, and two answers give
+  different specs. Do not ask about a detail that you can decide from the code or the conventions of the repository.
+  Format: [{"id": "q1", "question": "...", "options": ["...", "..."], "recommended": 0}].
+  Each question has 2 to 5 options. "recommended" is the index of the option that you recommend.
+  Write the spec with the recommended option. The factory can approve the spec with the recommended options
+  when nobody answers. Write each option so that a person who does not know the code can select it,
+  and tell what changes in the result.
+  A decision that you took with no question goes to "Risks and assumptions" in the Summary.
 - In the "summary" of result.json, write one or two plain sentences: what the code step will change, and the result.
   Use no IDs, no patterns, and no counts of checks.
 - Examine the repositories that the issue touches. In the spec, write which repository each change goes to.

@@ -227,6 +227,32 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       });
       expect(await db.store.getSpecVersion(t.id, 2)).toBeNull();
     });
+
+    it('keeps the questions of a version, and a new answer replaces the old answer to the same question', async () => {
+      const t = await newTask();
+      const run = await start(t.id);
+      const q = { id: 'q1', question: 'Which format?', options: ['JSON', 'YAML'], recommended: 0 };
+      await db.store.saveSpec(t.id, run, 'old');
+      await db.store.saveSpec(t.id, run, 'new', { questions: [q] });
+      expect((await db.store.getSpecVersion(t.id, 1))?.questions).toBeNull();
+      await db.store.saveAnswers(t.id, 2, [{ questionId: 'q1', choice: 0, text: null, by: 'default' }]);
+      await db.store.saveAnswers(t.id, 2, [{ questionId: 'q1', choice: 1, text: null, by: 'person' }]);
+      expect(await db.store.getSpecVersion(t.id, 2)).toMatchObject({
+        questions: [q],
+        answers: [{ questionId: 'q1', choice: 1, text: null, by: 'person' }],
+      });
+    });
+
+    it('keeps the kind of the spec approval', async () => {
+      const t = await newTask();
+      await db.store.setApprovedSpec(t.id, 1, 'docs/specs/1.md', 'abc', 'no_questions');
+      expect((await db.store.getTaskExtra(t.id)).approvedSpec).toEqual({
+        version: 1,
+        path: 'docs/specs/1.md',
+        sha: 'abc',
+        by: 'no_questions',
+      });
+    });
   });
 
   describe('problems', () => {

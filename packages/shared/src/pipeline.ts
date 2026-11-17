@@ -11,6 +11,14 @@ export type ModelTier = (typeof MODEL_TIERS)[number];
 /** The level of a step with no level, for example a step of a task from before the levels. */
 export const DEFAULT_MODEL_TIER: ModelTier = 'base';
 
+/**
+ * "auto" approves each spec version with no person.
+ * "questions" approves a spec version with no open questions. With questions, it waits for the answers
+ * until questionTimeoutMinutes.
+ */
+export const SPEC_APPROVAL_MODES = ['manual', 'auto', 'questions'] as const;
+export type SpecApprovalMode = (typeof SPEC_APPROVAL_MODES)[number];
+
 export interface PipelineStep {
   /** Unique in the pipeline. */
   name: string;
@@ -54,8 +62,12 @@ export interface Pipeline {
   /** These steps run at the same time after each code step. */
   checks: PipelineStep[];
   maxFixRounds: number;
-  /** "auto" approves each spec version with no person. */
-  specApproval: 'manual' | 'auto';
+  specApproval: SpecApprovalMode;
+  /**
+   * "questions" mode: after this time with no answer, the factory takes the recommended options and approves the spec.
+   * 0: wait with no limit. A task from before this setting has no value.
+   */
+  questionTimeoutMinutes?: number;
   /** The path of the approved spec in the task branch. {issue} and {slug} are replaced. */
   specPath: string;
   /** The maximum number of returns to "needs_spec_change" with a new spec. */
@@ -93,6 +105,7 @@ export function defaultPipeline(agent: string): Pipeline {
     ],
     maxFixRounds: 3,
     specApproval: 'manual',
+    questionTimeoutMinutes: DEFAULT_QUESTION_TIMEOUT_MINUTES,
     specPath: DEFAULT_SPEC_PATH,
     maxSpecChanges: DEFAULT_MAX_SPEC_CHANGES,
     check: null,
@@ -104,3 +117,5 @@ export function defaultPipeline(agent: string): Pipeline {
 export const PROTECTED_DIRS = ['.ai-factory/', '.github/workflows/'] as const;
 
 export const DEFAULT_MAX_SPEC_CHANGES = 3;
+
+export const DEFAULT_QUESTION_TIMEOUT_MINUTES = 180;

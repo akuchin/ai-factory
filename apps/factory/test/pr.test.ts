@@ -59,3 +59,24 @@ describe('evidence in the PR', () => {
     expect(prBody(base)).not.toContain('## Evidence');
   });
 });
+
+describe('open questions in the PR', () => {
+  it('shows the answers and the kind of the approval', () => {
+    const body = prBody({
+      ...base,
+      spec: { version: 2, path: 'docs/specs/12-x.md', url: null, historyUrl: 'http://x/tasks/3#spec', by: 'timeout' },
+      answers: [
+        { version: 1, question: 'Which format?', answer: 'JSON', by: 'person' },
+        { version: 2, question: 'Keep the old flag?', answer: 'Yes', by: 'default' },
+      ],
+    });
+    expect(body).toContain('version 2, approved automatically after the timeout of the questions');
+    expect(body).toContain('## Answers to the open questions');
+    expect(body).toContain('- v1: Which format? → **JSON**\n');
+    expect(body).toContain('- v2: Keep the old flag? → **Yes** (no answer in time: the recommended option)');
+  });
+
+  it('has no section with no answers', () => {
+    expect(prBody(base)).not.toContain('open questions');
+  });
+});

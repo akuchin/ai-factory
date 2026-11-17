@@ -11,6 +11,8 @@ import {
   type RunState,
   type TaskRepoDto,
   ZERO_USAGE,
+  type SpecApprovalKind,
+  type SpecQuestion,
 } from '@ai-factory/shared';
 import { SimulatedAgent } from '../../src/agent/simulated';
 import type { Agent, AgentContext, AgentInput, AgentResult, IssueSnapshot } from '../../src/agent/types';
@@ -130,14 +132,22 @@ export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
 function memoryStore(
   issue: IssueSnapshot,
   save: { delayMs?: number; fails?: boolean } = {},
-  extra: { pipeline: Pipeline | null; approvedSpec: { version: number; path: string; sha: string } | null } = {
+  extra: {
+    pipeline: Pipeline | null;
+    approvedSpec: { version: number; path: string; sha: string; by: SpecApprovalKind | null } | null;
+  } = {
     pipeline: null,
     approvedSpec: null,
   },
 ) {
   const task = taskRow({ id: 1, repo: REPO, issueNumber: issue.number, title: issue.title });
   const runs: RecordedRun[] = [];
-  const specs: { version: number; content: string; mermaidErrors: MermaidError[] }[] = [];
+  const specs: {
+    version: number;
+    content: string;
+    mermaidErrors: MermaidError[];
+    questions?: SpecQuestion[] | null;
+  }[] = [];
   const comments: { body: string; blockId: string }[] = [];
   const problems: string[] = [];
   const checkpoints: Uint8Array[] = [];
@@ -174,7 +184,12 @@ function memoryStore(
     saveSpec: async (_id, _run, content, x = {}) => {
       if (save.delayMs) await new Promise((res) => setTimeout(res, save.delayMs));
       if (save.fails) throw new Error('The save failed.');
-      specs.push({ version: specs.length + 1, content, mermaidErrors: x.mermaidErrors ?? [] });
+      specs.push({
+        version: specs.length + 1,
+        content,
+        mermaidErrors: x.mermaidErrors ?? [],
+        questions: x.questions ?? null,
+      });
       return specs.length;
     },
     applyReplies: async () => undefined,

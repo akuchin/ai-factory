@@ -4,9 +4,11 @@ import {
   type MermaidError,
   type PipelineStep,
   PROTECTED_DIRS,
+  type SpecQuestion,
   shortSha,
   splitBlocks,
 } from '@ai-factory/shared';
+import { parseQuestions } from '../agent/questions';
 import type { AgentResult } from '../agent/types';
 import type { RepoConfig } from '../config';
 import { type MirrorRepo, originRef } from '../git/mirror';
@@ -21,6 +23,8 @@ export interface SavedResult {
   findings: Finding[];
   specVersion: number | undefined;
   mermaidErrors: MermaidError[];
+  /** null: the questions file is missing or not correct. */
+  questions: SpecQuestion[] | null;
 }
 
 /** A blocked code run keeps its commits: the person decides about the spec later. */
@@ -69,10 +73,19 @@ export async function persistResult(
   }
   if (p.checkResult && !p.checkResult.passed) findings.push(...p.checkResult.findings);
 
-  let saved: Omit<SavedResult, 'findings'> = { specVersion: undefined, mermaidErrors: [] };
+  let saved: Omit<SavedResult, 'findings'> = { specVersion: undefined, mermaidErrors: [], questions: null };
   const specFile = result.outputs['out/spec.md'];
   if (result.outcome === 'succeeded' && step.role === 'spec' && specFile) {
-    saved = await saveSpecOutput(deps, task.id, p.runId, dec.decode(specFile), p.baseSha, result.replies ?? [], emit);
+    const questionsFile = result.outputs['out/questions.json'];
+    saved = await saveSpecOutput(deps, {
+      taskId: task.id,
+      runId: p.runId,
+      content: dec.decode(specFile),
+      questionsText: questionsFile ? dec.decode(questionsFile) : null,
+      baseSha: p.baseSha,
+      replies: result.replies ?? [],
+      emit,
+    });
   }
   if (result.outcome === 'blocked' && step.role === 'code') {
     await store.addProblem(task.id, p.runId, result.problem ?? result.error ?? 'The agent gave no report.');
@@ -118,20 +131,33 @@ async function importBranches(
 
 async function saveSpecOutput(
   { store }: Deps,
-  taskId: number,
-  runId: string,
-  content: string,
-  baseSha: string | null,
-  replies: { id: number; reply: string }[],
-  emit: Emit,
-): Promise<{ specVersion: number; mermaidErrors: MermaidError[] }> {
+  o: {
+    taskId: number;
+    runId: string;
+    content: string;
+    questionsText: string | null;
+    baseSha: string | null;
+    replies: { id: number; reply: string }[];
+    emit: Emit;
+  },
+): Promise<Omit<SavedResult, 'findings'> & { specVersion: number }> {
+  const { taskId, runId, content, baseSha, replies, emit } = o;
+  const parsed = parseQuestions(o.questionsText);
+  const questions = parsed.ok ? parsed.questions : null;
+  if (!parsed.ok) {
+    emit('factory', {
+      type: 'log',
+      level: 'warn',
+      text: `${parsed.error} The spec waits for a person, as with open questions.`,
+    });
+  }
   let mermaidErrors: MermaidError[] = [];
   try {
     mermaidErrors = await checkMermaid(content);
   } catch (err) {
     emit('factory', { type: 'log', level: 'warn', text: `Cannot check the Mermaid diagrams: ${errorMessage(err)}` });
   }
-  const specVersion = await store.saveSpec(taskId, runId, content, { baseSha, mermaidErrors });
+  const specVersion = await store.saveSpec(taskId, runId, content, { baseSha, mermaidErrors, questions });
   await store.applyReplies(runId, specVersion, new Map(replies.map((r) => [r.id, r.reply])));
   for (const e of mermaidErrors) {
     const block = splitBlocksSafe(content).find((b) => b.id === e.blockId);
@@ -147,12 +173,13 @@ async function saveSpecOutput(
   const mermaidNote = mermaidErrors.length
     ? ` ${mermaidErrors.length} Mermaid diagrams are not correct. The factory added comments.`
     : '';
+  const questionsNote = questions?.length ? ` ${questions.length} open questions.` : '';
   emit('factory', {
     type: 'log',
     level: mermaidErrors.length ? 'warn' : 'info',
-    text: `Saved spec v${specVersion}.${mermaidNote}`,
+    text: `Saved spec v${specVersion}.${mermaidNote}${questionsNote}`,
   });
-  return { specVersion, mermaidErrors };
+  return { specVersion, mermaidErrors, questions };
 }
 
 /** The evidence goes to the PR, so the log rules for secrets apply to it too. */

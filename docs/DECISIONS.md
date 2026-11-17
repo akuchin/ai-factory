@@ -64,6 +64,28 @@ The factory database keeps the spec versions and the comments. Each comment poin
 
 After the approval, the factory commits the approved spec as a file to the task branch. The PR then contains the spec and the code.
 
+### Spec approval with open questions
+
+Date: 2026-11-17. Status: decision. Stage 1 of the plan "less waiting for a person on small issues".
+
+The problem: on a small issue, the person is the bottleneck. The spec waits for an approval, also when the agent has no questions.
+
+Decision: the new mode `specApproval: questions`. `manual` stays the default. `docs/PIPELINE.md` gives the rules of the mode.
+
+- The spec agent writes the open questions to `/work/out/questions.json`. Each question has 2 to 5 options and one recommended option. An empty list means "no questions".
+- The spec text follows the recommended options. So the factory can approve the spec with no new spec run when the answers are the recommended options, or when nobody answers.
+- No open questions: the factory approves the spec automatically.
+- Open questions: the spec waits for the answers. The dashboard shows each question with its options. The recommended option is selected at the start.
+- An answer that is not the recommended option becomes a general comment: `Answer to the question "...": ...`. The agent then writes a new spec version. The usual revision run does this work.
+- The timeout `questionTimeoutMinutes` is a setting. The default is 180 minutes (3 hours). After the timeout, the factory takes the recommended options and approves the spec. The answers have the mark `default`.
+  - If the review has open comments at the timeout, the factory does not approve the spec. Reason: a person works on the review, and the factory must not decide in place of this person.
+- A missing or incorrect questions file is not "no questions". The spec then waits for a person with no timeout. Reason: a lost file must not approve a spec.
+- A version with a Mermaid error after the automatic fix waits for a person with no timeout.
+- The task records how the spec was approved: `person`, `auto`, `no_questions`, or `timeout` (the column `tasks.approved_spec_by`). The dashboard and the PR show it. The PR has the section "Answers to the open questions".
+- The workflow uses a Temporal timer (`condition` with a timeout). The timer continues after a restart of the factory.
+
+The next stages (the reaction to the PR, the triage of the review comments, and a GitHub App) are not decided yet.
+
 ### Spec format and view
 
 - The spec is a Markdown document.
@@ -1013,6 +1035,7 @@ Results:
 - `sim:blocked`: the first code run returns the outcome `blocked` with a problem report.
 - `sim:mermaid`: spec version 1 has a diagram that is not correct.
 - `sim:check`: the check fails in the first round.
+- `sim:questions`: spec version 1 has two open questions. A revision has no questions. Added on 2026-11-17.
 - `sim:specfail`: the first spec run fails. Added on 2026-11-15 to test the spec rework cause "Retry after failed".
 
 ### Deployment of stage 3

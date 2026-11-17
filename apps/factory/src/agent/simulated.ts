@@ -1,4 +1,11 @@
-import { DEFAULT_MODEL_TIER, type Finding, type ModelTier, type Usage, ZERO_USAGE } from '@ai-factory/shared';
+import {
+  DEFAULT_MODEL_TIER,
+  type Finding,
+  type ModelTier,
+  type SpecQuestion,
+  type Usage,
+  ZERO_USAGE,
+} from '@ai-factory/shared';
 import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
 import { abortableSleep } from '../util';
 import { roundUsd } from './text';
@@ -150,8 +157,16 @@ export class SimulatedAgent implements Agent {
     const resultPath = input.step.role === 'spec' ? 'out/spec.md' : `out/${input.step.name}.md`;
     const resultText =
       input.step.role === 'spec' ? simulatedSpec(input, markers) : `# ${input.step.name}\n\nSimulated result.\n`;
-    await runner.copyIn(workspace, { 'out/notes.md': enc.encode(notes), [resultPath]: enc.encode(resultText) });
-    const out = await runner.copyOut(workspace, ['out/notes.md', resultPath]);
+    const questions: Record<string, Uint8Array> =
+      input.step.role === 'spec'
+        ? { 'out/questions.json': enc.encode(JSON.stringify(simulatedQuestions(input, markers), null, 2)) }
+        : {};
+    await runner.copyIn(workspace, {
+      'out/notes.md': enc.encode(notes),
+      [resultPath]: enc.encode(resultText),
+      ...questions,
+    });
+    const out = await runner.copyOut(workspace, ['out/notes.md', resultPath, ...Object.keys(questions)]);
     for (const [name, content] of Object.entries(out)) emit('agent', { type: 'artifact', name, bytes: content.length });
 
     return {
@@ -303,6 +318,25 @@ export class SimulatedAgent implements Agent {
         ];
     }
   }
+}
+
+/** sim:questions: the first spec version has two questions. A revision with answers has none. */
+function simulatedQuestions(input: AgentInput, markers: Set<string>): SpecQuestion[] {
+  if (!markers.has('questions') || input.spec !== null) return [];
+  return [
+    {
+      id: 'q1',
+      question: 'What does the CLI print for an empty input?',
+      options: ['"No records"', 'Nothing, exit code 0', 'An error, exit code 1'],
+      recommended: 0,
+    },
+    {
+      id: 'q2',
+      question: 'Is an input with only spaces also empty?',
+      options: ['Yes', 'No, it is an error'],
+      recommended: 0,
+    },
+  ];
 }
 
 function simulatedSpec(input: AgentInput, markers: Set<string>): string {

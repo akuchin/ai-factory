@@ -13,6 +13,19 @@ export const NewCommentBody = z.object({
 
 export const ApproveSpecBody = z.object({ version: Version });
 
+export const AnswerQuestionsBody = z.object({
+  version: Version,
+  answers: z
+    .array(
+      z.object({
+        questionId: z.string().min(1).max(40),
+        choice: z.number().int().min(0).nullable(),
+        text: z.string().max(MAX_TEXT).optional(),
+      }),
+    )
+    .max(10),
+});
+
 export const ResolveProblemBody = z.object({
   action: z.enum(['change_spec', 'continue']),
   instruction: z.string().max(MAX_TEXT).optional(),

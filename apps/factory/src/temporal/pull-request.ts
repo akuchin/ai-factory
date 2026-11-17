@@ -1,7 +1,7 @@
 import { type Finding, TASK_STATE_INFO } from '@ai-factory/shared';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
-import { prBody, prEvidence } from '../github/pr';
+import { prBody, prEvidence, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
 import { type Deps, repoOf, requireTask, type Task, taskUrl } from './deps';
 import { publishStatus } from './status';
@@ -15,6 +15,7 @@ async function approvedSpecLink(deps: Deps, taskId: number, repo: string, branch
     path: approvedSpec.path,
     url,
     historyUrl: `${taskUrl(deps.config, taskId)}#spec`,
+    by: approvedSpec.by,
   };
 }
 
@@ -106,6 +107,7 @@ export async function openPullRequest(
       .filter((r) => r.role === 'code' && r.state === 'succeeded')
       .map((r) => ({ round: r.round, summary: r.summary ?? '' })),
     spec: await approvedSpecLink(deps, task.id, task.repo, task.branch),
+    answers: specAnswers(await store.listSpecVersions(task.id)),
     instructions: (await store.listProblems(task.id)).flatMap((p) =>
       p.action === 'continue' && p.instruction ? [p.instruction] : [],
     ),

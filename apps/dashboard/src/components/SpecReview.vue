@@ -3,10 +3,12 @@ import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { diffLines } from 'diff';
 import {
+  type AnswerQuestionsRequest,
   isGeneralComment,
   previewBlockCount,
   shortSha,
   splitBlocks,
+  type SpecApprovalKind,
   type SpecCommentDto,
   type SpecCommentState,
   type TaskDetailDto,
@@ -16,6 +18,7 @@ import { useAsyncAction } from '../composables/useAsyncAction';
 import { time } from '../format';
 import MarkdownBlock from './MarkdownBlock.vue';
 import SpecComment from './SpecComment.vue';
+import SpecQuestions from './SpecQuestions.vue';
 
 const props = defineProps<{ task: TaskDetailDto }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -121,6 +124,18 @@ const approve = () => {
   return run(() => api.approveSpec(props.task.id, version));
 };
 const requestChanges = () => run(() => api.requestChanges(props.task.id));
+const sendAnswers = (answers: AnswerQuestionsRequest['answers']) => {
+  const version = current.value?.version;
+  if (version === undefined) return;
+  return run(() => api.answerQuestions(props.task.id, { version, answers }));
+};
+
+const APPROVED_BY: Record<SpecApprovalKind, string> = {
+  person: 'by a person',
+  auto: 'automatically',
+  no_questions: 'automatically: the agent had no open questions',
+  timeout: 'automatically: no answer before the timeout, so the factory took the recommended options',
+};
 
 /** The first line of a block that says something: a diagram shows its first line after the fence. */
 const quoteOf = (text: string) =>
@@ -165,7 +180,8 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
       changes" sends all open comments to the agent in one run.
     </p>
     <p v-if="approved" class="sub small">
-      Approved v{{ approved.version }}, committed to the task branch as <code>{{ approved.path }}</code>
+      Approved v{{ approved.version }}<template v-if="approved.by"> {{ APPROVED_BY[approved.by] }}</template>, committed
+      to the task branch as <code>{{ approved.path }}</code>
       <template v-if="approved.sha !== 'simulated'"> at <code>{{ shortSha(approved.sha) }}</code></template>.
     </p>
     <p v-if="current?.mermaidErrors.length" class="badge bad wrap">
@@ -176,6 +192,11 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
     <p v-if="current?.baseSha" class="sub small">
       Written on the base commit <code>{{ shortSha(current.baseSha) }}</code> · {{ time(current.createdAt) }}
     </p>
+
+    <p v-if="reviewing && current && current.questions === null" class="badge warn wrap">
+      The agent wrote no correct list of open questions for v{{ current.version }}. Review the spec.
+    </p>
+    <SpecQuestions v-if="current" :spec="current" :editable="reviewing" :busy="busy" @send="sendAnswers" />
 
     <div v-if="replies.length" class="replies">
       <h3>Replies of the agent in v{{ current?.version }}</h3>

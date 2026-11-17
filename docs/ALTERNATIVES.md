@@ -41,6 +41,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | Own migration code, postgres-migrations, dbmate, Flyway, graphile-migrate, Kysely, Drizzle | Tool, database migrations | Not selected |
 | Prompts in TypeScript strings, the order of the parts and the conditions in Mustache, `.mustache` files, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
 | `git push --force-with-lease`, or a fetch and a check before the push | Approach, push of the task branch | Not selected |
+| A confidence score of the agent, questions in the spec Markdown, a new spec run for each answer, approval of a spec with an incorrect questions file | Approach, spec approval with open questions | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -362,3 +363,13 @@ Date: 2026-11-16. Issue: #14.
 
 - Component tests with `@vue/test-utils` and a DOM library (`jsdom` or `happy-dom`). Not selected: more dependencies for small logic in the components. The logic that needs a test moves to `.ts` files, and a source test checks the `.vue` files as text.
 - Condition that can change the result: a component gets logic that cannot move to a `.ts` file.
+
+## Spec approval with open questions
+
+Date: 2026-11-17.
+
+- A confidence score that the agent gives to its own spec (for example 0 to 100). Not selected: an agent almost always says that it is sure. The list of open questions is a fact that the person can check, and an empty list is a clear rule.
+- Questions as a section of the spec Markdown. Not selected: the factory must read the questions without errors. A JSON file with a schema is simpler to check than a Markdown section.
+- A new spec run for each answer. Not selected: the spec follows the recommended options, so the recommended answers need no run. Only other answers start a revision.
+- Approval when the questions file is missing or not correct. Not selected: a lost file must not approve a spec. The spec waits for a person.
+- `questions` as the default mode. Not selected for now: some repositories (for example the Akamai repositories) need a person for each spec. The project selects the mode in `pipeline.yaml`.

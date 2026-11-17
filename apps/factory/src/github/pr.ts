@@ -1,4 +1,11 @@
-import { type Finding, shortSha } from '@ai-factory/shared';
+import { type Finding, shortSha, type SpecAnswer, type SpecApprovalKind, type SpecQuestion } from '@ai-factory/shared';
+
+export interface PrSpecAnswer {
+  version: number;
+  question: string;
+  answer: string;
+  by: SpecAnswer['by'];
+}
 
 export interface PrBodyInput {
   issueNumber: number;
@@ -17,12 +24,33 @@ export interface PrBodyInput {
   codeSummaries: { round: number; summary: string }[];
   findings: Finding[];
   /** The approved spec file in the task branch. */
-  spec: { version: number; path: string; url: string | null; historyUrl: string } | null;
+  spec: {
+    version: number;
+    path: string;
+    url: string | null;
+    historyUrl: string;
+    by?: SpecApprovalKind | null;
+  } | null;
+  /** The answers to the open questions of all spec versions. */
+  answers?: PrSpecAnswer[];
   /** The instructions of a person after "Continue". They are differences from the spec. */
   instructions: string[];
   commits: { sha: string; subject: string }[];
   /** The last code run and the QA run of its round, for example a table of sandbox checks. */
   evidence?: { title: string; text: string }[];
+}
+
+export function specAnswers(
+  versions: { version: number; questions: SpecQuestion[] | null; answers: SpecAnswer[] }[],
+): PrSpecAnswer[] {
+  return versions.flatMap((v) =>
+    v.answers.flatMap((a) => {
+      const q = v.questions?.find((x) => x.id === a.questionId);
+      if (!q) return [];
+      const answer = [a.choice !== null ? q.options[a.choice] : null, a.text].filter(Boolean).join('. ');
+      return [{ version: v.version, question: q.question, answer, by: a.by }];
+    }),
+  );
 }
 
 export function prEvidence(
@@ -44,6 +72,13 @@ function findingLine(f: Finding): string {
   return `- **${f.severity}**, ${f.source}: ${f.title}${where}.${detail}`;
 }
 
+const APPROVAL_TEXT: Record<SpecApprovalKind, string> = {
+  person: ', approved by a person',
+  auto: ', approved automatically',
+  no_questions: ', approved automatically: no open questions',
+  timeout: ', approved automatically after the timeout of the questions',
+};
+
 export function prBody(p: PrBodyInput): string {
   const blocking = p.findings.filter((f) => f.severity === 'blocking');
   const notes = p.findings.filter((f) => f.severity !== 'blocking');
@@ -61,7 +96,16 @@ export function prBody(p: PrBodyInput): string {
   }
   if (p.spec) {
     const file = p.spec.url ? `[\`${p.spec.path}\`](${p.spec.url})` : `\`${p.spec.path}\``;
-    parts.push(`Approved spec: ${file} (version ${p.spec.version}). History and comments: ${p.spec.historyUrl}`);
+    const how = p.spec.by ? APPROVAL_TEXT[p.spec.by] : '';
+    parts.push(`Approved spec: ${file} (version ${p.spec.version}${how}). History and comments: ${p.spec.historyUrl}`);
+  }
+  if (p.answers?.length) {
+    const items = p.answers.map(
+      (a) =>
+        `- v${a.version}: ${a.question} → **${a.answer}**` +
+        (a.by === 'default' ? ' (no answer in time: the recommended option)' : ''),
+    );
+    parts.push(`## Answers to the open questions\n\n${items.join('\n')}`);
   }
   if (p.related?.length) {
     parts.push(`## Related pull requests\n\n${p.related.map((r) => `- ${r.repo}#${r.number}: ${r.url}`).join('\n')}`);

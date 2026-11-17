@@ -17,6 +17,8 @@ export interface StepResult {
   checkFailed?: boolean;
   specVersion?: number;
   mermaidErrors?: number;
+  /** Spec step: the number of open questions. null: the questions file is missing or not correct. */
+  openQuestions?: number | null;
 }
 
 export type SpecMode = 'new' | 'revise' | 'problem';

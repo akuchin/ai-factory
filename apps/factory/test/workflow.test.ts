@@ -51,17 +51,27 @@ interface Driver {
   signal: (s: Signal) => Promise<void>;
   /** Waits until the state comes the n-th time. */
   waitState: (s: TaskState, n?: number) => Promise<void>;
+  /** The calls of acceptRecommended up to now. */
+  accepts: () => number;
 }
 
 async function runWorkflow(
   behaviors: Partial<Record<string, Behavior>>,
   drive?: (h: Driver) => Promise<void>,
-  opts: { pipeline?: Partial<Pipeline>; pipelineErrors?: number; prErrors?: number; slowState?: TaskState } = {},
+  opts: {
+    pipeline?: Partial<Pipeline>;
+    pipelineErrors?: number;
+    prErrors?: number;
+    slowState?: TaskState;
+    acceptRecommended?: boolean;
+  } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number }[] = [];
   const calls: StepInput[] = [];
   const counts: Record<string, number> = {};
   const commits: number[] = [];
+  const approvals: (string | null)[] = [];
+  let accepts = 0;
   const decisions: { action: string; instruction: string | null; specChanges: number }[] = [];
   const taskQueue = `test-${Math.random().toString(36).slice(2)}`;
   let specVersion = 0;
@@ -98,9 +108,14 @@ async function runWorkflow(
         }
         return { ok: true, pipeline };
       },
-      async commitSpec(i: { version: number }) {
+      async commitSpec(i: { version: number; by?: string }) {
         commits.push(i.version);
+        approvals.push(i.by ?? null);
         return { path: 'docs/specs/1-t.md', sha: 'abc' };
+      },
+      async acceptRecommended() {
+        accepts++;
+        return { accepted: opts.acceptRecommended ?? true };
       },
       async recordDecision(d: { action: string; instruction: string | null; specChanges: number }) {
         decisions.push(d);
@@ -131,6 +146,7 @@ async function runWorkflow(
           if ('approve' in s) return handle.signal(approveSpecSignal, { version: s.approve });
           return handle.signal(resolveProblemSignal, { action: s.resolve, instruction: s.instruction ?? null });
         },
+        accepts: () => accepts,
         waitState: async (s, n = 1) => {
           const seen = () => states.filter((x) => x.state === s).length >= n;
           for (let i = 0; i < 400 && !seen(); i++) await new Promise((r) => setTimeout(r, 25));
@@ -141,7 +157,7 @@ async function runWorkflow(
     }
     return handle.result();
   });
-  return { result, states: states.map((s) => s.state), calls, counts, commits, decisions };
+  return { result, states: states.map((s) => s.state), calls, counts, commits, decisions, approvals, accepts };
 }
 
 // The gate cases (spec approval, round limit, protected files, blocked run, old approval) are in .ai-factory/gates/.
@@ -324,6 +340,88 @@ describe('spec review', () => {
     );
     expect(result.cancelled).toBe(true);
     expect(states.at(-1)).toBe('cancelled');
+  });
+});
+
+describe('spec approval with open questions', () => {
+  const questions = (timeout = 180) => ({
+    pipeline: { specApproval: 'questions' as const, questionTimeoutMinutes: timeout },
+  });
+  const withQuestions = (n: number | null) => () => ok('spec', [], { openQuestions: n });
+
+  it('approves a spec with no open questions and does not wait for a person', async () => {
+    const { states, approvals, accepts } = await runWorkflow({ spec: withQuestions(0) }, undefined, questions());
+    expect(states).not.toContain('spec_review');
+    expect(approvals).toEqual(['no_questions']);
+    expect(accepts).toBe(0);
+  });
+
+  it('takes the recommended options after the timeout', async () => {
+    const { states, approvals, accepts } = await runWorkflow({ spec: withQuestions(2) }, undefined, questions(30));
+    expect(states).toContain('spec_review');
+    expect(accepts).toBe(1);
+    expect(approvals).toEqual(['timeout']);
+    expect(states.at(-1)).toBe('pr_ready');
+  });
+
+  it('waits for a person after the timeout when the review has open comments', async () => {
+    const { approvals, accepts } = await runWorkflow(
+      { spec: withQuestions(1) },
+      async ({ signal, waitState, accepts }) => {
+        await waitState('spec_review');
+        // The driver waits in real time, so the test moves the workflow clock past the timeout.
+        await env.sleep('31 minutes');
+        for (let i = 0; i < 400 && accepts() === 0; i++) await new Promise((r) => setTimeout(r, 25));
+        await signal({ approve: 1 });
+      },
+      { ...questions(30), acceptRecommended: false },
+    );
+    expect(accepts).toBe(1);
+    expect(approvals).toEqual(['person']);
+  });
+
+  it('revises the spec after other answers and approves the version with no questions', async () => {
+    const { calls, approvals } = await runWorkflow(
+      { spec: (_i, call) => ok('spec', [], { openQuestions: call === 1 ? 2 : 0 }) },
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal('requestChanges');
+      },
+      questions(),
+    );
+    expect(calls.filter((c) => c.step.role === 'spec').map((c) => c.specMode)).toEqual(['new', 'revise']);
+    expect(approvals).toEqual(['no_questions']);
+  });
+
+  it('waits with no timeout when the questions file is not correct', async () => {
+    const { accepts, approvals } = await runWorkflow(
+      { spec: withQuestions(null) },
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal({ approve: 1 });
+      },
+      questions(30),
+    );
+    expect(accepts).toBe(0);
+    expect(approvals).toEqual(['person']);
+  });
+
+  it('waits with no timeout when the timeout is 0', async () => {
+    const { accepts, approvals } = await runWorkflow(
+      { spec: withQuestions(1) },
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal({ approve: 1 });
+      },
+      questions(0),
+    );
+    expect(accepts).toBe(0);
+    expect(approvals).toEqual(['person']);
+  });
+
+  it('marks the approval of the "auto" mode', async () => {
+    const { approvals } = await runWorkflow({});
+    expect(approvals).toEqual(['auto']);
   });
 });
 
