@@ -1529,3 +1529,95 @@ flowchart LR
 - The workflow uses the Temporal patch `pr-triage`. A workflow that is in a PR round at the deploy replays its history with no triage step. Its round keeps the route `code`. Reason: the triage and the code step use the same activity `runAgentStep`, so a replay with no patch would give the result of a code run to the triage.
 - The workflows in `pr_ready` get the triage at the next review.
 - The gate tests do not reach a PR round. The harness does not change.
+
+## Epics
+
+Date: 2026-11-17. Status: decision, not implemented.
+
+The problem: a large task needs many PRs in a fixed order. Today a person splits it, creates the issues, and starts each one after the merge of the issues that it needs.
+
+Decision: the label `factory-epic` starts an epic. A splitter agent writes a plan of stories. The factory runs the stories as usual tasks on one epic branch. At the end, one PR merges the epic branch into the default branch.
+
+```mermaid
+flowchart TD
+    label["label factory-epic"] --> split["splitter run: plan v1"]
+    split --> review["plan review in the dashboard"]
+    review -- "Request changes" --> split
+    review -- approve --> branch["create factory/epic-N from the default branch"]
+    branch --> wave["start the ready stories"]
+    wave --> story["story task: spec (auto), code, review, QA, PR to factory/epic-N"]
+    story -- "check passes, review approves" --> merge["factory merges the story PR"]
+    merge --> more{"all stories merged?"}
+    more -- no --> sync["merge the default branch into factory/epic-N"] --> wave
+    more -- yes --> final["PR factory/epic-N to the default branch"]
+    final --> person["a person reviews and merges"]
+```
+
+### Plan
+
+- The splitter is one more step of `ContainerAgent`, as the spec step. It examines the code. It does not commit. It gets no project secrets.
+- It writes `/work/out/plan.md` and `/work/out/plan.json`. `plan.md` starts with "Summary" and has a Mermaid graph of the stories. `plan.json` example:
+
+  ```json
+  { "stories": [
+      { "key": "db-schema", "title": "...", "body": "...", "acceptance": ["..."],
+        "dependsOn": [], "areas": ["apps/factory/src/db"] },
+      { "key": "api", "title": "...", "body": "...", "acceptance": ["..."],
+        "dependsOn": ["db-schema"], "areas": ["apps/factory/src/http"] }
+  ]}
+  ```
+
+- The rule in the contract part of the prompt: one story is one PR. After the merge of a story, the epic branch builds and its tests pass.
+- The factory checks `plan.json`: unique keys, known keys in `dependsOn`, no cycles. An incorrect file fails the run.
+- The plan review uses the spec review: versions, comments on blocks, Diff, approve. A person always approves the plan. Reason: the plan is the only point before the final PR where a person sees the approach.
+
+### Stories
+
+- A story is a task in the database with no GitHub issue. The task keeps `epic_id` and `story_key`. The title and the text come from the plan. Reason: issues for each story add noise to the tracker. The epic page and the story PRs show the work.
+- The epic workflow starts the task workflow of a story. It does not use a label and the poller. Workflow ID: `task:<repo>#<epic>/<story_key>`.
+- A story starts when all its `dependsOn` stories are merged into the epic branch.
+- `maxParallelStories` limits the stories that run at the same time. The default is 2. Reason: all stories share the subscription limits.
+- Two stories with the same area do not run at the same time. Reason: the second PR gets a merge conflict after the first merge. A rebase round is not available.
+- The spec of a story uses `specApproval: auto`. Reason: a person approved the plan and reviews the final PR. If the specs are bad, the setting changes to `questions`.
+- The spec agent of a story gets `/work/in/epic.json`: the plan, its `story_key`, the merged stories (title, PR, "Summary" of the spec), and the running stories with their areas.
+- The spec of a story starts from the epic branch after the merge of its dependencies. So the spec agent sees the real code, also when the plan text is old.
+
+### Epic branch
+
+- The branch is `factory/epic-<issue>`. The factory creates it after the plan approval. With `with` repositories, the branch exists in each repository that a story changes.
+- The task has a base branch (`tasks.base_branch`). The preparation, the push, the push conflict check, `finish.sh`, and the PR step use it. A usual task has the default branch.
+- `.ai-factory/` comes only from the default branch, also for a story. Reason: a story must not change the commands of the next stories.
+- The factory merges a story PR into the epic branch when the check passes and the review agent approves. No person takes part. The task then goes to `merged`.
+- Before each new wave, the factory merges the default branch into the epic branch. It does not rebase. Reason: a rebase changes the commits of the merged stories. A merge conflict puts the epic in `blocked`.
+
+### Final PR
+
+- When all stories are merged, the factory opens a PR from the epic branch to the default branch. The PR closes the epic issue. The description has the plan, the graph, and the list of the story PRs with the "Summary" of each spec.
+- A person reviews and merges it. A merge commit is recommended: the history keeps the stories, and one revert removes the epic.
+- A "Request changes" review of the final PR starts a fix story with the epic branch as base. The triage gives the remarks. After the merge of the fix story, the factory requests the review again.
+
+### Epic states
+
+| State | Label | Meaning |
+|---|---|---|
+| `planning` | `factory-working` | The splitter writes the plan. |
+| `plan_review` | `factory-needs-you` | The plan waits for a person. |
+| `running` | `factory-working` | Stories run. |
+| `blocked` | `factory-needs-you` | A story is cancelled, or the sync with the default branch has a conflict. |
+| `pr_ready` | `factory-pr-ready` | The final PR is open. |
+| `merged` | `factory-done` | The final PR is merged. |
+| `cancelled` | `factory-done` | A person cancelled the epic. |
+
+- A failed or stopped story stays in its own state, with "Retry" on its task page. The epic stays in `running`, and the epic page shows the story in "Needs you".
+- Actions in `blocked`: "Retry story", "Skip" (the dependent stories can start), "Replan" (the splitter gets the plan, the merged stories, and the reason, and writes a new plan version for approval), "Cancel epic".
+
+### Dashboard
+
+- The epic page shows the plan, the graph with the state of each story, the progress (`5/9 merged`), the cost, and the time.
+- The board shows the epic as one card. The cards of the stories have the mark `epic #N`.
+
+### Stages
+
+1. The label, the splitter, the plan review, the epic branch, one story at a time, the automatic merge, `epic.json`, the final PR.
+2. Parallel stories with areas, `blocked` and its actions, the graph on the epic page, the fix story after the review of the final PR.
+3. Replan, a rebase round for a story PR with a conflict, an integration agent for the sync conflicts.

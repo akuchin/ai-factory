@@ -416,3 +416,14 @@ Date: 2026-11-17. The selected design is in "Five status labels" in `docs/DECISI
 
 - One label for each task state. Not selected: each fast step change adds two events to the issue timeline, and this is noise. The dashboard and the status comment already show the step.
 - The factory removes the old labels, for one release. Not selected: the repository owner removes them by hand, and the code stays clean.
+
+## Epics
+
+Date: 2026-11-17. The selected design is in "Epics" in `docs/DECISIONS.md`.
+
+- Each story PR to the default branch, with a merge by a person. Not selected: a chain of 5 stories needs 5 reviews in a sequence, and each story can break the default branch. The epic branch needs a person only for the plan and the final PR.
+- Stacked PRs: a story branch starts from the branch of its dependency before the merge. Not selected: a change in the first PR needs a rebase of all the stack. The automatic merge into the epic branch makes the wait short.
+- A GitHub issue for each story, with sub-issues and "blocked by". Not selected: noise in the tracker. The stories are tasks in the database, and the epic page shows them.
+- The epic adds the label `factory` to a story issue, and the poller starts the task. Not selected: with no issue for a story, the epic workflow starts the task workflow itself.
+- A person approves the spec of each story. Not selected for now: the plan approval and the final PR are enough. The setting can change to `questions`.
+- A rebase of the epic branch on the default branch. Not selected: it changes the commits of the merged stories. A merge keeps them.
