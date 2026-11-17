@@ -33,7 +33,8 @@ export function decideOutcome(i: OutcomeInput): Outcome {
     error = 'The agent made no commits.';
   }
   const errorOrSummary = error ?? declared?.summary;
-  const keepsNotes = (role === 'spec' || role === 'code') && (outcome === 'succeeded' || outcome === 'blocked');
+  const keepsNotes =
+    (role === 'spec' || role === 'code' || role === 'plan') && (outcome === 'succeeded' || outcome === 'blocked');
   return {
     outcome,
     summary: declared?.summary || i.lastAnswer.slice(0, MAX_SUMMARY) || `${role} finished.`,

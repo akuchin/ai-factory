@@ -9,6 +9,7 @@ import {
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
+import type { EpicPlan } from '@ai-factory/shared';
 import type { PrReviewInput, PrTestCase, TriageResult } from '../db/store';
 import type { FileBundle, Runner, Workspace } from '../runner/types';
 import type { StepSecrets } from '../secrets';
@@ -33,6 +34,8 @@ export interface RepositoryInput {
   branch: string;
   /** The commit of the task branch before the run. null: the branch does not exist yet. */
   branchTip: string | null;
+  /** A story: the default branch of the repository, also in the bundle. Its base branch is the epic branch. */
+  mainBranch?: string | null;
   gitAuthor: { name: string; email: string };
   /** Each one is a checkout in /work/repo/<path> on the same task branch. */
   with: WithCheckoutInput[];
@@ -81,6 +84,8 @@ export interface AgentInput {
   prReview?: PrReviewInput | null;
   /** QA step of a PR round: the remarks of the kind "test". Each one is a required test case. */
   prTests?: PrTestCase[] | null;
+  /** A story, and a plan run after the start of the epic: the plan and the state of each story. */
+  epic?: unknown;
   /** Code step: the check of the project. The agent can run it. The factory runs its own copy after the run. */
   check: { script: string } | null;
   /** It runs after the repository setup, before the agent. */
@@ -121,6 +126,8 @@ export interface AgentResult {
   problem?: string;
   /** Triage step. The factory gives the kind "code" to a remark that it does not contain. */
   triage?: TriageResult;
+  /** Plan step: the stories of plan.json. The factory checks them before it saves the plan. */
+  plan?: EpicPlan;
 }
 
 export function failedResult(

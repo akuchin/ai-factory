@@ -12,6 +12,7 @@ import {
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
+import { epicMark } from '../epic';
 import { ago, cost, duration, taskWorkMs } from '../format';
 import StateBadge from '../components/StateBadge.vue';
 import PrLinks from '../components/PrLinks.vue';
@@ -85,7 +86,7 @@ const running = computed(() => active.value.filter((t) => t.activeRunStartedAt).
 const LANES = [
   { id: 'queued', title: 'Queued', states: ['queued'] },
   { id: 'spec', title: 'Spec', states: ['spec_running'] },
-  { id: 'coding', title: 'Coding', states: ['coding'] },
+  { id: 'coding', title: 'Coding', states: ['coding', 'stories_running'] },
   { id: 'reviewing', title: 'Review & QA', states: ['reviewing'] },
 ] as const;
 const lanes = computed(() =>
@@ -136,13 +137,17 @@ function attentionText(t: TaskDto): string {
       return t.note ?? 'The spec waits for a review.';
     case 'needs_spec_change':
       return t.error ?? t.note ?? 'The developer agent found a problem in the spec.';
+    case 'epic_blocked':
+      return t.error ?? 'A story or the sync with the default branch blocks the epic.';
     default:
       return t.error ?? t.note ?? '';
   }
 }
 
 function reviewLink(t: TaskDto): { to: string; title: string } | null {
-  if (t.state === 'spec_review') return { to: `/tasks/${t.id}#spec`, title: 'Review spec' };
+  if (t.state === 'spec_review')
+    return { to: `/tasks/${t.id}#spec`, title: t.kind === 'epic' ? 'Review plan' : 'Review spec' };
+  if (t.state === 'epic_blocked') return { to: `/tasks/${t.id}#epic`, title: 'Decide' };
   if (t.state === 'needs_spec_change') return { to: `/tasks/${t.id}#problem`, title: 'Decide' };
   return null;
 }
@@ -193,7 +198,10 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
           :class="{ 'attention-failed': t.state === 'failed' }"
         >
           <div class="spread">
-            <RouterLink :to="`/tasks/${t.id}`" class="mono sub">{{ t.repo }}#{{ t.issueNumber }}</RouterLink>
+            <span class="row">
+              <RouterLink :to="`/tasks/${t.id}`" class="mono sub">{{ t.repo }}#{{ t.issueNumber }}</RouterLink>
+              <span v-if="epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
+            </span>
             <StateBadge :state="t.state" />
           </div>
           <RouterLink :to="`/tasks/${t.id}`" class="attention-title">{{ t.title }}</RouterLink>
@@ -233,6 +241,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
               <span v-else class="sub small">{{ ago(t.updatedAt, now) }}</span>
             </div>
             <div class="mini-title">{{ t.title }}</div>
+            <span v-if="epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
             <div v-if="t.prRound > 0 || t.round > 0" class="sub small">
               <template v-if="t.prRound > 0">PR round {{ t.prRound }}</template
               ><template v-if="t.prRound > 0 && t.round > 0"> · </template
@@ -270,6 +279,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
                 <RouterLink :to="`/tasks/${t.id}`" class="cell-title">
                   <span class="mono sub">#{{ t.issueNumber }}</span> {{ t.title }}
                 </RouterLink>
+                <span v-if="epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
                 <span v-if="t.state === 'cancelled'" class="badge">cancelled</span>
                 <span v-if="!t.labelPresent" class="badge warn">label removed</span>
               </td>
@@ -323,6 +333,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
                 <span class="mono sub">{{ t.repo }}#{{ t.issueNumber }}</span>
                 <span>{{ t.title }}</span>
               </RouterLink>
+              <span v-if="epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
             </td>
             <td>
               <div class="stages" :class="`stages-${stageTone(t)}`" :title="STAGES[stage(t)]">
@@ -414,6 +425,11 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+}
+.epic-mark {
+  align-self: flex-start;
+  font-family: var(--mono);
+  font-size: 11px;
 }
 .warn-text {
   color: var(--warn);

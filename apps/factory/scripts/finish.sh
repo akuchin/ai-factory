@@ -18,8 +18,13 @@ collect() {
   # The commits must not name a co-author. A merge of the base branch brings commits of other people:
   # a rewrite of them gives new SHAs, and GitHub then does not see the base branch in the task branch.
   base="refs/remotes/origin/$4"
-  if [ "$tip" != "$2" ] && git log --format=%B "$2..$tip" "^$base" | grep -qi '^co-authored-by:'; then
-    FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter "sed '/^[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:/d'" -- "$2..refs/heads/$FACTORY_BRANCH" "^$base" >/dev/null
+  # A sync story of an epic merges the default branch too. Its commits are not the work of the agent.
+  main="$base"
+  if [ "$1" = /work/repo ] && [ -n "${FACTORY_MAIN:-}" ]; then
+    main="refs/remotes/origin/$FACTORY_MAIN"
+  fi
+  if [ "$tip" != "$2" ] && git log --format=%B "$2..$tip" "^$base" "^$main" | grep -qi '^co-authored-by:'; then
+    FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter "sed '/^[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:/d'" -- "$2..refs/heads/$FACTORY_BRANCH" "^$base" "^$main" >/dev/null
     echo "Removed co-author lines from the commit messages in $1."
     tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
   fi

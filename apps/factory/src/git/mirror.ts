@@ -117,6 +117,41 @@ export class GitMirror {
     });
   }
 
+  /** A branch of GitHub that is not the default branch, for example the epic branch. null: it does not exist. */
+  fetchBranch(r: MirrorRepo, branch: string): Promise<string | null> {
+    return this.serial(r.repo, async () => {
+      const dir = await this.ensure(r);
+      const env = await this.authEnv(r);
+      const out = await this.git(dir, ['ls-remote', 'origin', `refs/heads/${branch}`], env);
+      if (!out.trim()) return null;
+      await this.git(
+        dir,
+        ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:${originRef(branch)}`],
+        env,
+      );
+      return this.git(dir, ['rev-parse', originRef(branch)]);
+    });
+  }
+
+  /** It does not move a branch that exists. */
+  createBranch(repo: string, branch: string, startRef: string): Promise<string> {
+    return this.serial(repo, async () => {
+      const dir = this.path(repo);
+      const found = await this.revIfExists(dir, `refs/heads/${branch}`);
+      if (found) return found;
+      const sha = await this.git(dir, ['rev-parse', '--verify', startRef]);
+      await this.git(dir, ['update-ref', `refs/heads/${branch}`, sha, '0'.repeat(40)]);
+      return sha;
+    });
+  }
+
+  /** The epic branch moves on GitHub with each story merge. The mirror copy follows it before a new commit. */
+  setBranch(repo: string, branch: string, sha: string): Promise<void> {
+    return this.serial(repo, async () => {
+      await this.git(this.path(repo), ['update-ref', `refs/heads/${branch}`, sha]);
+    });
+  }
+
   tip(repo: string, branch: string): Promise<string | null> {
     return this.serial(repo, async () => {
       return this.revIfExists(this.path(repo), `refs/heads/${branch}`);

@@ -8,24 +8,33 @@ import {
   condition,
   defineQuery,
   defineSignal,
+  getExternalWorkflowHandle,
   isCancellation,
+  ParentClosePolicy,
   patched,
   proxyActivities,
   setHandler,
+  startChild,
+  WorkflowIdReusePolicy,
 } from '@temporalio/workflow';
 import {
+  DEFAULT_EPIC_SETTINGS,
   DEFAULT_MAX_PR_ROUNDS,
   DEFAULT_PR_CLOSED_DAYS,
   DEFAULT_QUESTION_TIMEOUT_MINUTES,
+  defaultPlanStep,
   defaultTriageStep,
+  type EpicPlan,
   type Finding,
   type Pipeline,
   type PipelineStep,
   type PrRoute,
   type PrRouteOverride,
+  readyStories,
   type SpecApprovalKind,
   type SpecProblemAction,
   type TaskState,
+  writesSpec,
 } from '@ai-factory/shared';
 import { errorText } from './error-text';
 import type { Activities, SpecMode, StepInput, StepResult } from './activities';
@@ -39,6 +48,19 @@ export const requestChangesSignal = defineSignal('requestChanges');
 export const resolveProblemSignal =
   defineSignal<[{ action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null }]>('resolveProblem');
 export const stateQuery = defineQuery<{ state: TaskState; step: string | null; round: number }>('state');
+
+/**
+ * The decisions of a person about an epic. "skip": the dependent stories can start. "restart": a new workflow of a
+ * story that ended with no merge. "retry_sync": a person fixed the conflict of the sync. "resolve_sync": a sync story
+ * merges the default branch. "replan": a new plan version for the stories that did not start.
+ */
+export type EpicAction =
+  | { action: 'skip'; key: string }
+  | { action: 'restart'; key: string }
+  | { action: 'retry_sync' }
+  | { action: 'resolve_sync' }
+  | { action: 'replan'; instruction: string };
+export const epicActionSignal = defineSignal<[EpicAction]>('epicAction');
 
 /** The poller sends what it sees on GitHub. The workflow takes only the events that it waits for. */
 export type PrEvent =
@@ -55,6 +77,8 @@ const WAITED_PR_EVENTS: Partial<Record<TaskState, PrEvent['kind'][]>> = {
 
 export interface TaskWorkflowInput {
   taskId: number;
+  /** A story of an epic: the spec approval of the epic settings, and the merge into the epic branch. */
+  story?: boolean;
 }
 
 export interface TaskWorkflowResult {
@@ -75,6 +99,13 @@ const {
   acceptRecommended,
   startPrRound,
   answerPrRound,
+  startEpic,
+  syncEpic,
+  mergeStory,
+  openEpicPr,
+  createFixStory,
+  createSyncStory,
+  skipStory,
 } = proxyActivities<Activities>({
   startToCloseTimeout: '2 minutes',
   retry: { initialInterval: '1s', maximumInterval: '30s', maximumAttempts: 20 },
@@ -104,81 +135,78 @@ class TaskCancelled extends Error {}
 
 type StepExtras = Pick<StepInput, 'specMode' | 'instruction' | 'check' | 'prReview'> & { findings?: Finding[] };
 
-export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkflowResult> {
-  const { taskId } = input;
-  let stopRequested = false;
-  let retryRequested = false;
-  let cancelRequested = false;
-  let approved: number | null = null;
-  let reviewVersion: number | null = null;
-  let changesRequested = false;
-  let decision: { action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null } | null = null;
-  let running: CancellationScope | null = null;
-  let current: { state: TaskState; step: string | null; round: number } = { state: 'queued', step: null, round: 0 };
-  let round = 0;
-  let prRound = 0;
-  let lastReviewId = 0;
-  let prEvent: PrEvent | null = null;
+/** The signals, the state, and the steps that a task and an epic share. */
+function createRuntime(taskId: number) {
+  const rt = {
+    stopRequested: false,
+    retryRequested: false,
+    cancelRequested: false,
+    approved: null as number | null,
+    reviewVersion: null as number | null,
+    changesRequested: false,
+    running: null as CancellationScope | null,
+    current: { state: 'queued', step: null, round: 0 } as { state: TaskState; step: string | null; round: number },
+    round: 0,
+    prRound: 0,
+    lastReviewId: 0,
+    prEvent: null as PrEvent | null,
+  };
 
   setHandler(stopSignal, () => {
-    stopRequested = true;
-    running?.cancel();
+    rt.stopRequested = true;
+    rt.running?.cancel();
   });
   setHandler(retrySignal, () => {
-    retryRequested = true;
+    rt.retryRequested = true;
   });
   setHandler(cancelSignal, () => {
-    cancelRequested = true;
-    running?.cancel();
+    rt.cancelRequested = true;
+    rt.running?.cancel();
   });
   setHandler(approveSpecSignal, ({ version }) => {
     // The workflow ignores an approval of another version, for example from a page that was open during a revision.
-    if (current.state === 'spec_review' && version === reviewVersion) approved = version;
+    if (rt.current.state === 'spec_review' && version === rt.reviewVersion) rt.approved = version;
   });
   setHandler(requestChangesSignal, () => {
-    if (current.state === 'spec_review') changesRequested = true;
-  });
-  setHandler(resolveProblemSignal, (d) => {
-    if (current.state === 'needs_spec_change') decision = d;
+    if (rt.current.state === 'spec_review') rt.changesRequested = true;
   });
   setHandler(prEventSignal, (e) => {
-    if (!WAITED_PR_EVENTS[current.state]?.includes(e.kind)) return;
+    if (!WAITED_PR_EVENTS[rt.current.state]?.includes(e.kind)) return;
     if (e.kind !== 'review') {
-      prEvent = e;
+      rt.prEvent = e;
       return;
     }
     // A merge or a close that came first wins. Two reviews before the next poll go to one PR round.
-    const fresh = e.reviewIds.filter((id) => id > lastReviewId);
-    const pending = prEvent?.kind === 'review' ? prEvent.reviewIds : [];
-    if (fresh.length && (prEvent === null || prEvent.kind === 'review')) {
-      prEvent = { kind: 'review', reviewIds: [...new Set([...pending, ...fresh])] };
+    const fresh = e.reviewIds.filter((id) => id > rt.lastReviewId);
+    const pending = rt.prEvent?.kind === 'review' ? rt.prEvent.reviewIds : [];
+    if (fresh.length && (rt.prEvent === null || rt.prEvent.kind === 'review')) {
+      rt.prEvent = { kind: 'review', reviewIds: [...new Set([...pending, ...fresh])] };
     }
   });
-  setHandler(stateQuery, () => current);
+  setHandler(stateQuery, () => rt.current);
 
   async function setState(state: TaskState, step: string | null, extra: { note?: string; error?: string } = {}) {
-    current = { state, step, round };
-    await recordState({ taskId, state, step, round, ...extra });
+    rt.current = { state, step, round: rt.round };
+    await recordState({ taskId, state, step, round: rt.round, ...extra });
   }
 
   /** Returns false after the timeout. */
   async function waitFor(fn: () => boolean, timeoutMs?: number): Promise<boolean> {
     const done =
       timeoutMs === undefined
-        ? await condition(() => cancelRequested || fn()).then(() => true)
-        : await condition(() => cancelRequested || fn(), timeoutMs);
-    if (cancelRequested) throw new TaskCancelled();
+        ? await condition(() => rt.cancelRequested || fn()).then(() => true)
+        : await condition(() => rt.cancelRequested || fn(), timeoutMs);
+    if (rt.cancelRequested) throw new TaskCancelled();
     return done;
   }
 
-  // TypeScript narrows `decision` to null in the workflow body: the signal handler sets it.
-  const takeDecision = () => decision;
-  const takePrEvent = () => prEvent;
+  // TypeScript narrows the field to null in the callers: the signal handler sets it.
+  const takePrEvent = () => rt.prEvent;
 
   async function waitRetry(): Promise<void> {
-    await waitFor(() => retryRequested);
-    retryRequested = false;
-    stopRequested = false;
+    await waitFor(() => rt.retryRequested);
+    rt.retryRequested = false;
+    rt.stopRequested = false;
   }
 
   /** A code run with the outcome "blocked" is a result, not a failure. */
@@ -187,16 +215,16 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     if (!first) throw new Error('A phase needs at least one step.');
     const stepName = steps.map((s) => s.name).join('+');
     for (;;) {
-      if (cancelRequested) throw new TaskCancelled();
-      if (stopRequested) {
+      if (rt.cancelRequested) throw new TaskCancelled();
+      if (rt.stopRequested) {
         await setState('stopped', stepName, { error: 'Stopped by a person.' });
       } else {
         await setState(first.state, stepName);
         // A signal during setState finds no running scope. Check the flags before the agent starts.
-        if (cancelRequested) throw new TaskCancelled();
-        if (stopRequested) continue;
+        if (rt.cancelRequested) throw new TaskCancelled();
+        if (rt.stopRequested) continue;
         const scope = new CancellationScope();
-        running = scope;
+        rt.running = scope;
         const settled = await scope.run(() =>
           Promise.allSettled(
             steps.map((s) =>
@@ -206,18 +234,19 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
               )({
                 taskId,
                 step: s,
-                round,
-                ...(prRound ? { prRound } : {}),
+                round: rt.round,
+                ...(rt.prRound ? { prRound: rt.prRound } : {}),
                 findings: s.role === 'code' ? (extras.findings ?? []) : [],
-                ...(s.role === 'spec' ? { specMode: extras.specMode ?? 'new' } : {}),
+                ...(writesSpec(s.role) ? { specMode: extras.specMode ?? 'new' } : {}),
                 ...(s.role === 'code' ? { instruction: extras.instruction ?? null, check: extras.check ?? null } : {}),
+                ...(s.role === 'plan' && extras.instruction ? { instruction: extras.instruction } : {}),
                 ...(s.role === 'code' && extras.prReview ? { prReview: true } : {}),
               }),
             ),
           ),
         );
-        running = null;
-        if (cancelRequested) throw new TaskCancelled();
+        rt.running = null;
+        if (rt.cancelRequested) throw new TaskCancelled();
 
         const errors = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
         const firstError = errors[0];
@@ -225,7 +254,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
           .filter((r): r is PromiseFulfilledResult<StepResult> => r.status === 'fulfilled')
           .map((r) => r.value);
 
-        if (stopRequested || errors.some((e) => isCancellation(e.reason))) {
+        if (rt.stopRequested || errors.some((e) => isCancellation(e.reason))) {
           await setState('stopped', stepName, { error: 'Stopped by a person.' });
         } else if (firstError) {
           await setState('failed', stepName, { error: `Infrastructure error: ${errorText(firstError.reason)}` });
@@ -253,21 +282,34 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       try {
         return await fn();
       } catch (err) {
-        if (cancelRequested) throw new TaskCancelled();
+        if (rt.cancelRequested) throw new TaskCancelled();
         await setState('failed', stepName, { error: errorText(err) });
         await waitRetry();
       }
     }
   }
 
+  async function loadTaskPipeline(): Promise<Pipeline> {
+    for (;;) {
+      const loaded = await loadPipeline({ taskId });
+      if (loaded.ok) return loaded.pipeline;
+      await setState('failed', 'pipeline', { error: loaded.error });
+      await waitRetry();
+    }
+  }
+
+  /** The plan of an epic uses the same review: the plan step writes a spec version. */
   async function specStage(
     pipeline: Pipeline,
     firstMode: SpecMode,
+    step: PipelineStep = pipeline.spec,
+    instruction: string | null = null,
   ): Promise<{ version: number; by: SpecApprovalKind }> {
     let mode = firstMode;
     let autoFix = false;
+    const what = step.role === 'plan' ? 'Plan' : 'Spec';
     for (;;) {
-      const r = await runOne(pipeline.spec, { specMode: mode });
+      const r = await runOne(step, { specMode: mode, ...(instruction ? { instruction } : {}) });
       const version = r.specVersion ?? 0;
       // A Mermaid error starts one more run automatically, one time for each version that a person did not see.
       if ((r.mermaidErrors ?? 0) > 0 && !autoFix) {
@@ -282,20 +324,20 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       const clean = (r.mermaidErrors ?? 0) === 0;
       if (questionsMode && clean && r.openQuestions === 0) return { version, by: 'no_questions' };
 
-      approved = null;
-      changesRequested = false;
-      reviewVersion = version;
+      rt.approved = null;
+      rt.changesRequested = false;
+      rt.reviewVersion = version;
       const questions = r.openQuestions ?? 0;
       const timeoutMinutes = pipeline.questionTimeoutMinutes ?? DEFAULT_QUESTION_TIMEOUT_MINUTES;
       const timed = questionsMode && clean && questions > 0 && timeoutMinutes > 0;
-      await setState('spec_review', 'spec', {
+      await setState('spec_review', step.role === 'plan' ? 'plan' : 'spec', {
         note: timed
           ? `Spec v${version} has ${questions} open questions. ` +
             `With no answer in ${formatMinutes(timeoutMinutes)} and no open comments, ` +
             'the factory takes the recommended options.'
-          : `Spec v${version} waits for a review.`,
+          : `${what} v${version} waits for a review.`,
       });
-      const reviewed = () => approved !== null || changesRequested;
+      const reviewed = () => rt.approved !== null || rt.changesRequested;
       if (timed && !(await waitFor(reviewed, timeoutMinutes * 60_000))) {
         const { accepted } = await acceptRecommended({ taskId, version });
         if (accepted) return { version, by: 'timeout' };
@@ -303,7 +345,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       } else if (!timed) {
         await waitFor(reviewed);
       }
-      if (approved !== null) return { version: approved, by: 'person' };
+      if (rt.approved !== null) return { version: rt.approved, by: 'person' };
       mode = 'revise';
     }
   }
@@ -321,7 +363,9 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
   async function publishPr(draft: boolean, findings: Finding[]) {
     let overwrite = false;
     for (;;) {
-      const pr = await guarded('pr', () => openPullRequest({ taskId, draft, findings, prRound, overwrite }));
+      const pr = await guarded('pr', () =>
+        openPullRequest({ taskId, draft, findings, prRound: rt.prRound, overwrite }),
+      );
       if (!pr.conflict) return pr;
       await setState('failed', 'pr', { error: pr.conflict });
       await waitRetry();
@@ -340,13 +384,13 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     first: PrEvent | null,
   ): Promise<{ end: 'merged' | 'closed' } | { reviewIds: number[] }> {
     let e = first;
-    prEvent = null;
+    rt.prEvent = null;
     if (!e) await setState('pr_ready', null, { note });
     for (;;) {
       if (!e) {
-        await waitFor(() => prEvent !== null);
+        await waitFor(() => rt.prEvent !== null);
         e = takePrEvent();
-        prEvent = null;
+        rt.prEvent = null;
         continue;
       }
       if (e.kind === 'review') return { reviewIds: e.reviewIds };
@@ -358,12 +402,12 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       await setState('pr_closed', null, {
         note: `The PR is closed with no merge. To continue, reopen it in ${days} days and select "Request changes".`,
       });
-      if (!(await waitFor(() => prEvent !== null, days * 24 * 3600_000))) {
+      if (!(await waitFor(() => rt.prEvent !== null, days * 24 * 3600_000))) {
         await setState('pr_closed', null, { note: `The PR is closed with no merge. No reopen in ${days} days.` });
         return { end: 'closed' };
       }
       e = takePrEvent();
-      prEvent = null;
+      rt.prEvent = null;
       if (e?.kind === 'reopened') {
         e = null;
         await setState('pr_ready', null, { note: 'The PR is open again.' });
@@ -371,19 +415,64 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     }
   }
 
-  try {
-    await setState('queued', null);
-
-    let pipeline: Pipeline;
-    for (;;) {
-      const loaded = await loadPipeline({ taskId });
-      if (loaded.ok) {
-        pipeline = loaded.pipeline;
-        break;
-      }
-      await setState('failed', 'pipeline', { error: loaded.error });
+  /** Returns false at the limit of PR rounds until "Retry". The caller then starts the next round. */
+  async function nextPrRound(pipeline: Pipeline, reviewIds: number[]): Promise<void> {
+    const maxPrRounds = pipeline.maxPrRounds ?? DEFAULT_MAX_PR_ROUNDS;
+    if (rt.prRound >= maxPrRounds) {
+      await setState('failed', 'pr', {
+        error: `A new "Request changes" review came at the limit of PR rounds (${maxPrRounds}). "Retry" gives one more PR round.`,
+      });
       await waitRetry();
     }
+    rt.prRound++;
+    rt.round = 0;
+    rt.lastReviewId = Math.max(rt.lastReviewId, ...reviewIds);
+  }
+
+  async function cancelled(): Promise<void> {
+    await CancellationScope.nonCancellable(() =>
+      setState('cancelled', rt.current.step, { note: 'Cancelled by a person.' }),
+    );
+  }
+
+  return {
+    rt,
+    setState,
+    waitFor,
+    waitRetry,
+    phase,
+    runOne,
+    guarded,
+    loadTaskPipeline,
+    specStage,
+    triagePrRound,
+    publishPr,
+    followPr,
+    nextPrRound,
+    cancelled,
+  };
+}
+
+const joinText = (...parts: (string | null)[]) => parts.filter(Boolean).join('\n\n') || null;
+
+export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkflowResult> {
+  const { taskId } = input;
+  const w = createRuntime(taskId);
+  const { rt, setState, waitFor, waitRetry, runOne, phase, guarded } = w;
+  let decision: { action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null } | null = null;
+  setHandler(resolveProblemSignal, (d) => {
+    if (rt.current.state === 'needs_spec_change') decision = d;
+  });
+  // TypeScript narrows `decision` to null in the workflow body: the signal handler sets it.
+  const takeDecision = () => decision;
+
+  try {
+    await setState('queued', null);
+    const pipeline = await w.loadTaskPipeline();
+    const specPipeline: Pipeline = input.story
+      ? { ...pipeline, specApproval: pipeline.epic?.storySpecApproval ?? DEFAULT_EPIC_SETTINGS.storySpecApproval }
+      : pipeline;
+    const maxConflictRounds = pipeline.epic?.maxConflictRounds ?? DEFAULT_EPIC_SETTINGS.maxConflictRounds;
 
     let specMode: SpecMode = 'new';
     let specChanges = 0;
@@ -391,12 +480,15 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     let needSpec = true;
     // The first code run of a PR round gets the review. It keeps it after "Continue" on a blocked run.
     let reviewPending = false;
+    // A story PR that GitHub cannot merge into the epic branch: the next code run merges the epic branch.
+    let mergeConflict: string | null = null;
+    let conflictRounds = 0;
     for (;;) {
       if (needSpec) {
-        const { version, by } = await specStage(pipeline, specMode);
+        const { version, by } = await w.specStage(specPipeline, specMode);
         await guarded('spec', () => commitSpec({ taskId, version, by }));
       }
-      round = 0;
+      rt.round = 0;
 
       let findings: Finding[] = [];
       let allFindings: Finding[] = [];
@@ -405,7 +497,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       for (;;) {
         const code = await runOne(pipeline.code, {
           findings,
-          instruction,
+          instruction: mergeConflict ? joinText(instruction, mergeConflict) : instruction,
           check: pipeline.check,
           prReview: reviewPending,
         });
@@ -432,11 +524,12 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
           continue;
         }
         reviewPending = false;
+        mergeConflict = null;
 
         // The factory findings (the check and protected files) come before review and QA.
         const gate = code.findings.filter((f) => f.severity === 'blocking');
         if (gate.length > 0) {
-          if (round >= pipeline.maxFixRounds) {
+          if (rt.round >= pipeline.maxFixRounds) {
             const what = code.checkFailed
               ? 'The check of the project still fails'
               : 'Blocking findings of the factory remain';
@@ -446,7 +539,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
             await waitRetry();
           }
           findings = gate;
-          round++;
+          rt.round++;
           continue;
         }
 
@@ -454,12 +547,12 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         allFindings = [...code.findings, ...results.flatMap((r) => r.findings)];
         const blocking = allFindings.filter((f) => f.severity === 'blocking');
         if (blocking.length === 0) break;
-        if (round >= pipeline.maxFixRounds) {
+        if (rt.round >= pipeline.maxFixRounds) {
           draft = true;
           break;
         }
         findings = blocking;
-        round++;
+        rt.round++;
       }
       if (changeSpec) {
         specMode = 'problem';
@@ -471,32 +564,50 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       const openFindings = draft ? allFindings.filter((f) => f.severity === 'blocking').length : 0;
       const result = (merged: boolean): TaskWorkflowResult => ({
         draft,
-        rounds: round,
+        rounds: rt.round,
         openFindings,
         merged,
-        prRounds: prRound,
+        prRounds: rt.prRound,
       });
-      const pr = await publishPr(draft, allFindings);
+      const pr = await w.publishPr(draft, allFindings);
+
+      // A draft story waits for a person, as a draft task. The person can merge it on GitHub.
+      if (input.story && !draft && !pr.ended) {
+        const m = await guarded('merge', () => mergeStory({ taskId }));
+        if (m.merged) {
+          await setState('merged', null, { note: m.note });
+          return result(true);
+        }
+        if (conflictRounds >= maxConflictRounds) {
+          await setState('failed', 'merge', {
+            error:
+              `The factory cannot merge the story PR into the epic branch after ${conflictRounds} conflict rounds: ` +
+              `${m.conflict} "Retry" gives one more conflict round.`,
+          });
+          await waitRetry();
+        }
+        conflictRounds++;
+        mergeConflict =
+          `The PR of this story cannot merge into the base branch (${m.conflict}). Other stories of the epic ` +
+          'changed the base branch. First merge the base branch into the task branch with "git merge origin/<base>" ' +
+          '(the base is in the prompt) and resolve each conflict. Keep the behavior of the spec and of the merged stories.';
+        needSpec = false;
+        reviewPending = false;
+        continue;
+      }
+
       let note = pr.note;
       let ended = pr.ended;
       let route: Exclude<PrRoute, 'reply'>;
       for (;;) {
-        const next = await followPr(pipeline, note, ended ? { kind: ended } : null);
+        const next = await w.followPr(pipeline, note, ended ? { kind: ended } : null);
         if ('end' in next) return result(next.end === 'merged');
 
-        const maxPrRounds = pipeline.maxPrRounds ?? DEFAULT_MAX_PR_ROUNDS;
-        if (prRound >= maxPrRounds) {
-          await setState('failed', 'pr', {
-            error: `A new "Request changes" review came at the limit of PR rounds (${maxPrRounds}). "Retry" gives one more PR round.`,
-          });
-          await waitRetry();
-        }
-        prRound++;
-        round = 0;
-        lastReviewId = Math.max(lastReviewId, ...next.reviewIds);
+        await w.nextPrRound(pipeline, next.reviewIds);
         const reviewIds = next.reviewIds;
+        const prRound = rt.prRound;
         const started = await guarded('pr', () => startPrRound({ taskId, prRound, reviewIds }));
-        const r = await triagePrRound(pipeline, started.override);
+        const r = await w.triagePrRound(pipeline, started.override);
         if (r !== 'reply') {
           route = r;
           break;
@@ -511,11 +622,217 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     }
   } catch (err) {
     if (!(err instanceof TaskCancelled)) throw err;
-    await CancellationScope.nonCancellable(() =>
-      setState('cancelled', current.step, { note: 'Cancelled by a person.' }),
-    );
-    return { draft: false, rounds: round, openFindings: 0, cancelled: true };
+    await w.cancelled();
+    return { draft: false, rounds: rt.round, openFindings: 0, cancelled: true };
   }
+}
+
+export interface EpicWorkflowResult {
+  merged: boolean;
+  cancelled?: boolean;
+  stories: number;
+}
+
+interface StoryRef {
+  key: string;
+  taskId: number;
+  workflowId: string;
+}
+
+/**
+ * An epic: the plan step and its review, then the stories as child workflows on the epic branch, then one PR from
+ * the epic branch to the default branch. See "Epics" in docs/DECISIONS.md.
+ */
+export async function epicWorkflow(input: TaskWorkflowInput): Promise<EpicWorkflowResult> {
+  const { taskId } = input;
+  const w = createRuntime(taskId);
+  const { rt, setState, waitFor, guarded } = w;
+  let action: EpicAction | null = null;
+  setHandler(epicActionSignal, (a) => {
+    if (rt.current.state === 'epic_blocked' || rt.current.state === 'stories_running') action = a;
+  });
+  const takeAction = () => action;
+
+  const refs = new Map<string, StoryRef>();
+  const running = new Set<string>();
+  const finished: { key: string; result: TaskWorkflowResult | null; error: string | null }[] = [];
+  let plan: EpicPlan = { stories: [] };
+
+  async function launch(key: string): Promise<void> {
+    const ref = refs.get(key);
+    if (!ref) throw new Error(`The story ${key} has no task.`);
+    running.add(key);
+    const child = await startChild(taskWorkflow, {
+      workflowId: ref.workflowId,
+      args: [{ taskId: ref.taskId, story: true }],
+      // A person can cancel the epic and keep the stories, or the other way round. The epic signals a cancel itself.
+      parentClosePolicy: ParentClosePolicy.ABANDON,
+      // "restart" starts a new workflow of a story that ended.
+      workflowIdReusePolicy: WorkflowIdReusePolicy.ALLOW_DUPLICATE,
+    });
+    child.result().then(
+      (result) => finished.push({ key, result, error: null }),
+      (err) => finished.push({ key, result: null, error: errorText(err) }),
+    );
+  }
+
+  /** Until the story merges. A story that ends with no merge waits for "restart" or "skip". */
+  async function runStory(key: string, note: string): Promise<'merged' | 'skipped'> {
+    await launch(key);
+    await setState('stories_running', 'pr', { note });
+    for (;;) {
+      await waitFor(() => finished.length > 0 || action !== null);
+      const f = finished.shift();
+      if (f) {
+        running.delete(f.key);
+        if (f.result?.merged) return 'merged';
+        await setState('epic_blocked', f.key, { error: storyEndText(f.key, f.result, f.error) });
+      }
+      const a = takeAction();
+      action = null;
+      if (a?.action === 'restart' && a.key === key && !running.has(key)) {
+        await launch(key);
+        await setState('stories_running', 'pr', { note });
+      } else if (a?.action === 'skip' && a.key === key && !running.has(key)) {
+        return 'skipped';
+      }
+    }
+  }
+
+  try {
+    await setState('queued', null);
+    const pipeline = await w.loadTaskPipeline();
+    const planStep = pipeline.plan ?? defaultPlanStep(pipeline.spec.agent);
+    const settings = pipeline.epic ?? DEFAULT_EPIC_SETTINGS;
+    const planPipeline: Pipeline = { ...pipeline, specApproval: 'manual' };
+
+    const applyPlan = async (version: number) => {
+      const started = await guarded('epic', () => startEpic({ taskId, version }));
+      plan = started.plan;
+      for (const s of started.stories) refs.set(s.key, s);
+    };
+    await applyPlan((await w.specStage(planPipeline, 'new', planStep)).version);
+
+    const done = new Set<string>();
+    const startedKeys = new Set<string>();
+    const blocked = new Map<string, string>();
+    let syncNeeded = false;
+    let syncStories = 0;
+    let lastNote = '';
+
+    for (;;) {
+      for (let f = finished.shift(); f; f = finished.shift()) {
+        running.delete(f.key);
+        if (f.result?.merged) {
+          done.add(f.key);
+          blocked.delete(f.key);
+          syncNeeded = true;
+        } else {
+          blocked.set(f.key, storyEndText(f.key, f.result, f.error));
+        }
+      }
+
+      const a = takeAction();
+      action = null;
+      if (a?.action === 'skip' && refs.has(a.key) && !running.has(a.key) && !done.has(a.key)) {
+        const ref = refs.get(a.key);
+        if (ref) await skipStory({ taskId: ref.taskId, skipped: true });
+        done.add(a.key);
+        startedKeys.add(a.key);
+        blocked.delete(a.key);
+      } else if (a?.action === 'restart' && blocked.has(a.key) && !running.has(a.key)) {
+        blocked.delete(a.key);
+        startedKeys.add(a.key);
+        await launch(a.key);
+      } else if (a?.action === 'retry_sync' && blocked.has('sync')) {
+        blocked.delete('sync');
+        syncNeeded = true;
+      } else if (a?.action === 'resolve_sync' && blocked.has('sync')) {
+        blocked.delete('sync');
+        syncStories++;
+        const ref = await guarded('sync', () => createSyncStory({ taskId, n: syncStories }));
+        refs.set(ref.key, ref);
+        startedKeys.add(ref.key);
+        await launch(ref.key);
+      } else if (a?.action === 'replan') {
+        const { version } = await w.specStage(planPipeline, 'replan', planStep, a.instruction || null);
+        await applyPlan(version);
+        for (const key of [...blocked.keys()]) if (key !== 'sync' && !refs.has(key)) blocked.delete(key);
+        lastNote = '';
+      }
+
+      const total = plan.stories.length;
+      if (plan.stories.every((s) => done.has(s.key)) && running.size === 0) break;
+
+      const ready = blocked.has('sync')
+        ? []
+        : readyStories(plan, { done, started: startedKeys, running, max: settings.maxParallelStories });
+      if (ready.length && syncNeeded) {
+        syncNeeded = false;
+        const s = await guarded('sync', () => syncEpic({ taskId }));
+        if (s.conflict) {
+          blocked.set('sync', `The sync of the epic branch with the default branch has a conflict: ${s.conflict}`);
+          continue;
+        }
+      }
+      for (const s of ready) {
+        startedKeys.add(s.key);
+        await launch(s.key);
+      }
+
+      const merged = plan.stories.filter((s) => done.has(s.key)).length;
+      const runningText = [...running].join(', ') || 'none';
+      if (blocked.size) {
+        const error = [...blocked.values()].join('\n');
+        if (lastNote !== `blocked:${error}`) {
+          lastNote = `blocked:${error}`;
+          await setState('epic_blocked', [...blocked.keys()][0] ?? null, { error });
+        }
+      } else if (running.size === 0) {
+        // Each story that did not start waits for a story that is not done. This happens only after a "replan"
+        // that removed a dependency of a running story.
+        blocked.set('plan', 'No story can start: each remaining story depends on a story that is not in the plan.');
+        continue;
+      } else {
+        const note = `${merged}/${total} stories merged. Running: ${runningText}.`;
+        if (lastNote !== note) {
+          lastNote = note;
+          await setState('stories_running', null, { note });
+        }
+      }
+      await waitFor(() => finished.length > 0 || action !== null);
+    }
+
+    for (;;) {
+      const pr = await guarded('pr', () => openEpicPr({ taskId, prRound: rt.prRound }));
+      const next = await w.followPr(pipeline, pr.note, pr.ended ? { kind: pr.ended } : null);
+      if ('end' in next) return { merged: next.end === 'merged', stories: plan.stories.length };
+      await w.nextPrRound(pipeline, next.reviewIds);
+      const prRound = rt.prRound;
+      const reviewIds = next.reviewIds;
+      await guarded('pr', () => startPrRound({ taskId, prRound, reviewIds }));
+      const fix = await guarded('pr', () => createFixStory({ taskId, prRound }));
+      refs.set(fix.key, fix);
+      await runStory(fix.key, `PR round ${prRound}: the story ${fix.key} fixes the review of the final PR.`);
+    }
+  } catch (err) {
+    if (!(err instanceof TaskCancelled)) throw err;
+    for (const key of running) {
+      const ref = refs.get(key);
+      if (!ref) continue;
+      await getExternalWorkflowHandle(ref.workflowId)
+        .signal(cancelSignal)
+        .catch(() => undefined);
+    }
+    await w.cancelled();
+    return { merged: false, cancelled: true, stories: plan.stories.length };
+  }
+}
+
+function storyEndText(key: string, result: TaskWorkflowResult | null, error: string | null): string {
+  if (error) return `The story ${key} stopped with an error: ${error}`;
+  if (result?.cancelled) return `The story ${key} is cancelled. Select "Restart", "Skip", or "Replan".`;
+  return `The PR of the story ${key} is closed with no merge. Select "Restart", "Skip", or "Replan".`;
 }
 
 function formatMinutes(m: number): string {

@@ -19,7 +19,8 @@ import {
   type RunContext,
 } from './agent-input';
 import { runCheck } from './check';
-import { branchFor, type CheckResult, type Deps, repoOf, requireTask, type StepResult, type StepInput } from './deps';
+import { branchOf, type CheckResult, type Deps, repoOf, requireTask, type StepResult, type StepInput } from './deps';
+import { taskIssue } from './story';
 import { classifyAbort, makeFinish, type RunControl, startControl } from './run-control';
 import { keepsWork, persistResult, readEvidence, type SavedResult } from './step-result';
 
@@ -155,7 +156,7 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
         check: inputs.check,
         control,
         baseSha,
-        branch: branchFor(task.issueNumber),
+        branch: branchOf(task),
       });
     });
   } catch (error) {
@@ -165,7 +166,7 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
 }
 
 export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepResult> {
-  const { config, store, github, agents, redactor } = deps;
+  const { config, store, agents, redactor } = deps;
   const ctx = Context.current();
   const { taskId, step, round } = input;
 
@@ -178,7 +179,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
   const previousOutcomes = await store.previousOutcomes(taskId, step.name);
 
   // Each run reads the current issue text. The factory saves the text that the run used.
-  const issue = await github.issueSnapshot(repo, task.issueNumber);
+  const issue = await taskIssue(deps, repo, task);
 
   const runId = randomUUID();
   const logPath = runLogPath(config.dataDir, taskId, runId);

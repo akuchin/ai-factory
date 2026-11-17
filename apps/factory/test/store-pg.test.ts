@@ -466,4 +466,65 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       ]);
     });
   });
+
+  describe('epics', () => {
+    const story = (key: string, title = `Story ${key}`) => ({
+      key,
+      title,
+      body: 'b',
+      acceptance: [],
+      dependsOn: [],
+      areas: [],
+    });
+    const newEpic = async () => {
+      const number = nextIssue++;
+      const t = await db.store.ensureTask(
+        REPO,
+        { number, title: 'Epic', url: `https://github.com/${REPO}/issues/${number}` },
+        `wf-${number}`,
+        'epic',
+      );
+      return { ...t, number };
+    };
+
+    it('EP1: creates the stories once, with the issue of the epic, and updates a story that did not start', async () => {
+      const epic = await newEpic();
+      expect(epic.kind).toBe('epic');
+      const o = { baseBranch: `factory/epic-${epic.number}`, workflowId: (k: string) => `wf-${epic.number}/${k}` };
+      const first = await db.store.upsertStories(epic.id, [story('a'), story('b')], o);
+      const again = await db.store.upsertStories(epic.id, [story('a', 'New title')], o);
+      expect(again[0]?.taskId).toBe(first[0]?.taskId);
+      const stories = await db.store.listStories(epic.id);
+      expect(stories.map((s) => [s.storyKey, s.title, s.kind, s.issueNumber, s.baseBranch])).toEqual([
+        ['a', 'New title', 'story', epic.number, o.baseBranch],
+        ['b', 'Story b', 'story', epic.number, o.baseBranch],
+      ]);
+      expect(stories[0]?.workflowId).toBe(`wf-${epic.number}/a`);
+      // The epic row stays the task of the issue.
+      const same = await db.store.ensureTask(REPO, { number: epic.number, title: 'Epic', url: '' }, 'x');
+      expect(same.id).toBe(epic.id);
+    });
+
+    it('EP2: keeps the text of a story that started, and removes only a story with no runs', async () => {
+      const epic = await newEpic();
+      const o = { baseBranch: 'b', workflowId: (k: string) => `wf-${epic.number}/${k}` };
+      const [a, b] = await db.store.upsertStories(epic.id, [story('a'), story('b')], o);
+      await start(a!.taskId);
+      await db.store.upsertStories(epic.id, [story('a', 'Changed')], o);
+      await db.store.removeStory(a!.taskId);
+      await db.store.removeStory(b!.taskId);
+      const left = await db.store.listStories(epic.id);
+      expect(left.map((s) => [s.storyKey, s.title])).toEqual([['a', 'Story a']]);
+      await db.store.setStorySkipped(a!.taskId, true);
+      expect((await db.store.getTask(a!.taskId))?.storySkipped).toBe(true);
+    });
+
+    it('EP3: a spec version keeps its plan', async () => {
+      const epic = await newEpic();
+      const run = await start(epic.id);
+      const plan = { stories: [story('a')] };
+      const v = await db.store.saveSpec(epic.id, run, '## Summary', { plan });
+      expect((await db.store.getSpecVersion(epic.id, v))?.plan).toEqual(plan);
+    });
+  });
 });

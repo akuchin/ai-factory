@@ -8,7 +8,7 @@ import type { Config } from './config';
 import type { FollowedPr, Store } from './db/store';
 import { type GitHubClient, TRUSTED_ASSOCIATIONS } from './github/github';
 import { simulatedReviewIds } from './github/simulated-pr';
-import { type PrEvent, prEventSignal, taskWorkflow } from './temporal/workflows';
+import { epicWorkflow, type PrEvent, prEventSignal, taskWorkflow } from './temporal/workflows';
 import { errorMessage, log } from './util';
 
 export const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${issue}`;
@@ -62,7 +62,13 @@ export class Poller {
   }
 
   private async pollRepo(repo: Config['repositories'][number]): Promise<void> {
-    const issues = await this.github.listLabeledIssues(repo);
+    const tasks = await this.github.listLabeledIssues(repo);
+    const epics = await this.github.listLabeledIssues({ ...repo, label: repo.epicLabel });
+    // An issue with the two labels is a task. The first poll decides, and the kind does not change later.
+    const issues = [
+      ...tasks.map((i) => ({ ...i, kind: 'task' as const })),
+      ...epics.filter((e) => !tasks.some((t) => t.number === e.number)).map((i) => ({ ...i, kind: 'epic' as const })),
+    ];
     await this.store.syncLabelPresence(
       repo.repo,
       issues.map((i) => i.number),
@@ -70,11 +76,12 @@ export class Poller {
     for (const issue of issues) {
       const workflowId = workflowIdFor(repo.repo, issue.number);
       // The database decides if a task exists. Temporal removes closed workflows after the retention period.
-      const task = await this.store.ensureTask(repo.repo, issue, workflowId);
-      if (!task.labeledAt) await this.readLabelTime(repo, issue.number, task);
+      const task = await this.store.ensureTask(repo.repo, issue, workflowId, issue.kind);
+      const label = task.kind === 'epic' ? repo.epicLabel : repo.label;
+      if (!task.labeledAt) await this.readLabelTime({ ...repo, label }, issue.number, task);
       if (task.workflowStarted) continue;
       try {
-        await this.temporal.workflow.start(taskWorkflow, {
+        await this.temporal.workflow.start(task.kind === 'epic' ? epicWorkflow : taskWorkflow, {
           taskQueue: this.config.temporal.taskQueue,
           workflowId,
           // The database keeps one task for each issue. A closed workflow of a removed task can start again.

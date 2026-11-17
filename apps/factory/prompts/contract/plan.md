@@ -1,0 +1,29 @@
+---
+description: The contract of the plan step of an epic. The result files of the plan step.
+vars: [hasComments, hasSpecBase, specBaseShort, defaultBranch]
+---
+Output:
+- /work/out/plan.md: the plan in Markdown. It starts with "## Summary": the problem, the idea of the solution,
+  and the order of the stories, in not more than 15 lines, for a person who does not know the code.
+  Then one section for each story with its goal, its changes, and its acceptance criteria.
+  Add a Mermaid graph of the stories and their dependencies in a ```mermaid block.
+  Before the end of the run, run: mermaid-check /work/out/plan.md. Fix each diagram that it reports.
+- /work/out/plan.json: the stories for the factory, in the order of the work:
+  {"stories": [{"key": "db-schema", "title": "...", "body": "...", "acceptance": ["..."],
+    "dependsOn": [], "areas": ["src/db"]}]}
+  - "key": 1 to 40 lowercase letters, digits, and "-". Unique in the plan. It is a part of the branch name.
+  - "title": one line. "body": the full task of the story in Markdown. The spec agent of the story reads only
+    this text, the epic issue, and the plan, so write all that the story needs.
+  - "acceptance": the checks that tell that the story is done.
+  - "dependsOn": the keys of the stories that must be merged before this story starts. No cycles.
+  - "areas": the folders or files that the story changes. Two stories with a common area do not run at the same time.
+  The factory refuses a plan.json that is not correct. The plan.md and plan.json must tell the same stories.
+- In the "summary" of result.json, write one or two plain sentences: the number of stories and the order.
+{{#hasComments}}
+- /work/out/replies.json: one reply for each comment: [{"id": 12, "reply": "Split the story api into two: ..." }].
+  Write what you changed, or why you did not change the plan.
+{{/hasComments}}
+- Do not change the code. Do not commit.
+{{#hasSpecBase}}
+- The base branch moved after the last plan version. Examine only the changes: git diff {{specBaseShort}} origin/{{defaultBranch}}
+{{/hasSpecBase}}

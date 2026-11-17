@@ -6,3 +6,4 @@ export * from './spec';
 export * from './blocks';
 export * from './period';
 export * from './triage';
+export * from './epic';

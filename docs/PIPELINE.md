@@ -25,6 +25,10 @@ maxFixRounds: 3
 maxSpecChanges: 3
 maxPrRounds: 3
 prClosedDays: 14
+epic:
+  maxParallelStories: 2
+  storySpecApproval: auto
+  maxConflictRounds: 2
 # No check: the factory does not run a project check.
 steps:
   spec:   { model: strong, maxMinutes: 30, maxCostUsd: 2 }
@@ -32,6 +36,7 @@ steps:
   review: { model: base,   maxMinutes: 30, maxCostUsd: 2 }
   qa:     { model: base,   maxMinutes: 30, maxCostUsd: 2 }
   triage: { model: light,  maxMinutes: 10, maxCostUsd: 0.5 }
+  plan:   { model: strong, maxMinutes: 30, maxCostUsd: 3 }
 ```
 
 Each step uses the agent of the repository: `agent` of the repository in `factory.yaml`, or else `agent` of the factory.
@@ -52,6 +57,7 @@ Each step uses the agent of the repository: `agent` of the repository in `factor
 | `prClosedDays` | An integer from 1 to 90 | `14` | After a close of the PR with no merge, the task waits this number of days for a reopen. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
 | `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
+| `epic` | An object | See [Default pipeline](#default-pipeline) | The settings of an epic and its stories. See [Epics](#epics). |
 | `steps` | An object | — | The settings of the steps. See [steps](#steps). |
 
 ### Open questions
@@ -105,6 +111,20 @@ After the PR, the task waits for the merge, the close, or a review with the stat
 - A remark that the triage did not classify gets `code`.
 - The task page and the comment of the round on the PR show the kinds and the route.
 
+### Epics
+
+The label `factory-epic` (`epicLabel` of the repository in `factory.yaml`) starts an epic. The step `plan` writes a plan of stories. A person always approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the default branch. See "Epics" in `docs/DECISIONS.md`.
+
+| Key | Values | Default | Meaning |
+|---|---|---|---|
+| `epic.maxParallelStories` | An integer from 1 to 10 | `2` | The maximum number of stories that run at the same time. Two stories with a common area never run at the same time. |
+| `epic.storySpecApproval` | `manual`, `auto`, `questions` | `auto` | The spec approval of each story. It replaces `specApproval` for the stories. |
+| `epic.maxConflictRounds` | An integer from 0 to 5 | `2` | The code runs that merge the epic branch into a story branch when GitHub cannot merge the story PR. After the last one, the story fails. **Retry** gives one more round. |
+
+- The factory merges a story PR into the epic branch when the check passes and the review and the QA have no blocking finding. A draft story PR waits for a person.
+- Before each new group of stories, the factory merges the default branch into the epic branch. A conflict stops the epic until a person decides.
+- An epic needs `github.write: true` with a real agent: the stories start from the epic branch on GitHub.
+
 ### specPath
 
 The factory replaces these placeholders:
@@ -146,7 +166,7 @@ The preparation makes the workspace the same in each run, so the agent does not 
 
 It runs in `/work/repo` in each run of each step (spec, code, review, QA, and triage), after the repositories are ready and before the agent starts:
 
-- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, or `triage`. The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, `triage`, or `plan`. The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
 - The file `/work/in/with.tsv` lists the checkouts of the `with` repositories, if the task has them.
 - Exit code 0 means that the preparation is done. Another exit code, or the time limit, stops the run: the run fails, and the agent does not start. **Retry** starts the step again.
 - The preparation must not change a file that Git tracks, for example a lock file. Then the run fails with the list of the files. Use the frozen mode of the package manager, for example `npm ci` or `uv sync --frozen`.
@@ -156,17 +176,17 @@ It runs in `/work/repo` in each run of each step (spec, code, review, QA, and tr
 
 ### steps
 
-The keys of `steps` are `spec`, `code`, `review`, `qa`, and `triage`. Each step can set these keys:
+The keys of `steps` are `spec`, `code`, `review`, `qa`, `triage`, and `plan`. `plan` runs only for an epic. Each step can set these keys:
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `agent` | `claude-code`, `copilot-cli`, `simulated` | The agent of the repository in `factory.yaml` | The agent of the step. |
-| `model` | `x-strong`, `strong`, `base`, `light` | `strong` for `spec`, `light` for `triage`, `base` for the other steps | The model level of the step. See [Model levels](#model-levels). |
+| `model` | `x-strong`, `strong`, `base`, `light` | `strong` for `spec` and `plan`, `light` for `triage`, `base` for the other steps | The model level of the step. See [Model levels](#model-levels). |
 | `maxMinutes` | A number above 0, 1440 or less | See [Default pipeline](#default-pipeline) | The time limit of one run. |
 | `maxCostUsd` | A number above 0, 1000 or less | See [Default pipeline](#default-pipeline) | The cost limit of one run, in US dollars. |
 | `instructions` | Text | The role text of the factory | Replaces the role text of the factory prompt. |
 | `extraInstructions` | Text | No text | Adds text after the role text. |
-| `secrets` | A list of secret names from `factory.yaml` | No secrets | The project secrets of the step. Not permitted for `spec` and `triage`. |
+| `secrets` | A list of secret names from `factory.yaml` | No secrets | The project secrets of the step. Not permitted for `spec`, `triage`, and `plan`. |
 
 The role texts of the factory are in `apps/factory/prompts/role/`. `instructions` and `extraInstructions` are plain text, not templates. See [PROMPTS.md](PROMPTS.md).
 

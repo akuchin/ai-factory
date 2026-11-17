@@ -11,6 +11,8 @@ const TONE: Record<TaskState | RunState, string> = {
   coding: 'info',
   reviewing: 'accent',
   needs_spec_change: 'warn',
+  stories_running: 'info',
+  epic_blocked: 'warn',
   pr_ready: 'ok',
   pr_closed: '',
   merged: 'accent',
@@ -21,7 +23,7 @@ const TONE: Record<TaskState | RunState, string> = {
   succeeded: 'ok',
   interrupted: 'warn',
 };
-const LIVE = new Set<TaskState | RunState>(['spec_running', 'coding', 'reviewing', 'running']);
+const LIVE = new Set<TaskState | RunState>(['spec_running', 'coding', 'reviewing', 'stories_running', 'running']);
 
 const title = computed(() =>
   props.state in TASK_STATE_INFO ? TASK_STATE_INFO[props.state as TaskState].title : props.state,

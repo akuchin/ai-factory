@@ -2,7 +2,9 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 import { PROTECTED_TOP_DIRS, SecretName } from '../config';
 import {
+  DEFAULT_EPIC_SETTINGS,
   defaultPipeline,
+  defaultPlanStep,
   defaultTriageStep,
   MODEL_TIERS,
   type Pipeline,
@@ -83,6 +85,15 @@ const FileSchema = z
         review: Step.optional(),
         qa: Step.optional(),
         triage: Step.optional(),
+        plan: Step.optional(),
+      })
+      .strict()
+      .optional(),
+    epic: z
+      .object({
+        maxParallelStories: z.number().int().min(1).max(10).optional(),
+        storySpecApproval: z.enum(SPEC_APPROVAL_MODES).optional(),
+        maxConflictRounds: z.number().int().min(0).max(5).optional(),
       })
       .strict()
       .optional(),
@@ -144,7 +155,7 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
       );
     }
     const secrets = over.secrets ?? [];
-    if (secrets.length && (s.role === 'spec' || s.role === 'triage')) {
+    if (secrets.length && (s.role === 'spec' || s.role === 'triage' || s.role === 'plan')) {
       throw new PipelineError(`${PIPELINE_PATH}: the step ${s.name} gets no secrets. Remove "secrets" from it.`);
     }
     const notGranted = secrets.filter((x) => !o.grantedSecrets.includes(x));
@@ -184,6 +195,8 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     code: step(base.code),
     checks: base.checks.map(step),
     triage: step(base.triage ?? defaultTriageStep(o.defaultAgent)),
+    plan: step(base.plan ?? defaultPlanStep(o.defaultAgent)),
+    epic: { ...DEFAULT_EPIC_SETTINGS, ...f.epic },
     maxFixRounds: f.maxFixRounds ?? base.maxFixRounds,
     specApproval: f.specApproval ?? base.specApproval,
     questionTimeoutMinutes: f.questionTimeoutMinutes ?? base.questionTimeoutMinutes,
@@ -211,6 +224,8 @@ export function slugify(title: string): string {
   return (end > 0 ? cut.slice(0, end) : slug.slice(0, 40)) || 'task';
 }
 
-export function specPathFor(template: string, issueNumber: number, title: string): string {
-  return template.replaceAll('{issue}', String(issueNumber)).replaceAll('{slug}', slugify(title));
+/** A story has the issue of its epic, so its slug keeps two stories apart. An epic plan gets the prefix "epic". */
+export function specPathFor(template: string, issueNumber: number, title: string, prefix = ''): string {
+  const slug = prefix ? `${prefix}-${slugify(title)}` : slugify(title);
+  return template.replaceAll('{issue}', String(issueNumber)).replaceAll('{slug}', slug);
 }

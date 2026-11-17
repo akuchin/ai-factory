@@ -91,7 +91,8 @@ describe('Poller', () => {
       setRepoPoll: () => Promise.reject(new Error('db down')),
     });
     await expect(poller.pollAll()).resolves.toBeUndefined();
-    expect(github.listLabeledIssues).toHaveBeenCalledTimes(2);
+    // Two labels for each repository: the task label and the epic label.
+    expect(github.listLabeledIssues).toHaveBeenCalledTimes(4);
     expect(store.listFollowedPrs).toHaveBeenCalledTimes(2);
     expect(logged(spy, 'db down')).toBe(true);
   });
@@ -105,9 +106,9 @@ describe('Poller', () => {
     poller.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(logged(spy, 'db down')).toBe(true);
-    expect(github.listLabeledIssues).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(30_000);
     expect(github.listLabeledIssues).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(github.listLabeledIssues).toHaveBeenCalledTimes(8);
     poller.stop();
   });
 

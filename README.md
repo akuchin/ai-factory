@@ -63,6 +63,7 @@ repositories:
     app: personal                  # the GitHub App from github.apps. Or tokenEnv (see below). Set only one
     # tokenEnv: KKNOW_GITHUB_TOKEN # the NAME of the variable with the GitHub token, not the token
     label: factory                 # the factory takes the issues with this label. Default: factory
+    epicLabel: factory-epic        # this label starts an epic. Default: factory-epic
     environment: rust-tauri        # a template from "environments". No value: the image of the agent
     agent: copilot-cli             # optional: the agent of this repository. No value: "agent" of the factory
     gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
@@ -251,6 +252,17 @@ A task goes through these steps:
 3. The code agent writes the code. Then the factory runs the check of the project, if the pipeline has one.
 4. The review agent and the QA agent check the code at the same time. A blocking finding sends the task back to the code step.
 5. The factory opens the PR.
+
+### Epics
+
+Add the label `factory-epic` to a large issue. The factory then does this:
+
+1. The plan agent splits the issue into stories. You review the plan on the epic page, as a spec. **Approve** starts the epic.
+2. The factory creates the branch `factory/epic-<issue>`. Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
+3. The factory merges each story PR into the epic branch. The epic page shows the graph of the stories and their states.
+4. When all stories are merged, the factory opens one PR from the epic branch to the default branch. You review and merge it. **Request changes** starts a fix story on the epic branch.
+
+If a story ends with no merge, or the default branch has a conflict with the epic branch, the epic waits in **Epic blocked**. Select **Restart**, **Skip**, **Retry sync**, **Resolve by agent**, or **Replan** on the epic page. See [docs/PIPELINE.md](docs/PIPELINE.md#epics).
 
 If the code agent finds a blocking problem in the spec, the task waits in **Needs spec change**. Select **Change the spec** or **Continue** with an instruction. **Cancel** ends a task in each state that is not final. The branch stays.
 

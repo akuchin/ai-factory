@@ -427,3 +427,7 @@ Date: 2026-11-17. The selected design is in "Epics" in `docs/DECISIONS.md`.
 - The epic adds the label `factory` to a story issue, and the poller starts the task. Not selected: with no issue for a story, the epic workflow starts the task workflow itself.
 - A person approves the spec of each story. Not selected for now: the plan approval and the final PR are enough. The setting can change to `questions`.
 - A rebase of the epic branch on the default branch. Not selected: it changes the commits of the merged stories. A merge keeps them.
+- New tables for the epics and the stories. Not selected: a story is a task with a base branch. The rows in `tasks` give the runs, the logs, the spec review, and the buttons with no new code.
+- A merge commit for a story PR. Not selected: a squash merge gives one commit for each story on the epic branch. A person merges the final PR with a merge commit, so the default branch keeps the stories.
+- A poll of the story states from the database in the epic workflow. Not selected: a child workflow gives its result to the parent with no timer and no query.
+- An integration step of the factory for a sync conflict. Not selected: a sync story is a usual story with a fixed text, and the code step, the review, and the QA check the merge.

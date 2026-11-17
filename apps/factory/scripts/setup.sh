@@ -18,6 +18,10 @@ checkout() {
     git fetch -q --no-tags "$2" "+refs/remotes/origin/$3:refs/remotes/origin/$3"
     git checkout -q -b "$FACTORY_BRANCH" "origin/$3"
   fi
+  # A story of an epic: the base is the epic branch, and the default branch is also in the bundle.
+  if [ "$1" = /work/repo ] && [ -n "${FACTORY_MAIN:-}" ]; then
+    git fetch -q --no-tags "$2" "+refs/remotes/origin/$FACTORY_MAIN:refs/remotes/origin/$FACTORY_MAIN"
+  fi
   rm -f "$2"
   echo "Repository ready in $1: $(git log -1 --format='%h %s') on $FACTORY_BRANCH"
 }

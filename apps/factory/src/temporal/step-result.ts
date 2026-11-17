@@ -10,6 +10,8 @@ import {
   shortSha,
   TRIAGE_KINDS,
   splitBlocks,
+  type EpicPlan,
+  writesSpec,
 } from '@ai-factory/shared';
 import { parseQuestions } from '../agent/questions';
 import type { AgentResult } from '../agent/types';
@@ -18,7 +20,7 @@ import type { TriageResult } from '../db/store';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { checkMermaid } from '../pipeline/mermaid';
 import { errorMessage } from '../util';
-import { branchFor, type CheckResult, dec, type Deps, type Task } from './deps';
+import { baseOf, branchOf, type CheckResult, dec, type Deps, enc, type Task } from './deps';
 
 /** In characters. A GitHub PR body has a limit of 65536 characters. */
 const EVIDENCE_MAX = 20_000;
@@ -82,9 +84,10 @@ export async function persistResult(
   if (p.checkResult && !p.checkResult.passed) findings.push(...p.checkResult.findings);
 
   let saved: Omit<SavedResult, 'findings'> = { specVersion: undefined, mermaidErrors: [], questions: null };
-  const specFile = result.outputs['out/spec.md'];
-  if (result.outcome === 'succeeded' && step.role === 'spec' && specFile) {
-    const questionsFile = result.outputs['out/questions.json'];
+  const specFile = result.outputs[step.role === 'plan' ? 'out/plan.md' : 'out/spec.md'];
+  if (result.outcome === 'succeeded' && writesSpec(step.role) && specFile) {
+    // The plan has no open questions: a person always reviews it.
+    const questionsFile = step.role === 'plan' ? enc.encode('[]') : result.outputs['out/questions.json'];
     saved = await saveSpecOutput(deps, {
       taskId: task.id,
       runId: p.runId,
@@ -92,6 +95,7 @@ export async function persistResult(
       questionsText: questionsFile ? dec.decode(questionsFile) : null,
       baseSha: p.baseSha,
       replies: result.replies ?? [],
+      plan: result.plan ?? null,
       emit,
     });
   }
@@ -173,7 +177,7 @@ async function importBranches(
   result: AgentResult,
   emit: Emit,
 ): Promise<string[]> {
-  const branch = branchFor(task.issueNumber);
+  const branch = branchOf(task);
   const targets: { m: MirrorRepo; prefix: string; bundle: Uint8Array | undefined; main: boolean }[] = [
     { m: repo, prefix: '', bundle: result.branchBundle, main: true },
     ...repo.with.map((w) => ({ m: w, prefix: `${w.path}/`, bundle: result.withBundles?.[w.repo], main: false })),
@@ -189,8 +193,8 @@ async function importBranches(
       level: 'info',
       text: `Took the commits of the agent: ${branch} of ${x.m.repo} is at ${shortSha(head)}.`,
     });
-    const { defaultBranch } = await mirror.fetch(x.m);
-    const changed = await mirror.changedFiles(x.m.repo, originRef(defaultBranch), branch);
+    const { baseBranch } = await baseOf(mirror, x.m, task);
+    const changed = await mirror.changedFiles(x.m.repo, originRef(baseBranch), branch);
     bad.push(...changed.filter((f) => PROTECTED_DIRS.some((p) => f.startsWith(p))).map((f) => `${x.prefix}${f}`));
   }
   return bad;
@@ -205,6 +209,7 @@ async function saveSpecOutput(
     questionsText: string | null;
     baseSha: string | null;
     replies: { id: number; reply: string }[];
+    plan?: EpicPlan | null;
     emit: Emit;
   },
 ): Promise<Omit<SavedResult, 'findings'> & { specVersion: number }> {
@@ -224,7 +229,7 @@ async function saveSpecOutput(
   } catch (err) {
     emit('factory', { type: 'log', level: 'warn', text: `Cannot check the Mermaid diagrams: ${errorMessage(err)}` });
   }
-  const specVersion = await store.saveSpec(taskId, runId, content, { baseSha, mermaidErrors, questions });
+  const specVersion = await store.saveSpec(taskId, runId, content, { baseSha, mermaidErrors, questions, plan: o.plan });
   await store.applyReplies(runId, specVersion, new Map(replies.map((r) => [r.id, r.reply])));
   for (const e of mermaidErrors) {
     const block = splitBlocksSafe(content).find((b) => b.id === e.blockId);

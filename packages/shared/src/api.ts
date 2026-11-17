@@ -1,12 +1,22 @@
+import type { EpicDto, EpicPlan, EpicStory, StoryRefDto } from './epic';
 import type { Finding, Usage } from './events';
 import type { Pipeline, StepRole } from './pipeline';
 import type { MermaidError, SpecAnswer, SpecApprovalKind, SpecProblemAction, SpecQuestion } from './spec';
 import type { RunState, TaskState } from './states';
 import type { PrRoute, PrRouteOverride, TriageKind } from './triage';
 
+/** "epic": the issue has the epic label. "story": a part of an epic, with no issue of its own. */
+export type TaskKind = 'task' | 'epic' | 'story';
+
 export interface TaskDto {
   id: number;
+  kind: TaskKind;
+  /** The epic of a story. */
+  epicId: number | null;
+  /** Empty for a task and an epic. */
+  storyKey: string;
   repo: string;
+  /** A story has the issue number of its epic. */
   issueNumber: number;
   title: string;
   issueUrl: string;
@@ -113,6 +123,8 @@ export interface SpecVersionDto {
   /** null: the agent wrote no correct questions file, or the version is from before the questions. */
   questions: SpecQuestion[] | null;
   answers: SpecAnswer[];
+  /** The plan step of an epic: the stories of this version. */
+  plan: EpicPlan | null;
 }
 
 /** The report of a code run with the outcome "blocked". */
@@ -153,6 +165,8 @@ export interface TaskDetailDto extends TaskDto {
   /** The "Request changes" reviews of the PR that started a rework round. */
   prReviews: PrReviewDto[];
   prRounds: PrRoundDto[];
+  epic: EpicDto | null;
+  story: (StoryRefDto & { plan: EpicStory }) | null;
 }
 
 export interface PrRoundDto {

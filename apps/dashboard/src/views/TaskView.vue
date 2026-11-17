@@ -22,6 +22,7 @@ import SpecReview from '../components/SpecReview.vue';
 import ProblemPanel from '../components/ProblemPanel.vue';
 import PrReviewPanel from '../components/PrReviewPanel.vue';
 import MarkdownBlock from '../components/MarkdownBlock.vue';
+import EpicPanel from '../components/EpicPanel.vue';
 
 const props = defineProps<{ id: number }>();
 
@@ -78,6 +79,12 @@ const simulated = computed(() => !!task.value?.runs.some((r) => r.agent === 'sim
 const canStop = computed(() => !!task.value && STOPPABLE_STATES.includes(task.value.state));
 const canRetry = computed(() => !!task.value && RETRYABLE_STATES.includes(task.value.state));
 const canCancel = computed(() => !!task.value && CANCELLABLE_STATES.includes(task.value.state));
+const shownError = computed(() => {
+  const t = task.value;
+  if (!t?.error || !ERROR_SHOWN_STATES.includes(t.state)) return null;
+  // The epic panel shows the reason next to the actions.
+  return t.epic && t.state === 'epic_blocked' ? null : t.error;
+});
 const selectedEvidence = computed(() => task.value?.runs.find((r) => r.id === selectedRun.value)?.evidence ?? null);
 const activeRun = computed(() => task.value?.runs.find((r) => r.state === 'running') ?? null);
 const workMs = computed(() => (task.value ? taskWorkMs(task.value, now.value) : 0));
@@ -105,9 +112,19 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       <div>
         <div class="sub mono">
           <RouterLink to="/">Board</RouterLink> /
-          <a :href="task.issueUrl" target="_blank" rel="noopener">{{ task.repo }}#{{ task.issueNumber }}</a>
+          <a :href="task.issueUrl" target="_blank" rel="noopener"
+            >{{ task.repo }}#{{ task.issueNumber }}<template v-if="task.story"> (epic issue)</template></a
+          >
+          <span v-if="task.kind === 'epic'" class="badge accent">epic</span>
         </div>
         <h1>{{ task.title }}</h1>
+        <p v-if="task.story" class="sub story-of">
+          Story <code>{{ task.story.key }}</code> of epic
+          <RouterLink :to="`/tasks/${task.story.epicTaskId}#epic`">{{
+            task.story.epicTitle || `#${task.issueNumber}`
+          }}</RouterLink>
+          · base branch <code>{{ task.story.baseBranch }}</code>
+        </p>
       </div>
       <div class="actions">
         <button class="danger" :disabled="!canStop || busy" @click="act('stop')">Stop</button>
@@ -142,7 +159,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       </div>
     </div>
 
-    <p v-if="task.error && ERROR_SHOWN_STATES.includes(task.state)" class="error-box">{{ task.error }}</p>
+    <p v-if="shownError" class="error-box">{{ shownError }}</p>
     <p v-if="task.note" class="card task-note">{{ task.note }}</p>
     <p v-if="!task.labelPresent" class="badge warn">The issue no longer has the label. The task continues.</p>
     <p v-if="task.branch || task.prUrl || task.withRepos.length" class="card git">
@@ -159,6 +176,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
         <a v-if="w.prUrl" :href="w.prUrl" target="_blank" rel="noopener">PR #{{ w.prNumber }} ↗</a>
       </span>
     </p>
+    <EpicPanel v-if="task.epic" :task="task" :epic="task.epic" @changed="refresh" />
     <ProblemPanel :task="task" @changed="refresh" />
     <PrReviewPanel :task="task" />
     <SpecReview v-if="task.specVersions.length || task.state === 'spec_running'" :task="task" @changed="refresh" />
@@ -286,6 +304,9 @@ function runMs(r: TaskDetailDto['runs'][number]) {
 .stat b {
   font-size: 18px;
   font-variant-numeric: tabular-nums;
+}
+.story-of {
+  margin: 2px 0 0;
 }
 .task-note {
   margin: 0 0 14px;

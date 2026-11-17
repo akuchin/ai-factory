@@ -5,6 +5,7 @@ files:
   spec.md:
     default: the approved spec.
     spec: the last spec version.
+    plan: the last plan version of the epic.
   notes.md: the notes of the earlier runs of this task.
   findings.json: the blocking findings of the last round. Fix each one.
   comments.json: >-
@@ -12,7 +13,9 @@ files:
     A comment with an empty block text is about the whole spec.
   problem.md: a problem that the developer found in the approved spec, with a proposed change.
   spec-base.txt: the commit of the last spec version and the current commit of the base branch.
-  instruction.md: an instruction of a person that solves a problem of the spec. It has priority over the spec.
+  instruction.md:
+    default: an instruction of a person that solves a problem of the spec. It has priority over the spec.
+    plan: the reason of a person for a new plan version. It has priority over the last plan.
   pr-review.json:
     default: >-
       the "Request changes" review of the PR: the review texts ("reviews") and the review threads ("comments").
@@ -24,6 +27,14 @@ files:
   pr-tests.json: >-
     the tests that the reviewer of the PR asked for. Each item has an id, the file and the line, the remark,
     and the reason of the triage.
+  epic.json:
+    default: >-
+      the epic of this story: the epic issue, the key of this story ("story"), and each story of the plan with its
+      dependencies, areas, state, PR, and the "Summary" of its spec. Do not do the work of another story.
+      A merged story is already in the base branch.
+    plan: >-
+      the stories of the epic that already started, with their states and PRs. Keep each story that is merged,
+      running, or skipped.
   check.sh: the check of the project. The factory runs the same script after your run.
   prepare.sh: >-
     the preparation of the project. The factory ran it before your run: the tools and dependencies are ready.

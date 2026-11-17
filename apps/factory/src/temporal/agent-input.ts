@@ -1,11 +1,12 @@
-import { type Emit, type PipelineCheck, type PipelineStep, shortSha } from '@ai-factory/shared';
+import { type Emit, type PipelineCheck, type PipelineStep, shortSha, writesSpec } from '@ai-factory/shared';
 import { type Agent, type AgentInput, agentTraits, type RepositoryInput, type WithCheckoutInput } from '../agent/types';
 import type { RepoConfig } from '../config';
 import type { PrReviewInput, PrTestCase } from '../db/store';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
-import { branchFor, dec, type Deps, type StepInput, type Task } from './deps';
+import { baseOf, branchOf, dec, type Deps, type StepInput, type Task } from './deps';
 import { prTestCases } from './pr-review';
+import { type EpicContext, epicContext } from './story';
 
 export interface RunContext {
   input: StepInput;
@@ -27,6 +28,7 @@ export interface CollectedInputs {
   prepare: AgentInput['prepare'];
   prReview: PrReviewInput | null;
   prTests: PrTestCase[];
+  epic: EpicContext | null;
 }
 
 /** "main at abc1234, branch factory/5 (new). Bundle: 1.2 MB." */
@@ -46,12 +48,20 @@ export async function prepareRepository(
   task: Task,
   emit: Emit,
 ): Promise<RepositoryInput> {
-  const branch = branchFor(task.issueNumber);
+  const branch = branchOf(task);
+  // defaultBranch of the input is the base branch: the epic branch for a story.
   const bundleFor = async (m: MirrorRepo) => {
-    const { defaultBranch, baseSha } = await mirror.fetch(m);
+    const base = await baseOf(mirror, m, task);
+    const { baseBranch: defaultBranch, baseSha } = base;
     const tip = await mirror.tip(m.repo, branch);
-    const bundle = await mirror.bundle(m.repo, [originRef(defaultBranch), ...(tip ? [`refs/heads/${branch}`] : [])]);
-    return { defaultBranch, baseSha, tip, bundle };
+    // A story also gets the default branch: a sync story merges it into the epic branch.
+    const extra = defaultBranch !== base.defaultBranch ? [originRef(base.defaultBranch)] : [];
+    const bundle = await mirror.bundle(m.repo, [
+      originRef(defaultBranch),
+      ...extra,
+      ...(tip ? [`refs/heads/${branch}`] : []),
+    ]);
+    return { defaultBranch, baseSha, tip, bundle, mainBranch: extra.length ? base.defaultBranch : null };
   };
   const main = await bundleFor(repo);
   const withCheckouts: WithCheckoutInput[] = [];
@@ -78,6 +88,7 @@ export async function prepareRepository(
     baseSha: main.baseSha,
     branch,
     branchTip: main.tip,
+    mainBranch: main.mainBranch,
     gitAuthor: repo.gitAuthor ?? config.gitAuthor,
     with: withCheckouts,
   };
@@ -101,18 +112,18 @@ export function loadSecrets(
 }
 
 /** It marks the comments as sent. */
-export async function collectInputs(
-  { store }: Deps,
-  run: RunContext,
-  baseSha: string | null,
-): Promise<CollectedInputs> {
+export async function collectInputs(deps: Deps, run: RunContext, baseSha: string | null): Promise<CollectedInputs> {
+  const { store } = deps;
   const { input, base } = run;
   const { taskId, step } = base;
   const checkpoint = await store.latestCheckpoint(taskId);
   const lastSpec = (await store.listSpecVersions(taskId)).at(-1) ?? null;
   // A new spec run gets no spec. A revision gets the last version. Other steps get the approved spec.
-  const spec = step.role === 'spec' && (input.specMode ?? 'new') === 'new' ? null : lastSpec;
-  const comments = step.role === 'spec' && input.specMode === 'revise' ? await store.openComments(taskId) : [];
+  const spec = writesSpec(step.role) && (input.specMode ?? 'new') === 'new' ? null : lastSpec;
+  const comments =
+    writesSpec(step.role) && (input.specMode === 'revise' || input.specMode === 'replan')
+      ? await store.openComments(taskId)
+      : [];
   await store.markCommentsSent(
     comments.map((c) => c.id),
     base.runId,
@@ -122,7 +133,7 @@ export async function collectInputs(
       ? ((await store.latestProblem(taskId))?.content ?? null)
       : null;
   const specBase =
-    step.role === 'spec' && spec && lastSpec?.baseSha && baseSha && lastSpec.baseSha !== baseSha
+    writesSpec(step.role) && spec && lastSpec?.baseSha && baseSha && lastSpec.baseSha !== baseSha
       ? { old: lastSpec.baseSha, current: baseSha }
       : null;
   const check = step.role === 'code' ? (input.check ?? null) : null;
@@ -135,7 +146,9 @@ export async function collectInputs(
     (step.role === 'spec' && input.specMode === 'pr_feedback');
   const prReview = wantsReview && prRound ? await store.prReviewInput(taskId, prRound) : null;
   const prTests = step.role === 'qa' && prRound ? prTestCases(await store.prReviewInput(taskId, prRound)) : [];
-  return { checkpoint, spec, comments, problem, specBase, check, prepare, prReview, prTests };
+  // The plan step gets the states only after the start of the epic: for a new plan version.
+  const epic = step.role === 'triage' ? null : await epicContext(deps, run.task);
+  return { checkpoint, spec, comments, problem, specBase, check, prepare, prReview, prTests, epic };
 }
 
 export function describeInput(parts: string[]): string {
@@ -153,6 +166,7 @@ export function inputParts(
     prepare: { source: string } | null;
     prReview?: { comments: unknown[] } | null;
     prTests?: unknown[];
+    epic?: { stories: unknown[] } | null;
   },
   input: { findings: unknown[]; instruction?: string | null },
 ): string[] {
@@ -166,6 +180,7 @@ export function inputParts(
     ...(input.instruction ? ['instruction of a person'] : []),
     ...(c.prReview ? [`PR review with ${c.prReview.comments.length} threads`] : []),
     ...(c.prTests?.length ? [`${c.prTests.length} tests of the PR review`] : []),
+    ...(c.epic ? [`epic with ${c.epic.stories.length} stories`] : []),
     ...(c.check ? [`check (${c.check.source})`] : []),
     ...(c.prepare ? [`prepare (${c.prepare.source})`] : []),
     ...(c.specBase ? [`base moved from ${shortSha(c.specBase.old)}`] : []),
@@ -191,6 +206,7 @@ export function buildAgentInput(
     prepare: agentTraits(run.agent).usesWorkspaceInputs ? c.prepare : null,
     prReview: c.prReview,
     prTests: c.prTests,
+    epic: c.epic,
     secrets,
     repository,
   };

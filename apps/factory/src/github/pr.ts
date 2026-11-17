@@ -24,6 +24,8 @@ export interface PrBodyInput {
    * This PR does not close the issue. The PR of the main repository closes it.
    */
   partOf?: string;
+  /** A story PR goes to the epic branch. The final PR of the epic closes the issue. */
+  story?: { key: string; epicUrl: string };
   related?: { repo: string; number: number; url: string }[];
   taskUrl: string;
   draft: boolean;
@@ -171,9 +173,16 @@ export function prBody(p: PrBodyInput): string {
   const notes = p.findings.filter((f) => f.severity !== 'blocking');
   const parts: string[] = [];
 
-  parts.push(
-    p.partOf ? `Part of ${p.partOf}. The PR of the main repository closes the issue.` : `Closes #${p.issueNumber}.`,
-  );
+  if (p.story) {
+    parts.push(
+      `Story \`${p.story.key}\` of the epic #${p.issueNumber}. The final PR of the epic closes the issue. ` +
+        `Epic page: ${p.story.epicUrl}`,
+    );
+  } else {
+    parts.push(
+      p.partOf ? `Part of ${p.partOf}. The PR of the main repository closes the issue.` : `Closes #${p.issueNumber}.`,
+    );
+  }
   parts.push(`Task page: ${p.taskUrl}`);
   if (p.draft) {
     parts.push(

@@ -1532,7 +1532,7 @@ flowchart LR
 
 ## Epics
 
-Date: 2026-11-17. Status: decision, not implemented.
+Date: 2026-11-17. Status: implemented on 2026-11-17, stages 1 to 3. See "Implementation of the epics".
 
 The problem: a large task needs many PRs in a fixed order. Today a person splits it, creates the issues, and starts each one after the merge of the issues that it needs.
 
@@ -1621,3 +1621,24 @@ flowchart TD
 1. The label, the splitter, the plan review, the epic branch, one story at a time, the automatic merge, `epic.json`, the final PR.
 2. Parallel stories with areas, `blocked` and its actions, the graph on the epic page, the fix story after the review of the final PR.
 3. Replan, a rebase round for a story PR with a conflict, an integration agent for the sync conflicts.
+
+### Implementation of the epics
+
+Date: 2026-11-17.
+
+- An epic and a story are rows in `tasks` (migration `0014`). `kind` is `task`, `epic`, or `story`. A story has the issue number of its epic, `epic_id`, `story_key`, the story of the plan (`story`), and `base_branch`. The unique key is `(repo, issue_number, story_key)`. Reason: the runs, the logs, the spec review, Stop, Retry, and Cancel work for the stories and the epics with no new code.
+- The plan is a spec version of the epic. The step `plan` (role `plan`) writes `/work/out/plan.md` and `/work/out/plan.json`. `spec_versions.plan` keeps the stories. The spec review of the dashboard works for the plan. `specApproval` does not apply to the plan: a person always approves it.
+- The container agent refuses a run with no correct `plan.json` (`planProblems()` in `packages/shared/src/epic.ts`). The run fails, and "Retry" starts it again.
+- `epicWorkflow` in `apps/factory/src/temporal/workflows.ts` starts each story as a child workflow of `taskWorkflow` with `story: true`. The parent close policy is `ABANDON`. A cancel of the epic sends `cancel` to each running story. The child result tells the epic about the merge. The poller does not start the stories.
+- `readyStories()` selects the next stories: all dependencies are merged or skipped, no common area with a running story, and not more than `maxParallelStories`.
+- The workflow ID of a story is `task:<repo>#<issue>/<key>`. The branch of a story is `factory/<issue>-<key>`, not `factory/epic-<issue>/<key>`: Git cannot keep a branch and a folder with the same name.
+- The container sees the epic branch as `origin/<base>`, in the place of the default branch. So `setup.sh`, `finish.sh`, and the prompts need no change for a story. The bundle of a story also has the default branch (`FACTORY_MAIN`): a sync story merges it.
+- After the approval of the plan, the activity `startEpic` commits the plan file (`docs/specs/<issue>-epic-<slug>.md`) to the epic branch, pushes the epic branch in the main repository and in each `with` repository, and creates the story rows.
+- The factory merges a story PR with a squash merge. Reason: the epic branch gets one commit for each story, and the final PR is easier to review.
+- If GitHub cannot merge a story PR, the next code run of the story gets an instruction: merge the epic branch and resolve the conflicts. This is the rebase round of stage 3. `epic.maxConflictRounds` limits it.
+- The sync before each wave uses the merge API of GitHub (`POST /repos/{owner}/{repo}/merges`). A conflict puts the epic in `epic_blocked`. "Retry sync": a person fixed the conflict by hand. "Resolve by agent": a sync story (`sync-<n>`) merges the default branch into its branch from the epic branch, and its PR goes to the epic branch.
+- "Replan" runs the plan step with the mode `replan`. The reason of the person is `/work/in/instruction.md`, and `/work/in/epic.json` has the state of each story. After the approval, `startEpic` updates the stories that did not start, adds the new stories, and removes the stories that did not start and are not in the new plan.
+- A "Request changes" review of the final PR starts a PR round of the epic. `startPrRound` saves the review, and `createFixStory` makes the story `fix-<round>` with the remarks as its text. After its merge, the factory updates the final PR, comments on it, and requests the review again.
+- A story sets no label and writes no comment on the epic issue. The epic page shows the stories. The Reports page does not count the stories: the epic is the unit of the lead time.
+- The GitHub client can send two more write requests: `PUT .../pulls/{pull_number}/merge` and `POST .../merges`.
+- With the simulated agent, an epic works with no repository: the merges, the sync, and the final PR are simulated. With a real agent, an epic needs `github.write: true`.

@@ -4,7 +4,7 @@ import type { Agent } from '../agent/types';
 import type { Config } from '../config';
 import type { Store, Task } from '../db/store';
 import type { Redactor } from '../events/log';
-import type { GitMirror } from '../git/mirror';
+import type { GitMirror, MirrorRepo } from '../git/mirror';
 import type { GitHubClient } from '../github/github';
 import type { RunnerPool } from '../runner/pool';
 
@@ -23,8 +23,11 @@ export interface StepResult {
   prRoute?: PrRoute;
 }
 
-/** "pr_feedback": a new version of the approved spec for a PR review with "spec" remarks. */
-export type SpecMode = 'new' | 'revise' | 'problem' | 'pr_feedback';
+/**
+ * "pr_feedback": a new version of the approved spec for a PR review with "spec" remarks.
+ * "replan": a new plan version of an epic that started. The reason of the person is the instruction.
+ */
+export type SpecMode = 'new' | 'revise' | 'problem' | 'pr_feedback' | 'replan';
 
 export interface StepInput {
   taskId: number;
@@ -36,7 +39,7 @@ export interface StepInput {
   prReview?: boolean;
   findings: Finding[];
   specMode?: SpecMode;
-  /** Code step after "Continue". */
+  /** Code step after "Continue", or after a merge conflict of a story. Plan step: the reason of a new plan. */
   instruction?: string | null;
   check?: PipelineCheck | null;
 }
@@ -55,6 +58,28 @@ export type { Task } from '../db/store';
 export type CheckResult = { passed: boolean; findings: Finding[] };
 
 export const branchFor = (issueNumber: number) => `factory/${issueNumber}`;
+
+/** Not factory/epic-<issue>/<key>: Git cannot keep a branch and a folder with the same name. */
+export const branchOf = (task: Pick<Task, 'issueNumber' | 'storyKey'>) =>
+  task.storyKey ? `factory/${task.issueNumber}-${task.storyKey}` : branchFor(task.issueNumber);
+
+export const epicBranchFor = (issueNumber: number) => `factory/epic-${issueNumber}`;
+
+/**
+ * The branch that a task starts from and that its PR goes to. For a story it is the epic branch, not the default
+ * branch. The container sees it as origin/<base>, so the scripts and the prompts need no change.
+ */
+export async function baseOf(
+  mirror: GitMirror,
+  m: MirrorRepo,
+  task: Pick<Task, 'baseBranch'>,
+): Promise<{ baseBranch: string; baseSha: string; defaultBranch: string }> {
+  const { defaultBranch, baseSha } = await mirror.fetch(m);
+  if (!task.baseBranch) return { baseBranch: defaultBranch, baseSha, defaultBranch };
+  const sha = await mirror.fetchBranch(m, task.baseBranch);
+  if (!sha) throw ApplicationFailure.nonRetryable(`The base branch ${task.baseBranch} of ${m.repo} does not exist.`);
+  return { baseBranch: task.baseBranch, baseSha: sha, defaultBranch };
+}
 
 export const dec = new TextDecoder();
 export const enc = new TextEncoder();

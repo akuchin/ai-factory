@@ -13,8 +13,8 @@ The files contain the text. The code puts the parts in order and selects the par
 | Role text | `role/<role>.md` | If the step has no `instructions`. Else the `instructions` text. |
 | Input files | `inputs.yaml` | Always. Only the files of the run. |
 | Other repositories | `with.md` | If the task has more repositories. |
-| Contract | `contract/spec.md`, `contract/code.md`, `contract/check.md`, `contract/triage.md` | Always. Review and QA use `check`. |
-| Notes | `notes.md` | The spec step and the code step. |
+| Contract | `contract/spec.md`, `contract/code.md`, `contract/check.md`, `contract/triage.md`, `contract/plan.md` | Always. Review and QA use `check`. |
+| Notes | `notes.md` | The spec step, the code step, and the plan step. |
 | Project rules | No file | If the step has `extraInstructions`. |
 
 The role files are the only part that a project can replace. The other files are the contract of the factory.

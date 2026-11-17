@@ -1,6 +1,8 @@
 import {
   DEFAULT_MODEL_TIER,
+  type EpicPlan,
   type Finding,
+  planGraph,
   type ModelTier,
   type SpecQuestion,
   type TriageKind,
@@ -161,7 +163,11 @@ export class SimulatedAgent implements Agent {
     const triage = input.step.role === 'triage' ? simulatedTriage(input) : undefined;
     let resultPath = `out/${input.step.name}.md`;
     let resultText = `# ${input.step.name}\n\nSimulated result.\n`;
-    if (input.step.role === 'spec') {
+    const plan = input.step.role === 'plan' ? simulatedPlan(input) : undefined;
+    if (plan) {
+      resultPath = 'out/plan.md';
+      resultText = simulatedPlanText(input, plan);
+    } else if (input.step.role === 'spec') {
       resultPath = 'out/spec.md';
       resultText = simulatedSpec(input, markers);
     } else if (triage) {
@@ -190,11 +196,12 @@ export class SimulatedAgent implements Agent {
       model: this.modelFor(input.step.model ?? DEFAULT_MODEL_TIER),
       replies: this.replies(input),
       ...(triage ? { triage } : {}),
+      ...(plan ? { plan } : {}),
     };
   }
 
   private replies(input: AgentInput): AgentResult['replies'] {
-    if (input.step.role === 'spec') {
+    if (input.step.role === 'spec' || input.step.role === 'plan') {
       return input.comments.map((c) => ({
         id: c.id,
         reply: `Changed the spec: "${c.body.slice(0, 60)}". See the section "Changes".`,
@@ -234,6 +241,10 @@ export class SimulatedAgent implements Agent {
           : `Approved with ${findings.length} notes.`;
       case 'qa':
         return blocking ? `Found ${blocking} requirements with no test.` : 'All requirements have tests.';
+      case 'plan':
+        return input.comments.length
+          ? `Changed the plan for ${input.comments.length} comments.`
+          : 'Split the epic into 3 stories: the schema first, then the API and the CLI at the same time.';
       case 'triage':
         return `Classified ${(input.prReview?.comments.length ?? 0) + (input.prReview?.reviews.length ?? 0)} remarks of the PR review.`;
     }
@@ -342,6 +353,13 @@ export class SimulatedAgent implements Agent {
           { kind: 'tool', name: 'Read', input: 'in/pr-review.json', output: 'review and threads' },
           { kind: 'think', text: 'I give each remark a kind.' },
         ];
+      case 'plan':
+        return [
+          { kind: 'think', text: 'I read the epic and examine the modules that it touches.' },
+          { kind: 'tool', name: 'Glob', input: 'src/**', output: '52 files' },
+          { kind: 'think', text: 'The schema must come first. The API and the CLI do not touch the same files.' },
+          { kind: 'tool', name: 'Write', input: 'out/plan.json', output: '3 stories' },
+        ];
       case 'qa':
         return [
           { kind: 'think', text: 'I list the requirements of the spec and the issue.' },
@@ -351,6 +369,48 @@ export class SimulatedAgent implements Agent {
         ];
     }
   }
+}
+
+/** sim:bigplan gives 5 stories. A comment that contains "split" adds one more story. */
+function simulatedPlan(input: AgentInput): EpicPlan {
+  const story = (key: string, title: string, dependsOn: string[], areas: string[]) => ({
+    key,
+    title,
+    body: `${title}. Simulated story of the epic "${input.issue.title}".\n\n${input.issue.body.match(/sim:[a-z]+/g)?.join(' ') ?? ''}`,
+    acceptance: [`${title} works`, 'The tests pass'],
+    dependsOn,
+    areas,
+  });
+  const stories = [
+    story('schema', 'Add the table for the records', [], ['src/db']),
+    story('api', 'Add the API for the records', ['schema'], ['src/http']),
+    story('cli', 'Add the CLI command for the records', ['schema'], ['src/cli']),
+  ];
+  if (/sim:bigplan/.test(input.issue.body)) {
+    stories.push(story('docs', 'Document the records', ['api', 'cli'], ['docs']));
+    stories.push(story('metrics', 'Count the records', ['api'], ['src/http/metrics']));
+  }
+  if (input.comments.some((c) => /split/i.test(c.body))) {
+    stories.push(story('cleanup', 'Remove the old record files', ['api'], ['src/legacy']));
+  }
+  return { stories };
+}
+
+function simulatedPlanText(input: AgentInput, plan: EpicPlan): string {
+  return `## Summary
+
+**Problem**: ${input.issue.title}.
+
+**Idea**: split the work into ${plan.stories.length} stories on one epic branch.
+
+## Stories
+
+\`\`\`mermaid
+${planGraph(plan.stories)}
+\`\`\`
+
+${plan.stories.map((s) => `### ${s.key}: ${s.title}\n\n${s.body.split('\n')[0]}\n\nDepends on: ${s.dependsOn.join(', ') || 'nothing'}.`).join('\n\n')}
+`;
 }
 
 /** A question gets "no_change", the approach gets "spec", a test gets "test". Other remarks get "code". */

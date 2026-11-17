@@ -153,7 +153,7 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
 <template>
   <section id="spec" class="card spec">
     <div class="spec-head">
-      <h2>Spec</h2>
+      <h2>{{ task.kind === 'epic' ? 'Plan' : 'Spec' }}</h2>
       <div class="versions">
         <button
           v-for="v in versions"
@@ -182,8 +182,8 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
 
     <p v-if="error" class="error-box">{{ error }}</p>
     <p v-if="reviewing" class="review-hint">
-      The spec waits for your review. Use 💬 next to a block to comment, or write a comment on the whole spec. "Request
-      changes" sends all open comments to the agent in one run.
+      The {{ task.kind === 'epic' ? 'plan' : 'spec' }} waits for your review. Use 💬 next to a block to comment, or
+      write a comment on the whole spec. "Request changes" sends all open comments to the agent in one run.
     </p>
     <p v-if="approved" class="sub small">
       Approved v{{ approved.version }}<template v-if="approved.by"> {{ APPROVED_BY[approved.by] }}</template>, committed

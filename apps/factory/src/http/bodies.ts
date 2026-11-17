@@ -26,6 +26,12 @@ export const AnswerQuestionsBody = z.object({
     .max(10),
 });
 
+export const EpicActionBody = z.object({
+  action: z.enum(['skip', 'restart', 'retry_sync', 'resolve_sync', 'replan']),
+  key: z.string().max(40).optional(),
+  instruction: z.string().max(MAX_TEXT).optional(),
+});
+
 export const ResolveProblemBody = z.object({
   action: z.enum(['change_spec', 'continue']),
   instruction: z.string().max(MAX_TEXT).optional(),

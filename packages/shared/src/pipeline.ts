@@ -1,6 +1,9 @@
 import type { TaskState } from './states';
 
-export type StepRole = 'spec' | 'code' | 'review' | 'qa' | 'triage';
+export type StepRole = 'spec' | 'code' | 'review' | 'qa' | 'triage' | 'plan';
+
+/** The plan step of an epic writes a spec version too: the plan. The spec review works for both. */
+export const writesSpec = (role: StepRole) => role === 'spec' || role === 'plan';
 
 /**
  * The model level of a step. The pipeline names a level, not a model, so a change of the agent
@@ -66,6 +69,10 @@ export interface Pipeline {
    * A task from before the triage has no value. The workflow then uses defaultTriageStep().
    */
   triage?: PipelineStep;
+  /** The splitter of an epic. A task from before the epics has no value. The workflow then uses defaultPlanStep(). */
+  plan?: PipelineStep;
+  /** A task from before the epics has no value. */
+  epic?: EpicSettings;
   maxFixRounds: number;
   specApproval: SpecApprovalMode;
   /**
@@ -91,6 +98,20 @@ export interface Pipeline {
   source: string;
 }
 
+export interface EpicSettings {
+  maxParallelStories: number;
+  /** The spec approval of each story. The person approves the plan, so the default is "auto". */
+  storySpecApproval: SpecApprovalMode;
+  /** The code runs that resolve a merge conflict of a story PR with the epic branch, before the story fails. */
+  maxConflictRounds: number;
+}
+
+export const DEFAULT_EPIC_SETTINGS: EpicSettings = {
+  maxParallelStories: 2,
+  storySpecApproval: 'auto',
+  maxConflictRounds: 2,
+};
+
 export const DEFAULT_SPEC_PATH = 'docs/specs/{issue}-{slug}.md';
 
 /**
@@ -113,6 +134,8 @@ export function defaultPipeline(agent: string): Pipeline {
       { name: 'qa', role: 'qa', agent, model: 'base', state: 'reviewing', maxSeconds: 1800, maxCostUsd: 2 },
     ],
     triage: defaultTriageStep(agent),
+    plan: defaultPlanStep(agent),
+    epic: { ...DEFAULT_EPIC_SETTINGS },
     maxFixRounds: 3,
     specApproval: 'manual',
     questionTimeoutMinutes: DEFAULT_QUESTION_TIMEOUT_MINUTES,
@@ -128,6 +151,10 @@ export function defaultPipeline(agent: string): Pipeline {
 
 export function defaultTriageStep(agent: string): PipelineStep {
   return { name: 'triage', role: 'triage', agent, model: 'light', state: 'coding', maxSeconds: 600, maxCostUsd: 0.5 };
+}
+
+export function defaultPlanStep(agent: string): PipelineStep {
+  return { name: 'plan', role: 'plan', agent, model: 'strong', state: 'spec_running', maxSeconds: 1800, maxCostUsd: 3 };
 }
 
 export const PROTECTED_DIRS = ['.ai-factory/', '.github/workflows/'] as const;

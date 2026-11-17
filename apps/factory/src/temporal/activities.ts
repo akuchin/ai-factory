@@ -3,6 +3,7 @@ import type { Deps, StepInput } from './deps';
 import { startPrRound } from './pr-review';
 import { answerPrRound, openPullRequest } from './pull-request';
 import { acceptRecommended, commitSpec, loadPipeline, recordDecision, recordState } from './task';
+import { createFixStory, createSyncStory, mergeStory, openEpicPr, skipStory, startEpic, syncEpic } from './epic';
 
 export { closeInterruptedLogs } from './agent-step';
 export { describeInput, inputParts } from './agent-input';
@@ -21,6 +22,13 @@ export function createActivities(deps: Deps) {
     startPrRound: (input: Parameters<typeof startPrRound>[1]) => startPrRound(deps, input),
     answerPrRound: (input: Parameters<typeof answerPrRound>[1]) => answerPrRound(deps, input),
     runAgentStep: (input: StepInput) => runAgentStep(deps, input),
+    startEpic: (input: Parameters<typeof startEpic>[1]) => startEpic(deps, input),
+    syncEpic: (input: Parameters<typeof syncEpic>[1]) => syncEpic(deps, input),
+    mergeStory: (input: Parameters<typeof mergeStory>[1]) => mergeStory(deps, input),
+    openEpicPr: (input: Parameters<typeof openEpicPr>[1]) => openEpicPr(deps, input),
+    createFixStory: (input: Parameters<typeof createFixStory>[1]) => createFixStory(deps, input),
+    createSyncStory: (input: Parameters<typeof createSyncStory>[1]) => createSyncStory(deps, input),
+    skipStory: (input: Parameters<typeof skipStory>[1]) => skipStory(deps, input),
   };
 }
 

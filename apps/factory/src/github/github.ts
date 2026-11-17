@@ -31,6 +31,9 @@ const ALLOWED_WRITES = new Set([
   'PATCH /repos/{owner}/{repo}/pulls/{pull_number}',
   'POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies',
   'POST /repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers',
+  // Epics: the merge of a story PR into the epic branch, and the merge of the default branch into the epic branch.
+  'PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge',
+  'POST /repos/{owner}/{repo}/merges',
 ]);
 
 /**
@@ -342,6 +345,52 @@ export class GitHubClient {
     }
     const { data } = await gh.pulls.create({ owner, repo, ...pr });
     return { number: data.number, url: data.html_url, created: true };
+  }
+
+  /**
+   * A squash merge: the epic branch gets one commit for each story. 405 and 409 mean that GitHub cannot merge,
+   * for example a conflict with the base branch.
+   */
+  async mergePullRequest(
+    r: RepoSettings,
+    number: number,
+    o: { title: string; message: string },
+  ): Promise<{ merged: true; sha: string } | { merged: false; reason: string }> {
+    try {
+      const { data } = await this.client(r).pulls.merge({
+        ...this.split(r.repo),
+        pull_number: number,
+        merge_method: 'squash',
+        commit_title: o.title,
+        commit_message: o.message,
+      });
+      return { merged: true, sha: data.sha };
+    } catch (err) {
+      const status = httpStatus(err);
+      if (status === 405 || status === 409) return { merged: false, reason: errorMessage(err) };
+      throw err;
+    }
+  }
+
+  /** A merge commit on GitHub. "nothing": the base branch already has the head. */
+  async mergeBranch(
+    r: RepoSettings,
+    o: { base: string; head: string; message: string },
+  ): Promise<{ result: 'merged' | 'nothing'; sha: string | null } | { result: 'conflict'; reason: string }> {
+    try {
+      const res = await this.client(r).repos.merge({
+        ...this.split(r.repo),
+        base: o.base,
+        head: o.head,
+        commit_message: o.message,
+      });
+      // Octokit types only 201. GitHub answers 204 with no body when the base already has the head.
+      if ((res.status as number) === 204) return { result: 'nothing', sha: null };
+      return { result: 'merged', sha: res.data?.sha ?? null };
+    } catch (err) {
+      if (httpStatus(err) === 409) return { result: 'conflict', reason: errorMessage(err) };
+      throw err;
+    }
   }
 
   /** validatePipeline returns an error text, or null when pipeline.yaml is correct. */

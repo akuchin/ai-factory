@@ -24,6 +24,9 @@ import {
   type WithPrDto,
   type TaskState,
   type Usage,
+  type EpicPlan,
+  type EpicStory,
+  type TaskKind,
   LABEL_TRACKED_STATES,
 } from '@ai-factory/shared';
 import type { MermaidError, SpecAnswer, SpecApprovalKind, SpecProblemAction, SpecQuestion } from '@ai-factory/shared';
@@ -44,6 +47,14 @@ export interface IssueRef {
 
 export interface Task {
   id: number;
+  kind: TaskKind;
+  epicId: number | null;
+  storyKey: string;
+  /** The story of the plan. null for a task and an epic. */
+  story: EpicStory | null;
+  storySkipped: boolean;
+  /** null: the default branch. */
+  baseBranch: string | null;
   repo: string;
   issueNumber: number;
   title: string;
@@ -248,9 +259,11 @@ export class Store {
     repo: string,
     issue: IssueRef,
     workflowId: string,
-  ): Promise<{ id: number; workflowStarted: boolean; createdAt: Date; labeledAt: Date | null }> {
+    kind: Exclude<TaskKind, 'story'> = 'task',
+  ): Promise<{ id: number; kind: TaskKind; workflowStarted: boolean; createdAt: Date; labeledAt: Date | null }> {
     const answer = (r: EnsuredTaskRow) => ({
       id: r.id,
+      kind: r.kind,
       workflowStarted: r.workflow_started,
       createdAt: r.created_at,
       labeledAt: r.labeled_at,
@@ -259,9 +272,9 @@ export class Store {
     // an insert with "on conflict" uses a sequence value on each poll.
     const existing = await this.pool.query<EnsuredTaskRow & { title_changed: boolean }>(
       `update tasks t set title = $3
-       from (select id, title from tasks where repo = $1 and issue_number = $2) old
+       from (select id, title from tasks where repo = $1 and issue_number = $2 and story_key = '') old
        where t.id = old.id
-       returning t.id, t.workflow_started, t.created_at, t.labeled_at, old.title is distinct from $3 as title_changed`,
+       returning t.id, t.kind, t.workflow_started, t.created_at, t.labeled_at, old.title is distinct from $3 as title_changed`,
       [repo, issue.number, issue.title],
     );
     if (existing.rows[0]) {
@@ -269,11 +282,11 @@ export class Store {
       return answer(existing.rows[0]);
     }
     const { rows } = await this.pool.query<EnsuredTaskRow>(
-      `insert into tasks (repo, issue_number, title, issue_url, workflow_id, state)
-       values ($1, $2, $3, $4, $5, 'queued')
-       on conflict (repo, issue_number) do update set title = excluded.title
-       returning id, workflow_started, created_at, labeled_at`,
-      [repo, issue.number, issue.title, issue.url, workflowId],
+      `insert into tasks (repo, issue_number, title, issue_url, workflow_id, state, kind)
+       values ($1, $2, $3, $4, $5, 'queued', $6)
+       on conflict (repo, issue_number, story_key) do update set title = excluded.title
+       returning id, kind, workflow_started, created_at, labeled_at`,
+      [repo, issue.number, issue.title, issue.url, workflowId, kind],
     );
     await this.notify('tasks');
     return answer(firstRow(rows, 'Insert of a task'));
@@ -292,7 +305,7 @@ export class Store {
   async syncLabelPresence(repo: string, labeledIssueNumbers: number[]): Promise<void> {
     const { rowCount } = await this.pool.query(
       `update tasks set label_present = (issue_number = any($2)), updated_at = now()
-       where repo = $1 and state = any($3) and label_present <> (issue_number = any($2))`,
+       where repo = $1 and kind <> 'story' and state = any($3) and label_present <> (issue_number = any($2))`,
       [repo, labeledIssueNumbers, LABEL_TRACKED_STATES],
     );
     if ((rowCount ?? 0) > 0) await this.notify('tasks');
@@ -493,11 +506,16 @@ export class Store {
     taskId: number,
     runId: string,
     content: string,
-    extra: { baseSha?: string | null; mermaidErrors?: MermaidError[]; questions?: SpecQuestion[] | null } = {},
+    extra: {
+      baseSha?: string | null;
+      mermaidErrors?: MermaidError[];
+      questions?: SpecQuestion[] | null;
+      plan?: EpicPlan | null;
+    } = {},
   ): Promise<number> {
     const { rows } = await this.pool.query<{ version: number }>(
-      `insert into spec_versions (task_id, version, run_id, content, base_sha, mermaid_errors, questions)
-       select $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5, $6 from spec_versions where task_id = $1
+      `insert into spec_versions (task_id, version, run_id, content, base_sha, mermaid_errors, questions, plan)
+       select $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5, $6, $7 from spec_versions where task_id = $1
        returning version`,
       [
         taskId,
@@ -506,6 +524,7 @@ export class Store {
         extra.baseSha ?? null,
         JSON.stringify(extra.mermaidErrors ?? []),
         extra.questions ? JSON.stringify(extra.questions) : null,
+        extra.plan ? JSON.stringify(extra.plan) : null,
       ],
     );
     await this.notify('tasks');
@@ -1064,7 +1083,7 @@ export class Store {
       `select t.id, t.repo, t.issue_number, t.title, t.state, t.created_at, t.labeled_at,
          t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at, t.pr_round, t.approved_spec_by
        from tasks t
-       where ($1::text is null or t.repo = $1)
+       where ($1::text is null or t.repo = $1) and t.kind <> 'story'
          and (t.state = 'spec_review'
            or t.pr_merged_at between $2 and $3
            or t.pr_closed_at between $2 and $3
@@ -1105,6 +1124,85 @@ export class Store {
       logSince: since.rows[0]?.at ?? null,
       openPrs: firstRow(open.rows, 'Count of open PRs').n,
     };
+  }
+
+  /**
+   * It creates the missing stories and updates the stories that did not start. A story that started keeps its text:
+   * its spec is from that text. The workflow of a new story starts from the epic, not from the poller.
+   */
+  async upsertStories(
+    epicId: number,
+    stories: EpicStory[],
+    o: { baseBranch: string; workflowId: (key: string) => string },
+  ): Promise<{ key: string; taskId: number; workflowId: string }[]> {
+    const out = await this.transaction(async (client) => {
+      const { rows: epicRows } = await client.query<{ repo: string; issue_number: number; issue_url: string }>(
+        'select repo, issue_number, issue_url from tasks where id = $1',
+        [epicId],
+      );
+      const epic = firstRow(epicRows, 'Read of the epic');
+      const result: { key: string; taskId: number; workflowId: string }[] = [];
+      for (const s of stories) {
+        const { rows } = await client.query<{ id: number; workflow_id: string }>(
+          `insert into tasks (repo, issue_number, title, issue_url, workflow_id, state, kind, epic_id, story_key,
+             story, base_branch, workflow_started, label_present)
+           values ($1, $2, $3, $4, $5, 'queued', 'story', $6, $7, $8, $9, true, true)
+           on conflict (repo, issue_number, story_key) do update
+             set title = excluded.title, story = excluded.story, updated_at = now()
+             where tasks.epic_id = excluded.epic_id
+               and not exists (select 1 from runs r where r.task_id = tasks.id)
+           returning id, workflow_id`,
+          [
+            epic.repo,
+            epic.issue_number,
+            s.title,
+            epic.issue_url,
+            o.workflowId(s.key),
+            epicId,
+            s.key,
+            JSON.stringify(s),
+            o.baseBranch,
+          ],
+        );
+        let row = rows[0];
+        if (!row) {
+          const found = await client.query<{ id: number; workflow_id: string }>(
+            `select id, workflow_id from tasks
+             where repo = $1 and issue_number = $2 and story_key = $3 and epic_id = $4`,
+            [epic.repo, epic.issue_number, s.key, epicId],
+          );
+          row = firstRow(found.rows, `Read of the story ${s.key}`);
+        }
+        result.push({ key: s.key, taskId: row.id, workflowId: row.workflow_id });
+      }
+      return result;
+    });
+    await this.notify('tasks');
+    return out;
+  }
+
+  async listStories(epicId: number): Promise<Task[]> {
+    const { rows } = await this.pool.query<TaskRow>(`${TASK_SELECT} where t.epic_id = $1 order by t.id`, [epicId]);
+    return rows.map(toTask);
+  }
+
+  async setStorySkipped(taskId: number, skipped: boolean): Promise<void> {
+    await this.pool.query('update tasks set story_skipped = $2, updated_at = now() where id = $1', [taskId, skipped]);
+    await this.notify('tasks');
+  }
+
+  /** A story that a new plan version removed. It did not start, so it has no runs. */
+  async removeStory(taskId: number): Promise<void> {
+    await this.pool.query(
+      `delete from tasks where id = $1 and kind = 'story' and not exists (select 1 from runs r where r.task_id = $1)`,
+      [taskId],
+    );
+    await this.notify('tasks');
+  }
+
+  async setBaseBranch(taskId: number, branch: string): Promise<void> {
+    await this.pool.query('update tasks set base_branch = $2, updated_at = now() where id = $1', [taskId, branch]);
+    await this.notify('tasks');
   }
 
   async setStatusLabel(taskId: number, label: string): Promise<void> {
@@ -1186,6 +1284,12 @@ function firstRow<T>(rows: T[], what: string): T {
 function toTask(r: TaskRow): Task {
   return {
     id: r.id,
+    kind: r.kind,
+    epicId: r.epic_id,
+    storyKey: r.story_key,
+    story: r.story,
+    storySkipped: r.story_skipped,
+    baseBranch: r.base_branch,
     repo: r.repo,
     issueNumber: r.issue_number,
     title: r.title,
@@ -1287,11 +1391,13 @@ function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
     mermaidErrors: r.mermaid_errors,
     questions: r.questions,
     answers: r.answers,
+    plan: r.plan ?? null,
   };
 }
 
 interface EnsuredTaskRow {
   id: number;
+  kind: TaskKind;
   workflow_started: boolean;
   created_at: Date;
   labeled_at: Date | null;
@@ -1309,6 +1415,12 @@ interface RepositoryRow {
 
 interface TaskRow {
   id: number;
+  kind: TaskKind;
+  epic_id: number | null;
+  story_key: string;
+  story: EpicStory | null;
+  story_skipped: boolean;
+  base_branch: string | null;
   repo: string;
   issue_number: number;
   title: string;
@@ -1401,6 +1513,7 @@ interface SpecVersionRow {
   mermaid_errors: MermaidError[];
   questions: SpecQuestion[] | null;
   answers: SpecAnswer[];
+  plan: EpicPlan | null;
 }
 
 interface RunnerRow {

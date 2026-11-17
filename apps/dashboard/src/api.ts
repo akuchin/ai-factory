@@ -13,6 +13,7 @@ import type {
   UiConfigDto,
 } from '@ai-factory/shared';
 import { onBeforeUnmount, onMounted } from 'vue';
+import type { EpicAction } from './epic';
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const send = method === 'POST';
@@ -43,6 +44,8 @@ export const api = {
   requestChanges: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/spec/request-changes`),
   resolveProblem: (id: number, action: ResolveAction, instruction?: string) =>
     request<OkDto>('POST', `/api/tasks/${id}/problem/resolve`, { action, instruction }),
+  epicAction: (id: number, action: EpicAction, o: { key?: string; instruction?: string } = {}) =>
+    request<OkDto>('POST', `/api/tasks/${id}/epic/action`, { action, ...o }),
   runners: () => request<RunnerDto[]>('GET', '/api/runners'),
   repositories: () => request<RepositoryDto[]>('GET', '/api/repositories'),
   recheck: () => request<OkDto>('POST', '/api/repositories/recheck'),

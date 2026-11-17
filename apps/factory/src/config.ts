@@ -170,6 +170,8 @@ const FileSchema = z.object({
         tokenEnv: EnvName.optional(),
         app: AppName.optional(),
         label: z.string().min(1).default('factory'),
+        /** This label starts an epic: a plan of stories on one epic branch. */
+        epicLabel: z.string().min(1).default('factory-epic'),
         /** The name of an environment template. Empty: the image of the agent. */
         environment: z.string().optional(),
         /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */

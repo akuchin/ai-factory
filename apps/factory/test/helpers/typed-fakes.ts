@@ -23,6 +23,12 @@ export const asGitHub = (fake: Partial<Pick<GitHubClient, keyof GitHubClient>>):
 export function taskRow(o: Partial<Task> = {}): Task {
   return {
     id: 1,
+    kind: 'task',
+    epicId: null,
+    storyKey: '',
+    story: null,
+    storySkipped: false,
+    baseBranch: null,
     repo: 'test/demo',
     issueNumber: 1,
     title: 'Test task',
@@ -68,6 +74,7 @@ export function specVersionRow(o: Partial<SpecVersionDto> & { version: number })
     mermaidErrors: [],
     questions: [],
     answers: [],
+    plan: null,
     ...o,
   };
 }

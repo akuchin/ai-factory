@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import type { EpicDto, EpicStoryDto } from '@ai-factory/shared';
+import { endedWithoutMerge, epicMark, epicProgress, syncBlocked } from '../src/epic';
+
+const story = (key: string, o: Partial<EpicStoryDto> = {}): EpicStoryDto => ({
+  key,
+  title: key,
+  body: '',
+  acceptance: [],
+  dependsOn: [],
+  areas: [],
+  taskId: null,
+  state: null,
+  skipped: false,
+  prNumber: null,
+  prUrl: null,
+  costUsd: 0,
+  ...o,
+});
+
+describe('endedWithoutMerge', () => {
+  it('is true for a cancelled story and a story with a closed PR', () => {
+    expect(endedWithoutMerge(story('a', { state: 'cancelled' }))).toBe(true);
+    expect(endedWithoutMerge(story('a', { state: 'pr_closed' }))).toBe(true);
+  });
+  it('is false for a skipped, a waiting, a failed, and a merged story', () => {
+    expect(endedWithoutMerge(story('a', { state: 'cancelled', skipped: true }))).toBe(false);
+    expect(endedWithoutMerge(story('a'))).toBe(false);
+    expect(endedWithoutMerge(story('a', { state: 'failed' }))).toBe(false);
+    expect(endedWithoutMerge(story('a', { state: 'merged' }))).toBe(false);
+  });
+});
+
+describe('epicProgress', () => {
+  it('counts the merged and the skipped plan stories, and adds the cost of the fix stories', () => {
+    const epic: EpicDto = {
+      plan: null,
+      planVersion: 1,
+      branch: 'factory/epic-7',
+      stories: [
+        story('a', { state: 'merged', costUsd: 1 }),
+        story('b', { state: 'cancelled', skipped: true, costUsd: 0.5 }),
+        story('c', { state: 'coding' }),
+      ],
+      fixStories: [story('fix-1', { state: 'merged', costUsd: 0.25 })],
+    };
+    expect(epicProgress(epic)).toEqual({ merged: 1, skipped: 1, total: 3, costUsd: 1.75 });
+  });
+});
+
+describe('syncBlocked', () => {
+  it('is true when the blocked step is the sync', () => expect(syncBlocked({ step: 'sync', error: null })).toBe(true));
+  it('finds the sync reason on any line of the error', () => {
+    expect(
+      syncBlocked({ step: 'api', error: 'The story "api" ended.\nThe sync of the epic branch has a conflict' }),
+    ).toBe(true);
+  });
+  it('is false for a story reason', () => {
+    expect(syncBlocked({ step: 'api', error: 'The story "api" was cancelled.' })).toBe(false);
+  });
+});
+
+describe('epicMark', () => {
+  it('marks an epic and a story, and not a usual task', () => {
+    expect(epicMark({ kind: 'epic', issueNumber: 7, storyKey: '' })).toBe('epic');
+    expect(epicMark({ kind: 'story', issueNumber: 7, storyKey: 'db-schema' })).toBe('epic #7 · db-schema');
+    expect(epicMark({ kind: 'task', issueNumber: 7, storyKey: '' })).toBeNull();
+  });
+});

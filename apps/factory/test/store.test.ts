@@ -176,6 +176,8 @@ describe('Store notifications', () => {
       'coding',
       'reviewing',
       'needs_spec_change',
+      'stories_running',
+      'epic_blocked',
       'stopped',
       'failed',
     ]);

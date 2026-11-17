@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import { areasOverlap, type EpicPlan, planGraph, planProblems, readyStories } from '@ai-factory/shared';
+import { parsePlan } from '../src/agent/container-agent';
+import { epicPrBody } from '../src/temporal/epic';
+import { summarySection } from '../src/temporal/story';
+import { specPathFor } from '../src/pipeline/load';
+import { branchOf, epicBranchFor } from '../src/temporal/deps';
+
+const story = (key: string, dependsOn: string[] = [], areas: string[] = []) => ({
+  key,
+  title: `Title ${key}`,
+  body: '',
+  acceptance: [],
+  dependsOn,
+  areas,
+});
+const plan = (...stories: ReturnType<typeof story>[]): EpicPlan => ({ stories });
+const enc = new TextEncoder();
+
+describe('plan checks', () => {
+  it('EP1: a correct plan has no problems', () => {
+    expect(planProblems(plan(story('a'), story('b', ['a'])))).toEqual([]);
+  });
+
+  it('EP2: finds a bad key, a repeated key, an unknown dependency, and a self dependency', () => {
+    const problems = planProblems(plan(story('Bad Key'), story('a'), story('a'), story('b', ['x', 'b'])));
+    expect(problems.join('\n')).toMatch(/"Bad Key" is not correct/);
+    expect(problems.join('\n')).toMatch(/"a" is two times/);
+    expect(problems.join('\n')).toMatch(/depends on "x"/);
+    expect(problems.join('\n')).toMatch(/"b" depends on itself/);
+  });
+
+  it('EP3: finds a cycle', () => {
+    expect(planProblems(plan(story('a', ['c']), story('b', ['a']), story('c', ['b'])))).toEqual([
+      'The dependencies have a cycle: a -> c -> b -> a.',
+    ]);
+  });
+
+  it('EP4: an empty plan is not correct', () => {
+    expect(planProblems(plan())).toEqual(['The plan has no stories.']);
+  });
+});
+
+describe('ready stories', () => {
+  const p = plan(
+    story('a', [], ['src/db']),
+    story('b', ['a'], ['src/http']),
+    story('c', ['a'], ['src/cli']),
+    story('d', [], ['src/db/x.ts']),
+  );
+  const ready = (done: string[], started: string[], running: string[], max = 2) =>
+    readyStories(p, { done: new Set(done), started: new Set(started), running: new Set(running), max }).map(
+      (s) => s.key,
+    );
+
+  it('RS1: the first wave has only the stories with no dependencies and no common area', () => {
+    expect(ready([], [], [])).toEqual(['a']);
+  });
+
+  it('RS2: after a merge the dependent stories start up to the limit', () => {
+    expect(ready(['a'], ['a'], [])).toEqual(['b', 'c']);
+    expect(ready(['a'], ['a'], [], 1)).toEqual(['b']);
+  });
+
+  it('RS3: a running story keeps a story with a common area waiting', () => {
+    expect(ready([], ['a'], ['a'], 3)).toEqual([]);
+    expect(ready(['a'], ['a', 'b', 'c'], ['b', 'c'], 3)).toEqual(['d']);
+  });
+
+  it('RS4: areas overlap by folder', () => {
+    expect(areasOverlap(['src/db'], ['src/db/store.ts'])).toBe(true);
+    expect(areasOverlap(['./src/db/'], ['src/db'])).toBe(true);
+    expect(areasOverlap(['src/db'], ['src/dbx'])).toBe(false);
+    expect(areasOverlap([], ['src'])).toBe(false);
+  });
+});
+
+describe('plan file', () => {
+  it('PF1: reads a correct plan.json with defaults', () => {
+    const r = parsePlan(enc.encode(JSON.stringify({ stories: [{ key: 'a', title: 'A' }] })));
+    expect(r).toEqual({
+      ok: true,
+      plan: { stories: [{ key: 'a', title: 'A', body: '', acceptance: [], dependsOn: [], areas: [] }] },
+    });
+  });
+
+  it('PF2: refuses a missing file, bad JSON, and a plan with a cycle', () => {
+    expect(parsePlan(undefined)).toEqual({ ok: false, error: 'The agent did not write out/plan.json.' });
+    expect(parsePlan(enc.encode('{')).ok).toBe(false);
+    const cycle = parsePlan(enc.encode(JSON.stringify(plan(story('a', ['b']), story('b', ['a'])))));
+    expect(cycle.ok ? '' : cycle.error).toMatch(/cycle/);
+  });
+});
+
+describe('epic texts', () => {
+  it('ET1: the graph has a node for each story, an edge for each dependency, and the state classes', () => {
+    const g = planGraph([{ ...story('a'), state: 'merged' }, { ...story('b', ['a']), state: 'coding' }, story('c')]);
+    expect(g).toContain('s_a["a: Title a"]');
+    expect(g).toContain('s_a --> s_b');
+    expect(g).toContain('class s_a merged');
+    expect(g).toContain('class s_b running');
+    expect(g).not.toContain('class s_c');
+  });
+
+  it('ET2: the summary section ends at the next heading', () => {
+    expect(summarySection('# T\n\n## Summary\n\nOne.\nTwo.\n\n## Goal\n\nX')).toBe('One.\nTwo.');
+    expect(summarySection('## Summary\n\nOnly.')).toBe('Only.');
+    expect(summarySection('## Goal\n\nX')).toBeNull();
+  });
+
+  it('ET3: the final PR closes the issue and lists the stories', () => {
+    const body = epicPrBody({
+      issueNumber: 7,
+      taskUrl: 'http://f/tasks/3',
+      planSummary: 'The plan.',
+      stories: [
+        { key: 'a', title: 'A | B', prUrl: 'https://github.com/o/r/pull/9', skipped: false },
+        { key: 'b', title: 'B', prUrl: null, skipped: true },
+      ],
+    });
+    expect(body).toMatch(/^Closes #7\./);
+    expect(body).toContain('| `a` | A \\| B | https://github.com/o/r/pull/9 |');
+    expect(body).toContain('| `b` | B | skipped |');
+  });
+
+  it('ET4: the branches and the spec paths of an epic and a story are different', () => {
+    expect(epicBranchFor(7)).toBe('factory/epic-7');
+    expect(branchOf({ issueNumber: 7, storyKey: 'api' })).toBe('factory/7-api');
+    expect(branchOf({ issueNumber: 7, storyKey: '' })).toBe('factory/7');
+    expect(specPathFor('docs/specs/{issue}-{slug}.md', 7, 'Big work', 'epic')).toBe('docs/specs/7-epic-big-work.md');
+  });
+});

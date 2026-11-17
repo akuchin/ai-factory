@@ -5,7 +5,9 @@ import {
   type Finding,
   type ModelTier,
   type StepRole,
+  planProblems,
   RUN_OUTCOMES,
+  writesSpec,
   TRIAGE_KINDS,
   type Usage,
 } from '@ai-factory/shared';
@@ -93,6 +95,31 @@ export const TriageFile = z.object({
     .default([]),
 });
 
+export const PlanFile = z.object({
+  stories: z.array(
+    z.object({
+      key: z.string(),
+      title: z.string().min(1),
+      body: z.string().default(''),
+      acceptance: z.array(z.string()).default([]),
+      dependsOn: z.array(z.string()).default([]),
+      areas: z.array(z.string()).default([]),
+    }),
+  ),
+});
+
+/** The error text tells the agent of the next run what to fix, so it lists each problem. */
+export function parsePlan(
+  raw: Uint8Array | undefined,
+): { ok: true; plan: z.infer<typeof PlanFile> } | { ok: false; error: string } {
+  if (!raw) return { ok: false, error: 'The agent did not write out/plan.json.' };
+  const parsed = PlanFile.safeParse(safeJson(dec.decode(raw)));
+  if (!parsed.success) return { ok: false, error: `out/plan.json is not correct: ${z.prettifyError(parsed.error)}` };
+  const problems = planProblems(parsed.data);
+  if (problems.length) return { ok: false, error: `out/plan.json is not correct: ${problems.join(' ')}` };
+  return { ok: true, plan: parsed.data };
+}
+
 const SCRIPTS_DIR = new URL('../../scripts/', import.meta.url);
 
 /** A missing file stops the start of the factory. */
@@ -152,6 +179,7 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
   if (input.instruction !== null) files['in/instruction.md'] = enc.encode(input.instruction);
   if (input.prReview) files['in/pr-review.json'] = enc.encode(JSON.stringify(input.prReview, null, 2));
   if (input.prTests?.length) files['in/pr-tests.json'] = enc.encode(JSON.stringify(input.prTests, null, 2));
+  if (input.epic) files['in/epic.json'] = enc.encode(JSON.stringify(input.epic, null, 2));
   if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
   if (input.prepare) {
     files['in/prepare.sh'] = enc.encode(input.prepare.script);
@@ -178,6 +206,7 @@ export const AGENT_OUTPUTS: Record<StepRole, string[]> = {
   review: ['result.json', 'findings.json'],
   qa: ['result.json', 'findings.json', 'evidence.md'],
   triage: ['result.json', 'triage.json'],
+  plan: ['result.json', 'plan.md', 'plan.json', 'replies.json', 'notes.md'],
 };
 
 /**
@@ -266,6 +295,7 @@ export abstract class ContainerAgent implements Agent {
       FACTORY_BRANCH: repo.branch,
       FACTORY_BRANCH_TIP: repo.branchTip ?? '',
       FACTORY_START: repo.branchTip ?? repo.baseSha,
+      FACTORY_MAIN: repo.mainBranch ?? '',
     });
     await session.mustExec(
       ['sh', '/work/in/setup.sh'],
@@ -461,6 +491,13 @@ export abstract class ContainerAgent implements Agent {
       findings = read;
     }
     if (role === 'spec' && !out['out/spec.md']) return fail('The agent did not write out/spec.md.');
+    let plan: AgentResult['plan'];
+    if (role === 'plan') {
+      if (!out['out/plan.md']) return fail('The agent did not write out/plan.md.');
+      const parsed = parsePlan(out['out/plan.json']);
+      if (!parsed.ok) return fail(parsed.error);
+      plan = parsed.plan;
+    }
     let triage: TriageResult | undefined;
     if (role === 'triage') {
       const raw = out['out/triage.json'];
@@ -469,7 +506,7 @@ export abstract class ContainerAgent implements Agent {
       triage = parsed.data;
     }
     const replies =
-      (role === 'spec' && input.comments.length) || (role === 'code' && input.prReview?.comments.length)
+      (writesSpec(role) && input.comments.length) || (role === 'code' && input.prReview?.comments.length)
         ? readReplies(out, emit)
         : undefined;
     const { branchBundle, withBundles, branchHasCommits } = collectBundles(out, session.repo);
@@ -492,6 +529,7 @@ export abstract class ContainerAgent implements Agent {
       withBundles,
       replies,
       ...(triage ? { triage } : {}),
+      ...(plan ? { plan } : {}),
     };
   }
 }

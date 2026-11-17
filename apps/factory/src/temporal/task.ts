@@ -14,7 +14,7 @@ import { originRef } from '../git/mirror';
 import { PIPELINE_PATH, specPathFor, tryBuildPipeline } from '../pipeline/load';
 import { grantedSecrets } from '../secrets';
 import { log } from '../util';
-import { branchFor, type Deps, repoOf, requireTask, taskUrl } from './deps';
+import { baseOf, branchOf, type Deps, epicBranchFor, repoOf, requireTask, taskUrl } from './deps';
 import { publishStatus } from './status';
 
 export async function recordState(
@@ -67,7 +67,7 @@ export async function commitSpec(
     throw ApplicationFailure.nonRetryable(`Spec v${input.version} is not the last version (v${latest?.version ?? 0}).`);
   }
   const { pipeline } = await store.getTaskExtra(task.id);
-  const path = specPathFor(pipeline?.specPath ?? '', task.issueNumber, task.title);
+  const path = specPathFor(pipeline?.specPath ?? '', task.issueNumber, task.title, task.kind === 'epic' ? 'epic' : '');
   const codeAgent = agents[pipeline?.code.agent ?? agentFor(config, repoOf(config, task.repo))];
   if (!codeAgent || !agentTraits(codeAgent).usesRepository) {
     // The simulated agent has no repository. Only record the approval.
@@ -75,14 +75,16 @@ export async function commitSpec(
     return { path, sha: SIMULATED_SHA };
   }
   const repo = repoOf(config, task.repo);
-  const { defaultBranch } = await mirror.fetch(repo);
-  const branch = branchFor(task.issueNumber);
+  const { baseBranch } = await baseOf(mirror, repo, task);
+  // The plan of an epic is the first commit of the epic branch. The final PR shows it.
+  const branch = task.kind === 'epic' ? epicBranchFor(task.issueNumber) : branchOf(task);
+  const what = task.kind === 'epic' ? 'plan' : 'spec';
   const sha = await mirror.commitFile(repo.repo, {
     branch,
-    baseRef: originRef(defaultBranch),
+    baseRef: originRef(baseBranch),
     path,
     content: latest.content.endsWith('\n') ? latest.content : `${latest.content}\n`,
-    message: `Add the approved spec v${input.version} for #${task.issueNumber}\n\nTask page: ${taskUrl(config, task.id)}`,
+    message: `Add the approved ${what} v${input.version} for #${task.issueNumber}${task.storyKey ? ` (${task.storyKey})` : ''}\n\nTask page: ${taskUrl(config, task.id)}`,
     author: repo.gitAuthor ?? config.gitAuthor,
   });
   await store.setTaskBranch(task.id, branch, sha);

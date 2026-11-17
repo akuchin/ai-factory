@@ -16,9 +16,10 @@ const FACTORY_IDS = [
   'contract/code',
   'contract/check',
   'contract/triage',
+  'contract/plan',
 ] as const;
 /** The role files. `instructions` of a project replaces the role file of its step. */
-const ROLE_IDS = ['role/spec', 'role/code', 'role/review', 'role/qa', 'role/triage'] as const;
+const ROLE_IDS = ['role/spec', 'role/code', 'role/review', 'role/qa', 'role/triage', 'role/plan'] as const;
 
 const CONTRACT_OF: Record<StepRole, string> = {
   spec: 'contract/spec',
@@ -26,9 +27,10 @@ const CONTRACT_OF: Record<StepRole, string> = {
   review: 'contract/check',
   qa: 'contract/check',
   triage: 'contract/triage',
+  plan: 'contract/plan',
 };
 
-const WRITES_NOTES: ReadonlySet<StepRole> = new Set(['spec', 'code']);
+const WRITES_NOTES: ReadonlySet<StepRole> = new Set(['spec', 'code', 'plan']);
 
 /** No HTML escape: a prompt is plain text, and "/" or '"' must stay as they are. */
 const RENDER_OPTIONS = { escape: (s: string) => s };
@@ -40,6 +42,7 @@ const RoleTexts = z.strictObject({
   review: z.string().min(1).optional(),
   qa: z.string().min(1).optional(),
   triage: z.string().min(1).optional(),
+  plan: z.string().min(1).optional(),
 });
 
 const InputsFile = z.strictObject({

@@ -78,6 +78,8 @@ describe('label colors', () => {
       spec_review: ['factory-needs-you', 'fbca04'],
       needs_spec_change: ['factory-needs-you', 'fbca04'],
       stopped: ['factory-needs-you', 'fbca04'],
+      stories_running: ['factory-working', 'c5def5'],
+      epic_blocked: ['factory-needs-you', 'fbca04'],
       failed: ['factory-failed', 'd73a4a'],
       pr_ready: ['factory-pr-ready', '0e8a16'],
       merged: ['factory-done', '6f42c1'],

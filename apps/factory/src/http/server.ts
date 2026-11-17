@@ -21,7 +21,8 @@ import type { Config } from '../config';
 import { authEnvNames } from '../github/auth';
 import { CHANGES_CHANNEL, type Store, type Task } from '../db/store';
 import { toTaskDto } from './dto';
-import { AnswerQuestionsBody, ApproveSpecBody, NewCommentBody, ResolveProblemBody } from './bodies';
+import { epicDetail, storyDetail } from './epic';
+import { AnswerQuestionsBody, ApproveSpecBody, EpicActionBody, NewCommentBody, ResolveProblemBody } from './bodies';
 import { checkAnswers, checkNewComment } from './comments';
 import { parseId, parseUuid } from './params';
 import { LogTail } from '../events/log';
@@ -29,6 +30,8 @@ import { buildFlowReport } from '../reports/flow';
 import {
   approveSpecSignal,
   cancelSignal,
+  type EpicAction,
+  epicActionSignal,
   requestChangesSignal,
   resolveProblemSignal,
   retrySignal,
@@ -221,19 +224,33 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   app.get(
     '/api/tasks/:id',
     withTask(async (task) => {
-      const [withRepos, runs, checkpointVersion, spec, specVersions, comments, problems, extra, prReviews, prRounds] =
-        await Promise.all([
-          store.listTaskRepos(task.id),
-          store.listRuns(task.id),
-          store.checkpointVersion(task.id),
-          store.latestSpec(task.id),
-          store.listSpecVersions(task.id),
-          store.listComments(task.id),
-          store.listProblems(task.id),
-          store.getTaskExtra(task.id),
-          store.listPrReviews(task.id),
-          store.listPrRounds(task.id),
-        ]);
+      const [
+        withRepos,
+        runs,
+        checkpointVersion,
+        spec,
+        specVersions,
+        comments,
+        problems,
+        extra,
+        prReviews,
+        prRounds,
+        epic,
+        story,
+      ] = await Promise.all([
+        store.listTaskRepos(task.id),
+        store.listRuns(task.id),
+        store.checkpointVersion(task.id),
+        store.latestSpec(task.id),
+        store.listSpecVersions(task.id),
+        store.listComments(task.id),
+        store.listProblems(task.id),
+        store.getTaskExtra(task.id),
+        store.listPrReviews(task.id),
+        store.listPrRounds(task.id),
+        epicDetail(store, task),
+        storyDetail(store, task),
+      ]);
       const detail: TaskDetailDto = {
         ...toTaskDto(task),
         withRepos,
@@ -246,6 +263,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
         ...extra,
         prReviews,
         prRounds,
+        epic,
+        story,
       };
       return detail;
     }),
@@ -399,6 +418,27 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
         return reply.code(409).send({ error: 'Add one or more comments first.' });
       }
       await temporal.workflow.getHandle(task.workflowId).signal(requestChangesSignal);
+      return { ok: true };
+    }),
+  );
+
+  app.post(
+    '/api/tasks/:id/epic/action',
+    withTask(async (task, req, reply) => {
+      if (task.kind !== 'epic') return reply.code(409).send({ error: 'The task is not an epic.' });
+      if (task.state !== 'epic_blocked' && task.state !== 'stories_running') {
+        return reply.code(409).send({ error: `An epic in the state "${task.state}" takes no decision.` });
+      }
+      const parsed = EpicActionBody.safeParse(req.body ?? {});
+      if (!parsed.success) return badBody(reply, parsed.error);
+      const a = parsed.data;
+      if ((a.action === 'skip' || a.action === 'restart') && !a.key)
+        return reply.code(400).send({ error: 'Give the key of the story.' });
+      let signal: EpicAction;
+      if (a.action === 'skip' || a.action === 'restart') signal = { action: a.action, key: a.key ?? '' };
+      else if (a.action === 'replan') signal = { action: a.action, instruction: (a.instruction ?? '').trim() };
+      else signal = { action: a.action };
+      await temporal.workflow.getHandle(task.workflowId).signal(epicActionSignal, signal);
       return { ok: true };
     }),
   );

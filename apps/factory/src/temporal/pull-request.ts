@@ -3,7 +3,7 @@ import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
-import { type Deps, repoOf, requireTask, type Task, taskUrl } from './deps';
+import { baseOf, type Deps, repoOf, requireTask, type Task, taskUrl } from './deps';
 import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from './status';
 
@@ -38,13 +38,15 @@ type Prepared = PushTarget & { conflict: string | null };
  */
 async function preparePush(
   { mirror, store }: Deps,
-  taskId: number,
+  task: Task,
   settings: RepoSettings,
   key: string | null,
   branch: string,
   overwrite: boolean,
 ): Promise<Prepared> {
-  const { defaultBranch } = await mirror.fetch(settings);
+  const taskId = task.id;
+  // The PR of a story goes to the epic branch.
+  const { baseBranch: defaultBranch } = await baseOf(mirror, settings, task);
   const commits = await mirror.log(settings.repo, originRef(defaultBranch), branch);
   const base = { settings, key, defaultBranch, commits };
   if (overwrite) return { ...base, conflict: null };
@@ -79,7 +81,7 @@ async function pushAndUpsert(
 }
 
 /** A GitHub error does not stop the task. A repeated PR step does not reply to a thread two times. */
-async function answerReviews(
+export async function answerReviews(
   deps: Deps,
   task: Task,
   pr: number,
@@ -178,6 +180,8 @@ async function announcePullRequests(
   draft: boolean,
 ): Promise<void> {
   const { config, store, github } = deps;
+  // A story has no issue. The epic page shows its PR.
+  if (task.kind === 'story') return;
   try {
     const repo = repoOf(config, task.repo);
     await github.setStatusLabel(repo, task.issueNumber, TASK_STATE_INFO.pr_ready.label);
@@ -249,15 +253,18 @@ export async function openPullRequest(
     instructions: (await store.listProblems(task.id)).flatMap((p) =>
       p.action === 'continue' && p.instruction ? [p.instruction] : [],
     ),
+    ...(task.kind === 'story' && task.epicId !== null
+      ? { story: { key: task.storyKey, epicUrl: taskUrl(config, task.epicId) } }
+      : {}),
   };
   const overwrite = input.overwrite ?? false;
   const withTargets: Prepared[] = [];
   for (const w of repo.with) {
     if (!withBranches.some((x) => x.repo === w.repo)) continue;
     const settings = { repo: w.repo, auth: w.auth, label: repo.label };
-    withTargets.push(await preparePush(deps, task.id, settings, w.repo, branch, overwrite));
+    withTargets.push(await preparePush(deps, task, settings, w.repo, branch, overwrite));
   }
-  const mainTarget = task.branch ? await preparePush(deps, task.id, repo, null, task.branch, overwrite) : null;
+  const mainTarget = task.branch ? await preparePush(deps, task, repo, null, task.branch, overwrite) : null;
   const conflicts = [...withTargets, ...(mainTarget ? [mainTarget] : [])].flatMap((t) =>
     t.conflict ? [t.conflict] : [],
   );

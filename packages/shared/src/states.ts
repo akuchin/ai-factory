@@ -6,6 +6,8 @@ export const TASK_STATES = [
   'coding',
   'reviewing',
   'needs_spec_change',
+  'stories_running',
+  'epic_blocked',
   'pr_ready',
   'pr_closed',
   'merged',
@@ -40,6 +42,8 @@ export const TASK_STATE_INFO: Record<TaskState, TaskStateInfo> = {
     final: false,
     color: 'fbca04',
   },
+  stories_running: { label: 'factory-working', title: 'Stories', final: false, color: 'c5def5' },
+  epic_blocked: { label: 'factory-needs-you', title: 'Epic blocked', final: false, color: 'fbca04' },
   pr_ready: { label: 'factory-pr-ready', title: 'PR ready', final: false, color: '0e8a16' },
   pr_closed: { label: 'factory-done', title: 'PR closed', final: true, color: '6f42c1' },
   merged: { label: 'factory-done', title: 'Merged', final: true, color: '6f42c1' },
@@ -55,6 +59,8 @@ export const STAGE_OF: Partial<Record<TaskState, number>> = {
   coding: 3,
   needs_spec_change: 3,
   reviewing: 4,
+  stories_running: 3,
+  epic_blocked: 3,
   pr_ready: 5,
   pr_closed: 5,
   merged: 5,
@@ -78,6 +84,8 @@ export const LABEL_TRACKED_STATES: readonly TaskState[] = [
   'coding',
   'reviewing',
   'needs_spec_change',
+  'stories_running',
+  'epic_blocked',
   'stopped',
   'failed',
 ];
@@ -89,7 +97,13 @@ export const PR_FOLLOWED_STATES: readonly TaskState[] = ['pr_ready', 'pr_closed'
 export const RUN_STATES = ['running', 'succeeded', 'failed', 'cancelled', 'interrupted'] as const;
 export type RunState = (typeof RUN_STATES)[number];
 
-export const NEEDS_PERSON_STATES: readonly TaskState[] = ['spec_review', 'needs_spec_change', 'failed', 'stopped'];
-export const ERROR_SHOWN_STATES: readonly TaskState[] = ['needs_spec_change', 'failed', 'stopped'];
+export const NEEDS_PERSON_STATES: readonly TaskState[] = [
+  'spec_review',
+  'needs_spec_change',
+  'epic_blocked',
+  'failed',
+  'stopped',
+];
+export const ERROR_SHOWN_STATES: readonly TaskState[] = ['needs_spec_change', 'epic_blocked', 'failed', 'stopped'];
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
