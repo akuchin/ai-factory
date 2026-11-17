@@ -1279,7 +1279,7 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 ### Deployment
 
 - Only a person deploys a new version of the factory. The factory does not restart itself.
-- A merged PR changes the code, not the running factory. The person runs `pnpm up` after the merge.
+- A merged PR changes the code, not the running factory. The person runs `pnpm run up` after the merge. `pnpm up` is the pnpm command `update`.
 
 ### No mark on PRs for rule files
 
