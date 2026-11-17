@@ -98,7 +98,7 @@ describe('the triage step', () => {
       async run(...args: Parameters<SimulatedAgent['run']>) {
         const result = await sim.run(...args);
         const triage = result.triage!;
-        triage.reviews.push({ id: 7, kind: 'spec', reason: 'x' });
+        triage.reviews.push({ id: 7, kind: 'spec', reason: 'x', reply: null });
         triage.threads.push({ id: 9, kind: 'spec', reason: 'x', reply: null });
         return result;
       },
@@ -113,6 +113,7 @@ describe('the triage step', () => {
         submittedAt: null,
         kind: null,
         kindReason: null,
+        reply: null,
         comments:
           i === 0
             ? round.comments.map((c) => ({ ...c, reply: null, repliedAt: null, kind: null, kindReason: null }))
