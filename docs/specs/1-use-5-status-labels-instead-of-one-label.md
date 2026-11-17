@@ -5,13 +5,13 @@
 
 **Idea**
 - The factory keeps all 12 states inside, but it shows only 5 labels on GitHub: working, needs you, failed, PR ready, done. Many states share one label, and the factory sends no request to GitHub when the label stays the same. Thus the fast steps make no timeline events.
-- For one release, the factory also removes the old labels, so that an issue of a running task does not keep an old label next to a new one.
+- The factory knows only the 5 new labels. The repository owner removes the old labels by hand, so the code has no list of old labels.
 
 **What the agent will do**
 1. Change the label and the color of each state in `packages/shared/src/states.ts` to one of the 5 new labels.
-2. Add the 10 old label names to the labels that the factory removes from an issue, in `apps/factory/src/github/github.ts`.
-3. Add tests in `apps/factory/test/text.test.ts` for the new labels and for the removal of an old label.
-4. Update the table of states and labels and add a new decision in `docs/DECISIONS.md`, and record "one label for each state" as not selected in `docs/ALTERNATIVES.md`.
+2. Remove the list of old labels and its use from `apps/factory/src/github/github.ts`, so that the factory removes only the current status labels.
+3. Change the tests in `apps/factory/test/text.test.ts`: test the new labels and the change from one new label to another, not the removal of an old label.
+4. Update the table of states and labels and the new decision in `docs/DECISIONS.md`, and record "one label for each state" and "the factory removes the old labels" as not selected in `docs/ALTERNATIVES.md`.
 
 **Result**
 - Before: `factory-queued` → `factory-spec` → `factory-coding` → `factory-review` on the issue, with two timeline events for each change. After: one `factory-working` label for all these steps, and `factory-needs-you` when a person must act.
@@ -20,8 +20,8 @@
 - The 12 task states in the workflow, the database, the dashboard board, and the status comments on the issue. The start label `factory`.
 
 **Risks and assumptions**
-- The old labels stay defined in the repositories. The factory does not delete them. A person can delete them by hand.
-- An issue of a task that does not change its state after the release keeps its old label until the next state change.
+- Change from the approved spec, for the PR review: the factory does not remove the old labels. The reviewer removes them by hand. Thus the issue requirement "also removes the old labels" is dropped.
+- Until a person removes it, an issue of a task that started before the change can show an old label next to a new one.
 - A label that already exists in a repository keeps its old color. The factory sets the color only when it creates a label.
 
 ## Goal
@@ -60,33 +60,33 @@ flowchart LR
 ```
 
 - A change between two states with the same label sends no request to GitHub. The existing check in `publishStatus` does this.
-- `setStatusLabel` removes the new status labels and the old status labels, other than the label that it sets. It does not remove `factory` or other labels.
+- `setStatusLabel` removes the new status labels, other than the label that it sets. It does not remove `factory`, an old status label, or other labels.
 
 ## Requirements
 
 - R1. `TASK_STATE_INFO[s].label` and `TASK_STATE_INFO[s].color` agree with the table in "Required behavior" for each of the 12 states.
 - R2. The states that share a label have the same color.
 - R3. `STATUS_LABELS` contains exactly the 5 new labels.
-- R4. `setStatusLabel` removes each of these old labels when it is on the issue: `factory-queued`, `factory-spec`, `factory-spec-review`, `factory-coding`, `factory-review`, `factory-needs-spec-change`, `factory-merged`, `factory-pr-closed`, `factory-stopped`, `factory-cancelled`.
-- R5. `setStatusLabel` does not remove the label `factory`, a label that is not a status label, or the label that it sets.
+- R4. The code has no list of old label names (no `OLD_STATUS_LABELS`). `setStatusLabel` removes a label only when it is in `STATUS_LABELS` and is not the label that it sets.
+- R5. `setStatusLabel` does not remove the label `factory`, a label that is not in `STATUS_LABELS` (an old label such as `factory-coding` included), or the label that it sets.
 - R6. `ensureLabel` creates `factory-needs-you` with the color `fbca04`, and `factory-done` with `6f42c1`.
-- R7. `docs/DECISIONS.md`: the table "Task states and status labels" shows the new label of each state. A new decision tells the reason: a label shows what a person must do, not the step of the task. It also tells that the old labels are removed for one release.
-- R8. `docs/ALTERNATIVES.md` records "one label for each state" as not selected. Reason: noise in the issue timeline, and the dashboard and the status comment already show the step.
-- R9. No text in `docs/`, `README.md`, or the code outside the list of old labels names an old label as a current label. The specs of old tasks in `docs/specs/` do not change.
+- R7. `docs/DECISIONS.md`: the table "Task states and status labels" shows the new label of each state. A new decision tells the reason: a label shows what a person must do, not the step of the task. It tells that the factory does not remove the old labels: a person removes them by hand. It does not name `OLD_STATUS_LABELS`.
+- R8. `docs/ALTERNATIVES.md` records "one label for each state" as not selected. Reason: noise in the issue timeline, and the dashboard and the status comment already show the step. It also records "the factory removes the old labels for one release" as not selected. Reason: the owner removes them by hand, and the code stays clean.
+- R9. No text in `docs/`, `README.md`, or the code names an old label as a current label. The specs of old tasks in `docs/specs/` do not change.
 - R10. `pnpm` lint, type check, and tests pass.
 
 ## Design
 
 - `packages/shared/src/states.ts`: change only the `label` and `color` fields of `TASK_STATE_INFO`. Do not change `title`, `final`, or the other lists.
-- `apps/factory/src/github/github.ts`: add a constant with the 10 old label names, for example `OLD_STATUS_LABELS`. A short comment tells that it exists for one release, for the issues of tasks that started before the change. `setStatusLabel` removes a label `n` when `n !== label` and `n` is in `STATUS_LABELS` or in the old list. Keep `STATUS_LABELS` as the set of the current labels, because `ensureLabel` and the other code use the current labels only.
+- `apps/factory/src/github/github.ts`: remove the constant `OLD_STATUS_LABELS` and its comment. `setStatusLabel` removes a label `n` when `n !== label` and `STATUS_LABELS.includes(n)`. This is the filter of the code before the PR. `STATUS_LABELS` stays the list of the current labels.
 - `ensureLabel` needs no change: it finds the first state with the label, and R2 makes the color the same for all states of the label.
-- `publishStatus` needs no change. A task with the stored label `factory-coding` that goes to `reviewing` gets `factory-working`, because the stored label is not equal. Then `setStatusLabel` removes `factory-coding`.
+- `publishStatus` needs no change. A task with the stored label `factory-coding` that goes to `reviewing` gets `factory-working`, because the stored label is not equal. `setStatusLabel` keeps `factory-coding` on the issue. A person removes it by hand.
 - The dashboard needs no change. The task page shows `TASK_STATE_INFO[state].label`, and the board uses the states.
 - `docs/DECISIONS.md`:
   - Change the "Label" column of the table in "Task states and status labels".
-  - Add a new section, for example "Five status labels" (date 2026-11-17), with the reason, the table of the 5 labels and colors, and the rule for the old labels.
+  - Keep the section "Five status labels" (date 2026-11-17) with the reason and the table. Replace the line about `OLD_STATUS_LABELS` with: the factory removes only the 5 current labels; the repository owner removes the old labels from the issues and the repositories by hand.
   - In "Cancel", change `factory-cancelled` to `factory-done`. The lines that name `factory-failed` stay.
-- `docs/ALTERNATIVES.md`: add a section "Status labels" with the date and a link to the new decision.
+- `docs/ALTERNATIVES.md`: in the section "Status labels", keep "one label for each state" and add "the factory removes the old labels for one release" with the reason of R8.
 - The pipeline settings do not change, so `docs/PIPELINE.md` does not change.
 
 ## Tests
@@ -95,13 +95,14 @@ In `apps/factory/test/text.test.ts`, in the `label colors` group. Use the existi
 
 - T1 (R1, R2): for each state, the label and the color are the values of the table. For each label, all its states have one color.
 - T2 (R3): `STATUS_LABELS` sorted equals the 5 new labels sorted.
-- T3 (R4, R5): a fake issue has the labels `factory`, `bug`, `factory-coding`. `setStatusLabel(..., 'factory-working')` calls `removeLabel` only for `factory-coding`, and `addLabels` with `factory-working`.
+- T3 (R4, R5): a fake issue has the labels `factory`, `bug`, `factory-needs-you`. `setStatusLabel(..., 'factory-working')` calls `removeLabel` only for `factory-needs-you`, and `addLabels` with `factory-working`. This replaces the test "removes an old status label".
 - T4 (R5): a fake issue has `factory` and `factory-working`. `setStatusLabel(..., 'factory-working')` calls no `removeLabel` and no `addLabels`.
+- T6 (R4, R5): a fake issue has `factory` and `factory-coding`. `setStatusLabel(..., 'factory-working')` calls no `removeLabel`, and calls `addLabels` with `factory-working`.
 - T5 (R6): change the existing `ensureLabel` test, or add cases: `factory-needs-you` gives `fbca04`, `factory-done` gives `6f42c1`.
 - The existing tests in `pull-request.test.ts` use `TASK_STATE_INFO.pr_ready.label` and need no change.
 
 ## Out of scope
 
-- The removal of the old label list. A later task removes it after one release.
+- The removal of the old labels from the issues by the factory. The owner does it by hand.
 - The deletion of the old labels from the repositories, and a change of the color of a label that already exists.
 - A change of the task states, the status comments, the dashboard, or the board lanes.
