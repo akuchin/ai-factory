@@ -25,7 +25,12 @@ describe('RepoChecker', () => {
   it('T1: shares the running check', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const { checker, check } = setup({ check: async (repo) => (await gate, { repo }) });
+    const { checker, check } = setup({
+      check: async (repo) => {
+        await gate;
+        return { repo };
+      },
+    });
     const p1 = checker.checkAll();
     const p2 = checker.checkAll();
     expect(p2).toBe(p1);

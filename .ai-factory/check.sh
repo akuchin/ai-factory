@@ -7,7 +7,8 @@
 # 1. The gate files must be the same as on the default branch.
 # 2. The gate tests. This file gives the runner, the config, the files, and the options.
 #    It does not use the package.json scripts or a test runner config of the branch.
-# 3. The type check and the normal tests of the repository.
+# 3. The linter, the type check and the normal tests of the repository.
+#    A lint warning fails the check too: the code has none, so a new one cannot collect.
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
@@ -16,6 +17,7 @@ GATES_DIR=.ai-factory/gates
 # Each gate file. A missing file stops the check.
 GATES="spec-approval round-limit protected-files blocked stale-approval"
 VITEST=apps/factory/node_modules/.bin/vitest
+BIOME=node_modules/.bin/biome
 
 echo "== 1. The gate files"
 if [ -n "${FACTORY_BASE_SHA:-}" ]; then
@@ -69,6 +71,8 @@ if (problems.length) { console.error("The gate tests are not complete: " + probl
 console.log(`Gate tests: ${r.numPassedTests} passed in ${ran.length} files.`);
 ' "$report" $GATES
 
-echo "== 3. The type check and the normal tests"
+echo "== 3. The linter, the type check and the normal tests"
+[ -x "$BIOME" ] || { echo "$BIOME does not exist. Run pnpm install."; exit 1; }
+"$BIOME" ci --error-on-warnings .
 pnpm -r typecheck
 pnpm -r test

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AGENT_OUTPUTS, agentInputs, inputBundle, SCRIPT_OUTPUTS } from '../src/agent/container-agent';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 import { checkTemplate, parseTemplate, PromptService } from '../src/prompts/service';
-import { FilePromptSource, PromptError, promptFile, type PromptSource } from '../src/prompts/source';
+import { FilePromptSource, promptFile, type PromptSource } from '../src/prompts/source';
 import { type PromptContext, varsTable } from '../src/prompts/vars';
 
 /**

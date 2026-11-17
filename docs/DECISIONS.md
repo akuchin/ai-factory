@@ -1210,7 +1210,7 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 ## CI on GitHub
 
 - The workflow `.github/workflows/ci.yml` runs on each pull request and on each push to `master`. Date: 2026-11-16.
-- It runs `.ai-factory/check.sh`, the same check as the factory: the gate tests, `pnpm -r typecheck`, and `pnpm -r test`.
+- It runs `.ai-factory/check.sh`, the same check as the factory: the gate tests, `biome ci --error-on-warnings .`, `pnpm -r typecheck`, and `pnpm -r test`.
 - It does not set `FACTORY_BASE_SHA`. A person can change `.ai-factory/` in a PR. The factory sets the variable for its own tasks.
 - It builds `factory/agent-base:1` before the check, so the Docker tests do not skip. The build uses the GitHub Actions cache.
 - The runner `ubuntu-24.04` has Docker and shellcheck, so the Docker tests and `scripts.test.ts` run.
@@ -1251,8 +1251,11 @@ Date: 2026-11-16. Issue: #11.
   - Format: line width 120, 2 spaces, single quotes, semicolons, trailing commas `all`, LF. This is the style that the code already had.
   - Lint: the recommended rules. `style/noNonNullAssertion` is an error for `apps/*/src` and `packages/*/src`, and it is off for `**/test/**` (issue #45). The source code has no `!` now, so a new one cannot come back. A value that can be absent is handled. A value that cannot be absent gets a check that throws an `Error` that names the missing item. Tests keep their `!`, because a failed `!` in a test is a failed test.
   - Import sort is off, so that the format commit does not reorder imports.
-  - Vue: `html.experimentalFullSupportEnabled` is on, so that Biome formats the templates and the styles and lints the template. For `**/*.vue`, these rules are off because they give false results: `correctness/noUnusedVariables`, `correctness/noUnusedImports`, `style/useConst`, `style/useImportType`. Two more rules are off for `**/*.vue` because the code has many results that are not real problems: `a11y/useButtonType` (no button is in a form) and `a11y/useSemanticElements` (the `role` of a button group). A later task can turn them on.
-- `.ai-factory/check.sh` does not run the linter yet. Only a person changes that folder.
+  - Vue: `html.experimentalFullSupportEnabled` is on, so that Biome formats the templates and the styles and lints the template. For `**/*.vue`, `style/useConst` and `style/useImportType` are off because they give false results. `correctness/noUnusedImports` and `correctness/noUnusedVariables` are on (issue #46): with the full Vue support, Biome sees the names that only the template uses (components, handlers, `props`, `emit`), and the dashboard gives no false result. Two more rules are off for `**/*.vue` because the code has many results that are not real problems: `a11y/useButtonType` (no button is in a form) and `a11y/useSemanticElements` (the `role` of a button group). A later task can turn them on.
+- `.ai-factory/check.sh` runs `node_modules/.bin/biome ci --error-on-warnings .` before the type check (issue #46). Date: 2026-11-17.
+  - A warning fails the check too. The code has no warning now, so a new one cannot collect, as the 156 warnings did before.
+  - `biome ci` does not change files. It fails on a lint problem and on a file that `pnpm format` would change.
+  - The check uses `biome.json` of the task branch, as the type check uses its `tsconfig.json`. A change of `biome.json` is visible in the PR.
 - The format of all code is one commit that has only the output of `pnpm format`. Open branches can get merge conflicts.
 - Dead code removed in issue #45: the `splitBlocks` import of `http/server.ts`, the unused `req` and `reply` parameters of `withTask` handlers, the `TASK_STATE_INFO` import of `BoardView.vue`, and the `numTurns` and `sessionId` fields of `ClaudeResult`. The date formatters `date` and `dateTime` moved from `ReportsView.vue` to `format.ts`.
 - Dead code removed in the same task: `BOARD_COLUMNS`, `BoardColumn`, and `RunnerPool.byName`. The `column` field of `TaskStateInfo` is removed too. Its only reader was the error box of `TaskView.vue`: it now uses the list `ATTENTION_STATES` (`needs_spec_change`, `failed`, `stopped`). The behavior is the same.

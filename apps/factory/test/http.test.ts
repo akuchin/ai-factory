@@ -25,7 +25,10 @@ const UPDATED = new Date('2026-11-16T10:00:00.000Z');
 
 const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: string[]) =>
   fakeStore({
-    getTask: async (id) => (calls.push(`getTask:${id}`), task),
+    getTask: async (id) => {
+      calls.push(`getTask:${id}`);
+      return task;
+    },
     listTaskRepos: () => wait([]),
     listRuns: () => wait([]),
     checkpointVersion: () => wait(0),
@@ -162,8 +165,14 @@ describe('task routes', () => {
     const a = await setup({
       task: { id: 1, state: 'coding', workflowId: 'wf-1' },
       store: {
-        removeOpenComment: async () => (hits.push('remove'), true),
-        resolveComment: async () => (hits.push('resolve'), true),
+        removeOpenComment: async () => {
+          hits.push('remove');
+          return true;
+        },
+        resolveComment: async () => {
+          hits.push('resolve');
+          return true;
+        },
       },
     }).app;
     const del = await a.inject({ method: 'DELETE', url: '/api/tasks/1/comments/2' });

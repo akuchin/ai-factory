@@ -24,7 +24,13 @@ function fake(opts: { rows?: unknown[]; rowCount?: number; fail?: (text: string)
   };
   const pool = {
     query: run('pool'),
-    connect: async () => ({ query: run('client'), release: (e?: unknown) => void (released++, releaseArgs.push(e)) }),
+    connect: async () => ({
+      query: run('client'),
+      release: (e?: unknown) => {
+        released++;
+        releaseArgs.push(e);
+      },
+    }),
   };
   const store = new Store(pool as unknown as pg.Pool);
   const texts = () => calls.map((c) => (CONTROL.test(c.text) ? c.text.trim() : 'data'));

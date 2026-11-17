@@ -29,7 +29,12 @@ describe('runAgentStep', () => {
   });
 
   it('R4: the time limit gives the outcome failed, with no throw', async () => {
-    const t = await open({ agents: scripted(async (_i, ctx) => (await sleepUntilAbort(ctx.signal), {})) });
+    const t = await open({
+      agents: scripted(async (_i, ctx) => {
+        await sleepUntilAbort(ctx.signal);
+        return {};
+      }),
+    });
     const r = await t.run(t.stepInput('code', { agent: 'scripted', maxSeconds: 1 }));
     expect(r.outcome).toBe('failed');
     expect(r.error).toMatch(/time limit/);

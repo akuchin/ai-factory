@@ -3,7 +3,7 @@ import { previewBlockCount, splitBlocks } from '@ai-factory/shared';
 
 const paragraphs = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph ${i}`).join('\n\n');
 const fence = (lang: string, lines: number) =>
-  ['```' + lang, ...Array.from({ length: lines - 2 }, (_, i) => `line ${i}`), '```'].join('\n');
+  [`\`\`\`${lang}`, ...Array.from({ length: lines - 2 }, (_, i) => `line ${i}`), '```'].join('\n');
 
 describe('previewBlockCount', () => {
   it('gives 0 for an empty list', () => {

@@ -4,10 +4,10 @@
   "files": {
     "includes": [
       "**/*.{ts,mjs,vue,json,css}",
-      "!.ai-factory/**",
-      "!.github/**",
-      "!**/node_modules/**",
-      "!**/dist/**",
+      "!.ai-factory",
+      "!.github",
+      "!**/node_modules",
+      "!**/dist",
       "!pnpm-lock.yaml"
     ]
   },
@@ -29,7 +29,6 @@
       "includes": ["**/*.vue"],
       "linter": {
         "rules": {
-          "correctness": { "noUnusedVariables": "off", "noUnusedImports": "off" },
           "style": { "useConst": "off", "useImportType": "off" },
           "a11y": { "useButtonType": "off", "useSemanticElements": "off" }
         }

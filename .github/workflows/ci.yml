@@ -1,5 +1,4 @@
-# The check of the factory on GitHub. See "CI on GitHub" in docs/DECISIONS.md.
-# It runs the same script as the factory: .ai-factory/check.sh (gate tests, type check, tests).
+# See "CI on GitHub" in docs/DECISIONS.md.
 name: CI
 
 on:
