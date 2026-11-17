@@ -1,5 +1,7 @@
 # Build: pnpm images
 ARG BASE=factory/agent-base:1
+# Only the docker client. With "docker: true" of the template, it talks to the daemon of the run.
+FROM docker:29.9.2-cli AS docker-cli
 FROM ${BASE}
 
 USER root
@@ -21,5 +23,7 @@ ENV RUSTUP_HOME=/usr/local/rustup \
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable -c clippy -c rustfmt \
  && mkdir -p /usr/local/cargo/registry /usr/local/cargo/git /cache/cargo-target \
  && chown -R agent:agent /usr/local/cargo /usr/local/rustup /cache
+
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
 USER agent

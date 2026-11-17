@@ -72,6 +72,8 @@ environments:
         path: /usr/local/cargo/registry
       - name: factory-cargo-git
         path: /usr/local/cargo/git
+    # Each run gets its own Docker daemon: the check starts PostgreSQL for the tests.
+    docker: true
   rust-tauri:
     image: factory/agent-rust-tauri:1
     volumes:
