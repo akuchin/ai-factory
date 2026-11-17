@@ -409,3 +409,10 @@ Date: 2026-11-17. The selected design is in "PR review triage" in `docs/DECISION
 - A failed triage gives the route `code`. Not selected: the same rule as a missing `findings.json` of the review. A wrong file must be visible, and "Retry" is cheap.
 - A label on the PR for the override. Not selected: a line in the review text is in the same action as "Request changes", and the factory needs no new label.
 - A new task state `triage`. Not selected: it needs a new label and a board lane for a short step. The step name shows the triage.
+
+## Status labels
+
+Date: 2026-11-17. The selected design is in "Five status labels" in `docs/DECISIONS.md`.
+
+- One label for each task state. Not selected: each fast step change adds two events to the issue timeline, and this is noise. The dashboard and the status comment already show the step.
+- The factory removes the old labels, for one release. Not selected: the repository owner removes them by hand, and the code stays clean.

@@ -29,23 +29,23 @@ export interface TaskStateInfo {
 }
 
 export const TASK_STATE_INFO: Record<TaskState, TaskStateInfo> = {
-  queued: { label: 'factory-queued', title: 'Queued', final: false, color: 'c5def5' },
-  spec_running: { label: 'factory-spec', title: 'Spec', final: false, color: 'c5def5' },
-  spec_review: { label: 'factory-spec-review', title: 'Spec review', final: false, color: 'c5def5' },
-  coding: { label: 'factory-coding', title: 'Coding', final: false, color: 'c5def5' },
-  reviewing: { label: 'factory-review', title: 'Review & QA', final: false, color: 'c5def5' },
+  queued: { label: 'factory-working', title: 'Queued', final: false, color: 'c5def5' },
+  spec_running: { label: 'factory-working', title: 'Spec', final: false, color: 'c5def5' },
+  spec_review: { label: 'factory-needs-you', title: 'Spec review', final: false, color: 'fbca04' },
+  coding: { label: 'factory-working', title: 'Coding', final: false, color: 'c5def5' },
+  reviewing: { label: 'factory-working', title: 'Review & QA', final: false, color: 'c5def5' },
   needs_spec_change: {
-    label: 'factory-needs-spec-change',
+    label: 'factory-needs-you',
     title: 'Needs spec change',
     final: false,
-    color: 'c5def5',
+    color: 'fbca04',
   },
   pr_ready: { label: 'factory-pr-ready', title: 'PR ready', final: false, color: '0e8a16' },
-  pr_closed: { label: 'factory-pr-closed', title: 'PR closed', final: true, color: 'c5def5' },
-  merged: { label: 'factory-merged', title: 'Merged', final: true, color: '6f42c1' },
-  stopped: { label: 'factory-stopped', title: 'Stopped', final: false, color: 'c5def5' },
+  pr_closed: { label: 'factory-done', title: 'PR closed', final: true, color: '6f42c1' },
+  merged: { label: 'factory-done', title: 'Merged', final: true, color: '6f42c1' },
+  stopped: { label: 'factory-needs-you', title: 'Stopped', final: false, color: 'fbca04' },
   failed: { label: 'factory-failed', title: 'Failed', final: false, color: 'd73a4a' },
-  cancelled: { label: 'factory-cancelled', title: 'Cancelled', final: true, color: 'c5def5' },
+  cancelled: { label: 'factory-done', title: 'Cancelled', final: true, color: '6f42c1' },
 };
 
 export const STAGE_OF: Partial<Record<TaskState, number>> = {
