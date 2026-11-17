@@ -121,6 +121,9 @@ async function answerReviews(
         taskUrl: taskUrl(config, task.id),
         triage: info.route ? { route: info.route, override: info.override, counts } : null,
         specVersion: approvedSpec?.version ?? null,
+        answers: reviews.flatMap((r) =>
+          r.kind === 'no_change' && r.reply?.trim() ? [{ question: r.body, answer: r.reply }] : [],
+        ),
       }),
     );
   } catch (err) {

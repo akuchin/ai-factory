@@ -107,7 +107,7 @@ export interface PrTestCase {
 }
 
 export interface TriageResult {
-  reviews: { id: number; kind: TriageKind; reason: string }[];
+  reviews: { id: number; kind: TriageKind; reason: string; reply: string | null }[];
   threads: { id: number; kind: TriageKind; reason: string; reply: string | null }[];
 }
 
@@ -903,8 +903,9 @@ export class Store {
     await this.transaction(async (client) => {
       for (const r of t.reviews) {
         await client.query(
-          'update pr_reviews set kind = $4, kind_reason = $5 where task_id = $1 and pr_round = $2 and id = $3',
-          [taskId, prRound, r.id, r.kind, r.reason],
+          `update pr_reviews set kind = $4, kind_reason = $5, reply = case when $4 = 'no_change' then $6 end
+           where task_id = $1 and pr_round = $2 and id = $3`,
+          [taskId, prRound, r.id, r.kind, r.reason, r.reply],
         );
       }
       for (const c of t.threads) {
@@ -973,8 +974,10 @@ export class Store {
       submitted_at: Date | null;
       kind: TriageKind | null;
       kind_reason: string | null;
+      reply: string | null;
     }>(
-      'select id, pr_round, author, body, url, submitted_at, kind, kind_reason from pr_reviews where task_id = $1 order by id',
+      `select id, pr_round, author, body, url, submitted_at, kind, kind_reason, reply
+       from pr_reviews where task_id = $1 order by id`,
       [taskId],
     );
     const comments = await this.pool.query<{
@@ -1007,6 +1010,7 @@ export class Store {
       submittedAt: iso(r.submitted_at),
       kind: r.kind,
       kindReason: r.kind_reason,
+      reply: r.reply,
       comments:
         firstOfRound.get(r.pr_round) === r.id
           ? comments.rows

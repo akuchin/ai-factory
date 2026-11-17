@@ -66,7 +66,17 @@ export const FindingsFile = z.array(
 const TriageKindField = z.enum(TRIAGE_KINDS).catch('code');
 export const TriageFile = z.object({
   reviews: z
-    .array(z.object({ id: z.number().int(), kind: TriageKindField, reason: z.string().default('') }))
+    .array(
+      z.object({
+        id: z.number().int(),
+        kind: TriageKindField,
+        reason: z.string().default(''),
+        reply: z
+          .string()
+          .nullish()
+          .transform((r) => r?.trim() || null),
+      }),
+    )
     .default([]),
   threads: z
     .array(

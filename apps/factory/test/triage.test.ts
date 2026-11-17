@@ -56,6 +56,7 @@ describe('the triage step', () => {
         submittedAt: null,
         kind: null,
         kindReason: null,
+        reply: null,
         comments:
           i === 0
             ? round.comments.map((c) => ({ ...c, reply: null, repliedAt: null, kind: null, kindReason: null }))
@@ -72,7 +73,7 @@ describe('the triage step', () => {
     const r = await e.run({ taskId: 1, step: triageStep(), round: 0, prRound: 1, findings: [] });
     expect(r.prRoute).toBe('code');
     const saved = e.triages[0]!;
-    expect(saved.triage.reviews.map((x) => x.kind)).toEqual(['test']);
+    expect(saved.triage.reviews.map((x) => [x.kind, x.reply])).toEqual([['test', null]]);
     expect(saved.triage.threads.map((x) => [x.id, x.kind])).toEqual([
       [101, 'code'],
       [102, 'no_change'],
@@ -86,10 +87,11 @@ describe('the triage step', () => {
     expect(r.prRoute).toBe('spec');
   });
 
-  it('gives the route "reply" for only a question', async () => {
+  it('gives the route "reply" and an answer to the review text for only a question', async () => {
     const e = await open('sim:prreply');
     const r = await e.run({ taskId: 1, step: triageStep(), round: 0, prRound: 1, findings: [] });
     expect(r.prRoute).toBe('reply');
+    expect(e.triages[0]!.triage.reviews[0]!.reply).toContain('No change');
   });
 
   it('keeps the override "code" of the reviewer for a remark about the approach', async () => {
@@ -142,11 +144,12 @@ describe('answerPrRound', () => {
       id: 50,
       prRound: 1,
       author: 'alice',
-      body: 'One question.',
+      body: 'Can the triage use the light model?\nfactory: code',
       url: null,
       submittedAt: null,
       kind: 'no_change',
       kindReason: 'A question.',
+      reply: 'It already does: `packages/shared/src/pipeline.ts:130`.',
       comments: [
         {
           id: 102,
@@ -175,6 +178,9 @@ describe('answerPrRound', () => {
       [7, 102, 'AI Factory: Because of the empty file.'],
     ]);
     const prComment = String(calls.comment.find((c) => c[1] === 7)?.[2]);
+    expect(prComment).toContain(
+      '### Answers\n\n> Can the triage use the light model?\n\nIt already does: `packages/shared/src/pipeline.ts:130`.',
+    );
     expect(prComment).toContain('Triage: no change: 2. Route: only replies');
     expect(calls.requestReviewers).toEqual([[expect.anything(), 7, ['alice']]]);
   });
@@ -200,6 +206,11 @@ describe('prRoundComment with the triage', () => {
       'Triage: code: 1, spec: 2. Route: a new spec version, then a change of the code. ' +
         'The reviewer selected it with "factory: spec". The approved spec is now v3.',
     );
+  });
+
+  it('puts the answers first and the facts after a line', () => {
+    const text = prRoundComment({ ...base, answers: [{ question: 'Why?\nfactory: code', answer: 'Because.' }] });
+    expect(text).toMatch(/^AI Factory: PR round 2 is done\. .*\n\n### Answers\n\n> Why\?\n\nBecause\.\n\n---\n/);
   });
 
   it('has no triage line for a round with no triage', () => {

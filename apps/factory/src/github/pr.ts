@@ -94,17 +94,46 @@ export function prRoundComment(p: {
   triage?: { route: PrRoute; override: PrRouteOverride | null; counts: Record<TriageKind, number> } | null;
   /** The route "spec": the new spec version of the round. */
   specVersion?: number | null;
+  /** The review texts that the triage answered. A review text has no thread, so the answer goes here. */
+  answers?: { question: string; answer: string }[];
 }): string {
   const who = p.reviewers.map((r) => `@${r}`).join(', ');
   const parts = [`AI Factory: PR round ${p.prRound} is done. It answers the "Request changes" review of ${who}.`];
-  if (p.triage) parts.push(triageLine(p.triage, p.specVersion ?? null));
+  const answers = p.answers ?? [];
+  if (answers.length) {
+    parts.push('### Answers');
+    for (const a of answers) parts.push(`${quote(a.question)}\n\n${a.answer.trim()}`);
+  }
   const summary = p.summaries.filter((x) => x.trim());
-  if (summary.length) parts.push(summary.map((x) => `- ${x.replace(/\s+/g, ' ').trim()}`).join('\n'));
-  if (p.replies) parts.push(`The factory answered ${p.replies} review threads.`);
+  if (summary.length) {
+    if (answers.length) parts.push('### Changes');
+    parts.push(summary.map((x) => `- ${x.replace(/\s+/g, ' ').trim()}`).join('\n'));
+  }
   if (p.draft) parts.push('The review round limit is reached. Open findings remain: see the PR description.');
-  parts.push(`Task page: ${p.taskUrl}`);
+  const facts = [
+    ...(p.triage ? [triageLine(p.triage, p.specVersion ?? null)] : []),
+    ...(p.replies ? [`The factory answered ${p.replies} review threads.`] : []),
+    `Task page: ${p.taskUrl}`,
+  ];
+  parts.push(`---\n${facts.join('\n')}`);
   return parts.join('\n\n');
 }
+
+/** The override line is for the factory, not a part of the question. */
+function quote(text: string): string {
+  const clean = text
+    .split('\n')
+    .filter((l) => !/^\s*factory:\s*(spec|code)\s*$/i.test(l))
+    .join('\n')
+    .trim();
+  const cut = clean.length > QUOTE_MAX ? `${clean.slice(0, QUOTE_MAX)}…` : clean;
+  return cut
+    .split('\n')
+    .map((l) => `> ${l}`.trimEnd())
+    .join('\n');
+}
+
+const QUOTE_MAX = 600;
 
 const ROUTE_TEXT: Record<PrRoute, string> = {
   spec: 'a new spec version, then a change of the code',

@@ -1483,7 +1483,9 @@ flowchart LR
 ### Inputs and outputs
 
 - The triage gets `/work/in/pr-review.json`, the issue, the approved spec, the notes, and the repository. It does not commit. It gets no project secrets (`steps.triage.secrets` is refused, as for the spec).
-- It writes `/work/out/triage.json`: `{"reviews": [{id, kind, reason}], "threads": [{id, kind, reason, reply}]}`. `reply` is only for `no_change`.
+- It writes `/work/out/triage.json`: `{"reviews": [{id, kind, reason, reply}], "threads": [{id, kind, reason, reply}]}`. `reply` is only for `no_change`.
+- A thread reply goes to its thread. A review text has no thread, so its reply goes to the comment of the PR round, under "Answers", after a quote of the review text. Reason: a question in the review text must get a visible answer on the PR, not only a count of the kinds. Added on 2026-11-17 after the first real round, migration `0012` (`pr_reviews.reply`).
+- The comment of the PR round starts with the answers and the changes. The facts (the triage counts, the route, the number of thread replies, the task link) come last, after a line.
 - After the triage, `pr-review.json` of the spec step and of the code step has `kind` and `reason` for each remark.
 - The code step does not get the `code` and `test` remarks as `findings.json`. Reason: `pr-review.json` already has them with the IDs for the replies. One list with kinds is clearer than two lists. `findings.json` stays for the blocking findings of the fix rounds.
 - The QA step of each run of the PR round gets `/work/in/pr-tests.json`: the `test` remarks. Each one is a main requirement: with no test, QA writes a blocking finding. So the fix rounds continue until the tests exist.

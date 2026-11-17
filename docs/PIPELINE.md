@@ -84,7 +84,7 @@ After the PR, the task waits for the merge, the close, or a review with the stat
 - First the step `triage` gives each remark (a review text or a thread) a kind: `code`, `test`, `spec`, or `no_change`. See [Triage of the PR review](#triage-of-the-pr-review).
 - Route `code`: the code step gets the review text, the open review threads, and their kinds. The spec does not change. Then review and QA run, with the fix rounds of `maxFixRounds`. The factory pushes to the same branch and PR.
 - Route `spec`: the spec step writes a new spec version first. The rules of `specApproval` apply. Then the code step, review, and QA run as in the route `code`.
-- Route `reply`: no code step and no push. The factory posts the replies of the triage.
+- Route `reply`: no code step and no push. The factory posts the replies of the triage: a thread reply in its thread, and the answer to a review text in the comment of the round, under a quote of the question.
 - After the push or the replies, the factory replies in each thread, writes one comment on the PR, and requests a review again from the reviewer.
 - "Approve" and "Comment" reviews start nothing.
 - A new review at `maxPrRounds` puts the task in `failed`. **Retry** gives one more PR round.

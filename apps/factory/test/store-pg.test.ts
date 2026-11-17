@@ -364,7 +364,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         1,
         run,
         {
-          reviews: [{ id: 55, kind: 'test', reason: 'A test.' }],
+          reviews: [{ id: 55, kind: 'test', reason: 'A test.', reply: 'not used' }],
           threads: [
             { id: 101, kind: 'code', reason: 'A rename.', reply: 'not used' },
             { id: 90, kind: 'no_change', reason: 'A question.', reply: 'Because.' },
@@ -384,7 +384,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       ]);
       expect(await db.store.listPrRounds(t.id)).toEqual([{ prRound: 1, route: 'code', override: 'code' }]);
       const [dto] = await db.store.listPrReviews(t.id);
-      expect(dto).toMatchObject({ kind: 'test', kindReason: 'A test.' });
+      expect(dto).toMatchObject({ kind: 'test', kindReason: 'A test.', reply: null });
     });
 
     it('P4: the override "spec" gives the route with no triage', async () => {

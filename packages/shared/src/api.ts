@@ -172,6 +172,8 @@ export interface TriageDto {
 export interface PrReviewDto extends TriageDto {
   /** The GitHub ID of the review. */
   id: number;
+  /** The answer of the triage to a "no_change" review text. The comment of the PR round shows it. */
+  reply: string | null;
   prRound: number;
   author: string;
   body: string;

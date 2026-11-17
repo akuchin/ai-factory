@@ -127,7 +127,10 @@ async function saveTriage(
   const missing = 'The triage gave no kind. The factory selected "code".';
   const reviews = input.reviews
     .filter((r) => r.body.trim())
-    .map((r) => triage.reviews.find((x) => x.id === r.id) ?? { id: r.id, kind: 'code' as const, reason: missing });
+    .map(
+      (r) =>
+        triage.reviews.find((x) => x.id === r.id) ?? { id: r.id, kind: 'code' as const, reason: missing, reply: null },
+    );
   const threads = input.comments.map(
     (c) =>
       triage.threads.find((x) => x.id === c.id) ?? { id: c.id, kind: 'code' as const, reason: missing, reply: null },

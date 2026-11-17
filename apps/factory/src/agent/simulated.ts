@@ -361,19 +361,24 @@ function simulatedKind(text: string): TriageKind {
   return 'code';
 }
 
+const SIMULATED_ANSWER = 'No change: the check stops a parse of an empty file.';
+
 function simulatedTriage(input: AgentInput): TriageResult {
   const review = input.prReview ?? { reviews: [], comments: [] };
   return {
     reviews: review.reviews
       .filter((r) => r.body.trim())
-      .map((r) => ({ id: r.id, kind: simulatedKind(r.body), reason: 'Simulated triage.' })),
+      .map((r) => {
+        const kind = simulatedKind(r.body);
+        return { id: r.id, kind, reason: 'Simulated triage.', reply: kind === 'no_change' ? SIMULATED_ANSWER : null };
+      }),
     threads: review.comments.map((c) => {
       const kind = simulatedKind(c.body);
       return {
         id: c.id,
         kind,
         reason: 'Simulated triage.',
-        reply: kind === 'no_change' ? 'No change: the check stops a parse of an empty file.' : null,
+        reply: kind === 'no_change' ? SIMULATED_ANSWER : null,
       };
     }),
   };

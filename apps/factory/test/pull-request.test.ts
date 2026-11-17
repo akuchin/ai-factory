@@ -351,6 +351,7 @@ describe('openPullRequest after a push of a person and in a PR round', () => {
       submittedAt: null,
       kind: null,
       kindReason: null,
+      reply: null,
       comments: [comment(101, 'Renamed it.'), comment(102, null)],
     });
     await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [], prRound: 1 });

@@ -57,6 +57,10 @@ const limit = computed(() => props.task.pipeline?.maxPrRounds ?? DEFAULT_MAX_PR_
         </div>
         <div v-if="rv.kindReason" class="sub small">{{ rv.kindReason }}</div>
         <MarkdownBlock v-if="rv.body.trim()" :text="rv.body" />
+        <div v-if="rv.reply" class="reply">
+          <span class="sub small">Answer in the comment of the round:</span>
+          <MarkdownBlock :text="rv.reply" />
+        </div>
       </div>
       <div v-for="c in r.comments" :key="c.id" class="thread">
         <div class="sub small">
@@ -71,7 +75,7 @@ const limit = computed(() => props.task.pipeline?.maxPrRounds ?? DEFAULT_MAX_PR_
         <div v-if="c.kindReason" class="sub small">Triage: {{ c.kindReason }}</div>
         <div v-if="c.reply" class="reply">
           <span class="sub small">Reply{{ c.repliedAt ? ' · posted on GitHub' : '' }}:</span>
-          {{ c.reply }}
+          <MarkdownBlock :text="c.reply" />
         </div>
         <div v-else class="sub small">No reply yet.</div>
       </div>
@@ -99,6 +103,6 @@ const limit = computed(() => props.task.pipeline?.maxPrRounds ?? DEFAULT_MAX_PR_
   background: var(--accent-soft);
   border-radius: 6px;
   padding: 6px 10px;
-  white-space: pre-wrap;
+  margin-top: 6px;
 }
 </style>
