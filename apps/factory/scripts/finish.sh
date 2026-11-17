@@ -2,7 +2,7 @@
 set -eu
 # shellcheck source=lib.sh
 . /work/in/lib.sh
-# collect <folder> <start commit> <bundle>
+# collect <folder> <start commit> <bundle> <base branch>
 collect() {
   if [ ! -d "$1/.git" ]; then
     echo "The checkout $1 does not exist any more." >&2
@@ -15,9 +15,11 @@ collect() {
     echo "Committed the changes that the agent left in $1."
   fi
   tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
-  # The commits must not name a co-author.
-  if [ "$tip" != "$2" ] && git log --format=%B "$2..$tip" | grep -qi '^co-authored-by:'; then
-    FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter "sed '/^[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:/d'" "$2..refs/heads/$FACTORY_BRANCH" >/dev/null
+  # The commits must not name a co-author. A merge of the base branch brings commits of other people:
+  # a rewrite of them gives new SHAs, and GitHub then does not see the base branch in the task branch.
+  base="refs/remotes/origin/$4"
+  if [ "$tip" != "$2" ] && git log --format=%B "$2..$tip" "^$base" | grep -qi '^co-authored-by:'; then
+    FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter "sed '/^[Cc][Oo]-[Aa][Uu][Tt][Hh][Oo][Rr][Ee][Dd]-[Bb][Yy]:/d'" -- "$2..refs/heads/$FACTORY_BRANCH" "^$base" >/dev/null
     echo "Removed co-author lines from the commit messages in $1."
     tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
   fi
@@ -31,8 +33,8 @@ collect() {
 }
 # collect_with <path> <owner/name> <base branch> <branch tip or empty> <start commit>
 collect_with() {
-  collect "/work/repo/$1" "$5" "/work/out/with/$1.bundle"
+  collect "/work/repo/$1" "$5" "/work/out/with/$1.bundle" "$3"
 }
 [ ! -f /work/in/with.tsv ] || mkdir -p /work/out/with
 each_with collect_with
-collect /work/repo "$FACTORY_START" /work/out/branch.bundle
+collect /work/repo "$FACTORY_START" /work/out/branch.bundle "$FACTORY_BASE"
