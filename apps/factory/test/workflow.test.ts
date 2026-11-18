@@ -4,7 +4,13 @@ import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Runtime, DefaultLogger, Worker } from '@temporalio/worker';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
-import { defaultPipeline, type Finding, type Pipeline, type TaskState } from '@ai-factory/shared';
+import {
+  DEFAULT_EPIC_SETTINGS,
+  defaultPipeline,
+  type Finding,
+  type Pipeline,
+  type TaskState,
+} from '@ai-factory/shared';
 import type { StepInput, StepResult } from '../src/temporal/activities';
 import {
   approveSpecSignal,
@@ -93,7 +99,13 @@ async function runWorkflow(
   const prRounds: { prRound: number; reviewIds: number[] }[] = [];
   const answers: number[] = [];
   let slowPending = opts.slowState !== undefined;
-  const pipeline: Pipeline = { ...defaultPipeline('simulated'), specApproval: 'auto', ...opts.pipeline };
+  // The split check has its own tests in epic-workflow.test.ts. Here the task flow starts with the spec step.
+  const pipeline: Pipeline = {
+    ...defaultPipeline('simulated'),
+    specApproval: 'auto',
+    epic: { ...DEFAULT_EPIC_SETTINGS, autoSplit: false },
+    ...opts.pipeline,
+  };
 
   const worker = await Worker.create({
     connection: env.nativeConnection,

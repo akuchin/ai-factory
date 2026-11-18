@@ -124,7 +124,7 @@ export const DEFAULT_EPIC_SETTINGS: EpicSettings = {
   storySpecApproval: 'auto',
   maxConflictRounds: 2,
   storyPr: 'on_problem',
-  autoSplit: false,
+  autoSplit: true,
 };
 
 export const DEFAULT_SPEC_PATH = 'docs/specs/{issue}-{slug}.md';

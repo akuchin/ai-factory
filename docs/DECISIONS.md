@@ -1664,10 +1664,11 @@ Decision: `epic.storyPr`, default `on_problem`.
 - `always` keeps a PR for each story.
 - After the merge of the final PR, the factory deletes the epic branch and the story branches that it pushed. The GitHub client can send `DELETE .../git/refs/{ref}`, only for a branch that starts with `factory/`.
 
-Decision: `epic.autoSplit`, default `false`.
+Decision: `epic.autoSplit`, default `true` (changed from `false` on 2026-11-18).
 
 - The problem: a person must select the label `factory` or `factory-epic` before the work is known.
 - With `true`, a task with the label `factory` first runs the step `plan` in the mode `split`. The prompt tells the agent to write one story when one PR is enough.
 - One story: the factory does not save the plan, and the task continues as usual with its spec step.
 - More stories: the task becomes an epic (`tasks.kind`), and the same workflow continues with the epic steps (`runEpic`). The plan of the split run is the first plan version for the review.
-- Cost: one more plan run for each task. Reason for the default `false`: first collect how well the plan step splits the tasks with the label `factory-epic`.
+- Cost: one more plan run for each task.
+- Reason for the default `true`: with `false`, the label `factory` never makes an epic, and a person must know the size of the task before the work starts. That is the problem that the split solves. A repository that does not want the extra plan run sets `epic.autoSplit: false`.
