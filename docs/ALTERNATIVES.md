@@ -469,3 +469,8 @@ Date: 2026-11-18.
 - `az vm stop` with no deallocate. Not selected: a stopped VM still costs the CPU price. Only deallocate ends it.
 - An ephemeral OS disk. Not selected: the disk is lost at each deallocate, with the Docker images.
 - `DefaultAzureCredential`. Not selected: it tries other login methods, for example the Azure CLI of the host, so the identity is not clear. The factory uses `ClientSecretCredential`.
+- The SSH key in an environment variable. Not selected: it can go to the log and to child processes. The key is a file in a read-only mount.
+- A mount of `~/.ssh`. Not selected: it gives the factory all keys of the operator.
+- Two file mounts (the key and `known_hosts`). Not selected: Docker makes a missing source as a folder on the host, with the name of the file.
+- The setting in `~/.ssh/config` of the container. Not selected: SSH checks its owner and permissions, and a bind mount can have the owner of the host.
+- `StrictHostKeyChecking accept-new`. Not selected: it accepts a wrong host at the first connection.

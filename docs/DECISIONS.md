@@ -1117,6 +1117,11 @@ Date: 2026-11-18.
 - Login: a service principal with the variables `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and `AZURE_SUBSCRIPTION_ID`. The factory checks them when it makes the provider. The event log hides their values.
 - The role of the service principal can only read, start, and deallocate VMs.
 - AWS EC2 is a planned second provider. It is one more member of the `power` union.
+- SSH files: the operator keeps `id_ed25519` and `known_hosts` in one folder, `$FACTORY_SSH_DIR` (default `~/.ai-factory/ssh`). `compose.yaml` mounts it on `/ssh`, read only. The key is a file, never an environment variable.
+- The SSH setting is a system file, `/etc/ssh/ssh_config.d/ai-factory.conf`, from an inline `configs` entry of `compose.yaml`. SSH checks the owner and the permissions of `~/.ssh/config`, but not of the system file. The image does not change. It needs Docker Compose 2.23.1 or later.
+- The setting is `StrictHostKeyChecking yes` and `BatchMode yes` (no terminal: an unknown host fails at once), `IdentitiesOnly yes`, `ConnectTimeout 10`, and `ServerAliveInterval 15` (a lost connection, for example a Spot eviction, is found). It applies to all SSH hosts of the factory container.
+- One folder, not two file mounts: Docker makes a missing source of a bind mount as a folder, so a missing key file would become a folder on the host. A dedicated folder, not `~/.ssh`: `~/.ssh` has the other keys of the operator.
+- `compose.yaml` passes the four `AZURE_*` variables as `${NAME:-}`.
 
 ## Project secrets
 
