@@ -474,3 +474,10 @@ Date: 2026-11-18.
 - Two file mounts (the key and `known_hosts`). Not selected: Docker makes a missing source as a folder on the host, with the name of the file.
 - The setting in `~/.ssh/config` of the container. Not selected: SSH checks its owner and permissions, and a bind mount can have the owner of the host.
 - `StrictHostKeyChecking accept-new`. Not selected: it accepts a wrong host at the first connection.
+- Spot VMs. Not selected on 2026-11-18: Azure had no Spot capacity for `Standard_D4s_v5` and `Standard_D4as_v5` in `westeurope`, and an eviction stops a task.
+- A service principal and a role assignment from Terraform (`azuread`). Not selected on 2026-11-18: in the company tenant, a user can make an application but cannot add a service principal or a password to it (403).
+- A service principal from an Entra ID admin. Not selected on 2026-11-18: it is slow, and the secret expires and needs the admin again. The code still accepts `AZURE_CLIENT_SECRET`.
+- The private key of the federation from Terraform (`tls_private_key`). Not selected: the key is then in the state. Terraform also cannot make the `n` of the JWKS from a PEM.
+- `AzureCliCredential` with the `az` login of the operator. Not selected: the factory image has no `az`, and the token has all rights of the operator.
+- Plain `azurerm` resources for the VM, the network interface, the public IP, and the disk. Not selected on 2026-11-18: the Azure Verified Module gives the same resources with less code.
+- The Azure Verified Module 0.22.0. Not selected on 2026-11-18: it was two days old and changes the module to `azapi`. 0.21.0 uses `azurerm`.

@@ -11,6 +11,7 @@ location = "westeurope"
 
 # Optional. Sources that may open port 22. Keep [] when you use Tailscale.
 # Set the public IP of the factory host, for example ["203.0.113.10/32"].
+# Behind a NAT with a changing IPv4 address, ["0.0.0.0/0"]: login is by key only.
 ssh_allowed_cidrs = []
 
 # Optional. Daily shutdown as HHMM, as a safety net. Set null to turn it off.
@@ -20,8 +21,6 @@ auto_shutdown_timezone = "UTC"
 # Optional. One-time key that expires (Tailscale admin console). Without it, the factory uses the public IP.
 # tailscale_auth_key = "tskey-auth-..."
 
-# Optional. false: no service principal; use your own AZURE_* credentials.
-create_service_principal = true
 
 # Optional. Minutes without a task before the factory stops a VM.
 idle_minutes = 15
@@ -30,17 +29,15 @@ idle_minutes = 15
 tags = {}
 
 # One VM for each key. The key is lower-case letters, digits, and "-".
-# spot: true (default) is cheap but Azure can take the VM back. data_disk_gb: 32 or more.
+# data_disk_gb: 32 or more.
 # slots: the number of parallel tasks on the runner.
 runners = {
-  build-spot = {
+  build-1 = {
     size         = "Standard_D4s_v5"
-    spot         = true
     data_disk_gb = 128
     slots        = 2
   }
-  build-regular = {
+  build-2 = {
     size = "Standard_D4s_v5"
-    spot = false
   }
 }

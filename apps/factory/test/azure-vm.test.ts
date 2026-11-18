@@ -1,3 +1,7 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AzureVmProvider } from '../src/runner/azure-vm';
 import { createPowerProvider } from '../src/runner/power';
@@ -88,5 +92,35 @@ describe('createPowerProvider', () => {
 
   it('makes an AzureVmProvider', () => {
     expect(createPowerProvider(config, env)).toBeInstanceOf(AzureVmProvider);
+  });
+
+  describe('with no AZURE_CLIENT_SECRET', () => {
+    const { AZURE_CLIENT_SECRET: _, ...noSecret } = env;
+    const federation = {
+      ...noSecret,
+      AZURE_FEDERATION_ISSUER: 'https://issuer.example',
+      AZURE_FEDERATION_SUBJECT: 'ai-factory',
+    };
+
+    it('needs the AZURE_FEDERATION_* variables', () => {
+      expect(() => createPowerProvider(config, noSecret)).toThrow(
+        /AZURE_FEDERATION_ISSUER, AZURE_FEDERATION_SUBJECT, AZURE_FEDERATION_KEY_FILE/,
+      );
+    });
+
+    it('names the key file that it cannot read', () => {
+      expect(() =>
+        createPowerProvider(config, { ...federation, AZURE_FEDERATION_KEY_FILE: '/no/such/federation.key' }),
+      ).toThrow(/AZURE_FEDERATION_KEY_FILE \/no\/such\/federation.key/);
+    });
+
+    it('makes an AzureVmProvider with the key file', () => {
+      const keyFile = join(mkdtempSync(join(tmpdir(), 'azure-fed-')), 'federation.key');
+      const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+      writeFileSync(keyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }));
+      expect(createPowerProvider(config, { ...federation, AZURE_FEDERATION_KEY_FILE: keyFile })).toBeInstanceOf(
+        AzureVmProvider,
+      );
+    });
   });
 });

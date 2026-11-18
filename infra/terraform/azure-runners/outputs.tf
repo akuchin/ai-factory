@@ -1,9 +1,10 @@
 locals {
+  public_ips = { for k, m in module.runner : k => m.public_ips["primary-primary"].ip_address }
   hosts = {
     for k, r in var.runners : k => (
       nonsensitive(var.tailscale_auth_key != null)
       ? "ssh://runner@${k}"
-      : "ssh://runner@${azurerm_public_ip.runner[k].ip_address}"
+      : "ssh://runner@${local.public_ips[k]}"
     )
   }
 }
@@ -17,20 +18,23 @@ output "AZURE_SUBSCRIPTION_ID" {
 }
 
 output "AZURE_CLIENT_ID" {
-  value = var.create_service_principal ? azuread_application.factory[0].client_id : null
+  value = azurerm_user_assigned_identity.factory.client_id
 }
 
-output "AZURE_CLIENT_SECRET" {
-  value     = var.create_service_principal ? azuread_application_password.factory[0].value : null
-  sensitive = true
+output "AZURE_FEDERATION_ISSUER" {
+  value = local.oidc_issuer
+}
+
+output "AZURE_FEDERATION_SUBJECT" {
+  value = local.oidc_subject
 }
 
 output "runners" {
   value = {
     for k, r in var.runners : k => {
       name      = k
-      vm        = azurerm_linux_virtual_machine.runner[k].name
-      public_ip = azurerm_public_ip.runner[k].ip_address
+      vm        = module.runner[k].name
+      public_ip = local.public_ips[k]
       host      = local.hosts[k]
     }
   }
@@ -47,7 +51,7 @@ output "factory_runners_yaml" {
       power = {
         provider      = "azure-vm"
         resourceGroup = azurerm_resource_group.this.name
-        vm            = azurerm_linux_virtual_machine.runner[k].name
+        vm            = module.runner[k].name
         idleMinutes   = var.idle_minutes
       }
     }

@@ -81,12 +81,18 @@ const AzureVmPower = z
 const PowerSchema = z.discriminatedUnion('provider', [AzureVmPower]);
 export type PowerConfig = z.infer<typeof PowerSchema>;
 
-/** The variables of the Azure login. The event log hides their values. */
+/** The event log hides the values of these variables. */
 export const AZURE_ENV = [
   'AZURE_TENANT_ID',
   'AZURE_CLIENT_ID',
   'AZURE_CLIENT_SECRET',
   'AZURE_SUBSCRIPTION_ID',
+] as const;
+// The login with no AZURE_CLIENT_SECRET. The values are not secret, and the subject "ai-factory" would hide parts of the log.
+export const AZURE_FEDERATION_ENV = [
+  'AZURE_FEDERATION_ISSUER',
+  'AZURE_FEDERATION_SUBJECT',
+  'AZURE_FEDERATION_KEY_FILE',
 ] as const;
 
 const FileSchema = z.object({

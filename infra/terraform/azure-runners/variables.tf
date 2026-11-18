@@ -33,6 +33,12 @@ variable "ssh_public_key" {
   description = "Public key of the factory. It is the login key of the user runner."
 }
 
+variable "federation_jwks_path" {
+  type        = string
+  default     = "~/.ai-factory/azure/federation-jwks.json"
+  description = "Public JWKS from federation-key.sh."
+}
+
 variable "ssh_allowed_cidrs" {
   type        = list(string)
   default     = []
@@ -61,11 +67,6 @@ variable "tailscale_auth_key" {
   sensitive = true
 }
 
-variable "create_service_principal" {
-  type    = bool
-  default = true
-}
-
 variable "idle_minutes" {
   type    = number
   default = 15
@@ -79,7 +80,6 @@ variable "tags" {
 variable "runners" {
   type = map(object({
     size         = string
-    spot         = optional(bool, true)
     data_disk_gb = optional(number, 128)
     slots        = optional(number, 1)
   }))

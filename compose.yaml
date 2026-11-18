@@ -115,6 +115,10 @@ services:
       AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}
       AZURE_CLIENT_SECRET: ${AZURE_CLIENT_SECRET:-}
       AZURE_SUBSCRIPTION_ID: ${AZURE_SUBSCRIPTION_ID:-}
+      # With no AZURE_CLIENT_SECRET: the login as a managed identity with the key in /azure.
+      AZURE_FEDERATION_ISSUER: ${AZURE_FEDERATION_ISSUER:-}
+      AZURE_FEDERATION_SUBJECT: ${AZURE_FEDERATION_SUBJECT:-}
+      AZURE_FEDERATION_KEY_FILE: /azure/federation.key
     configs:
       - source: factory-ssh
         target: /etc/ssh/ssh_config.d/ai-factory.conf
@@ -127,6 +131,8 @@ services:
       # SSH files for docker runners with an ssh:// host: id_ed25519 and known_hosts.
       # The folder is outside the repository. Keep the permissions 700 on the folder and 600 on the key.
       - ${FACTORY_SSH_DIR:-${HOME}/.ai-factory/ssh}:/ssh:ro
+      # The Azure login key from infra/terraform/azure-runners/federation-key.sh: federation.key.
+      - ${FACTORY_AZURE_DIR:-${HOME}/.ai-factory/azure}:/azure:ro
       # The Docker runner with host "local" starts the agent containers through the Docker socket of the host.
       # Caution: access to this socket gives root access to the host. Keep the dashboard on 127.0.0.1.
       - /var/run/docker.sock:/var/run/docker.sock

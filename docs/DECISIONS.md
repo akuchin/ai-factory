@@ -1109,7 +1109,7 @@ Date: 2026-11-18.
 - The VM exists all the time. The factory only starts it and deallocates it. It does not create or delete a VM.
 - Reason: the data disk keeps the images and the build caches. A deallocated VM costs only the disks and the IP address.
 - The factory stops a VM only with deallocate. A VM that is only stopped (`az vm stop`) still costs the CPU price. The code does not call `powerOff`.
-- The VM uses Spot with the eviction policy "Deallocate". An evicted VM is in the same state as a VM that the factory stopped.
+- The VM is regular, not Spot (changed on 2026-11-18). Azure had no Spot capacity for the size in `westeurope`. The factory still has the eviction check: it also finds a VM that something else stopped.
 - A runner gets an optional `power` section. Only a runner of the type `docker` can have it. `idleMinutes` (default 15) is the idle time before the stop.
 - The `PowerProvider` interface has `state()`, `start()`, and `stop()`. `start()` and `stop()` return when the cloud accepts the request. The caller reads `state()` again.
 - The provider has four states: `stopped`, `starting`, `running`, `stopping`. For Azure, `PowerState/stopped` and `PowerState/deallocated` give `stopped`, and `stopping` and `deallocating` give `stopping`. An unknown Azure state is an error.
@@ -1121,12 +1121,21 @@ Date: 2026-11-18.
 - At the factory start, the factory reads the VM state first. For a VM that does not run, it skips `health()` and the cleanup of old workspaces. The pool in memory is the source of the power state. The factory also writes a copy of the state, with the time of the last start and the last stop, to the table `runners` for the dashboard.
 - Login: a service principal with the variables `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and `AZURE_SUBSCRIPTION_ID`. The factory checks them when it makes the provider. The event log hides their values.
 - The role of the service principal can only read, start, and deallocate VMs.
+- Login with no secret (2026-11-18): the factory logs in as a user-assigned managed identity with a federated credential. Reason: in a company tenant, a user can make an application, but cannot add a service principal or a password to it. A managed identity, a role assignment, and a federated credential are ARM resources: the Owner of the subscription can make them.
+  - The OIDC issuer is the static website of a storage account. Terraform puts `openid-configuration` and `jwks.json` in it. The issuer has no trailing slash, the same as the `iss` of the JWT.
+  - `federation-key.sh` makes an RSA 2048 key in `~/.ai-factory/azure/federation.key` and the public JWKS. The `kid` is the SHA-256 of the DER public key, in base64url. The private key is not in the Terraform state.
+  - The factory signs a JWT with `node:crypto` (RS256, `aud` `api://AzureADTokenExchange`, 5 minutes, a new `jti`) and uses `ClientAssertionCredential`. No new dependency.
+  - Variables: `AZURE_FEDERATION_ISSUER`, `AZURE_FEDERATION_SUBJECT`, and `AZURE_FEDERATION_KEY_FILE`. The log does not hide them: they are not secret, and the subject `ai-factory` would hide parts of the log. When `AZURE_CLIENT_SECRET` is set, the factory uses `ClientSecretCredential` as before.
+  - `compose.yaml` mounts `${FACTORY_AZURE_DIR:-~/.ai-factory/azure}` on `/azure`, read only.
 - AWS EC2 is a planned second provider. It is one more member of the `power` union.
 - SSH files: the operator keeps `id_ed25519` and `known_hosts` in one folder, `$FACTORY_SSH_DIR` (default `~/.ai-factory/ssh`). `compose.yaml` mounts it on `/ssh`, read only. The key is a file, never an environment variable.
 - The SSH setting is a system file, `/etc/ssh/ssh_config.d/ai-factory.conf`, from an inline `configs` entry of `compose.yaml`. SSH checks the owner and the permissions of `~/.ssh/config`, but not of the system file. The image does not change. It needs Docker Compose 2.23.1 or later.
 - The setting is `StrictHostKeyChecking yes` and `BatchMode yes` (no terminal: an unknown host fails at once), `IdentitiesOnly yes`, `ConnectTimeout 10`, and `ServerAliveInterval 15` (a lost connection, for example a Spot eviction, is found). It applies to all SSH hosts of the factory container.
 - One folder, not two file mounts: Docker makes a missing source of a bind mount as a folder, so a missing key file would become a folder on the host. A dedicated folder, not `~/.ssh`: `~/.ssh` has the other keys of the operator.
 - `compose.yaml` passes the four `AZURE_*` variables as `${NAME:-}`.
+- `infra/terraform/azure-runners` makes the VMs with the Azure Verified Module `Azure/avm-res-compute-virtualmachine/azurerm` 0.21.0 (2026-11-18). The module makes the VM, the network interface, the public IP, the data disk, and the shutdown schedule. The network, the NSG, and the role stay as plain `azurerm` resources. The module telemetry and encryption at host are off. A change of `custom_data` replaces the VM, because the module has no `ignore_changes` for it.
+- The Terraform module `infra/terraform/azure-runners` registers only `Microsoft.Compute`, `Microsoft.Network`, and `Microsoft.DevTestLab` (`resource_provider_registrations = "none"` plus `resource_providers_to_register`). Reason: the default set of the provider has dozens of resource providers. On a new subscription, some of them (for example `Microsoft.PowerBIDedicated`) stay in "Registering" for a long time and block `terraform plan`.
+- Port 22 can be open to all (`ssh_allowed_cidrs = ["0.0.0.0/0"]`) when the factory host is behind a NAT with a changing IPv4 address. Date: 2026-11-18. The runner VM hardens SSH: login only with the key of the user `runner`, no password, no root. fail2ban bans an address for 1 hour after 5 failed logins in 10 minutes. `unattended-upgrades` installs the security updates. The ban does not block the factory: the factory logs in with its key, so it has no failed logins.
 
 ## Project secrets
 

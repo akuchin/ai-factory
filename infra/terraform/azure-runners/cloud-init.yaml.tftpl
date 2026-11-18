@@ -1,11 +1,29 @@
 #cloud-config
 package_update: true
+packages:
+  - fail2ban
+  - python3-systemd
+  - unattended-upgrades
 
 write_files:
+  # sshd uses the first value it reads, and this file comes before 50-cloud-init.conf.
   - path: /etc/ssh/sshd_config.d/50-ai-factory.conf
     content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      AllowUsers runner
       MaxSessions 64
       MaxStartups 64:30:128
+  # Only failed logins count. The factory logs in with its key, so a ban hits it only when its key is wrong.
+  - path: /etc/fail2ban/jail.d/ai-factory.local
+    content: |
+      [sshd]
+      enabled = true
+      backend = systemd
+      maxretry = 5
+      findtime = 10m
+      bantime = 1h
   - path: /usr/local/sbin/ai-factory-disk.sh
     permissions: "0755"
     content: |
@@ -38,6 +56,8 @@ write_files:
 runcmd:
   - [sh, -c, "/usr/local/sbin/ai-factory-disk.sh || (echo 'ai-factory: disk setup failed' >&2; exit 1)"]
   - systemctl restart ssh
+  - systemctl enable --now unattended-upgrades
+  - systemctl restart fail2ban
   - install -m 0755 -d /etc/apt/keyrings
   - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   - chmod a+r /etc/apt/keyrings/docker.asc

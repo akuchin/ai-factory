@@ -244,15 +244,16 @@ runners:
 
 Steps:
 
-1. Make the SSH folder and the key. The public key goes to Terraform.
+1. Make the SSH folder and the key, and the Azure login key. The public keys go to Terraform.
    ```sh
    mkdir -p ~/.ai-factory/ssh && chmod 700 ~/.ai-factory/ssh
    ssh-keygen -t ed25519 -f ~/.ai-factory/ssh/id_ed25519 -N ""
    chmod 600 ~/.ai-factory/ssh/id_ed25519
+   infra/terraform/azure-runners/federation-key.sh   # ~/.ai-factory/azure/federation.key and federation-jwks.json
    ```
 2. Make the VMs with Terraform. Use `~/.ai-factory/ssh/id_ed25519.pub` as `ssh_public_key`. See [infra/terraform/azure-runners/README.md](infra/terraform/azure-runners/README.md).
 3. Copy the runner entries from `terraform output` to `factory.yaml`.
-4. Put the four Azure variables from `terraform output` in `mise.local.toml`: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and `AZURE_SUBSCRIPTION_ID`. Do not write them in `factory.yaml` or `compose.yaml`.
+4. Put the Azure variables from `terraform output` in `mise.local.toml`: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_CLIENT_ID`, `AZURE_FEDERATION_ISSUER`, and `AZURE_FEDERATION_SUBJECT`. Do not write them in `factory.yaml` or `compose.yaml`. The factory logs in as a managed identity: it signs a short JWT with `federation.key`, and Entra ID trusts it through a federated credential. No secret expires. With a service principal, set `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` instead: the secret has priority.
 5. Add the host key of each VM. The VM must run for this command.
    ```sh
    ssh-keyscan -H <host> >> ~/.ai-factory/ssh/known_hosts
@@ -263,7 +264,7 @@ Steps:
    docker compose exec factory docker -H ssh://runner@<host> info
    ```
 
-`compose.yaml` mounts the folder `~/.ai-factory/ssh` on `/ssh`, read only. Set `FACTORY_SSH_DIR` to use a different folder. The SSH client of the factory container uses only `/ssh/id_ed25519` and `/ssh/known_hosts`. It refuses a host with an unknown or changed host key. The key is never an environment variable.
+`compose.yaml` mounts the folder `~/.ai-factory/azure` on `/azure`, read only (`FACTORY_AZURE_DIR`), and sets `AZURE_FEDERATION_KEY_FILE` to `/azure/federation.key`. It mounts the folder `~/.ai-factory/ssh` on `/ssh`, read only. Set `FACTORY_SSH_DIR` to use a different folder. The SSH client of the factory container uses only `/ssh/id_ed25519` and `/ssh/known_hosts`. It refuses a host with an unknown or changed host key. The key is never an environment variable.
 
 ## Start
 
