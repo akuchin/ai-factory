@@ -95,8 +95,31 @@ export const AZURE_FEDERATION_ENV = [
   'AZURE_FEDERATION_KEY_FILE',
 ] as const;
 
+const RoleName = z.string().min(1);
+const Roles = z.union([RoleName.transform((r) => [r]), z.array(RoleName)]).default([]);
+// A string is one top-level claim name (it can contain dots). A list is a path through nested objects.
+const ClaimPlace = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
+const AuthProvider = z
+  .object({
+    // The id goes into a URL path. "none" is the id of the user of the mode with no login.
+    id: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes')
+      .refine((id) => id !== 'none', 'the id "none" is reserved'),
+    name: z.string().min(1),
+    issuer: z.string().url(),
+    clientId: z.string().min(1),
+    clientSecretEnv: EnvName,
+    rolesClaims: z.array(ClaimPlace).min(1),
+  })
+  .strict();
+
 const FileSchema = z.object({
   publicUrl: z.string().url(),
+  /** No provider: the mode "none", one user with all rights. */
+  authProviders: z.array(AuthProvider).default([]),
+  /** Roles with all rights on all repositories. */
+  admins: Roles,
   gitAuthor: GitAuthor,
   pollIntervalSeconds: z.number().int().min(5).default(30),
   checkIntervalSeconds: z.number().int().min(30).default(300),
@@ -212,6 +235,8 @@ const FileSchema = z.object({
          * The agent can change them. The factory opens a PR in each repository that has new commits.
          */
         with: z.array(WithRepo).default([]),
+        /** Role names. An approver is also a viewer. */
+        access: z.object({ viewers: Roles, approvers: Roles }).strict().prefault({}),
       }),
     )
     .min(1),
@@ -260,6 +285,8 @@ export interface Config extends Omit<FileConfig, 'repositories'> {
   listenPort: number;
   dataDir: string;
   dashboardDir: string;
+  /** The 64 hexadecimal characters of the key of the session cookie. Only the mode "oidc" has it. */
+  sessionKey: string | null;
   /** The event log hides their values. The values of secret files are added at each run. */
   secretEnvNames: string[];
 }
@@ -304,6 +331,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       if (reserved.has(v) || v.startsWith('FACTORY_'))
         throw bad(`the environment "${name}" must not set the variable ${v}.`);
     }
+  }
+  const providerIds = parsed.data.authProviders.map((p) => p.id);
+  const dupProvider = providerIds.find((id, i) => providerIds.indexOf(id) !== i);
+  if (dupProvider) throw bad(`two authProviders have the id "${dupProvider}".`);
+  for (const p of parsed.data.authProviders) {
+    if (!env[p.clientSecretEnv])
+      throw bad(`the provider "${p.id}" needs the environment variable ${p.clientSecretEnv}, but it is not set.`);
+  }
+  const sessionKey = parsed.data.authProviders.length > 0 ? (env.FACTORY_SESSION_KEY ?? '') : null;
+  if (sessionKey !== null && !/^[0-9a-fA-F]{64}$/.test(sessionKey)) {
+    throw new Error(
+      'authProviders needs the environment variable FACTORY_SESSION_KEY: 64 hexadecimal characters (32 bytes). ' +
+        'Make a key with: openssl rand -hex 32',
+    );
   }
   const resolveAuth = (repo: string, a: { tokenEnv?: string; app?: string }): GitHubAuth | null => {
     if (a.tokenEnv && a.app) throw bad(`${repo} has "tokenEnv" and "app". Set only one.`);
@@ -371,6 +412,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     listenPort: Number(env.FACTORY_PORT ?? 8080),
     dataDir: resolve(env.FACTORY_DATA_DIR ?? 'data'),
     dashboardDir: resolve(env.FACTORY_DASHBOARD_DIR ?? '../dashboard/dist'),
+    sessionKey,
     secretEnvNames: [
       ...new Set([
         // The App ID is not a secret. A short number in the hidden list would hide parts of the log.
@@ -380,6 +422,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         ...AGENT_CREDENTIAL_VARS,
         ...parsed.data.claude.credentialEnv,
         ...parsed.data.copilot.credentialEnv,
+        ...parsed.data.authProviders.map((p) => p.clientSecretEnv),
+        ...(sessionKey === null ? [] : ['FACTORY_SESSION_KEY']),
         ...Object.values(parsed.data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
         ...(parsed.data.runners.some((r) => r.power?.provider === 'azure-vm') ? AZURE_ENV : []),
       ]),

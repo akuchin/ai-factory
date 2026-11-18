@@ -17,6 +17,7 @@ async function approvedSpecLink(deps: Deps, taskId: number, repo: string, branch
     url,
     historyUrl: `${taskUrl(deps.config, taskId)}#spec`,
     by: approvedSpec.by,
+    userName: approvedSpec.userName,
   };
 }
 

@@ -36,4 +36,11 @@ export const isRecommendedAnswer = (q: SpecQuestion, a: Pick<SpecAnswer, 'choice
  * "no_questions" and "timeout" are automatic approvals of the "questions" mode.
  * "auto" is the "auto" mode. null: an approval from before this field.
  */
+/** The login identity of a person: the provider ID and the `sub` are the key, the name is for display. */
+export interface ApprovalUser {
+  providerId: string;
+  sub: string;
+  name: string;
+}
+
 export type SpecApprovalKind = 'person' | 'auto' | 'no_questions' | 'timeout';

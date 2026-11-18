@@ -13,6 +13,8 @@ import {
   type Usage,
 } from '@ai-factory/shared';
 import { api, uiConfig, useChanges } from '../api';
+import { canApprove } from '../auth';
+import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
 import { cost, duration, taskWorkMs, time, tokens } from '../format';
@@ -75,6 +77,8 @@ async function act(action: 'stop' | 'retry' | 'cancel') {
   await refresh();
 }
 
+const me = useMe();
+const approver = computed(() => !!task.value && canApprove(me.value, task.value.repo));
 const simulated = computed(() => !!task.value?.runs.some((r) => r.agent === 'simulated'));
 const canStop = computed(() => !!task.value && STOPPABLE_STATES.includes(task.value.state));
 const canRetry = computed(() => !!task.value && RETRYABLE_STATES.includes(task.value.state));
@@ -126,7 +130,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
           · base branch <code>{{ task.story.baseBranch }}</code>
         </p>
       </div>
-      <div class="actions">
+      <div v-if="approver" class="actions">
         <button class="danger" :disabled="!canStop || busy" @click="act('stop')">Stop</button>
         <button class="primary" :disabled="!canRetry || busy" @click="act('retry')">Retry</button>
         <button class="danger" :disabled="!canCancel || busy" @click="act('cancel')">Cancel</button>

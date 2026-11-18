@@ -43,6 +43,7 @@ const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: s
     getSpecVersion: async (_id, v) => (v === 2 ? specVersionRow({ version: 2, content: '## Goal\n\nx\n' }) : null),
     addComment: async (c) => commentRow({ id: 9, ...c }),
     openComments: async () => [commentRow()],
+    commentAuthor: async () => undefined,
     removeOpenComment: async () => false,
     resolveComment: async () => false,
     listTasks: async () => [],
@@ -217,6 +218,30 @@ describe('task routes', () => {
       payload: 'hi',
     });
     expect(text.statusCode).toBe(415);
+  });
+
+  it('writes the author "you" with no identity, and sends no user, in the mode none', async () => {
+    const added: unknown[] = [];
+    const { app, signals } = setup({
+      store: {
+        addComment: async (c) => {
+          added.push(c);
+          return commentRow({ id: 9, author: c.author });
+        },
+        commentAuthor: async () => {
+          throw new Error('The mode none does not check the author.');
+        },
+        removeOpenComment: async () => true,
+      },
+    });
+    const a = await app;
+    const r = await post(a, '/api/tasks/1/comments', { version: 2, body: 'hi' });
+    expect(r.json()).toMatchObject({ author: 'you', mine: true });
+    expect(added[0]).toMatchObject({ author: 'you' });
+    expect(added[0]).not.toHaveProperty('authorProvider');
+    expect((await a.inject({ method: 'DELETE', url: '/api/tasks/1/comments/2' })).statusCode).toBe(200);
+    await post(a, '/api/tasks/1/spec/approve', { version: 2 });
+    expect(signals.at(-1)?.arg).toEqual({ version: 2 });
   });
 
   it('checks the body of a new comment (R6)', async () => {

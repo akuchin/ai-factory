@@ -2,6 +2,8 @@
 import { computed, ref } from 'vue';
 import { planGraph, type EpicDto, type EpicStoryDto, type TaskDetailDto } from '@ai-factory/shared';
 import { api } from '../api';
+import { canApprove } from '../auth';
+import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { type EpicAction, endedWithoutMerge, epicProgress, syncBlocked, waitText } from '../epic';
 import { cost } from '../format';
@@ -11,6 +13,8 @@ import StateBadge from './StateBadge.vue';
 const props = defineProps<{ task: TaskDetailDto; epic: EpicDto }>();
 const emit = defineEmits<{ changed: [] }>();
 
+const me = useMe();
+const approver = computed(() => canApprove(me.value, props.task.repo));
 const reason = ref('');
 const { busy, error, run } = useAsyncAction();
 
@@ -19,7 +23,7 @@ const canReplan = computed(() => blocked.value || props.task.state === 'stories_
 const sync = computed(() => blocked.value && syncBlocked(props.task));
 const progress = computed(() => epicProgress(props.epic));
 const graph = computed(() => planGraph(props.epic.stories));
-const decides = (s: EpicStoryDto) => blocked.value && endedWithoutMerge(s);
+const decides = (s: EpicStoryDto) => approver.value && blocked.value && endedWithoutMerge(s);
 
 const CONFIRM: Partial<Record<EpicAction, string>> = {
   skip: 'Skip the story? The stories that depend on it can start without it.',
@@ -156,11 +160,11 @@ async function act(action: EpicAction, key?: string) {
     <div v-if="canReplan" class="epic-decide">
       <h3 class="epic-sub-head">{{ blocked ? 'The epic waits for your decision' : 'Change the plan' }}</h3>
       <p v-if="blocked && task.error" class="epic-reason">{{ task.error }}</p>
-      <p v-if="blocked && epic.stories.some(endedWithoutMerge)" class="sub small">
+      <p v-if="approver && blocked && epic.stories.some(endedWithoutMerge)" class="sub small">
         "Restart" starts the story again from the epic branch. "Skip" marks the story as done, and the stories that
         depend on it can start.
       </p>
-      <div v-if="sync" class="row">
+      <div v-if="approver && sync" class="row">
         <button class="primary" :disabled="busy" @click="act('retry_sync')">Retry sync</button>
         <button :disabled="busy" @click="act('resolve_sync')">Resolve by agent</button>
         <span class="sub small">
@@ -168,7 +172,7 @@ async function act(action: EpicAction, key?: string) {
           default branch into the epic branch.
         </span>
       </div>
-      <div class="epic-replan">
+      <div v-if="approver" class="epic-replan">
         <textarea
           v-model="reason"
           rows="3"

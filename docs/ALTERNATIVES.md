@@ -45,6 +45,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | `git push --force-with-lease`, or a fetch and a check before the push | Approach, push of the task branch | Not selected |
 | A confidence score of the agent, questions in the spec Markdown, a new spec run for each answer, approval of a spec with an incorrect questions file | Approach, spec approval with open questions | Not selected |
 | A cloud VM for each build, Hetzner Cloud, Kubernetes with an autoscaler, Nomad, a NAT gateway, `az vm stop`, an ephemeral OS disk, `DefaultAzureCredential` | Approach, runners on demand | Not selected |
+| The SDK of each provider, a bearer token in `localStorage`, a join of users by email, rights per user and not per role | Approach, access to repositories | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -481,3 +482,13 @@ Date: 2026-11-18.
 - `AzureCliCredential` with the `az` login of the operator. Not selected: the factory image has no `az`, and the token has all rights of the operator.
 - Plain `azurerm` resources for the VM, the network interface, the public IP, and the disk. Not selected on 2026-11-18: the Azure Verified Module gives the same resources with less code.
 - The Azure Verified Module 0.22.0. Not selected on 2026-11-18: it was two days old and changes the module to `azapi`. 0.21.0 uses `azurerm`.
+
+## Access to repositories
+
+Date: 2026-11-18.
+
+- The SDK of each provider (Keycloak, Auth0). Not selected: each provider needs its own code. OIDC is one standard, and the issuer address is enough.
+- A bearer token in `localStorage`. Not selected: a script on the page can read it, and `EventSource` cannot send a header. A session cookie works for both.
+- A join of users by email. Not selected: GitHub can hide the email, and an email from another provider can be the same string for another person. A user is the pair (provider `id`, `sub`).
+- Rights per user and not per role. Not selected: the operator must change `factory.yaml` for each person. The company already manages roles in the provider.
+- `@fastify/session` with a store. Not selected: the memory store loses all sessions at a restart, and a store in PostgreSQL needs a new table and a cleanup of old sessions. An encrypted cookie needs neither.

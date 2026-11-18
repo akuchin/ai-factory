@@ -197,8 +197,8 @@ Reason: the old board had 8 columns of the same width. Most columns were empty, 
 
 ### User login
 
-- The corporate version uses single sign-on (SSO) through Keycloak. SSO lets a person use one company account for many tools.
-- The dashboard connects to Keycloak through OpenID Connect (OIDC), a standard login protocol.
+- The corporate version uses single sign-on (SSO). SSO lets a person use one company account for many tools.
+- The dashboard connects to the providers of `factory.yaml` (for example Keycloak and Auth0) through OpenID Connect (OIDC), a standard login protocol. See "Access to repositories".
 - The first version and the private demo have no login. SSH access to the server protects the private demo.
 
 ### Spec comments and GitHub
@@ -409,7 +409,7 @@ Decision: the factory does not manage access in the private demo. The login meth
 | Value | Use | Who can enter |
 |---|---|---|
 | `none` | The author alone, and the private demo | Each person who can open the dashboard address. All actions belong to one user. |
-| `oidc` | Company, with Keycloak | Each person that Keycloak permits. |
+| `oidc` | Company, with one or more OIDC providers | Each person that a provider permits and whose roles give access. See "Access to repositories". |
 
 Private demo:
 
@@ -424,7 +424,36 @@ Caution: in the `none` mode, the factory does not know which person approved a s
 
 Rejected: login with a GitHub account and an allowlist. It makes the factory manage access.
 
-Proposed for the `oidc` mode: the factory compares the email of the Keycloak account and the GitHub account. GitHub can hide the email. If the email is not available, the person connects the GitHub account one time in the dashboard profile.
+The `oidc` mode does not join the login account and the GitHub account by email. See "Access to repositories".
+
+### Access to repositories
+
+Decision: in the `oidc` mode, roles decide who can see and approve the tasks of a repository.
+
+- `factory.yaml` lists the OIDC providers in `authProviders`: `id`, `name`, `issuer`, `clientId`, `clientSecretEnv`, and `rolesClaims`. The secret stays in the environment variable. A provider with no `rolesClaims` is refused, because nobody would get rights from it.
+- No provider in the list is the `none` mode: one user with all rights, as before.
+- The roles come from `rolesClaims` in the ID token and in the userinfo response. A string place is one top-level claim (it can contain dots). A list place is a path through nested objects, for example `[resource_access, ai-factory, roles]`.
+- Each repository has `access.viewers` and `access.approvers`: role names. An approver is also a viewer. `admins` lists the roles with all rights on all repositories and on factory-wide actions.
+- A user with no role has no rights.
+- A user is the pair (provider `id`, `sub`). The factory does not join users by email.
+- A task with no access gives `404`, not `403`: the answer does not show that the task exists.
+- The browser keeps a session cookie, because `EventSource` cannot send a header.
+- The session is an encrypted cookie (`@fastify/secure-session`). The key is `FACTORY_SESSION_KEY`: 64 hexadecimal characters (`openssl rand -hex 32`). It is required only when `authProviders` is not empty. The cookie needs no session table, and a restart does not log out the users. A session is valid for 12 hours. A session larger than 4000 bytes (a user with very many roles) fails at the login.
+- The login is the OIDC authorization code flow with PKCE (`openid-client`). The factory reads the issuer configuration of each provider at the start, one try with no retry. A provider that fails stops the factory with an error that names the provider.
+- In the `oidc` mode, each `/api/` route except `/api/health` and `/api/auth/*` needs a session (`401`). A `POST` or `DELETE` to `/api/` needs an `Origin` header equal to the origin of `publicUrl` (`403`). This protects against requests from other sites.
+- The route `/api/me` tells the mode, the user, and the rights. `requestUser(req)` in `apps/factory/src/http/auth.ts` gives the user to the routes.
+- Caution: a role name gives the same rights from each provider. Connect only the providers that the company controls.
+- The code is `rolesFrom()` and `can()` in `apps/factory/src/http/access.ts`. They are pure functions.
+- Audit of the person (`oidc` mode). A manual approval of a spec or a plan keeps the provider `id`, the `sub`, and the name of the person in the table `tasks` (`approved_spec_user_*`). A spec comment keeps the provider `id` and the `sub` in `author_provider` and `author_sub`, and the name in `author`. Only the name goes to the browser (`approvedSpec.userName`, `author`). The flag `mine` of a comment tells that the request user wrote it.
+  - An automatic approval, an approval after the timeout, an approval with no user in the signal, and the `none` mode keep no user. The comment author in the `none` mode is `you`.
+  - Delete of a spec comment: the author (same provider `id` and `sub`) or a user who can approve in the repository. Other users get `403`. The name is not used for this check.
+  - Old comments and comments of the factory have no identity, so only an approver can delete them. The factory does not fill old rows.
+- Each API route asks `can()` about the main repository of the task (`withTask(action, handler)` in `apps/factory/src/http/server.ts`). A task that the user cannot view gives `404`, the same reply as for a missing task. A viewer on an approver action gets `403`, before the state and body checks. Other repositories of a task add no check.
+- The lists of tasks and repositories, the epic detail, and the story detail keep only the visible repositories. The flow report takes a list of repositories (`null`: all, for an admin and the `none` mode). `?repo=` with a hidden repository gives the same `400` as an unknown repository. The live log of a run needs the right to view its task. Only an admin can recheck the repositories.
+- On `401`, the dashboard opens the login: directly the provider with one provider, `/login` with more. `returnTo` is the current path and query.
+- The dashboard hides the buttons that `/api/me` does not permit. The backend still decides. The "Remove" button of a comment shows for an approver and when the flag `mine` of the comment is true.
+- After the logout, the dashboard shows `/login?loggedOut=1` and does not redirect, so that the provider does not log the person in again at once. The logout does not end the session at the provider.
+- A closed `EventSource` starts a check of `/api/me`, because `EventSource` does not give the status of the reply.
 
 ## Results of the final review
 

@@ -1,5 +1,6 @@
 import { ApplicationFailure } from '@temporalio/common';
 import {
+  type ApprovalUser,
   type Pipeline,
   shortSha,
   type SpecApprovalKind,
@@ -58,9 +59,10 @@ export async function loadPipeline(
 /** The agent does not commit the spec. */
 export async function commitSpec(
   { config, store, mirror, agents }: Deps,
-  input: { taskId: number; version: number; by?: SpecApprovalKind },
+  input: { taskId: number; version: number; by?: SpecApprovalKind; user?: ApprovalUser | null },
 ): Promise<{ path: string; sha: string }> {
   const by = input.by ?? null;
+  const user = input.user ?? null;
   const task = await requireTask(store, input.taskId);
   const latest = await store.latestSpec(task.id);
   if (!latest || latest.version !== input.version) {
@@ -71,7 +73,7 @@ export async function commitSpec(
   const codeAgent = agents[pipeline?.code.agent ?? agentFor(config, repoOf(config, task.repo))];
   if (!codeAgent || !agentTraits(codeAgent).usesRepository) {
     // The simulated agent has no repository. Only record the approval.
-    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, by);
+    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, by, user);
     return { path, sha: SIMULATED_SHA };
   }
   const repo = repoOf(config, task.repo);
@@ -88,7 +90,7 @@ export async function commitSpec(
     author: repo.gitAuthor ?? config.gitAuthor,
   });
   await store.setTaskBranch(task.id, branch, sha);
-  await store.setApprovedSpec(task.id, input.version, path, sha, by);
+  await store.setApprovedSpec(task.id, input.version, path, sha, by, user);
   log('spec', `task ${task.id}: committed spec v${input.version} to ${branch} as ${path} (${shortSha(sha)}).`);
   return { path, sha };
 }

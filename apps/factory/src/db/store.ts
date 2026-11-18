@@ -9,6 +9,7 @@ import {
   type PrRoute,
   type PrRouteOverride,
   type TriageKind,
+  type ApprovalUser,
   type SpecCommentDto,
   type SpecCommentState,
   type SpecProblemDto,
@@ -570,7 +571,7 @@ export class Store {
     await this.notify('tasks');
   }
 
-  async listComments(taskId: number): Promise<SpecCommentDto[]> {
+  async listComments(taskId: number): Promise<StoredComment[]> {
     const { rows } = await this.pool.query<SpecCommentRow>(
       'select * from spec_comments where task_id = $1 order by id',
       [taskId],
@@ -585,14 +586,30 @@ export class Store {
     blockText: string;
     body: string;
     author: string;
+    authorProvider?: string | null;
+    authorSub?: string | null;
   }): Promise<SpecCommentDto> {
     const { rows } = await this.pool.query<SpecCommentRow>(
-      `insert into spec_comments (task_id, version, block_id, block_text, body, author)
-       values ($1, $2, $3, $4, $5, $6) returning *`,
-      [c.taskId, c.version, c.blockId, c.blockText, c.body, c.author],
+      `insert into spec_comments (task_id, version, block_id, block_text, body, author, author_provider, author_sub)
+       values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
+      [c.taskId, c.version, c.blockId, c.blockText, c.body, c.author, c.authorProvider ?? null, c.authorSub ?? null],
     );
     await this.notify('tasks');
-    return toComment(firstRow(rows, 'Insert of a spec comment'));
+    const { identity: _identity, ...dto } = toComment(firstRow(rows, 'Insert of a spec comment'));
+    return dto;
+  }
+
+  /** `undefined`: no such comment. `null`: an old or automatic comment with no identity. */
+  async commentAuthor(taskId: number, id: number): Promise<{ providerId: string; sub: string } | null | undefined> {
+    const { rows } = await this.pool.query<{ author_provider: string | null; author_sub: string | null }>(
+      'select author_provider, author_sub from spec_comments where task_id = $1 and id = $2',
+      [taskId, id],
+    );
+    const r = rows[0];
+    if (!r) return undefined;
+    return r.author_provider !== null && r.author_sub !== null
+      ? { providerId: r.author_provider, sub: r.author_sub }
+      : null;
   }
 
   async removeOpenComment(taskId: number, id: number): Promise<boolean> {
@@ -616,7 +633,7 @@ export class Store {
     return changed;
   }
 
-  async openComments(taskId: number): Promise<SpecCommentDto[]> {
+  async openComments(taskId: number): Promise<StoredComment[]> {
     const { rows } = await this.pool.query<SpecCommentRow>(
       `select * from spec_comments where task_id = $1 and state = 'open' order by id`,
       [taskId],
@@ -691,7 +708,13 @@ export class Store {
   async getTaskExtra(taskId: number): Promise<{
     pipeline: Pipeline | null;
     specChanges: number;
-    approvedSpec: { version: number; path: string; sha: string; by: SpecApprovalKind | null } | null;
+    approvedSpec: {
+      version: number;
+      path: string;
+      sha: string;
+      by: SpecApprovalKind | null;
+      userName: string | null;
+    } | null;
   }> {
     const { rows } = await this.pool.query<{
       pipeline: Pipeline | null;
@@ -700,8 +723,10 @@ export class Store {
       approved_spec_path: string | null;
       approved_spec_sha: string | null;
       approved_spec_by: SpecApprovalKind | null;
+      approved_spec_user_name: string | null;
     }>(
-      `select pipeline, spec_changes, approved_spec_version, approved_spec_path, approved_spec_sha, approved_spec_by
+      `select pipeline, spec_changes, approved_spec_version, approved_spec_path, approved_spec_sha, approved_spec_by,
+         approved_spec_user_name
        from tasks where id = $1`,
       [taskId],
     );
@@ -716,6 +741,7 @@ export class Store {
               path: r.approved_spec_path,
               sha: r.approved_spec_sha,
               by: r.approved_spec_by,
+              userName: r.approved_spec_user_name,
             }
           : null,
     };
@@ -732,12 +758,14 @@ export class Store {
     path: string,
     sha: string,
     by: SpecApprovalKind | null = null,
+    user: ApprovalUser | null = null,
   ): Promise<void> {
     await this.pool.query(
       `update tasks set approved_spec_version = $2, approved_spec_path = $3, approved_spec_sha = $4,
-         approved_spec_by = $5, updated_at = now()
+         approved_spec_by = $5, approved_spec_user_provider = $6, approved_spec_user_sub = $7,
+         approved_spec_user_name = $8, updated_at = now()
        where id = $1`,
-      [taskId, version, path, sha, by],
+      [taskId, version, path, sha, by, user?.providerId ?? null, user?.sub ?? null, user?.name ?? null],
     );
     await this.notify('tasks');
   }
@@ -1071,7 +1099,7 @@ export class Store {
 
   /** An event is a state change, a merge, or a close of the PR. A spec that waits now is also an event. */
   async flowFacts(
-    repo: string | null,
+    repos: string[] | null,
     from: Date,
     to: Date,
   ): Promise<{ tasks: FactTask[]; log: StateLogRow[]; logSince: Date | null; openPrs: number }> {
@@ -1093,13 +1121,13 @@ export class Store {
       `select t.id, t.repo, t.issue_number, t.title, t.state, t.created_at, t.labeled_at,
          t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at, t.pr_round, t.approved_spec_by
        from tasks t
-       where ($1::text is null or t.repo = $1) and t.kind <> 'story'
+       where ($1::text[] is null or t.repo = any($1)) and t.kind <> 'story'
          and (t.state = 'spec_review'
            or t.pr_merged_at between $2 and $3
            or t.pr_closed_at between $2 and $3
            or exists (select 1 from task_state_log l where l.task_id = t.id and l.at between $2 and $3))
        order by t.id`,
-      [repo, from, to],
+      [repos, from, to],
     );
     const tasks: FactTask[] = rows.map((r) => ({
       id: r.id,
@@ -1124,9 +1152,9 @@ export class Store {
     const since = await this.pool.query<{ at: Date | null }>('select min(at) as at from task_state_log');
     const open = await this.pool.query<{ n: number }>(
       `select count(*)::int as n from tasks
-       where ($1::text is null or repo = $1) and state = 'pr_ready' and pr_number is not null
+       where ($1::text[] is null or repo = any($1)) and state = 'pr_ready' and pr_number is not null
          and pr_merged_at is null and pr_closed_at is null`,
-      [repo],
+      [repos],
     );
     return {
       tasks,
@@ -1368,8 +1396,11 @@ function toTask(r: TaskRow): Task {
   };
 }
 
-function toComment(r: SpecCommentRow): SpecCommentDto {
+function toComment(r: SpecCommentRow): StoredComment {
   return {
+    identity:
+      r.author_provider !== null && r.author_sub !== null ? { providerId: r.author_provider, sub: r.author_sub } : null,
+    mine: false,
     id: r.id,
     version: r.version,
     blockId: r.block_id,
@@ -1525,6 +1556,9 @@ interface RunRow {
   finished_at: Date | null;
 }
 
+/** A comment with its login identity. The identity stays on the server. */
+export type StoredComment = SpecCommentDto & { identity: { providerId: string; sub: string } | null };
+
 interface SpecCommentRow {
   id: number;
   version: number;
@@ -1532,6 +1566,8 @@ interface SpecCommentRow {
   block_text: string;
   body: string;
   author: string;
+  author_provider: string | null;
+  author_sub: string | null;
   state: SpecCommentState;
   reply: string | null;
   reply_version: number | null;

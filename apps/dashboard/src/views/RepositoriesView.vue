@@ -2,9 +2,12 @@
 import { ref } from 'vue';
 import type { CheckStatus, RepositoryDto } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
+import { isAdmin } from '../auth';
+import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { ago } from '../format';
 
+const me = useMe();
 const repos = ref<RepositoryDto[]>([]);
 const { busy: checking, error, run, load } = useAsyncAction();
 
@@ -25,7 +28,9 @@ const TONE: Record<CheckStatus, string> = { ok: 'ok', fail: 'bad', note: 'info',
 <template>
   <div class="page-head">
     <h1>Repositories</h1>
-    <button :disabled="checking" @click="recheck">{{ checking ? 'Checking…' : 'Check again' }}</button>
+    <button v-if="isAdmin(me)" :disabled="checking" @click="recheck">
+      {{ checking ? 'Checking…' : 'Check again' }}
+    </button>
   </div>
   <p class="sub">The list comes from <code>factory.yaml</code>. Tokens and App keys stay in environment variables.</p>
   <p v-if="error" class="error-box">{{ error }}</p>

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import {
+  type ApprovalUser,
   defaultPipeline,
   type MermaidError,
   type Pipeline,
@@ -138,7 +139,13 @@ function memoryStore(
   save: { delayMs?: number; fails?: boolean } = {},
   extra: {
     pipeline: Pipeline | null;
-    approvedSpec: { version: number; path: string; sha: string; by: SpecApprovalKind | null } | null;
+    approvedSpec: {
+      version: number;
+      path: string;
+      sha: string;
+      by: SpecApprovalKind | null;
+      userName: string | null;
+    } | null;
   } = {
     pipeline: null,
     approvedSpec: null,
@@ -157,6 +164,7 @@ function memoryStore(
   const checkpoints: Uint8Array[] = [];
   const branches: { branch: string; head: string }[] = [];
   const approved: { version: number; path: string; sha: string }[] = [];
+  const approvers: { by: string | null | undefined; user: ApprovalUser | null | undefined }[] = [];
   const prs: { number: number; url: string }[] = [];
   const repoPrs: { repo: string; number: number; url: string }[] = [];
   const statusLabels: string[] = [];
@@ -211,7 +219,10 @@ function memoryStore(
     getTask: async () => ({ ...task }),
     getTaskExtra: async () => ({ specChanges: 0, ...extra }),
     latestSpec: async () => specs.at(-1) ?? null,
-    setApprovedSpec: async (_id, version, path, sha) => void approved.push({ version, path, sha }),
+    setApprovedSpec: async (_id, version, path, sha, by, user) => {
+      approved.push({ version, path, sha });
+      approvers.push({ by, user });
+    },
     listTaskRepos: async () => taskRepos,
     listRuns: async () => [],
     listProblems: async () => [],
@@ -281,6 +292,7 @@ function memoryStore(
     checkpoints,
     branches,
     approved,
+    approvers,
     prs,
     repoPrs,
     statusLabels,

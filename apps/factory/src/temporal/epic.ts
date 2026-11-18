@@ -1,5 +1,12 @@
 import { ApplicationFailure } from '@temporalio/common';
-import { type EpicPlan, type EpicStory, planProblems, shortSha, TASK_STATE_INFO } from '@ai-factory/shared';
+import {
+  type ApprovalUser,
+  type EpicPlan,
+  type EpicStory,
+  planProblems,
+  shortSha,
+  TASK_STATE_INFO,
+} from '@ai-factory/shared';
 import { agentFor } from '../config';
 import { agentTraits } from '../agent/types';
 import { SIMULATED_SHA } from '../agent/simulated';
@@ -41,7 +48,7 @@ function targets(deps: Deps, task: Task): { settings: RepoSettings; key: string 
  */
 export async function startEpic(
   deps: Deps,
-  input: { taskId: number; version: number },
+  input: { taskId: number; version: number; user?: ApprovalUser | null },
 ): Promise<{ plan: EpicPlan; stories: EpicStoryRef[] }> {
   const { config, store, mirror, github } = deps;
   const task = await requireTask(store, input.taskId);
@@ -55,7 +62,7 @@ export async function startEpic(
   const { pipeline } = await store.getTaskExtra(task.id);
   const path = specPathFor(pipeline?.specPath ?? '', task.issueNumber, task.title, 'epic');
   if (!usesRepository(deps, task)) {
-    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, 'person');
+    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, 'person', input.user ?? null);
   } else {
     if (!github.write) {
       throw ApplicationFailure.nonRetryable(
@@ -79,7 +86,7 @@ export async function startEpic(
           author: repo.gitAuthor ?? config.gitAuthor,
         });
         await store.setTaskBranch(task.id, branch, head);
-        await store.setApprovedSpec(task.id, input.version, path, head, 'person');
+        await store.setApprovedSpec(task.id, input.version, path, head, 'person', input.user ?? null);
       } else {
         await store.setTaskRepoBranch(task.id, t.key, branch, head);
       }

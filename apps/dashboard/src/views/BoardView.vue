@@ -10,6 +10,8 @@ import {
   type TaskState,
 } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
+import { canApprove } from '../auth';
+import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
 import { readStored, writeStored } from '../storage';
@@ -199,8 +201,9 @@ function reviewLink(t: TaskDto): { to: string; title: string } | null {
 }
 const attentionRows = computed(() => attention.value.map((t) => ({ t, link: reviewLink(t) })));
 const tableRowLinks = computed(() => tableRows.value.map((line) => ({ ...line, link: reviewLink(line.t) })));
-const canRetry = (t: TaskDto) => RETRYABLE_STATES.includes(t.state);
-const canStop = (t: TaskDto) => STOPPABLE_STATES.includes(t.state);
+const me = useMe();
+const canRetry = (t: TaskDto) => canApprove(me.value, t.repo) && RETRYABLE_STATES.includes(t.state);
+const canStop = (t: TaskDto) => canApprove(me.value, t.repo) && STOPPABLE_STATES.includes(t.state);
 
 async function act(t: TaskDto, action: 'stop' | 'retry') {
   actingId.value = t.id;

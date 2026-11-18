@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, ref, shallowRef, triggerRef, watch } from 'v
 import type { RunEvent, Usage } from '@ai-factory/shared';
 import { cost, duration, time, tokens } from '../format';
 import { appendEvent } from '../log';
+import { checkSession } from '../api';
 
 const props = defineProps<{ runId: string }>();
 const emit = defineEmits<{ usage: [Usage] }>();
@@ -38,6 +39,7 @@ function connect(runId: string) {
   });
   source.onerror = () => {
     if (status.value !== 'ended') status.value = 'reconnecting';
+    if (source?.readyState === EventSource.CLOSED) void checkSession();
   };
 }
 

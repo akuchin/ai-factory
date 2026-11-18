@@ -1,12 +1,5 @@
-import {
-  type RepositoryDto,
-  type RunDto,
-  type RunnerDto,
-  type SpecCommentDto,
-  type SpecVersionDto,
-  ZERO_USAGE,
-} from '@ai-factory/shared';
-import type { Store, Task } from '../../src/db/store';
+import { type RepositoryDto, type RunDto, type RunnerDto, type SpecVersionDto, ZERO_USAGE } from '@ai-factory/shared';
+import type { Store, StoredComment, Task } from '../../src/db/store';
 import type { GitHubClient } from '../../src/github/github';
 
 /** The compiler checks each method of a fake against `Store`: a renamed or changed method stops the type check. */
@@ -80,7 +73,7 @@ export function specVersionRow(o: Partial<SpecVersionDto> & { version: number })
   };
 }
 
-export function commentRow(o: Partial<SpecCommentDto> = {}): SpecCommentDto {
+export function commentRow(o: Partial<StoredComment> = {}): StoredComment {
   return {
     id: 1,
     version: 1,
@@ -92,6 +85,8 @@ export function commentRow(o: Partial<SpecCommentDto> = {}): SpecCommentDto {
     reply: null,
     replyVersion: null,
     createdAt: '2026-01-01T00:00:00.000Z',
+    mine: false,
+    identity: null,
     ...o,
   };
 }

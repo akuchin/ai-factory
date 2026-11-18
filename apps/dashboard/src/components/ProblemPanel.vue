@@ -7,11 +7,15 @@ import {
   type TaskDetailDto,
 } from '@ai-factory/shared';
 import { api } from '../api';
+import { canApprove } from '../auth';
+import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { time } from '../format';
 import MarkdownBlock from './MarkdownBlock.vue';
 
 const props = defineProps<{ task: TaskDetailDto }>();
+const me = useMe();
+const approver = computed(() => canApprove(me.value, props.task.repo));
 const emit = defineEmits<{ changed: [] }>();
 
 const instruction = ref('');
@@ -49,7 +53,7 @@ async function resolve(action: ResolveAction) {
       <p class="sub small">
         The commits of the agent stay on the branch. Spec changes: {{ task.specChanges }} of {{ limit }}.
       </p>
-      <div class="problem-actions">
+      <div v-if="approver" class="problem-actions">
         <div class="action">
           <button class="primary" :disabled="busy || atLimit" @click="resolve('change_spec')">Change the spec</button>
           <span class="sub small">

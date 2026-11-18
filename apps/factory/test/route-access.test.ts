@@ -1,0 +1,244 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { OAuth2Server } from 'oauth2-mock-server';
+import { ZERO_USAGE, type EpicStory } from '@ai-factory/shared';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Client } from '@temporalio/client';
+import type { Config } from '../src/config';
+import type { Task } from '../src/db/store';
+import { Redactor, RunEventLog } from '../src/events/log';
+import { buildHttpApp } from '../src/http/server';
+import { login, provider, startServer } from './helpers/oidc';
+import { asStore, fakeStore, repositoryRow, runRow, specVersionRow, taskRow } from './helpers/typed-fakes';
+
+const PUBLIC = 'http://factory.test';
+const RUN = '00000000-0000-0000-0000-000000000002';
+const story = (key: string): EpicStory => ({ key, title: key, body: 'x', acceptance: [], dependsOn: [], areas: [] });
+
+const USERS = {
+  nobody: ['nothing'],
+  viewer: ['a-view'],
+  approver: ['a-approve'],
+  admin: ['factory-admins'],
+} as const;
+type UserName = keyof typeof USERS;
+
+describe('route access', () => {
+  let idp: OAuth2Server;
+  let dir = '';
+  let roles: string[] = [];
+  const sessions = {} as Record<UserName | 'none', string>;
+  const signals: string[] = [];
+  const flowRepos: (string[] | null)[] = [];
+  let rechecks = 0;
+  let app: Awaited<ReturnType<typeof buildHttpApp>>;
+
+  const tasks: Task[] = [
+    taskRow({ id: 1, repo: 'org/a', state: 'spec_review', workflowId: 'wf-1' }),
+    taskRow({ id: 2, repo: 'org/b', state: 'spec_review', workflowId: 'wf-2' }),
+    taskRow({ id: 3, repo: 'org/a', kind: 'epic', state: 'stories_running', workflowId: 'wf-3' }),
+    taskRow({ id: 4, repo: 'org/a', kind: 'story', epicId: 3, storyKey: 's1', story: story('s1'), workflowId: 'wf-4' }),
+    taskRow({
+      id: 5,
+      repo: 'org/b',
+      kind: 'story',
+      epicId: 3,
+      storyKey: 'fix',
+      story: story('fix'),
+      workflowId: 'wf-5',
+    }),
+    taskRow({ id: 6, repo: 'org/b', kind: 'epic', state: 'stories_running', workflowId: 'wf-6' }),
+    taskRow({ id: 7, repo: 'org/a', kind: 'story', epicId: 6, storyKey: 's1', story: story('s1'), workflowId: 'wf-7' }),
+  ];
+
+  beforeAll(async () => {
+    process.env.X = 'secret';
+    idp = await startServer();
+    idp.service.on('beforeTokenSigning', (token) => {
+      token.payload.roles = roles;
+    });
+    dir = mkdtempSync(join(tmpdir(), 'route-access-'));
+    const path = join(dir, 'run.jsonl');
+    new RunEventLog(path, 1, RUN, new Redactor([])).emit('agent', {
+      type: 'run.finished',
+      outcome: 'succeeded',
+      durationMs: 1,
+      usage: ZERO_USAGE,
+    });
+    const plan = { stories: [story('s1')] };
+    app = await buildHttpApp({
+      config: {
+        dashboardDir: '/no/such/dir',
+        publicUrl: PUBLIC,
+        temporal: { uiUrl: 'http://t', namespace: 'default' },
+        repositories: [
+          { repo: 'org/a', access: { viewers: ['a-view'], approvers: ['a-approve'] } },
+          { repo: 'org/b', access: { viewers: ['b-view'], approvers: [] } },
+        ],
+        admins: ['factory-admins'],
+        authProviders: [provider('kc', idp.issuer.url as string)],
+        sessionKey: 'ab'.repeat(32),
+      } as unknown as Config,
+      store: asStore(
+        fakeStore({
+          getTask: async (id) => tasks.find((t) => t.id === id) ?? null,
+          listTasks: async () => tasks.filter((t) => t.kind !== 'story'),
+          listStories: async (epicId) => tasks.filter((t) => t.epicId === epicId),
+          listRepositories: async () => [repositoryRow({ repo: 'org/a' }), repositoryRow({ repo: 'org/b' })],
+          flowFacts: async (repos) => {
+            flowRepos.push(repos);
+            return { tasks: [], log: [], logSince: null, openPrs: 0 };
+          },
+          getRun: async (id) => (id === RUN ? { ...runRow({ id: RUN, taskId: 1 }), logPath: path } : null),
+          listTaskRepos: async () => [],
+          listRuns: async () => [],
+          checkpointVersion: async () => 0,
+          latestSpec: async () => ({ version: 1, content: '## Goal\n\nx\n' }),
+          listSpecVersions: async () => [],
+          listComments: async () => [],
+          listProblems: async () => [],
+          listPrReviews: async () => [],
+          listPrRounds: async () => [],
+          getTaskExtra: async () => ({ pipeline: null, specChanges: 0, approvedSpec: { version: 1 } }) as never,
+          getSpecVersion: async () =>
+            specVersionRow({
+              version: 1,
+              content: '## Goal\n\nx\n',
+              plan,
+              questions: [{ id: 'q1', question: 'Which?', options: ['A', 'B'], recommended: 0 }],
+            }),
+          openComments: async () => [],
+          addComment: async (c) => ({ id: 9, ...c }) as never,
+          resolveComment: async () => true,
+          removeOpenComment: async () => true,
+          saveAnswers: async () => undefined,
+        }),
+      ),
+      temporal: {
+        workflow: { getHandle: () => ({ signal: async (s: { name: string }) => void signals.push(s.name) }) },
+      } as unknown as Client,
+      recheckRepositories: async () => void rechecks++,
+      changes: { subscribe: () => () => undefined },
+    });
+    for (const [name, r] of Object.entries(USERS)) {
+      roles = [...r];
+      sessions[name as UserName] = (await login(app)).session;
+    }
+  });
+  afterAll(async () => {
+    await app.close();
+    await idp.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const as = (user: UserName, method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) =>
+    app.inject({
+      method,
+      url,
+      payload,
+      headers: { origin: PUBLIC },
+      cookies: { factory_session: sessions[user] },
+    });
+
+  it('T1: filters the task list and the repository list', async () => {
+    const repos = async (user: UserName, url: string) =>
+      ((await as(user, 'GET', url)).json() as { repo: string }[]).map((x) => x.repo);
+    for (const url of ['/api/tasks', '/api/repositories']) {
+      expect(await repos('nobody', url)).toEqual([]);
+      expect(new Set(await repos('viewer', url))).toEqual(new Set(['org/a']));
+      expect(new Set(await repos('approver', url))).toEqual(new Set(['org/a']));
+      expect(new Set(await repos('admin', url))).toEqual(new Set(['org/a', 'org/b']));
+      expect((await app.inject({ url })).statusCode).toBe(401);
+    }
+  });
+
+  it('T2: gives the visible repositories to the flow report', async () => {
+    flowRepos.length = 0;
+    await as('viewer', 'GET', '/api/reports/flow');
+    await as('nobody', 'GET', '/api/reports/flow');
+    await as('admin', 'GET', '/api/reports/flow');
+    expect(flowRepos).toEqual([['org/a'], [], null]);
+    const hidden = await as('viewer', 'GET', '/api/reports/flow?repo=org/b');
+    expect(hidden.statusCode).toBe(400);
+    expect(hidden.json().error).toBe('The repository org/b is not in factory.yaml.');
+    expect((await as('viewer', 'GET', '/api/reports/flow?repo=org/a')).statusCode).toBe(200);
+  });
+
+  const missing = '/api/tasks/99';
+  const viewerRoutes: ['GET' | 'POST' | 'DELETE', string, object?][] = [
+    ['GET', ''],
+    ['GET', '/state'],
+    ['POST', '/comments', { version: 1, body: 'x' }],
+    ['POST', '/comments/2/resolve'],
+    ['POST', '/spec/answers', { version: 1, answers: [{ questionId: 'q1', choice: 0 }] }],
+  ];
+  const approverRoutes: ['GET' | 'POST' | 'DELETE', string, object?][] = [
+    // DELETE /comments/:id is not here: its author may delete it as a viewer (see auth.test.ts).
+    ['POST', '/spec/approve', { version: 1 }],
+    ['POST', '/spec/request-changes'],
+    ['POST', '/stop'],
+    ['POST', '/retry'],
+    ['POST', '/cancel'],
+    ['POST', '/epic/action', { action: 'retry_sync' }],
+    ['POST', '/problem/resolve', { action: 'continue', instruction: 'x' }],
+  ];
+
+  it('T3: gives 404 for a hidden task, the same as for a missing task', async () => {
+    for (const [method, path, body] of [...viewerRoutes, ...approverRoutes]) {
+      const gone = await as('viewer', method, `${missing}${path}`, body);
+      const hidden = await as('viewer', method, `/api/tasks/2${path}`, body);
+      expect(hidden.statusCode, `${method} ${path}`).toBe(404);
+      expect(hidden.body).toBe(gone.body);
+    }
+  });
+
+  it('T4: gives 403 to a viewer on an approver route and sends no signal', async () => {
+    signals.length = 0;
+    for (const [method, path, body] of approverRoutes) {
+      expect((await as('viewer', method, `/api/tasks/1${path}`, body)).statusCode, `${method} ${path}`).toBe(403);
+    }
+    expect(signals).toEqual([]);
+    for (const [method, path, body] of approverRoutes) {
+      const r = await as('approver', method, `/api/tasks/1${path}`, body);
+      expect([403, 404], `${method} ${path}`).not.toContain(r.statusCode);
+    }
+  });
+
+  it('T5: lets a viewer read, comment, and answer', async () => {
+    for (const [method, path, body] of viewerRoutes) {
+      expect((await as('viewer', method, `/api/tasks/1${path}`, body)).statusCode, `${method} ${path}`).toBe(200);
+    }
+  });
+
+  it('T6: starts the live log only for a user who can view the task', async () => {
+    const url = `/api/runs/${RUN}/events`;
+    expect((await as('nobody', 'GET', url)).statusCode).toBe(404);
+    const ok = await as('viewer', 'GET', url);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.body).toContain('event: end');
+  });
+
+  it('T7: lets only an admin recheck', async () => {
+    const before = rechecks;
+    const denied = await as('approver', 'POST', '/api/repositories/recheck');
+    expect(denied.statusCode).toBe(403);
+    expect(rechecks).toBe(before);
+    expect((await as('admin', 'POST', '/api/repositories/recheck')).statusCode).toBe(200);
+    expect(rechecks).toBe(before + 1);
+  });
+
+  it('T8: hides the stories of a hidden repository', async () => {
+    const detail = async (user: UserName, id: number) =>
+      (await as(user, 'GET', `/api/tasks/${id}`)).json() as {
+        epic: { stories: { taskId: number | null }[]; fixStories: { key: string }[] } | null;
+        story: { epicTaskId: number } | null;
+      };
+    const viewer = await detail('viewer', 3);
+    expect(viewer.epic?.fixStories).toEqual([]);
+    expect(viewer.epic?.stories.map((s) => s.taskId)).toEqual([4]);
+    expect((await detail('admin', 3)).epic?.fixStories.map((s) => s.key)).toEqual(['fix']);
+    expect((await detail('viewer', 7)).story).toBeNull();
+    expect((await detail('admin', 7)).story?.epicTaskId).toBe(6);
+  });
+});
