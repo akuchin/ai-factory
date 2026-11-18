@@ -125,6 +125,7 @@ A runner is a machine that executes agent tasks.
 - A remote VM needs Docker and an SSH account that can use Docker.
 - Rule: the factory does not share its own folders with a container. It copies the input to the container and copies the result from the container. This rule keeps the local host and a remote host the same for the code.
 - A second implementation comes later for scale. In that implementation, the runner pulls tasks from the queue.
+- A runner can start and stop its VM on demand. See "Runners on demand".
 
 ### Scale
 
@@ -1100,6 +1101,22 @@ Results:
 
 - The workflow code of stage 3 is not compatible with the workflows of stage 2. Before the deployment, finish or cancel all active tasks.
 - The factory does not use the Temporal version function `patched()` for this change.
+
+### Runners on demand
+
+Date: 2026-11-18.
+
+- The VM exists all the time. The factory only starts it and deallocates it. It does not create or delete a VM.
+- Reason: the data disk keeps the images and the build caches. A deallocated VM costs only the disks and the IP address.
+- The factory stops a VM only with deallocate. A VM that is only stopped (`az vm stop`) still costs the CPU price. The code does not call `powerOff`.
+- The VM uses Spot with the eviction policy "Deallocate". An evicted VM is in the same state as a VM that the factory stopped.
+- A runner gets an optional `power` section. Only a runner of the type `docker` can have it. `idleMinutes` (default 15) is the idle time before the stop.
+- The `PowerProvider` interface has `state()`, `start()`, and `stop()`. `start()` and `stop()` return when the cloud accepts the request. The caller reads `state()` again.
+- The provider has four states: `stopped`, `starting`, `running`, `stopping`. For Azure, `PowerState/stopped` and `PowerState/deallocated` give `stopped`, and `stopping` and `deallocating` give `stopping`. An unknown Azure state is an error.
+- The runner pool has the states `stopped`, `starting`, `ready`, `stopping`. The pool uses the provider in the story `pool-power`. It stops the VM after `idleMinutes` with no run.
+- Login: a service principal with the variables `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and `AZURE_SUBSCRIPTION_ID`. The factory checks them when it makes the provider. The event log hides their values.
+- The role of the service principal can only read, start, and deallocate VMs.
+- AWS EC2 is a planned second provider. It is one more member of the `power` union.
 
 ## Project secrets
 

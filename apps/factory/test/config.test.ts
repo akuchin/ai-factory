@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { Redactor } from '../src/events/log';
 import { AGENT_BASE_IMAGE, AGENT_IDS, agentFor, loadConfig } from '../src/config';
 
 function load(yaml: string) {
@@ -321,5 +322,48 @@ repositories:
       expect.arrayContaining(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'COPILOT_GITHUB_TOKEN']),
     );
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  describe('runner power', () => {
+    const runner = (extra: string, type = 'docker') =>
+      `${base}${oneRepo}runners:\n  - name: r1\n    type: ${type}\n${extra}`;
+    const power = (body: string) =>
+      `    power:\n      provider: azure-vm\n      resourceGroup: rg\n      vm: vm1\n${body}`;
+
+    it('parses power and sets idleMinutes to 15', () => {
+      expect(load(runner(power(''))).runners[0]?.power).toEqual({
+        provider: 'azure-vm',
+        resourceGroup: 'rg',
+        vm: 'vm1',
+        idleMinutes: 15,
+      });
+    });
+
+    it('refuses another provider, an unknown key, and idleMinutes 0', () => {
+      expect(() => load(runner('    power:\n      provider: gcp-vm\n'))).toThrow(/provider/);
+      expect(() => load(runner(power('      extra: 1\n')))).toThrow();
+      expect(() => load(runner(power('      idleMinutes: 0\n')))).toThrow();
+    });
+
+    it('refuses power on a simulated runner', () => {
+      expect(() => load(runner(power(''), 'simulated'))).toThrow(
+        'the runner "r1" has "power", but only a runner of the type "docker" can have it.',
+      );
+    });
+
+    it('keeps a runner with no power as before', () => {
+      expect(load(runner('')).runners[0]).not.toHaveProperty('power');
+    });
+
+    it('hides the Azure variables only when a runner uses azure-vm', () => {
+      const names = ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_SUBSCRIPTION_ID'];
+      const config = load(runner(power('')));
+      expect(config.secretEnvNames).toEqual(expect.arrayContaining(names));
+      for (const n of names) expect(load(runner('')).secretEnvNames).not.toContain(n);
+      const text = new Redactor(config.secretEnvNames, { AZURE_CLIENT_SECRET: 'super-secret-1' }).redact(
+        'x super-secret-1 y',
+      );
+      expect(text).toBe('x *** y');
+    });
   });
 });

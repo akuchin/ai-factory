@@ -69,6 +69,26 @@ const ModelMap = z.partialRecord(
   z.string().regex(/^[A-Za-z0-9._:[\]-]+$/, 'use a model alias or a model name'),
 );
 
+const AzureVmPower = z
+  .object({
+    provider: z.literal('azure-vm'),
+    resourceGroup: z.string().min(1),
+    vm: z.string().min(1),
+    idleMinutes: z.number().int().min(1).default(15),
+  })
+  .strict();
+// A later provider (aws-ec2) is one more member of this array.
+const PowerSchema = z.discriminatedUnion('provider', [AzureVmPower]);
+export type PowerConfig = z.infer<typeof PowerSchema>;
+
+/** The variables of the Azure login. The event log hides their values. */
+export const AZURE_ENV = [
+  'AZURE_TENANT_ID',
+  'AZURE_CLIENT_ID',
+  'AZURE_CLIENT_SECRET',
+  'AZURE_SUBSCRIPTION_ID',
+] as const;
+
 const FileSchema = z.object({
   publicUrl: z.string().url(),
   gitAuthor: GitAuthor,
@@ -197,6 +217,7 @@ const FileSchema = z.object({
         host: z.string().default('local'),
         slots: z.number().int().min(1).default(3),
         pull: z.enum(['always', 'missing', 'never']).default('missing'),
+        power: PowerSchema.optional(),
       }),
     )
     .min(1)
@@ -328,6 +349,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       `The configuration file ${path} is not correct: the agent "${realAgent}" needs a runner of the type "docker".`,
     );
   }
+  for (const r of parsed.data.runners) {
+    if (r.power && r.type !== 'docker')
+      throw bad(`the runner "${r.name}" has "power", but only a runner of the type "docker" can have it.`);
+  }
   const databaseUrl = env.FACTORY_DATABASE_URL;
   if (!databaseUrl) throw new Error('Set the environment variable FACTORY_DATABASE_URL.');
 
@@ -350,6 +375,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         ...parsed.data.claude.credentialEnv,
         ...parsed.data.copilot.credentialEnv,
         ...Object.values(parsed.data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
+        ...(parsed.data.runners.some((r) => r.power?.provider === 'azure-vm') ? AZURE_ENV : []),
       ]),
     ],
   };
