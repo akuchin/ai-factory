@@ -1,32 +1,16 @@
-import { OAuth2Server } from 'oauth2-mock-server';
+import type { OAuth2Server } from 'oauth2-mock-server';
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
 import { NONE_USER } from '../src/http/access';
 import { requestUser } from '../src/http/auth';
 import { buildHttpApp } from '../src/http/server';
+import { cookieOf, login, provide, provider, startLogin, startServer } from './helpers/oidc';
 import { asStore, fakeStore } from './helpers/typed-fakes';
 
 const KEY = 'ab'.repeat(32);
 const PUBLIC = 'http://factory.test';
 type App = Awaited<ReturnType<typeof buildHttpApp>>;
-
-async function startServer(): Promise<OAuth2Server> {
-  const s = new OAuth2Server();
-  await s.issuer.keys.generate('RS256');
-  await s.start(0, '127.0.0.1');
-  return s;
-}
-
-const provider = (id: string, issuer: string, extra = {}) => ({
-  id,
-  name: `Provider ${id}`,
-  issuer,
-  clientId: 'factory',
-  clientSecretEnv: 'X',
-  rolesClaims: ['roles'],
-  ...extra,
-});
 
 function config(over: Partial<Config>): Config {
   return {
@@ -52,9 +36,6 @@ const build = (over: Partial<Config>) =>
     recheckRepositories: async () => undefined,
     changes: { subscribe: () => () => undefined },
   });
-
-const cookieOf = (res: { cookies: { name: string; value: string }[] }) =>
-  res.cookies.find((c) => c.name === 'factory_session');
 
 describe('auth', () => {
   let kc: OAuth2Server;
@@ -87,28 +68,6 @@ describe('auth', () => {
   }
 
   const origin = { origin: PUBLIC };
-
-  async function startLogin(app: App, id = 'kc', returnTo?: string) {
-    const q = returnTo === undefined ? '' : `?returnTo=${encodeURIComponent(returnTo)}`;
-    const res = await app.inject({ url: `/api/auth/login/${id}${q}` });
-    return { res, cookie: cookieOf(res), location: res.headers.location as string };
-  }
-
-  async function provide(location: string): Promise<{ code: string; state: string }> {
-    const r = await fetch(location, { redirect: 'manual' });
-    const url = new URL(r.headers.get('location') as string);
-    return { code: url.searchParams.get('code') as string, state: url.searchParams.get('state') as string };
-  }
-
-  async function login(app: App, id = 'kc', returnTo?: string) {
-    const { cookie, location } = await startLogin(app, id, returnTo);
-    const { code, state } = await provide(location);
-    const cb = await app.inject({
-      url: `/api/auth/callback/${id}?code=${code}&state=${state}`,
-      cookies: { factory_session: cookie?.value ?? '' },
-    });
-    return { cb, session: cookieOf(cb)?.value ?? '', startCookie: cookie, code, state };
-  }
 
   const me = (app: App, session: string) => app.inject({ url: '/api/me', cookies: { factory_session: session } });
 
@@ -327,6 +286,9 @@ describe('auth', () => {
     expect((await post({ origin: 'http://evil.test' })).statusCode).toBe(403);
     expect((await post({})).statusCode).toBe(403);
     expect((await post(origin)).statusCode).toBe(401);
+    kc.service.on('beforeTokenSigning', (token) => {
+      token.payload.roles = ['root'];
+    });
     const { session } = await login(app);
     expect((await post({ origin: 'http://evil.test' }, session)).statusCode).toBe(403);
     expect((await post(origin, session)).statusCode).toBe(200);

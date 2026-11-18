@@ -20,7 +20,8 @@ import {
 import type { Config } from '../config';
 import { authEnvNames } from '../github/auth';
 import { CHANGES_CHANNEL, type Store, type Task } from '../db/store';
-import { setupAuth } from './auth';
+import { requestUser, setupAuth } from './auth';
+import { type Action, type User, can } from './access';
 import { toTaskDto } from './dto';
 import { epicDetail, storyDetail } from './epic';
 import { AnswerQuestionsBody, ApproveSpecBody, EpicActionBody, NewCommentBody, ResolveProblemBody } from './bodies';
@@ -199,15 +200,24 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   const app = Fastify({ logger: false });
   await setupAuth(app, config);
 
-  /** 400: bad ID. 404: no task. */
+  const visible = (user: User) => (repo: string) => can(user, 'view', repo, config);
+
+  /**
+   * 400: bad ID. 404: no task, or no right to view it: the reply is the same, so nobody learns that the task exists.
+   * 403: the user can view the task but cannot do the action.
+   */
   const withTask =
-    (handler: (task: Task, req: FastifyRequest, reply: FastifyReply) => unknown) =>
+    (action: Action, handler: (task: Task, req: FastifyRequest, reply: FastifyReply, user: User) => unknown) =>
     async (req: FastifyRequest, reply: FastifyReply) => {
       const id = parseId((req.params as { id?: string }).id);
       if (id === null) return reply.code(400).send({ error: 'The task ID must be a positive integer.' });
       const task = await store.getTask(id);
-      if (!task) return reply.code(404).send({ error: 'Task not found.' });
-      return handler(task, req, reply);
+      const user = requestUser(req);
+      if (!task || !can(user, 'view', task.repo, config)) return reply.code(404).send({ error: 'Task not found.' });
+      if (action !== 'view' && !can(user, action, task.repo, config)) {
+        return reply.code(403).send({ error: 'You cannot do this action on this repository.' });
+      }
+      return handler(task, req, reply, user);
     };
 
   app.get('/api/health', async () => ({ ok: true }));
@@ -221,11 +231,14 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     }),
   );
 
-  app.get('/api/tasks', async () => (await store.listTasks()).map(toTaskDto));
+  app.get('/api/tasks', async (req) => {
+    const canView = visible(requestUser(req));
+    return (await store.listTasks()).filter((t) => canView(t.repo)).map(toTaskDto);
+  });
 
   app.get(
     '/api/tasks/:id',
-    withTask(async (task) => {
+    withTask('view', async (task, _req, _reply, user) => {
       const [
         withRepos,
         runs,
@@ -250,8 +263,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
         store.getTaskExtra(task.id),
         store.listPrReviews(task.id),
         store.listPrRounds(task.id),
-        epicDetail(store, task),
-        storyDetail(store, task),
+        epicDetail(store, task, visible(user)),
+        storyDetail(store, task, visible(user)),
       ]);
       const detail: TaskDetailDto = {
         ...toTaskDto(task),
@@ -274,7 +287,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.get(
     '/api/tasks/:id/state',
-    withTask(async (task) => {
+    withTask('view', async (task) => {
       const dto: TaskStateDto = {
         id: task.id,
         repo: task.repo,
@@ -290,7 +303,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/stop',
-    withTask(async (task, _req, reply) => {
+    withTask('approve', async (task, _req, reply) => {
       if (!STOPPABLE_STATES.includes(task.state)) {
         return reply.code(409).send({ error: `A task in the state "${task.state}" cannot stop.` });
       }
@@ -301,7 +314,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/retry',
-    withTask(async (task, _req, reply) => {
+    withTask('approve', async (task, _req, reply) => {
       if (!RETRYABLE_STATES.includes(task.state)) {
         return reply.code(409).send({ error: `A task in the state "${task.state}" cannot retry.` });
       }
@@ -312,7 +325,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/cancel',
-    withTask(async (task, _req, reply) => {
+    withTask('approve', async (task, _req, reply) => {
       if (!CANCELLABLE_STATES.includes(task.state)) {
         return reply.code(409).send({ error: `A task in the state "${task.state}" cannot be cancelled.` });
       }
@@ -329,7 +342,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/comments',
-    withTask(async (task, req, reply) => {
+    withTask('view', async (task, req, reply) => {
       if (task.state !== 'spec_review') return reply.code(409).send({ error: COMMENTS_ONLY_IN_REVIEW });
       const parsed = NewCommentBody.safeParse(req.body ?? {});
       if (!parsed.success) return badBody(reply, parsed.error);
@@ -339,8 +352,11 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     }),
   );
 
-  const commentRoute = (run: (taskId: number, commentId: number, reply: FastifyReply) => Promise<unknown>) =>
-    withTask(async (task, req, reply) => {
+  const commentRoute = (
+    action: Action,
+    run: (taskId: number, commentId: number, reply: FastifyReply) => Promise<unknown>,
+  ) =>
+    withTask(action, async (task, req, reply) => {
       if (task.state !== 'spec_review') return reply.code(409).send({ error: COMMENTS_ONLY_IN_REVIEW });
       const commentId = parseId((req.params as { commentId?: string }).commentId);
       if (commentId === null) return reply.code(400).send({ error: 'The comment ID must be a positive integer.' });
@@ -349,7 +365,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.delete(
     '/api/tasks/:id/comments/:commentId',
-    commentRoute(async (taskId, commentId, reply) => {
+    commentRoute('approve', async (taskId, commentId, reply) => {
       const ok = await store.removeOpenComment(taskId, commentId);
       if (!ok) return reply.code(409).send({ error: 'Only an open comment that no run used can be removed.' });
       return { ok: true };
@@ -358,7 +374,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/comments/:commentId/resolve',
-    commentRoute(async (taskId, commentId, reply) => {
+    commentRoute('view', async (taskId, commentId, reply) => {
       const ok = await store.resolveComment(taskId, commentId);
       if (!ok) return reply.code(409).send({ error: 'The comment is already resolved.' });
       return { ok: true };
@@ -367,7 +383,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/spec/approve',
-    withTask(async (task, req, reply) => {
+    withTask('approve', async (task, req, reply) => {
       if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
       const parsed = ApproveSpecBody.safeParse(req.body ?? {});
       if (!parsed.success) return badBody(reply, parsed.error);
@@ -385,7 +401,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/spec/answers',
-    withTask(async (task, req, reply) => {
+    withTask('view', async (task, req, reply) => {
       if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
       const parsed = AnswerQuestionsBody.safeParse(req.body ?? {});
       if (!parsed.success) return badBody(reply, parsed.error);
@@ -414,7 +430,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/spec/request-changes',
-    withTask(async (task, _req, reply) => {
+    withTask('approve', async (task, _req, reply) => {
       if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
       if ((await store.openComments(task.id)).length === 0) {
         return reply.code(409).send({ error: 'Add one or more comments first.' });
@@ -426,7 +442,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/epic/action',
-    withTask(async (task, req, reply) => {
+    withTask('approve', async (task, req, reply) => {
       if (task.kind !== 'epic') return reply.code(409).send({ error: 'The task is not an epic.' });
       if (task.state !== 'epic_blocked' && task.state !== 'stories_running') {
         return reply.code(409).send({ error: `An epic in the state "${task.state}" takes no decision.` });
@@ -447,7 +463,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/problem/resolve',
-    withTask(async (task, req, reply) => {
+    withTask('approve', async (task, req, reply) => {
       if (task.state !== 'needs_spec_change')
         return reply.code(409).send({ error: 'The task does not wait for a decision.' });
       const parsed = ResolveProblemBody.safeParse(req.body ?? {});
@@ -480,7 +496,10 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     const runId = parseUuid((req.params as { runId?: string }).runId);
     if (runId === null) return reply.code(400).send({ error: 'The run ID must be a UUID.' });
     const run = await store.getRun(runId);
-    if (!run) return reply.code(404).send({ error: 'Run not found.' });
+    const task = run && (await store.getTask(run.taskId));
+    if (!run || !task || !can(requestUser(req), 'view', task.repo, config)) {
+      return reply.code(404).send({ error: 'Run not found.' });
+    }
     const header = req.headers['last-event-id'];
     const after =
       Number((Array.isArray(header) ? header[0] : header) ?? (req.query as { after?: string }).after ?? 0) || 0;
@@ -547,27 +566,38 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
    */
   app.get('/api/reports/flow', async (req, reply) => {
     const q = req.query as { repo?: string; from?: string; to?: string };
+    const user = requestUser(req);
     const repo = q.repo ? q.repo : null;
-    if (repo && !config.repositories.some((r) => r.repo === repo)) {
+    // A hidden repository gives the same error as an unknown one.
+    if (repo && (!config.repositories.some((r) => r.repo === repo) || !can(user, 'view', repo, config))) {
       return reply.code(400).send({ error: `The repository ${repo} is not in factory.yaml.` });
     }
+    let repos: string[] | null = null;
+    if (repo) repos = [repo];
+    else if (!can(user, 'admin', null, config)) repos = config.repositories.map((r) => r.repo).filter(visible(user));
     const now = new Date();
     const period = parsePeriod(q.from ?? DEFAULT_REPORT_FROM, q.to ?? '', now);
     if (!period.ok) return reply.code(400).send({ error: period.error });
-    const facts = await store.flowFacts(repo, period.from, period.to);
+    const facts = await store.flowFacts(repos, period.from, period.to);
     return buildFlowReport({ repo, from: period.from, to: period.to, now, ...facts });
   });
 
   app.get('/api/runners', async () => store.listRunners(30));
 
-  app.get('/api/repositories', async () =>
-    (await store.listRepositories()).map((r) => {
-      const auth = config.repositories.find((c) => c.repo === r.repo)?.auth;
-      return { ...r, authPresent: Boolean(auth && authEnvNames(auth).every((name) => process.env[name])) };
-    }),
-  );
+  app.get('/api/repositories', async (req) => {
+    const canView = visible(requestUser(req));
+    return (await store.listRepositories())
+      .filter((r) => canView(r.repo))
+      .map((r) => {
+        const auth = config.repositories.find((c) => c.repo === r.repo)?.auth;
+        return { ...r, authPresent: Boolean(auth && authEnvNames(auth).every((name) => process.env[name])) };
+      });
+  });
 
-  app.post('/api/repositories/recheck', async () => {
+  app.post('/api/repositories/recheck', async (req, reply) => {
+    if (!can(requestUser(req), 'admin', null, config)) {
+      return reply.code(403).send({ error: 'Only an admin can recheck the repositories.' });
+    }
     await deps.recheckRepositories();
     return { ok: true };
   });

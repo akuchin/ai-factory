@@ -1071,7 +1071,7 @@ export class Store {
 
   /** An event is a state change, a merge, or a close of the PR. A spec that waits now is also an event. */
   async flowFacts(
-    repo: string | null,
+    repos: string[] | null,
     from: Date,
     to: Date,
   ): Promise<{ tasks: FactTask[]; log: StateLogRow[]; logSince: Date | null; openPrs: number }> {
@@ -1093,13 +1093,13 @@ export class Store {
       `select t.id, t.repo, t.issue_number, t.title, t.state, t.created_at, t.labeled_at,
          t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at, t.pr_round, t.approved_spec_by
        from tasks t
-       where ($1::text is null or t.repo = $1) and t.kind <> 'story'
+       where ($1::text[] is null or t.repo = any($1)) and t.kind <> 'story'
          and (t.state = 'spec_review'
            or t.pr_merged_at between $2 and $3
            or t.pr_closed_at between $2 and $3
            or exists (select 1 from task_state_log l where l.task_id = t.id and l.at between $2 and $3))
        order by t.id`,
-      [repo, from, to],
+      [repos, from, to],
     );
     const tasks: FactTask[] = rows.map((r) => ({
       id: r.id,
@@ -1124,9 +1124,9 @@ export class Store {
     const since = await this.pool.query<{ at: Date | null }>('select min(at) as at from task_state_log');
     const open = await this.pool.query<{ n: number }>(
       `select count(*)::int as n from tasks
-       where ($1::text is null or repo = $1) and state = 'pr_ready' and pr_number is not null
+       where ($1::text[] is null or repo = any($1)) and state = 'pr_ready' and pr_number is not null
          and pr_merged_at is null and pr_closed_at is null`,
-      [repo],
+      [repos],
     );
     return {
       tasks,
