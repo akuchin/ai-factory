@@ -1,4 +1,12 @@
-import { NEEDS_PERSON_STATES, type EpicDto, type EpicStoryDto, type TaskDto, type TaskState } from '@ai-factory/shared';
+import {
+  NEEDS_PERSON_STATES,
+  shortAreas,
+  storyWait,
+  type EpicDto,
+  type EpicStoryDto,
+  type TaskDto,
+  type TaskState,
+} from '@ai-factory/shared';
 
 /** The body of POST /api/tasks/:id/epic/action. The factory has no shared type for it. */
 export type EpicAction = 'skip' | 'restart' | 'retry_sync' | 'resolve_sync' | 'replan';
@@ -8,6 +16,14 @@ const ENDED_NO_MERGE: readonly TaskState[] = ['cancelled', 'pr_closed'];
 /** The epic waits for "Restart" or "Skip" of these stories. A failed or stopped story has "Retry" on its own page. */
 export const endedWithoutMerge = (s: EpicStoryDto) =>
   !s.skipped && s.state !== null && ENDED_NO_MERGE.includes(s.state);
+
+export function waitText(story: EpicStoryDto, stories: EpicStoryDto[]): string | null {
+  const wait = storyWait(story, stories);
+  if (!wait) return null;
+  if (wait.kind === 'deps') return `after ${wait.keys.join(', ')}`;
+  if (wait.kind === 'areas') return `area busy: ${wait.by.map((b) => `${shortAreas(b.areas)} (${b.key})`).join('; ')}`;
+  return 'for a free slot';
+}
 
 export function epicProgress(epic: EpicDto) {
   const all = [...epic.stories, ...epic.fixStories];

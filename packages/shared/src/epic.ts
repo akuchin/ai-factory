@@ -1,4 +1,4 @@
-import type { TaskState } from './states';
+import { TASK_STATE_INFO, type TaskState } from './states';
 
 export interface EpicStory {
   /** Unique in the plan. It is a part of the story branch: factory/<issue>-<key>. */
@@ -70,8 +70,13 @@ function findCycle(plan: EpicPlan): string[] | null {
 
 /** "src/db/" and "src/db/store.ts" overlap. */
 export function areasOverlap(a: string[], b: string[]): boolean {
+  return commonAreas(a, b).length > 0;
+}
+
+/** The areas of `a` that overlap an area of `b`. */
+export function commonAreas(a: string[], b: string[]): string[] {
   const norm = (x: string) => x.replace(/^\.?\//, '').replace(/\/+$/, '');
-  return a.some((x) =>
+  return a.filter((x) =>
     b.some((y) => {
       const p = norm(x);
       const q = norm(y);
@@ -129,14 +134,62 @@ export interface StoryRefDto {
   baseBranch: string;
 }
 
-/** A Mermaid graph of the stories. The class of each node is the state group. */
-export function planGraph(stories: (EpicStory & { state?: TaskState | null; skipped?: boolean })[]): string {
+type StoryView = EpicStory & { state?: TaskState | null; skipped?: boolean };
+
+const storyDone = (s: StoryView) => !!s.skipped || s.state === 'merged';
+/** A failed or stopped story keeps its workflow, so it still holds its areas. */
+const storyRunning = (s: StoryView) => !s.skipped && !!s.state && !TASK_STATE_INFO[s.state].final;
+
+export type StoryWait =
+  | { kind: 'deps'; keys: string[] }
+  | { kind: 'areas'; by: { key: string; areas: string[] }[] }
+  /** Nothing in the plan holds the story: the limit of parallel stories, or a blocked epic. */
+  | { kind: 'slot' };
+
+/**
+ * Why a story that did not start waits. null: the story started or is done.
+ * The rules of readyStories, but only against the running stories: a story that can start
+ * before this one is not known here.
+ */
+export function storyWait(story: StoryView, stories: StoryView[]): StoryWait | null {
+  if (story.state || story.skipped) return null;
+  const byKey = new Map(stories.map((s) => [s.key, s]));
+  const deps = story.dependsOn.filter((d) => {
+    const dep = byKey.get(d);
+    return !dep || !storyDone(dep);
+  });
+  if (deps.length) return { kind: 'deps', keys: deps };
+  const by = stories
+    .filter((s) => s.key !== story.key && storyRunning(s))
+    .map((s) => ({ key: s.key, areas: commonAreas(story.areas, s.areas) }))
+    .filter((x) => x.areas.length > 0);
+  if (by.length) return { kind: 'areas', by };
+  return { kind: 'slot' };
+}
+
+/** "crates/ui/src/contrib.rs" -> "contrib.rs". Two names at most, then "+N". */
+export function shortAreas(areas: string[]): string {
+  const names = areas.map((a) => a.replace(/\/+$/, '').split('/').pop() || a);
+  const shown = [...new Set(names)];
+  return shown.length > 2 ? `${shown.slice(0, 2).join(', ')} +${shown.length - 2}` : shown.join(', ');
+}
+
+/**
+ * A Mermaid graph of the stories. The class of each node is the state group.
+ * A dashed arrow goes from a running story to a story that waits for its common area.
+ */
+export function planGraph(stories: StoryView[]): string {
   const id = (k: string) => `s_${k.replace(/-/g, '_')}`;
-  const text = (t: string) => t.replace(/["[\]{}()<>]/g, ' ').trim();
+  const text = (t: string) => t.replace(/["[\]{}()<>|]/g, ' ').trim();
   const lines = ['flowchart TD'];
   for (const s of stories) lines.push(`  ${id(s.key)}["${text(s.key)}: ${text(s.title)}"]`);
   for (const s of stories) for (const d of s.dependsOn) lines.push(`  ${id(d)} --> ${id(s.key)}`);
-  const group = (s: { state?: TaskState | null; skipped?: boolean }) => {
+  for (const s of stories) {
+    const wait = storyWait(s, stories);
+    if (wait?.kind !== 'areas') continue;
+    for (const b of wait.by) lines.push(`  ${id(b.key)} -.->|"${text(shortAreas(b.areas))}"| ${id(s.key)}`);
+  }
+  const group = (s: StoryView) => {
     if (s.skipped) return 'skipped';
     if (!s.state) return null;
     if (s.state === 'merged') return 'merged';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EpicDto, EpicStoryDto } from '@ai-factory/shared';
-import { endedWithoutMerge, epicChip, epicMark, storyLabel, epicProgress, syncBlocked } from '../src/epic';
+import { endedWithoutMerge, epicChip, epicMark, storyLabel, epicProgress, syncBlocked, waitText } from '../src/epic';
 
 const story = (key: string, o: Partial<EpicStoryDto> = {}): EpicStoryDto => ({
   key,
@@ -77,5 +77,22 @@ describe('storyLabel and epicChip', () => {
   it('shows the progress, and the need-you part only when N > 0', () => {
     expect(epicChip({ merged: 3, total: 3, needYou: 0 })).toEqual({ text: 'epic · 3/3 merged', needYou: null });
     expect(epicChip({ merged: 1, total: 4, needYou: 2 })).toEqual({ text: 'epic · 1/4 merged', needYou: '2 need you' });
+  });
+});
+
+describe('waitText', () => {
+  it('tells why a story that did not start waits', () => {
+    const tab = story('tab', { state: 'coding', areas: ['crates/ui/src/contrib.rs', 'crates/ui/src/tabs'] });
+    const status = story('status', {
+      dependsOn: ['item'],
+      areas: ['crates/ui/src/contrib.rs', 'crates/ui/src/status'],
+    });
+    const quick = story('quick', { dependsOn: ['tab'] });
+    const free = story('free', { areas: ['crates/ui/src/notify'] });
+    const all = [tab, story('item', { state: 'merged' }), status, quick, free];
+    expect(waitText(status, all)).toBe('area busy: contrib.rs (tab)');
+    expect(waitText(quick, all)).toBe('after tab');
+    expect(waitText(free, all)).toBe('for a free slot');
+    expect(waitText(tab, all)).toBeNull();
   });
 });

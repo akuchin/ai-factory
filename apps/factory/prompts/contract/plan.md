@@ -21,7 +21,11 @@ Output:
     this text, the epic issue, and the plan, so write all that the story needs.
   - "acceptance": the checks that tell that the story is done.
   - "dependsOn": the keys of the stories that must be merged before this story starts. No cycles.
-  - "areas": the folders or files that the story changes. Two stories with a common area do not run at the same time.
+  - "areas": the folders or files where the story makes large changes. Two stories with a common area do not run
+    at the same time, so each area can make the epic slower. Use the smallest folder or file that contains the change.
+    Do not write a file where the story only adds a few lines: a module list (lib.rs, mod.rs, index.ts), a registry,
+    a route table, a menu, a configuration file, or a shared document (CLAUDE.md, README.md). The factory merges the
+    epic branch into a story PR with a conflict, so small common changes do not need an area.
   The factory refuses a plan.json that is not correct. The plan.md and plan.json must tell the same stories.
 - In the "summary" of result.json, write one or two plain sentences: the number of stories and the order.
 {{#hasComments}}

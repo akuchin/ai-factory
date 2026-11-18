@@ -1647,7 +1647,8 @@ flowchart TD
 - The epic workflow starts the task workflow of a story. It does not use a label and the poller. Workflow ID: `task:<repo>#<epic>/<story_key>`.
 - A story starts when all its `dependsOn` stories are merged into the epic branch.
 - `maxParallelStories` limits the stories that run at the same time. The default is 2. Reason: all stories share the subscription limits.
-- Two stories with the same area do not run at the same time. Reason: the second PR gets a merge conflict after the first merge. A rebase round is not available.
+- Two stories with the same area do not run at the same time. Reason: the second PR gets a large merge conflict after the first merge.
+- An area is a folder or a file with large changes of the story. The plan prompt tells the splitter not to write a file with a few added lines: a module list (`lib.rs`, `mod.rs`, `index.ts`), a registry, a route table, a configuration file, a shared document. Reason: in epic #34 of `dataz`, each story had `lib.rs` or `contrib.rs` in its areas, so 9 stories ran one at a time. A story PR with a conflict gets a code run that merges the epic branch (`maxConflictRounds`), so small common changes are safe.
 - The spec of a story uses `specApproval: auto`. Reason: a person approved the plan and reviews the final PR. If the specs are bad, the setting changes to `questions`.
 - The spec agent of a story gets `/work/in/epic.json`: the plan, its `story_key`, the merged stories (title, PR, "Summary" of the spec), and the running stories with their areas.
 - The spec of a story starts from the epic branch after the merge of its dependencies. So the spec agent sees the real code, also when the plan text is old.
@@ -1684,6 +1685,7 @@ flowchart TD
 ### Dashboard
 
 - The epic page shows the plan, the graph with the state of each story, the progress (`5/9 merged`), the cost, and the time.
+- A story that did not start shows why it waits: `after <keys>` (dependencies that are not merged), `area busy: contrib.rs (table-tab)` (a running story has a common area), or `for a free slot` (`maxParallelStories` or a blocked epic). The graph shows an area wait as a dashed arrow from the running story, with the common areas as the label. The story key has a tooltip with its areas. Reason: the graph had only the dependencies, so a story that waited for an area looked free to start.
 - The cards of "Needs you" and the lanes of "In progress" show each story as a separate card with the mark `epic #N · <key>`. Each card is one action for a person.
 - The "Table" view and the "Done" table group the stories under the row of their epic. The first cell has a gutter of 20px for the chevron, so the titles of all top rows align. A story is one level deeper, with a tree line, and shows its key and no mark. The stories follow the plan order (the task ID order, because the factory creates the story tasks in plan order).
 - The epic row has a button (chevron, `aria-expanded`) that hides and shows its stories. The epic row shows one chip, `epic · 5/9 merged · 2 need you`, on an open and on a closed epic. The counts use all stories of the epic.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { areasOverlap, type EpicPlan, planGraph, planProblems, readyStories } from '@ai-factory/shared';
+import { areasOverlap, type EpicPlan, planGraph, planProblems, readyStories, storyWait } from '@ai-factory/shared';
 import { parsePlan } from '../src/agent/container-agent';
 import { epicPrBody } from '../src/temporal/epic';
 import { summarySection } from '../src/temporal/story';
@@ -100,6 +100,36 @@ describe('epic texts', () => {
     expect(g).toContain('class s_a merged');
     expect(g).toContain('class s_b running');
     expect(g).not.toContain('class s_c');
+  });
+
+  it('ET1b: the graph has a dashed arrow from a running story to a story that waits for its area', () => {
+    const g = planGraph([
+      { ...story('a', [], ['crates/ui/src/contrib.rs', 'crates/ui/src/tabs']), state: 'coding' },
+      story('b', [], ['crates/ui/src/contrib.rs']),
+      story('c', [], ['crates/ui/src/other']),
+    ]);
+    expect(g).toContain('s_a -.->|"contrib.rs"| s_b');
+    expect(g).not.toContain('-.->|"contrib.rs"| s_c');
+  });
+
+  it('ET1c: storyWait tells the dependencies, the busy areas, or a free slot', () => {
+    const a = { ...story('a', [], ['src/db']), state: 'coding' as const };
+    const m = { ...story('m'), state: 'merged' as const };
+    const f = { ...story('f', [], ['src/db/store.ts']), state: 'failed' as const };
+    const b = story('b', ['a']);
+    const c = story('c', ['m'], ['src/db/store.ts']);
+    const d = story('d', ['m'], ['src/ui']);
+    const all = [a, m, f, b, c, d];
+    expect(storyWait(b, all)).toEqual({ kind: 'deps', keys: ['a'] });
+    expect(storyWait(c, all)).toEqual({
+      kind: 'areas',
+      by: [
+        { key: 'a', areas: ['src/db/store.ts'] },
+        { key: 'f', areas: ['src/db/store.ts'] },
+      ],
+    });
+    expect(storyWait(d, all)).toEqual({ kind: 'slot' });
+    expect(storyWait(a, all)).toBeNull();
   });
 
   it('ET2: the summary section ends at the next heading', () => {

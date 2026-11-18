@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { planGraph, type EpicDto, type EpicStoryDto, type TaskDetailDto } from '@ai-factory/shared';
 import { api } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
-import { type EpicAction, endedWithoutMerge, epicProgress, syncBlocked } from '../epic';
+import { type EpicAction, endedWithoutMerge, epicProgress, syncBlocked, waitText } from '../epic';
 import { cost } from '../format';
 import MarkdownBlock from './MarkdownBlock.vue';
 import StateBadge from './StateBadge.vue';
@@ -58,6 +58,10 @@ async function act(action: EpicAction, key?: string) {
     </p>
     <template v-else>
       <MarkdownBlock class="epic-graph" :text="graph" mermaid />
+      <p class="sub small">
+        Solid arrow: the story starts after the merge of the other story. Dashed arrow: the story waits, because a
+        running story changes a common area. Hover a story key to see its areas.
+      </p>
       <table>
         <thead>
           <tr>
@@ -72,7 +76,7 @@ async function act(action: EpicAction, key?: string) {
         </thead>
         <tbody>
           <tr v-for="s in epic.stories" :key="s.key">
-            <td class="mono">
+            <td class="mono" :title="s.areas.length ? `Areas:\n${s.areas.join('\n')}` : 'No areas'">
               <RouterLink v-if="s.taskId" :to="`/tasks/${s.taskId}`">{{ s.key }}</RouterLink>
               <template v-else>{{ s.key }}</template>
             </td>
@@ -81,7 +85,10 @@ async function act(action: EpicAction, key?: string) {
             <td>
               <span v-if="s.skipped" class="badge">skipped</span>
               <StateBadge v-else-if="s.state" :state="s.state" />
-              <span v-else class="sub">waiting</span>
+              <template v-else>
+                <span class="sub">waiting</span>
+                <div class="sub small epic-wait">{{ waitText(s, epic.stories) }}</div>
+              </template>
             </td>
             <td>
               <a v-if="s.prUrl" :href="s.prUrl" target="_blank" rel="noopener">#{{ s.prNumber }} ↗</a>
@@ -205,6 +212,9 @@ async function act(action: EpicAction, key?: string) {
 }
 .epic-graph {
   padding: 6px 0;
+}
+.epic-wait {
+  max-width: 260px;
 }
 .epic-row-actions {
   text-align: right;
