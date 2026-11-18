@@ -7,7 +7,7 @@ import { type Agent, type AgentInput, type AgentResult, agentTraits } from '../a
 import { STOPPED_RUN_ERROR } from '../db/store';
 import { type Redactor, RunEventLog, runLogPath } from '../events/log';
 import type { Runner, WorkspaceSpec } from '../runner/types';
-import type { RunnerPool } from '../runner/pool';
+import type { Lease } from '../runner/pool';
 import { errorMessage, log } from '../util';
 import {
   buildAgentInput,
@@ -52,9 +52,9 @@ async function withRunnerSlot<T>(
   ctx: Context,
   run: RunContext,
   control: RunControl,
-  fn: (runner: Runner) => Promise<T>,
+  fn: (runner: Runner, lease: Lease) => Promise<T>,
 ): Promise<T> {
-  let lease: Awaited<ReturnType<RunnerPool['acquire']>> | null = null;
+  let lease: Lease | null = null;
   try {
     control.emit('factory', { type: 'log', level: 'info', text: `Waiting for a free runner slot.` });
     lease = await pool.acquire(
@@ -65,7 +65,7 @@ async function withRunnerSlot<T>(
         return required === null || r.type === required;
       },
     );
-    return await fn(lease.runner);
+    return await fn(lease.runner, lease);
   } finally {
     await lease?.release();
   }
@@ -124,7 +124,7 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
     const repository = agentTraits(agent).usesRepository ? await prepareRepository(deps, repo, task, emit) : undefined;
     baseSha = repository?.baseSha ?? null;
     const secrets = loadSecrets(deps, repo, base.step, agent, emit);
-    attempt = await withRunnerSlot(deps, ctx, run, control, async (runner) => {
+    attempt = await withRunnerSlot(deps, ctx, run, control, async (runner, lease) => {
       await deps.store.setRunRunner(base.runId, runner.name);
       emit('factory', {
         type: 'run.started',
@@ -148,7 +148,7 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
         volumes: environment?.volumes ?? [],
         docker: environment?.docker ?? false,
       };
-      return executeInWorkspace({
+      const outcome = await executeInWorkspace({
         runner,
         spec,
         agentInput: buildAgentInput(run, inputs, secrets, repository),
@@ -158,6 +158,11 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
         baseSha,
         branch: branchOf(task),
       });
+      if (outcome.error && !control.signal.aborted) {
+        const evicted = await lease.checkPower();
+        if (evicted) return { ...outcome, error: new Error(`${evicted} ${errorMessage(outcome.error)}`) };
+      }
+      return outcome;
     });
   } catch (error) {
     return { ...attempt, baseSha, error };

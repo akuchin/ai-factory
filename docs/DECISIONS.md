@@ -1114,6 +1114,11 @@ Date: 2026-11-18.
 - The `PowerProvider` interface has `state()`, `start()`, and `stop()`. `start()` and `stop()` return when the cloud accepts the request. The caller reads `state()` again.
 - The provider has four states: `stopped`, `starting`, `running`, `stopping`. For Azure, `PowerState/stopped` and `PowerState/deallocated` give `stopped`, and `stopping` and `deallocating` give `stopping`. An unknown Azure state is an error.
 - The runner pool has the states `stopped`, `starting`, `ready`, `stopping`. The pool uses the provider in the story `pool-power`. It stops the VM after `idleMinutes` with no run.
+- The pool starts a stopped VM when a run finds no free slot and the waiting runs are more than the free slots of the VMs that are ready or start now. All waiting runs share one start. The start waits until the provider tells `running` and `health()` is ok. The limit is 5 minutes.
+- A failed or slow start fails all runs that wait for this VM. The pool sets the state `stopped` and calls `stop()`, so a broken VM does not cost money. "Retry" of the task tries again.
+- After `idleMinutes` with no lease and no waiting run, the pool calls `stop()` and waits until the provider tells `stopped`. If `stop()` fails, the VM stays `ready` and the timer starts again.
+- When a run on a powered runner fails and the provider state is not `running`, the run error starts with "The runner VM ... was evicted or stopped". The pool state becomes `stopped`.
+- At the factory start, the factory reads the VM state first. For a VM that does not run, it skips `health()` and the cleanup of old workspaces. The power state stays in memory and is only logged.
 - Login: a service principal with the variables `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and `AZURE_SUBSCRIPTION_ID`. The factory checks them when it makes the provider. The event log hides their values.
 - The role of the service principal can only read, start, and deallocate VMs.
 - AWS EC2 is a planned second provider. It is one more member of the `power` union.
