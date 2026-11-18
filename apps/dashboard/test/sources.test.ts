@@ -53,4 +53,10 @@ describe('dashboard sources', () => {
     const log = vue.find((f) => f.name.endsWith('LogView.vue'))!;
     expect(styleOf(log.text)).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
+
+  it('RunnersView.vue uses useNow(10000) and has no local timer (R5, R6)', () => {
+    const runners = vue.find((f) => f.name.endsWith('RunnersView.vue'))!;
+    expect(runners.text).not.toMatch(/setInterval|clearInterval|onMounted|onBeforeUnmount/);
+    expect(runners.text).toContain('useNow(10000)');
+  });
 });
