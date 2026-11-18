@@ -1458,7 +1458,7 @@ Date: 2026-11-16. Issue: #39.
 
 Date: 2026-11-16. Issue: #43.
 
-- The repeated code of the dashboard is in helpers: `useAsyncAction` (busy and error of an action: `run` sets `busy`, `load` does not, so a live reload does not disable the buttons), `useNow` (the one-second clock), and `errorText` and `taskWorkMs` in `format.ts`. One component, `SpecComment.vue`, shows a spec comment.
+- The repeated code of the dashboard is in helpers: `useAsyncAction` (busy and error of an action: `run` sets `busy`, `load` does not, so a live reload does not disable the buttons), `useNow` (the dashboard clock; the default interval is one second), and `errorText` and `taskWorkMs` in `format.ts`. One component, `SpecComment.vue`, shows a spec comment.
 - A CSS class that two or more `.vue` files use goes to `style.css`. A name must not be in the `<style>` block of two `.vue` files. A class with the same name and a different meaning gets a new name.
 - The log colors are CSS variables (`--log-*`) in `style.css`. The log keeps the last 5,000 events and shows the count of the hidden events.
 - The dashboard has unit tests with Vitest (`apps/dashboard/test/`, environment `node`) for its `.ts` modules. A source test reads the `.vue` files as text and fails when a CSS class is defined in two files again or when `(e as Error).message` comes back.

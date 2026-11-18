@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { ref, watch } from 'vue';
 import type { RunnerDto } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
+import { useNow } from '../composables/useNow';
 import { ago } from '../format';
 
 const runners = ref<RunnerDto[]>([]);
 const { error, load } = useAsyncAction();
-const now = ref(Date.now());
+const now = useNow(10000);
 
 const refresh = () =>
   load(async () => {
@@ -15,15 +16,7 @@ const refresh = () =>
   });
 useChanges(['runners', 'tasks'], refresh);
 // The online state depends on the time of the last heartbeat, so reload it regularly.
-let timer: ReturnType<typeof setInterval>;
-onMounted(
-  () =>
-    (timer = setInterval(() => {
-      now.value = Date.now();
-      void refresh();
-    }, 10000)),
-);
-onBeforeUnmount(() => clearInterval(timer));
+watch(now, () => void refresh());
 </script>
 
 <template>
