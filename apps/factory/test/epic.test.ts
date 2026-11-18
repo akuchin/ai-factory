@@ -114,13 +114,29 @@ describe('epic texts', () => {
       taskUrl: 'http://f/tasks/3',
       planSummary: 'The plan.',
       stories: [
-        { key: 'a', title: 'A | B', prUrl: 'https://github.com/o/r/pull/9', skipped: false },
-        { key: 'b', title: 'B', prUrl: null, skipped: true },
+        {
+          key: 'a',
+          title: 'A | B',
+          prUrl: 'https://github.com/o/r/pull/9',
+          commitUrl: null,
+          taskUrl: 'http://f/tasks/4',
+          skipped: false,
+        },
+        { key: 'b', title: 'B', prUrl: null, commitUrl: null, taskUrl: 'http://f/tasks/5', skipped: true },
+        {
+          key: 'c',
+          title: 'C',
+          prUrl: null,
+          commitUrl: 'https://github.com/o/r/commit/abc',
+          taskUrl: 'http://f/tasks/6',
+          skipped: false,
+        },
       ],
     });
     expect(body).toMatch(/^Closes #7\./);
-    expect(body).toContain('| `a` | A \\| B | https://github.com/o/r/pull/9 |');
-    expect(body).toContain('| `b` | B | skipped |');
+    expect(body).toContain('| [`a`](http://f/tasks/4) | A \\| B | https://github.com/o/r/pull/9 |');
+    expect(body).toContain('| [`b`](http://f/tasks/5) | B | skipped |');
+    expect(body).toContain('| [`c`](http://f/tasks/6) | C | [commit](https://github.com/o/r/commit/abc) |');
   });
 
   it('ET4: the branches and the spec paths of an epic and a story are different', () => {

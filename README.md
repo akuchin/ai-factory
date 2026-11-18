@@ -260,7 +260,10 @@ Add the label `factory-epic` to a large issue. The factory then does this:
 1. The plan agent splits the issue into stories. You review the plan on the epic page, as a spec. **Approve** starts the epic.
 2. The factory creates the branch `factory/epic-<issue>`. Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
 3. The factory merges each story PR into the epic branch. The epic page shows the graph of the stories and their states.
+   A story gets no PR of its own: GitHub shows only the epic branch and the final PR. A story with open blocking findings gets a PR to the epic branch and waits for you (`epic.storyPr`).
 4. When all stories are merged, the factory opens one PR from the epic branch to the default branch. You review and merge it. **Request changes** starts a fix story on the epic branch.
+
+With `epic.autoSplit: true` in `.ai-factory/pipeline.yaml`, the label `factory` is enough: the plan agent decides. One story: a usual task. More stories: an epic.
 
 If a story ends with no merge, or the default branch has a conflict with the epic branch, the epic waits in **Epic blocked**. Select **Restart**, **Skip**, **Retry sync**, **Resolve by agent**, or **Replan** on the epic page. See [docs/PIPELINE.md](docs/PIPELINE.md#epics).
 

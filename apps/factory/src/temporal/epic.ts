@@ -7,7 +7,7 @@ import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { specPathFor } from '../pipeline/load';
 import { errorMessage, log } from '../util';
-import { epicBranchFor, type Deps, repoOf, requireTask, type Task, taskUrl } from './deps';
+import { branchOf, epicBranchFor, type Deps, repoOf, requireTask, type Task, taskUrl } from './deps';
 import { answerReviews } from './pull-request';
 import { publishStatus } from './status';
 import { summarySection } from './story';
@@ -159,25 +159,112 @@ export async function mergeStory(
     });
     if (!r.merged) return { merged: false, conflict: `${pr.settings.repo}#${pr.number}: ${r.reason}` };
     log('epic', `task ${task.id}: merged ${pr.settings.repo}#${pr.number} into ${task.baseBranch}.`);
+    await deleteQuietly(deps, task, pr.settings, branchOf(task));
   }
   await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
   return { merged: true, note: `The factory merged the PR into ${task.baseBranch}.` };
+}
+
+/**
+ * epic.storyPr "on_problem": the story has no PR. The factory merges its branch of the mirror into the epic branch
+ * with one squash commit and pushes the epic branch. A push of another story between the read and the push fails the
+ * lease, and the next attempt reads the epic branch again.
+ */
+export async function mergeStoryBranch(
+  deps: Deps,
+  input: { taskId: number },
+): Promise<{ merged: true; note: string } | { merged: false; conflict: string }> {
+  const { config, store, mirror, github } = deps;
+  const task = await requireTask(store, input.taskId);
+  if (!github.write || !usesRepository(deps, task) || !task.baseBranch) {
+    await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
+    return { merged: true, note: 'Simulated merge into the epic branch.' };
+  }
+  const repo = repoOf(config, task.repo);
+  const branch = branchOf(task);
+  const withBranches = await store.listTaskRepos(task.id);
+  const parts = targets(deps, task).filter((t) => t.key === null || withBranches.some((w) => w.repo === t.key));
+  const commits: { t: (typeof parts)[number]; base: string; sha: string }[] = [];
+  for (const t of parts) {
+    const base = await mirror.fetchBranch(t.settings, task.baseBranch);
+    if (!base) return { merged: false, conflict: `${t.settings.repo}: the branch ${task.baseBranch} does not exist.` };
+    if (!(await mirror.tip(t.settings.repo, branch))) continue;
+    const r = await mirror.squashCommit(t.settings.repo, {
+      baseRef: originRef(task.baseBranch),
+      branch,
+      message: `${task.title}\n\nStory ${task.storyKey} of the epic #${task.issueNumber}.\nTask page: ${taskUrl(config, task.id)}`,
+      author: repo.gitAuthor ?? config.gitAuthor,
+    });
+    if ('conflict' in r) return { merged: false, conflict: `${t.settings.repo}: ${r.conflict}` };
+    commits.push({ t, base, sha: r.sha });
+  }
+  for (const c of commits) {
+    await mirror.setBranch(c.t.settings.repo, task.baseBranch, c.sha);
+    await mirror.push(c.t.settings, task.baseBranch, c.base);
+    log(
+      'epic',
+      `task ${task.id}: merged ${branch} into ${task.baseBranch} of ${c.t.settings.repo} as ${shortSha(c.sha)}.`,
+    );
+  }
+  const main = commits.find((c) => c.t.key === null);
+  if (main) await store.setMergedSha(task.id, main.sha);
+  await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
+  return { merged: true, note: `The factory merged the story into ${task.baseBranch} with no PR.` };
+}
+
+async function deleteQuietly(deps: Deps, task: Task, settings: RepoSettings, branch: string): Promise<void> {
+  try {
+    await deps.github.deleteBranch(settings, branch);
+  } catch (err) {
+    log('github', `task ${task.id}: cannot delete ${branch} of ${settings.repo}: ${errorMessage(err)}`);
+  }
+}
+
+/** After the merge of the final PR: the epic branch and each story branch that the factory pushed. */
+export async function cleanupEpic(deps: Deps, input: { taskId: number }): Promise<void> {
+  const { store, github } = deps;
+  const task = await requireTask(store, input.taskId);
+  if (!github.write || !usesRepository(deps, task)) return;
+  const stories = await store.listStories(task.id);
+  for (const t of targets(deps, task)) {
+    await deleteQuietly(deps, task, t.settings, epicBranchFor(task.issueNumber));
+    for (const s of stories) {
+      if (s.prNumber !== null || s.withPrs.some((p) => p.repo === t.settings.repo)) {
+        await deleteQuietly(deps, task, t.settings, branchOf(s));
+      }
+    }
+  }
+}
+
+export interface EpicPrStory {
+  key: string;
+  title: string;
+  prUrl: string | null;
+  /** The squash commit of a story with no PR. */
+  commitUrl: string | null;
+  taskUrl: string;
+  skipped: boolean;
 }
 
 export function epicPrBody(p: {
   issueNumber: number;
   taskUrl: string;
   planSummary: string | null;
-  stories: { key: string; title: string; prUrl: string | null; skipped: boolean }[];
+  stories: EpicPrStory[];
 }): string {
+  const where = (s: EpicPrStory) => {
+    if (s.skipped) return 'skipped';
+    if (s.prUrl) return s.prUrl;
+    return s.commitUrl ? `[commit](${s.commitUrl})` : 'not merged';
+  };
   const rows = p.stories.map(
-    (s) => `| \`${s.key}\` | ${s.title.replace(/\|/g, '\\|')} | ${s.skipped ? 'skipped' : (s.prUrl ?? 'no PR')} |`,
+    (s) => `| [\`${s.key}\`](${s.taskUrl}) | ${s.title.replace(/\|/g, '\\|')} | ${where(s)} |`,
   );
   return [
     `Closes #${p.issueNumber}.`,
     `Epic page: ${p.taskUrl}`,
     ...(p.planSummary ? [`## Plan\n\n${p.planSummary}`] : []),
-    `## Stories\n\nEach story had its own spec, review, and QA. Review this PR story by story.\n\n| Story | Title | PR |\n| --- | --- | --- |\n${rows.join('\n')}`,
+    `## Stories\n\nEach story had its own spec, review, and QA. Review this PR story by story: each story is one commit.\n\n| Story | Title | Change |\n| --- | --- | --- |\n${rows.join('\n')}`,
     '---\nOpened by AI Factory.',
   ].join('\n\n');
 }
@@ -190,10 +277,12 @@ export async function openEpicPr(
   const { config, store, mirror, github } = deps;
   const task = await requireTask(store, input.taskId);
   const branch = epicBranchFor(task.issueNumber);
-  const stories = (await store.listStories(task.id)).map((s) => ({
+  const stories: EpicPrStory[] = (await store.listStories(task.id)).map((s) => ({
     key: s.storyKey,
     title: s.title,
     prUrl: s.prUrl,
+    commitUrl: s.mergedSha ? `https://github.com/${task.repo}/commit/${s.mergedSha}` : null,
+    taskUrl: taskUrl(config, s.id),
     skipped: s.storySkipped,
   }));
   if (!github.write || !usesRepository(deps, task)) {
@@ -264,7 +353,9 @@ export async function openEpicPr(
     await answerReviews(deps, task, main.number, {
       prRound: input.prRound,
       draft: false,
-      summaries: fix?.prUrl ? [`The fix story \`${fix.key}\` is merged into ${branch}: ${fix.prUrl}`] : [],
+      summaries: fix
+        ? [`The fix story \`${fix.key}\` is merged into ${branch}: ${fix.prUrl ?? fix.commitUrl ?? fix.taskUrl}`]
+        : [],
     });
   }
   return { note: `Final PR ${opened.join(', ')}.` };

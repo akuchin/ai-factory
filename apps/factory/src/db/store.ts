@@ -55,6 +55,8 @@ export interface Task {
   storySkipped: boolean;
   /** null: the default branch. */
   baseBranch: string | null;
+  /** A story that the factory merged with no PR: its commit on the epic branch. */
+  mergedSha: string | null;
   repo: string;
   issueNumber: number;
   title: string;
@@ -1200,6 +1202,19 @@ export class Store {
     await this.notify('tasks');
   }
 
+  async setMergedSha(taskId: number, sha: string): Promise<void> {
+    await this.pool.query('update tasks set merged_sha = $2, updated_at = now() where id = $1', [taskId, sha]);
+    await this.notify('tasks');
+  }
+
+  /** epic.autoSplit: the plan step of a task found more than one story. */
+  async makeEpic(taskId: number): Promise<void> {
+    await this.pool.query(`update tasks set kind = 'epic', updated_at = now() where id = $1 and kind = 'task'`, [
+      taskId,
+    ]);
+    await this.notify('tasks');
+  }
+
   async setBaseBranch(taskId: number, branch: string): Promise<void> {
     await this.pool.query('update tasks set base_branch = $2, updated_at = now() where id = $1', [taskId, branch]);
     await this.notify('tasks');
@@ -1290,6 +1305,7 @@ function toTask(r: TaskRow): Task {
     story: r.story,
     storySkipped: r.story_skipped,
     baseBranch: r.base_branch,
+    mergedSha: r.merged_sha,
     repo: r.repo,
     issueNumber: r.issue_number,
     title: r.title,
@@ -1421,6 +1437,7 @@ interface TaskRow {
   story: EpicStory | null;
   story_skipped: boolean;
   base_branch: string | null;
+  merged_sha: string | null;
   repo: string;
   issue_number: number;
   title: string;

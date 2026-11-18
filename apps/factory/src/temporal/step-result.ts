@@ -69,6 +69,8 @@ export async function persistResult(
     /** The PR round of a code run with the PR review. */
     prReviewRound?: number | null;
     prRound?: number;
+    /** The plan of a split check with one story is not saved: the task stays a task and writes its spec. */
+    splitCheck?: boolean;
     emit: Emit;
   },
 ): Promise<SavedResult> {
@@ -85,7 +87,9 @@ export async function persistResult(
 
   let saved: Omit<SavedResult, 'findings'> = { specVersion: undefined, mermaidErrors: [], questions: null };
   const specFile = result.outputs[step.role === 'plan' ? 'out/plan.md' : 'out/spec.md'];
-  if (result.outcome === 'succeeded' && writesSpec(step.role) && specFile) {
+  const oneStory = p.splitCheck && (result.plan?.stories.length ?? 0) <= 1;
+  if (oneStory) emit('factory', { type: 'log', level: 'info', text: 'The plan has one story. The task stays a task.' });
+  if (result.outcome === 'succeeded' && writesSpec(step.role) && specFile && !oneStory) {
     // The plan has no open questions: a person always reviews it.
     const questionsFile = step.role === 'plan' ? enc.encode('[]') : result.outputs['out/questions.json'];
     saved = await saveSpecOutput(deps, {

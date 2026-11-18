@@ -18,6 +18,8 @@ export class GitError extends Error {
     message: string,
     readonly args: string[],
     readonly exitCode: number | null,
+    /** "git merge-tree" writes the conflicts to stdout. */
+    readonly stdout = '',
   ) {
     super(message);
     this.name = 'GitError';
@@ -85,7 +87,7 @@ export class GitMirror {
       child.on('error', (e) => reject(new GitError(`Cannot start git: ${e.message}`, args, null)));
       child.on('close', (code) => {
         if (code === 0) resolve(out.trim());
-        else reject(new GitError(`git ${args[0]} failed (exit code ${code}): ${err.trim()}`, args, code));
+        else reject(new GitError(`git ${args[0]} failed (exit code ${code}): ${err.trim()}`, args, code, out));
       });
     });
   }
@@ -149,6 +151,40 @@ export class GitMirror {
   setBranch(repo: string, branch: string, sha: string): Promise<void> {
     return this.serial(repo, async () => {
       await this.git(this.path(repo), ['update-ref', `refs/heads/${branch}`, sha]);
+    });
+  }
+
+  /**
+   * One commit on top of the base ref with the result of a three-way merge of the branch. The mirror has no work tree,
+   * so this uses "git merge-tree --write-tree" (Git 2.38 or later). It moves no ref.
+   */
+  squashCommit(
+    repo: string,
+    c: { baseRef: string; branch: string; message: string; author: { name: string; email: string } },
+  ): Promise<{ sha: string } | { conflict: string }> {
+    return this.serial(repo, async () => {
+      const dir = this.path(repo);
+      const base = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
+      let tree: string;
+      try {
+        const out = await this.git(dir, ['merge-tree', '--write-tree', '--name-only', base, `refs/heads/${c.branch}`]);
+        tree = out.split('\n')[0] ?? '';
+      } catch (err) {
+        if (err instanceof GitError && err.exitCode === 1) {
+          // stdout: the tree, the conflicted files, an empty line, and the messages.
+          const files = (err.stdout.split('\n\n')[0] ?? '').split('\n').slice(1).filter(Boolean);
+          return { conflict: `a merge conflict in ${files.slice(0, 5).join(', ') || 'some files'}` };
+        }
+        throw err;
+      }
+      const who = {
+        GIT_AUTHOR_NAME: c.author.name,
+        GIT_AUTHOR_EMAIL: c.author.email,
+        GIT_COMMITTER_NAME: c.author.name,
+        GIT_COMMITTER_EMAIL: c.author.email,
+      };
+      const sha = await this.git(dir, ['commit-tree', tree, '-p', base, '-F', '-'], who, `${c.message}\n`);
+      return { sha };
     });
   }
 

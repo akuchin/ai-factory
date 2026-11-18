@@ -1642,3 +1642,26 @@ Date: 2026-11-17.
 - A story sets no label and writes no comment on the epic issue. The epic page shows the stories. The Reports page does not count the stories: the epic is the unit of the lead time.
 - The GitHub client can send two more write requests: `PUT .../pulls/{pull_number}/merge` and `POST .../merges`.
 - With the simulated agent, an epic works with no repository: the merges, the sync, and the final PR are simulated. With a real agent, an epic needs `github.write: true`.
+
+### Less noise on GitHub, and the automatic split
+
+Date: 2026-11-18. Status: implemented.
+
+The problem: each story PR sends a notification to each watcher of the repository, starts CI, and leaves a branch. No person reads a story PR: the agents review it and the factory merges it. A person reviews the final PR.
+
+Decision: `epic.storyPr`, default `on_problem`.
+
+- A story with no open blocking findings gets no PR. The factory makes one squash commit from the story branch of the mirror on top of the epic branch (`git merge-tree --write-tree`, Git 2.38 or later) and pushes the epic branch with a lease. The story branch does not go to GitHub. `tasks.merged_sha` keeps the commit (migration `0015`).
+- A merge conflict starts the conflict round of the story, as with a PR.
+- A story with open blocking findings after the round limit gets a PR to the epic branch and waits for a person, as a draft task.
+- The final PR lists each story with a link to its task page and its commit or PR.
+- `always` keeps a PR for each story.
+- After the merge of the final PR, the factory deletes the epic branch and the story branches that it pushed. The GitHub client can send `DELETE .../git/refs/{ref}`, only for a branch that starts with `factory/`.
+
+Decision: `epic.autoSplit`, default `false`.
+
+- The problem: a person must select the label `factory` or `factory-epic` before the work is known.
+- With `true`, a task with the label `factory` first runs the step `plan` in the mode `split`. The prompt tells the agent to write one story when one PR is enough.
+- One story: the factory does not save the plan, and the task continues as usual with its spec step.
+- More stories: the task becomes an epic (`tasks.kind`), and the same workflow continues with the epic steps (`runEpic`). The plan of the split run is the first plan version for the review.
+- Cost: one more plan run for each task. Reason for the default `false`: first collect how well the plan step splits the tasks with the label `factory-epic`.

@@ -207,6 +207,7 @@ export function buildAgentInput(
     prReview: c.prReview,
     prTests: c.prTests,
     epic: c.epic,
+    ...(run.input.specMode === 'split' ? { splitCheck: true } : {}),
     secrets,
     repository,
   };

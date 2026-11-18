@@ -2,7 +2,13 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { DefaultLogger, Runtime, Worker } from '@temporalio/worker';
-import { defaultPipeline, type EpicPlan, type Pipeline, type TaskState } from '@ai-factory/shared';
+import {
+  DEFAULT_EPIC_SETTINGS,
+  defaultPipeline,
+  type EpicPlan,
+  type Pipeline,
+  type TaskState,
+} from '@ai-factory/shared';
 import type { StepInput, StepResult } from '../src/temporal/activities';
 import {
   approveSpecSignal,
@@ -11,6 +17,7 @@ import {
   epicActionSignal,
   epicWorkflow,
   prEventSignal,
+  taskWorkflow,
 } from '../src/temporal/workflows';
 
 let env: TestWorkflowEnvironment;
@@ -44,6 +51,8 @@ interface Opts {
   mergeConflicts?: Record<string, number>;
   /** The code step of the story fails for good: the harness cancels the story. */
   cancelStory?: string;
+  /** Start taskWorkflow, as the label "factory" does. With epic.autoSplit the plan run decides. */
+  asTask?: boolean;
   syncConflicts?: number;
 }
 
@@ -52,6 +61,10 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
   const states: { taskId: number; state: TaskState; step: string | null }[] = [];
   const calls: StepInput[] = [];
   const merges: number[] = [];
+  const mergeKinds: string[] = [];
+  const prsOpened: number[] = [];
+  const cleanups: number[] = [];
+  const madeEpic: number[] = [];
   const syncs: number[] = [];
   const epicPrs: number[] = [];
   const fixes: number[] = [];
@@ -74,6 +87,16 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     return { key, taskId: id, workflowId: `wf-${taskQueue}/${key}` };
   };
 
+  const merge = (i: { taskId: number }) => {
+    const key = keyOf.get(i.taskId) ?? '';
+    if ((mergeConflicts[key] ?? 0) > 0) {
+      mergeConflicts[key] = (mergeConflicts[key] ?? 0) - 1;
+      return { merged: false as const, conflict: 'conflict' };
+    }
+    merges.push(i.taskId);
+    return { merged: true as const, note: 'merged' };
+  };
+
   const worker = await Worker.create({
     connection: env.nativeConnection,
     taskQueue,
@@ -91,13 +114,19 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
         if (input.step.role === 'plan') {
           planVersion++;
           plans[planVersion] = planVersion > 1 && opts.replan ? opts.replan : (opts.plan ?? { stories: [] });
-          return { ...ok, specVersion: planVersion, mermaidErrors: 0, openQuestions: null };
+          const stories = plans[planVersion]?.stories.length ?? 0;
+          // A split check with one story saves no plan version.
+          if (input.specMode === 'split' && stories <= 1) {
+            planVersion--;
+            return { ...ok, planStories: stories };
+          }
+          return { ...ok, specVersion: planVersion, mermaidErrors: 0, openQuestions: null, planStories: stories };
         }
         if (input.step.role === 'spec') {
           specVersions[input.taskId] = (specVersions[input.taskId] ?? 0) + 1;
           return { ...ok, specVersion: specVersions[input.taskId], mermaidErrors: 0 };
         }
-        if (input.step.role === 'code' && keyOf.get(input.taskId) === opts.cancelStory) {
+        if (input.step.role === 'code' && opts.cancelStory && keyOf.get(input.taskId) === opts.cancelStory) {
           return { ...ok, outcome: 'failed', error: 'boom' };
         }
         return ok;
@@ -117,17 +146,23 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
         }
         return { conflict: null };
       },
-      async openPullRequest() {
+      async openPullRequest(i: { taskId: number }) {
+        prsOpened.push(i.taskId);
         return { note: 'pr' };
       },
+      async mergeStoryBranch(i: { taskId: number }) {
+        mergeKinds.push('branch');
+        return merge(i);
+      },
       async mergeStory(i: { taskId: number }) {
-        const key = keyOf.get(i.taskId) ?? '';
-        if ((mergeConflicts[key] ?? 0) > 0) {
-          mergeConflicts[key] = (mergeConflicts[key] ?? 0) - 1;
-          return { merged: false, conflict: 'conflict' };
-        }
-        merges.push(i.taskId);
-        return { merged: true, note: 'merged' };
+        mergeKinds.push('pr');
+        return merge(i);
+      },
+      async cleanupEpic(i: { taskId: number }) {
+        cleanups.push(i.taskId);
+      },
+      async makeEpic(i: { taskId: number }) {
+        madeEpic.push(i.taskId);
       },
       async openEpicPr(i: { prRound: number }) {
         epicPrs.push(i.prRound);
@@ -159,7 +194,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
   const workflowId = `wf-${taskQueue}`;
   const epicStates = () => states.filter((s) => s.taskId === EPIC_ID);
   const result = await worker.runUntil(async () => {
-    const handle = await env.client.workflow.start(epicWorkflow, {
+    const handle = await env.client.workflow.start(opts.asTask ? taskWorkflow : epicWorkflow, {
       taskQueue,
       workflowId,
       args: [{ taskId: EPIC_ID }],
@@ -186,8 +221,10 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       waitStory: (key, s) =>
         waitFor(`State ${s} of ${key}`, () => states.some((x) => x.taskId === ids.get(key) && x.state === s)),
     };
-    await driver.waitEpic('spec_review');
-    await driver.approve(1);
+    if (!opts.asTask || (opts.plan?.stories.length ?? 0) > 1) {
+      await driver.waitEpic('spec_review');
+      await driver.approve(1);
+    }
     if (drive) await drive(driver);
     return handle.result();
   });
@@ -203,6 +240,10 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     fixes,
     skips,
     ids,
+    mergeKinds,
+    prsOpened,
+    cleanups,
+    madeEpic,
   };
 }
 
@@ -244,7 +285,7 @@ describe('epic workflow', () => {
       stories: [story('a', [], ['src/db']), story('b', [], ['src/db/store.ts']), story('c', [], ['src/cli'])],
     };
     const r = await runEpic(
-      { plan, pipeline: { epic: { maxParallelStories: 3, storySpecApproval: 'auto', maxConflictRounds: 2 } } },
+      { plan, pipeline: { epic: { ...DEFAULT_EPIC_SETTINGS, maxParallelStories: 3 } } },
       async (h) => {
         await h.waitEpic('pr_ready');
         await h.merged();
@@ -337,5 +378,67 @@ describe('epic workflow', () => {
     });
     expect(r.result).toEqual({ merged: false, cancelled: true, stories: 1 });
     expect(r.states.some((s) => s.taskId === r.ids.get('a') && s.state === 'cancelled')).toBe(true);
+  }, 60_000);
+
+  it('E9: with storyPr "on_problem" a story gets no PR, and the factory merges its branch', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
+    expect(r.mergeKinds).toEqual(['branch']);
+    expect(r.prsOpened).toEqual([]);
+    expect(r.cleanups).toEqual([EPIC_ID]);
+  }, 60_000);
+
+  it('E10: with storyPr "always" each story has a PR', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic(
+      { plan, pipeline: { epic: { ...DEFAULT_EPIC_SETTINGS, storyPr: 'always' } } },
+      async (h) => {
+        await h.waitEpic('pr_ready');
+        await h.merged();
+      },
+    );
+    expect(r.mergeKinds).toEqual(['pr']);
+    expect(r.prsOpened).toEqual([r.ids.get('a')]);
+  }, 60_000);
+
+  it('E11: autoSplit with one story keeps the task a task', async () => {
+    const r = await runEpic(
+      {
+        asTask: true,
+        plan: { stories: [story('a')] },
+        pipeline: { epic: { ...DEFAULT_EPIC_SETTINGS, autoSplit: true } },
+      },
+      async (h) => {
+        await h.waitEpic('spec_review');
+        await h.approve(1);
+        await h.waitEpic('pr_ready');
+        await h.merged();
+      },
+    );
+    expect(r.madeEpic).toEqual([]);
+    expect(r.calls.map((c) => c.step.role).sort()).toEqual(['code', 'plan', 'qa', 'review', 'spec']);
+    expect(r.calls[0]?.specMode).toBe('split');
+    expect(r.result).toMatchObject({ merged: true });
+  }, 60_000);
+
+  it('E12: autoSplit with more stories makes the task an epic, and the plan goes to review', async () => {
+    const r = await runEpic(
+      {
+        asTask: true,
+        plan: { stories: [story('a'), story('b', ['a'])] },
+        pipeline: { epic: { ...DEFAULT_EPIC_SETTINGS, autoSplit: true } },
+      },
+      async (h) => {
+        await h.waitEpic('pr_ready');
+        await h.merged();
+      },
+    );
+    expect(r.madeEpic).toEqual([EPIC_ID]);
+    expect(r.calls.filter((c) => c.step.role === 'plan')).toHaveLength(1);
+    expect(r.order).toEqual(['a', 'b']);
+    expect(r.result).toMatchObject({ merged: true });
   }, 60_000);
 });

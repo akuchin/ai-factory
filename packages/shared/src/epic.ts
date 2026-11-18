@@ -107,6 +107,8 @@ export interface EpicStoryDto extends EpicStory {
   skipped: boolean;
   prNumber: number | null;
   prUrl: string | null;
+  /** A story that the factory merged with no PR: its commit on the epic branch. */
+  mergedSha: string | null;
   costUsd: number;
 }
 

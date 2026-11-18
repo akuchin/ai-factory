@@ -84,6 +84,8 @@ export interface AgentInput {
   prReview?: PrReviewInput | null;
   /** QA step of a PR round: the remarks of the kind "test". Each one is a required test case. */
   prTests?: PrTestCase[] | null;
+  /** Plan step of a task with epic.autoSplit: one story keeps the task a task. */
+  splitCheck?: boolean;
   /** A story, and a plan run after the start of the epic: the plan and the state of each story. */
   epic?: unknown;
   /** Code step: the check of the project. The agent can run it. The factory runs its own copy after the run. */

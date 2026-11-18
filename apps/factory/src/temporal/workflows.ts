@@ -102,6 +102,9 @@ const {
   startEpic,
   syncEpic,
   mergeStory,
+  mergeStoryBranch,
+  cleanupEpic,
+  makeEpic,
   openEpicPr,
   createFixStory,
   createSyncStory,
@@ -304,12 +307,16 @@ function createRuntime(taskId: number) {
     firstMode: SpecMode,
     step: PipelineStep = pipeline.spec,
     instruction: string | null = null,
+    /** The split check of a task already wrote the first plan version. */
+    first: StepResult | null = null,
   ): Promise<{ version: number; by: SpecApprovalKind }> {
     let mode = firstMode;
+    let given = first;
     let autoFix = false;
     const what = step.role === 'plan' ? 'Plan' : 'Spec';
     for (;;) {
-      const r = await runOne(step, { specMode: mode, ...(instruction ? { instruction } : {}) });
+      const r = given ?? (await runOne(step, { specMode: mode, ...(instruction ? { instruction } : {}) }));
+      given = null;
       const version = r.specVersion ?? 0;
       // A Mermaid error starts one more run automatically, one time for each version that a person did not see.
       if ((r.mermaidErrors ?? 0) > 0 && !autoFix) {
@@ -474,6 +481,21 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       : pipeline;
     const maxConflictRounds = pipeline.epic?.maxConflictRounds ?? DEFAULT_EPIC_SETTINGS.maxConflictRounds;
 
+    if (pipeline.epic?.autoSplit && !input.story) {
+      const split = await runOne(pipeline.plan ?? defaultPlanStep(pipeline.spec.agent), { specMode: 'split' });
+      if ((split.planStories ?? 1) > 1) {
+        await makeEpic({ taskId });
+        const r = await runEpic(w, taskId, pipeline, split);
+        return {
+          draft: false,
+          rounds: 0,
+          openFindings: 0,
+          merged: r.merged,
+          ...(r.cancelled ? { cancelled: true } : {}),
+        };
+      }
+    }
+
     let specMode: SpecMode = 'new';
     let specChanges = 0;
     let instruction: string | null = null;
@@ -569,11 +591,12 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         merged,
         prRounds: rt.prRound,
       });
-      const pr = await w.publishPr(draft, allFindings);
+      // A story with no PR: the factory merges its branch. A draft story gets a PR and waits for a person.
+      const noPr = input.story && !draft && (pipeline.epic?.storyPr ?? DEFAULT_EPIC_SETTINGS.storyPr) === 'on_problem';
+      const pr = noPr ? { note: '', ended: undefined } : await w.publishPr(draft, allFindings);
 
-      // A draft story waits for a person, as a draft task. The person can merge it on GitHub.
       if (input.story && !draft && !pr.ended) {
-        const m = await guarded('merge', () => mergeStory({ taskId }));
+        const m = await guarded('merge', () => (noPr ? mergeStoryBranch({ taskId }) : mergeStory({ taskId })));
         if (m.merged) {
           await setState('merged', null, { note: m.note });
           return result(true);
@@ -588,7 +611,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         }
         conflictRounds++;
         mergeConflict =
-          `The PR of this story cannot merge into the base branch (${m.conflict}). Other stories of the epic ` +
+          `The story cannot merge into the base branch (${m.conflict}). Other stories of the epic ` +
           'changed the base branch. First merge the base branch into the task branch with "git merge origin/<base>" ' +
           '(the base is in the prompt) and resolve each conflict. Keep the behavior of the spec and of the merged stories.';
         needSpec = false;
@@ -644,8 +667,27 @@ interface StoryRef {
  * the epic branch to the default branch. See "Epics" in docs/DECISIONS.md.
  */
 export async function epicWorkflow(input: TaskWorkflowInput): Promise<EpicWorkflowResult> {
-  const { taskId } = input;
-  const w = createRuntime(taskId);
+  const w = createRuntime(input.taskId);
+  try {
+    await w.setState('queued', null);
+    const pipeline = await w.loadTaskPipeline();
+    return await runEpic(w, input.taskId, pipeline, null);
+  } catch (err) {
+    if (!(err instanceof TaskCancelled)) throw err;
+    await w.cancelled();
+    return { merged: false, cancelled: true, stories: 0 };
+  }
+}
+
+type Runtime = ReturnType<typeof createRuntime>;
+
+/** `first`: the plan run of the split check of a task. null: the epic starts with a new plan run. */
+async function runEpic(
+  w: Runtime,
+  taskId: number,
+  pipeline: Pipeline,
+  first: StepResult | null,
+): Promise<EpicWorkflowResult> {
   const { rt, setState, waitFor, guarded } = w;
   let action: EpicAction | null = null;
   setHandler(epicActionSignal, (a) => {
@@ -700,8 +742,6 @@ export async function epicWorkflow(input: TaskWorkflowInput): Promise<EpicWorkfl
   }
 
   try {
-    await setState('queued', null);
-    const pipeline = await w.loadTaskPipeline();
     const planStep = pipeline.plan ?? defaultPlanStep(pipeline.spec.agent);
     const settings = pipeline.epic ?? DEFAULT_EPIC_SETTINGS;
     const planPipeline: Pipeline = { ...pipeline, specApproval: 'manual' };
@@ -711,7 +751,7 @@ export async function epicWorkflow(input: TaskWorkflowInput): Promise<EpicWorkfl
       plan = started.plan;
       for (const s of started.stories) refs.set(s.key, s);
     };
-    await applyPlan((await w.specStage(planPipeline, 'new', planStep)).version);
+    await applyPlan((await w.specStage(planPipeline, 'new', planStep, null, first)).version);
 
     const done = new Set<string>();
     const startedKeys = new Set<string>();
@@ -806,7 +846,10 @@ export async function epicWorkflow(input: TaskWorkflowInput): Promise<EpicWorkfl
     for (;;) {
       const pr = await guarded('pr', () => openEpicPr({ taskId, prRound: rt.prRound }));
       const next = await w.followPr(pipeline, pr.note, pr.ended ? { kind: pr.ended } : null);
-      if ('end' in next) return { merged: next.end === 'merged', stories: plan.stories.length };
+      if ('end' in next) {
+        if (next.end === 'merged') await cleanupEpic({ taskId });
+        return { merged: next.end === 'merged', stories: plan.stories.length };
+      }
       await w.nextPrRound(pipeline, next.reviewIds);
       const prRound = rt.prRound;
       const reviewIds = next.reviewIds;

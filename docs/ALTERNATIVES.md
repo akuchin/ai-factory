@@ -430,4 +430,8 @@ Date: 2026-11-17. The selected design is in "Epics" in `docs/DECISIONS.md`.
 - New tables for the epics and the stories. Not selected: a story is a task with a base branch. The rows in `tasks` give the runs, the logs, the spec review, and the buttons with no new code.
 - A merge commit for a story PR. Not selected: a squash merge gives one commit for each story on the epic branch. A person merges the final PR with a merge commit, so the default branch keeps the stories.
 - A poll of the story states from the database in the epic workflow. Not selected: a child workflow gives its result to the parent with no timer and no query.
+- A PR for each story (now `epic.storyPr: always`). Not the default: the notifications, the CI runs, and the branches on GitHub for PRs that no person reads.
+- The merge API of GitHub for a story with no PR. Not selected: the story branch must then go to GitHub, and the result is a merge commit, not one squash commit.
+- The setting "Automatically delete head branches" of the repository. Not selected as the only way: it does not delete a branch with no PR, and the factory cannot check the setting. The factory deletes its branches itself.
+- An epic for each task. Not selected: one more plan run and one more review for a small task. `epic.autoSplit` lets the plan step decide, with no review for one story.
 - An integration step of the factory for a sync conflict. Not selected: a sync story is a usual story with a fixed text, and the code step, the review, and the QA check the merge.

@@ -78,4 +78,35 @@ describe('GitMirror', () => {
     await expect(commit(m, 'factory/2')).rejects.toBeInstanceOf(GitError);
     rmSync(m.path('o/r'), { recursive: true });
   });
+
+  it('T6: squashCommit puts the change of a branch on top of the base in one commit, or reports a conflict', async () => {
+    const dir = mirror.path(R.repo);
+    const file = (branch: string, baseRef: string, path: string, content: string) =>
+      mirror.commitFile(R.repo, { branch, baseRef, path, content, message: `${branch}: ${path}`, author });
+    await file('factory/epic-9', 'refs/remotes/origin/main', 'a.txt', 'one\n');
+    g(dir, 'update-ref', 'refs/remotes/origin/factory/epic-9', g(dir, 'rev-parse', 'refs/heads/factory/epic-9'));
+    await file('factory/9-x', 'refs/remotes/origin/factory/epic-9', 'b.txt', 'x\n');
+    await file('factory/9-x', 'refs/remotes/origin/factory/epic-9', 'c.txt', 'x\n');
+    await file('factory/epic-9', 'refs/remotes/origin/main', 'd.txt', 'other story\n');
+    g(dir, 'update-ref', 'refs/remotes/origin/factory/epic-9', g(dir, 'rev-parse', 'refs/heads/factory/epic-9'));
+
+    const r = await mirror.squashCommit(R.repo, {
+      baseRef: 'refs/remotes/origin/factory/epic-9',
+      branch: 'factory/9-x',
+      message: 'Story x',
+      author,
+    });
+    if (!('sha' in r)) throw new Error(r.conflict);
+    expect(g(dir, 'rev-list', '--count', `refs/remotes/origin/factory/epic-9..${r.sha}`)).toBe('1');
+    expect(g(dir, 'ls-tree', '--name-only', r.sha).split('\n')).toEqual(['a.txt', 'b.txt', 'c.txt', 'd.txt']);
+
+    await file('factory/9-y', 'refs/remotes/origin/main', 'a.txt', 'two\n');
+    const c = await mirror.squashCommit(R.repo, {
+      baseRef: 'refs/remotes/origin/factory/epic-9',
+      branch: 'factory/9-y',
+      message: 'Story y',
+      author,
+    });
+    expect(c).toEqual({ conflict: 'a merge conflict in a.txt' });
+  });
 });

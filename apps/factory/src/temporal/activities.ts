@@ -3,7 +3,17 @@ import type { Deps, StepInput } from './deps';
 import { startPrRound } from './pr-review';
 import { answerPrRound, openPullRequest } from './pull-request';
 import { acceptRecommended, commitSpec, loadPipeline, recordDecision, recordState } from './task';
-import { createFixStory, createSyncStory, mergeStory, openEpicPr, skipStory, startEpic, syncEpic } from './epic';
+import {
+  cleanupEpic,
+  createFixStory,
+  createSyncStory,
+  mergeStory,
+  mergeStoryBranch,
+  openEpicPr,
+  skipStory,
+  startEpic,
+  syncEpic,
+} from './epic';
 
 export { closeInterruptedLogs } from './agent-step';
 export { describeInput, inputParts } from './agent-input';
@@ -25,6 +35,9 @@ export function createActivities(deps: Deps) {
     startEpic: (input: Parameters<typeof startEpic>[1]) => startEpic(deps, input),
     syncEpic: (input: Parameters<typeof syncEpic>[1]) => syncEpic(deps, input),
     mergeStory: (input: Parameters<typeof mergeStory>[1]) => mergeStory(deps, input),
+    mergeStoryBranch: (input: Parameters<typeof mergeStoryBranch>[1]) => mergeStoryBranch(deps, input),
+    cleanupEpic: (input: Parameters<typeof cleanupEpic>[1]) => cleanupEpic(deps, input),
+    makeEpic: (input: { taskId: number }) => deps.store.makeEpic(input.taskId),
     openEpicPr: (input: Parameters<typeof openEpicPr>[1]) => openEpicPr(deps, input),
     createFixStory: (input: Parameters<typeof createFixStory>[1]) => createFixStory(deps, input),
     createSyncStory: (input: Parameters<typeof createSyncStory>[1]) => createSyncStory(deps, input),

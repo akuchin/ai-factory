@@ -11,6 +11,7 @@ function storyDto(s: EpicStory, t: Task | undefined): EpicStoryDto {
     skipped: t?.storySkipped ?? false,
     prNumber: t?.prNumber ?? null,
     prUrl: t?.prUrl ?? null,
+    mergedSha: t?.mergedSha ?? null,
     costUsd: t?.costUsd ?? 0,
   };
 }

@@ -342,6 +342,7 @@ export abstract class ContainerAgent implements Agent {
       secrets: [...secretPaths, ...Object.keys(secretEnv).map((n) => `$${n}`)],
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
+      splitCheck: input.splitCheck ?? false,
       with: repo.with.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
     });
     emit('factory', { type: 'log', level: 'info', text: `Prompt (${templates.join(', ')}):\n${prompt}` });

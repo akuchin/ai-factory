@@ -14,6 +14,7 @@ const story = (key: string, o: Partial<EpicStoryDto> = {}): EpicStoryDto => ({
   skipped: false,
   prNumber: null,
   prUrl: null,
+  mergedSha: null,
   costUsd: 0,
   ...o,
 });

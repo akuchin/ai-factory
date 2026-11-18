@@ -85,6 +85,13 @@ async function act(action: EpicAction, key?: string) {
             </td>
             <td>
               <a v-if="s.prUrl" :href="s.prUrl" target="_blank" rel="noopener">#{{ s.prNumber }} ↗</a>
+              <a
+                v-else-if="s.mergedSha"
+                :href="`https://github.com/${task.repo}/commit/${s.mergedSha}`"
+                target="_blank"
+                rel="noopener"
+                ><code>{{ s.mergedSha.slice(0, 7) }}</code> ↗</a
+              >
               <span v-else class="sub">—</span>
             </td>
             <td class="num">{{ s.costUsd ? cost(s.costUsd) : '—' }}</td>
@@ -124,6 +131,13 @@ async function act(action: EpicAction, key?: string) {
             </td>
             <td>
               <a v-if="s.prUrl" :href="s.prUrl" target="_blank" rel="noopener">#{{ s.prNumber }} ↗</a>
+              <a
+                v-else-if="s.mergedSha"
+                :href="`https://github.com/${task.repo}/commit/${s.mergedSha}`"
+                target="_blank"
+                rel="noopener"
+                ><code>{{ s.mergedSha.slice(0, 7) }}</code> ↗</a
+              >
               <span v-else class="sub">—</span>
             </td>
             <td class="num">{{ s.costUsd ? cost(s.costUsd) : '—' }}</td>

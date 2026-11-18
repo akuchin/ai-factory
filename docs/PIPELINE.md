@@ -29,6 +29,8 @@ epic:
   maxParallelStories: 2
   storySpecApproval: auto
   maxConflictRounds: 2
+  storyPr: on_problem
+  autoSplit: false
 # No check: the factory does not run a project check.
 steps:
   spec:   { model: strong, maxMinutes: 30, maxCostUsd: 2 }
@@ -119,9 +121,12 @@ The label `factory-epic` (`epicLabel` of the repository in `factory.yaml`) start
 |---|---|---|---|
 | `epic.maxParallelStories` | An integer from 1 to 10 | `2` | The maximum number of stories that run at the same time. Two stories with a common area never run at the same time. |
 | `epic.storySpecApproval` | `manual`, `auto`, `questions` | `auto` | The spec approval of each story. It replaces `specApproval` for the stories. |
-| `epic.maxConflictRounds` | An integer from 0 to 5 | `2` | The code runs that merge the epic branch into a story branch when GitHub cannot merge the story PR. After the last one, the story fails. **Retry** gives one more round. |
+| `epic.maxConflictRounds` | An integer from 0 to 5 | `2` | The code runs that merge the epic branch into a story branch when the factory cannot merge the story. After the last one, the story fails. **Retry** gives one more round. |
+| `epic.storyPr` | `on_problem`, `always` | `on_problem` | `on_problem`: a story has no PR. The factory merges the story branch into the epic branch with one squash commit and does not push the story branch. Only a story with open blocking findings gets a PR to the epic branch and waits for a person. `always`: each story has a PR, and the factory merges it. |
+| `epic.autoSplit` | `true`, `false` | `false` | `true`: a task with the label `factory` first runs the step `plan`. One story: the task continues as usual, and the plan is not saved. More stories: the task becomes an epic, and its plan goes to the review. |
 
-- The factory merges a story PR into the epic branch when the check passes and the review and the QA have no blocking finding. A draft story PR waits for a person.
+- The factory merges a story into the epic branch when the check passes and the review and the QA have no blocking finding.
+- After the merge of the final PR, the factory deletes the epic branch and each story branch that it pushed.
 - Before each new group of stories, the factory merges the default branch into the epic branch. A conflict stops the epic until a person decides.
 - An epic needs `github.write: true` with a real agent: the stories start from the epic branch on GitHub.
 

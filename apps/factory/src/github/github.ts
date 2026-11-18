@@ -34,6 +34,8 @@ const ALLOWED_WRITES = new Set([
   // Epics: the merge of a story PR into the epic branch, and the merge of the default branch into the epic branch.
   'PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge',
   'POST /repos/{owner}/{repo}/merges',
+  // After the merge of the final PR: the epic branch and the story branches. Only branches that start with "factory/".
+  'DELETE /repos/{owner}/{repo}/git/refs/{ref}',
 ]);
 
 /**
@@ -369,6 +371,16 @@ export class GitHubClient {
       const status = httpStatus(err);
       if (status === 405 || status === 409) return { merged: false, reason: errorMessage(err) };
       throw err;
+    }
+  }
+
+  /** A branch that does not exist is not an error. */
+  async deleteBranch(r: RepoSettings, branch: string): Promise<void> {
+    if (!branch.startsWith('factory/')) throw new Error(`The factory deletes only its own branches, not ${branch}.`);
+    try {
+      await this.client(r).git.deleteRef({ ...this.split(r.repo), ref: `heads/${branch}` });
+    } catch (err) {
+      if (httpStatus(err) !== 404 && httpStatus(err) !== 422) throw err;
     }
   }
 

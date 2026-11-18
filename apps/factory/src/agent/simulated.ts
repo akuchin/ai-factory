@@ -386,6 +386,8 @@ function simulatedPlan(input: AgentInput): EpicPlan {
     story('api', 'Add the API for the records', ['schema'], ['src/http']),
     story('cli', 'Add the CLI command for the records', ['schema'], ['src/cli']),
   ];
+  // A split check gives one story unless the issue asks for an epic.
+  if (input.splitCheck && !/sim:(epic|bigplan)/.test(input.issue.body)) return { stories: stories.slice(0, 1) };
   if (/sim:bigplan/.test(input.issue.body)) {
     stories.push(story('docs', 'Document the records', ['api', 'cli'], ['docs']));
     stories.push(story('metrics', 'Count the records', ['api'], ['src/http/metrics']));

@@ -20,6 +20,8 @@ export interface PromptContext {
   extraInstructions?: string;
   /** In /work/repo/<path>. */
   with?: { repo: string; path: string; defaultBranch: string }[];
+  /** Plan step of a task with epic.autoSplit. */
+  splitCheck?: boolean;
 }
 
 const WithRepo = z.object({
@@ -55,6 +57,9 @@ export const PromptVars = z.strictObject({
     .string()
     .describe('The paths and the variable names of the project secrets, separated by ", ". Never the values.'),
   hasWith: z.boolean().describe('The task has more repositories.'),
+  isSplitCheck: z
+    .boolean()
+    .describe('Plan step: the task is not an epic yet. One story keeps it a task, more stories make it an epic.'),
   with: z.array(WithRepo).describe('The more repositories of the task. Each item has repo, path, and defaultBranch.'),
 });
 export type PromptVars = z.infer<typeof PromptVars>;
@@ -80,6 +85,7 @@ export function toVars(c: PromptContext): PromptVars {
     specBaseShort: c.specBase ? c.specBase.old.slice(0, 12) : '',
     secretList: (c.secrets ?? []).join(', '),
     hasWith: withRepos.length > 0,
+    isSplitCheck: c.splitCheck ?? false,
     with: withRepos.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
   });
 }

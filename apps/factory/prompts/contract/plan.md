@@ -1,7 +1,12 @@
 ---
 description: The contract of the plan step of an epic. The result files of the plan step.
-vars: [hasComments, hasSpecBase, specBaseShort, defaultBranch]
+vars: [hasComments, hasSpecBase, specBaseShort, defaultBranch, isSplitCheck]
 ---
+{{#isSplitCheck}}
+This task is not an epic yet. First decide if it needs more than one pull request.
+If one pull request that a person reviews in less than one hour can do the work, write exactly one story:
+the factory then does the task as usual and does not show your plan. Split only when one PR is too large or too risky.
+{{/isSplitCheck}}
 Output:
 - /work/out/plan.md: the plan in Markdown. It starts with "## Summary": the problem, the idea of the solution,
   and the order of the stories, in not more than 15 lines, for a person who does not know the code.

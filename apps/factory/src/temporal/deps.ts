@@ -21,13 +21,16 @@ export interface StepResult {
   openQuestions?: number | null;
   /** Triage step: the route of the PR round. */
   prRoute?: PrRoute;
+  /** Plan step: the number of stories. A split check with one story saves no plan version. */
+  planStories?: number;
 }
 
 /**
  * "pr_feedback": a new version of the approved spec for a PR review with "spec" remarks.
  * "replan": a new plan version of an epic that started. The reason of the person is the instruction.
+ * "split": the plan step of a task with epic.autoSplit. One story: the task stays a task.
  */
-export type SpecMode = 'new' | 'revise' | 'problem' | 'pr_feedback' | 'replan';
+export type SpecMode = 'new' | 'revise' | 'problem' | 'pr_feedback' | 'replan' | 'split';
 
 export interface StepInput {
   taskId: number;

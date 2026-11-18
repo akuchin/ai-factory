@@ -104,12 +104,27 @@ export interface EpicSettings {
   storySpecApproval: SpecApprovalMode;
   /** The code runs that resolve a merge conflict of a story PR with the epic branch, before the story fails. */
   maxConflictRounds: number;
+  /**
+   * "on_problem": the factory merges a story branch into the epic branch with no PR, and opens a PR only when a
+   * person must decide (open blocking findings). "always": each story has a PR.
+   */
+  storyPr: StoryPrMode;
+  /**
+   * true: a task with the task label first runs the plan step. One story: the task continues as usual.
+   * More stories: the task becomes an epic.
+   */
+  autoSplit: boolean;
 }
+
+export const STORY_PR_MODES = ['on_problem', 'always'] as const;
+export type StoryPrMode = (typeof STORY_PR_MODES)[number];
 
 export const DEFAULT_EPIC_SETTINGS: EpicSettings = {
   maxParallelStories: 2,
   storySpecApproval: 'auto',
   maxConflictRounds: 2,
+  storyPr: 'on_problem',
+  autoSplit: false,
 };
 
 export const DEFAULT_SPEC_PATH = 'docs/specs/{issue}-{slug}.md';

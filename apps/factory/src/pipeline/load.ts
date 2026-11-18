@@ -10,6 +10,7 @@ import {
   type Pipeline,
   type PipelineStep,
   SPEC_APPROVAL_MODES,
+  STORY_PR_MODES,
 } from '@ai-factory/shared';
 import { errorMessage } from '../util';
 
@@ -94,6 +95,8 @@ const FileSchema = z
         maxParallelStories: z.number().int().min(1).max(10).optional(),
         storySpecApproval: z.enum(SPEC_APPROVAL_MODES).optional(),
         maxConflictRounds: z.number().int().min(0).max(5).optional(),
+        storyPr: z.enum(STORY_PR_MODES).optional(),
+        autoSplit: z.boolean().optional(),
       })
       .strict()
       .optional(),

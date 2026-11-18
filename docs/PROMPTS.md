@@ -106,6 +106,7 @@ To add a variable, add it to `PromptVars` and `toVars()`, then update this table
 | `specBaseShort` | Spec step: the first 12 characters of the commit of the last spec version. Empty if hasSpecBase is false. |
 | `secretList` | The paths and the variable names of the project secrets, separated by ", ". Never the values. |
 | `hasWith` | The task has more repositories. |
+| `isSplitCheck` | Plan step: the task is not an epic yet. One story keeps it a task, more stories make it an epic. |
 | `with` | The more repositories of the task. Each item has repo, path, and defaultBranch. |
 
 ## Versions
