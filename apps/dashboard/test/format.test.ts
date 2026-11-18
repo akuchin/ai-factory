@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SPEC_APPROVAL_KINDS, SPEC_APPROVAL_TITLES } from '@ai-factory/shared';
-import { countOrDash, date, dateTime, errorText, specApprovalShort, taskWorkMs } from '../src/format';
+import { countOrDash, date, dateTime, errorText, specApprovalShort, stateNote, taskWorkMs } from '../src/format';
 
 describe('errorText', () => {
   it('gives the message of an Error', () => expect(errorText(new Error('boom'))).toBe('boom'));
@@ -55,5 +55,28 @@ describe('SPEC_APPROVAL_TITLES', () => {
       'Questions timeout',
       'Mode "auto"',
     ]);
+  });
+});
+
+describe('stateNote', () => {
+  const closed = 'The PR is closed with no merge. To continue, reopen it in 7 days and select "Request changes".';
+  it('hides the standard notes', () => {
+    expect(stateNote('merged', 'The PR is merged.')).toBeNull();
+    expect(stateNote('cancelled', 'Cancelled by a person.')).toBeNull();
+    expect(stateNote('pr_ready', 'The PR is open again.')).toBeNull();
+    expect(stateNote('merged', ' The PR is merged. ')).toBeNull();
+  });
+  it('hides an empty note', () => {
+    expect(stateNote('merged', null)).toBeNull();
+    expect(stateNote('merged', '  ')).toBeNull();
+  });
+  it('gives a note with more data', () => {
+    expect(stateNote('pr_closed', closed)).toBe(closed);
+    expect(stateNote('merged', 'Final PR #12, #13.')).toBe('Final PR #12, #13.');
+    const story = 'The factory merged the story into epic/5 with no PR.';
+    expect(stateNote('merged', story)).toBe(story);
+  });
+  it('does not hide the standard note of another state', () => {
+    expect(stateNote('pr_ready', 'The PR is merged.')).toBe('The PR is merged.');
   });
 });

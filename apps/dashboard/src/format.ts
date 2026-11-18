@@ -1,4 +1,4 @@
-import { SPEC_APPROVAL_TITLES, type SpecApprovalKind } from '@ai-factory/shared';
+import { SPEC_APPROVAL_TITLES, type SpecApprovalKind, type TaskState } from '@ai-factory/shared';
 
 export function duration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '—';
@@ -51,3 +51,16 @@ export const taskWorkMs = (t: { runMs: number; activeRunStartedAt: string | null
 export const countOrDash = (n: number) => (n === 0 ? '—' : String(n));
 
 export const specApprovalShort = (k: SpecApprovalKind | null) => (k ? SPEC_APPROVAL_TITLES[k].short : '—');
+
+// Copies of the notes in apps/factory/src/temporal/workflows.ts that only repeat the state.
+const STANDARD_NOTES: Partial<Record<TaskState, string>> = {
+  merged: 'The PR is merged.',
+  pr_ready: 'The PR is open again.',
+  cancelled: 'Cancelled by a person.',
+};
+
+export function stateNote(state: TaskState, note: string | null): string | null {
+  const text = note?.trim();
+  if (!text || text === STANDARD_NOTES[state]) return null;
+  return text;
+}
