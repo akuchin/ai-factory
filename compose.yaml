@@ -110,12 +110,23 @@ services:
       COPILOT_OAUTH_TOKEN: ${COPILOT_OAUTH_TOKEN:-}
       # Project secrets with the source "env" in factory.yaml. Add one line for each one.
       AKAMAI_DEBUG_CLIENT: ${AKAMAI_DEBUG_CLIENT:-}
+      # Azure login for runners with power.provider: azure-vm.
+      AZURE_TENANT_ID: ${AZURE_TENANT_ID:-}
+      AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}
+      AZURE_CLIENT_SECRET: ${AZURE_CLIENT_SECRET:-}
+      AZURE_SUBSCRIPTION_ID: ${AZURE_SUBSCRIPTION_ID:-}
+    configs:
+      - source: factory-ssh
+        target: /etc/ssh/ssh_config.d/ai-factory.conf
     volumes:
       - ./factory.yaml:/config/factory.yaml:ro
       - factory-data:/data
       # Project secret files, for example the .edgerc of Akamai. factory.yaml names them as /secrets/<file>.
       # The folder is outside the repository. Keep the permissions 700 on the folder and 600 on the files.
       - ${FACTORY_SECRETS_DIR:-${HOME}/.ai-factory/secrets}:/secrets:ro
+      # SSH files for docker runners with an ssh:// host: id_ed25519 and known_hosts.
+      # The folder is outside the repository. Keep the permissions 700 on the folder and 600 on the key.
+      - ${FACTORY_SSH_DIR:-${HOME}/.ai-factory/ssh}:/ssh:ro
       # The Docker runner with host "local" starts the agent containers through the Docker socket of the host.
       # Caution: access to this socket gives root access to the host. Keep the dashboard on 127.0.0.1.
       - /var/run/docker.sock:/var/run/docker.sock
@@ -129,6 +140,20 @@ services:
       retries: 40
     restart: unless-stopped
     stop_grace_period: 15s
+
+# Needs Docker Compose 2.23.1 or later (inline content).
+# The system file is not checked for owner and permissions, as ~/.ssh/config is.
+configs:
+  factory-ssh:
+    content: |
+      Host *
+        IdentityFile /ssh/id_ed25519
+        IdentitiesOnly yes
+        UserKnownHostsFile /ssh/known_hosts
+        StrictHostKeyChecking yes
+        BatchMode yes
+        ConnectTimeout 10
+        ServerAliveInterval 15
 
 volumes:
   postgres-data:

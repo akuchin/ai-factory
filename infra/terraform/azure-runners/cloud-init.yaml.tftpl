@@ -1,0 +1,55 @@
+#cloud-config
+package_update: true
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/50-ai-factory.conf
+    content: |
+      MaxSessions 64
+      MaxStartups 64:30:128
+  - path: /usr/local/sbin/ai-factory-disk.sh
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      set -eu
+      dev=/dev/disk/azure/scsi1/lun0
+      i=0
+      while [ ! -e "$dev" ]; do
+        i=$((i + 1))
+        if [ "$i" -gt 120 ]; then
+          echo "ai-factory: the data disk $dev did not appear in 10 minutes" >&2
+          exit 1
+        fi
+        sleep 5
+      done
+      # A new boot of an old disk keeps the data: make the file system only when there is none.
+      if ! blkid "$dev" >/dev/null 2>&1; then
+        mkfs.ext4 -F "$dev"
+      fi
+      uuid=$(blkid -s UUID -o value "$dev")
+      mkdir -p /mnt/data /var/lib/docker /var/lib/containerd
+      echo "UUID=$uuid /mnt/data ext4 defaults,nofail 0 2" >> /etc/fstab
+      mount /mnt/data
+      mkdir -p /mnt/data/docker /mnt/data/containerd
+      echo "/mnt/data/docker /var/lib/docker none bind 0 0" >> /etc/fstab
+      echo "/mnt/data/containerd /var/lib/containerd none bind 0 0" >> /etc/fstab
+      mount /var/lib/docker
+      mount /var/lib/containerd
+
+runcmd:
+  - [sh, -c, "/usr/local/sbin/ai-factory-disk.sh || (echo 'ai-factory: disk setup failed' >&2; exit 1)"]
+  - systemctl restart ssh
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - [sh, -c, 'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list']
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  - usermod -aG docker runner
+%{ if tailscale_auth_key != null ~}
+  - [sh, -c, "curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg"]
+  - [sh, -c, "curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list"]
+  - apt-get update
+  - apt-get install -y tailscale
+  - tailscale up --auth-key=${tailscale_auth_key} --hostname=${runner_name}
+%{ endif ~}

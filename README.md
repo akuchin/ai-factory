@@ -213,9 +213,57 @@ steps:
 | `copilot.credentialEnv` | The names of the variables with the Copilot token. The default is `COPILOT_GITHUB_TOKEN`. The container gets the value as `COPILOT_GITHUB_TOKEN`. |
 | `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
 | `github.apps` | GitHub Apps by name: `appIdEnv` and `privateKeyEnv`. A repository selects one with `app`. See [GitHub access](#github-access-an-app-or-a-token). |
-| `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. |
+| `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). |
 
 Caution: do not write token values or App keys in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
+
+### Runners on demand
+
+A `docker` runner on a cloud VM can have a `power` section. The factory starts the VM when a run needs it and deallocates it after `idleMinutes` with no run.
+
+```yaml
+# factory.yaml
+runners:
+  - type: docker
+    host: ssh://runner@<host>
+    slots: 2
+    power:
+      provider: azure-vm
+      resourceGroup: ai-factory-runners
+      vm: runner-1
+      idleMinutes: 15
+```
+
+| Field | Meaning |
+|---|---|
+| `host` | The SSH address of the VM. The factory runs docker over SSH. |
+| `power.provider` | `azure-vm`. |
+| `power.resourceGroup` | The Azure resource group of the VM. |
+| `power.vm` | The name of the VM. |
+| `power.idleMinutes` | The minutes with no run before the factory deallocates the VM. The default is 15. |
+
+Steps:
+
+1. Make the SSH folder and the key. The public key goes to Terraform.
+   ```sh
+   mkdir -p ~/.ai-factory/ssh && chmod 700 ~/.ai-factory/ssh
+   ssh-keygen -t ed25519 -f ~/.ai-factory/ssh/id_ed25519 -N ""
+   chmod 600 ~/.ai-factory/ssh/id_ed25519
+   ```
+2. Make the VMs with Terraform. Use `~/.ai-factory/ssh/id_ed25519.pub` as `ssh_public_key`. See [infra/terraform/azure-runners/README.md](infra/terraform/azure-runners/README.md).
+3. Copy the runner entries from `terraform output` to `factory.yaml`.
+4. Put the four Azure variables from `terraform output` in `mise.local.toml`: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and `AZURE_SUBSCRIPTION_ID`. Do not write them in `factory.yaml` or `compose.yaml`.
+5. Add the host key of each VM. The VM must run for this command.
+   ```sh
+   ssh-keyscan -H <host> >> ~/.ai-factory/ssh/known_hosts
+   ```
+6. Restart the factory: `pnpm restart:factory`, or `pnpm run up` after a change of `compose.yaml`.
+7. Test the connection:
+   ```sh
+   docker compose exec factory docker -H ssh://runner@<host> info
+   ```
+
+`compose.yaml` mounts the folder `~/.ai-factory/ssh` on `/ssh`, read only. Set `FACTORY_SSH_DIR` to use a different folder. The SSH client of the factory container uses only `/ssh/id_ed25519` and `/ssh/known_hosts`. It refuses a host with an unknown or changed host key. The key is never an environment variable.
 
 ## Start
 

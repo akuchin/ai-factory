@@ -299,6 +299,12 @@ const taskIn = (state: TaskState): Partial<Task> => ({
 const get = (app: Awaited<ReturnType<typeof setup>['app']>, url: string) => app.inject({ method: 'GET', url });
 
 describe('routes with a correct request', () => {
+  it('R13: /api/runners returns the power object unchanged', async () => {
+    const power = { state: 'ready' as const, lastStartedAt: '2026-01-01T00:00:00.000Z', lastStoppedAt: null };
+    const { app } = setup({ store: { listRunners: async () => [runnerRow({ name: 'r1', power })] } });
+    expect((await get(await app, '/api/runners')).json()).toMatchObject([{ power }]);
+  });
+
   it('R13: /api/health, /api/config, and the lists answer 200', async () => {
     const { app, rechecks } = setup({
       store: {
@@ -315,7 +321,7 @@ describe('routes with a correct request', () => {
       temporalNamespace: 'default',
     });
     expect((await get(a, '/api/tasks')).json()).toMatchObject([{ id: 1 }]);
-    expect((await get(a, '/api/runners')).json()).toMatchObject([{ name: 'r1' }]);
+    expect((await get(a, '/api/runners')).json()).toMatchObject([{ name: 'r1', power: null }]);
     expect((await get(a, '/api/repositories')).json()).toMatchObject([{ repo: 'a/b' }]);
     const re = await post(a, '/api/repositories/recheck');
     expect(re.statusCode).toBe(200);

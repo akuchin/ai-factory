@@ -44,6 +44,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | Prompts in TypeScript strings, the order of the parts and the conditions in Mustache, `.mustache` files, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
 | `git push --force-with-lease`, or a fetch and a check before the push | Approach, push of the task branch | Not selected |
 | A confidence score of the agent, questions in the spec Markdown, a new spec run for each answer, approval of a spec with an incorrect questions file | Approach, spec approval with open questions | Not selected |
+| A cloud VM for each build, Hetzner Cloud, Kubernetes with an autoscaler, Nomad, a NAT gateway, `az vm stop`, an ephemeral OS disk, `DefaultAzureCredential` | Approach, runners on demand | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -455,3 +456,21 @@ Date: 2026-11-18. The selected design is in "Move of the data to another host" i
 
 - A copy of the volume `postgres-data` as files (`tar` of `/var/lib/postgresql/data`). Rejected: PostgreSQL does not guarantee that the data files work on a different CPU architecture, and the move is from arm64 to x86_64.
 - One `pg_dump` for each database. Not selected: three commands in place of one, and `pg_dumpall` also keeps the roles. The databases are small.
+
+## Runners on demand
+
+Date: 2026-11-18.
+
+- Hetzner Cloud. Not selected: a powered-off server costs the full price. Only a deleted server stops the cost, and the disks are then lost.
+- A new VM for each build. Not selected: the images and the build caches are lost, and the start takes longer.
+- Only a snapshot, with no data disk. Not selected: the caches are not in a snapshot that is current.
+- Kubernetes with an autoscaler, and Nomad. Not selected: a large system for a few runners. The factory already controls the runners.
+- A NAT gateway. Not selected: it costs money all day. A public IP on the VM is cheaper.
+- `az vm stop` with no deallocate. Not selected: a stopped VM still costs the CPU price. Only deallocate ends it.
+- An ephemeral OS disk. Not selected: the disk is lost at each deallocate, with the Docker images.
+- `DefaultAzureCredential`. Not selected: it tries other login methods, for example the Azure CLI of the host, so the identity is not clear. The factory uses `ClientSecretCredential`.
+- The SSH key in an environment variable. Not selected: it can go to the log and to child processes. The key is a file in a read-only mount.
+- A mount of `~/.ssh`. Not selected: it gives the factory all keys of the operator.
+- Two file mounts (the key and `known_hosts`). Not selected: Docker makes a missing source as a folder on the host, with the name of the file.
+- The setting in `~/.ssh/config` of the container. Not selected: SSH checks its owner and permissions, and a bind mount can have the owner of the host.
+- `StrictHostKeyChecking accept-new`. Not selected: it accepts a wrong host at the first connection.

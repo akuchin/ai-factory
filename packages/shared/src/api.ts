@@ -220,6 +220,8 @@ export interface TaskStateDto {
   updatedAt: string;
 }
 
+export type RunnerPowerState = 'stopped' | 'starting' | 'ready' | 'stopping';
+
 export interface RunnerDto {
   name: string;
   type: string;
@@ -229,6 +231,7 @@ export interface RunnerDto {
   state: 'online' | 'offline';
   lastSeenAt: string | null;
   activeRuns: { runId: string; taskId: number; step: string }[];
+  power: { state: RunnerPowerState; lastStartedAt: string | null; lastStoppedAt: string | null } | null;
 }
 
 export type CheckStatus = 'ok' | 'fail' | 'note' | 'unknown';

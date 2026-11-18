@@ -125,6 +125,7 @@ A runner is a machine that executes agent tasks.
 - A remote VM needs Docker and an SSH account that can use Docker.
 - Rule: the factory does not share its own folders with a container. It copies the input to the container and copies the result from the container. This rule keeps the local host and a remote host the same for the code.
 - A second implementation comes later for scale. In that implementation, the runner pulls tasks from the queue.
+- A runner can start and stop its VM on demand. See "Runners on demand".
 
 ### Scale
 
@@ -1100,6 +1101,32 @@ Results:
 
 - The workflow code of stage 3 is not compatible with the workflows of stage 2. Before the deployment, finish or cancel all active tasks.
 - The factory does not use the Temporal version function `patched()` for this change.
+
+### Runners on demand
+
+Date: 2026-11-18.
+
+- The VM exists all the time. The factory only starts it and deallocates it. It does not create or delete a VM.
+- Reason: the data disk keeps the images and the build caches. A deallocated VM costs only the disks and the IP address.
+- The factory stops a VM only with deallocate. A VM that is only stopped (`az vm stop`) still costs the CPU price. The code does not call `powerOff`.
+- The VM uses Spot with the eviction policy "Deallocate". An evicted VM is in the same state as a VM that the factory stopped.
+- A runner gets an optional `power` section. Only a runner of the type `docker` can have it. `idleMinutes` (default 15) is the idle time before the stop.
+- The `PowerProvider` interface has `state()`, `start()`, and `stop()`. `start()` and `stop()` return when the cloud accepts the request. The caller reads `state()` again.
+- The provider has four states: `stopped`, `starting`, `running`, `stopping`. For Azure, `PowerState/stopped` and `PowerState/deallocated` give `stopped`, and `stopping` and `deallocating` give `stopping`. An unknown Azure state is an error.
+- The runner pool has the states `stopped`, `starting`, `ready`, `stopping`. The pool uses the provider in the story `pool-power`. It stops the VM after `idleMinutes` with no run.
+- The pool starts a stopped VM when a run finds no free slot and the waiting runs are more than the free slots of the VMs that are ready or start now. All waiting runs share one start. The start waits until the provider tells `running` and `health()` is ok. The limit is 5 minutes.
+- A failed or slow start fails all runs that wait for this VM. The pool sets the state `stopped` and calls `stop()`, so a broken VM does not cost money. "Retry" of the task tries again.
+- After `idleMinutes` with no lease and no waiting run, the pool calls `stop()` and waits until the provider tells `stopped`. If `stop()` fails, the VM stays `ready` and the timer starts again.
+- When a run on a powered runner fails and the provider state is not `running`, the run error starts with "The runner VM ... was evicted or stopped". The pool state becomes `stopped`.
+- At the factory start, the factory reads the VM state first. For a VM that does not run, it skips `health()` and the cleanup of old workspaces. The pool in memory is the source of the power state. The factory also writes a copy of the state, with the time of the last start and the last stop, to the table `runners` for the dashboard.
+- Login: a service principal with the variables `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and `AZURE_SUBSCRIPTION_ID`. The factory checks them when it makes the provider. The event log hides their values.
+- The role of the service principal can only read, start, and deallocate VMs.
+- AWS EC2 is a planned second provider. It is one more member of the `power` union.
+- SSH files: the operator keeps `id_ed25519` and `known_hosts` in one folder, `$FACTORY_SSH_DIR` (default `~/.ai-factory/ssh`). `compose.yaml` mounts it on `/ssh`, read only. The key is a file, never an environment variable.
+- The SSH setting is a system file, `/etc/ssh/ssh_config.d/ai-factory.conf`, from an inline `configs` entry of `compose.yaml`. SSH checks the owner and the permissions of `~/.ssh/config`, but not of the system file. The image does not change. It needs Docker Compose 2.23.1 or later.
+- The setting is `StrictHostKeyChecking yes` and `BatchMode yes` (no terminal: an unknown host fails at once), `IdentitiesOnly yes`, `ConnectTimeout 10`, and `ServerAliveInterval 15` (a lost connection, for example a Spot eviction, is found). It applies to all SSH hosts of the factory container.
+- One folder, not two file mounts: Docker makes a missing source of a bind mount as a folder, so a missing key file would become a folder on the host. A dedicated folder, not `~/.ssh`: `~/.ssh` has the other keys of the operator.
+- `compose.yaml` passes the four `AZURE_*` variables as `${NAME:-}`.
 
 ## Project secrets
 

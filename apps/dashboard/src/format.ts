@@ -1,4 +1,4 @@
-import { SPEC_APPROVAL_TITLES, type SpecApprovalKind, type TaskState } from '@ai-factory/shared';
+import { SPEC_APPROVAL_TITLES, type RunnerPowerState, type SpecApprovalKind, type TaskState } from '@ai-factory/shared';
 
 export function duration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '—';
@@ -28,6 +28,15 @@ export function ago(iso: string | null, now = Date.now()): string {
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return new Date(iso).toLocaleDateString();
 }
+
+const POWER_BADGE: Record<RunnerPowerState, 'ok' | 'warn' | 'info'> = {
+  ready: 'ok',
+  starting: 'warn',
+  stopping: 'warn',
+  stopped: 'info',
+};
+
+export const powerBadgeClass = (state: RunnerPowerState) => POWER_BADGE[state];
 
 export const time = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });

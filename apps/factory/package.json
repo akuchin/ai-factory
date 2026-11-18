@@ -19,6 +19,8 @@
   "dependencies": {
     "@ai-factory/mermaid-check": "workspace:*",
     "@ai-factory/shared": "workspace:*",
+    "@azure/arm-compute": "^25.3.0",
+    "@azure/identity": "^4.14.1",
     "@fastify/static": "^10.1.10",
     "@octokit/rest": "^22.0.1",
     "@temporalio/activity": "^1.25.0",
