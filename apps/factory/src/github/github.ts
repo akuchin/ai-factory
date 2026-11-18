@@ -349,20 +349,17 @@ export class GitHubClient {
     return { number: data.number, url: data.html_url, created: true };
   }
 
-  /**
-   * A squash merge: the epic branch gets one commit for each story. 405 and 409 mean that GitHub cannot merge,
-   * for example a conflict with the base branch.
-   */
+  /** 405 and 409 mean that GitHub cannot merge, for example a conflict with the base branch. */
   async mergePullRequest(
     r: RepoSettings,
     number: number,
-    o: { title: string; message: string },
+    o: { method: 'squash' | 'merge'; title: string; message: string },
   ): Promise<{ merged: true; sha: string } | { merged: false; reason: string }> {
     try {
       const { data } = await this.client(r).pulls.merge({
         ...this.split(r.repo),
         pull_number: number,
-        merge_method: 'squash',
+        merge_method: o.method,
         commit_title: o.title,
         commit_message: o.message,
       });

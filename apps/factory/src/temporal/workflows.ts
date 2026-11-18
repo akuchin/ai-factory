@@ -119,6 +119,7 @@ const {
  * Its round keeps the route of that time: a fix round in the code.
  */
 const TRIAGE_PATCH = 'pr-triage';
+const EPIC_FINAL_SYNC_PATCH = 'epic-final-sync';
 
 function agentStep(step: PipelineStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
@@ -802,7 +803,14 @@ async function runEpic(
       }
 
       const total = plan.stories.length;
-      if (plan.stories.every((s) => done.has(s.key)) && running.size === 0) break;
+      // The final PR goes to the default branch: the epic branch takes its new commits first.
+      if (plan.stories.every((s) => done.has(s.key)) && running.size === 0 && !blocked.has('sync')) {
+        if (!syncNeeded || !patched(EPIC_FINAL_SYNC_PATCH)) break;
+        syncNeeded = false;
+        const s = await guarded('sync', () => syncEpic({ taskId }));
+        if (!s.conflict) break;
+        blocked.set('sync', `The sync of the epic branch with the default branch has a conflict: ${s.conflict}`);
+      }
 
       const ready = blocked.has('sync')
         ? []
@@ -854,7 +862,8 @@ async function runEpic(
       const prRound = rt.prRound;
       const reviewIds = next.reviewIds;
       await guarded('pr', () => startPrRound({ taskId, prRound, reviewIds }));
-      const fix = await guarded('pr', () => createFixStory({ taskId, prRound }));
+      const sync = patched(EPIC_FINAL_SYNC_PATCH) ? await guarded('sync', () => syncEpic({ taskId })) : null;
+      const fix = await guarded('pr', () => createFixStory({ taskId, prRound, conflict: sync?.conflict ?? null }));
       refs.set(fix.key, fix);
       await runStory(fix.key, `PR round ${prRound}: the story ${fix.key} fixes the review of the final PR.`);
     }

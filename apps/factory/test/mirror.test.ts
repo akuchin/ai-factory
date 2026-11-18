@@ -109,4 +109,49 @@ describe('GitMirror', () => {
     });
     expect(c).toEqual({ conflict: 'a merge conflict in a.txt' });
   });
+
+  it('T7: squashCommit keeps the default branch as a second parent when the branch merged it', async () => {
+    const dir = mirror.path(R.repo);
+    const env = {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_AUTHOR_NAME: 'a',
+      GIT_AUTHOR_EMAIL: 'a@a',
+      GIT_COMMITTER_NAME: 'a',
+      GIT_COMMITTER_EMAIL: 'a@a',
+    };
+    const git = (...a: string[]) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', env }).trim();
+    const file = (branch: string, baseRef: string, path: string, content: string) =>
+      mirror.commitFile(R.repo, { branch, baseRef, path, content, message: `${branch}: ${path}`, author });
+    const epic = await file('factory/epic-7', 'refs/remotes/origin/main', 'e.txt', 'epic\n');
+    git('update-ref', 'refs/remotes/origin/factory/epic-7', epic);
+    const main = await file('main-7', 'refs/remotes/origin/main', 'm.txt', 'main\n');
+    git('update-ref', 'refs/remotes/origin/main-7', main);
+    await file('factory/7-fix', 'refs/remotes/origin/factory/epic-7', 'f.txt', 'fix\n');
+    const tip = git('rev-parse', 'refs/heads/factory/7-fix');
+    const mergeTree = git('merge-tree', '--write-tree', tip, main);
+    const merged = git('commit-tree', mergeTree, '-p', tip, '-p', main, '-m', 'merge main');
+    git('update-ref', 'refs/heads/factory/7-fix', merged);
+
+    const opts = {
+      baseRef: 'refs/remotes/origin/factory/epic-7',
+      branch: 'factory/7-fix',
+      keepRef: 'refs/remotes/origin/main-7',
+    };
+    expect(await mirror.keptParent(R.repo, opts)).toBe(main);
+    const r = await mirror.squashCommit(R.repo, { ...opts, message: 'Fix', author });
+    if (!('sha' in r)) throw new Error(r.conflict);
+    expect(git('rev-list', '--parents', '-n', '1', r.sha).split(' ').slice(1)).toEqual([epic, main]);
+    expect(git('ls-tree', '--name-only', r.sha).split('\n')).toEqual(['e.txt', 'f.txt', 'm.txt']);
+
+    git('update-ref', 'refs/remotes/origin/factory/epic-7', r.sha);
+    await file('factory/7-next', 'refs/remotes/origin/factory/epic-7', 'n.txt', 'n\n');
+    expect(
+      await mirror.keptParent(R.repo, {
+        ...opts,
+        baseRef: 'refs/remotes/origin/factory/epic-7',
+        branch: 'factory/7-next',
+      }),
+    ).toBeNull();
+  });
 });

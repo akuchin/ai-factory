@@ -154,6 +154,7 @@ export async function mergeStory(
     if (end.mergedAt) continue;
     if (!end.open) return { merged: false, conflict: `${pr.settings.repo}#${pr.number} is closed.` };
     const r = await github.mergePullRequest(pr.settings, pr.number, {
+      method: (await keepsDefaultBranch(deps, task, pr.settings)) ? 'merge' : 'squash',
       title: `${task.title} (#${pr.number})`,
       message: `Story ${task.storyKey} of the epic #${task.issueNumber}.\n\nTask page: ${taskUrl(config, task.id)}`,
     });
@@ -163,6 +164,21 @@ export async function mergeStory(
   }
   await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
   return { merged: true, note: `The factory merged the PR into ${task.baseBranch}.` };
+}
+
+/** A GitHub squash merge loses the default branch that the story merged. See GitMirror.keptParent(). */
+async function keepsDefaultBranch(deps: Deps, task: Task, settings: RepoSettings): Promise<boolean> {
+  if (!task.baseBranch) return false;
+  const { mirror } = deps;
+  const { defaultBranch } = await mirror.fetch(settings);
+  if (!(await mirror.fetchBranch(settings, task.baseBranch))) return false;
+  if (!(await mirror.tip(settings.repo, branchOf(task)))) return false;
+  const kept = await mirror.keptParent(settings.repo, {
+    baseRef: originRef(task.baseBranch),
+    branch: branchOf(task),
+    keepRef: originRef(defaultBranch),
+  });
+  return kept !== null;
 }
 
 /**
@@ -186,12 +202,14 @@ export async function mergeStoryBranch(
   const parts = targets(deps, task).filter((t) => t.key === null || withBranches.some((w) => w.repo === t.key));
   const commits: { t: (typeof parts)[number]; base: string; sha: string }[] = [];
   for (const t of parts) {
+    const { defaultBranch } = await mirror.fetch(t.settings);
     const base = await mirror.fetchBranch(t.settings, task.baseBranch);
     if (!base) return { merged: false, conflict: `${t.settings.repo}: the branch ${task.baseBranch} does not exist.` };
     if (!(await mirror.tip(t.settings.repo, branch))) continue;
     const r = await mirror.squashCommit(t.settings.repo, {
       baseRef: originRef(task.baseBranch),
       branch,
+      keepRef: originRef(defaultBranch),
       message: `${task.title}\n\nStory ${task.storyKey} of the epic #${task.issueNumber}.\nTask page: ${taskUrl(config, task.id)}`,
       author: repo.gitAuthor ?? config.gitAuthor,
     });
@@ -364,9 +382,16 @@ export async function openEpicPr(
 export const fixKey = (prRound: number) => `fix-${prRound}`;
 
 /** A "Request changes" review of the final PR: one story that fixes all remarks on the epic branch. */
-export async function createFixStory(deps: Deps, input: { taskId: number; prRound: number }): Promise<EpicStoryRef> {
-  const { store } = deps;
+export async function createFixStory(
+  deps: Deps,
+  input: { taskId: number; prRound: number; conflict?: string | null },
+): Promise<EpicStoryRef> {
+  const { store, mirror } = deps;
   const task = await requireTask(store, input.taskId);
+  const merge = input.conflict
+    ? `First merge the default branch: ${mergeDefaultText((await mirror.fetch(repoOf(deps.config, task.repo))).defaultBranch)} ` +
+      `(${input.conflict})\n\n`
+    : '';
   const review = await store.prReviewInput(task.id, input.prRound);
   const remarks = [
     ...review.reviews.filter((r) => r.body.trim()).map((r) => `- Review of ${r.author}: ${r.body.trim()}`),
@@ -381,6 +406,7 @@ export async function createFixStory(deps: Deps, input: { taskId: number; prRoun
     body:
       'A reviewer selected "Request changes" on the final PR of the epic. Change the code for each remark below. ' +
       'Keep the behavior of the merged stories that the remarks do not touch.\n\n' +
+      merge +
       (remarks.join('\n') || '- The review has no text. Read the review on GitHub.'),
     acceptance: ['Each remark of the review is fixed, or the PR description tells why not.'],
     dependsOn: [],
@@ -394,6 +420,10 @@ export async function createFixStory(deps: Deps, input: { taskId: number; prRoun
   return ref;
 }
 
+const mergeDefaultText = (defaultBranch: string) =>
+  `Merge origin/${defaultBranch} into the task branch with "git merge origin/${defaultBranch}" and resolve each ` +
+  'conflict. Keep the behavior of the merged stories of the epic and the new behavior of the default branch.';
+
 /** "Resolve by an agent" of a sync conflict: one story that merges the default branch into the epic branch. */
 export async function createSyncStory(deps: Deps, input: { taskId: number; n: number }): Promise<EpicStoryRef> {
   const { store, mirror } = deps;
@@ -403,9 +433,7 @@ export async function createSyncStory(deps: Deps, input: { taskId: number; n: nu
     key: `sync-${input.n}`,
     title: `Merge ${defaultBranch} into the epic branch`,
     body:
-      `The default branch ${defaultBranch} has a merge conflict with the epic branch. ` +
-      `Merge origin/${defaultBranch} into the task branch with "git merge origin/${defaultBranch}" and resolve each ` +
-      'conflict. Keep the behavior of the merged stories of the epic and the new behavior of the default branch. ' +
+      `The default branch ${defaultBranch} has a merge conflict with the epic branch. ${mergeDefaultText(defaultBranch)} ` +
       'Make no other change. The spec is only this merge.',
     acceptance: [`The task branch contains origin/${defaultBranch}.`, 'The check of the project passes.'],
     dependsOn: [],

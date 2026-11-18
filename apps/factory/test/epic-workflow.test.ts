@@ -54,6 +54,8 @@ interface Opts {
   /** Start taskWorkflow, as the label "factory" does. With epic.autoSplit the plan run decides. */
   asTask?: boolean;
   syncConflicts?: number;
+  /** The numbers (from 1) of the syncEpic calls that find a conflict, after syncConflicts. */
+  syncConflictCalls?: number[];
 }
 
 async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
@@ -68,6 +70,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
   const syncs: number[] = [];
   const epicPrs: number[] = [];
   const fixes: number[] = [];
+  const fixConflicts: (string | null | undefined)[] = [];
   const skips: number[] = [];
   const pipeline: Pipeline = { ...defaultPipeline('simulated'), specApproval: 'manual', ...opts.pipeline };
   let planVersion = 0;
@@ -140,6 +143,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       },
       async syncEpic() {
         syncs.push(Date.now());
+        if (opts.syncConflictCalls?.includes(syncs.length)) return { conflict: 'main has a conflict' };
         if (syncConflicts > 0) {
           syncConflicts--;
           return { conflict: 'main has a conflict' };
@@ -171,8 +175,9 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       async startPrRound() {
         return { reviewers: ['alice'], comments: 1, override: null };
       },
-      async createFixStory(i: { prRound: number }) {
+      async createFixStory(i: { prRound: number; conflict?: string | null }) {
         fixes.push(i.prRound);
+        fixConflicts.push(i.conflict);
         return refFor(`fix-${i.prRound}`);
       },
       async createSyncStory(i: { n: number }) {
@@ -238,6 +243,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     syncs,
     epicPrs,
     fixes,
+    fixConflicts,
     skips,
     ids,
     mergeKinds,
@@ -271,8 +277,8 @@ describe('epic workflow', () => {
     expect(r.order[0]).toBe('schema');
     expect(r.order.at(-1)).toBe('docs');
     expect(new Set(r.order.slice(1, 3))).toEqual(new Set(['api', 'cli']));
-    // A sync before each wave after the first one: api+cli, then docs.
-    expect(r.syncs.length).toBe(2);
+    // A sync before each wave after the first one (api+cli, then docs), and one before the final PR.
+    expect(r.syncs.length).toBe(3);
     expect(r.epicPrs).toEqual([0]);
     const planRun = r.calls.find((c) => c.step.role === 'plan');
     expect(planRun?.specMode).toBe('new');
@@ -332,7 +338,7 @@ describe('epic workflow', () => {
       await h.waitEpic('pr_ready');
       await h.merged();
     });
-    expect(r.syncs.length).toBe(2);
+    expect(r.syncs.length).toBe(3);
     expect(r.order).toEqual(['a', 'b']);
   }, 60_000);
 
@@ -345,8 +351,35 @@ describe('epic workflow', () => {
       await h.merged();
     });
     expect(r.fixes).toEqual([1]);
+    expect(r.fixConflicts).toEqual([null]);
     expect(r.order).toEqual(['a', 'fix-1']);
     expect(r.epicPrs).toEqual([0, 1]);
+  }, 60_000);
+
+  it('E6a: a sync conflict before the final PR blocks the epic, and the PR opens after "retry_sync"', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan, syncConflicts: 1 }, async (h) => {
+      await h.waitEpic('epic_blocked');
+      await h.epic({ action: 'retry_sync' });
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
+    expect(r.syncs.length).toBe(2);
+    expect(r.epicPrs).toEqual([0]);
+    expect(r.result.merged).toBe(true);
+  }, 60_000);
+
+  it('E6b: a PR round syncs the epic branch, and a sync conflict goes to the fix story', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan, syncConflictCalls: [2] }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.review(7);
+      await h.waitEpic('pr_ready', 2);
+      await h.merged();
+    });
+    expect(r.syncs.length).toBe(2);
+    expect(r.fixConflicts).toEqual(['main has a conflict']);
+    expect(r.order).toEqual(['a', 'fix-1']);
   }, 60_000);
 
   it('E7: "replan" writes a new plan version, and the new story runs after approval', async () => {
