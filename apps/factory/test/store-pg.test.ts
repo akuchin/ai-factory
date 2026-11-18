@@ -442,14 +442,18 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const closed = await newTask();
       const old = await newTask();
       const merged = await newTask();
-      for (const t of [ready, closed, old, merged]) await set(t.id, 'pr_ready', null);
+      const lost = await newTask();
+      for (const t of [ready, closed, old, merged, lost]) await set(t.id, 'pr_ready', null);
       await set(closed.id, 'pr_closed', null, true);
       await set(old.id, 'pr_closed', null, true);
+      await set(merged.id, 'merged', null, true);
+      await db.store.setPrEnd(lost.id, { mergedAt: new Date(), closedAt: new Date() });
       await db.store.setPrEnd(closed.id, { mergedAt: null, closedAt: new Date() });
       await db.store.setPrEnd(old.id, { mergedAt: null, closedAt: new Date(Date.now() - 20 * 86400_000) });
       await db.store.setPrEnd(merged.id, { mergedAt: new Date(), closedAt: new Date() });
       const ids = (await db.store.listFollowedPrs(REPO)).map((p) => p.taskId);
-      expect(ids).toEqual(expect.arrayContaining([ready.id, closed.id]));
+      // A task in pr_ready with a saved merge did not get the merge event.
+      expect(ids).toEqual(expect.arrayContaining([ready.id, closed.id, lost.id]));
       expect(ids).not.toContain(old.id);
       expect(ids).not.toContain(merged.id);
     });

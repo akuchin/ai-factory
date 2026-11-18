@@ -797,6 +797,7 @@ export class Store {
   /**
    * A task in pr_closed stays in the list for prClosedDays: the poller sees a reopen.
    * After that time the workflow is closed.
+   * A task with pr_merged_at stays in the list until its state changes: the merge event did not arrive.
    */
   async listFollowedPrs(repo: string): Promise<FollowedPr[]> {
     const { rows } = await this.pool.query<{
@@ -807,7 +808,7 @@ export class Store {
       pr_review_id: number | null;
     }>(
       `select id, pr_number, state, workflow_id, pr_review_id from tasks
-       where repo = $1 and state = any($2) and pr_merged_at is null
+       where repo = $1 and state = any($2)
          and (pr_closed_at is null
            or (state = 'pr_closed'
              and pr_closed_at > now() - make_interval(days => coalesce((pipeline->>'prClosedDays')::int, $3))))

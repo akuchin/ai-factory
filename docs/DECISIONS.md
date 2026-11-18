@@ -1231,7 +1231,8 @@ stateDiagram-v2
 - "Approve" and "Comment" start nothing. The factory does not take the comments of a "Comment" review before a "Request changes": a reviewer can write the comments in parts.
 - The task keeps the ID of the last review that the workflow took (`tasks.pr_review_id`). The poller sends only `CHANGES_REQUESTED` reviews with a larger ID. The workflow also keeps the ID, so a repeated signal starts no second round.
 - Two reviews before one poll go to one PR round.
-- A task with no running workflow (for example, a task from before this change) gets no signal. The log tells it one time. The lead time still ends at the merge.
+- A task with no running workflow (for example, a task from before this change) gets the state from the poller: `merged`, `pr_closed`, or `pr_ready` after a reopen. The poller also sets the label of the issue. A review starts no PR round for such a task. The log tells it one time. Date: 2026-11-18. Reason: before this date such a task stayed in `pr_ready` after the merge (task 37, akuchin/kknow#22).
+- The poller saves the merge or the close of the PR (`pr_merged_at`, `pr_closed_at`) only after the signal arrives. A task in `pr_ready` or `pr_closed` stays in the list of followed PRs also with `pr_merged_at`. Reason: a signal that fails (for example, Temporal does not answer) comes again on the next poll. Before, the save removed the task from the list, and the merge was lost.
 
 ### Who can start a PR round
 

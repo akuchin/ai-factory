@@ -4,10 +4,12 @@ import {
   WorkflowNotFoundError,
   type Client,
 } from '@temporalio/client';
+import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import type { Config } from './config';
 import type { FollowedPr, Store } from './db/store';
 import { type GitHubClient, TRUSTED_ASSOCIATIONS } from './github/github';
 import { simulatedReviewIds } from './github/simulated-pr';
+import { publishStatus } from './temporal/status';
 import { epicWorkflow, type PrEvent, prEventSignal, taskWorkflow } from './temporal/workflows';
 import { errorMessage, log } from './util';
 
@@ -17,7 +19,7 @@ export const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${is
 export class Poller {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
-  /** The tasks with no running workflow, for example from before the PR rounds. The log tells it one time. */
+  /** The tasks with no running workflow that got a review. The log tells it one time. */
   private readonly noWorkflow = new Set<number>();
   /** The untrusted reviews that the log told about. */
   private readonly untrusted = new Set<number>();
@@ -118,41 +120,34 @@ export class Poller {
   /**
    * The lead time ends at the merge. The workflow gets the merge, the close, the reopen, and the new
    * "Request changes" reviews. It ignores an event that it does not wait for.
+   * The PR end is saved only after the event arrives: the task leaves the list at the save, and a lost
+   * signal must come again on the next poll.
    */
   private async followPrs(repo: Config['repositories'][number]): Promise<void> {
     for (const pr of await this.store.listFollowedPrs(repo.repo)) {
       try {
-        const event = await this.prEvent(repo, pr);
-        if (event) await this.signal(pr, event);
+        const found = await this.prEvent(repo, pr);
+        if (!found) continue;
+        await this.deliver(pr, found.event);
+        if (found.end) await this.store.setPrEnd(pr.taskId, found.end);
+        if (found.event.kind !== 'review')
+          log('poller', `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId}: ${found.event.kind}`);
       } catch (err) {
         log('poller', `${repo.repo}: PR #${pr.prNumber ?? 'simulated'} of task ${pr.taskId}: ${errorMessage(err)}`);
       }
     }
   }
 
-  private async prEvent(repo: Config['repositories'][number], pr: FollowedPr): Promise<PrEvent | null> {
+  private async prEvent(repo: Config['repositories'][number], pr: FollowedPr): Promise<FoundPrEvent | null> {
     if (pr.prNumber === null) {
       if (pr.state !== 'pr_ready') return null;
       const reviewIds = simulatedReviewIds((await this.store.lastIssueBody(pr.taskId)) ?? '', pr.prReviewId);
-      return reviewIds.length ? { kind: 'review', reviewIds } : null;
+      return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
     }
     const end = await this.github.pullRequestEnd(repo, pr.prNumber);
-    if (end.mergedAt) {
-      await this.store.setPrEnd(pr.taskId, end);
-      log('poller', `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId} merged`);
-      return { kind: 'merged' };
-    }
-    if (!end.open) {
-      if (pr.state !== 'pr_ready') return null;
-      await this.store.setPrEnd(pr.taskId, end);
-      log('poller', `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId} closed with no merge`);
-      return { kind: 'closed' };
-    }
-    if (pr.state === 'pr_closed') {
-      await this.store.setPrEnd(pr.taskId, { mergedAt: null, closedAt: null });
-      log('poller', `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId} is open again`);
-      return { kind: 'reopened' };
-    }
+    if (end.mergedAt) return { event: { kind: 'merged' }, end };
+    if (!end.open) return pr.state === 'pr_ready' ? { event: { kind: 'closed' }, end } : null;
+    if (pr.state === 'pr_closed') return { event: { kind: 'reopened' }, end: { mergedAt: null, closedAt: null } };
     const fresh = (await this.github.listReviews(repo, pr.prNumber)).filter(
       (r) => r.state === 'CHANGES_REQUESTED' && r.id > (pr.prReviewId ?? 0),
     );
@@ -166,17 +161,43 @@ export class Poller {
       );
     }
     const reviewIds = fresh.filter((r) => TRUSTED_ASSOCIATIONS.includes(r.association)).map((r) => r.id);
-    return reviewIds.length ? { kind: 'review', reviewIds } : null;
+    return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
   }
 
-  private async signal(pr: FollowedPr, event: PrEvent): Promise<void> {
+  /**
+   * A task with no running workflow (for example, a task from before the PR rounds) gets the state from the
+   * poller. A review cannot start a PR round without a workflow.
+   */
+  private async deliver(pr: FollowedPr, event: PrEvent): Promise<void> {
     try {
       await this.temporal.workflow.getHandle(pr.workflowId).signal(prEventSignal, event);
+      return;
     } catch (err) {
       if (!(err instanceof WorkflowNotFoundError)) throw err;
+    }
+    if (event.kind === 'review') {
       if (this.noWorkflow.has(pr.taskId)) return;
       this.noWorkflow.add(pr.taskId);
-      log('poller', `Task ${pr.taskId} has no running workflow. The PR event "${event.kind}" has no effect.`);
+      log('poller', `Task ${pr.taskId} has no running workflow. The review starts no PR round.`);
+      return;
     }
+    const [state, note] = NO_WORKFLOW_STATE[event.kind];
+    const task = await this.store.getTask(pr.taskId);
+    await this.store.setTaskState(pr.taskId, {
+      state,
+      step: null,
+      round: task?.round ?? 0,
+      note,
+      final: TASK_STATE_INFO[state].final,
+    });
+    await publishStatus({ config: this.config, store: this.store, github: this.github }, pr.taskId, state);
   }
 }
+
+type FoundPrEvent = { event: PrEvent; end?: { mergedAt: Date | null; closedAt: Date | null } };
+
+const NO_WORKFLOW_STATE: Record<Exclude<PrEvent['kind'], 'review'>, [TaskState, string]> = {
+  merged: ['merged', 'The PR is merged.'],
+  closed: ['pr_closed', 'The PR is closed with no merge.'],
+  reopened: ['pr_ready', 'The PR is open again.'],
+};

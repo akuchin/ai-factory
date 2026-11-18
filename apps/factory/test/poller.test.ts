@@ -1,3 +1,4 @@
+import { TASK_STATE_INFO } from '@ai-factory/shared';
 import { WorkflowNotFoundError } from '@temporalio/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
@@ -33,8 +34,14 @@ function setup(
     listFollowedPrs: vi.fn(async (repo: string) => (repo === 'o/a' ? (opts.followed ?? []) : [])),
     setPrEnd: vi.fn(async () => {}),
     lastIssueBody: vi.fn(async () => opts.issueBody ?? null),
+    getTask: vi.fn(async () => ({ id: 5, round: 2, kind: 'task', repo: 'o/a', issueNumber: 7, statusLabel: null })),
+    setTaskState: vi.fn(async () => {}),
+    setStatusLabel: vi.fn(async () => {}),
   };
   const github = {
+    write: true,
+    setStatusLabel: vi.fn(async () => {}),
+    comment: vi.fn(async () => {}),
     listLabeledIssues: vi.fn(async () => []),
     labeledAt: vi.fn(),
     pullRequestEnd: vi.fn(async () => opts.end ?? { open: true, mergedAt: null, closedAt: null }),
@@ -179,7 +186,7 @@ describe('Poller', () => {
       expect(after.signals).toEqual([]);
     });
 
-    it('P6: a task with no workflow logs one time', async () => {
+    it('P6: a review for a task with no workflow logs one time', async () => {
       const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
       const { poller } = setup({
         followed: [followed()],
@@ -189,6 +196,53 @@ describe('Poller', () => {
       await poller.pollAll();
       await poller.pollAll();
       expect(spy.mock.calls.filter((c) => String(c[0]).includes('has no running workflow'))).toHaveLength(1);
+    });
+
+    const noWorkflow = () => Promise.reject(new WorkflowNotFoundError('gone', 'task:o/a#5', undefined));
+
+    it('P7: the poller sets the state of a task with no workflow', async () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      const mergedAt = new Date('2026-11-18T14:47:17Z');
+      const merged = setup({
+        followed: [followed()],
+        end: { open: false, mergedAt, closedAt: mergedAt },
+        signal: noWorkflow,
+      });
+      await merged.poller.pollAll();
+      expect(merged.store.setTaskState).toHaveBeenCalledWith(5, {
+        state: 'merged',
+        step: null,
+        round: 2,
+        note: 'The PR is merged.',
+        final: true,
+      });
+      expect(merged.github.setStatusLabel).toHaveBeenCalledWith({ repo: 'o/a' }, 7, TASK_STATE_INFO.merged.label);
+      expect(merged.store.setPrEnd).toHaveBeenCalledWith(5, { open: false, mergedAt, closedAt: mergedAt });
+
+      const closed = setup({
+        followed: [followed()],
+        end: { open: false, mergedAt: null, closedAt: new Date() },
+        signal: noWorkflow,
+      });
+      await closed.poller.pollAll();
+      expect(closed.store.setTaskState).toHaveBeenCalledWith(5, expect.objectContaining({ state: 'pr_closed' }));
+
+      const reopened = setup({ followed: [followed({ state: 'pr_closed' })], signal: noWorkflow });
+      await reopened.poller.pollAll();
+      expect(reopened.store.setTaskState).toHaveBeenCalledWith(5, expect.objectContaining({ state: 'pr_ready' }));
+    });
+
+    it('P8: a failed signal does not save the PR end, so the next poll sends the merge again', async () => {
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      const mergedAt = new Date();
+      const { poller, store } = setup({
+        followed: [followed()],
+        end: { open: false, mergedAt, closedAt: mergedAt },
+        signal: () => Promise.reject(new Error('temporal down')),
+      });
+      await poller.pollAll();
+      expect(store.setPrEnd).not.toHaveBeenCalled();
+      expect(store.setTaskState).not.toHaveBeenCalled();
     });
   });
 });

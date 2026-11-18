@@ -3,7 +3,12 @@ import { errorMessage, log } from '../util';
 import { type Deps, repoOf, taskUrl } from './deps';
 
 /** A GitHub error does not stop the task. */
-export async function publishStatus(deps: Deps, taskId: number, state: TaskState, error?: string): Promise<void> {
+export async function publishStatus(
+  deps: Pick<Deps, 'config' | 'store' | 'github'>,
+  taskId: number,
+  state: TaskState,
+  error?: string,
+): Promise<void> {
   const { config, store, github } = deps;
   if (!github.write) return;
   const task = await store.getTask(taskId);
