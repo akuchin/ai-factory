@@ -160,11 +160,18 @@ export class GitMirror {
    */
   squashCommit(
     repo: string,
-    c: { baseRef: string; branch: string; message: string; author: { name: string; email: string } },
+    c: {
+      baseRef: string;
+      branch: string;
+      message: string;
+      author: { name: string; email: string };
+      keepRef?: string;
+    },
   ): Promise<{ sha: string } | { conflict: string }> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
       const base = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
+      const kept = c.keepRef ? await this.newMergeBase(dir, base, c.keepRef, `refs/heads/${c.branch}`) : null;
       let tree: string;
       try {
         const out = await this.git(dir, ['merge-tree', '--write-tree', '--name-only', base, `refs/heads/${c.branch}`]);
@@ -183,9 +190,40 @@ export class GitMirror {
         GIT_COMMITTER_NAME: c.author.name,
         GIT_COMMITTER_EMAIL: c.author.email,
       };
-      const sha = await this.git(dir, ['commit-tree', tree, '-p', base, '-F', '-'], who, `${c.message}\n`);
+      const parents = ['-p', base, ...(kept ? ['-p', kept] : [])];
+      const sha = await this.git(dir, ['commit-tree', tree, ...parents, '-F', '-'], who, `${c.message}\n`);
       return { sha };
     });
+  }
+
+  /**
+   * The last commit of keepRef that the branch merged and the base does not have, or null. A squash of such a branch
+   * must keep this commit as a second parent: with one parent, the base loses the history of keepRef, and a PR from
+   * the base to keepRef has a conflict again. Example: a story of an epic merged the default branch.
+   */
+  keptParent(repo: string, c: { baseRef: string; branch: string; keepRef: string }): Promise<string | null> {
+    return this.serial(repo, async () => {
+      const dir = this.path(repo);
+      const base = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
+      return this.newMergeBase(dir, base, c.keepRef, `refs/heads/${c.branch}`);
+    });
+  }
+
+  private async newMergeBase(dir: string, base: string, keepRef: string, branch: string): Promise<string | null> {
+    let mb: string;
+    try {
+      mb = await this.git(dir, ['merge-base', keepRef, branch]);
+    } catch (err) {
+      if (err instanceof GitError && err.exitCode === 1) return null;
+      throw err;
+    }
+    try {
+      await this.git(dir, ['merge-base', '--is-ancestor', mb, base]);
+      return null;
+    } catch (err) {
+      if (err instanceof GitError && err.exitCode === 1) return mb;
+      throw err;
+    }
   }
 
   tip(repo: string, branch: string): Promise<string | null> {

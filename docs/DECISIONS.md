@@ -1758,4 +1758,17 @@ Decision: `epic.autoSplit`, default `true` (changed from `false` on 2026-11-18).
 - One story: the factory does not save the plan, and the task continues as usual with its spec step.
 - More stories: the task becomes an epic (`tasks.kind`), and the same workflow continues with the epic steps (`runEpic`). The plan of the split run is the first plan version for the review.
 - Cost: one more plan run for each task.
+
+### Conflict of the final PR with the default branch
+
+Date: 2026-11-18. Status: implemented.
+
+The problem: in `dataz` PR #37, a person asked "resolve conflicts" on the final PR. The fix story merged `master` and resolved the conflicts. The factory then made one squash commit with one parent on the epic branch. The epic branch lost the history of `master`, and GitHub showed the same conflict again.
+
+Decision:
+
+- If a story branch merged commits of the default branch that the epic branch does not have, the squash commit keeps the last such commit as its second parent (`GitMirror.keptParent()`). With `epic.storyPr: always`, the factory merges such a story PR with the method `merge`, not `squash`.
+- When all stories are merged, the factory syncs the epic branch with the default branch before it opens the final PR. A conflict puts the epic in `epic_blocked`, with "Retry sync" and "Resolve by agent", as the sync before a wave.
+- Each PR round of the final PR syncs the epic branch first. If the sync has a conflict, the fix story gets an instruction to merge `origin/<default>` and resolve each conflict.
+- The workflow uses the Temporal patch `epic-final-sync`. An epic that runs at the deploy replays its history with no new sync. Its next PR round after the deploy has the sync, so a new "Request changes" review of epic #36 of `dataz` gets the merge instruction.
 - Reason for the default `true`: with `false`, the label `factory` never makes an epic, and a person must know the size of the task before the work starts. That is the problem that the split solves. A repository that does not want the extra plan run sets `epic.autoSplit: false`.
