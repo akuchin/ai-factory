@@ -20,6 +20,7 @@ import {
 import type { Config } from '../config';
 import { authEnvNames } from '../github/auth';
 import { CHANGES_CHANNEL, type Store, type Task } from '../db/store';
+import { setupAuth } from './auth';
 import { toTaskDto } from './dto';
 import { epicDetail, storyDetail } from './epic';
 import { AnswerQuestionsBody, ApproveSpecBody, EpicActionBody, NewCommentBody, ResolveProblemBody } from './bodies';
@@ -196,6 +197,7 @@ const COMMENTS_ONLY_IN_REVIEW = 'Comments are possible only during the spec revi
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
   const { config, store, temporal } = deps;
   const app = Fastify({ logger: false });
+  await setupAuth(app, config);
 
   /** 400: bad ID. 404: no task. */
   const withTask =

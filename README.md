@@ -289,6 +289,28 @@ Other commands:
 
 Caution: `pnpm up` is the pnpm command `update`. Use `pnpm run up`.
 
+### Login with OIDC providers
+
+With no `authProviders` in `factory.yaml`, nobody logs in. To ask for a login, list one or more providers and set the session key:
+
+```yaml
+# factory.yaml
+publicUrl: https://factory.example.com # The address that the browser uses
+authProviders:
+  - id: kc # In the redirect URI. Lowercase letters, digits, and dashes
+    name: Company Keycloak
+    issuer: https://kc.example.com/realms/factory
+    clientId: ai-factory
+    clientSecretEnv: KC_CLIENT_SECRET
+    rolesClaims: [[realm_access, roles], [resource_access, ai-factory, roles]]
+```
+
+- Register the redirect URI `<publicUrl>/api/auth/callback/<id>` in the provider.
+- `FACTORY_SESSION_KEY` is required. It encrypts the session cookie. Make it with `openssl rand -hex 32`. If you change it, all users log in again. A session is valid for 12 hours.
+- The factory reads the settings of each provider at the start. If a provider is down, the factory stops with an error that names it.
+- Keycloak: make a confidential client. By default, Keycloak puts the realm roles and the client roles only in the access token. In the client scope `roles`, turn on "Add to ID token" or "Add to userinfo" for the mappers "realm roles" and "client roles".
+- Auth0: make a "Regular Web Application" and use RBAC roles. Add a Post Login Action that puts the roles in the ID token: `api.idToken.setCustomClaim('https://ai-factory/roles', event.authorization.roles)`. Then use `rolesClaims: ['https://ai-factory/roles']`.
+
 ### HTTPS with a domain name on this host
 
 To open the dashboard at the `https://` address in `publicUrl`, use Caddy with its local certificate authority:

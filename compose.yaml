@@ -99,6 +99,7 @@ services:
       FACTORY_DATA_DIR: /data
       FACTORY_DASHBOARD_DIR: /app/apps/dashboard/dist
       # GitHub App variables. Add two lines for each App in github.apps of factory.yaml.
+      FACTORY_SESSION_KEY: ${FACTORY_SESSION_KEY:-}
       FACTORY_APP_ID: ${FACTORY_APP_ID:-}
       FACTORY_APP_KEY: ${FACTORY_APP_KEY:-}
       # Token variables. Add one line for each tokenEnv in factory.yaml.

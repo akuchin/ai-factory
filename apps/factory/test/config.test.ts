@@ -371,7 +371,7 @@ repositories:
     const oneRepo = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
     const provider = (id: string, extra = '') =>
       `  - { id: ${id}, name: N, issuer: 'https://kc.example.com/realms/f', clientId: c, clientSecretEnv: ${id.toUpperCase()}_SECRET, rolesClaims: [roles]${extra} }\n`;
-    const secrets = { KC_SECRET: 's1', AUTH0_SECRET: 's2' };
+    const secrets = { KC_SECRET: 's1', AUTH0_SECRET: 's2', FACTORY_SESSION_KEY: 'ab'.repeat(32) };
 
     it('gives empty access when factory.yaml has no new keys', () => {
       const config = load(`${base}${oneRepo}`);
@@ -414,6 +414,24 @@ repositories:
       const config = load(`${base}authProviders:\n${provider('kc')}${oneRepo}`, secrets);
       expect(config.secretEnvNames).toContain('KC_SECRET');
       expect(JSON.stringify(config)).not.toContain('s1');
+    });
+
+    it('needs a valid FACTORY_SESSION_KEY only with providers (R1)', () => {
+      const yaml = `${base}authProviders:\n${provider('kc')}${oneRepo}`;
+      const { FACTORY_SESSION_KEY: _key, ...noKey } = secrets;
+      for (const env of [
+        noKey,
+        { ...noKey, FACTORY_SESSION_KEY: 'abcd' },
+        { ...noKey, FACTORY_SESSION_KEY: 'zz'.repeat(32) },
+      ]) {
+        expect(() => load(yaml, env)).toThrow(/FACTORY_SESSION_KEY.*openssl rand -hex 32/);
+      }
+      const config = load(yaml, secrets);
+      expect(config.sessionKey).toBe('ab'.repeat(32));
+      expect(config.secretEnvNames).toContain('FACTORY_SESSION_KEY');
+      const none = load(`${base}${oneRepo}`);
+      expect(none.sessionKey).toBeNull();
+      expect(none.secretEnvNames).not.toContain('FACTORY_SESSION_KEY');
     });
 
     it('refuses a wrong provider or access', () => {

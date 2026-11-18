@@ -262,6 +262,13 @@ export interface UiConfigDto {
   temporalNamespace: string;
 }
 
+export interface MeDto {
+  mode: 'none' | 'oidc';
+  user: { providerId: string; name: string; email: string | null } | null;
+  admin: boolean;
+  repos: Record<string, 'viewer' | 'approver'>;
+}
+
 export type StreamMessage = { type: 'tasks' } | { type: 'runners' } | { type: 'repositories' };
 
 /** null values when the list is empty. */

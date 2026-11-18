@@ -491,3 +491,4 @@ Date: 2026-11-18.
 - A bearer token in `localStorage`. Not selected: a script on the page can read it, and `EventSource` cannot send a header. A session cookie works for both.
 - A join of users by email. Not selected: GitHub can hide the email, and an email from another provider can be the same string for another person. A user is the pair (provider `id`, `sub`).
 - Rights per user and not per role. Not selected: the operator must change `factory.yaml` for each person. The company already manages roles in the provider.
+- `@fastify/session` with a store. Not selected: the memory store loses all sessions at a restart, and a store in PostgreSQL needs a new table and a cleanup of old sessions. An encrypted cookie needs neither.

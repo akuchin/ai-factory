@@ -438,6 +438,10 @@ Decision: in the `oidc` mode, roles decide who can see and approve the tasks of 
 - A user is the pair (provider `id`, `sub`). The factory does not join users by email.
 - A task with no access gives `404`, not `403`: the answer does not show that the task exists.
 - The browser keeps a session cookie, because `EventSource` cannot send a header.
+- The session is an encrypted cookie (`@fastify/secure-session`). The key is `FACTORY_SESSION_KEY`: 64 hexadecimal characters (`openssl rand -hex 32`). It is required only when `authProviders` is not empty. The cookie needs no session table, and a restart does not log out the users. A session is valid for 12 hours. A session larger than 4000 bytes (a user with very many roles) fails at the login.
+- The login is the OIDC authorization code flow with PKCE (`openid-client`). The factory reads the issuer configuration of each provider at the start, one try with no retry. A provider that fails stops the factory with an error that names the provider.
+- In the `oidc` mode, each `/api/` route except `/api/health` and `/api/auth/*` needs a session (`401`). A `POST` or `DELETE` to `/api/` needs an `Origin` header equal to the origin of `publicUrl` (`403`). This protects against requests from other sites.
+- The route `/api/me` tells the mode, the user, and the rights. `requestUser(req)` in `apps/factory/src/http/auth.ts` gives the user to the routes.
 - Caution: a role name gives the same rights from each provider. Connect only the providers that the company controls.
 - The code is `rolesFrom()` and `can()` in `apps/factory/src/http/access.ts`. They are pure functions.
 

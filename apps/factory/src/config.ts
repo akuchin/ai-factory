@@ -285,6 +285,8 @@ export interface Config extends Omit<FileConfig, 'repositories'> {
   listenPort: number;
   dataDir: string;
   dashboardDir: string;
+  /** The 64 hexadecimal characters of the key of the session cookie. Only the mode "oidc" has it. */
+  sessionKey: string | null;
   /** The event log hides their values. The values of secret files are added at each run. */
   secretEnvNames: string[];
 }
@@ -336,6 +338,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   for (const p of parsed.data.authProviders) {
     if (!env[p.clientSecretEnv])
       throw bad(`the provider "${p.id}" needs the environment variable ${p.clientSecretEnv}, but it is not set.`);
+  }
+  const sessionKey = parsed.data.authProviders.length > 0 ? (env.FACTORY_SESSION_KEY ?? '') : null;
+  if (sessionKey !== null && !/^[0-9a-fA-F]{64}$/.test(sessionKey)) {
+    throw new Error(
+      'authProviders needs the environment variable FACTORY_SESSION_KEY: 64 hexadecimal characters (32 bytes). ' +
+        'Make a key with: openssl rand -hex 32',
+    );
   }
   const resolveAuth = (repo: string, a: { tokenEnv?: string; app?: string }): GitHubAuth | null => {
     if (a.tokenEnv && a.app) throw bad(`${repo} has "tokenEnv" and "app". Set only one.`);
@@ -403,6 +412,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     listenPort: Number(env.FACTORY_PORT ?? 8080),
     dataDir: resolve(env.FACTORY_DATA_DIR ?? 'data'),
     dashboardDir: resolve(env.FACTORY_DASHBOARD_DIR ?? '../dashboard/dist'),
+    sessionKey,
     secretEnvNames: [
       ...new Set([
         // The App ID is not a secret. A short number in the hidden list would hide parts of the log.
@@ -413,6 +423,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         ...parsed.data.claude.credentialEnv,
         ...parsed.data.copilot.credentialEnv,
         ...parsed.data.authProviders.map((p) => p.clientSecretEnv),
+        ...(sessionKey === null ? [] : ['FACTORY_SESSION_KEY']),
         ...Object.values(parsed.data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
         ...(parsed.data.runners.some((r) => r.power?.provider === 'azure-vm') ? AZURE_ENV : []),
       ]),
