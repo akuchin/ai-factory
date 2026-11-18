@@ -1,0 +1,46 @@
+# Copy to terraform.tfvars. The file is ignored by Git.
+
+# Required. The Azure subscription ID ("az account show --query id -o tsv").
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# Required. The public key of the factory (the file that the factory SSH key makes, ending in .pub).
+ssh_public_key = "ssh-ed25519 AAAA... factory"
+
+# Optional. Region of all resources.
+location = "westeurope"
+
+# Optional. Sources that may open port 22. Keep [] when you use Tailscale.
+# Set the public IP of the factory host, for example ["203.0.113.10/32"].
+ssh_allowed_cidrs = []
+
+# Optional. Daily shutdown as HHMM, as a safety net. Set null to turn it off.
+auto_shutdown_time     = "2300"
+auto_shutdown_timezone = "UTC"
+
+# Optional. One-time key that expires (Tailscale admin console). Without it, the factory uses the public IP.
+# tailscale_auth_key = "tskey-auth-..."
+
+# Optional. false: no service principal; use your own AZURE_* credentials.
+create_service_principal = true
+
+# Optional. Minutes without a task before the factory stops a VM.
+idle_minutes = 15
+
+# Optional. Tags on all resources.
+tags = {}
+
+# One VM for each key. The key is lower-case letters, digits, and "-".
+# spot: true (default) is cheap but Azure can take the VM back. data_disk_gb: 32 or more.
+# slots: the number of parallel tasks on the runner.
+runners = {
+  build-spot = {
+    size         = "Standard_D4s_v5"
+    spot         = true
+    data_disk_gb = 128
+    slots        = 2
+  }
+  build-regular = {
+    size = "Standard_D4s_v5"
+    spot = false
+  }
+}
