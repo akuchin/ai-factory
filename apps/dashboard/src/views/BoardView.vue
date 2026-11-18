@@ -22,7 +22,7 @@ import {
   rowUpdated,
   type BoardRow,
 } from '../epic';
-import { ago, cost, duration, taskWorkMs } from '../format';
+import { ago, cost, duration, stateNote, taskWorkMs } from '../format';
 import StateBadge from '../components/StateBadge.vue';
 import PrLinks from '../components/PrLinks.vue';
 import EpicToggle from '../components/EpicToggle.vue';
@@ -331,7 +331,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
             <tr>
               <th>Task</th>
               <th>Pull request</th>
-              <th>Note</th>
+              <th>State</th>
               <th class="num">Run time</th>
               <th class="num">Cost</th>
               <th class="num">Finished</th>
@@ -350,8 +350,6 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
                     </RouterLink>
                     <span v-if="!epic && !story && epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
                     <EpicSummary v-if="epic" :all="epic.all" />
-                    <StateBadge v-if="epic" :state="t.state" />
-                    <span v-if="t.state === 'cancelled'" class="badge">cancelled</span>
                     <span v-if="!t.labelPresent" class="badge warn">label removed</span>
                   </div>
                 </div>
@@ -360,7 +358,17 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
                 <PrLinks v-if="t.prUrl || t.withPrs.length" :task="t" />
                 <span v-else class="sub">—</span>
               </td>
-              <td class="sub note-cell">{{ t.note ?? '' }}</td>
+              <td>
+                <span class="state-cell" :title="stateNote(t.state, t.note) ?? undefined">
+                  <StateBadge :state="t.state" />
+                  <span
+                    v-if="stateNote(t.state, t.note)"
+                    class="info-mark"
+                    :aria-label="stateNote(t.state, t.note) ?? undefined"
+                    >ⓘ</span
+                  >
+                </span>
+              </td>
               <td class="num">{{ duration(t.runMs) }}</td>
               <td class="num">{{ cost(t.costUsd) }}</td>
               <td class="num sub" :title="t.finishedAt ?? t.updatedAt">{{ ago(t.finishedAt ?? t.updatedAt, now) }}</td>
@@ -638,9 +646,10 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   font-weight: 500;
   margin-right: 6px;
 }
-.note-cell {
-  font-size: 12.5px;
-  max-width: 280px;
+.info-mark {
+  margin-left: 6px;
+  color: var(--muted);
+  cursor: help;
 }
 .more {
   display: block;
