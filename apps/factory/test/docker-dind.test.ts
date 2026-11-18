@@ -37,10 +37,7 @@ describe.skipIf(!dockerReady())('Docker daemon of a run', () => {
   }
 
   it('gives the workspace its own Docker daemon and no host socket', async () => {
-    ws = await runner.start(
-      { taskId: 999_001, runId, image: AGENT_BASE_IMAGE, env: {}, docker: true },
-      emit as never,
-    );
+    ws = await runner.start({ taskId: 999_001, runId, image: AGENT_BASE_IMAGE, env: {}, docker: true }, emit as never);
 
     const env = await sh(
       'echo "$DOCKER_HOST $TESTCONTAINERS_HOST_OVERRIDE"; test -e /var/run/docker.sock && echo "host socket"',

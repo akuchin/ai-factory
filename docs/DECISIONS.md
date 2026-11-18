@@ -718,6 +718,7 @@ sequenceDiagram
 - `agent-akamai:1` is one image for all Akamai repositories of `your-org`: the wrapper `edge-tools`, `edge-terraform`, `edge-workers`, and `edge-sandboxes`. Date: 2026-11-13.
   - Tools with fixed versions: uv, Python 3.12, Terraform, shellcheck, netcat, lsof, Java 17, and the Akamai CLI. `sbx` needs `lsof` to find the sandbox client (added on 2026-11-14). The versions are the same as in the `mise.toml` files of these repositories. The Terraform archive and the Akamai CLI binary have a SHA-256 check.
   - The build adds the Akamai CLI packages (`sandbox`, `property-manager`, `edgeworkers`, `dns`) and the Sandbox Client. They come from public repositories of Akamai.
+  - The Sandbox Client has a fixed version and a SHA-256 check. The build downloads the release ZIP and does not run `akamai sandbox install`. Reason: that command asks the GitHub API with no token, and in GitHub Actions it gets 403 (rate limit). Date: 2026-11-18.
   - The image contains only public tools. It contains no code of the private repositories, and the build needs no GitHub token. Reason: the author does not want private code in an image.
   - `sbx`, the skill `akamai-sandbox`, and the other checkouts come from the factory at the start of a run, as the task repository does. See "Tasks in more than one repository". The factory has the token. The agent container gets no token.
   - The image contains no Akamai secrets. `~/.edgerc` comes with the project secrets. `sbx` gets the API token from the API login of the Akamai dashboard (2026-11-14).

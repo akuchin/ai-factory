@@ -56,8 +56,18 @@ RUN uv python install "${PYTHON_VERSION}" \
 USER agent
 ENV PATH=/home/agent/.local/bin:$PATH
 
-# Without the Sandbox Client in the image, each run downloads it.
 # The npm cache of the build goes away: /cache is the volume of the runs, not a part of the image.
 RUN npm_config_cache=/tmp/npm-build akamai install sandbox property-manager edgeworkers dns \
- && akamai sandbox install \
  && rm -rf /tmp/npm-build /home/agent/.npm
+
+# Without the Sandbox Client in the image, each run downloads it. Not "akamai sandbox install": it asks the
+# GitHub API with no token, and GitHub Actions gets 403 (rate limit). The folder is where cli-sandbox looks.
+ARG SANDBOX_CLIENT_VERSION=1.7.0
+ARG SANDBOX_CLIENT_SHA256=9e1827fcc9b2cb913533ddf66aa3f7658a21c82331a36b1bb7bad42ef24cca57
+RUN dir=/home/agent/.akamai-cli/cache/sandbox-cli \
+ && zip="sandbox-client-${SANDBOX_CLIENT_VERSION}-RELEASE-default.zip" \
+ && mkdir -p "$dir/downloads" "$dir/sandboxes" \
+ && curl -fsSL -o "$dir/downloads/$zip" "https://github.com/akamai/sandbox-client/releases/download/${SANDBOX_CLIENT_VERSION}/$zip" \
+ && echo "${SANDBOX_CLIENT_SHA256}  $dir/downloads/$zip" | sha256sum -c - \
+ && unzip -q "$dir/downloads/$zip" -d "$dir" \
+ && test -f "$dir/sandbox-client-${SANDBOX_CLIENT_VERSION}-RELEASE/lib/sandbox-client-${SANDBOX_CLIENT_VERSION}-RELEASE.jar"
