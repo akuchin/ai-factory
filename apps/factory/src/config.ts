@@ -95,8 +95,31 @@ export const AZURE_FEDERATION_ENV = [
   'AZURE_FEDERATION_KEY_FILE',
 ] as const;
 
+const RoleName = z.string().min(1);
+const Roles = z.union([RoleName.transform((r) => [r]), z.array(RoleName)]).default([]);
+// A string is one top-level claim name (it can contain dots). A list is a path through nested objects.
+const ClaimPlace = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
+const AuthProvider = z
+  .object({
+    // The id goes into a URL path. "none" is the id of the user of the mode with no login.
+    id: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes')
+      .refine((id) => id !== 'none', 'the id "none" is reserved'),
+    name: z.string().min(1),
+    issuer: z.string().url(),
+    clientId: z.string().min(1),
+    clientSecretEnv: EnvName,
+    rolesClaims: z.array(ClaimPlace).min(1),
+  })
+  .strict();
+
 const FileSchema = z.object({
   publicUrl: z.string().url(),
+  /** No provider: the mode "none", one user with all rights. */
+  authProviders: z.array(AuthProvider).default([]),
+  /** Roles with all rights on all repositories. */
+  admins: Roles,
   gitAuthor: GitAuthor,
   pollIntervalSeconds: z.number().int().min(5).default(30),
   checkIntervalSeconds: z.number().int().min(30).default(300),
@@ -212,6 +235,8 @@ const FileSchema = z.object({
          * The agent can change them. The factory opens a PR in each repository that has new commits.
          */
         with: z.array(WithRepo).default([]),
+        /** Role names. An approver is also a viewer. */
+        access: z.object({ viewers: Roles, approvers: Roles }).strict().prefault({}),
       }),
     )
     .min(1),
@@ -305,6 +330,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         throw bad(`the environment "${name}" must not set the variable ${v}.`);
     }
   }
+  const providerIds = parsed.data.authProviders.map((p) => p.id);
+  const dupProvider = providerIds.find((id, i) => providerIds.indexOf(id) !== i);
+  if (dupProvider) throw bad(`two authProviders have the id "${dupProvider}".`);
+  for (const p of parsed.data.authProviders) {
+    if (!env[p.clientSecretEnv])
+      throw bad(`the provider "${p.id}" needs the environment variable ${p.clientSecretEnv}, but it is not set.`);
+  }
   const resolveAuth = (repo: string, a: { tokenEnv?: string; app?: string }): GitHubAuth | null => {
     if (a.tokenEnv && a.app) throw bad(`${repo} has "tokenEnv" and "app". Set only one.`);
     if (a.tokenEnv) return { kind: 'token', tokenEnv: a.tokenEnv };
@@ -380,6 +412,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         ...AGENT_CREDENTIAL_VARS,
         ...parsed.data.claude.credentialEnv,
         ...parsed.data.copilot.credentialEnv,
+        ...parsed.data.authProviders.map((p) => p.clientSecretEnv),
         ...Object.values(parsed.data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
         ...(parsed.data.runners.some((r) => r.power?.provider === 'azure-vm') ? AZURE_ENV : []),
       ]),

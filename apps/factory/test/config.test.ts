@@ -5,11 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { Redactor } from '../src/events/log';
 import { AGENT_BASE_IMAGE, AGENT_IDS, agentFor, loadConfig } from '../src/config';
 
-function load(yaml: string) {
+function load(yaml: string, extraEnv: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-config-'));
   const path = join(dir, 'factory.yaml');
   writeFileSync(path, yaml);
-  return loadConfig({ FACTORY_CONFIG: path, FACTORY_DATABASE_URL: 'postgres://x' });
+  return loadConfig({ FACTORY_CONFIG: path, FACTORY_DATABASE_URL: 'postgres://x', ...extraEnv });
 }
 
 const base = `
@@ -364,6 +364,67 @@ repositories:
         'x super-secret-1 y',
       );
       expect(text).toBe('x *** y');
+    });
+  });
+
+  describe('access', () => {
+    const oneRepo = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
+    const provider = (id: string, extra = '') =>
+      `  - { id: ${id}, name: N, issuer: 'https://kc.example.com/realms/f', clientId: c, clientSecretEnv: ${id.toUpperCase()}_SECRET, rolesClaims: [roles]${extra} }\n`;
+    const secrets = { KC_SECRET: 's1', AUTH0_SECRET: 's2' };
+
+    it('gives empty access when factory.yaml has no new keys', () => {
+      const config = load(`${base}${oneRepo}`);
+      expect(config.authProviders).toEqual([]);
+      expect(config.admins).toEqual([]);
+      expect(config.repositories[0]?.access).toEqual({ viewers: [], approvers: [] });
+    });
+
+    it('normalizes role values to lists', () => {
+      const yaml = `${base}authProviders:
+  - { id: kc, name: K, issuer: 'https://kc.example.com/realms/f', clientId: c, clientSecretEnv: KC_SECRET, rolesClaims: [roles, [resource_access, ai-factory, roles]] }
+${provider('auth0').replace('[roles]', "['https://ai-factory/roles']")}admins: root
+repositories:
+  - repo: org/one
+    tokenEnv: ONE_TOKEN
+    access: { viewers: reader, approvers: [lead, boss] }
+`;
+      const config = load(yaml, secrets);
+      expect(config.admins).toEqual(['root']);
+      expect(config.repositories[0]?.access).toEqual({ viewers: ['reader'], approvers: ['lead', 'boss'] });
+      expect(config.authProviders.map((p) => p.rolesClaims)).toEqual([
+        ['roles', ['resource_access', 'ai-factory', 'roles']],
+        ['https://ai-factory/roles'],
+      ]);
+    });
+
+    it('stops for a duplicate provider id', () => {
+      expect(() => load(`${base}authProviders:\n${provider('kc')}${provider('kc')}${oneRepo}`, secrets)).toThrow(
+        /"kc"/,
+      );
+    });
+
+    it('stops for a missing or empty secret variable and names the provider and the variable', () => {
+      const yaml = `${base}authProviders:\n${provider('kc')}${oneRepo}`;
+      expect(() => load(yaml)).toThrow(/"kc".*KC_SECRET/);
+      expect(() => load(yaml, { KC_SECRET: '' })).toThrow(/KC_SECRET/);
+    });
+
+    it('hides the secret variable and keeps only its name', () => {
+      const config = load(`${base}authProviders:\n${provider('kc')}${oneRepo}`, secrets);
+      expect(config.secretEnvNames).toContain('KC_SECRET');
+      expect(JSON.stringify(config)).not.toContain('s1');
+    });
+
+    it('refuses a wrong provider or access', () => {
+      const bad =
+        (providers: string, repo = oneRepo) =>
+        () =>
+          load(`${base}authProviders:\n${providers}${repo}`, secrets);
+      expect(bad(provider('kc').replace('[roles]', '[]'))).toThrow();
+      expect(bad(provider('kc', ', extra: 1'))).toThrow();
+      expect(bad(provider('none').replace('NONE_SECRET', 'KC_SECRET'))).toThrow();
+      expect(bad('', `${oneRepo}    access: { other: x }\n`)).toThrow();
     });
   });
 });

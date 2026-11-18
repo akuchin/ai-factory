@@ -197,8 +197,8 @@ Reason: the old board had 8 columns of the same width. Most columns were empty, 
 
 ### User login
 
-- The corporate version uses single sign-on (SSO) through Keycloak. SSO lets a person use one company account for many tools.
-- The dashboard connects to Keycloak through OpenID Connect (OIDC), a standard login protocol.
+- The corporate version uses single sign-on (SSO). SSO lets a person use one company account for many tools.
+- The dashboard connects to the providers of `factory.yaml` (for example Keycloak and Auth0) through OpenID Connect (OIDC), a standard login protocol. See "Access to repositories".
 - The first version and the private demo have no login. SSH access to the server protects the private demo.
 
 ### Spec comments and GitHub
@@ -409,7 +409,7 @@ Decision: the factory does not manage access in the private demo. The login meth
 | Value | Use | Who can enter |
 |---|---|---|
 | `none` | The author alone, and the private demo | Each person who can open the dashboard address. All actions belong to one user. |
-| `oidc` | Company, with Keycloak | Each person that Keycloak permits. |
+| `oidc` | Company, with one or more OIDC providers | Each person that a provider permits and whose roles give access. See "Access to repositories". |
 
 Private demo:
 
@@ -424,7 +424,22 @@ Caution: in the `none` mode, the factory does not know which person approved a s
 
 Rejected: login with a GitHub account and an allowlist. It makes the factory manage access.
 
-Proposed for the `oidc` mode: the factory compares the email of the Keycloak account and the GitHub account. GitHub can hide the email. If the email is not available, the person connects the GitHub account one time in the dashboard profile.
+The `oidc` mode does not join the login account and the GitHub account by email. See "Access to repositories".
+
+### Access to repositories
+
+Decision: in the `oidc` mode, roles decide who can see and approve the tasks of a repository.
+
+- `factory.yaml` lists the OIDC providers in `authProviders`: `id`, `name`, `issuer`, `clientId`, `clientSecretEnv`, and `rolesClaims`. The secret stays in the environment variable. A provider with no `rolesClaims` is refused, because nobody would get rights from it.
+- No provider in the list is the `none` mode: one user with all rights, as before.
+- The roles come from `rolesClaims` in the ID token and in the userinfo response. A string place is one top-level claim (it can contain dots). A list place is a path through nested objects, for example `[resource_access, ai-factory, roles]`.
+- Each repository has `access.viewers` and `access.approvers`: role names. An approver is also a viewer. `admins` lists the roles with all rights on all repositories and on factory-wide actions.
+- A user with no role has no rights.
+- A user is the pair (provider `id`, `sub`). The factory does not join users by email.
+- A task with no access gives `404`, not `403`: the answer does not show that the task exists.
+- The browser keeps a session cookie, because `EventSource` cannot send a header.
+- Caution: a role name gives the same rights from each provider. Connect only the providers that the company controls.
+- The code is `rolesFrom()` and `can()` in `apps/factory/src/http/access.ts`. They are pure functions.
 
 ## Results of the final review
 

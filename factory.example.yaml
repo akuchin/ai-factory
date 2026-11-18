@@ -2,6 +2,25 @@
 # Do not write token values here. Write only the names of environment variables.
 
 publicUrl: http://localhost:8080
+
+# Login providers (OIDC). No provider: no login, one user with all rights.
+# Write only the name of the variable with the client secret. The variable must be set.
+# rolesClaims: a string is one top-level claim. A list is a path through nested objects.
+# authProviders:
+#   - id: kc
+#     name: Company SSO
+#     issuer: https://kc.example.com/realms/factory
+#     clientId: ai-factory
+#     clientSecretEnv: KC_CLIENT_SECRET
+#     rolesClaims: [[realm_access, roles], [resource_access, ai-factory, roles]]
+#   - id: auth0
+#     name: Auth0
+#     issuer: https://example.eu.auth0.com/
+#     clientId: abc123
+#     clientSecretEnv: AUTH0_CLIENT_SECRET
+#     rolesClaims: ['https://ai-factory/roles']
+# Roles with all rights on all repositories. One role name or a list.
+# admins: factory-admins
 gitAuthor:
   name: Your Name
   email: you@example.com
@@ -116,6 +135,10 @@ repositories:
   # - repo: your-org/edge-tools
   #   tokenEnv: AKAMAI_TOOLS_GITHUB_TOKEN
   #   environment: akamai-tools
+  #   # Role names (one or a list). An approver is also a viewer. Needs authProviders.
+  #   access:
+  #     viewers: edge-readers
+  #     approvers: [edge-leads]
   #   # The agent of this repository. No value: "agent" above.
   #   agent: copilot-cli
   #   # More repositories of a task: checkouts in /work/repo/<name>. A PR in each changed repository.
