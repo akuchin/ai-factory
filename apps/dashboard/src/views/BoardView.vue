@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   NEEDS_PERSON_STATES,
@@ -12,10 +12,12 @@ import {
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
-import { epicMark } from '../epic';
+import { epicMark, epicOpenKey, groupRows, initialOpen, rowGroup, rowUpdated, type BoardRow } from '../epic';
 import { ago, cost, duration, taskWorkMs } from '../format';
 import StateBadge from '../components/StateBadge.vue';
 import PrLinks from '../components/PrLinks.vue';
+import EpicToggle from '../components/EpicToggle.vue';
+import EpicSummary from '../components/EpicSummary.vue';
 
 type View = 'inbox' | 'table';
 type Group = 'attention' | 'active' | 'done' | 'cancelled';
@@ -96,11 +98,59 @@ const lanes = computed(() =>
   })),
 );
 
-const finishedRows = computed(() => {
-  const rows = showCancelled.value ? [...done.value, ...cancelled.value].sort(byUpdated) : done.value;
-  return showAllDone.value ? rows : rows.slice(0, DONE_PREVIEW);
-});
-const finishedTotal = computed(() => done.value.length + (showCancelled.value ? cancelled.value.length : 0));
+// The open state of the epics. A click decides for the rest of the page session.
+const clicked = reactive(new Map<number, boolean>());
+const loaded = new Map<number, boolean>();
+function storage(): Storage | null {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
+function isOpen(epic: TaskDto, all: TaskDto[]): boolean {
+  const c = clicked.get(epic.id);
+  if (c !== undefined) return c;
+  const known = loaded.get(epic.id);
+  if (known !== undefined) return known;
+  const first = initialOpen(epic, all, storage());
+  loaded.set(epic.id, first);
+  return first;
+}
+function toggleEpic(epic: TaskDto, all: TaskDto[]) {
+  const next = !isOpen(epic, all);
+  clicked.set(epic.id, next);
+  try {
+    localStorage.setItem(epicOpenKey(epic.id), next ? 'open' : 'closed');
+  } catch {
+    /* The choice then lives only in this page session. */
+  }
+}
+
+/** One line of a table: a task, an epic with its summary, or a story of an open epic. */
+interface Line {
+  t: TaskDto;
+  epic?: { all: TaskDto[]; open: boolean };
+  story?: true;
+}
+function lines(rows: BoardRow[]): Line[] {
+  return rows.flatMap((r): Line[] => {
+    if (r.kind === 'task') return [{ t: r.task }];
+    const open = isOpen(r.epic, r.all);
+    return [
+      { t: r.epic, epic: { all: r.all, open } },
+      ...(open ? r.stories.map((t): Line => ({ t, story: true })) : []),
+    ];
+  });
+}
+
+const byRowUpdated = (a: BoardRow, b: BoardRow) => rowUpdated(b) - rowUpdated(a);
+const finishedMatch = (t: TaskDto) => DONE_STATES.includes(t.state) || (showCancelled.value && t.state === 'cancelled');
+const finishedGroups = computed(() => groupRows(tasks.value, finishedMatch, byRowUpdated));
+const finishedRows = computed(() =>
+  lines(showAllDone.value ? finishedGroups.value : finishedGroups.value.slice(0, DONE_PREVIEW)),
+);
+const finishedTotal = computed(() => finishedGroups.value.length);
 
 const FILTERS = computed(() => [
   { id: 'all' as const, title: 'All', n: tasks.value.length },
@@ -109,10 +159,15 @@ const FILTERS = computed(() => [
   { id: 'done' as const, title: 'Done', n: done.value.length },
   { id: 'cancelled' as const, title: 'Cancelled', n: cancelled.value.length },
 ]);
+const rank = (t: TaskDto) => GROUP_ORDER[group(t)];
 const tableRows = computed(() =>
-  tasks.value
-    .filter((t) => filter.value === 'all' || group(t) === filter.value)
-    .sort((a, b) => GROUP_ORDER[group(a)] - GROUP_ORDER[group(b)] || byUpdated(a, b)),
+  lines(
+    groupRows(
+      tasks.value,
+      (t) => filter.value === 'all' || group(t) === filter.value,
+      (a, b) => rowGroup(a, rank) - rowGroup(b, rank) || rowUpdated(b) - rowUpdated(a),
+    ),
+  ),
 );
 
 const STAGES = ['Queued', 'Spec', 'Spec review', 'Coding', 'Review & QA', 'PR'];
@@ -152,7 +207,7 @@ function reviewLink(t: TaskDto): { to: string; title: string } | null {
   return null;
 }
 const attentionRows = computed(() => attention.value.map((t) => ({ t, link: reviewLink(t) })));
-const tableRowLinks = computed(() => tableRows.value.map((t) => ({ t, link: reviewLink(t) })));
+const tableRowLinks = computed(() => tableRows.value.map((line) => ({ ...line, link: reviewLink(line.t) })));
 const canRetry = (t: TaskDto) => RETRYABLE_STATES.includes(t.state);
 const canStop = (t: TaskDto) => STOPPABLE_STATES.includes(t.state);
 
@@ -274,12 +329,15 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="t in finishedRows" :key="t.id">
+            <tr v-for="{ t, epic, story } in finishedRows" :key="t.id" :class="{ 'story-row': story }">
               <td>
+                <EpicToggle v-if="epic" :open="epic.open" @toggle="toggleEpic(t, epic.all)" />
                 <RouterLink :to="`/tasks/${t.id}`" class="cell-title">
                   <span class="mono sub">#{{ t.issueNumber }}</span> {{ t.title }}
                 </RouterLink>
                 <span v-if="epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
+                <EpicSummary v-if="epic && !epic.open" :all="epic.all" />
+                <StateBadge v-if="epic" :state="t.state" />
                 <span v-if="t.state === 'cancelled'" class="badge">cancelled</span>
                 <span v-if="!t.labelPresent" class="badge warn">label removed</span>
               </td>
@@ -327,13 +385,19 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="{ t, link } in tableRowLinks" :key="t.id" :class="{ hot: group(t) === 'attention' }">
+          <tr
+            v-for="{ t, link, epic, story } in tableRowLinks"
+            :key="t.id"
+            :class="{ hot: group(t) === 'attention', 'story-row': story }"
+          >
             <td class="task-cell">
+              <EpicToggle v-if="epic" :open="epic.open" @toggle="toggleEpic(t, epic.all)" />
               <RouterLink :to="`/tasks/${t.id}`" class="cell-title">
                 <span class="mono sub">{{ t.repo }}#{{ t.issueNumber }}</span>
                 <span>{{ t.title }}</span>
               </RouterLink>
               <span v-if="epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
+              <EpicSummary v-if="epic && !epic.open" :all="epic.all" />
             </td>
             <td>
               <div class="stages" :class="`stages-${stageTone(t)}`" :title="STAGES[stage(t)]">
@@ -580,6 +644,9 @@ table.tasks {
 .task-cell .cell-title {
   display: flex;
   flex-direction: column;
+}
+.story-row td:first-child {
+  padding-left: 14px;
 }
 .clip {
   max-width: 260px;
