@@ -44,6 +44,11 @@ describe('dashboard sources', () => {
     expect(repeated).toEqual([]);
   });
 
+  it('has no float in EpicToggle.vue', () => {
+    const toggle = vue.find((f) => f.name.endsWith('EpicToggle.vue'))!;
+    expect(styleOf(toggle.text)).not.toMatch(/float/);
+  });
+
   it('has no hex color in the style block of LogView.vue (R12)', () => {
     const log = vue.find((f) => f.name.endsWith('LogView.vue'))!;
     expect(styleOf(log.text)).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);

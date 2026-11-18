@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EpicDto, EpicStoryDto } from '@ai-factory/shared';
-import { endedWithoutMerge, epicMark, epicProgress, syncBlocked } from '../src/epic';
+import { endedWithoutMerge, epicChip, epicMark, storyLabel, epicProgress, syncBlocked } from '../src/epic';
 
 const story = (key: string, o: Partial<EpicStoryDto> = {}): EpicStoryDto => ({
   key,
@@ -66,5 +66,16 @@ describe('epicMark', () => {
     expect(epicMark({ kind: 'epic', issueNumber: 7, storyKey: '' })).toBe('epic');
     expect(epicMark({ kind: 'story', issueNumber: 7, storyKey: 'db-schema' })).toBe('epic #7 · db-schema');
     expect(epicMark({ kind: 'task', issueNumber: 7, storyKey: '' })).toBeNull();
+  });
+});
+
+describe('storyLabel and epicChip', () => {
+  it('shows the story key', () => {
+    expect(storyLabel({ storyKey: 'recent-projects' })).toBe('recent-projects');
+  });
+
+  it('shows the progress, and the need-you part only when N > 0', () => {
+    expect(epicChip({ merged: 3, total: 3, needYou: 0 })).toEqual({ text: 'epic · 3/3 merged', needYou: null });
+    expect(epicChip({ merged: 1, total: 4, needYou: 2 })).toEqual({ text: 'epic · 1/4 merged', needYou: '2 need you' });
   });
 });

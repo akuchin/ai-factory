@@ -17,10 +17,12 @@ defineEmits<{ toggle: [] }>();
 
 <style scoped>
 .chevron {
-  float: left;
-  min-width: 32px;
-  min-height: 32px;
-  margin: -6px 4px -6px -8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -2px;
   padding: 0;
   border: 0;
   background: transparent;

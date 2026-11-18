@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { TaskDto } from '@ai-factory/shared';
-import { epicSummary } from '../epic';
+import { epicChip, epicSummary } from '../epic';
 
 const props = defineProps<{ all: TaskDto[] }>();
-const s = computed(() => epicSummary(props.all));
+const chip = computed(() => epicChip(epicSummary(props.all)));
 </script>
 
 <template>
-  <div class="sub small">
-    {{ s.merged }}/{{ s.total }} merged<template v-if="s.needYou > 0">
-      · <b class="warn-text">{{ s.needYou }} need you</b></template
-    >
-  </div>
+  <span class="badge epic-chip"
+    >{{ chip.text }}<template v-if="chip.needYou"> · <b class="warn-text">{{ chip.needYou }}</b></template></span
+  >
 </template>
