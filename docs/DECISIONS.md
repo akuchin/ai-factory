@@ -1615,8 +1615,8 @@ flowchart TD
 
 - The epic page shows the plan, the graph with the state of each story, the progress (`5/9 merged`), the cost, and the time.
 - The cards of "Needs you" and the lanes of "In progress" show each story as a separate card with the mark `epic #N · <key>`. Each card is one action for a person.
-- The "Table" view and the "Done" table group the stories under the row of their epic. The stories have an indent and follow the plan order (the task ID order, because the factory creates the story tasks in plan order).
-- The epic row has a button (chevron, `aria-expanded`) that hides and shows its stories. A hidden group shows `5/9 merged` and the number of stories that need a person. The counts use all stories of the epic.
+- The "Table" view and the "Done" table group the stories under the row of their epic. The first cell has a gutter of 20px for the chevron, so the titles of all top rows align. A story is one level deeper, with a tree line, and shows its key and no mark. The stories follow the plan order (the task ID order, because the factory creates the story tasks in plan order).
+- The epic row has a button (chevron, `aria-expanded`) that hides and shows its stories. The epic row shows one chip, `epic · 5/9 merged · 2 need you`, on an open and on a closed epic. The counts use all stories of the epic.
 - A filter of the "Table" view shows the epic row when the epic or one of its stories matches. Under it, only the matching stories show. In the "Done" table, an epic that is not done shows as context.
 - A top row is a usual task or an epic group. The group takes the most urgent state group and the newest `updatedAt` of the epic and its shown stories. The "Done" preview of 5 rows counts a group as one row.
 - Default: an epic is open, except an epic in `merged` or `cancelled`. The browser keeps the choice in `localStorage`, key `board.epic.<task ID>`.

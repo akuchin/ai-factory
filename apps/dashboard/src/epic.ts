@@ -29,6 +29,15 @@ export function epicMark(t: Pick<TaskDto, 'kind' | 'issueNumber' | 'storyKey'>):
   return null;
 }
 
+export const storyLabel = (t: Pick<TaskDto, 'storyKey'>) => t.storyKey;
+
+export function epicChip(s: { merged: number; total: number; needYou: number }) {
+  return {
+    text: `epic · ${s.merged}/${s.total} merged`,
+    needYou: s.needYou > 0 ? `${s.needYou} need you` : null,
+  };
+}
+
 /** A row of a board table: a usual task, or an epic with the stories that the table shows. */
 export type BoardRow =
   | { kind: 'task'; task: TaskDto }

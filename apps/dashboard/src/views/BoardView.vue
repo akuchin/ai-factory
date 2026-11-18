@@ -12,7 +12,16 @@ import {
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
-import { epicMark, epicOpenKey, groupRows, initialOpen, rowGroup, rowUpdated, type BoardRow } from '../epic';
+import {
+  epicMark,
+  epicOpenKey,
+  storyLabel,
+  groupRows,
+  initialOpen,
+  rowGroup,
+  rowUpdated,
+  type BoardRow,
+} from '../epic';
 import { ago, cost, duration, taskWorkMs } from '../format';
 import StateBadge from '../components/StateBadge.vue';
 import PrLinks from '../components/PrLinks.vue';
@@ -330,16 +339,22 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
           </thead>
           <tbody>
             <tr v-for="{ t, epic, story } in finishedRows" :key="t.id" :class="{ 'story-row': story }">
-              <td>
-                <EpicToggle v-if="epic" :open="epic.open" @toggle="toggleEpic(t, epic.all)" />
-                <RouterLink :to="`/tasks/${t.id}`" class="cell-title">
-                  <span class="mono sub">#{{ t.issueNumber }}</span> {{ t.title }}
-                </RouterLink>
-                <span v-if="epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
-                <EpicSummary v-if="epic && !epic.open" :all="epic.all" />
-                <StateBadge v-if="epic" :state="t.state" />
-                <span v-if="t.state === 'cancelled'" class="badge">cancelled</span>
-                <span v-if="!t.labelPresent" class="badge warn">label removed</span>
+              <td :class="['task-cell', { 'story-cell': story }]">
+                <div class="tree">
+                  <span class="gutter"
+                    ><EpicToggle v-if="epic" :open="epic.open" @toggle="toggleEpic(t, epic.all)" /></span
+                  >
+                  <div class="tree-body">
+                    <RouterLink :to="`/tasks/${t.id}`" class="cell-title">
+                      <span class="mono sub">{{ story ? storyLabel(t) : `#${t.issueNumber}` }}</span> {{ t.title }}
+                    </RouterLink>
+                    <span v-if="!epic && !story && epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
+                    <EpicSummary v-if="epic" :all="epic.all" />
+                    <StateBadge v-if="epic" :state="t.state" />
+                    <span v-if="t.state === 'cancelled'" class="badge">cancelled</span>
+                    <span v-if="!t.labelPresent" class="badge warn">label removed</span>
+                  </div>
+                </div>
               </td>
               <td>
                 <PrLinks v-if="t.prUrl || t.withPrs.length" :task="t" />
@@ -390,14 +405,20 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
             :key="t.id"
             :class="{ hot: group(t) === 'attention', 'story-row': story }"
           >
-            <td class="task-cell">
-              <EpicToggle v-if="epic" :open="epic.open" @toggle="toggleEpic(t, epic.all)" />
-              <RouterLink :to="`/tasks/${t.id}`" class="cell-title">
-                <span class="mono sub">{{ t.repo }}#{{ t.issueNumber }}</span>
-                <span>{{ t.title }}</span>
-              </RouterLink>
-              <span v-if="epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
-              <EpicSummary v-if="epic && !epic.open" :all="epic.all" />
+            <td :class="['task-cell', { 'story-cell': story }]">
+              <div class="tree">
+                <span class="gutter"
+                  ><EpicToggle v-if="epic" :open="epic.open" @toggle="toggleEpic(t, epic.all)" /></span
+                >
+                <div class="tree-body">
+                  <RouterLink :to="`/tasks/${t.id}`" class="cell-title">
+                    <span class="mono sub">{{ story ? storyLabel(t) : `${t.repo}#${t.issueNumber}` }}</span>
+                    <span>{{ t.title }}</span>
+                  </RouterLink>
+                  <span v-if="!epic && !story && epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
+                  <EpicSummary v-if="epic" :all="epic.all" />
+                </div>
+              </div>
             </td>
             <td>
               <div class="stages" :class="`stages-${stageTone(t)}`" :title="STAGES[stage(t)]">
@@ -645,8 +666,26 @@ table.tasks {
   display: flex;
   flex-direction: column;
 }
-.story-row td:first-child {
-  padding-left: 14px;
+.tree {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  align-items: start;
+}
+.story-cell {
+  position: relative;
+}
+.story-cell .tree-body {
+  margin-left: 20px;
+}
+/* Touches the top and the bottom of the cell, so the lines of adjacent stories join. */
+.story-cell::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 39px;
+  width: 2px;
+  background: var(--accent);
 }
 .clip {
   max-width: 260px;
