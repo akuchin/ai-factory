@@ -120,7 +120,7 @@ export const STORY_PR_MODES = ['on_problem', 'always'] as const;
 export type StoryPrMode = (typeof STORY_PR_MODES)[number];
 
 export const DEFAULT_EPIC_SETTINGS: EpicSettings = {
-  maxParallelStories: 2,
+  maxParallelStories: 3,
   storySpecApproval: 'auto',
   maxConflictRounds: 2,
   storyPr: 'on_problem',

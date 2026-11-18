@@ -143,8 +143,11 @@ const storyRunning = (s: StoryView) => !s.skipped && !!s.state && !TASK_STATE_IN
 export type StoryWait =
   | { kind: 'deps'; keys: string[] }
   | { kind: 'areas'; by: { key: string; areas: string[] }[] }
-  /** Nothing in the plan holds the story: the limit of parallel stories, or a blocked epic. */
-  | { kind: 'slot' };
+  /**
+   * Nothing in the plan holds the story: `epic.maxParallelStories`, or a blocked epic.
+   * Not the slots of a runner. `running` counts the stories that hold the limit.
+   */
+  | { kind: 'limit'; running: number };
 
 /**
  * Why a story that did not start waits. null: the story started or is done.
@@ -164,7 +167,7 @@ export function storyWait(story: StoryView, stories: StoryView[]): StoryWait | n
     .map((s) => ({ key: s.key, areas: commonAreas(story.areas, s.areas) }))
     .filter((x) => x.areas.length > 0);
   if (by.length) return { kind: 'areas', by };
-  return { kind: 'slot' };
+  return { kind: 'limit', running: stories.filter(storyRunning).length };
 }
 
 /** "crates/ui/src/contrib.rs" -> "contrib.rs". Two names at most, then "+N". */

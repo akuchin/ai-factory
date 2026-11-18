@@ -22,7 +22,7 @@ export function waitText(story: EpicStoryDto, stories: EpicStoryDto[]): string |
   if (!wait) return null;
   if (wait.kind === 'deps') return `after ${wait.keys.join(', ')}`;
   if (wait.kind === 'areas') return `area busy: ${wait.by.map((b) => `${shortAreas(b.areas)} (${b.key})`).join('; ')}`;
-  return 'for a free slot';
+  return `story limit: ${wait.running} running`;
 }
 
 export function epicProgress(epic: EpicDto) {

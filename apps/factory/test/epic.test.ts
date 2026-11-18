@@ -112,7 +112,7 @@ describe('epic texts', () => {
     expect(g).not.toContain('-.->|"contrib.rs"| s_c');
   });
 
-  it('ET1c: storyWait tells the dependencies, the busy areas, or a free slot', () => {
+  it('ET1c: storyWait tells the dependencies, the busy areas, or the story limit', () => {
     const a = { ...story('a', [], ['src/db']), state: 'coding' as const };
     const m = { ...story('m'), state: 'merged' as const };
     const f = { ...story('f', [], ['src/db/store.ts']), state: 'failed' as const };
@@ -128,7 +128,7 @@ describe('epic texts', () => {
         { key: 'f', areas: ['src/db/store.ts'] },
       ],
     });
-    expect(storyWait(d, all)).toEqual({ kind: 'slot' });
+    expect(storyWait(d, all)).toEqual({ kind: 'limit', running: 2 });
     expect(storyWait(a, all)).toBeNull();
   });
 

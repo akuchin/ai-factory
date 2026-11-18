@@ -1675,7 +1675,7 @@ flowchart TD
 - A story is a task in the database with no GitHub issue. The task keeps `epic_id` and `story_key`. The title and the text come from the plan. Reason: issues for each story add noise to the tracker. The epic page and the story PRs show the work.
 - The epic workflow starts the task workflow of a story. It does not use a label and the poller. Workflow ID: `task:<repo>#<epic>/<story_key>`.
 - A story starts when all its `dependsOn` stories are merged into the epic branch.
-- `maxParallelStories` limits the stories that run at the same time. The default is 2. Reason: all stories share the subscription limits.
+- `maxParallelStories` limits the stories that run at the same time. The default is 3. Reason: all stories share the subscription limits. The default was 2; a runner with 6 slots had free slots while stories waited.
 - Two stories with the same area do not run at the same time. Reason: the second PR gets a large merge conflict after the first merge.
 - An area is a folder or a file with large changes of the story. The plan prompt tells the splitter not to write a file with a few added lines: a module list (`lib.rs`, `mod.rs`, `index.ts`), a registry, a route table, a configuration file, a shared document. Reason: in epic #34 of `dataz`, each story had `lib.rs` or `contrib.rs` in its areas, so 9 stories ran one at a time. A story PR with a conflict gets a code run that merges the epic branch (`maxConflictRounds`), so small common changes are safe.
 - The spec of a story uses `specApproval: auto`. Reason: a person approved the plan and reviews the final PR. If the specs are bad, the setting changes to `questions`.
@@ -1714,7 +1714,7 @@ flowchart TD
 ### Dashboard
 
 - The epic page shows the plan, the graph with the state of each story, the progress (`5/9 merged`), the cost, and the time.
-- A story that did not start shows why it waits: `after <keys>` (dependencies that are not merged), `area busy: contrib.rs (table-tab)` (a running story has a common area), or `for a free slot` (`maxParallelStories` or a blocked epic). The graph shows an area wait as a dashed arrow from the running story, with the common areas as the label. The story key has a tooltip with its areas. Reason: the graph had only the dependencies, so a story that waited for an area looked free to start.
+- A story that did not start shows why it waits: `after <keys>` (dependencies that are not merged), `area busy: contrib.rs (table-tab)` (a running story has a common area), or `story limit: 2 running` (`maxParallelStories` or a blocked epic; the text does not say "slot", because a runner also has slots). The graph shows an area wait as a dashed arrow from the running story, with the common areas as the label. The story key has a tooltip with its areas. Reason: the graph had only the dependencies, so a story that waited for an area looked free to start.
 - The cards of "Needs you" and the lanes of "In progress" show each story as a separate card with the mark `epic #N · <key>`. Each card is one action for a person.
 - The "Table" view and the "Done" table group the stories under the row of their epic. The first cell has a gutter of 20px for the chevron, so the titles of all top rows align. A story is one level deeper, with a tree line, and shows its key and no mark. The stories follow the plan order (the task ID order, because the factory creates the story tasks in plan order).
 - The epic row has a button (chevron, `aria-expanded`) that hides and shows its stories. The epic row shows one chip, `epic · 5/9 merged · 2 need you`, on an open and on a closed epic. The counts use all stories of the epic.
@@ -1772,6 +1772,7 @@ Decision: `epic.autoSplit`, default `true` (changed from `false` on 2026-11-18).
 - One story: the factory does not save the plan, and the task continues as usual with its spec step.
 - More stories: the task becomes an epic (`tasks.kind`), and the same workflow continues with the epic steps (`runEpic`). The plan of the split run is the first plan version for the review.
 - Cost: one more plan run for each task.
+- Reason for the default `true`: with `false`, the label `factory` never makes an epic, and a person must know the size of the task before the work starts. That is the problem that the split solves. A repository that does not want the extra plan run sets `epic.autoSplit: false`.
 
 ### Conflict of the final PR with the default branch
 
@@ -1785,4 +1786,3 @@ Decision:
 - When all stories are merged, the factory syncs the epic branch with the default branch before it opens the final PR. A conflict puts the epic in `epic_blocked`, with "Retry sync" and "Resolve by agent", as the sync before a wave.
 - Each PR round of the final PR syncs the epic branch first. If the sync has a conflict, the fix story gets an instruction to merge `origin/<default>` and resolve each conflict.
 - The workflow uses the Temporal patch `epic-final-sync`. An epic that runs at the deploy replays its history with no new sync. Its next PR round after the deploy has the sync, so a new "Request changes" review of epic #36 of `dataz` gets the merge instruction.
-- Reason for the default `true`: with `false`, the label `factory` never makes an epic, and a person must know the size of the task before the work starts. That is the problem that the split solves. A repository that does not want the extra plan run sets `epic.autoSplit: false`.

@@ -92,7 +92,7 @@ describe('waitText', () => {
     const all = [tab, story('item', { state: 'merged' }), status, quick, free];
     expect(waitText(status, all)).toBe('area busy: contrib.rs (tab)');
     expect(waitText(quick, all)).toBe('after tab');
-    expect(waitText(free, all)).toBe('for a free slot');
+    expect(waitText(free, all)).toBe('story limit: 1 running');
     expect(waitText(tab, all)).toBeNull();
   });
 });

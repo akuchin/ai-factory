@@ -26,7 +26,7 @@ maxSpecChanges: 3
 maxPrRounds: 3
 prClosedDays: 14
 epic:
-  maxParallelStories: 2
+  maxParallelStories: 3
   storySpecApproval: auto
   maxConflictRounds: 2
   storyPr: on_problem
@@ -119,7 +119,7 @@ The label `factory-epic` (`epicLabel` of the repository in `factory.yaml`) start
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `epic.maxParallelStories` | An integer from 1 to 10 | `2` | The maximum number of stories that run at the same time. Two stories with a common area never run at the same time. |
+| `epic.maxParallelStories` | An integer from 1 to 10 | `3` | The maximum number of stories that run at the same time. Two stories with a common area never run at the same time. |
 | `epic.storySpecApproval` | `manual`, `auto`, `questions` | `auto` | The spec approval of each story. It replaces `specApproval` for the stories. |
 | `epic.maxConflictRounds` | An integer from 0 to 5 | `2` | The code runs that merge the epic branch into a story branch when the factory cannot merge the story. After the last one, the story fails. **Retry** gives one more round. |
 | `epic.storyPr` | `on_problem`, `always` | `on_problem` | `on_problem`: a story has no PR. The factory merges the story branch into the epic branch with one squash commit and does not push the story branch. Only a story with open blocking findings gets a PR to the epic branch and waits for a person. `always`: each story has a PR, and the factory merges it. |
