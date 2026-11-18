@@ -527,4 +527,52 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect((await db.store.getSpecVersion(epic.id, v))?.plan).toEqual(plan);
     });
   });
+
+  describe('Runner power', () => {
+    const T1 = new Date('2026-01-01T10:00:00Z');
+    const T2 = new Date('2026-01-01T11:00:00Z');
+    const base = { type: 'docker', host: 'h', slots: 1 };
+    const runner = async (name: string) => (await db.store.listRunners(60)).find((r) => r.name === name)!;
+
+    it('RP1: syncRunners and setRunnerPower keep the state and the times', async () => {
+      await db.store.syncRunners([
+        { ...base, name: 'rp-a', power: 'stopped' },
+        { ...base, name: 'rp-b', power: null },
+      ]);
+      expect((await runner('rp-a')).power).toEqual({ state: 'stopped', lastStartedAt: null, lastStoppedAt: null });
+      expect((await runner('rp-b')).power).toBeNull();
+
+      await db.store.setRunnerPower('rp-a', 'starting', T1);
+      await db.store.setRunnerPower('rp-a', 'ready', T2);
+      expect((await runner('rp-a')).power).toEqual({
+        state: 'ready',
+        lastStartedAt: T1.toISOString(),
+        lastStoppedAt: null,
+      });
+      await db.store.setRunnerPower('rp-a', 'stopping', T2);
+      expect((await runner('rp-a')).power?.lastStoppedAt).toBeNull();
+      await db.store.setRunnerPower('rp-a', 'stopped', T2);
+      expect((await runner('rp-a')).power).toEqual({
+        state: 'stopped',
+        lastStartedAt: T1.toISOString(),
+        lastStoppedAt: T2.toISOString(),
+      });
+
+      await db.store.syncRunners([
+        { ...base, name: 'rp-a', power: 'stopped' },
+        { ...base, name: 'rp-b', power: null },
+      ]);
+      expect((await runner('rp-a')).power).toMatchObject({
+        lastStartedAt: T1.toISOString(),
+        lastStoppedAt: T2.toISOString(),
+      });
+      await db.store.syncRunners([{ ...base, name: 'rp-a', power: null }]);
+      expect((await runner('rp-a')).power).toBeNull();
+    });
+
+    it('RP2: the table rejects a bad power state', async () => {
+      await db.store.syncRunners([{ ...base, name: 'rp-c', power: null }]);
+      await expect(db.pool.query("update runners set power_state = 'broken' where name = 'rp-c'")).rejects.toThrow();
+    });
+  });
 });

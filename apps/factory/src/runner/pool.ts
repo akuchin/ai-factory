@@ -1,9 +1,10 @@
+import type { RunnerPowerState } from '@ai-factory/shared';
 import type { Store } from '../db/store';
 import type { PowerProvider } from './power';
 import type { Runner } from './types';
 import { abortableSleep, errorMessage, log } from '../util';
 
-export type PoolPowerState = 'stopped' | 'starting' | 'ready' | 'stopping';
+export type PoolPowerState = RunnerPowerState;
 
 export interface PoweredRunner {
   provider: PowerProvider;

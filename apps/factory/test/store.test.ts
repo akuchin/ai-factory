@@ -62,7 +62,7 @@ describe('Store transactions', () => {
 
   it('syncRunners notifies after the commit only', async () => {
     const f = fake();
-    await f.store.syncRunners([{ name: 'r1', type: 'docker', host: 'h', slots: 1 }]);
+    await f.store.syncRunners([{ name: 'r1', type: 'docker', host: 'h', slots: 1, power: null }]);
     const t = f.texts();
     expect(t.indexOf('commit')).toBeGreaterThan(-1);
     expect(t.indexOf('select pg_notify($1, $2)')).toBeGreaterThan(t.indexOf('commit'));
@@ -131,6 +131,7 @@ describe('Store notifications', () => {
   const cases: [string, (s: Store) => Promise<unknown>, string][] = [
     ['syncRepositories', (s) => s.syncRepositories([]), 'repositories'],
     ['setRepoPoll', (s) => s.setRepoPoll('a/a', null), 'repositories'],
+    ['setRunnerPower', (s) => s.setRunnerPower('r', 'ready', new Date()), 'runners'],
     ['touchRunners', (s) => s.touchRunners(['r']), 'runners'],
     ['setLabeledAt', (s) => s.setLabeledAt(1, new Date()), 'tasks'],
     ['markWorkflowStarted', (s) => s.markWorkflowStarted(1), 'tasks'],

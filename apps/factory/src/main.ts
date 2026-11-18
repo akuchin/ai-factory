@@ -92,10 +92,23 @@ async function main() {
     log('main', `Runner ${r.name} (${r.type}, ${r.host}): ${h.ok ? 'ok' : 'not available'}. ${h.detail}`);
     if (h.ok && power.has(r.name)) readyAtStart.push(r.name);
   }
-  await store.syncRunners(runners.map((r) => ({ name: r.name, type: r.type, host: r.host, slots: r.slots })));
+  const startPower = (name: string) => {
+    if (!power.has(name)) return null;
+    return readyAtStart.includes(name) ? 'ready' : 'stopped';
+  };
+  await store.syncRunners(
+    runners.map((r) => ({ name: r.name, type: r.type, host: r.host, slots: r.slots, power: startPower(r.name) })),
+  );
+  // pg.Pool runs two queries on two connections, so unchained writes could commit in the wrong order.
+  let powerWrites: Promise<void> = Promise.resolve();
   const pool = new RunnerPool(runners, store, {
     power,
-    onPowerChange: (name, state) => log('main', `Runner ${name}: power ${state}.`),
+    onPowerChange: (name, state, at) => {
+      log('main', `Runner ${name}: power ${state}.`);
+      powerWrites = powerWrites
+        .then(() => store.setRunnerPower(name, state, at))
+        .catch((err) => log('main', `Cannot save the power state of runner ${name}: ${errorMessage(err)}`));
+    },
   });
   for (const name of readyAtStart) pool.initPower(name, 'ready');
   // A template with a variable that the catalog does not know stops the start of the factory.

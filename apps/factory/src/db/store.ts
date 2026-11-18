@@ -29,7 +29,14 @@ import {
   type TaskKind,
   LABEL_TRACKED_STATES,
 } from '@ai-factory/shared';
-import type { MermaidError, SpecAnswer, SpecApprovalKind, SpecProblemAction, SpecQuestion } from '@ai-factory/shared';
+import type {
+  MermaidError,
+  RunnerPowerState,
+  SpecAnswer,
+  SpecApprovalKind,
+  SpecProblemAction,
+  SpecQuestion,
+} from '@ai-factory/shared';
 import { iso } from '../util';
 
 export const STOPPED_RUN_ERROR = 'The factory stopped during the run.';
@@ -1225,14 +1232,19 @@ export class Store {
     if ((rowCount ?? 0) > 0) await this.notify('tasks');
   }
 
-  async syncRunners(runners: { name: string; type: string; host: string; slots: number }[]): Promise<void> {
+  async syncRunners(
+    runners: { name: string; type: string; host: string; slots: number; power: RunnerPowerState | null }[],
+  ): Promise<void> {
     await this.transaction(async (client) => {
       for (const r of runners) {
         await client.query(
-          `insert into runners (name, type, host, slots, busy, last_seen_at) values ($1, $2, $3, $4, 0, now())
+          `insert into runners (name, type, host, slots, busy, last_seen_at, power_state)
+           values ($1, $2, $3, $4, 0, now(), $5::text)
            on conflict (name) do update set type = excluded.type, host = excluded.host, slots = excluded.slots,
-             busy = 0, last_seen_at = now()`,
-          [r.name, r.type, r.host, r.slots],
+             busy = 0, last_seen_at = now(), power_state = excluded.power_state,
+             power_started_at = case when excluded.power_state is null then null else runners.power_started_at end,
+             power_stopped_at = case when excluded.power_state is null then null else runners.power_stopped_at end`,
+          [r.name, r.type, r.host, r.slots, r.power],
         );
       }
       await client.query('delete from runners where not (name = any($1))', [runners.map((r) => r.name)]);
@@ -1242,6 +1254,17 @@ export class Store {
 
   async setRunnerBusy(name: string, busy: number): Promise<void> {
     await this.pool.query('update runners set busy = $2, last_seen_at = now() where name = $1', [name, busy]);
+    await this.notify('runners');
+  }
+
+  async setRunnerPower(name: string, state: RunnerPowerState, at: Date): Promise<void> {
+    await this.pool.query(
+      `update runners set power_state = $2::text,
+         power_started_at = case when $2::text = 'starting' then $3::timestamptz else power_started_at end,
+         power_stopped_at = case when $2::text = 'stopped' then $3::timestamptz else power_stopped_at end
+       where name = $1`,
+      [name, state, at],
+    );
     await this.notify('runners');
   }
 
@@ -1267,6 +1290,9 @@ export class Store {
       state: r.online ? 'online' : 'offline',
       lastSeenAt: iso(r.last_seen_at),
       activeRuns: r.active,
+      power: r.power_state
+        ? { state: r.power_state, lastStartedAt: iso(r.power_started_at), lastStoppedAt: iso(r.power_stopped_at) }
+        : null,
     }));
   }
 }
@@ -1540,6 +1566,9 @@ interface RunnerRow {
   slots: number;
   busy: number;
   last_seen_at: Date | null;
+  power_state: RunnerPowerState | null;
+  power_started_at: Date | null;
+  power_stopped_at: Date | null;
   online: boolean;
   active: { runId: string; taskId: number; step: string }[];
 }

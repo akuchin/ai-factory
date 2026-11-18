@@ -131,6 +131,7 @@ export function runnerRow(o: Partial<RunnerDto> = {}): RunnerDto {
     state: 'online',
     lastSeenAt: null,
     activeRuns: [],
+    power: null,
     ...o,
   };
 }

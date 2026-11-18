@@ -4,7 +4,7 @@ import type { RunnerDto } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
-import { ago } from '../format';
+import { ago, powerBadgeClass } from '../format';
 
 const runners = ref<RunnerDto[]>([]);
 const { error, load } = useAsyncAction();
@@ -30,6 +30,12 @@ watch(now, () => void refresh());
       <div class="head">
         <h2>{{ r.name }}</h2>
         <span class="badge" :class="r.state === 'online' ? 'ok' : 'bad'"><span class="dot"></span>{{ r.state }}</span>
+        <span v-if="r.power" class="badge" :class="powerBadgeClass(r.power.state)"
+          ><span class="dot"></span>{{ r.power.state }}</span
+        >
+      </div>
+      <div v-if="r.power" class="sub">
+        last start {{ ago(r.power.lastStartedAt, now) }} · last stop {{ ago(r.power.lastStoppedAt, now) }}
       </div>
       <div class="sub">
         type <code>{{ r.type }}</code> · host <code>{{ r.host }}</code> · last seen {{ ago(r.lastSeenAt, now) }}

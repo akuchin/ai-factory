@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { SPEC_APPROVAL_KINDS, SPEC_APPROVAL_TITLES } from '@ai-factory/shared';
-import { countOrDash, date, dateTime, errorText, specApprovalShort, stateNote, taskWorkMs } from '../src/format';
+import {
+  countOrDash,
+  powerBadgeClass,
+  date,
+  dateTime,
+  errorText,
+  specApprovalShort,
+  stateNote,
+  taskWorkMs,
+} from '../src/format';
 
 describe('errorText', () => {
   it('gives the message of an Error', () => expect(errorText(new Error('boom'))).toBe('boom'));
@@ -78,5 +87,14 @@ describe('stateNote', () => {
   });
   it('does not hide the standard note of another state', () => {
     expect(stateNote('pr_ready', 'The PR is merged.')).toBe('The PR is merged.');
+  });
+});
+
+describe('powerBadgeClass', () => {
+  it('maps each power state to a badge class', () => {
+    expect(powerBadgeClass('ready')).toBe('ok');
+    expect(powerBadgeClass('starting')).toBe('warn');
+    expect(powerBadgeClass('stopping')).toBe('warn');
+    expect(powerBadgeClass('stopped')).toBe('info');
   });
 });
