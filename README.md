@@ -240,6 +240,17 @@ Other commands:
 
 Caution: `pnpm up` is the pnpm command `update`. Use `pnpm run up`.
 
+### HTTPS with a domain name on this host
+
+To open the dashboard at the `https://` address in `publicUrl`, use Caddy with its local certificate authority:
+
+1. Install Caddy: `brew install caddy`.
+2. Add `127.0.0.1 <host of publicUrl>` to `/etc/hosts`.
+3. Make sure that no other application uses ports 80 and 443.
+4. Run `pnpm local-https:start`. At the first start, macOS asks for your password to trust the Caddy root certificate.
+
+`pnpm local-https:stop` stops Caddy. `pnpm local-https:status` shows if Caddy runs. The log is in `data/caddy/caddy.log`.
+
 ## Use
 
 1. Add the label `factory` to an issue in a repository from `factory.yaml`.
