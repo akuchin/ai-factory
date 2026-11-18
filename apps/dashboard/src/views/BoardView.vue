@@ -12,6 +12,7 @@ import {
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
+import { readStored, writeStored } from '../storage';
 import {
   epicMark,
   epicOpenKey,
@@ -54,22 +55,14 @@ useChanges(['tasks'], () =>
 
 // The view comes from the URL. Without it, the last view that the person selected.
 function storedView(): View {
-  try {
-    return localStorage.getItem(VIEW_KEY) === 'table' ? 'table' : 'inbox';
-  } catch {
-    return 'inbox';
-  }
+  return readStored(VIEW_KEY) === 'table' ? 'table' : 'inbox';
 }
 const view = computed<View>(() => {
   const q = route.query.view;
   return q === 'table' || q === 'inbox' ? q : storedView();
 });
 function setView(v: View) {
-  try {
-    localStorage.setItem(VIEW_KEY, v);
-  } catch {
-    /* The view then lives only in the URL. */
-  }
+  writeStored(VIEW_KEY, v);
   router.replace({ query: { ...route.query, view: v } });
 }
 
@@ -110,30 +103,19 @@ const lanes = computed(() =>
 // The open state of the epics. A click decides for the rest of the page session.
 const clicked = reactive(new Map<number, boolean>());
 const loaded = new Map<number, boolean>();
-function storage(): Storage | null {
-  try {
-    return localStorage;
-  } catch {
-    return null;
-  }
-}
 function isOpen(epic: TaskDto, all: TaskDto[]): boolean {
   const c = clicked.get(epic.id);
   if (c !== undefined) return c;
   const known = loaded.get(epic.id);
   if (known !== undefined) return known;
-  const first = initialOpen(epic, all, storage());
+  const first = initialOpen(epic, all, { getItem: readStored });
   loaded.set(epic.id, first);
   return first;
 }
 function toggleEpic(epic: TaskDto, all: TaskDto[]) {
   const next = !isOpen(epic, all);
   clicked.set(epic.id, next);
-  try {
-    localStorage.setItem(epicOpenKey(epic.id), next ? 'open' : 'closed');
-  } catch {
-    /* The choice then lives only in this page session. */
-  }
+  writeStored(epicOpenKey(epic.id), next ? 'open' : 'closed');
 }
 
 /** One line of a table: a task, an epic with its summary, or a story of an open epic. */
