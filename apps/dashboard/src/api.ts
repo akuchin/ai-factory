@@ -2,6 +2,7 @@ import type {
   AnswerQuestionsRequest,
   FlowReportDto,
   NewCommentRequest,
+  MeDto,
   OkDto,
   RepositoryDto,
   ResolveAction,
@@ -13,6 +14,7 @@ import type {
   UiConfigDto,
 } from '@ai-factory/shared';
 import { onBeforeUnmount, onMounted } from 'vue';
+import { goToLogin } from './auth';
 import type { EpicAction } from './epic';
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -22,12 +24,19 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: send ? { 'content-type': 'application/json' } : {},
     body: send ? JSON.stringify(body ?? {}) : undefined,
   });
+  if (res.status === 401) {
+    await goToLogin();
+    throw new Error('Log in first.');
+  }
   const answer = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((answer as { error?: string }).error ?? `${res.status} ${res.statusText}`);
   return answer as T;
 }
 
 export const api = {
+  providers: () => request<{ id: string; name: string }[]>('GET', '/api/auth/providers'),
+  me: () => request<MeDto>('GET', '/api/me'),
+  logout: () => request<unknown>('POST', '/api/auth/logout'),
   config: () => request<UiConfigDto>('GET', '/api/config'),
   tasks: () => request<TaskDto[]>('GET', '/api/tasks'),
   task: (id: number) => request<TaskDetailDto>('GET', `/api/tasks/${id}`),
@@ -56,6 +65,13 @@ export const api = {
     ),
 };
 
+// EventSource does not show the status of the reply. A closed stream may be a 401.
+export const checkSession = () =>
+  api.me().then(
+    () => {},
+    () => {},
+  );
+
 /** The browser reconnects the stream automatically. The callback then also runs. */
 export function useChanges(types: StreamMessage['type'][], onChange: () => void) {
   let source: EventSource | null = null;
@@ -79,6 +95,9 @@ export function useChanges(types: StreamMessage['type'][], onChange: () => void)
     source.onopen = () => {
       if (opened) schedule();
       opened = true;
+    };
+    source.onerror = () => {
+      if (source?.readyState === EventSource.CLOSED) void checkSession();
     };
   });
   onBeforeUnmount(() => {

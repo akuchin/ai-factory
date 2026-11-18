@@ -450,6 +450,10 @@ Decision: in the `oidc` mode, roles decide who can see and approve the tasks of 
   - Old comments and comments of the factory have no identity, so only an approver can delete them. The factory does not fill old rows.
 - Each API route asks `can()` about the main repository of the task (`withTask(action, handler)` in `apps/factory/src/http/server.ts`). A task that the user cannot view gives `404`, the same reply as for a missing task. A viewer on an approver action gets `403`, before the state and body checks. Other repositories of a task add no check.
 - The lists of tasks and repositories, the epic detail, and the story detail keep only the visible repositories. The flow report takes a list of repositories (`null`: all, for an admin and the `none` mode). `?repo=` with a hidden repository gives the same `400` as an unknown repository. The live log of a run needs the right to view its task. Only an admin can recheck the repositories.
+- On `401`, the dashboard opens the login: directly the provider with one provider, `/login` with more. `returnTo` is the current path and query.
+- The dashboard hides the buttons that `/api/me` does not permit. The backend still decides. The "Remove" button of a comment shows for an approver and when the flag `mine` of the comment is true.
+- After the logout, the dashboard shows `/login?loggedOut=1` and does not redirect, so that the provider does not log the person in again at once. The logout does not end the session at the provider.
+- A closed `EventSource` starts a check of `/api/me`, because `EventSource` does not give the status of the reply.
 
 ## Results of the final review
 

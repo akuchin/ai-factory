@@ -14,6 +14,8 @@ import {
   type TaskDetailDto,
 } from '@ai-factory/shared';
 import { api } from '../api';
+import { canApprove, canRemoveComment } from '../auth';
+import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { time } from '../format';
 import MarkdownBlock from './MarkdownBlock.vue';
@@ -32,6 +34,8 @@ const draft = ref('');
 const generalDraft = ref('');
 const { busy, error, run: runAction } = useAsyncAction();
 
+const me = useMe();
+const approver = computed(() => canApprove(me.value, props.task.repo));
 const versions = computed(() => props.task.specVersions);
 const latest = computed(() => versions.value.at(-1) ?? null);
 // Follow the newest version, unless the person selected an older one.
@@ -173,10 +177,12 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
       </div>
       <div class="grow"></div>
       <template v-if="reviewing">
-        <button :disabled="busy || openCount === 0" @click="requestChanges">
+        <button v-if="approver" :disabled="busy || openCount === 0" @click="requestChanges">
           Request changes<span v-if="openCount"> ({{ openCount }})</span>
         </button>
-        <button class="primary" :disabled="busy" @click="approve">Approve v{{ current?.version }}</button>
+        <button v-if="approver" class="primary" :disabled="busy" @click="approve">
+          Approve v{{ current?.version }}
+        </button>
       </template>
     </div>
 
@@ -243,7 +249,7 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
           v-for="c in generalComments"
           :key="c.id"
           :comment="c"
-          :can-remove="c.state === 'open' && reviewing"
+          :can-remove="c.state === 'open' && reviewing && canRemoveComment(me, task.repo, c.mine)"
           :can-resolve="c.state === 'answered' && inReview"
           :busy="busy"
           @remove="removeComment(c)"
@@ -293,7 +299,7 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
           v-for="c in commentsOf(b.id)"
           :key="c.id"
           :comment="c"
-          :can-remove="c.state === 'open' && reviewing"
+          :can-remove="c.state === 'open' && reviewing && canRemoveComment(me, task.repo, c.mine)"
           :can-resolve="c.state === 'answered' && inReview"
           :busy="busy"
           @remove="removeComment(c)"
