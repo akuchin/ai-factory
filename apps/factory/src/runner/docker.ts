@@ -56,6 +56,8 @@ export class DockerRunner implements Runner {
     readonly host: string,
     readonly slots: number,
     private readonly env: NodeJS.ProcessEnv = process.env,
+    // "always" asks the registry at each start, so a new image with the same tag reaches the next run.
+    private readonly pull: 'always' | 'missing' | 'never' = 'missing',
   ) {}
 
   private call(args: string[], opts: DockerCall = {}): Promise<DockerResult> {
@@ -126,7 +128,7 @@ export class DockerRunner implements Runner {
   private async startRun(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace> {
     const name = `factory-${spec.taskId}-${spec.runId.slice(0, 8)}`;
     const labels = ['--label', `${LABEL}=${spec.runId}`, '--label', `ai-factory.task=${spec.taskId}`];
-    const args = ['run', '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
+    const args = ['run', `--pull=${this.pull}`, '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
     for (const v of spec.volumes ?? []) args.push('--volume', `${v.name}:${v.path}`);
     // "-e NAME" takes the value from the environment of the docker client. The value is not in the arguments.
     for (const key of Object.keys(spec.env)) args.push('--env', key);
@@ -153,7 +155,7 @@ export class DockerRunner implements Runner {
     if (signal?.aborted) throw new AbortError();
     if (r.exitCode !== 0) {
       const hint = /No such image|pull access denied|not found/i.test(r.stderr)
-        ? ' Build the image with "pnpm images".'
+        ? ' Build the image with "pnpm images", or check the image name in factory.yaml.'
         : '';
       throw new Error(`Cannot start the container: ${r.stderr.trim()}${hint}`);
     }

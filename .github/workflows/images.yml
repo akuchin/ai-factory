@@ -1,0 +1,132 @@
+# See "Agent images in the registry" in docs/DECISIONS.md.
+name: Images
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - infra/images/**
+      - packages/mermaid-check/check.mjs
+      - .github/workflows/images.yml
+  workflow_dispatch:
+
+# A cancelled run can push only a part of the images. The next run then has an old base for its comparison.
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      base: ${{ steps.diff.outputs.base }}
+      children: ${{ steps.diff.outputs.children }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # A change of the base image or of this workflow builds all images: the project images start FROM the base.
+      # workflow_dispatch and a push with no previous commit (a new branch, a force push) also build all.
+      - id: diff
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          children=$(cd infra/images && ls -d agent-* | grep -vx agent-base)
+          all=false
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            all=true
+            changed=""
+          else
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+          fi
+          if echo "$changed" | grep -qE '^(infra/images/agent-base/|packages/mermaid-check/check\.mjs$|\.github/workflows/images\.yml$)'; then
+            all=true
+          fi
+          if [ "$all" = true ]; then
+            base=true
+            list=$children
+          else
+            base=false
+            list=$(for c in $children; do echo "$changed" | grep -q "^infra/images/$c/" && echo "$c"; done || true)
+          fi
+          json=$(printf '%s\n' $list | jq -R . | jq -sc 'map(select(length > 0))')
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "children=$json" >> "$GITHUB_OUTPUT"
+          echo "base: $base, images: $json"
+
+  base:
+    needs: changes
+    if: needs.changes.outputs.base == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      # arm64 builds in QEMU. The images compile nothing, so the emulation is slow but acceptable.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The build context is the repository root, for packages/mermaid-check.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/images/agent-base/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/agent-base:1
+            ${{ env.REGISTRY }}/agent-base:sha-${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=images-agent-base
+          cache-to: type=gha,mode=max,scope=images-agent-base
+
+  project:
+    needs: [changes, base]
+    # "base" is skipped when the base image did not change. Then the project images use the base from the registry.
+    if: >-
+      !cancelled() && needs.changes.outputs.children != '[]' &&
+      (needs.base.result == 'success' || needs.base.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.changes.outputs.children) }}
+    steps:
+      - uses: actions/checkout@v5
+      # arm64 builds in QEMU. The images compile nothing, so the emulation is slow but acceptable.
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: infra/images/${{ matrix.image }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: BASE=${{ env.REGISTRY }}/agent-base:1
+          tags: |
+            ${{ env.REGISTRY }}/${{ matrix.image }}:1
+            ${{ env.REGISTRY }}/${{ matrix.image }}:sha-${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=images-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=images-${{ matrix.image }}

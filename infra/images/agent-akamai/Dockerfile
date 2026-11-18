@@ -8,7 +8,7 @@
 #
 # The image contains only public tools: no code of the private repositories and no secrets.
 # The build needs no GitHub token. Build: pnpm images
-ARG BASE=factory/agent-base:1
+ARG BASE=ghcr.io/akuchin/ai-factory/agent-base:1
 ARG UV_VERSION=0.12.21
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 

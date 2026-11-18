@@ -1,4 +1,4 @@
-/** The tests skip if Docker or the image factory/agent-base:1 is not available ("pnpm images" builds it). */
+/** The tests skip if Docker or the agent base image is not available ("pnpm images" builds it). */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

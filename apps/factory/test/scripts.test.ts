@@ -9,7 +9,7 @@ import type { AgentInput, RepositoryInput } from '../src/agent/types';
 
 /**
  * The shellcheck test skips when shellcheck is not on the PATH (for example on a laptop).
- * The image factory/agent-node:1 has shellcheck, so the check of the factory runs it.
+ * The image agent-node:1 has shellcheck, so the check of the factory runs it.
  */
 const dir = fileURLToPath(new URL('../scripts/', import.meta.url));
 const files = ['setup.sh', 'prepare-run.sh', 'finish.sh', 'lib.sh'];

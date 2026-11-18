@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AGENT_IDS, agentFor, loadConfig } from '../src/config';
+import { AGENT_BASE_IMAGE, AGENT_IDS, agentFor, loadConfig } from '../src/config';
 
 function load(yaml: string) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-config-'));
@@ -27,7 +27,7 @@ describe('loadConfig', () => {
     claude: {
       models: { 'x-strong': 'fable', strong: 'opus', base: 'sonnet', light: 'haiku' },
       credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'],
-      image: 'factory/agent-base:1',
+      image: AGENT_BASE_IMAGE,
     },
     github: { write: false, apps: {} },
     simulation: { stepSeconds: 12 },

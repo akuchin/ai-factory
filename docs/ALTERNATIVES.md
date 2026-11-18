@@ -38,6 +38,8 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | MongoDB in Testcontainers or embedded, unit tests only, `mongod` from the `mongo` image, Gradle in the image, `nativeCompile` in the check, GraalVM, Temurin | Approach, Java image | Not selected |
 | An API for fine-grained tokens, a classic token, browser automation, a GitHub App | Approach, token of a repository | Not selected. A GitHub App is possible later. |
 | The host Docker socket, Test Resources with a local `mongod`, Sysbox, rootless dind, one shared daemon | Approach, Docker in a run | Not selected. Sysbox is possible later. |
+| Build on the runner host, `docker save` from the Mac, names with no registry and a pull script, private packages, arm64 runners | Approach, agent images in the registry | Not selected |
+| A copy of the volume files, one `pg_dump` for each database | Approach, move of the data to another host | Not selected |
 | Own migration code, postgres-migrations, dbmate, Flyway, graphile-migrate, Kysely, Drizzle | Tool, database migrations | Not selected |
 | Prompts in TypeScript strings, the order of the parts and the conditions in Mustache, `.mustache` files, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
 | `git push --force-with-lease`, or a fetch and a check before the push | Approach, push of the task branch | Not selected |
@@ -435,3 +437,21 @@ Date: 2026-11-17. The selected design is in "Epics" in `docs/DECISIONS.md`.
 - The setting "Automatically delete head branches" of the repository. Not selected as the only way: it does not delete a branch with no PR, and the factory cannot check the setting. The factory deletes its branches itself.
 - An epic for each task. Not selected: one more plan run and one more review for a small task. `epic.autoSplit` lets the plan step decide, with no review for one story.
 - An integration step of the factory for a sync conflict. Not selected: a sync story is a usual story with a fixed text, and the code step, the review, and the QA check the merge.
+
+## Agent images in the registry
+
+Date: 2026-11-18. The selected design is in "Agent images in the registry" in `docs/DECISIONS.md`.
+
+- `pnpm images` on the runner host, or `DOCKER_HOST=ssh://user@host pnpm images` from the Mac. Not selected as the main way: a person must remember to build again after each change in `infra/images/`. It stays possible.
+- A build on the Mac for `linux/amd64` with `docker buildx`, then `docker save | ssh host docker load`. Rejected: the emulation of amd64 on Apple silicon makes the Rust images very slow, and each copy sends gigabytes.
+- The names `factory/<image>:1` in `factory.yaml`, with a script that pulls from the registry and adds these tags on the host. Rejected: the list of images was in three places, a person had to run the script after each new image, and the runner needed `--pull=never` against a strange image from Docker Hub.
+- Private packages. Not selected: with `ssh://`, the docker client in the factory container pulls the image, so the factory then needs a token with `read:packages` and a `docker login`. The images contain only public tools.
+- GitHub-hosted arm64 runners in place of QEMU. Not selected now: for a private repository they cost money. Possible later if QEMU becomes too slow.
+- Build of each image on each push. Rejected: the Rust images take a long time, and most pushes do not change `infra/images/`.
+
+## Move of the data to another host
+
+Date: 2026-11-18. The selected design is in "Move of the data to another host" in `docs/DECISIONS.md`.
+
+- A copy of the volume `postgres-data` as files (`tar` of `/var/lib/postgresql/data`). Rejected: PostgreSQL does not guarantee that the data files work on a different CPU architecture, and the move is from arm64 to x86_64.
+- One `pg_dump` for each database. Not selected: three commands in place of one, and `pg_dumpall` also keeps the roles. The databases are small.

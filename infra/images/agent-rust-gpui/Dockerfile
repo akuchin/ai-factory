@@ -1,5 +1,5 @@
 # Build: pnpm images
-ARG BASE=factory/agent-base:1
+ARG BASE=ghcr.io/akuchin/ai-factory/agent-base:1
 # Only the docker client. With "docker: true" of the template, it talks to the daemon of the run.
 FROM docker:29.9.2-cli AS docker-cli
 FROM ${BASE}

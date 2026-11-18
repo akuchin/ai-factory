@@ -58,7 +58,7 @@ async function main() {
   );
   const mirror = new GitMirror(config.dataDir, process.env, undefined, tokens);
   const runners: Runner[] = config.runners.map((r) =>
-    r.type === 'docker' ? new DockerRunner(r.name, r.host, r.slots) : new SimulatedRunner(r.name, r.host, r.slots),
+    r.type === 'docker' ? new DockerRunner(r.name, r.host, r.slots, process.env, r.pull) : new SimulatedRunner(r.name, r.host, r.slots),
   );
   for (const r of runners) {
     const h = await r.health();

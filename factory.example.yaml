@@ -24,7 +24,7 @@ claude:
   # The first variable that is set goes to the agent container. ANTHROPIC_API_KEY also works.
   credentialEnv: [CLAUDE_CODE_OAUTH_TOKEN]
   # The image for repositories with no environment.
-  image: factory/agent-base:1
+  image: ghcr.io/akuchin/ai-factory/agent-base:1
 
 copilot:
   # The model of each model level: a Copilot model ID. Copilot CLI has no aliases and no Fable model.
@@ -36,7 +36,7 @@ copilot:
   # A fine-grained personal access token with only the account permission "Copilot Requests".
   # The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
   credentialEnv: [COPILOT_GITHUB_TOKEN]
-  image: factory/agent-base:1
+  image: ghcr.io/akuchin/ai-factory/agent-base:1
 
 github:
   # false: the factory only reads GitHub. The task branch stays in the factory.
@@ -64,7 +64,7 @@ secrets:
 environments:
   # Rust apps on GPUI, for example akuchin/dataz. The Git checkouts keep gpui-component for its examples.
   rust-gpui:
-    image: factory/agent-rust-gpui:1
+    image: ghcr.io/akuchin/ai-factory/agent-rust-gpui:1
     volumes:
       - name: factory-cache-rust-gpui
         path: /cache
@@ -75,7 +75,7 @@ environments:
     # Each run gets its own Docker daemon: the check starts PostgreSQL for the tests.
     docker: true
   rust-tauri:
-    image: factory/agent-rust-tauri:1
+    image: ghcr.io/akuchin/ai-factory/agent-rust-tauri:1
     volumes:
       - name: factory-cache-rust-tauri
         path: /cache
@@ -83,7 +83,7 @@ environments:
         path: /usr/local/cargo/registry
   # The Akamai repositories of your-org: uv, Python 3.12, Terraform, Java 17, the Akamai CLI.
   akamai-tools:
-    image: factory/agent-akamai:1
+    image: ghcr.io/akuchin/ai-factory/agent-akamai:1
     volumes:
       - name: factory-cache-akamai
         path: /cache
@@ -95,7 +95,7 @@ environments:
       AKAMAI_DEBUG_CLIENT: akamai-debug-client
 
   java25-gradle:
-    image: factory/agent-java25-gradle:1
+    image: ghcr.io/akuchin/ai-factory/agent-java25-gradle:1
     volumes:
       - name: factory-cache-gradle
         path: /cache
@@ -129,9 +129,17 @@ repositories:
   #     email: you@company.example
 
 runners:
-  # host: "local" or "ssh://user@host". A remote host needs Docker and the same images.
+  # host: "local" or "ssh://user@host". A remote host needs only Docker: it pulls the images from the registry.
+  # pull: "missing" (default) pulls an image only if the host does not have it.
+  #   "always" gets a new image with the same tag at each start. Use it on a remote host.
+  #   "never" uses only the images of "pnpm images", for a change of an image on this machine.
   - name: local-docker
     type: docker
     host: local
     # All runs share the limits of one subscription. Start with one run at a time.
     slots: 1
+  # - name: server
+  #   type: docker
+  #   host: ssh://factory@runner.example.com
+  #   slots: 4
+  #   pull: always

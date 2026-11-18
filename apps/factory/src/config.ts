@@ -9,7 +9,7 @@ import { errorMessage } from './util';
 import { AGENT_CREDENTIAL_VARS } from './agent/credentials';
 import { COPILOT_TOKEN_ENV } from './agent/copilot-cli';
 
-export const AGENT_BASE_IMAGE = 'factory/agent-base:1';
+export const AGENT_BASE_IMAGE = 'ghcr.io/akuchin/ai-factory/agent-base:1';
 
 export const PROTECTED_TOP_DIRS = PROTECTED_DIRS.map((d) => d.split('/')[0] ?? d);
 const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
@@ -196,10 +196,11 @@ const FileSchema = z.object({
         type: z.enum(['simulated', 'docker']),
         host: z.string().default('local'),
         slots: z.number().int().min(1).default(3),
+        pull: z.enum(['always', 'missing', 'never']).default('missing'),
       }),
     )
     .min(1)
-    .default([{ name: 'sim-1', type: 'simulated', host: 'local', slots: 3 }]),
+    .default([{ name: 'sim-1', type: 'simulated', host: 'local', slots: 3, pull: 'missing' }]),
   temporal: z
     .object({
       namespace: z.string().default('default'),

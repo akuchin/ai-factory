@@ -8,7 +8,7 @@
 #
 # The image contains only public tools: no code of the private repositories and no secrets.
 # Build: pnpm images
-ARG BASE=factory/agent-base:1
+ARG BASE=ghcr.io/akuchin/ai-factory/agent-base:1
 FROM ${BASE}
 ARG TARGETARCH
 # The Zulu release and the SHA-256 sums of its archives: https://api.azul.com/metadata/v1/zulu/packages/

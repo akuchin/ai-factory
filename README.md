@@ -37,21 +37,23 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
 
    For Copilot CLI (`agent: copilot-cli`), make a fine-grained personal access token on GitHub: **Settings** > **Developer settings** > **Fine-grained tokens**. Select your account as **Resource owner** and **Public repositories (read-only)**. On the **Account** tab, add only **Copilot Requests**. Set the variable that `copilot.credentialEnv` names, and add it to `compose.yaml`. Only the `copilot` command gets the token, as `COPILOT_GITHUB_TOKEN`.
 
-6. Build the agent images:
+6. Get the agent images. The workflow `Images` builds them in GitHub Container Registry when a file in `infra/images/` changes, for `linux/amd64` and `linux/arm64`. The packages are public, so Docker pulls them with no login at the first run. To build them on your machine (for example, to test a change of a Dockerfile with `pull: never`):
 
    ```sh
-   pnpm images
+   pnpm images              # all images
+   pnpm images agent-node   # one image
    ```
 
-   The images are:
+   The images are `ghcr.io/akuchin/ai-factory/<name>:1`:
 
-   - `factory/agent-base:1`: Node.js, Git, Claude Code, Copilot CLI, and `mermaid-check`.
-   - `factory/agent-rust-tauri:1`: Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
-   - `factory/agent-rust-gpui:1`: Rust, the GPUI libraries (X11, Wayland, Vulkan, fonts), and the `docker` client for `akuchin/dataz`.
-   - `factory/agent-node:1`: pnpm and shellcheck for Node.js projects, for example `akuchin/ai-factory`.
-   - `factory/agent-akamai:1`: the Akamai repositories of `your-org`. Python 3.12 with uv, Terraform, shellcheck, Java 17, the Akamai CLI with its packages, and the Sandbox Client. Only public tools: no private code.
+   - `agent-base`: Node.js, Git, Claude Code, Copilot CLI, and `mermaid-check`.
+   - `agent-rust-tauri`: Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
+   - `agent-rust-gpui`: Rust, the GPUI libraries (X11, Wayland, Vulkan, fonts), and the `docker` client for `akuchin/dataz`.
+   - `agent-node`: pnpm and shellcheck for Node.js projects, for example `akuchin/ai-factory`.
+   - `agent-akamai`: the Akamai repositories of `your-org`. Python 3.12 with uv, Terraform, shellcheck, Java 17, the Akamai CLI with its packages, and the Sandbox Client. Only public tools: no private code.
+   - `agent-java25-gradle`: Azul Zulu JDK 25 and `mongod` for Java projects with Gradle.
 
-   A remote runner host needs the same images.
+   A remote runner host needs only Docker. Set `pull: always` on its runner in `factory.yaml`: then each run gets the newest image.
 
 ### Add a repository
 
@@ -72,7 +74,7 @@ repositories:
 
 environments:
   rust-tauri:
-    image: factory/agent-rust-tauri:1   # the container image for the agent
+    image: ghcr.io/akuchin/ai-factory/agent-rust-tauri:1   # the container image for the agent
     volumes:                            # Docker volumes on the runner host that keep the build caches
       - name: factory-cache-rust-tauri
         path: /cache
@@ -168,7 +170,7 @@ secrets:
     env: AKAMAI_DEBUG_CLIENT             # a variable of the factory
 environments:
   akamai-tools:
-    image: factory/agent-akamai:1
+    image: ghcr.io/akuchin/ai-factory/agent-akamai:1
     files:
       - secret: akamai-edgerc
         path: /home/agent/.edgerc        # the path in the agent container
@@ -291,12 +293,36 @@ The simulated agent reads markers in the issue text:
 | `sim:blocked` | The code step returns "blocked" until the spec has R5 or you give an instruction. |
 | `sim:check` | The check fails in the first round. The pipeline must have a `check`. |
 
+## Move the factory to another host
+
+The data is in two volumes: `postgres-data` (the databases `factory`, `temporal`, and `temporal_visibility`) and `factory-data` (the run logs and the Git mirrors with the task branches).
+
+1. On the old host, when no run is active:
+
+   ```sh
+   pnpm data:export factory-data.tar
+   scp factory-data.tar user@server:ai-factory/
+   ```
+
+   The command stops the factory, Temporal, and the Temporal UI, and leaves them stopped. Do not start them again: two factories with the same data start the same tasks two times.
+
+2. Copy `factory.yaml`, the tokens, and the folder of the project secrets (`~/.ai-factory/secrets`, permissions 700 and 600) to the new host.
+
+3. On the new host, in a clone of the repository:
+
+   ```sh
+   pnpm data:import factory-data.tar
+   pnpm run up
+   ```
+
+   The command stops if the database `factory` or the volume `factory-data` is not empty. The errors `role "factory" already exists` and `current user cannot be dropped` are expected.
+
 ## Develop
 
 ```sh
 pnpm install
 pnpm typecheck
-pnpm test            # the Docker test runs only if the image factory/agent-base:1 exists
+pnpm test            # the Docker tests run only if the agent base image exists
 pnpm lint            # Biome: lint and format check (warnings are allowed)
 pnpm format          # Biome: write the format to all files
 pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running factory

@@ -3,8 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { defaultPipeline } from '@ai-factory/shared';
 import type { AgentInput, IssueSnapshot } from '../../src/agent/types';
-
-const BASE_IMAGE = 'factory/agent-base:1';
+import { AGENT_BASE_IMAGE as BASE_IMAGE } from '../../src/config';
 
 export function dockerReady(): boolean {
   try {

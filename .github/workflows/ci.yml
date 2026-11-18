@@ -30,15 +30,15 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The Docker tests need factory/agent-base:1. Without the image they are skipped.
+      # The Docker tests need the agent base image (AGENT_BASE_IMAGE in config.ts). Without it they are skipped.
       - uses: docker/setup-buildx-action@v3
 
-      - name: Build factory/agent-base:1
+      - name: Build the agent base image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: infra/images/agent-base/Dockerfile
-          tags: factory/agent-base:1
+          tags: ghcr.io/akuchin/ai-factory/agent-base:1
           load: true
           cache-from: type=gha,scope=agent-base
           cache-to: type=gha,mode=max,scope=agent-base

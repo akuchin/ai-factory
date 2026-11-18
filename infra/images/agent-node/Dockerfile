@@ -1,5 +1,5 @@
 # Build: pnpm images
-ARG BASE=factory/agent-base:1
+ARG BASE=ghcr.io/akuchin/ai-factory/agent-base:1
 FROM ${BASE}
 
 # The pnpm version of "packageManager" in ai-factory.

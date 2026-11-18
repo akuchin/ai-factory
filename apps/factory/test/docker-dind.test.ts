@@ -1,5 +1,5 @@
 /**
- * The tests skip if Docker or the image factory/agent-base:1 is not available.
+ * The tests skip if Docker or the agent base image is not available.
  * The first run pulls the docker:dind image and the busybox image in the sidecar.
  */
 import { execFileSync } from 'node:child_process';
@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { EventBody } from '@ai-factory/shared';
 import { DockerRunner } from '../src/runner/docker';
 import type { Workspace } from '../src/runner/types';
+import { AGENT_BASE_IMAGE } from '../src/config';
 import { dockerReady } from './helpers/container-agent';
 
 function docker(...args: string[]): string {
@@ -37,7 +38,7 @@ describe.skipIf(!dockerReady())('Docker daemon of a run', () => {
 
   it('gives the workspace its own Docker daemon and no host socket', async () => {
     ws = await runner.start(
-      { taskId: 999_001, runId, image: 'factory/agent-base:1', env: {}, docker: true },
+      { taskId: 999_001, runId, image: AGENT_BASE_IMAGE, env: {}, docker: true },
       emit as never,
     );
 

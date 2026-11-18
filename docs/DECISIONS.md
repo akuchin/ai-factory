@@ -712,27 +712,59 @@ sequenceDiagram
 
 ### Agent images
 
-- `factory/agent-base:1` contains Node.js, Git, Claude Code, and Copilot CLI with fixed versions. `COPILOT_AUTO_UPDATE=false` stops the self-update of Copilot CLI. The user `agent` (uid 1000) runs the agent, because Claude Code refuses to skip the permission checks for root.
-- Project images start from the base image. `factory/agent-rust-tauri:1` adds Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
-- `factory/agent-akamai:1` is one image for all Akamai repositories of `your-org`: the wrapper `edge-tools`, `edge-terraform`, `edge-workers`, and `edge-sandboxes`. Date: 2026-11-13.
+- The names in `factory.yaml` are `ghcr.io/akuchin/ai-factory/<image>:1`, for example `ghcr.io/akuchin/ai-factory/agent-node:1`. Below, the short names are `agent-<name>:1`.
+- `agent-base:1` contains Node.js, Git, Claude Code, and Copilot CLI with fixed versions. `COPILOT_AUTO_UPDATE=false` stops the self-update of Copilot CLI. The user `agent` (uid 1000) runs the agent, because Claude Code refuses to skip the permission checks for root.
+- Project images start from the base image. `agent-rust-tauri:1` adds Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
+- `agent-akamai:1` is one image for all Akamai repositories of `your-org`: the wrapper `edge-tools`, `edge-terraform`, `edge-workers`, and `edge-sandboxes`. Date: 2026-11-13.
   - Tools with fixed versions: uv, Python 3.12, Terraform, shellcheck, netcat, lsof, Java 17, and the Akamai CLI. `sbx` needs `lsof` to find the sandbox client (added on 2026-11-14). The versions are the same as in the `mise.toml` files of these repositories. The Terraform archive and the Akamai CLI binary have a SHA-256 check.
   - The build adds the Akamai CLI packages (`sandbox`, `property-manager`, `edgeworkers`, `dns`) and the Sandbox Client. They come from public repositories of Akamai.
   - The image contains only public tools. It contains no code of the private repositories, and the build needs no GitHub token. Reason: the author does not want private code in an image.
   - `sbx`, the skill `akamai-sandbox`, and the other checkouts come from the factory at the start of a run, as the task repository does. See "Tasks in more than one repository". The factory has the token. The agent container gets no token.
   - The image contains no Akamai secrets. `~/.edgerc` comes with the project secrets. `sbx` gets the API token from the API login of the Akamai dashboard (2026-11-14).
-- `factory/agent-node:1` adds pnpm and shellcheck to the base image. It is for `akuchin/ai-factory`: the factory develops itself. Date: 2026-11-15.
+- `agent-node:1` adds pnpm and shellcheck to the base image. It is for `akuchin/ai-factory`: the factory develops itself. Date: 2026-11-15.
   - The template `node-pnpm` uses the volume `factory-cache-node` on `/cache`. The pnpm store is in this folder.
-  - Reason: the factory needs only Node.js and pnpm. The image `factory/agent-rust-tauri:1` is large and has Rust, Tauri, and Chromium.
-  - The agent container gets no Docker socket. The Docker test skips, because the image `factory/agent-base:1` is not in the container.
+  - Reason: the factory needs only Node.js and pnpm. The image `agent-rust-tauri:1` is large and has Rust, Tauri, and Chromium.
+  - The agent container gets no Docker socket. The Docker test skips, because the image `agent-base:1` is not in the container.
   - shellcheck is for the test of the container scripts (see "Container scripts are files"). Build the image again (`pnpm images`) to get it.
   - `.ai-factory/pipeline.yaml` of the factory: `prepare` runs `pnpm install --frozen-lockfile`, and `check` runs `.ai-factory/check.sh`. See "Dogfooding".
-- `factory/agent-java25-gradle:1` is for Java projects with Gradle, for example `your-org/catalog-api` (Micronaut, Log4j 2, the MongoDB driver, Lombok). Date: 2026-11-16.
+- `agent-java25-gradle:1` is for Java projects with Gradle, for example `your-org/catalog-api` (Micronaut, Log4j 2, the MongoDB driver, Lombok). Date: 2026-11-16.
   - Tools with fixed versions: Azul Zulu JDK 25.0.5 and `mongod` 8.0.38. The archives have a SHA-256 check. Reason: the project team uses Azul Zulu. MongoDB has no Debian 12 build for arm64, so the image uses the Ubuntu 22.04 build. It works on Debian 12.
   - Gradle is not in the image. The project uses its Gradle wrapper. The libraries are Gradle dependencies, not image tools.
   - The template `java25-gradle` uses the volume `factory-cache-gradle` on `/cache`. `GRADLE_USER_HOME` is `/cache/gradle`: the wrapper, the dependencies, and the build cache stay in the volume.
   - The factory does not make a native image, so the image has no GraalVM. CI makes the native image. Reason from the author: a native build is slow and needs 4 to 8 GB of memory.
   - The tests start MongoDB with Testcontainers, as in CI. The template `java25-gradle` sets `docker: true`. See "Docker in a run". Changed on 2026-11-16: first the image set `MONGODB_URI` for a local `mongod`. Then the tests in CI had no MongoDB, because the team uses Testcontainers there. `mongod` stays in the image for the old prepare scripts.
-- The command `pnpm images` builds the images. A remote runner host needs the same images.
+- `pnpm images` (`infra/images/build.sh`) builds the images on this machine, with the names of the registry. `pnpm images agent-node` builds only one image. The list of images is the folders `infra/images/agent-*`.
+
+### Agent images in the registry
+
+Date: 2026-11-18.
+
+- The workflow `.github/workflows/images.yml` builds the agent images and pushes them to GitHub Container Registry: `ghcr.io/akuchin/ai-factory/<image>:1` and `:sha-<commit>`.
+- It runs only on a push to `master` that changes `infra/images/`, `packages/mermaid-check/check.mjs`, or the workflow file. A person can also start it by hand (`workflow_dispatch`).
+- It builds only the changed images. It compares the push with the previous commit of the push (`github.event.before`).
+  - A change of `agent-base`, of `mermaid-check`, or of the workflow builds all images, because the project images start from the base image.
+  - A change of only a project image builds only that image. It uses the base image from the registry (`BASE` build argument).
+  - With no previous commit (a hand start, a new branch, a force push), the workflow builds all images.
+- The images are for `linux/amd64` and `linux/arm64`. arm64 builds in QEMU. The images compile nothing, so the emulation is slow but acceptable. Reason: a Mac with Apple silicon and an x86_64 server use the same names.
+- The packages are public. Reason: no host and no factory needs a token to pull. The images contain only public tools and `check.mjs` of `mermaid-check`. The author accepts that this file is public.
+  - GitHub makes a new package private. After the first run of the workflow, a person sets each package to public once (**Package settings** > **Change visibility**).
+- `factory.yaml` uses the names of the registry. Reason: the namespace belongs to the author. With names that have no registry (`factory/agent-node:1`), Docker pulls a missing image from Docker Hub, and anyone can own the name `factory` there. That image would get the tokens of the run.
+- The setting `pull` of a Docker runner goes to `docker run --pull`:
+  - `missing` (default): Docker pulls an image only if the host does not have it.
+  - `always`: Docker asks the registry at each start and pulls only the changed layers. A new image with the same tag reaches the next run. Use it on a remote host.
+  - `never`: only the local images. Use it when you change a Dockerfile and test the image of `pnpm images`.
+- A remote runner host needs only Docker and the SSH access. The factory does not copy images to the host.
+
+### Move of the data to another host
+
+Date: 2026-11-18.
+
+- `pnpm data:export <file>` and `pnpm data:import <file>` (`infra/migrate_data.sh`) move the databases and the volume `factory-data`. The file is a tar with `postgres.sql.gz` (from `pg_dumpall --clean --if-exists`) and `factory-data.tgz`.
+- A dump and not a copy of the volume files. Reason: the old host is a Mac with arm64 and the new host is x86_64. PostgreSQL does not guarantee that its data files work on a different architecture.
+- The volume `factory-data` moves too. It has the run logs and the Git mirrors. With `github.write: false`, the task branches are only in the mirrors.
+- The export stops the factory, Temporal, and the Temporal UI, and does not start them again. Reason: two factories with the same data start the same tasks two times.
+- The import stops if the database `factory` has tables or the volume `factory-data` has files. It does not overwrite data.
+- The Temporal workflows are in the same databases. A task that waits for a review continues on the new host.
 
 ### Environment templates
 
@@ -1341,7 +1373,7 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The workflow `.github/workflows/ci.yml` runs on each pull request and on each push to `master`. Date: 2026-11-16.
 - It runs `.ai-factory/check.sh`, the same check as the factory: the gate tests, `biome ci --error-on-warnings .`, `pnpm -r typecheck`, and `pnpm -r test`.
 - It does not set `FACTORY_BASE_SHA`. A person can change `.ai-factory/` in a PR. The factory sets the variable for its own tasks.
-- It builds `factory/agent-base:1` before the check, so the Docker tests do not skip. The build uses the GitHub Actions cache.
+- It builds the agent base image (`AGENT_BASE_IMAGE` in `config.ts`) before the check, so the Docker tests do not skip. The build uses the GitHub Actions cache.
 - The runner `ubuntu-24.04` has Docker and shellcheck, so the Docker tests and `scripts.test.ts` run.
 - A task of the factory cannot change `.github/workflows/`. The gate `protected-files.gate.ts` checks this.
 
@@ -1355,7 +1387,7 @@ The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the auth
   - `container-agent.ts` reads them once when the module loads, and `inputBundle()` sends them to `/work/in`. A missing file stops the start of the factory. The run in the container does not change.
   - `lib.sh` has the only loop over `/work/in/with.tsv`: `each_with <function>`. The three scripts load it with `. /work/in/lib.sh`. `lib.sh` is in `SCRIPT_INPUTS`, so the prompt does not show it.
   - The scripts stay POSIX `sh`, because the container runs them with dash.
-  - The test `apps/factory/test/scripts.test.ts` runs `shellcheck --shell=sh --external-sources` on the four files. It skips when shellcheck is not on the PATH. The image `factory/agent-node:1` has shellcheck, so the check of the factory runs it. `.ai-factory/check.sh` does not change.
+  - The test `apps/factory/test/scripts.test.ts` runs `shellcheck --shell=sh --external-sources` on the four files. It skips when shellcheck is not on the PATH. The image `agent-node:1` has shellcheck, so the check of the factory runs it. `.ai-factory/check.sh` does not change.
   - Reason: a shell linter and the editor can examine real shell files, there are no escapes such as `\\t`, and the loop is in one place.
   - The secret scripts stay generated strings: their text comes from the paths in `factory.yaml`.
 
