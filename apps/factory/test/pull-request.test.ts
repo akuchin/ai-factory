@@ -33,6 +33,15 @@ describe('commitSpec and openPullRequest', () => {
     expect(r.sha).toBe(SIMULATED_SHA);
     expect(env.approved).toEqual([{ version: 1, path: r.path, sha: SIMULATED_SHA }]);
     expect(env.branches).toEqual([]);
+    expect(env.approvers).toEqual([{ by: null, user: null }]);
+  });
+
+  it('passes the approval kind and the user to the store', async () => {
+    env = await activityEnv();
+    withSpec(env);
+    const user = { providerId: 'kc', sub: 'u1', name: 'Anna Smith' };
+    await env.activities.commitSpec({ taskId: 1, version: 1, by: 'person', user });
+    expect(env.approvers).toEqual([{ by: 'person', user }]);
   });
 
   it('T3: commits the spec to the task branch', async () => {

@@ -288,7 +288,28 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         path: 'docs/specs/1.md',
         sha: 'abc',
         by: 'no_questions',
+        userName: null,
       });
+    });
+
+    it('keeps the name of the person who approved the spec', async () => {
+      const t = await newTask();
+      const user = { providerId: 'kc', sub: 'u1', name: 'Anna Smith' };
+      await db.store.setApprovedSpec(t.id, 1, 'docs/specs/1.md', 'abc', 'person', user);
+      expect((await db.store.getTaskExtra(t.id)).approvedSpec).toMatchObject({ by: 'person', userName: 'Anna Smith' });
+      await db.store.setApprovedSpec(t.id, 2, 'docs/specs/1.md', 'abd', 'timeout');
+      expect((await db.store.getTaskExtra(t.id)).approvedSpec).toMatchObject({ by: 'timeout', userName: null });
+    });
+
+    it('keeps the identity of a comment author', async () => {
+      const t = await newTask();
+      const base = { taskId: t.id, version: 1, blockId: '', blockText: '', body: 'x' };
+      const mine = await db.store.addComment({ ...base, author: 'Anna', authorProvider: 'kc', authorSub: 'u1' });
+      const old = await db.store.addComment({ ...base, author: 'you' });
+      expect(await db.store.commentAuthor(t.id, mine.id)).toEqual({ providerId: 'kc', sub: 'u1' });
+      expect(await db.store.commentAuthor(t.id, old.id)).toBeNull();
+      expect(await db.store.commentAuthor(t.id, 99999)).toBeUndefined();
+      expect(mine).not.toHaveProperty('identity');
     });
   });
 

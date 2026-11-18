@@ -18,6 +18,7 @@ import {
   WorkflowIdReusePolicy,
 } from '@temporalio/workflow';
 import {
+  type ApprovalUser,
   DEFAULT_EPIC_SETTINGS,
   DEFAULT_MAX_PR_ROUNDS,
   DEFAULT_PR_CLOSED_DAYS,
@@ -43,7 +44,7 @@ export const stopSignal = defineSignal('stop');
 export const retrySignal = defineSignal('retry');
 export const cancelSignal = defineSignal('cancel');
 /** The version is the one that the person saw. The factory refuses an old version. */
-export const approveSpecSignal = defineSignal<[{ version: number }]>('approveSpec');
+export const approveSpecSignal = defineSignal<[{ version: number; user?: ApprovalUser }]>('approveSpec');
 export const requestChangesSignal = defineSignal('requestChanges');
 export const resolveProblemSignal =
   defineSignal<[{ action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null }]>('resolveProblem');
@@ -146,6 +147,7 @@ function createRuntime(taskId: number) {
     retryRequested: false,
     cancelRequested: false,
     approved: null as number | null,
+    approvedUser: null as ApprovalUser | null,
     reviewVersion: null as number | null,
     changesRequested: false,
     running: null as CancellationScope | null,
@@ -167,9 +169,12 @@ function createRuntime(taskId: number) {
     rt.cancelRequested = true;
     rt.running?.cancel();
   });
-  setHandler(approveSpecSignal, ({ version }) => {
+  setHandler(approveSpecSignal, ({ version, user }) => {
     // The workflow ignores an approval of another version, for example from a page that was open during a revision.
-    if (rt.current.state === 'spec_review' && version === rt.reviewVersion) rt.approved = version;
+    if (rt.current.state === 'spec_review' && version === rt.reviewVersion) {
+      rt.approved = version;
+      rt.approvedUser = user ?? null;
+    }
   });
   setHandler(requestChangesSignal, () => {
     if (rt.current.state === 'spec_review') rt.changesRequested = true;
@@ -310,7 +315,7 @@ function createRuntime(taskId: number) {
     instruction: string | null = null,
     /** The split check of a task already wrote the first plan version. */
     first: StepResult | null = null,
-  ): Promise<{ version: number; by: SpecApprovalKind }> {
+  ): Promise<{ version: number; by: SpecApprovalKind; user: ApprovalUser | null }> {
     let mode = firstMode;
     let given = first;
     let autoFix = false;
@@ -326,13 +331,14 @@ function createRuntime(taskId: number) {
         continue;
       }
       autoFix = false;
-      if (pipeline.specApproval === 'auto') return { version, by: 'auto' };
+      if (pipeline.specApproval === 'auto') return { version, by: 'auto', user: null };
       const questionsMode = pipeline.specApproval === 'questions';
       // A version with a Mermaid error after the automatic run waits for a person.
       const clean = (r.mermaidErrors ?? 0) === 0;
-      if (questionsMode && clean && r.openQuestions === 0) return { version, by: 'no_questions' };
+      if (questionsMode && clean && r.openQuestions === 0) return { version, by: 'no_questions', user: null };
 
       rt.approved = null;
+      rt.approvedUser = null;
       rt.changesRequested = false;
       rt.reviewVersion = version;
       const questions = r.openQuestions ?? 0;
@@ -348,12 +354,12 @@ function createRuntime(taskId: number) {
       const reviewed = () => rt.approved !== null || rt.changesRequested;
       if (timed && !(await waitFor(reviewed, timeoutMinutes * 60_000))) {
         const { accepted } = await acceptRecommended({ taskId, version });
-        if (accepted) return { version, by: 'timeout' };
+        if (accepted) return { version, by: 'timeout', user: null };
         await waitFor(reviewed);
       } else if (!timed) {
         await waitFor(reviewed);
       }
-      if (rt.approved !== null) return { version: rt.approved, by: 'person' };
+      if (rt.approved !== null) return { version: rt.approved, by: 'person', user: rt.approvedUser };
       mode = 'revise';
     }
   }
@@ -508,8 +514,8 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     let conflictRounds = 0;
     for (;;) {
       if (needSpec) {
-        const { version, by } = await w.specStage(specPipeline, specMode);
-        await guarded('spec', () => commitSpec({ taskId, version, by }));
+        const { version, by, user } = await w.specStage(specPipeline, specMode);
+        await guarded('spec', () => commitSpec({ taskId, version, by, user }));
       }
       rt.round = 0;
 
@@ -747,12 +753,13 @@ async function runEpic(
     const settings = pipeline.epic ?? DEFAULT_EPIC_SETTINGS;
     const planPipeline: Pipeline = { ...pipeline, specApproval: 'manual' };
 
-    const applyPlan = async (version: number) => {
-      const started = await guarded('epic', () => startEpic({ taskId, version }));
+    const applyPlan = async (version: number, user: ApprovalUser | null) => {
+      const started = await guarded('epic', () => startEpic({ taskId, version, user }));
       plan = started.plan;
       for (const s of started.stories) refs.set(s.key, s);
     };
-    await applyPlan((await w.specStage(planPipeline, 'new', planStep, null, first)).version);
+    const firstPlan = await w.specStage(planPipeline, 'new', planStep, null, first);
+    await applyPlan(firstPlan.version, firstPlan.user);
 
     const done = new Set<string>();
     const startedKeys = new Set<string>();
@@ -796,8 +803,8 @@ async function runEpic(
         startedKeys.add(ref.key);
         await launch(ref.key);
       } else if (a?.action === 'replan') {
-        const { version } = await w.specStage(planPipeline, 'replan', planStep, a.instruction || null);
-        await applyPlan(version);
+        const { version, user } = await w.specStage(planPipeline, 'replan', planStep, a.instruction || null);
+        await applyPlan(version, user);
         for (const key of [...blocked.keys()]) if (key !== 'sync' && !refs.has(key)) blocked.delete(key);
         lastNote = '';
       }

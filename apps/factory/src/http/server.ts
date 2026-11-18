@@ -9,6 +9,7 @@ import {
   RETRYABLE_STATES,
   STOPPABLE_STATES,
   TASK_STATE_INFO,
+  type ApprovalUser,
   type RunEvent,
   type StreamMessage,
   type TaskDetailDto,
@@ -20,8 +21,8 @@ import {
 import type { Config } from '../config';
 import { authEnvNames } from '../github/auth';
 import { CHANGES_CHANNEL, type Store, type Task } from '../db/store';
+import { type Action, type User, NONE_USER, authMode, can } from './access';
 import { requestUser, setupAuth } from './auth';
-import { type Action, type User, can } from './access';
 import { toTaskDto } from './dto';
 import { epicDetail, storyDetail } from './epic';
 import { AnswerQuestionsBody, ApproveSpecBody, EpicActionBody, NewCommentBody, ResolveProblemBody } from './bodies';
@@ -200,6 +201,20 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   const app = Fastify({ logger: false });
   await setupAuth(app, config);
 
+  const oidc = authMode({ authProviders: config.authProviders ?? [] }) === 'oidc';
+  const sameUser = (user: User, id: { providerId: string; sub: string }) =>
+    user.providerId === id.providerId && user.sub === id.sub;
+  const authorOf = (req: FastifyRequest) => {
+    if (!oidc) return { author: NONE_USER.name };
+    const u = requestUser(req);
+    return { author: u.name, authorProvider: u.providerId, authorSub: u.sub };
+  };
+  const approvalOf = (req: FastifyRequest): { user?: ApprovalUser } => {
+    if (!oidc) return {};
+    const u = requestUser(req);
+    return { user: { providerId: u.providerId, sub: u.sub, name: u.name } };
+  };
+
   const visible = (user: User) => (repo: string) => can(user, 'view', repo, config);
 
   /**
@@ -266,6 +281,10 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
         epicDetail(store, task, visible(user)),
         storyDetail(store, task, visible(user)),
       ]);
+      const isMine = (identity: { providerId: string; sub: string } | null, author: string) => {
+        if (identity) return sameUser(user, identity);
+        return !oidc && author === NONE_USER.name;
+      };
       const detail: TaskDetailDto = {
         ...toTaskDto(task),
         withRepos,
@@ -273,7 +292,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
         checkpointVersion,
         spec,
         specVersions,
-        comments,
+        comments: comments.map(({ identity, ...c }) => ({ ...c, mine: isMine(identity, c.author) })),
         problems,
         ...extra,
         prReviews,
@@ -348,25 +367,32 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       if (!parsed.success) return badBody(reply, parsed.error);
       const checked = await checkNewComment(parsed.data, (v) => store.getSpecVersion(task.id, v));
       if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
-      return store.addComment({ taskId: task.id, ...checked.comment, author: 'you' });
+      return { ...(await store.addComment({ taskId: task.id, ...checked.comment, ...authorOf(req) })), mine: true };
     }),
   );
 
   const commentRoute = (
     action: Action,
-    run: (taskId: number, commentId: number, reply: FastifyReply) => Promise<unknown>,
+    run: (task: Task, commentId: number, reply: FastifyReply, req: FastifyRequest) => Promise<unknown>,
   ) =>
     withTask(action, async (task, req, reply) => {
       if (task.state !== 'spec_review') return reply.code(409).send({ error: COMMENTS_ONLY_IN_REVIEW });
       const commentId = parseId((req.params as { commentId?: string }).commentId);
       if (commentId === null) return reply.code(400).send({ error: 'The comment ID must be a positive integer.' });
-      return run(task.id, commentId, reply);
+      return run(task, commentId, reply, req);
     });
 
   app.delete(
     '/api/tasks/:id/comments/:commentId',
-    commentRoute('approve', async (taskId, commentId, reply) => {
-      const ok = await store.removeOpenComment(taskId, commentId);
+    commentRoute('view', async (task, commentId, reply, req) => {
+      const user = requestUser(req);
+      if (oidc) {
+        const author = await store.commentAuthor(task.id, commentId);
+        if (author !== undefined && !(author && sameUser(user, author)) && !can(user, 'approve', task.repo, config)) {
+          return reply.code(403).send({ error: 'Only the author of the comment or an approver can remove it.' });
+        }
+      }
+      const ok = await store.removeOpenComment(task.id, commentId);
       if (!ok) return reply.code(409).send({ error: 'Only an open comment that no run used can be removed.' });
       return { ok: true };
     }),
@@ -374,8 +400,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   app.post(
     '/api/tasks/:id/comments/:commentId/resolve',
-    commentRoute('view', async (taskId, commentId, reply) => {
-      const ok = await store.resolveComment(taskId, commentId);
+    commentRoute('view', async (task, commentId, reply) => {
+      const ok = await store.resolveComment(task.id, commentId);
       if (!ok) return reply.code(409).send({ error: 'The comment is already resolved.' });
       return { ok: true };
     }),
@@ -394,7 +420,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
           .code(409)
           .send({ error: `Only the last version (v${latest?.version ?? 0}) can be approved. Reload the page.` });
       }
-      await temporal.workflow.getHandle(task.workflowId).signal(approveSpecSignal, { version });
+      await temporal.workflow.getHandle(task.workflowId).signal(approveSpecSignal, { version, ...approvalOf(req) });
       return { ok: true };
     }),
   );
@@ -416,11 +442,11 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       const checked = checkAnswers(parsed.data, spec);
       if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
       await store.saveAnswers(task.id, spec.version, checked.answers);
-      for (const c of checked.comments) await store.addComment({ taskId: task.id, ...c, author: 'you' });
+      for (const c of checked.comments) await store.addComment({ taskId: task.id, ...c, ...authorOf(req) });
       const handle = temporal.workflow.getHandle(task.workflowId);
       // Open comments of the person also go to the revision. With them, the recommended answers are not enough.
       if (checked.allRecommended && (await store.openComments(task.id)).length === 0) {
-        await handle.signal(approveSpecSignal, { version: spec.version });
+        await handle.signal(approveSpecSignal, { version: spec.version, ...approvalOf(req) });
         return { ok: true, approved: true };
       }
       await handle.signal(requestChangesSignal);

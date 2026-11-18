@@ -108,6 +108,8 @@ export interface SpecCommentDto {
   /** The spec version that the agent wrote with the reply. */
   replyVersion: number | null;
   createdAt: string;
+  /** The request user wrote the comment. The identity itself does not go to the browser. */
+  mine: boolean;
 }
 
 export const isGeneralComment = (c: Pick<SpecCommentDto, 'blockId'>): boolean => c.blockId === '';
@@ -161,7 +163,13 @@ export interface TaskDetailDto extends TaskDto {
   /** The number of returns to "needs_spec_change" that changed the spec. */
   specChanges: number;
   /** The approved version that the factory committed to the task branch. */
-  approvedSpec: { version: number; path: string; sha: string; by: SpecApprovalKind | null } | null;
+  approvedSpec: {
+    version: number;
+    path: string;
+    sha: string;
+    by: SpecApprovalKind | null;
+    userName: string | null;
+  } | null;
   /** The "Request changes" reviews of the PR that started a rework round. */
   prReviews: PrReviewDto[];
   prRounds: PrRoundDto[];

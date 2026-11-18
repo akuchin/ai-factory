@@ -42,6 +42,7 @@ export interface PrBodyInput {
     url: string | null;
     historyUrl: string;
     by?: SpecApprovalKind | null;
+    userName?: string | null;
   } | null;
   /** The answers to the open questions of all spec versions. */
   answers?: PrSpecAnswer[];
@@ -168,6 +169,8 @@ const APPROVAL_TEXT: Record<SpecApprovalKind, string> = {
   timeout: ', approved automatically after the timeout of the questions',
 };
 
+const escapeMarkdown = (text: string): string => text.replace(/\s+/g, ' ').replace(/[`*_[\]<>\\]/g, '\\$&');
+
 export function prBody(p: PrBodyInput): string {
   const blocking = p.findings.filter((f) => f.severity === 'blocking');
   const notes = p.findings.filter((f) => f.severity !== 'blocking');
@@ -192,7 +195,8 @@ export function prBody(p: PrBodyInput): string {
   }
   if (p.spec) {
     const file = p.spec.url ? `[\`${p.spec.path}\`](${p.spec.url})` : `\`${p.spec.path}\``;
-    const how = p.spec.by ? APPROVAL_TEXT[p.spec.by] : '';
+    let how = p.spec.by ? APPROVAL_TEXT[p.spec.by] : '';
+    if (p.spec.by === 'person' && p.spec.userName) how = `, approved by ${escapeMarkdown(p.spec.userName)}`;
     parts.push(`Approved spec: ${file} (version ${p.spec.version}${how}). History and comments: ${p.spec.historyUrl}`);
   }
   if (p.answers?.length) {

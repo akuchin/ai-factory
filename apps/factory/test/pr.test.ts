@@ -76,6 +76,18 @@ describe('open questions in the PR', () => {
     expect(body).toContain('- v2: Keep the old flag? → **Yes** (no answer in time: the recommended option)');
   });
 
+  it('shows the name of the person who approved, with the Markdown characters escaped', () => {
+    const spec = { version: 2, path: 'p.md', url: null, historyUrl: 'http://x/tasks/3#spec' };
+    expect(prBody({ ...base, spec: { ...spec, by: 'person', userName: 'Anna Smith' } })).toContain(
+      'version 2, approved by Anna Smith)',
+    );
+    expect(prBody({ ...base, spec: { ...spec, by: 'person', userName: 'A_*[x]<b>`' } })).toContain(
+      'approved by A\\_\\*\\[x\\]\\<b\\>\\`)',
+    );
+    expect(prBody({ ...base, spec: { ...spec, by: 'person', userName: null } })).toContain('approved by a person)');
+    expect(prBody({ ...base, spec: { ...spec, by: 'auto', userName: 'Anna' } })).toContain('approved automatically)');
+  });
+
   it('has no section with no answers', () => {
     expect(prBody(base)).not.toContain('open questions');
   });

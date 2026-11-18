@@ -444,9 +444,12 @@ Decision: in the `oidc` mode, roles decide who can see and approve the tasks of 
 - The route `/api/me` tells the mode, the user, and the rights. `requestUser(req)` in `apps/factory/src/http/auth.ts` gives the user to the routes.
 - Caution: a role name gives the same rights from each provider. Connect only the providers that the company controls.
 - The code is `rolesFrom()` and `can()` in `apps/factory/src/http/access.ts`. They are pure functions.
+- Audit of the person (`oidc` mode). A manual approval of a spec or a plan keeps the provider `id`, the `sub`, and the name of the person in the table `tasks` (`approved_spec_user_*`). A spec comment keeps the provider `id` and the `sub` in `author_provider` and `author_sub`, and the name in `author`. Only the name goes to the browser (`approvedSpec.userName`, `author`). The flag `mine` of a comment tells that the request user wrote it.
+  - An automatic approval, an approval after the timeout, an approval with no user in the signal, and the `none` mode keep no user. The comment author in the `none` mode is `you`.
+  - Delete of a spec comment: the author (same provider `id` and `sub`) or a user who can approve in the repository. Other users get `403`. The name is not used for this check.
+  - Old comments and comments of the factory have no identity, so only an approver can delete them. The factory does not fill old rows.
 - Each API route asks `can()` about the main repository of the task (`withTask(action, handler)` in `apps/factory/src/http/server.ts`). A task that the user cannot view gives `404`, the same reply as for a missing task. A viewer on an approver action gets `403`, before the state and body checks. Other repositories of a task add no check.
 - The lists of tasks and repositories, the epic detail, and the story detail keep only the visible repositories. The flow report takes a list of repositories (`null`: all, for an admin and the `none` mode). `?repo=` with a hidden repository gives the same `400` as an unknown repository. The live log of a run needs the right to view its task. Only an admin can recheck the repositories.
-- Until the store records the comment author, only an approver can delete a comment.
 
 ## Results of the final review
 

@@ -186,8 +186,10 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
       write a comment on the whole spec. "Request changes" sends all open comments to the agent in one run.
     </p>
     <p v-if="approved" class="sub small">
-      Approved v{{ approved.version }}<template v-if="approved.by"> {{ APPROVED_BY[approved.by] }}</template>, committed
-      to the task branch as <code>{{ approved.path }}</code>
+      Approved v{{ approved.version
+      }}<template v-if="approved.by === 'person' && approved.userName"> by {{ approved.userName }}</template
+      ><template v-else-if="approved.by"> {{ APPROVED_BY[approved.by] }}</template>, committed to the task branch as
+      <code>{{ approved.path }}</code>
       <template v-if="approved.sha !== 'simulated'"> at <code>{{ shortSha(approved.sha) }}</code></template>.
     </p>
     <p v-if="current?.mermaidErrors.length" class="badge bad wrap">

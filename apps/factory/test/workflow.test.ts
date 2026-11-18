@@ -52,7 +52,7 @@ type Signal =
   | 'retry'
   | 'cancel'
   | 'requestChanges'
-  | { approve: number }
+  | { approve: number; user?: { providerId: string; sub: string; name: string } }
   | { resolve: 'change_spec' | 'continue'; instruction?: string }
   | { pr: PrEvent };
 
@@ -88,6 +88,7 @@ async function runWorkflow(
   const counts: Record<string, number> = {};
   const commits: number[] = [];
   const approvals: (string | null)[] = [];
+  const users: unknown[] = [];
   let accepts = 0;
   const decisions: { action: string; instruction: string | null; specChanges: number }[] = [];
   const taskQueue = `test-${Math.random().toString(36).slice(2)}`;
@@ -141,7 +142,8 @@ async function runWorkflow(
         }
         return { ok: true, pipeline };
       },
-      async commitSpec(i: { version: number; by?: string }) {
+      async commitSpec(i: { version: number; by?: string; user?: unknown }) {
+        users.push(i.user ?? null);
         commits.push(i.version);
         approvals.push(i.by ?? null);
         return { path: 'docs/specs/1-t.md', sha: 'abc' };
@@ -186,7 +188,7 @@ async function runWorkflow(
           if (s === 'retry') return handle.signal(retrySignal);
           if (s === 'cancel') return handle.signal(cancelSignal);
           if (s === 'requestChanges') return handle.signal(requestChangesSignal);
-          if ('approve' in s) return handle.signal(approveSpecSignal, { version: s.approve });
+          if ('approve' in s) return handle.signal(approveSpecSignal, { version: s.approve, user: s.user });
           if ('pr' in s) return handle.signal(prEventSignal, s.pr);
           return handle.signal(resolveProblemSignal, { action: s.resolve, instruction: s.instruction ?? null });
         },
@@ -225,6 +227,7 @@ async function runWorkflow(
     commits,
     decisions,
     approvals,
+    users,
     accepts,
     prCalls,
     prRounds,
@@ -385,6 +388,29 @@ describe('spec review', () => {
     const specs = calls.filter((c) => c.step.role === 'spec');
     expect(specs.map((c) => c.specMode)).toEqual(['new', 'revise']);
     expect(commits).toEqual([2]);
+  });
+
+  it('gives the user of a manual approval to commitSpec, and null with no user or with an automatic approval', async () => {
+    const user = { providerId: 'kc', sub: 'u1', name: 'Anna Smith' };
+    const given = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal({ approve: 1, user });
+      },
+      manual,
+    );
+    expect(given.users).toEqual([user]);
+    const none = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal({ approve: 1 });
+      },
+      manual,
+    );
+    expect(none.users).toEqual([null]);
+    expect((await runWorkflow({})).users).toEqual([null]);
   });
 
   it('starts one automatic run for a Mermaid error', async () => {

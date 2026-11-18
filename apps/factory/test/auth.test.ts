@@ -5,8 +5,9 @@ import type { Config } from '../src/config';
 import { NONE_USER } from '../src/http/access';
 import { requestUser } from '../src/http/auth';
 import { buildHttpApp } from '../src/http/server';
+import type { StoredComment } from '../src/db/store';
 import { cookieOf, login, provide, provider, startLogin, startServer } from './helpers/oidc';
-import { asStore, fakeStore } from './helpers/typed-fakes';
+import { asStore, commentRow, fakeStore, specVersionRow, taskRow } from './helpers/typed-fakes';
 
 const KEY = 'ab'.repeat(32);
 const PUBLIC = 'http://factory.test';
@@ -81,7 +82,7 @@ describe('auth', () => {
     const { res, location } = await startLogin(app);
     expect(res.statusCode).toBe(302);
     const u = new URL(location);
-    expect(u.origin + u.pathname).toBe(String(kc.issuer.url) + '/authorize');
+    expect(u.origin + u.pathname).toBe(`${String(kc.issuer.url)}/authorize`);
     expect(u.searchParams.get('code_challenge_method')).toBe('S256');
     for (const k of ['code_challenge', 'state', 'nonce']) expect(u.searchParams.get(k)).toBeTruthy();
     expect(u.searchParams.get('scope')).toBe('openid profile email');
@@ -298,6 +299,123 @@ describe('auth', () => {
     const app = await oidcApp();
     app.get('/api/probe', async (req) => requestUser(req));
     expect((await app.inject({ url: '/api/probe' })).statusCode).toBe(401);
+  });
+
+  describe('the user in the approval and in the comments', () => {
+    const comments: StoredComment[] = [];
+    const signals: unknown[] = [];
+    let nextId = 1;
+
+    async function auditApp() {
+      comments.length = 0;
+      nextId = 1;
+      signals.length = 0;
+      const store = fakeStore({
+        getTask: async () => taskRow({ id: 1, state: 'spec_review', workflowId: 'wf', repo: 'a/one' }),
+        latestSpec: async () => ({ version: 1, content: '## Goal\n\nx\n' }),
+        getSpecVersion: async () => specVersionRow({ version: 1, content: '## Goal\n\nx\n' }),
+        addComment: async (c) => {
+          const row = commentRow({
+            id: nextId++,
+            author: c.author,
+            identity: c.authorProvider ? { providerId: c.authorProvider, sub: c.authorSub ?? '' } : null,
+          });
+          comments.push(row);
+          const { identity: _identity, ...dto } = row;
+          return dto;
+        },
+        commentAuthor: async (_t, id) => {
+          const c = comments.find((x) => x.id === id);
+          return c ? c.identity : undefined;
+        },
+        removeOpenComment: async (_t, id) => {
+          const i = comments.findIndex((c) => c.id === id);
+          if (i >= 0) comments.splice(i, 1);
+          return i >= 0;
+        },
+        listComments: async () => comments,
+        listTaskRepos: async () => [],
+        listRuns: async () => [],
+        checkpointVersion: async () => 0,
+        listSpecVersions: async () => [],
+        listProblems: async () => [],
+        getTaskExtra: async () => ({ pipeline: null, specChanges: 0, approvedSpec: null }),
+        listPrReviews: async () => [],
+        listPrRounds: async () => [],
+      });
+      const temporal = {
+        workflow: { getHandle: () => ({ signal: async (_n: unknown, arg: unknown) => void signals.push(arg) }) },
+      };
+      const app = await buildHttpApp({
+        config: config({
+          publicUrl: PUBLIC,
+          sessionKey: KEY,
+          authProviders: [provider('kc', kc.issuer.url as string)],
+        }),
+        store: asStore(store),
+        temporal: temporal as unknown as Client,
+        recheckRepositories: async () => undefined,
+        changes: { subscribe: () => () => undefined },
+      });
+      apps.push(app);
+      return app;
+    }
+
+    async function loginAs(app: App, sub: string, name: string, roles: string[]) {
+      kc.service.removeAllListeners('beforeTokenSigning');
+      kc.service.removeAllListeners('beforeUserinfo');
+      kc.service.on('beforeTokenSigning', (token) => {
+        token.payload.sub = sub;
+        token.payload.name = name;
+        token.payload.roles = roles;
+      });
+      kc.service.on('beforeUserinfo', (response) => {
+        response.body = { sub };
+      });
+      return (await login(app)).session;
+    }
+
+    const send = (app: App, session: string, method: 'POST' | 'DELETE' | 'GET', url: string, payload?: object) =>
+      app.inject({ method, url, payload, headers: origin, cookies: { factory_session: session } });
+
+    it('records the user in the signal and the comment, and limits the delete (R5, R9, R10, R11)', async () => {
+      const app = await auditApp();
+      const anna = await loginAs(app, 'u1', 'Anna Smith', ['reader']);
+      const bob = await loginAs(app, 'u2', 'Bob', ['reader']);
+      const lead = await loginAs(app, 'u3', 'Lena', ['lead']);
+
+      const added = await send(app, anna, 'POST', '/api/tasks/1/comments', { version: 1, body: 'hi' });
+      expect(added.json()).toMatchObject({ author: 'Anna Smith', mine: true });
+      expect(added.json()).not.toHaveProperty('identity');
+      expect(comments[0]?.identity).toEqual({ providerId: 'kc', sub: 'u1' });
+
+      const mine = (session: string) =>
+        send(app, session, 'GET', '/api/tasks/1').then((r) => r.json().comments.map((c: { mine: boolean }) => c.mine));
+      expect(await mine(anna)).toEqual([true]);
+      expect(await mine(bob)).toEqual([false]);
+
+      const refused = await send(app, bob, 'DELETE', '/api/tasks/1/comments/1');
+      expect(refused.statusCode).toBe(403);
+      expect(comments).toHaveLength(1);
+      expect((await send(app, anna, 'DELETE', '/api/tasks/1/comments/1')).statusCode).toBe(200);
+      expect(comments).toHaveLength(0);
+
+      await send(app, anna, 'POST', '/api/tasks/1/comments', { version: 1, body: 'again' });
+      expect((await send(app, lead, 'DELETE', '/api/tasks/1/comments/2')).statusCode).toBe(200);
+      expect((await send(app, bob, 'DELETE', '/api/tasks/1/comments/9')).statusCode).toBe(409);
+
+      await send(app, lead, 'POST', '/api/tasks/1/spec/approve', { version: 1 });
+      expect(signals).toEqual([{ version: 1, user: { providerId: 'kc', sub: 'u3', name: 'Lena' } }]);
+    });
+
+    it('lets only an approver remove a comment with no identity (R11)', async () => {
+      const app = await auditApp();
+      comments.push(commentRow({ id: 1, author: 'factory' }));
+      const bob = await loginAs(app, 'u2', 'Bob', ['reader']);
+      const lead = await loginAs(app, 'u3', 'Lena', ['lead']);
+      expect((await send(app, bob, 'DELETE', '/api/tasks/1/comments/1')).statusCode).toBe(403);
+      expect((await send(app, lead, 'DELETE', '/api/tasks/1/comments/1')).statusCode).toBe(200);
+    });
   });
 
   it('stops with the provider id and the issuer when the discovery fails (R2)', async () => {
