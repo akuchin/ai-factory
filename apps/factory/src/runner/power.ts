@@ -1,7 +1,8 @@
 import type { PowerConfig } from '../config';
 import { azureVmProvider } from './azure-vm';
 
-export const POWER_STATES = ['stopped', 'starting', 'running', 'stopping'] as const;
+// 'unknown' is a transition with no power status. Azure shows it for some seconds after a start or a deallocate.
+export const POWER_STATES = ['stopped', 'starting', 'running', 'stopping', 'unknown'] as const;
 export type PowerState = (typeof POWER_STATES)[number];
 
 export interface PowerProvider {

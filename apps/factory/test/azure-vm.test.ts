@@ -37,15 +37,19 @@ describe('AzureVmProvider', () => {
     ['PowerState/deallocated', 'stopped'],
     ['PowerState/stopping', 'stopping'],
     ['PowerState/deallocating', 'stopping'],
+    ['PowerState/unknown', 'unknown'],
   ])('maps %s to %s', async (code, state) => {
     const { provider, calls } = fake([code]);
     expect(await provider.state()).toBe(state);
     expect(calls).toEqual(['instanceView rg vm1']);
   });
 
-  it('throws for an unknown code and for no power status', async () => {
-    await expect(fake(['PowerState/unknown']).provider.state()).rejects.toThrow(/vm1.*PowerState\/unknown/);
-    await expect(fake([]).provider.state()).rejects.toThrow(/vm1/);
+  it('gives unknown when the instance view has no power status', async () => {
+    expect(await fake([]).provider.state()).toBe('unknown');
+  });
+
+  it('throws for a power code that it does not know', async () => {
+    await expect(fake(['PowerState/hibernated']).provider.state()).rejects.toThrow(/vm1.*PowerState\/hibernated/);
   });
 
   it('starts with beginStart', async () => {

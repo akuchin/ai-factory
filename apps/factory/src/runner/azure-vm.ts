@@ -16,6 +16,7 @@ const STATES: Record<string, PowerState> = {
   'PowerState/deallocated': 'stopped',
   'PowerState/stopping': 'stopping',
   'PowerState/deallocating': 'stopping',
+  'PowerState/unknown': 'unknown',
 };
 
 export class AzureVmProvider implements PowerProvider {
@@ -28,9 +29,10 @@ export class AzureVmProvider implements PowerProvider {
   async state(): Promise<PowerState> {
     const view = await this.call('read the state of', () => this.client.instanceView(this.resourceGroup, this.vm));
     const code = view.statuses?.find((s) => s.code?.startsWith('PowerState/'))?.code;
-    const state = code ? STATES[code] : undefined;
-    if (!state)
-      throw new Error(`The Azure VM ${this.vm} has an unknown power state: ${code ?? 'no PowerState status'}.`);
+    // During a start or a deallocate, the instance view can have only ProvisioningState/updating.
+    if (!code) return 'unknown';
+    const state = STATES[code];
+    if (!state) throw new Error(`The Azure VM ${this.vm} has an unknown power state: ${code}.`);
     return state;
   }
 

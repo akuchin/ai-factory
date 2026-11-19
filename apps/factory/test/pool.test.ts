@@ -138,6 +138,25 @@ describe('RunnerPool power', () => {
     expect(vm.starts).toBe(2);
   });
 
+  it('waits through unknown states after start and starts once', async () => {
+    vi.useFakeTimers();
+    const vm = fakeVm();
+    vm.provider.start = async () => {
+      vm.starts++;
+      vm.current = 'unknown';
+      setTimeout(() => {
+        vm.current = 'running';
+      }, 6000);
+    };
+    const { pool } = makePowered(vm);
+    const p = pool.acquire(sig, () => undefined);
+    await vi.advanceTimersByTimeAsync(10000);
+    const lease = await p;
+    expect(lease.runner.name).toBe('p1');
+    expect(vm.starts).toBe(1);
+    expect(vm.stops).toBe(0);
+  });
+
   it('fails after 5 minutes and stops the VM', async () => {
     vi.useFakeTimers();
     const vm = fakeVm();
@@ -198,6 +217,9 @@ describe('RunnerPool power', () => {
     await vi.advanceTimersByTimeAsync(10000);
     const lease = await p;
     expect(await lease.checkPower()).toBeNull();
+    vm.current = 'unknown';
+    expect(await lease.checkPower()).toBeNull();
+    expect(pool.powerState('p1')).toBe('ready');
     vm.current = 'stopped';
     expect(await lease.checkPower()).toBe('The runner VM vm1 of p1 was evicted or stopped (state: stopped).');
     expect(pool.powerState('p1')).toBe('stopped');

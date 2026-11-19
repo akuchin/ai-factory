@@ -171,7 +171,7 @@ export class RunnerPool {
         if (ms <= 0) throw TIMEOUT;
         return ms;
       };
-      let lastState = 'unknown';
+      let lastState = 'not read';
       let lastDetail = 'no answer';
       let started = false;
       try {
@@ -292,7 +292,7 @@ export class RunnerPool {
         } catch {
           return null;
         }
-        if (state === 'running') return null;
+        if (state === 'running' || state === 'unknown') return null;
         this.setState(runner.name, p, 'stopped');
         this.refreshIdle();
         return `The runner VM ${p.vm ?? runner.name} of ${runner.name} was evicted or stopped (state: ${state}).`;
