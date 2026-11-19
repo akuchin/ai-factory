@@ -18,6 +18,7 @@ export interface Lane {
   kind: 'epic' | 'tasks';
   epic: TaskDto | null;
   stories: TaskDto[];
+  all: TaskDto[];
   cells: Record<ColumnId, LaneCardItem[]>;
 }
 
@@ -42,7 +43,14 @@ function fill(items: LaneCardItem[]): Record<ColumnId, LaneCardItem[]> {
 
 const card = (task: TaskDto, epic = false): LaneCardItem => ({ task, tone: tone(task), epic });
 
-export function buildLanes(active: TaskDto[], attention: TaskDto[]): Lane[] {
+export function buildLanes(active: TaskDto[], attention: TaskDto[], all?: TaskDto[]): Lane[] {
+  const byEpic = new Map<number, TaskDto[]>();
+  for (const t of all ?? []) {
+    if (t.epicId === null) continue;
+    const list = byEpic.get(t.epicId);
+    if (list) list.push(t);
+    else byEpic.set(t.epicId, [t]);
+  }
   const fromAttention = new Set(attention.map((t) => t.id));
   const rows = groupRows(
     [...active, ...attention],
@@ -59,7 +67,13 @@ export function buildLanes(active: TaskDto[], attention: TaskDto[]): Lane[] {
       ...(taskStage(row.epic.state, row.epic.stepState) === 3 ? [] : [card(row.epic, true)]),
       ...row.all.map((s) => card(s)),
     ];
-    lanes.push({ kind: 'epic', epic: row.epic, stories: row.all, cells: fill(items) });
+    lanes.push({
+      kind: 'epic',
+      epic: row.epic,
+      stories: row.all,
+      all: all ? (byEpic.get(row.epic.id) ?? []).slice().sort((a, b) => a.id - b.id) : row.all,
+      cells: fill(items),
+    });
   }
   for (const row of rows) {
     if (row.kind !== 'task') continue;
@@ -67,7 +81,7 @@ export function buildLanes(active: TaskDto[], attention: TaskDto[]): Lane[] {
     if (row.task.kind === 'task' && fromAttention.has(row.task.id)) continue;
     loose.push(card(row.task));
   }
-  if (loose.length > 0) lanes.push({ kind: 'tasks', epic: null, stories: [], cells: fill(loose) });
+  if (loose.length > 0) lanes.push({ kind: 'tasks', epic: null, stories: [], all: [], cells: fill(loose) });
   return lanes;
 }
 
@@ -113,4 +127,63 @@ export function laneOpen(epic: TaskDto, stories: TaskDto[], storage: Pick<Storag
   } catch {
     return false;
   }
+}
+
+export type SegmentKind = 'merged' | 'running' | 'failed' | 'queued' | 'ended';
+
+export function epicSegments(stories: TaskDto[]): { id: number; key: string; kind: SegmentKind; title: string }[] {
+  return stories.map((t) => {
+    let kind: SegmentKind = 'running';
+    if (t.state === 'merged') kind = 'merged';
+    else if (needsPerson(t)) kind = 'failed';
+    else if (t.state === 'cancelled' || t.state === 'pr_closed') kind = 'ended';
+    else if (t.state === 'queued') kind = 'queued';
+    return { id: t.id, key: t.storyKey, kind, title: `${t.storyKey}: ${TASK_STATE_INFO[t.state].title}` };
+  });
+}
+
+export const laneCost = (epic: Pick<TaskDto, 'costUsd'>, stories: Pick<TaskDto, 'costUsd'>[]): number =>
+  stories.reduce((sum, s) => sum + s.costUsd, epic.costUsd);
+
+export const laneBranch = (epic: Pick<TaskDto, 'branch' | 'issueNumber'>): string =>
+  epic.branch ?? `factory/epic-${epic.issueNumber}`;
+
+export type CollapsedLine = { kind: 'counts'; counts: Record<ColumnId, number> } | { kind: 'state'; text: string };
+
+export function collapsedLine(lane: Lane): CollapsedLine {
+  const counts: Record<ColumnId, number> = { queued: 0, spec: 0, coding: 0, reviewing: 0 };
+  let any = false;
+  for (const c of LANE_COLUMNS)
+    for (const item of lane.cells[c.id]) {
+      if (item.epic) continue;
+      counts[c.id]++;
+      any = true;
+    }
+  if (any) return { kind: 'counts', counts };
+  const epic = lane.epic;
+  if (!epic) return { kind: 'state', text: '' };
+  if (epic.prNumber === null) return { kind: 'state', text: laneChip(epic) };
+  return {
+    kind: 'state',
+    text: `epic PR #${epic.prNumber}${epic.prRound > 0 ? ` · review round ${epic.prRound}` : ''}`,
+  };
+}
+
+// Screen constants, not pipeline settings.
+export const CARD_LIMIT = 3;
+export const CARDS_WHEN_FULL = 2;
+
+export function visibleCards(items: LaneCardItem[], expanded: boolean): { shown: LaneCardItem[]; hidden: number } {
+  if (expanded || items.length <= CARD_LIMIT) return { shown: items, hidden: 0 };
+  const rank = (i: LaneCardItem) => {
+    if (i.tone) return 0;
+    return i.task.activeRunStartedAt ? 1 : 2;
+  };
+  const shown = items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index)
+    .slice(0, CARDS_WHEN_FULL)
+    .sort((a, b) => a.index - b.index)
+    .map((x) => x.item);
+  return { shown, hidden: items.length - CARDS_WHEN_FULL };
 }

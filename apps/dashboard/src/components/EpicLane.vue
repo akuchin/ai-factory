@@ -1,10 +1,33 @@
 <script setup lang="ts">
-import { LANE_COLUMNS, laneChip, type Lane } from '../lanes';
+import { reactive } from 'vue';
+import {
+  LANE_COLUMNS,
+  collapsedLine,
+  epicSegments,
+  laneBranch,
+  laneChip,
+  laneCost,
+  visibleCards,
+  type ColumnId,
+  type Lane,
+} from '../lanes';
+import { epicSummary } from '../epic';
+import { ago, cost, countOrDash, dateTime } from '../format';
 import LaneCard from './LaneCard.vue';
 import EpicToggle from './EpicToggle.vue';
 
 defineProps<{ lane: Lane; open: boolean; now: number }>();
 defineEmits<{ toggle: [] }>();
+
+const expanded = reactive(new Set<ColumnId>());
+const countOf = (l: Lane, c: ColumnId) => {
+  const line = collapsedLine(l);
+  return line.kind === 'counts' ? line.counts[c] : 0;
+};
+const textOf = (l: Lane) => {
+  const line = collapsedLine(l);
+  return line.kind === 'state' ? line.text : '';
+};
 </script>
 
 <template>
@@ -16,13 +39,47 @@ defineEmits<{ toggle: [] }>();
         <RouterLink :to="`/tasks/${lane.epic.id}`" class="lane-title">{{ lane.epic.title }}</RouterLink>
         <span class="mono sub">#{{ lane.epic.issueNumber }}</span>
         <span class="badge">{{ laneChip(lane.epic) }}</span>
+        <span class="mono sub">{{ epicSummary(lane.all).merged }} / {{ epicSummary(lane.all).total }}</span>
+        <span class="lseg-bar">
+          <span
+            v-for="s in epicSegments(lane.all)"
+            :key="s.id"
+            class="lseg"
+            :class="`lseg-${s.kind}`"
+            :title="s.title"
+          ></span>
+        </span>
+        <span class="mono sub">{{ cost(laneCost(lane.epic, lane.all)) }}</span>
+        <span class="mono sub">{{ laneBranch(lane.epic) }}</span>
+        <span class="sub" :title="dateTime(lane.epic.createdAt)">started {{ ago(lane.epic.createdAt, now) }}</span>
       </template>
       <span v-else class="lane-title">Tasks</span>
     </header>
     <div v-if="lane.kind === 'tasks' || open" class="lane-row">
       <div v-for="c in LANE_COLUMNS" :key="c.id" class="cell">
-        <LaneCard v-for="item in lane.cells[c.id]" :key="item.task.id" :item="item" :now="now" />
+        <LaneCard
+          v-for="item in visibleCards(lane.cells[c.id], expanded.has(c.id)).shown"
+          :key="item.task.id"
+          :item="item"
+          :now="now"
+        />
+        <button
+          v-if="visibleCards(lane.cells[c.id], expanded.has(c.id)).hidden > 0"
+          type="button"
+          class="lane-more"
+          @click="expanded.add(c.id)"
+        >
+          + {{ visibleCards(lane.cells[c.id], expanded.has(c.id)).hidden }} more
+        </button>
       </div>
+    </div>
+    <div v-else class="lane-row lane-summary">
+      <template v-if="collapsedLine(lane).kind === 'counts'">
+        <div v-for="c in LANE_COLUMNS" :key="c.id" class="cell mono sub">
+          {{ countOrDash(countOf(lane, c.id)) }}
+        </div>
+      </template>
+      <div v-else class="sub state-line">{{ textOf(lane) }}</div>
     </div>
   </section>
 </template>
@@ -78,5 +135,36 @@ defineEmits<{ toggle: [] }>();
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+.lseg-bar {
+  display: flex;
+  gap: 2px;
+}
+.lseg {
+  width: 14px;
+  height: 6px;
+  border-radius: 2px;
+}
+.lseg-merged {
+  background: var(--ok);
+}
+.lseg-running {
+  background: var(--info);
+}
+.lseg-failed {
+  background: var(--bad);
+}
+.lseg-queued {
+  background: var(--muted);
+}
+.lseg-ended {
+  background: var(--border);
+}
+.lane-more {
+  align-self: flex-start;
+  font-size: 12px;
+}
+.state-line {
+  grid-column: 1 / -1;
 }
 </style>

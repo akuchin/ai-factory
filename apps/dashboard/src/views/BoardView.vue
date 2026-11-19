@@ -112,7 +112,7 @@ function setMode(m: Mode) {
   writeStored(GROUP_KEY, m);
 }
 
-const epicLanes = computed(() => buildLanes(active.value, attention.value));
+const epicLanes = computed(() => buildLanes(active.value, attention.value, tasks.value));
 const laneCounts = computed(() => columnCounts(epicLanes.value));
 const summary = computed(() => boardSummary(epicLanes.value));
 

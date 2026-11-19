@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskDto } from '@ai-factory/shared';
 import { epicOpenKey } from '../src/epic';
-import { boardSummary, buildLanes, columnCounts, columnOf, laneChip, laneOpen } from '../src/lanes';
+import {
+  boardSummary,
+  buildLanes,
+  columnCounts,
+  columnOf,
+  laneChip,
+  laneOpen,
+  epicSegments,
+  laneCost,
+  laneBranch,
+  collapsedLine,
+  visibleCards,
+} from '../src/lanes';
 
 let n = 0;
 const task = (o: Partial<TaskDto> = {}): TaskDto =>
@@ -125,5 +137,67 @@ describe('laneChip', () => {
     expect(laneChip({ state: 'epic_blocked' })).toBe('Blocked');
     expect(laneChip({ state: 'spec_running' })).toBe('Plan in progress');
     expect(laneChip({ state: 'coding' })).toBe('Coding');
+  });
+});
+
+describe('lane header and card limit', () => {
+  it('maps story states to segment kinds in input order', () => {
+    const e = epic();
+    const states = ['merged', 'coding', 'failed', 'queued', 'cancelled', 'spec_running'] as const;
+    const segs = epicSegments(states.map((state) => story(e, { state })));
+    expect(segs.map((s) => s.kind)).toEqual(['merged', 'running', 'failed', 'queued', 'ended', 'running']);
+  });
+  it('sums the cost', () => {
+    const e = epic({ costUsd: 1.5 });
+    expect(laneCost(e, [story(e, { costUsd: 0.25 }), story(e, { costUsd: 0.5 })])).toBe(2.25);
+    expect(laneCost(e, [])).toBe(1.5);
+  });
+  it('names the branch', () => {
+    expect(laneBranch(epic({ branch: 'factory/epic-49', issueNumber: 1 }))).toBe('factory/epic-49');
+    expect(laneBranch(epic({ branch: null, issueNumber: 49 }))).toBe('factory/epic-49');
+  });
+  it('keeps all stories of the epic in Lane.all', () => {
+    const e = epic();
+    const merged = story(e, { state: 'merged' });
+    const live = story(e);
+    const other = story(epic());
+    const lane = buildLanes([e, live], [], [other, live, merged])[0]!;
+    expect(lane.all.map((t) => t.id)).toEqual([live.id, merged.id].sort((a, b) => a - b));
+    expect(ids(lane.cells.coding)).toEqual([live.id]);
+    const plain = buildLanes([e, live], [])[0]!;
+    expect(plain.all).toEqual(plain.stories);
+  });
+  it('builds the collapsed line', () => {
+    const e = epic({ state: 'spec_running' });
+    const counts = collapsedLine(buildLanes([e, story(e, { state: 'queued' }), story(e)], [])[0]!);
+    expect(counts).toEqual({ kind: 'counts', counts: { queued: 1, spec: 0, coding: 1, reviewing: 0 } });
+    const pr = epic({ state: 'reviewing', prNumber: 212, prRound: 1 });
+    expect(collapsedLine(buildLanes([pr], [])[0]!)).toEqual({ kind: 'state', text: 'epic PR #212 · review round 1' });
+    const r0 = epic({ state: 'reviewing', prNumber: 212, prRound: 0 });
+    expect(collapsedLine(buildLanes([r0], [])[0]!)).toEqual({ kind: 'state', text: 'epic PR #212' });
+    const np = epic({ state: 'reviewing', prNumber: null });
+    expect(collapsedLine(buildLanes([np], [])[0]!)).toEqual({ kind: 'state', text: laneChip(np) });
+  });
+  const items = (n: number, o: (i: number) => Partial<TaskDto> = () => ({})) =>
+    Array.from({ length: n }, (_, i) => {
+      const t = task(o(i));
+      return { task: t, tone: t.state === 'failed' ? ('failed' as const) : null, epic: false };
+    });
+  it('limits the cards of a column', () => {
+    expect(visibleCards(items(3), false)).toMatchObject({ hidden: 0 });
+    expect(visibleCards(items(3), false).shown).toHaveLength(3);
+    const four = visibleCards(items(4), false);
+    expect([four.shown.length, four.hidden]).toEqual([2, 2]);
+    expect(visibleCards(items(6), true)).toMatchObject({ hidden: 0 });
+    expect(visibleCards(items(6), true).shown).toHaveLength(6);
+  });
+  it('shows a failed card and a live card first', () => {
+    const failed = visibleCards(
+      items(5, (i) => (i === 3 ? { state: 'failed' } : {})),
+      false,
+    );
+    expect(failed.shown.some((i) => i.task.state === 'failed')).toBe(true);
+    const live = items(4, (i) => (i === 2 ? { activeRunStartedAt: '2026-01-01T00:00:00Z' } : {}));
+    expect(visibleCards(live, false).shown.map((i) => i.task.id)).toContain(live[2]!.task.id);
   });
 });
