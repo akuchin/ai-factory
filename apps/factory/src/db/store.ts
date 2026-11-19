@@ -39,6 +39,7 @@ import type {
   SpecQuestion,
 } from '@ai-factory/shared';
 import { iso } from '../util';
+import { withClient } from './client';
 
 export const STOPPED_RUN_ERROR = 'The factory stopped during the run.';
 
@@ -200,21 +201,17 @@ export class Store {
   }
 
   private async transaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-    let failure: Error | undefined;
-    try {
-      await client.query('begin');
-      const result = await fn(client);
-      await client.query('commit');
-      return result;
-    } catch (err) {
-      failure = err instanceof Error ? err : new Error(String(err));
-      await client.query('rollback').catch(() => undefined);
-      throw err;
-    } finally {
-      // A truthy value destroys the client: it may be broken.
-      client.release(failure);
-    }
+    return withClient(this.pool, async (client) => {
+      try {
+        await client.query('begin');
+        const result = await fn(client);
+        await client.query('commit');
+        return result;
+      } catch (err) {
+        await client.query('rollback').catch(() => undefined);
+        throw err;
+      }
+    });
   }
 
   async notify(message: StreamMessage['type']): Promise<void> {
