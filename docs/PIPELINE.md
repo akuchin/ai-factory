@@ -147,7 +147,7 @@ After the PR, the task waits for the merge, the close, or a review with the stat
 
 ### Epics
 
-The label `factory-epic` (`epicLabel` of the repository in `factory.yaml`) starts an epic. The step `plan` writes a plan of stories. A person always approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the default branch. See "Epics" in `docs/DECISIONS.md`.
+An epic starts from the split run of a task with the label `factory` (`epic.autoSplit`). With `epic.autoSplit: false`, the repository has no epics. The step `plan` writes a plan of stories. A person always approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the default branch. See "Epics" in `docs/DECISIONS.md`.
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|

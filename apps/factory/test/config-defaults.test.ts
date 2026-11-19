@@ -46,7 +46,8 @@ describe('factory.defaults.yaml', () => {
   it('needs only the values with no default', () => {
     const config = load(minimal);
     expect(config.runners).toEqual([{ name: 'sim-1', type: 'simulated', host: 'local', slots: 3, pull: 'missing' }]);
-    expect(config.repositories[0]).toMatchObject({ label: 'factory', epicLabel: 'factory-epic', with: [] });
+    expect(config.repositories[0]).toMatchObject({ label: 'factory', with: [] });
+    expect(config.repositories[0]).not.toHaveProperty('epicLabel');
     expect(config.repositories[0]?.access).toEqual({ viewers: [], approvers: [] });
     expect(config.pipeline.steps?.code).toEqual({ model: 'base', maxMinutes: 60, maxCostUsd: 5 });
   });
@@ -87,9 +88,15 @@ describe('factory.defaults.yaml', () => {
 describe('the layers of factory.yaml', () => {
   it('gives the defaults of the items from "defaults" of factory.yaml', () => {
     const config = load(`${minimal}defaults:\n  repository: { label: ai }\n  runner: { slots: 1 }\n`);
-    expect(config.repositories[0]).toMatchObject({ label: 'ai', epicLabel: 'factory-epic' });
+    expect(config.repositories[0]).toMatchObject({ label: 'ai' });
     expect(config.runners[0]?.slots).toBe(1);
     expect(() => load(`${minimal}defaults:\n  other: {}\n`)).toThrow(/other/);
+  });
+
+  it('stops with a clear message when factory.yaml still sets epicLabel', () => {
+    const removed = /epicLabel. was removed/;
+    expect(() => load(`${minimal.replace('ONE_TOKEN }', 'ONE_TOKEN, epicLabel: factory-epic }')}`)).toThrow(removed);
+    expect(() => load(`${minimal}defaults:\n  repository: { epicLabel: x }\n`)).toThrow(removed);
   });
 
   it('replaces a list and merges an object', () => {
