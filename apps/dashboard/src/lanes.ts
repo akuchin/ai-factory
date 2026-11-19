@@ -1,5 +1,5 @@
-import { TASK_STATE_INFO, taskStage, type TaskDto } from '@ai-factory/shared';
-import { epicOpenKey, groupRows, needsPerson } from './epic';
+import { TASK_STATE_INFO, taskStage, type EpicStory, type EpicStoryDto, type TaskDto } from '@ai-factory/shared';
+import { epicOpenKey, waitText, groupRows, needsPerson } from './epic';
 
 export const LANE_COLUMNS = [
   { id: 'queued', title: 'Queued' },
@@ -13,6 +13,7 @@ export interface LaneCardItem {
   task: TaskDto;
   tone: CardTone;
   epic: boolean;
+  wait: string | null;
 }
 export interface Lane {
   kind: 'epic' | 'tasks';
@@ -28,6 +29,26 @@ export function columnOf(t: Pick<TaskDto, 'state' | 'stepState'>): ColumnId {
   return COLUMN_OF_STAGE[taskStage(t.state, t.stepState)] ?? 'reviewing';
 }
 
+type StoryView = Pick<EpicStoryDto, keyof EpicStory | 'state' | 'skipped'>;
+
+// The same state rule as storyDto() in the factory: a queued story with no run has no state yet.
+function storyView(t: TaskDto): StoryView | null {
+  if (!t.storyPlan) return null;
+  return {
+    key: t.storyKey,
+    title: t.title,
+    body: '',
+    acceptance: [],
+    dependsOn: t.storyPlan.dependsOn,
+    areas: t.storyPlan.areas,
+    skipped: t.storyPlan.skipped,
+    state: t.state !== 'queued' || t.activeRunId ? t.state : null,
+  };
+}
+
+const storyViews = (epicId: number, all: TaskDto[]): StoryView[] =>
+  all.filter((t) => t.epicId === epicId).flatMap((t) => storyView(t) ?? []);
+
 const emptyCells = (): Record<ColumnId, LaneCardItem[]> => ({ queued: [], spec: [], coding: [], reviewing: [] });
 
 function tone(t: TaskDto): CardTone {
@@ -41,9 +62,13 @@ function fill(items: LaneCardItem[]): Record<ColumnId, LaneCardItem[]> {
   return cells;
 }
 
-const card = (task: TaskDto, epic = false): LaneCardItem => ({ task, tone: tone(task), epic });
+const card = (task: TaskDto, epic = false, views: StoryView[] = []): LaneCardItem => {
+  const view = task.kind === 'story' && !epic ? storyView(task) : null;
+  return { task, tone: tone(task), epic, wait: view ? waitText(view, views) : null };
+};
 
 export function buildLanes(active: TaskDto[], attention: TaskDto[], all?: TaskDto[]): Lane[] {
+  const full = all ?? [...active, ...attention];
   const byEpic = new Map<number, TaskDto[]>();
   for (const t of all ?? []) {
     if (t.epicId === null) continue;
@@ -63,9 +88,10 @@ export function buildLanes(active: TaskDto[], attention: TaskDto[], all?: TaskDt
     .filter((r) => r.kind === 'epic')
     .sort((a, b) => Date.parse(a.epic.createdAt) - Date.parse(b.epic.createdAt) || a.epic.id - b.epic.id);
   for (const row of epics) {
+    const views = storyViews(row.epic.id, full);
     const items = [
       ...(taskStage(row.epic.state, row.epic.stepState) === 3 ? [] : [card(row.epic, true)]),
-      ...row.all.map((s) => card(s)),
+      ...row.all.map((s) => card(s, false, views)),
     ];
     lanes.push({
       kind: 'epic',

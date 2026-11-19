@@ -3,6 +3,7 @@ import {
   shortAreas,
   storyWait,
   type EpicDto,
+  type EpicStory,
   type EpicStoryDto,
   type TaskDto,
   type TaskState,
@@ -17,7 +18,9 @@ const ENDED_NO_MERGE: readonly TaskState[] = ['cancelled', 'pr_closed'];
 export const endedWithoutMerge = (s: EpicStoryDto) =>
   !s.skipped && s.state !== null && ENDED_NO_MERGE.includes(s.state);
 
-export function waitText(story: EpicStoryDto, stories: EpicStoryDto[]): string | null {
+type WaitView = Pick<EpicStoryDto, keyof EpicStory | 'state' | 'skipped'>;
+
+export function waitText(story: WaitView, stories: WaitView[]): string | null {
   const wait = storyWait(story, stories);
   if (!wait) return null;
   if (wait.kind === 'deps') return `after ${wait.keys.join(', ')}`;

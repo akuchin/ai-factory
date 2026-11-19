@@ -140,6 +140,54 @@ describe('laneChip', () => {
   });
 });
 
+describe('wait text of a queued story', () => {
+  const plan = (dependsOn: string[], areas: string[] = [], skipped = false) => ({ dependsOn, areas, skipped });
+  const st = (e: TaskDto, key: string, p: ReturnType<typeof plan> | null, o: Partial<TaskDto> = {}) =>
+    story(e, { storyKey: key, storyPlan: p, ...o });
+  const waitOf = (all: TaskDto[], id: number) =>
+    buildLanes(
+      all.filter((t) => t.state !== 'merged'),
+      [],
+      all,
+    )
+      .flatMap((l) => Object.values(l.cells).flat())
+      .find((c) => c.task.id === id)!.wait;
+
+  it('says "after <key>" for a dependency that runs', () => {
+    const e = epic();
+    const a = st(e, 'a', plan([]));
+    const b = st(e, 'b', plan(['a']), { state: 'queued' });
+    expect(waitOf([e, a, b], b.id)).toBe('after a');
+  });
+
+  it('counts a merged dependency that is only in the full list as done', () => {
+    const e = epic();
+    const a = st(e, 'a', plan([], ['x.ts']), { state: 'merged' });
+    const b = st(e, 'b', plan(['a']), { state: 'queued' });
+    expect(waitOf([e, a, b], b.id)).not.toContain('after');
+    const c = st(e, 'c', plan([], ['x.ts']));
+    const d = st(e, 'd', plan(['a'], ['x.ts']), { state: 'queued' });
+    expect(waitOf([e, a, c, d], d.id)).toBe('area busy: x.ts (c)');
+  });
+
+  it('counts a skipped dependency as done', () => {
+    const e = epic();
+    const a = st(e, 'a', plan([], [], true), { state: 'cancelled' });
+    const b = st(e, 'b', plan(['a']), { state: 'queued' });
+    expect(waitOf([e, a, b], b.id)).not.toContain('after');
+  });
+
+  it('gives null to a running story, an epic, a usual task, and a story with no plan', () => {
+    const e = epic();
+    const a = st(e, 'a', plan([]));
+    const b = st(e, 'b', null, { state: 'queued' });
+    const t = task();
+    const lanes = buildLanes([e, a, b, t], []);
+    const waits = lanes.flatMap((l) => Object.values(l.cells).flat()).map((c) => c.wait);
+    expect(waits.every((w) => w === null)).toBe(true);
+  });
+});
+
 describe('lane header and card limit', () => {
   it('maps story states to segment kinds in input order', () => {
     const e = epic();
@@ -181,7 +229,7 @@ describe('lane header and card limit', () => {
   const items = (n: number, o: (i: number) => Partial<TaskDto> = () => ({})) =>
     Array.from({ length: n }, (_, i) => {
       const t = task(o(i));
-      return { task: t, tone: t.state === 'failed' ? ('failed' as const) : null, epic: false };
+      return { task: t, tone: t.state === 'failed' ? ('failed' as const) : null, epic: false, wait: null };
     });
   it('limits the cards of a column', () => {
     expect(visibleCards(items(3), false)).toMatchObject({ hidden: 0 });

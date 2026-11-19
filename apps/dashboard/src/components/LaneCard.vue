@@ -20,6 +20,7 @@ defineProps<{ item: LaneCardItem; now: number }>();
       <span v-else class="sub small">{{ ago(item.task.updatedAt, now) }}</span>
     </div>
     <div class="card-title">{{ item.task.title }}</div>
+    <div v-if="item.wait" class="sub small">{{ item.wait }}</div>
     <div v-if="item.task.prRound > 0 || item.task.round > 0" class="sub small">
       <template v-if="item.task.prRound > 0">PR round {{ item.task.prRound }}</template
       ><template v-if="item.task.prRound > 0 && item.task.round > 0"> · </template
