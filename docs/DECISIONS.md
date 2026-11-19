@@ -1419,7 +1419,7 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 ### Store changes of many rows
 
 - A `Store` method that changes more than one row uses one statement or one transaction. An error then leaves the old data.
-- The private helper `Store.transaction` does `begin`, `commit`, `rollback`, and `release`. `finishRun`, `syncRepositories`, and `syncRunners` use it. A notification goes out after the commit.
+- The private helper `Store.transaction` does `begin`, `commit`, and `rollback`. `withClient()` in `db/client.ts` gets and releases the client for all users of `pool.connect()`. After an error it destroys the client. `finishRun`, `syncRepositories`, and `syncRunners` use it. A notification goes out after the commit.
 - `applyReplies` is one `update` with two array parameters (`unnest`).
 - A read of one row asks the database for one row.
 - The Store has row types for the database rows. The row mappers do not use `any`.
