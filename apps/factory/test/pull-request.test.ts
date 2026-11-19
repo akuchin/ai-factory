@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { ApplicationFailure } from '@temporalio/common';
 import { afterEach, describe, expect, it } from 'vitest';
-import { defaultPipeline, type Finding, TASK_STATE_INFO } from '@ai-factory/shared';
+import { type Finding, TASK_STATE_INFO } from '@ai-factory/shared';
 import { SIMULATED_SHA } from '../src/agent/simulated';
 import { specPathFor } from '../src/pipeline/load';
 import { activityEnv, GitEditAgent, recordingGitHub } from './helpers/activities-env';
+import { defaultPipeline } from './helpers/defaults';
 
 type Env = Awaited<ReturnType<typeof activityEnv>>;
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });

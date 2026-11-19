@@ -1,6 +1,6 @@
 import pg from 'pg';
 import {
-  DEFAULT_PR_CLOSED_DAYS,
+  LEGACY_PIPELINE,
   type Finding,
   type Pipeline,
   PR_FOLLOWED_STATES,
@@ -841,7 +841,7 @@ export class Store {
            or (state = 'pr_closed'
              and pr_closed_at > now() - make_interval(days => coalesce((pipeline->>'prClosedDays')::int, $3))))
        order by id`,
-      [repo, PR_FOLLOWED_STATES, DEFAULT_PR_CLOSED_DAYS],
+      [repo, PR_FOLLOWED_STATES, LEGACY_PIPELINE.prClosedDays],
     );
     return rows.map((r) => ({
       taskId: r.id,

@@ -1,0 +1,122 @@
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parse, stringify } from 'yaml';
+import { DEFAULTS_PATH, loadConfig, pipelineLayers } from '../src/config';
+import { buildPipeline, mergePipeline } from '../src/pipeline/load';
+
+function load(yaml: string, extraEnv: Record<string, string> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-defaults-'));
+  const path = join(dir, 'factory.yaml');
+  writeFileSync(path, yaml);
+  return loadConfig({ FACTORY_CONFIG: path, FACTORY_DATABASE_URL: 'postgres://x', ...extraEnv });
+}
+
+const minimal = `
+publicUrl: http://localhost:8080
+gitAuthor: { name: Factory, email: factory@example.com }
+repositories:
+  - { repo: org/one, tokenEnv: ONE_TOKEN }
+`;
+
+/**
+ * The commented examples of factory.defaults.yaml: a line "# <key>:" and the next lines with a deeper indent.
+ * "apps" is an example inside "github".
+ */
+function commentedExamples(): Record<string, unknown> {
+  const lines = readFileSync(DEFAULTS_PATH, 'utf8').split('\n');
+  const out: Record<string, unknown> = {};
+  for (let i = 0; i < lines.length; i++) {
+    const head = /^(\s*)# ([A-Za-z]+):\s*$/.exec(lines[i] ?? '');
+    if (!head) continue;
+    const indent = head[1] ?? '';
+    const block = [`${head[2]}:`];
+    for (let j = i + 1; j < lines.length && (lines[j] ?? '').startsWith(`${indent}#   `); j++) {
+      block.push((lines[j] ?? '').slice(indent.length + 2));
+    }
+    const example = parse(block.join('\n'));
+    if (indent) out.github = { ...(out.github as object), ...example };
+    else Object.assign(out, example);
+  }
+  return out;
+}
+
+describe('factory.defaults.yaml', () => {
+  it('needs only the values with no default', () => {
+    const config = load(minimal);
+    expect(config.runners).toEqual([{ name: 'sim-1', type: 'simulated', host: 'local', slots: 3, pull: 'missing' }]);
+    expect(config.repositories[0]).toMatchObject({ label: 'factory', epicLabel: 'factory-epic', with: [] });
+    expect(config.repositories[0]?.access).toEqual({ viewers: [], approvers: [] });
+    expect(config.pipeline.steps?.code).toEqual({ model: 'base', maxMinutes: 60, maxCostUsd: 5 });
+  });
+
+  it('tells which values factory.yaml must set', () => {
+    expect(() => load('repositories: [{ repo: org/one, tokenEnv: T }]\n')).toThrow(
+      /set this value in factory.yaml[\s\S]*publicUrl|publicUrl[\s\S]*set this value in factory.yaml/,
+    );
+    expect(() => load(minimal.replace(/repositories:[\s\S]*/, 'repositories: []\n'))).toThrow(
+      /add at least one repository/,
+    );
+  });
+
+  it('has commented examples that are a correct configuration', () => {
+    const ex = commentedExamples();
+    expect(Object.keys(ex).sort()).toEqual(
+      ['authProviders', 'environments', 'github', 'gitAuthor', 'repositories', 'runners', 'secrets'].sort(),
+    );
+    const config = load(stringify({ publicUrl: 'http://localhost:8080', ...ex }), {
+      KC_CLIENT_SECRET: 'x',
+      AUTH0_CLIENT_SECRET: 'x',
+      FACTORY_SESSION_KEY: 'ab'.repeat(32),
+    });
+    expect(config.runners.find((r) => r.power)?.power).toMatchObject({ idleMinutes: 15 });
+    expect(config.environments['java25-gradle']).toMatchObject({ docker: true, volumes: [], files: [] });
+  });
+});
+
+describe('the layers of factory.yaml', () => {
+  it('gives the defaults of the items from "defaults" of factory.yaml', () => {
+    const config = load(`${minimal}defaults:\n  repository: { label: ai }\n  runner: { slots: 1 }\n`);
+    expect(config.repositories[0]).toMatchObject({ label: 'ai', epicLabel: 'factory-epic' });
+    expect(config.runners[0]?.slots).toBe(1);
+    expect(() => load(`${minimal}defaults:\n  other: {}\n`)).toThrow(/other/);
+  });
+
+  it('replaces a list and merges an object', () => {
+    const config = load(`${minimal}claude:\n  models: { base: opus }\n  credentialEnv: [ANTHROPIC_API_KEY]\n`);
+    expect(config.claude.models).toMatchObject({ base: 'opus', light: 'haiku' });
+    expect(config.claude.credentialEnv).toEqual(['ANTHROPIC_API_KEY']);
+  });
+
+  it('builds the pipeline from the factory, the repository, and the project', async () => {
+    const config =
+      load(`${minimal.replace('tokenEnv: ONE_TOKEN }', 'tokenEnv: ONE_TOKEN, pipeline: { maxFixRounds: 1 } }')}
+pipeline:
+  specApproval: auto
+  maxFixRounds: 5
+  steps: { review: { maxCostUsd: 1 } }
+`);
+    const repo = config.repositories[0];
+    if (!repo) throw new Error('no repository');
+    const p = await buildPipeline('version: 1\nsteps:\n  review:\n    maxMinutes: 5\n', {
+      layers: pipelineLayers(config, repo),
+      agents: ['simulated'],
+      readFile: async () => null,
+      source: 'test',
+      grantedSecrets: [],
+    });
+    expect(p.specApproval).toBe('auto');
+    expect(p.maxFixRounds).toBe(1);
+    expect(p.checks[0]).toMatchObject({ role: 'review', maxCostUsd: 1, maxSeconds: 300, agent: 'simulated' });
+    expect(() => load(`${minimal}pipeline: { maxFixRounds: 99 }\n`)).toThrow(/maxFixRounds/);
+  });
+
+  it('gives the agent of the repository over a step agent in "pipeline" of the factory', () => {
+    const config = load(`${minimal}pipeline: { steps: { code: { agent: copilot-cli } } }\n`);
+    const codeAgent = (agent?: 'claude-code') =>
+      mergePipeline(pipelineLayers(config, { agent, pipeline: undefined })).steps.code.agent;
+    expect(codeAgent()).toBe('copilot-cli');
+    expect(codeAgent('claude-code')).toBe('claude-code');
+  });
+});

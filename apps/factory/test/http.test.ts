@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
-import { defaultPipeline, type StreamMessage, type TaskState, ZERO_USAGE } from '@ai-factory/shared';
+import { type StreamMessage, type TaskState, ZERO_USAGE } from '@ai-factory/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
@@ -20,6 +20,7 @@ import {
   specVersionRow,
   taskRow,
 } from './helpers/typed-fakes';
+import { defaultPipeline } from './helpers/defaults';
 
 const UPDATED = new Date('2026-11-16T10:00:00.000Z');
 

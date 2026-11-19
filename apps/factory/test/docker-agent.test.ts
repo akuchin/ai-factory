@@ -4,15 +4,16 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { defaultPipeline, type EventBody } from '@ai-factory/shared';
+import type { EventBody } from '@ai-factory/shared';
 import { ClaudeCodeAgent } from '../src/agent/claude-code';
 import { PromptService } from '../src/prompts/service';
-import { CLAUDE_MODELS } from '../src/config';
+
 import type { RepositoryInput } from '../src/agent/types';
 import type { StepSecrets } from '../src/secrets';
 import { GitMirror } from '../src/git/mirror';
 import { DockerRunner } from '../src/runner/docker';
 import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
+import { DEFAULTS, defaultPipeline } from './helpers/defaults';
 
 const FAKE_CLAUDE = `#!/bin/sh
 prompt=$(cat)
@@ -61,7 +62,11 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
 
   beforeAll(() => {
     image = buildFakeCliImage('claude', FAKE_CLAUDE);
-    agent = new ClaudeCodeAgent({ models: CLAUDE_MODELS, credentialEnv: ['TEST_CLAUDE_TOKEN'], image }, prompts, env);
+    agent = new ClaudeCodeAgent(
+      { models: DEFAULTS.claude.models, credentialEnv: ['TEST_CLAUDE_TOKEN'], image },
+      prompts,
+      env,
+    );
     dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
     origin = makeOrigin(join(dir, 'origin'), { 'README.md': '# Demo\n' });
     toolsOrigin = makeOrigin(join(dir, 'tools-origin'), { 'README.md': '# Tools\n' }, 'trunk');

@@ -19,12 +19,7 @@ import {
 } from '@temporalio/workflow';
 import {
   type ApprovalUser,
-  DEFAULT_EPIC_SETTINGS,
-  DEFAULT_MAX_PR_ROUNDS,
-  DEFAULT_PR_CLOSED_DAYS,
-  DEFAULT_QUESTION_TIMEOUT_MINUTES,
-  defaultPlanStep,
-  defaultTriageStep,
+  LEGACY_PIPELINE,
   type EpicPlan,
   type Finding,
   type Pipeline,
@@ -342,7 +337,7 @@ function createRuntime(taskId: number) {
       rt.changesRequested = false;
       rt.reviewVersion = version;
       const questions = r.openQuestions ?? 0;
-      const timeoutMinutes = pipeline.questionTimeoutMinutes ?? DEFAULT_QUESTION_TIMEOUT_MINUTES;
+      const timeoutMinutes = pipeline.questionTimeoutMinutes ?? LEGACY_PIPELINE.questionTimeoutMinutes;
       const timed = questionsMode && clean && questions > 0 && timeoutMinutes > 0;
       await setState('spec_review', step.role === 'plan' ? 'plan' : 'spec', {
         note: timed
@@ -369,7 +364,7 @@ function createRuntime(taskId: number) {
     if (!patched(TRIAGE_PATCH)) return 'code';
     if (override === 'spec') return 'spec';
     // A task from before the triage has no triage step in its pipeline.
-    const r = await runOne(pipeline.triage ?? defaultTriageStep(pipeline.code.agent));
+    const r = await runOne(pipeline.triage ?? LEGACY_PIPELINE.triage(pipeline.code.agent));
     return r.prRoute ?? 'code';
   }
 
@@ -412,7 +407,7 @@ function createRuntime(taskId: number) {
         await setState('merged', null, { note: 'The PR is merged.' });
         return { end: 'merged' };
       }
-      const days = pipeline.prClosedDays ?? DEFAULT_PR_CLOSED_DAYS;
+      const days = pipeline.prClosedDays ?? LEGACY_PIPELINE.prClosedDays;
       await setState('pr_closed', null, {
         note: `The PR is closed with no merge. To continue, reopen it in ${days} days and select "Request changes".`,
       });
@@ -431,7 +426,7 @@ function createRuntime(taskId: number) {
 
   /** Returns false at the limit of PR rounds until "Retry". The caller then starts the next round. */
   async function nextPrRound(pipeline: Pipeline, reviewIds: number[]): Promise<void> {
-    const maxPrRounds = pipeline.maxPrRounds ?? DEFAULT_MAX_PR_ROUNDS;
+    const maxPrRounds = pipeline.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds;
     if (rt.prRound >= maxPrRounds) {
       await setState('failed', 'pr', {
         error: `A new "Request changes" review came at the limit of PR rounds (${maxPrRounds}). "Retry" gives one more PR round.`,
@@ -484,12 +479,12 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     await setState('queued', null);
     const pipeline = await w.loadTaskPipeline();
     const specPipeline: Pipeline = input.story
-      ? { ...pipeline, specApproval: pipeline.epic?.storySpecApproval ?? DEFAULT_EPIC_SETTINGS.storySpecApproval }
+      ? { ...pipeline, specApproval: pipeline.epic?.storySpecApproval ?? LEGACY_PIPELINE.epic.storySpecApproval }
       : pipeline;
-    const maxConflictRounds = pipeline.epic?.maxConflictRounds ?? DEFAULT_EPIC_SETTINGS.maxConflictRounds;
+    const maxConflictRounds = pipeline.epic?.maxConflictRounds ?? LEGACY_PIPELINE.epic.maxConflictRounds;
 
     if (pipeline.epic?.autoSplit && !input.story) {
-      const split = await runOne(pipeline.plan ?? defaultPlanStep(pipeline.spec.agent), { specMode: 'split' });
+      const split = await runOne(pipeline.plan ?? LEGACY_PIPELINE.plan(pipeline.spec.agent), { specMode: 'split' });
       if ((split.planStories ?? 1) > 1) {
         await makeEpic({ taskId });
         const r = await runEpic(w, taskId, pipeline, split);
@@ -599,7 +594,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         prRounds: rt.prRound,
       });
       // A story with no PR: the factory merges its branch. A draft story gets a PR and waits for a person.
-      const noPr = input.story && !draft && (pipeline.epic?.storyPr ?? DEFAULT_EPIC_SETTINGS.storyPr) === 'on_problem';
+      const noPr = input.story && !draft && (pipeline.epic?.storyPr ?? LEGACY_PIPELINE.epic.storyPr) === 'on_problem';
       const pr = noPr ? { note: '', ended: undefined } : await w.publishPr(draft, allFindings);
 
       if (input.story && !draft && !pr.ended) {
@@ -749,8 +744,8 @@ async function runEpic(
   }
 
   try {
-    const planStep = pipeline.plan ?? defaultPlanStep(pipeline.spec.agent);
-    const settings = pipeline.epic ?? DEFAULT_EPIC_SETTINGS;
+    const planStep = pipeline.plan ?? LEGACY_PIPELINE.plan(pipeline.spec.agent);
+    const settings = pipeline.epic ?? LEGACY_PIPELINE.epic;
     const planPipeline: Pipeline = { ...pipeline, specApproval: 'manual' };
 
     const applyPlan = async (version: number, user: ApprovalUser | null) => {

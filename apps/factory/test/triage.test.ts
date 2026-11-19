@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { defaultPipeline, prRoute, routeOverride } from '@ai-factory/shared';
+import { prRoute, routeOverride } from '@ai-factory/shared';
 import { TriageFile } from '../src/agent/container-agent';
 import { prRoundComment } from '../src/github/pr';
 import { simulatedPrRound } from '../src/github/simulated-pr';
 import { prTestCases } from '../src/temporal/pr-review';
 import { SimulatedAgent } from '../src/agent/simulated';
 import { activityEnv, recordingGitHub } from './helpers/activities-env';
+import { defaultPipeline } from './helpers/defaults';
 
 describe('the route of a PR round', () => {
   it('goes to the spec for one "spec" remark, to replies for only "no_change", and else to the code', () => {

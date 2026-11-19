@@ -1,17 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
-import { MODEL_TIERS, type ModelTier, PROTECTED_DIRS } from '@ai-factory/shared';
+import { fileURLToPath } from 'node:url';
+import { MODEL_TIERS } from '@ai-factory/shared';
 import { z } from 'zod';
-import { CLAUDE_TOKEN_ENV } from './agent/claude-code';
 import type { GitHubAuth } from './github/auth';
 import { errorMessage } from './util';
 import { AGENT_CREDENTIAL_VARS } from './agent/credentials';
-import { COPILOT_TOKEN_ENV } from './agent/copilot-cli';
+import { mergeLayers } from './merge';
+import { PROTECTED_TOP_DIRS, SecretName } from './names';
+import { agentLayer } from './pipeline/load';
+import { PipelineLayer } from './pipeline/schema';
 
-export const AGENT_BASE_IMAGE = 'ghcr.io/akuchin/ai-factory/agent-base:1';
-
-export const PROTECTED_TOP_DIRS = PROTECTED_DIRS.map((d) => d.split('/')[0] ?? d);
+export const DEFAULTS_PATH = fileURLToPath(new URL('../factory.defaults.yaml', import.meta.url));
 const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
 const EnvName = z.string().regex(/^[A-Z_][A-Z0-9_]*$/, 'use the name of an environment variable');
 const GitAuthor = z.object({ name: z.string().min(1), email: z.string().email() });
@@ -30,7 +31,6 @@ const WithRepo = z.union([
     .strict(),
 ]);
 
-export const SecretName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes');
 /**
  * The user "agent" must be able to write the folder.
  * Not in /work: the files must not go into the repository, the input, or the output.
@@ -41,30 +41,11 @@ const SecretPath = z
   .refine((p) => !p.split('/').includes('..') && !p.endsWith('/'), 'use the path of a file')
   .refine((p) => p !== '/work' && !p.startsWith('/work/'), 'the folder /work belongs to the factory');
 
-/** factory.yaml can replace each value. */
-export const CLAUDE_MODELS: Record<ModelTier, string> = {
-  'x-strong': 'fable',
-  strong: 'opus',
-  base: 'sonnet',
-  light: 'haiku',
-};
-
-/**
- * factory.yaml can replace each value.
- * Copilot CLI has no model aliases and no Fable model. The values are Copilot model IDs.
- */
-export const COPILOT_MODELS: Record<ModelTier, string> = {
-  'x-strong': 'claude-opus-5.5',
-  strong: 'claude-opus-5.5',
-  base: 'claude-sonnet-5.5',
-  light: 'claude-haiku-5.5',
-};
-
 export const AGENT_IDS = ['simulated', 'claude-code', 'copilot-cli'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 const AgentIdSchema = z.enum(AGENT_IDS);
 
-const ModelMap = z.partialRecord(
+const ModelMap = z.record(
   z.enum(MODEL_TIERS),
   z.string().regex(/^[A-Za-z0-9._:[\]-]+$/, 'use a model alias or a model name'),
 );
@@ -74,7 +55,7 @@ const AzureVmPower = z
     provider: z.literal('azure-vm'),
     resourceGroup: z.string().min(1),
     vm: z.string().min(1),
-    idleMinutes: z.number().int().min(1).default(15),
+    idleMinutes: z.number().int().min(1),
   })
   .strict();
 // A later provider (aws-ec2) is one more member of this array.
@@ -96,7 +77,7 @@ export const AZURE_FEDERATION_ENV = [
 ] as const;
 
 const RoleName = z.string().min(1);
-const Roles = z.union([RoleName.transform((r) => [r]), z.array(RoleName)]).default([]);
+const Roles = z.union([RoleName.transform((r) => [r]), z.array(RoleName)]);
 // A string is one top-level claim name (it can contain dots). A list is a path through nested objects.
 const ClaimPlace = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 const AuthProvider = z
@@ -114,103 +95,59 @@ const AuthProvider = z
   })
   .strict();
 
+// apps/factory/factory.defaults.yaml gives the default values and tells about each key.
+const AgentSettings = z
+  .object({
+    models: ModelMap,
+    /** The first variable that is set goes to the container. */
+    credentialEnv: z.array(EnvName).min(1),
+    /** The image when the repository has no environment. */
+    image: z.string().min(1),
+  })
+  // strict: the old key "model" gives a clear error, not a silent change of the model.
+  .strict();
+
 const FileSchema = z.object({
   publicUrl: z.string().url(),
   /** No provider: the mode "none", one user with all rights. */
-  authProviders: z.array(AuthProvider).default([]),
+  authProviders: z.array(AuthProvider),
   /** Roles with all rights on all repositories. */
   admins: Roles,
   gitAuthor: GitAuthor,
-  pollIntervalSeconds: z.number().int().min(5).default(30),
-  checkIntervalSeconds: z.number().int().min(30).default(300),
-  /** The agent of all steps. A repository can set its own agent. */
-  agent: AgentIdSchema.default('simulated'),
-  claude: z
-    .object({
-      /**
-       * The model of each model level: a model alias or a full model name.
-       * A level that is not in the list uses the default value. See CLAUDE_MODELS.
-       */
-      models: ModelMap.default({}),
-      /** The names of the variables with the credentials. The first variable that is set goes to the container. */
-      credentialEnv: z.array(EnvName).min(1).default([CLAUDE_TOKEN_ENV]),
-      /** The image when the repository has no environment. */
-      image: z.string().default(AGENT_BASE_IMAGE),
-    })
-    // strict: the old key "model" gives a clear error, not a silent change of the model.
-    .strict()
-    .prefault({})
-    .transform((c) => ({ ...c, models: { ...CLAUDE_MODELS, ...c.models } as Record<ModelTier, string> })),
-  copilot: z
-    .object({
-      /**
-       * The model of each model level: a Copilot model ID, for example "claude-sonnet-5.5".
-       * A level that is not in the list uses the default value. See COPILOT_MODELS.
-       */
-      models: ModelMap.default({}),
-      /**
-       * The names of the variables with the token: a fine-grained personal access token with the account
-       * permission "Copilot Requests" only. The first variable that is set goes to the container as
-       * COPILOT_GITHUB_TOKEN.
-       */
-      credentialEnv: z.array(EnvName).min(1).default([COPILOT_TOKEN_ENV]),
-      /** The image when the repository has no environment. */
-      image: z.string().default(AGENT_BASE_IMAGE),
-    })
-    .strict()
-    .prefault({})
-    .transform((c) => ({ ...c, models: { ...COPILOT_MODELS, ...c.models } as Record<ModelTier, string> })),
+  pollIntervalSeconds: z.number().int().min(5),
+  checkIntervalSeconds: z.number().int().min(30),
+  agent: AgentIdSchema,
+  claude: AgentSettings,
+  copilot: AgentSettings,
   github: z
     .object({
-      /**
-       * false: the factory only reads GitHub, as in stage 1.
-       * true: the factory pushes the task branch, opens the PR, and sets the status labels and comments.
-       */
-      write: z.boolean().default(false),
-      /**
-       * GitHub Apps by name. A repository selects one with "app". The values stay in the variables:
-       * the App ID, and the private key (the PEM file, or the PEM file in base64 on one line).
-       */
-      apps: z.record(AppName, z.object({ appIdEnv: EnvName, privateKeyEnv: EnvName }).strict()).default({}),
+      write: z.boolean(),
+      apps: z.record(AppName, z.object({ appIdEnv: EnvName, privateKeyEnv: EnvName }).strict()),
     })
-    .prefault({}),
-  /**
-   * Project secrets: a name and a source. The source is a file on the factory machine or a variable of the factory.
-   * The values are not in factory.yaml, the target repository, or the database.
-   */
-  secrets: z
-    .record(SecretName, z.union([z.object({ file: z.string().min(1) }).strict(), z.object({ env: EnvName }).strict()]))
-    .default({}),
-  /**
-   * Named environment templates: the container image, the cache volumes, and the secrets that the template grants.
-   * A step gets a secret only if it lists the secret in pipeline.yaml.
-   */
-  environments: z
-    .record(
-      z.string().regex(/^[a-z0-9-]+$/),
-      z.object({
+    .strict(),
+  secrets: z.record(
+    SecretName,
+    z.union([z.object({ file: z.string().min(1) }).strict(), z.object({ env: EnvName }).strict()]),
+  ),
+  environments: z.record(
+    z.string().regex(/^[a-z0-9-]+$/),
+    z
+      .object({
         image: z.string().min(1),
-        volumes: z
-          .array(z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') }))
-          .default([]),
+        volumes: z.array(
+          z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') }),
+        ),
         /** Secret files: the factory copies them to these paths in the container (permissions 600, user "agent"). */
-        files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()).default([]),
+        files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()),
         /** Environment variables of the container: the name of the variable and the name of the secret. */
-        env: z.record(EnvName, SecretName).default({}),
-        /**
-         * true: each run gets its own Docker daemon (a docker:dind sidecar), for example for Testcontainers.
-         * The sidecar is privileged. See "Docker in a run" in docs/DECISIONS.md.
-         */
-        docker: z.boolean().default(false),
-      }),
-    )
-    .default({}),
-  simulation: z
-    .object({
-      /** The average time of one simulated step, in seconds. */
-      stepSeconds: z.number().min(1).default(12),
-    })
-    .prefault({}),
+        env: z.record(EnvName, SecretName),
+        /** The sidecar is privileged. See "Docker in a run" in docs/DECISIONS.md. */
+        docker: z.boolean(),
+      })
+      .strict(),
+  ),
+  simulation: z.object({ stepSeconds: z.number().min(1) }).strict(),
+  pipeline: PipelineLayer,
   repositories: z
     .array(
       z.object({
@@ -218,9 +155,8 @@ const FileSchema = z.object({
         /** Set one of the two: a variable with a fine-grained token, or the name of an App in github.apps. */
         tokenEnv: EnvName.optional(),
         app: AppName.optional(),
-        label: z.string().min(1).default('factory'),
-        /** This label starts an epic: a plan of stories on one epic branch. */
-        epicLabel: z.string().min(1).default('factory-epic'),
+        label: z.string().min(1),
+        epicLabel: z.string().min(1),
         /** The name of an environment template. Empty: the image of the agent. */
         environment: z.string().optional(),
         /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
@@ -234,33 +170,38 @@ const FileSchema = z.object({
          * More repositories of the task. Each one is a checkout in /work/repo/<path>, on the same task branch.
          * The agent can change them. The factory opens a PR in each repository that has new commits.
          */
-        with: z.array(WithRepo).default([]),
+        with: z.array(WithRepo),
         /** Role names. An approver is also a viewer. */
-        access: z.object({ viewers: Roles, approvers: Roles }).strict().prefault({}),
+        access: z.object({ viewers: Roles, approvers: Roles }).strict(),
+        /** A layer over "pipeline" of the factory and under .ai-factory/pipeline.yaml. */
+        pipeline: PipelineLayer.optional(),
       }),
     )
-    .min(1),
+    .min(1, 'add at least one repository'),
   runners: z
     .array(
       z.object({
         name: z.string().regex(/^[a-z0-9-]+$/),
         type: z.enum(['simulated', 'docker']),
-        host: z.string().default('local'),
-        slots: z.number().int().min(1).default(3),
-        pull: z.enum(['always', 'missing', 'never']).default('missing'),
+        host: z.string(),
+        slots: z.number().int().min(1),
+        pull: z.enum(['always', 'missing', 'never']),
         power: PowerSchema.optional(),
       }),
     )
-    .min(1)
-    .default([{ name: 'sim-1', type: 'simulated', host: 'local', slots: 3, pull: 'missing' }]),
-  temporal: z
-    .object({
-      namespace: z.string().default('default'),
-      taskQueue: z.string().default('factory'),
-      uiUrl: z.string().url().default('http://localhost:8233'),
-    })
-    .prefault({}),
+    .min(1),
+  temporal: z.object({ namespace: z.string(), taskQueue: z.string(), uiUrl: z.string().url() }).strict(),
 });
+
+/** The values of each item of a list or a map. Each value is a layer under the item. */
+const ItemDefaults = z
+  .object({
+    repository: z.record(z.string(), z.unknown()),
+    environment: z.record(z.string(), z.unknown()),
+    runner: z.record(z.string(), z.unknown()),
+    power: z.record(z.string(), z.unknown()),
+  })
+  .strict();
 
 export type FileConfig = z.infer<typeof FileSchema>;
 
@@ -296,16 +237,68 @@ export function agentFor(config: Pick<Config, 'agent'>, repo: Pick<RepoConfig, '
   return repo.agent ?? config.agent;
 }
 
-/** Reads factory.yaml and the environment. Token values stay in the environment. */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const path = resolve(env.FACTORY_CONFIG ?? 'factory.yaml');
-  let raw: unknown;
+function readYaml(path: string): unknown {
   try {
-    raw = parse(readFileSync(path, 'utf8'));
+    return parse(readFileSync(path, 'utf8'));
   } catch (err) {
     throw new Error(`Cannot read the configuration file ${path}: ${errorMessage(err)}`);
   }
-  const parsed = FileSchema.safeParse(raw);
+}
+
+const asList = (v: unknown): unknown[] | null => (Array.isArray(v) ? v : null);
+const asMap = (v: unknown): Record<string, unknown> | null =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+/** A list or a map that is not correct stays as it is: the schema then tells about it. */
+function withItemDefaults(raw: unknown, path: string): unknown {
+  const all = asMap(raw);
+  if (!all) return raw;
+  const { defaults, ...rest } = all;
+  const d = ItemDefaults.safeParse(defaults);
+  if (!d.success) throw new Error(`The configuration file ${path} is not correct:\n${z.prettifyError(d.error)}`);
+  const repositories = asList(rest.repositories)?.map((r) => mergeLayers(d.data.repository, r));
+  const environments = asMap(rest.environments);
+  const runners = asList(rest.runners)?.map((r) => {
+    const runner = asMap(mergeLayers(d.data.runner, r));
+    return runner?.power ? { ...runner, power: mergeLayers(d.data.power, runner.power) } : (runner ?? r);
+  });
+  return {
+    ...rest,
+    ...(repositories ? { repositories } : {}),
+    ...(environments
+      ? {
+          environments: Object.fromEntries(
+            Object.entries(environments).map(([k, e]) => [k, mergeLayers(d.data.environment, e)]),
+          ),
+        }
+      : {}),
+    ...(runners ? { runners } : {}),
+  };
+}
+
+/**
+ * The pipeline layers of a repository under .ai-factory/pipeline.yaml. The agent of a step: the step in a later
+ * layer, else "agent" of the repository, else the step in "pipeline" of the factory, else "agent" of the factory.
+ */
+export function pipelineLayers(
+  config: Pick<Config, 'agent' | 'pipeline'>,
+  repo: Pick<RepoConfig, 'agent' | 'pipeline'>,
+): PipelineLayer[] {
+  return [
+    agentLayer(config.agent),
+    config.pipeline,
+    ...(repo.agent ? [agentLayer(repo.agent)] : []),
+    ...(repo.pipeline ? [repo.pipeline] : []),
+  ];
+}
+
+/** Reads factory.defaults.yaml, factory.yaml over it, and the environment. Token values stay in the environment. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const path = resolve(env.FACTORY_CONFIG ?? 'factory.yaml');
+  const raw = mergeLayers(readYaml(DEFAULTS_PATH), readYaml(path));
+  const parsed = FileSchema.safeParse(withItemDefaults(raw, path), {
+    error: (iss) => (iss.code === 'invalid_type' && iss.input == null ? 'set this value in factory.yaml' : undefined),
+  });
   if (!parsed.success) {
     throw new Error(`The configuration file ${path} is not correct:\n${z.prettifyError(parsed.error)}`);
   }

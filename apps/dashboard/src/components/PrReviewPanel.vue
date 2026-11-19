@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { DEFAULT_MAX_PR_ROUNDS, type PrRoute, type TaskDetailDto, type TriageKind } from '@ai-factory/shared';
+import { LEGACY_PIPELINE, type PrRoute, type TaskDetailDto, type TriageKind } from '@ai-factory/shared';
 import { time } from '../format';
 import MarkdownBlock from './MarkdownBlock.vue';
 
@@ -25,7 +25,7 @@ const ROUTE_TEXT: Record<PrRoute, string> = {
   reply: 'only replies, no push',
 };
 const KIND_TEXT: Record<TriageKind, string> = { code: 'code', test: 'test', spec: 'spec', no_change: 'no change' };
-const limit = computed(() => props.task.pipeline?.maxPrRounds ?? DEFAULT_MAX_PR_ROUNDS);
+const limit = computed(() => props.task.pipeline?.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds);
 </script>
 
 <template>

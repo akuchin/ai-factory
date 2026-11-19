@@ -46,6 +46,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | A confidence score of the agent, questions in the spec Markdown, a new spec run for each answer, approval of a spec with an incorrect questions file | Approach, spec approval with open questions | Not selected |
 | A cloud VM for each build, Hetzner Cloud, Kubernetes with an autoscaler, Nomad, a NAT gateway, `az vm stop`, an ephemeral OS disk, `DefaultAzureCredential` | Approach, runners on demand | Not selected |
 | The SDK of each provider, a bearer token in `localStorage`, a join of users by email, rights per user and not per role | Approach, access to repositories | Not selected |
+| Defaults in the code, a TypeScript copy of the defaults, a merge of lists by position, `factory.example.yaml`, named pipeline presets, all code constants in `factory.yaml` | Approach, configuration defaults and layers | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -492,3 +493,14 @@ Date: 2026-11-18.
 - A join of users by email. Not selected: GitHub can hide the email, and an email from another provider can be the same string for another person. A user is the pair (provider `id`, `sub`).
 - Rights per user and not per role. Not selected: the operator must change `factory.yaml` for each person. The company already manages roles in the provider.
 - `@fastify/session` with a store. Not selected: the memory store loses all sessions at a restart, and a store in PostgreSQL needs a new table and a cleanup of old sessions. An encrypted cookie needs neither.
+
+## Configuration defaults and layers
+
+Date: 2026-11-19. The selected design is in "Configuration defaults and layers" in `docs/DECISIONS.md`.
+
+- Only a `pipeline` section in `factory.yaml`, with the defaults in the code. Not selected: the default values stay in `defaultPipeline()` and in `.default()` of the schema. A person cannot read them in one file.
+- The defaults as a TypeScript object in the form of the YAML file, and a test that compares it with `factory.example.yaml`. Not selected: two copies of the same values. The defaults of `factory.yaml` itself stay in `.default()` of the schema.
+- A deep merge that also merges lists item by item. Not selected: an item of a list has no stable key, so a merge by position gives a wrong result. Helm also replaces a list. The section `defaults` gives the values of each item.
+- `factory.example.yaml` next to `factory.defaults.yaml`. Not selected: two files with the same keys and the same comments. The examples are comments in `factory.defaults.yaml`, and a test validates them.
+- Named pipeline presets in `factory.yaml` (`pipelines: { strict: ..., fast: ... }`) that a repository selects. Not selected for now: one layer for each repository gives the same result. A preset can come later with no break.
+- All constants of the code in `factory.yaml`, for example the heartbeat and the activity timeouts. Not selected: a wrong value breaks the factory, and nobody changes them for one installation.

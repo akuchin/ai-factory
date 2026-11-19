@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import {
   type ApprovalUser,
-  defaultPipeline,
   type MermaidError,
   type Pipeline,
   type PipelineStep,
@@ -30,6 +29,7 @@ import type { Runner } from '../../src/runner/types';
 import type { GitHubClient } from '../../src/github/github';
 import { createActivities, type StepInput, type StepResult } from '../../src/temporal/activities';
 import { asGitHub, asStore, commentRow, fakeGitHub, fakeStore, specVersionRow, taskRow } from './typed-fakes';
+import { defaultPipeline } from './defaults';
 
 const REPO = 'test/demo';
 const TOKEN_ENV = 'TEST_GITHUB_TOKEN';

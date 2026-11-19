@@ -11,13 +11,28 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
 
 ## Configure
 
-1. Copy the example configuration. Git ignores `factory.yaml`.
+1. Make `factory.yaml` in the root of the repository. Git ignores this file. Write only the keys that you change: the factory reads `apps/factory/factory.defaults.yaml` first and then `factory.yaml` over it, as `values.yaml` in Helm. `factory.defaults.yaml` shows all keys, their default values, and examples. A minimal file:
 
-   ```sh
-   cp factory.example.yaml factory.yaml
+   ```yaml
+   publicUrl: http://localhost:8080
+   gitAuthor:
+     name: Your Name
+     email: you@example.com
+   agent: claude-code
+   github:
+     write: true
+     apps:
+       personal: { appIdEnv: FACTORY_APP_ID, privateKeyEnv: FACTORY_APP_KEY }
+   repositories:
+     - repo: your-name/your-repo
+       app: personal
+   runners:
+     - { name: local-docker, type: docker, slots: 1 }
    ```
 
-2. Write your Git author name and email in `gitAuthor` in `factory.yaml`. The factory uses them for the commits of the agents.
+   An object merges key by key. A list replaces the default list. `defaults` gives the values of each repository, environment, and runner. `pipeline` gives the pipeline of all repositories (see "Pipeline layers" in `docs/PIPELINE.md`).
+
+2. The factory uses `gitAuthor` for the commits of the agents.
 3. Add the target repositories. See [Add a repository](#add-a-repository).
 4. Get the Claude Code token. The command opens a browser and shows a token that starts with `sk-ant-oat`.
 
@@ -203,6 +218,8 @@ steps:
 - The repository of the project documents which secrets it needs and their permissions. For the Akamai workspace: `.ai-factory/README.md` in `edge-tools`.
 
 ### Other settings in `factory.yaml`
+
+`apps/factory/factory.defaults.yaml` tells about each key and gives its default value.
 
 | Setting | Meaning |
 |---|---|

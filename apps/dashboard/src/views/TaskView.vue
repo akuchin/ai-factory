@@ -2,8 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import {
   CANCELLABLE_STATES,
-  DEFAULT_MAX_PR_ROUNDS,
-  DEFAULT_PR_CLOSED_DAYS,
+  LEGACY_PIPELINE,
   ERROR_SHOWN_STATES,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
@@ -220,8 +219,8 @@ function runMs(r: TaskDetailDto['runs'][number]) {
             <th>Limits</th>
             <td>
               {{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes ·
-              {{ task.pipeline.maxPrRounds ?? DEFAULT_MAX_PR_ROUNDS }} PR rounds · a closed PR waits
-              {{ task.pipeline.prClosedDays ?? DEFAULT_PR_CLOSED_DAYS }} days
+              {{ task.pipeline.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds }} PR rounds · a closed PR waits
+              {{ task.pipeline.prClosedDays ?? LEGACY_PIPELINE.prClosedDays }} days
             </td>
           </tr>
           <tr v-for="s in [task.pipeline.spec, task.pipeline.code, ...task.pipeline.checks]" :key="s.name">

@@ -8,8 +8,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { EventBody } from '@ai-factory/shared';
 import { DockerRunner } from '../src/runner/docker';
 import type { Workspace } from '../src/runner/types';
-import { AGENT_BASE_IMAGE } from '../src/config';
+
 import { dockerReady } from './helpers/container-agent';
+import { AGENT_BASE_IMAGE } from './helpers/defaults';
 
 function docker(...args: string[]): string {
   return execFileSync('docker', args, { encoding: 'utf8' }).trim();

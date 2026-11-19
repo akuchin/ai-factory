@@ -5,43 +5,44 @@ Each target repository can configure its pipeline in `.ai-factory/pipeline.yaml`
 ## How the factory reads the file
 
 - The factory reads the file only from the default branch of the repository. A change of the file in a task branch has no effect.
-- If the file does not exist, the repository uses the [default pipeline](#default-pipeline).
-- The file changes only the keys that it sets. All other keys keep the default values.
+- The file is the highest of the [pipeline layers](#pipeline-layers). It changes only the keys that it sets. All other keys keep the values of the lower layers.
+- If the file does not exist, the repository uses the lower layers only.
 - The factory rejects a key that it does not know. It does not ignore it.
 - The "Repositories" page of the dashboard validates the file and shows the errors.
 
-The source of truth is the schema `FileSchema` in `apps/factory/src/pipeline/load.ts`. If this document and the schema are different, the schema is correct.
+The source of truth is the schema in `apps/factory/src/pipeline/schema.ts`: `PipelineFile` for the file, `PipelineLayer` for a layer in `factory.yaml`. If this document and the schema are different, the schema is correct.
+
+## Pipeline layers
+
+The factory merges four layers, from low to high:
+
+1. `pipeline` in `apps/factory/factory.defaults.yaml`: the [default pipeline](#default-pipeline).
+2. `pipeline` in `factory.yaml`: the pipeline of all repositories of this factory.
+3. `pipeline` of the repository in `repositories` of `factory.yaml`: the owner of the factory changes one repository with no commit in it.
+4. `.ai-factory/pipeline.yaml` of the repository.
+
+Layers 2 and 3 have the same keys as this file, with no `version`. The merge rules are the same as for `factory.yaml`: an object merges key by key, and a list, a text, a number, or `null` replaces the value below.
+
+```yaml
+# factory.yaml
+pipeline:
+  specApproval: questions
+  steps:
+    code: { maxMinutes: 90 }      # model and maxCostUsd stay from factory.defaults.yaml
+repositories:
+  - repo: your-org/edge-tools
+    app: personal
+    pipeline:
+      specApproval: manual        # this repository only
+```
+
+- A lower layer can set `check.maxSeconds` or `prepare.maxSeconds` with no `run`. A higher layer that sets only `run` then gets this time limit. In `.ai-factory/pipeline.yaml`, `check` and `prepare` must have `run`.
+- The agent of a step: `agent` of the step in layer 3 or 4, else `agent` of the repository in `factory.yaml`, else `agent` of the step in layer 2, else `agent` of the factory.
+- The task keeps the merged pipeline. A change of a layer has an effect only on the next tasks and on "Retry".
 
 ## Default pipeline
 
-The function `defaultPipeline()` in `packages/shared/src/pipeline.ts` gives the default values. As a file, the default pipeline is:
-
-```yaml
-version: 1
-specApproval: manual
-questionTimeoutMinutes: 180
-specPath: docs/specs/{issue}-{slug}.md
-maxFixRounds: 3
-maxSpecChanges: 3
-maxPrRounds: 3
-prClosedDays: 14
-epic:
-  maxParallelStories: 3
-  storySpecApproval: auto
-  maxConflictRounds: 2
-  storyPr: on_problem
-  autoSplit: true
-# No check: the factory does not run a project check.
-steps:
-  spec:   { model: strong, maxMinutes: 30, maxCostUsd: 2 }
-  code:   { model: base,   maxMinutes: 60, maxCostUsd: 5 }
-  review: { model: base,   maxMinutes: 30, maxCostUsd: 2 }
-  qa:     { model: base,   maxMinutes: 30, maxCostUsd: 2 }
-  triage: { model: light,  maxMinutes: 10, maxCostUsd: 0.5 }
-  plan:   { model: strong, maxMinutes: 30, maxCostUsd: 3 }
-```
-
-Each step uses the agent of the repository: `agent` of the repository in `factory.yaml`, or else `agent` of the factory.
+`pipeline` in `apps/factory/factory.defaults.yaml` gives the default values. The tables below show them too. There is no check and no preparation: the factory runs no project script.
 
 ## Settings
 
@@ -59,7 +60,7 @@ Each step uses the agent of the repository: `agent` of the repository in `factor
 | `prClosedDays` | An integer from 1 to 90 | `14` | After a close of the PR with no merge, the task waits this number of days for a reopen. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
 | `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
-| `epic` | An object | See [Default pipeline](#default-pipeline) | The settings of an epic and its stories. See [Epics](#epics). |
+| `epic` | An object | See [Epics](#epics) | The settings of an epic and its stories. See [Epics](#epics). |
 | `steps` | An object | — | The settings of the steps. See [steps](#steps). |
 
 ### Open questions
@@ -185,10 +186,10 @@ The keys of `steps` are `spec`, `code`, `review`, `qa`, `triage`, and `plan`. `p
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `agent` | `claude-code`, `copilot-cli`, `simulated` | The agent of the repository in `factory.yaml` | The agent of the step. |
+| `agent` | `claude-code`, `copilot-cli`, `simulated` | The agent of the repository in `factory.yaml` | The agent of the step. See [Pipeline layers](#pipeline-layers). |
 | `model` | `x-strong`, `strong`, `base`, `light` | `strong` for `spec` and `plan`, `light` for `triage`, `base` for the other steps | The model level of the step. See [Model levels](#model-levels). |
-| `maxMinutes` | A number above 0, 1440 or less | See [Default pipeline](#default-pipeline) | The time limit of one run. |
-| `maxCostUsd` | A number above 0, 1000 or less | See [Default pipeline](#default-pipeline) | The cost limit of one run, in US dollars. |
+| `maxMinutes` | A number above 0, 1440 or less | 30 for `spec`, `review`, `qa`, and `plan`. 60 for `code`. 10 for `triage`. | The time limit of one run. |
+| `maxCostUsd` | A number above 0, 1000 or less | 2 for `spec`, `review`, and `qa`. 5 for `code`. 0.5 for `triage`. 3 for `plan`. | The cost limit of one run, in US dollars. |
 | `instructions` | Text | The role text of the factory | Replaces the role text of the factory prompt. |
 | `extraInstructions` | Text | No text | Adds text after the role text. |
 | `secrets` | A list of secret names from `factory.yaml` | No secrets | The project secrets of the step. Not permitted for `spec`, `triage`, and `plan`. |
@@ -237,7 +238,7 @@ A secret file that the factory cannot read, or a variable that is not set, fails
 - The set of steps and their order. You cannot add or remove a step. The `review` step and the `qa` step always run at the same time.
 - The contract part of the prompt: the files, the result format, and the rules. `instructions` replaces only the role text.
 - The source of the check script and of the prepare script. The factory always uses the copy from the default branch.
-- The settings of `factory.yaml`, for example the container image, the runners, `github.write`, and the secrets that a template grants. A step can only ask for fewer secrets.
+- The settings of `factory.yaml` outside `pipeline`, for example the container image, the runners, `github.write`, and the secrets that a template grants. A step can only ask for fewer secrets.
 
 ## Example
 

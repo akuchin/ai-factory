@@ -1,5 +1,5 @@
 import {
-  DEFAULT_MODEL_TIER,
+  LEGACY_PIPELINE,
   type EpicPlan,
   type Finding,
   planGraph,
@@ -193,7 +193,7 @@ export class SimulatedAgent implements Agent {
       outputs: out,
       findings,
       usage,
-      model: this.modelFor(input.step.model ?? DEFAULT_MODEL_TIER),
+      model: this.modelFor(input.step.model ?? LEGACY_PIPELINE.model),
       replies: this.replies(input),
       ...(triage ? { triage } : {}),
       ...(plan ? { plan } : {}),

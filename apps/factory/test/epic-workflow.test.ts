@@ -2,13 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { DefaultLogger, Runtime, Worker } from '@temporalio/worker';
-import {
-  DEFAULT_EPIC_SETTINGS,
-  defaultPipeline,
-  type EpicPlan,
-  type Pipeline,
-  type TaskState,
-} from '@ai-factory/shared';
+import type { EpicPlan, Pipeline, TaskState } from '@ai-factory/shared';
 import type { StepInput, StepResult } from '../src/temporal/activities';
 import {
   approveSpecSignal,
@@ -19,6 +13,7 @@ import {
   prEventSignal,
   taskWorkflow,
 } from '../src/temporal/workflows';
+import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
 
 let env: TestWorkflowEnvironment;
 
@@ -290,13 +285,10 @@ describe('epic workflow', () => {
     const plan = {
       stories: [story('a', [], ['src/db']), story('b', [], ['src/db/store.ts']), story('c', [], ['src/cli'])],
     };
-    const r = await runEpic(
-      { plan, pipeline: { epic: { ...DEFAULT_EPIC_SETTINGS, maxParallelStories: 3 } } },
-      async (h) => {
-        await h.waitEpic('pr_ready');
-        await h.merged();
-      },
-    );
+    const r = await runEpic({ plan, pipeline: { epic: { ...DEFAULT_EPIC, maxParallelStories: 3 } } }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
     const codeStarts = r.calls.filter((c) => c.step.role === 'code').map((c) => c.taskId);
     const [a, b] = [r.ids.get('a'), r.ids.get('b')];
     expect(codeStarts.indexOf(b ?? -1)).toBeGreaterThan(codeStarts.indexOf(a ?? -1));
@@ -426,13 +418,10 @@ describe('epic workflow', () => {
 
   it('E10: with storyPr "always" each story has a PR', async () => {
     const plan = { stories: [story('a')] };
-    const r = await runEpic(
-      { plan, pipeline: { epic: { ...DEFAULT_EPIC_SETTINGS, storyPr: 'always' } } },
-      async (h) => {
-        await h.waitEpic('pr_ready');
-        await h.merged();
-      },
-    );
+    const r = await runEpic({ plan, pipeline: { epic: { ...DEFAULT_EPIC, storyPr: 'always' } } }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
     expect(r.mergeKinds).toEqual(['pr']);
     expect(r.prsOpened).toEqual([r.ids.get('a')]);
   }, 60_000);
@@ -442,7 +431,7 @@ describe('epic workflow', () => {
       {
         asTask: true,
         plan: { stories: [story('a')] },
-        pipeline: { epic: { ...DEFAULT_EPIC_SETTINGS, autoSplit: true } },
+        pipeline: { epic: { ...DEFAULT_EPIC, autoSplit: true } },
       },
       async (h) => {
         await h.waitEpic('spec_review');
@@ -462,7 +451,7 @@ describe('epic workflow', () => {
       {
         asTask: true,
         plan: { stories: [story('a'), story('b', ['a'])] },
-        pipeline: { epic: { ...DEFAULT_EPIC_SETTINGS, autoSplit: true } },
+        pipeline: { epic: { ...DEFAULT_EPIC, autoSplit: true } },
       },
       async (h) => {
         await h.waitEpic('pr_ready');

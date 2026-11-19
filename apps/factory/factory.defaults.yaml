@@ -1,0 +1,241 @@
+# The default values of factory.yaml. The factory reads this file first and then factory.yaml over it.
+# Do not change this file for one installation. Write the keys that you change in factory.yaml.
+#
+# Merge rules (as values.yaml in Helm):
+# - An object merges key by key. factory.yaml sets only the keys that it changes.
+# - A list, a text, a number, and null replace the default value.
+# - null means: factory.yaml must set this value.
+#
+# The commented blocks are examples of settings that have no default value.
+# Do not write token values in factory.yaml. Write only the names of environment variables.
+
+# The address that the browser uses, for example http://localhost:8080.
+publicUrl: null
+
+# The Git author of the commits of the agents.
+# gitAuthor:
+#   name: Your Name
+#   email: you@example.com
+gitAuthor: null
+
+pollIntervalSeconds: 30
+# The check of the repositories on the "Repositories" page.
+checkIntervalSeconds: 300
+
+# The agent of all steps: "simulated" (test events, no containers), "claude-code", or "copilot-cli".
+# A repository can set its own agent. A step in pipeline.yaml can set its own agent.
+agent: simulated
+
+# Login providers (OIDC). No provider: no login, one user with all rights.
+# Write only the name of the variable with the client secret. The variable must be set.
+# rolesClaims: a string is one top-level claim. A list is a path through nested objects.
+# authProviders:
+#   - id: kc
+#     name: Company SSO
+#     issuer: https://kc.example.com/realms/factory
+#     clientId: ai-factory
+#     clientSecretEnv: KC_CLIENT_SECRET
+#     rolesClaims: [[realm_access, roles], [resource_access, ai-factory, roles]]
+#   - id: auth0
+#     name: Auth0
+#     issuer: https://example.eu.auth0.com/
+#     clientId: abc123
+#     clientSecretEnv: AUTH0_CLIENT_SECRET
+#     rolesClaims: ['https://ai-factory/roles']
+authProviders: []
+# Roles with all rights on all repositories. One role name or a list.
+admins: []
+
+claude:
+  # The model of each model level: a model alias or a full model name.
+  # A pipeline step names a level, not a model (docs/PIPELINE.md).
+  models:
+    x-strong: fable
+    strong: opus
+    base: sonnet
+    light: haiku
+  # The first variable that is set goes to the agent container. ANTHROPIC_API_KEY also works.
+  credentialEnv: [CLAUDE_CODE_OAUTH_TOKEN]
+  # The image for repositories with no environment.
+  image: ghcr.io/akuchin/ai-factory/agent-base:1
+
+copilot:
+  # Copilot model IDs. Copilot CLI has no model aliases and no Fable model.
+  models:
+    x-strong: claude-opus-5.5
+    strong: claude-opus-5.5
+    base: claude-sonnet-5.5
+    light: claude-haiku-5.5
+  # A fine-grained personal access token with only the account permission "Copilot Requests".
+  # The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
+  credentialEnv: [COPILOT_GITHUB_TOKEN]
+  image: ghcr.io/akuchin/ai-factory/agent-base:1
+
+github:
+  # false: the factory only reads GitHub. The task branch stays in the factory.
+  # true: the factory pushes the branch, opens the PR, and sets the status labels and comments.
+  # The App or the token then needs Contents, Pull requests, and Issues with write access.
+  write: false
+  # GitHub Apps by name. A repository selects one with "app". Write only the names of the variables:
+  # the App ID, and the private key (the PEM file, or the PEM file in base64 on one line).
+  # apps:
+  #   personal:
+  #     appIdEnv: FACTORY_APP_ID
+  #     privateKeyEnv: FACTORY_APP_KEY
+  apps: {}
+
+# Project secrets: a name and a source. The values are not in factory.yaml, the repositories, or the database.
+# file: a path in the factory container. compose.yaml mounts $FACTORY_SECRETS_DIR (default ~/.ai-factory/secrets) on /secrets.
+# env: a variable of the factory. compose.yaml must pass it.
+# secrets:
+#   akamai-edgerc:
+#     file: /secrets/akamai/.edgerc
+#   akamai-debug-client:
+#     env: AKAMAI_DEBUG_CLIENT
+secrets: {}
+
+# Environment templates. "pnpm images" builds the images. The volumes keep the build caches on the runner host.
+# Each template gets the values of defaults.environment.
+# environments:
+#   node-pnpm:
+#     image: ghcr.io/akuchin/ai-factory/agent-node:1
+#     volumes:
+#       - name: factory-cache-node
+#         path: /cache
+#   akamai-tools:
+#     image: ghcr.io/akuchin/ai-factory/agent-akamai:1
+#     # The secrets that the template grants. A step gets them only if it lists them in .ai-factory/pipeline.yaml.
+#     files:
+#       - secret: akamai-edgerc
+#         path: /home/agent/.edgerc
+#     env:
+#       AKAMAI_DEBUG_CLIENT: akamai-debug-client
+#   java25-gradle:
+#     image: ghcr.io/akuchin/ai-factory/agent-java25-gradle:1
+#     # Each run gets its own Docker daemon (a docker:dind sidecar), for example for Testcontainers.
+#     docker: true
+environments: {}
+
+# The target repositories. factory.yaml must give at least one. Each repository gets the values of
+# defaults.repository. Each repository sets one of the two: "app" (a name in github.apps) or "tokenEnv"
+# (a variable with a fine-grained token).
+# repositories:
+#   - repo: akuchin/dataz
+#     app: personal
+#     environment: node-pnpm
+#   - repo: your-org/edge-tools
+#     tokenEnv: EDGE_TOOLS_GITHUB_TOKEN
+#     environment: akamai-tools
+#     # The agent of this repository. No value: "agent" of the factory.
+#     agent: copilot-cli
+#     # The Git author of this repository. No value: gitAuthor of the factory.
+#     gitAuthor:
+#       name: Your Name
+#       email: you@company.example
+#     # Role names (one or a list). An approver is also a viewer. Needs authProviders.
+#     access:
+#       viewers: edge-readers
+#       approvers: [edge-leads]
+#     # More repositories of a task: checkouts in /work/repo/<name>. A PR in each changed repository.
+#     with:
+#       - your-org/edge-terraform
+#       - { repo: your-org/edge-workers, path: workers }
+#     # The pipeline of this repository: the same keys as "pipeline" below.
+#     # .ai-factory/pipeline.yaml of the repository can change them again.
+#     pipeline:
+#       specApproval: auto
+repositories: []
+
+# The runners. A list replaces the default list. Each runner gets the values of defaults.runner.
+# host: "local" or "ssh://user@host". A remote host needs only Docker: it pulls the images from the registry.
+# pull: "missing" pulls an image only if the host does not have it.
+#   "always" gets a new image with the same tag at each start. Use it on a remote host.
+#   "never" uses only the images of "pnpm images", for a change of an image on this machine.
+# runners:
+#   - name: local-docker
+#     type: docker
+#     # All runs share the limits of one subscription. Start with one run at a time.
+#     slots: 1
+#   - name: server
+#     type: docker
+#     host: ssh://factory@runner.example.com
+#     slots: 4
+#     pull: always
+#   - name: azure
+#     type: docker
+#     host: ssh://factory@10.0.0.4
+#     # The factory starts the VM for a run and stops it after defaults.power.idleMinutes with no runs.
+#     power: { provider: azure-vm, resourceGroup: factory, vm: runner-1 }
+runners:
+  - name: sim-1
+    type: simulated
+
+simulation:
+  # The average time of one simulated step, in seconds.
+  stepSeconds: 12
+
+temporal:
+  namespace: default
+  taskQueue: factory
+  uiUrl: http://localhost:8233
+
+# The values of each item of a list or a map.
+defaults:
+  repository:
+    label: factory
+    # This label starts an epic: a plan of stories on one epic branch.
+    epicLabel: factory-epic
+    with: []
+    access:
+      viewers: []
+      approvers: []
+  environment:
+    volumes: []
+    files: []
+    env: {}
+    # true: each run gets its own Docker daemon (a docker:dind sidecar). The sidecar is privileged.
+    docker: false
+  runner:
+    host: local
+    slots: 3
+    pull: missing
+  # The values of "power" of a runner that has "power".
+  power:
+    idleMinutes: 15
+
+# The pipeline of each repository. docs/PIPELINE.md tells about each key. The order of the layers:
+# this file, factory.yaml, "pipeline" of the repository in factory.yaml, .ai-factory/pipeline.yaml.
+pipeline:
+  # manual, auto, or questions.
+  specApproval: manual
+  # "questions" mode: after this time with no answer, the factory takes the recommended options. 0: no limit.
+  questionTimeoutMinutes: 180
+  specPath: docs/specs/{issue}-{slug}.md
+  maxFixRounds: 3
+  maxSpecChanges: 3
+  maxPrRounds: 3
+  # After a close with no merge, the task waits this number of days for a reopen.
+  prClosedDays: 14
+  # The project check after each successful code run. No "run": no check.
+  check:
+    maxSeconds: 900
+  # The preparation of the workspace before each run. No "run": no preparation.
+  prepare:
+    maxSeconds: 600
+  # The agent of a step: "agent" of the step, else "agent" of the repository, else "agent" of the factory.
+  steps:
+    spec: { model: strong, maxMinutes: 30, maxCostUsd: 2 }
+    code: { model: base, maxMinutes: 60, maxCostUsd: 5 }
+    review: { model: base, maxMinutes: 30, maxCostUsd: 2 }
+    qa: { model: base, maxMinutes: 30, maxCostUsd: 2 }
+    triage: { model: light, maxMinutes: 10, maxCostUsd: 0.5 }
+    plan: { model: strong, maxMinutes: 30, maxCostUsd: 3 }
+  epic:
+    maxParallelStories: 3
+    # The person approves the plan, so each story approves its spec automatically.
+    storySpecApproval: auto
+    maxConflictRounds: 2
+    # on_problem: a PR only when a person must decide. always: a PR for each story.
+    storyPr: on_problem
+    # true: a task with the task label first runs the plan step. More than one story: the task becomes an epic.
+    autoSplit: true

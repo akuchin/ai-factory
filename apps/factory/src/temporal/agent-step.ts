@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { DEFAULT_MODEL_TIER, type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
+import { LEGACY_PIPELINE, type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
 import { type Agent, type AgentInput, type AgentResult, agentTraits } from '../agent/types';
 import { STOPPED_RUN_ERROR } from '../db/store';
 import { type Redactor, RunEventLog, runLogPath } from '../events/log';
@@ -191,7 +191,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
   const events = new RunEventLog(logPath, taskId, runId, redactor);
   const attemptNumber = previousOutcomes.length + 1;
   // A task from before the model levels has steps with no level.
-  const modelTier = step.model ?? DEFAULT_MODEL_TIER;
+  const modelTier = step.model ?? LEGACY_PIPELINE.model;
   const model = agent.modelFor(modelTier);
   await store.startRun({
     id: runId,

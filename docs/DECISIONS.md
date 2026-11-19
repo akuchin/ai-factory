@@ -599,7 +599,7 @@ flowchart LR
 
 Caution: access to the Docker socket gives root access to the host. Keep the dashboard on the local address.
 
-- The file `factory.yaml` contains the email of the Git author. Git ignores this file. The repository contains `factory.example.yaml`.
+- The file `factory.yaml` contains the email of the Git author. Git ignores this file. The repository contains `apps/factory/factory.defaults.yaml` with the default values and the examples. See "Configuration defaults and layers".
 
 ### Task states and status labels
 
@@ -933,7 +933,7 @@ Date: 2026-11-13. Status: decision. The author approved the plan of stage 3. The
 
 - The workflow reads `.ai-factory/pipeline.yaml` in its first activity. The activity reads the file only from the default branch through the GitHub API. Temporal keeps the result in the history, so the workflow stays deterministic.
 - The factory saves the pipeline of each task in the database. The task page shows it.
-- If the folder or the file does not exist, the task uses the default pipeline.
+- If the folder or the file does not exist, the task uses the pipeline of the lower layers. See "Configuration defaults and layers".
 - If the file is not correct, the task goes to the state `failed` with the validation error. "Retry" reads the file again.
 - The check `config_folder` on the "Repositories" page also validates the file.
 
@@ -1505,7 +1505,7 @@ Date: 2026-11-16.
 
 - A comment must tell what the code cannot tell: the reason for a decision, a limit, a constraint of an external system, a non-obvious side effect, or an example of a data format.
 - The repository has no comment that only repeats the code: the name of a symbol in words, the action of a clear line, a section divider, commented-out code, or a history of changes. The rule for agents is in `AGENTS.md`.
-- The comments in configuration examples (`factory.example.yaml`, `compose.yaml`) stay. They tell a person how to set a value.
+- The comments in configuration examples (`apps/factory/factory.defaults.yaml`, `compose.yaml`) stay. They tell a person how to set a value.
 - `.ai-factory/` did not change in the cleanup task, because only a person changes that folder.
 - No linter rule finds such comments. A review finds them.
 
@@ -1786,3 +1786,25 @@ Decision:
 - When all stories are merged, the factory syncs the epic branch with the default branch before it opens the final PR. A conflict puts the epic in `epic_blocked`, with "Retry sync" and "Resolve by agent", as the sync before a wave.
 - Each PR round of the final PR syncs the epic branch first. If the sync has a conflict, the fix story gets an instruction to merge `origin/<default>` and resolve each conflict.
 - The workflow uses the Temporal patch `epic-final-sync`. An epic that runs at the deploy replays its history with no new sync. Its next PR round after the deploy has the sync, so a new "Request changes" review of epic #36 of `dataz` gets the merge instruction.
+
+## Configuration defaults and layers
+
+Date: 2026-11-19. Status: decision.
+
+The default values were in the code: `.default()` in the schema of `factory.yaml`, `defaultPipeline()`, and the constants `DEFAULT_*`. A person could not see them in one place, and `factory.yaml` could not change the pipeline of all repositories.
+
+- The file `apps/factory/factory.defaults.yaml` has all default values of `factory.yaml`, with comments. It is in Git and in the image. It works as `values.yaml` of a Helm chart.
+- The factory reads `factory.defaults.yaml`, then `factory.yaml` over it. The merge rules: an object merges key by key. A list, a text, a number, and `null` replace the value below. The code in `apps/factory/src/merge.ts` does the merge.
+- A value that `factory.yaml` must set is `null` in `factory.defaults.yaml`, for example `publicUrl` and `gitAuthor`. The error tells "set this value in factory.yaml". `repositories` is an empty list, and the error tells "add at least one repository".
+- The schema of `factory.yaml` in `apps/factory/src/config.ts` has no `.default()`. It only validates the merged values.
+- The section `defaults` gives the values of each item of a list or a map: `defaults.repository`, `defaults.environment`, `defaults.runner`, and `defaults.power` (for a runner that has `power`). A merge of lists cannot do this. `factory.yaml` can change `defaults` too, for example the label of all repositories.
+- The section `pipeline` has the same keys as `.ai-factory/pipeline.yaml`, with no `version`. The schema is `PipelineLayer` in `apps/factory/src/pipeline/schema.ts`.
+- A repository in `factory.yaml` can have its own `pipeline`. Reason: the owner of the factory can change the pipeline of one repository with no commit in that repository.
+- The order of the pipeline layers, from low to high: `pipeline` of `factory.defaults.yaml`, `pipeline` of `factory.yaml`, `pipeline` of the repository in `factory.yaml`, `.ai-factory/pipeline.yaml`. The merge rules are the same.
+- The agent of a step: the step in a higher layer, then `agent` of the repository, then the step in `pipeline` of the factory, then `agent` of the factory. `agent` of the repository is a layer between the factory and the repository.
+- A layer can set `check.maxSeconds` with no `run`. Then a higher layer that sets only `run` gets this time limit. In `.ai-factory/pipeline.yaml`, `check` and `prepare` must have `run`.
+- After the merge, the schema `MergedPipeline` must find each key. A test checks that `factory.defaults.yaml` alone gives a full pipeline.
+- The task keeps the merged pipeline in the database and in the Temporal history. A change of `factory.yaml` does not change a task that runs.
+- `LEGACY_PIPELINE` in `packages/shared/src/pipeline.ts` keeps the values for a task with a saved pipeline from before a setting, for example a task with no `maxPrRounds`. The workflow cannot read the configuration, because a replay must give the same result. Do not change these values. The dashboard uses them for the same tasks.
+- `factory.example.yaml` is removed. `factory.defaults.yaml` has the examples of the settings with no default value as comments (`authProviders`, `secrets`, `environments`, `repositories`, `runners`, `github.apps`). A test reads these comments and loads them as a configuration, so the examples cannot become wrong. The README shows a minimal `factory.yaml`.
+- The constants of the code that are not settings stay in the code. Examples: the heartbeat interval, the activity timeouts and retries, the text limits of the log, the session length, the start timeout of a runner, and the limits of the schema (for example `maxFixRounds` 10 or less).

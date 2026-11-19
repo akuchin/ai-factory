@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import {
-  DEFAULT_MAX_SPEC_CHANGES,
-  type ResolveAction,
-  type SpecProblemAction,
-  type TaskDetailDto,
-} from '@ai-factory/shared';
+import { LEGACY_PIPELINE, type ResolveAction, type SpecProblemAction, type TaskDetailDto } from '@ai-factory/shared';
 import { api } from '../api';
 import { canApprove } from '../auth';
 import { useMe } from '../composables/useMe';
@@ -24,7 +19,7 @@ const { busy, error, run } = useAsyncAction();
 const waiting = computed(() => props.task.state === 'needs_spec_change');
 const open = computed(() => (waiting.value ? (props.task.problems.at(-1) ?? null) : null));
 const past = computed(() => props.task.problems.filter((p) => p.resolvedAt));
-const limit = computed(() => props.task.pipeline?.maxSpecChanges ?? DEFAULT_MAX_SPEC_CHANGES);
+const limit = computed(() => props.task.pipeline?.maxSpecChanges ?? LEGACY_PIPELINE.maxSpecChanges);
 const atLimit = computed(() => props.task.specChanges >= limit.value);
 
 const ACTION: Record<SpecProblemAction, string> = {

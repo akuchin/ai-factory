@@ -11,9 +11,6 @@ export const writesSpec = (role: StepRole) => role === 'spec' || role === 'plan'
  */
 export const MODEL_TIERS = ['x-strong', 'strong', 'base', 'light'] as const;
 export type ModelTier = (typeof MODEL_TIERS)[number];
-/** The level of a step with no level, for example a step of a task from before the levels. */
-export const DEFAULT_MODEL_TIER: ModelTier = 'base';
-
 /**
  * "auto" approves each spec version with no person.
  * "questions" approves a spec version with no open questions. With questions, it waits for the answers
@@ -66,10 +63,10 @@ export interface Pipeline {
   checks: PipelineStep[];
   /**
    * It classifies the remarks of a "Request changes" review before a PR round.
-   * A task from before the triage has no value. The workflow then uses defaultTriageStep().
+   * A task from before the triage has no value. The workflow then uses LEGACY_PIPELINE.triage().
    */
   triage?: PipelineStep;
-  /** The splitter of an epic. A task from before the epics has no value. The workflow then uses defaultPlanStep(). */
+  /** The splitter of an epic. A task from before the epics has no value. The workflow then uses LEGACY_PIPELINE.plan(). */
   plan?: PipelineStep;
   /** A task from before the epics has no value. */
   epic?: EpicSettings;
@@ -119,65 +116,42 @@ export interface EpicSettings {
 export const STORY_PR_MODES = ['on_problem', 'always'] as const;
 export type StoryPrMode = (typeof STORY_PR_MODES)[number];
 
-export const DEFAULT_EPIC_SETTINGS: EpicSettings = {
-  maxParallelStories: 3,
-  storySpecApproval: 'auto',
-  maxConflictRounds: 2,
-  storyPr: 'on_problem',
-  autoSplit: true,
-};
-
-export const DEFAULT_SPEC_PATH = 'docs/specs/{issue}-{slug}.md';
-
 /**
- * For a repository with no pipeline.yaml. docs/PIPELINE.md shows these values. Update it when you change them.
+ * The values for a task with a saved pipeline from before a setting. The workflow cannot read the configuration:
+ * a replay must give the same result. Do not change these values. The defaults of new tasks are in
+ * apps/factory/factory.defaults.yaml.
  */
-export function defaultPipeline(agent: string): Pipeline {
-  return {
-    spec: {
-      name: 'spec',
-      role: 'spec',
-      agent,
-      model: 'strong',
-      state: 'spec_running',
-      maxSeconds: 1800,
-      maxCostUsd: 2,
-    },
-    code: { name: 'code', role: 'code', agent, model: 'base', state: 'coding', maxSeconds: 3600, maxCostUsd: 5 },
-    checks: [
-      { name: 'review', role: 'review', agent, model: 'base', state: 'reviewing', maxSeconds: 1800, maxCostUsd: 2 },
-      { name: 'qa', role: 'qa', agent, model: 'base', state: 'reviewing', maxSeconds: 1800, maxCostUsd: 2 },
-    ],
-    triage: defaultTriageStep(agent),
-    plan: defaultPlanStep(agent),
-    epic: { ...DEFAULT_EPIC_SETTINGS },
-    maxFixRounds: 3,
-    specApproval: 'manual',
-    questionTimeoutMinutes: DEFAULT_QUESTION_TIMEOUT_MINUTES,
-    specPath: DEFAULT_SPEC_PATH,
-    maxSpecChanges: DEFAULT_MAX_SPEC_CHANGES,
-    maxPrRounds: DEFAULT_MAX_PR_ROUNDS,
-    prClosedDays: DEFAULT_PR_CLOSED_DAYS,
-    check: null,
-    prepare: null,
-    source: 'default',
-  };
-}
-
-export function defaultTriageStep(agent: string): PipelineStep {
-  return { name: 'triage', role: 'triage', agent, model: 'light', state: 'coding', maxSeconds: 600, maxCostUsd: 0.5 };
-}
-
-export function defaultPlanStep(agent: string): PipelineStep {
-  return { name: 'plan', role: 'plan', agent, model: 'strong', state: 'spec_running', maxSeconds: 1800, maxCostUsd: 3 };
-}
+export const LEGACY_PIPELINE = {
+  model: 'base' as ModelTier,
+  questionTimeoutMinutes: 180,
+  maxSpecChanges: 3,
+  maxPrRounds: 3,
+  prClosedDays: 14,
+  epic: {
+    maxParallelStories: 3,
+    storySpecApproval: 'auto',
+    maxConflictRounds: 2,
+    storyPr: 'on_problem',
+    autoSplit: true,
+  } as EpicSettings,
+  triage: (agent: string): PipelineStep => ({
+    name: 'triage',
+    role: 'triage',
+    agent,
+    model: 'light',
+    state: 'coding',
+    maxSeconds: 600,
+    maxCostUsd: 0.5,
+  }),
+  plan: (agent: string): PipelineStep => ({
+    name: 'plan',
+    role: 'plan',
+    agent,
+    model: 'strong',
+    state: 'spec_running',
+    maxSeconds: 1800,
+    maxCostUsd: 3,
+  }),
+} as const;
 
 export const PROTECTED_DIRS = ['.ai-factory/', '.github/workflows/'] as const;
-
-export const DEFAULT_MAX_SPEC_CHANGES = 3;
-
-export const DEFAULT_QUESTION_TIMEOUT_MINUTES = 180;
-
-export const DEFAULT_MAX_PR_ROUNDS = 3;
-
-export const DEFAULT_PR_CLOSED_DAYS = 14;

@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Redactor } from '../src/events/log';
-import { AGENT_BASE_IMAGE, AGENT_IDS, agentFor, loadConfig } from '../src/config';
+import { AGENT_IDS, agentFor, loadConfig } from '../src/config';
+import { AGENT_BASE_IMAGE } from './helpers/defaults';
 
 function load(yaml: string, extraEnv: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-config-'));

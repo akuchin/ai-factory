@@ -9,7 +9,7 @@ import {
   type TaskState,
 } from '@ai-factory/shared';
 import { SIMULATED_SHA } from '../agent/simulated';
-import { agentFor } from '../config';
+import { agentFor, pipelineLayers } from '../config';
 import { agentTraits } from '../agent/types';
 import { originRef } from '../git/mirror';
 import { PIPELINE_PATH, specPathFor, tryBuildPipeline } from '../pipeline/load';
@@ -44,7 +44,7 @@ export async function loadPipeline(
   const reader = await github.defaultBranchReader(repo);
   const text = await reader.read(PIPELINE_PATH);
   const built = await tryBuildPipeline(text, {
-    defaultAgent: agentFor(config, repo),
+    layers: pipelineLayers(config, repo),
     agents: Object.keys(agents),
     readFile: reader.read,
     source: text === null ? 'default' : `${PIPELINE_PATH}@${shortSha(reader.sha)}`,

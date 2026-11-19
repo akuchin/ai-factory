@@ -4,13 +4,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { defaultPipeline, type EventBody } from '@ai-factory/shared';
+import type { EventBody } from '@ai-factory/shared';
 import { CopilotCliAgent } from '../src/agent/copilot-cli';
-import { COPILOT_MODELS } from '../src/config';
+
 import { GitMirror } from '../src/git/mirror';
 import { PromptService } from '../src/prompts/service';
 import { DockerRunner } from '../src/runner/docker';
 import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
+import { DEFAULTS, defaultPipeline } from './helpers/defaults';
 
 const FAKE_COPILOT = `#!/bin/sh
 prompt=$(cat)
@@ -56,7 +57,7 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
   beforeAll(() => {
     image = buildFakeCliImage('copilot', FAKE_COPILOT);
     agent = new CopilotCliAgent(
-      { models: COPILOT_MODELS, credentialEnv: ['TEST_COPILOT_SOURCE'], image },
+      { models: DEFAULTS.copilot.models, credentialEnv: ['TEST_COPILOT_SOURCE'], image },
       prompts,
       env,
     );

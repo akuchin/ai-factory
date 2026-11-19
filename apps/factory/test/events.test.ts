@@ -2,12 +2,13 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { defaultPipeline, type RunEvent } from '@ai-factory/shared';
+import type { RunEvent } from '@ai-factory/shared';
 import { LogTail, Redactor, RunEventLog } from '../src/events/log';
 import { SimulatedAgent } from '../src/agent/simulated';
 import { SimulatedRunner } from '../src/runner/simulated';
 import type { Runner } from '../src/runner/types';
 import type { IssueSnapshot } from '../src/agent/types';
+import { defaultPipeline } from './helpers/defaults';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'factory-test-'));
 

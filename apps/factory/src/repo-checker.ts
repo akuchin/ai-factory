@@ -1,4 +1,4 @@
-import { agentFor, type Config } from './config';
+import { type Config, pipelineLayers } from './config';
 import type { Store } from './db/store';
 import type { GitHubClient } from './github/github';
 import { tryBuildPipeline } from './pipeline/load';
@@ -49,7 +49,7 @@ export class RepoChecker {
             r,
             async (text, read) => {
               const built = await tryBuildPipeline(text, {
-                defaultAgent: agentFor(config, r),
+                layers: pipelineLayers(config, r),
                 agents: agentNames,
                 readFile: read,
                 source: 'check',

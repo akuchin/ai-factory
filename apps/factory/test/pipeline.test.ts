@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { splitBlocks } from '@ai-factory/shared';
-import { buildPipeline, PipelineError, slugify, specPathFor, tryBuildPipeline } from '../src/pipeline/load';
+import { agentLayer, buildPipeline, PipelineError, slugify, specPathFor, tryBuildPipeline } from '../src/pipeline/load';
+import { DEFAULTS } from './helpers/defaults';
 import { checkMermaid } from '../src/pipeline/mermaid';
 import { PromptService } from '../src/prompts/service';
 import type { PromptContext } from '../src/prompts/vars';
@@ -10,7 +11,7 @@ const buildPrompt = (c: PromptContext): string => prompts.render(c).text;
 
 const files: Record<string, string> = { '.ai-factory/check.sh': 'cargo test\n', '.ai-factory/prepare.sh': 'npm ci\n' };
 const opts = {
-  defaultAgent: 'simulated',
+  layers: [agentLayer('simulated'), DEFAULTS.pipeline],
   agents: ['simulated', 'claude-code'],
   readFile: async (p: string) => files[p] ?? null,
   source: '.ai-factory/pipeline.yaml@abc1234',
@@ -52,6 +53,39 @@ describe('protected folders and secret names in the pipeline file', () => {
     await expect(
       buildPipeline('version: 1\nsteps:\n  code:\n    secrets: [akamai-edgerc]\n', opts),
     ).resolves.toBeDefined();
+  });
+});
+
+describe('pipeline layers', () => {
+  it('takes each key from the last layer that sets it', async () => {
+    const factory = { specApproval: 'auto' as const, steps: { code: { maxMinutes: 90, maxCostUsd: 8 } } };
+    const repo = { maxFixRounds: 1, steps: { code: { maxCostUsd: 4 } } };
+    const p = await buildPipeline('version: 1\nsteps:\n  code:\n    maxMinutes: 20\n', {
+      ...opts,
+      layers: [...opts.layers, factory, repo],
+    });
+    expect(p.specApproval).toBe('auto');
+    expect(p.maxFixRounds).toBe(1);
+    expect(p.code).toMatchObject({ maxSeconds: 1200, maxCostUsd: 4, model: 'base' });
+    expect(p.spec.maxSeconds).toBe(1800);
+  });
+
+  it('gives a check of a layer the time limit of a lower layer', async () => {
+    const p = await buildPipeline('version: 1\ncheck:\n  run: make test\n', {
+      ...opts,
+      layers: [...opts.layers, { check: { maxSeconds: 120 } }],
+    });
+    expect(p.check).toMatchObject({ source: 'command', maxSeconds: 120 });
+  });
+
+  it('refuses a pipeline file with a check and no run', async () => {
+    await expect(buildPipeline('version: 1\ncheck:\n  maxSeconds: 60\n', opts)).rejects.toThrow(PipelineError);
+  });
+
+  it('refuses a merge that has no value of a key', async () => {
+    await expect(buildPipeline(null, { ...opts, layers: [agentLayer('simulated')] })).rejects.toThrow(
+      /pipeline is not correct/,
+    );
   });
 });
 
