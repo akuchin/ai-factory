@@ -7,7 +7,7 @@ import {
   type ApprovalUser,
   type MermaidError,
   type Pipeline,
-  type PipelineStep,
+  type ResolvedStep,
   type PrReviewDto,
   type PrRoundDto,
   type PrRoute,
@@ -449,10 +449,10 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   /** `step` changes the fields of the code step. */
   const stepInput = (
     role: 'spec' | 'code',
-    step: Partial<PipelineStep> = {},
+    step: Partial<ResolvedStep> = {},
     rest: Partial<StepInput> = {},
   ): StepInput => {
-    const pipeline: Pipeline = defaultPipeline('simulated');
+    const pipeline = defaultPipeline('simulated');
     const base = role === 'spec' ? pipeline.spec : pipeline.code;
     return { taskId: 1, step: { ...base, ...step }, round: 0, findings: [], ...rest };
   };

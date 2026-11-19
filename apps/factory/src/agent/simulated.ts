@@ -1,5 +1,4 @@
 import {
-  LEGACY_PIPELINE,
   type EpicPlan,
   type Finding,
   planGraph,
@@ -193,7 +192,7 @@ export class SimulatedAgent implements Agent {
       outputs: out,
       findings,
       usage,
-      model: this.modelFor(input.step.model ?? LEGACY_PIPELINE.model),
+      model: this.modelFor(input.step.model),
       replies: this.replies(input),
       ...(triage ? { triage } : {}),
       ...(plan ? { plan } : {}),

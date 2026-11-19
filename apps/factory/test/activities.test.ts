@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ActivityCancellationDetails, ApplicationFailure, CancelledFailure } from '@temporalio/common';
-import { type Emit, ZERO_USAGE } from '@ai-factory/shared';
+import { type Emit, LEGACY_PIPELINE, ZERO_USAGE } from '@ai-factory/shared';
 import { SimulatedRunner } from '../src/runner/simulated';
 import { activityEnv, GitEditAgent, ScriptedAgent } from './helpers/activities-env';
 
@@ -26,6 +26,21 @@ describe('runAgentStep', () => {
     expect(t.runs).toHaveLength(1);
     expect(t.runs[0]!.state).toBe('succeeded');
     expect(t.events(t.runs[0]!.id).at(-1)).toMatchObject({ type: 'run.finished', outcome: 'succeeded' });
+  });
+
+  it('uses the legacy model for a step with no model', async () => {
+    const models: unknown[] = [];
+    const t = await open({
+      agents: scripted(async (i) => {
+        models.push(i.step.model);
+        return {};
+      }),
+    });
+    const input = t.stepInput('code', { agent: 'scripted' });
+    const step = { ...input.step, model: undefined } as unknown as typeof input.step;
+    const r = await t.run({ ...input, step });
+    expect(r.outcome).toBe('succeeded');
+    expect(models).toEqual([LEGACY_PIPELINE.model]);
   });
 
   it('R4: the time limit gives the outcome failed, with no throw', async () => {

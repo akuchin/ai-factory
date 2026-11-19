@@ -4,7 +4,7 @@ import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Runtime, DefaultLogger, Worker } from '@temporalio/worker';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
-import type { Finding, Pipeline, TaskState } from '@ai-factory/shared';
+import { type Finding, LEGACY_PIPELINE, type Pipeline, type TaskState } from '@ai-factory/shared';
 import type { StepInput, StepResult } from '../src/temporal/activities';
 import {
   approveSpecSignal,
@@ -716,6 +716,40 @@ describe('taskWorkflow after the PR', () => {
       { pipeline: { triage: undefined } },
     );
     expect(calls.filter((c) => c.step.role === 'triage').map((c) => c.step.model)).toEqual(['light']);
+  });
+
+  it('runs a task with a saved pipeline from before the new settings', async () => {
+    const full = defaultPipeline('simulated');
+    const noModel = <T extends { model?: unknown }>(step: T): T => ({ ...step, model: undefined });
+    const old = {
+      ...full,
+      specApproval: 'auto' as const,
+      spec: noModel(full.spec),
+      code: noModel(full.code),
+      checks: full.checks.map(noModel),
+      triage: undefined,
+      plan: undefined,
+      epic: undefined,
+      maxPrRounds: undefined,
+      prClosedDays: undefined,
+      questionTimeoutMinutes: undefined,
+    } as Pipeline;
+    const { calls, counts } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal(review(7));
+        await waitState('pr_ready', 2);
+      },
+      { pipeline: old },
+    );
+    expect(counts.plan).toBeUndefined();
+    expect(counts.spec).toBe(1);
+    expect(counts.code).toBeGreaterThanOrEqual(1);
+    expect(calls.map((c) => c.step.model)).not.toContain(undefined);
+    for (const c of calls.filter((x) => x.step.role !== 'triage')) expect(c.step.model).toBe(LEGACY_PIPELINE.model);
+    const triage = calls.filter((c) => c.step.role === 'triage').map((c) => c.step);
+    expect(triage).toEqual([LEGACY_PIPELINE.triage(full.code.agent)]);
   });
 
   it('gives the review only to the first code run of the PR round', async () => {

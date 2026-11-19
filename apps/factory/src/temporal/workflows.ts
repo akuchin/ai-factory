@@ -19,11 +19,12 @@ import {
 } from '@temporalio/workflow';
 import {
   type ApprovalUser,
-  LEGACY_PIPELINE,
   type EpicPlan,
   type Finding,
   type Pipeline,
-  type PipelineStep,
+  type ResolvedPipeline,
+  type ResolvedStep,
+  resolvePipeline,
   type PrRoute,
   type PrRouteOverride,
   readyStories,
@@ -117,7 +118,7 @@ const {
 const TRIAGE_PATCH = 'pr-triage';
 const EPIC_FINAL_SYNC_PATCH = 'epic-final-sync';
 
-function agentStep(step: PipelineStep, check: Pipeline['check']) {
+function agentStep(step: ResolvedStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
   return proxyActivities<Activities>({
     // The agent stops itself at maxSeconds. This timeout is the last guard.
@@ -214,7 +215,7 @@ function createRuntime(taskId: number) {
   }
 
   /** A code run with the outcome "blocked" is a result, not a failure. */
-  async function phase(steps: PipelineStep[], extras: StepExtras = {}): Promise<StepResult[]> {
+  async function phase(steps: ResolvedStep[], extras: StepExtras = {}): Promise<StepResult[]> {
     const first = steps[0];
     if (!first) throw new Error('A phase needs at least one step.');
     const stepName = steps.map((s) => s.name).join('+');
@@ -275,7 +276,7 @@ function createRuntime(taskId: number) {
     }
   }
 
-  async function runOne(step: PipelineStep, extras: StepExtras = {}): Promise<StepResult> {
+  async function runOne(step: ResolvedStep, extras: StepExtras = {}): Promise<StepResult> {
     const [r] = await phase([step], extras);
     if (!r) throw new Error(`The step ${step.name} returned no result.`);
     return r;
@@ -293,10 +294,10 @@ function createRuntime(taskId: number) {
     }
   }
 
-  async function loadTaskPipeline(): Promise<Pipeline> {
+  async function loadTaskPipeline(): Promise<ResolvedPipeline> {
     for (;;) {
       const loaded = await loadPipeline({ taskId });
-      if (loaded.ok) return loaded.pipeline;
+      if (loaded.ok) return resolvePipeline(loaded.pipeline);
       await setState('failed', 'pipeline', { error: loaded.error });
       await waitRetry();
     }
@@ -304,9 +305,9 @@ function createRuntime(taskId: number) {
 
   /** The plan of an epic uses the same review: the plan step writes a spec version. */
   async function specStage(
-    pipeline: Pipeline,
+    pipeline: ResolvedPipeline,
     firstMode: SpecMode,
-    step: PipelineStep = pipeline.spec,
+    step: ResolvedStep = pipeline.spec,
     instruction: string | null = null,
     /** The split check of a task already wrote the first plan version. */
     first: StepResult | null = null,
@@ -337,7 +338,7 @@ function createRuntime(taskId: number) {
       rt.changesRequested = false;
       rt.reviewVersion = version;
       const questions = r.openQuestions ?? 0;
-      const timeoutMinutes = pipeline.questionTimeoutMinutes ?? LEGACY_PIPELINE.questionTimeoutMinutes;
+      const timeoutMinutes = pipeline.questionTimeoutMinutes;
       const timed = questionsMode && clean && questions > 0 && timeoutMinutes > 0;
       await setState('spec_review', step.role === 'plan' ? 'plan' : 'spec', {
         note: timed
@@ -360,11 +361,13 @@ function createRuntime(taskId: number) {
   }
 
   /** The override "spec" needs no triage: the spec agent reads all remarks. */
-  async function triagePrRound(pipeline: Pipeline, override: PrRouteOverride | null | undefined): Promise<PrRoute> {
+  async function triagePrRound(
+    pipeline: ResolvedPipeline,
+    override: PrRouteOverride | null | undefined,
+  ): Promise<PrRoute> {
     if (!patched(TRIAGE_PATCH)) return 'code';
     if (override === 'spec') return 'spec';
-    // A task from before the triage has no triage step in its pipeline.
-    const r = await runOne(pipeline.triage ?? LEGACY_PIPELINE.triage(pipeline.code.agent));
+    const r = await runOne(pipeline.triage);
     return r.prRoute ?? 'code';
   }
 
@@ -388,7 +391,7 @@ function createRuntime(taskId: number) {
    * `first`: the PR step found the PR merged or closed during a PR round.
    */
   async function followPr(
-    pipeline: Pipeline,
+    pipeline: ResolvedPipeline,
     note: string,
     first: PrEvent | null,
   ): Promise<{ end: 'merged' | 'closed' } | { reviewIds: number[] }> {
@@ -407,7 +410,7 @@ function createRuntime(taskId: number) {
         await setState('merged', null, { note: 'The PR is merged.' });
         return { end: 'merged' };
       }
-      const days = pipeline.prClosedDays ?? LEGACY_PIPELINE.prClosedDays;
+      const days = pipeline.prClosedDays;
       await setState('pr_closed', null, {
         note: `The PR is closed with no merge. To continue, reopen it in ${days} days and select "Request changes".`,
       });
@@ -425,8 +428,8 @@ function createRuntime(taskId: number) {
   }
 
   /** Returns false at the limit of PR rounds until "Retry". The caller then starts the next round. */
-  async function nextPrRound(pipeline: Pipeline, reviewIds: number[]): Promise<void> {
-    const maxPrRounds = pipeline.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds;
+  async function nextPrRound(pipeline: ResolvedPipeline, reviewIds: number[]): Promise<void> {
+    const maxPrRounds = pipeline.maxPrRounds;
     if (rt.prRound >= maxPrRounds) {
       await setState('failed', 'pr', {
         error: `A new "Request changes" review came at the limit of PR rounds (${maxPrRounds}). "Retry" gives one more PR round.`,
@@ -478,13 +481,13 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
   try {
     await setState('queued', null);
     const pipeline = await w.loadTaskPipeline();
-    const specPipeline: Pipeline = input.story
-      ? { ...pipeline, specApproval: pipeline.epic?.storySpecApproval ?? LEGACY_PIPELINE.epic.storySpecApproval }
+    const specPipeline: ResolvedPipeline = input.story
+      ? { ...pipeline, specApproval: pipeline.epic.storySpecApproval }
       : pipeline;
-    const maxConflictRounds = pipeline.epic?.maxConflictRounds ?? LEGACY_PIPELINE.epic.maxConflictRounds;
+    const maxConflictRounds = pipeline.epic.maxConflictRounds;
 
-    if (pipeline.epic?.autoSplit && !input.story) {
-      const split = await runOne(pipeline.plan ?? LEGACY_PIPELINE.plan(pipeline.spec.agent), { specMode: 'split' });
+    if (pipeline.epic.autoSplit && !input.story) {
+      const split = await runOne(pipeline.plan, { specMode: 'split' });
       if ((split.planStories ?? 1) > 1) {
         await makeEpic({ taskId });
         const r = await runEpic(w, taskId, pipeline, split);
@@ -594,7 +597,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         prRounds: rt.prRound,
       });
       // A story with no PR: the factory merges its branch. A draft story gets a PR and waits for a person.
-      const noPr = input.story && !draft && (pipeline.epic?.storyPr ?? LEGACY_PIPELINE.epic.storyPr) === 'on_problem';
+      const noPr = input.story && !draft && pipeline.epic.storyPr === 'on_problem';
       const pr = noPr ? { note: '', ended: undefined } : await w.publishPr(draft, allFindings);
 
       if (input.story && !draft && !pr.ended) {
@@ -687,7 +690,7 @@ type Runtime = ReturnType<typeof createRuntime>;
 async function runEpic(
   w: Runtime,
   taskId: number,
-  pipeline: Pipeline,
+  pipeline: ResolvedPipeline,
   first: StepResult | null,
 ): Promise<EpicWorkflowResult> {
   const { rt, setState, waitFor, guarded } = w;
@@ -744,9 +747,9 @@ async function runEpic(
   }
 
   try {
-    const planStep = pipeline.plan ?? LEGACY_PIPELINE.plan(pipeline.spec.agent);
-    const settings = pipeline.epic ?? LEGACY_PIPELINE.epic;
-    const planPipeline: Pipeline = { ...pipeline, specApproval: 'manual' };
+    const planStep = pipeline.plan;
+    const settings = pipeline.epic;
+    const planPipeline: ResolvedPipeline = { ...pipeline, specApproval: 'manual' };
 
     const applyPlan = async (version: number, user: ApprovalUser | null) => {
       const started = await guarded('epic', () => startEpic({ taskId, version, user }));

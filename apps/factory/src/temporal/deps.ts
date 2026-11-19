@@ -1,5 +1,5 @@
 import { ApplicationFailure } from '@temporalio/common';
-import type { Finding, PipelineCheck, PipelineStep, PrRoute, RunOutcome } from '@ai-factory/shared';
+import type { Finding, PipelineCheck, PrRoute, ResolvedStep, RunOutcome } from '@ai-factory/shared';
 import type { Agent } from '../agent/types';
 import type { Config } from '../config';
 import type { Store } from '../db/store';
@@ -35,7 +35,7 @@ export type SpecMode = 'new' | 'revise' | 'problem' | 'pr_feedback' | 'replan' |
 
 export interface StepInput {
   taskId: number;
-  step: PipelineStep;
+  step: ResolvedStep;
   round: number;
   /** 0 before the first "Request changes" review of the PR. */
   prRound?: number;

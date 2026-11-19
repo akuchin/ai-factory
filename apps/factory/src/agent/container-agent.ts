@@ -1,5 +1,4 @@
 import {
-  LEGACY_PIPELINE,
   FINDING_SEVERITIES,
   type Emit,
   type Finding,
@@ -432,7 +431,7 @@ export abstract class ContainerAgent implements Agent {
     session: AgentRunSession,
   ): Promise<{ exitCode: number }> {
     const { runner, workspace, emit, signal } = session.ctx;
-    const model = this.modelFor(input.step.model ?? LEGACY_PIPELINE.model);
+    const model = this.modelFor(input.step.model);
     const quoted = this.command(input, model).map(shQuote).join(' ');
     emit('agent', {
       type: 'message',

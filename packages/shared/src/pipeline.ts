@@ -25,7 +25,8 @@ export interface PipelineStep {
   role: StepRole;
   /** The agent ID, for example "simulated", "claude-code", or "copilot-cli". */
   agent: string;
-  model: ModelTier;
+  /** A saved step of a task from before the model levels has no value. resolveStep() sets it. */
+  model?: ModelTier;
   /** The task state while the step runs. */
   state: TaskState;
   maxSeconds: number;
@@ -63,13 +64,13 @@ export interface Pipeline {
   checks: PipelineStep[];
   /**
    * It classifies the remarks of a "Request changes" review before a PR round.
-   * A task from before the triage has no value. The workflow then uses LEGACY_PIPELINE.triage().
+   * A task from before the triage has no value. resolvePipeline() then sets LEGACY_PIPELINE.triage().
    */
   triage?: PipelineStep;
-  /** The splitter of an epic. A task from before the epics has no value. The workflow then uses LEGACY_PIPELINE.plan(). */
+  /** The splitter of an epic. A task from before the epics has no value. resolvePipeline() then sets LEGACY_PIPELINE.plan(). */
   plan?: PipelineStep;
-  /** A task from before the epics has no value. */
-  epic?: EpicSettings;
+  /** A task from before the epics has no value. The first epic version saved only some fields. */
+  epic?: Partial<EpicSettings>;
   maxFixRounds: number;
   specApproval: SpecApprovalMode;
   /**
@@ -153,5 +154,46 @@ export const LEGACY_PIPELINE = {
     maxCostUsd: 3,
   }),
 } as const;
+
+export type ResolvedStep = PipelineStep & { model: ModelTier };
+
+export interface ResolvedPipeline
+  extends Omit<
+    Pipeline,
+    'spec' | 'code' | 'checks' | 'triage' | 'plan' | 'epic' | 'questionTimeoutMinutes' | 'maxPrRounds' | 'prClosedDays'
+  > {
+  spec: ResolvedStep;
+  code: ResolvedStep;
+  checks: ResolvedStep[];
+  triage: ResolvedStep;
+  plan: ResolvedStep;
+  epic: EpicSettings;
+  questionTimeoutMinutes: number;
+  maxPrRounds: number;
+  prClosedDays: number;
+}
+
+export const resolveStep = (s: PipelineStep): ResolvedStep => ({ ...s, model: s.model ?? LEGACY_PIPELINE.model });
+
+/** Pure: the workflow calls it, and a replay must give the same result. */
+export function resolvePipeline(p: Pipeline): ResolvedPipeline {
+  return {
+    ...p,
+    spec: resolveStep(p.spec),
+    code: resolveStep(p.code),
+    checks: p.checks.map(resolveStep),
+    triage: resolveStep(p.triage ?? LEGACY_PIPELINE.triage(p.code.agent)),
+    plan: resolveStep(p.plan ?? LEGACY_PIPELINE.plan(p.spec.agent)),
+    epic: {
+      ...LEGACY_PIPELINE.epic,
+      // The workflow did not split a task with no autoSplit value, so the old table value (true) does not apply.
+      autoSplit: false,
+      ...p.epic,
+    },
+    questionTimeoutMinutes: p.questionTimeoutMinutes ?? LEGACY_PIPELINE.questionTimeoutMinutes,
+    maxPrRounds: p.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds,
+    prClosedDays: p.prClosedDays ?? LEGACY_PIPELINE.prClosedDays,
+  };
+}
 
 export const PROTECTED_DIRS = ['.ai-factory/', '.github/workflows/'] as const;

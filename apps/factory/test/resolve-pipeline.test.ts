@@ -1,0 +1,72 @@
+import { LEGACY_PIPELINE, type Pipeline, resolvePipeline, resolveStep } from '@ai-factory/shared';
+import { describe, expect, it } from 'vitest';
+import { defaultPipeline } from './helpers/defaults';
+
+const full = () => defaultPipeline('simulated') as Pipeline;
+
+describe('resolvePipeline', () => {
+  it('sets the triage step of an old pipeline', () => {
+    const p = { ...full(), triage: undefined };
+    expect(resolvePipeline(p).triage).toEqual(LEGACY_PIPELINE.triage(p.code.agent));
+  });
+
+  it('sets the plan step of an old pipeline', () => {
+    const p = { ...full(), plan: undefined };
+    expect(resolvePipeline(p).plan).toEqual(LEGACY_PIPELINE.plan(p.spec.agent));
+  });
+
+  it('sets the epic settings, with no automatic split', () => {
+    const p = { ...full(), epic: undefined };
+    expect(resolvePipeline(p).epic).toEqual({ ...LEGACY_PIPELINE.epic, autoSplit: false });
+  });
+
+  it('keeps the values of the first epic version', () => {
+    const epic = { maxParallelStories: 5, storySpecApproval: 'manual' as const, maxConflictRounds: 7 };
+    const r = resolvePipeline({ ...full(), epic });
+    expect(r.epic).toEqual({ ...epic, storyPr: LEGACY_PIPELINE.epic.storyPr, autoSplit: false });
+  });
+
+  it('sets the missing limits', () => {
+    const r = resolvePipeline({
+      ...full(),
+      questionTimeoutMinutes: undefined,
+      maxPrRounds: undefined,
+      prClosedDays: undefined,
+    });
+    expect([r.questionTimeoutMinutes, r.maxPrRounds, r.prClosedDays]).toEqual([
+      LEGACY_PIPELINE.questionTimeoutMinutes,
+      LEGACY_PIPELINE.maxPrRounds,
+      LEGACY_PIPELINE.prClosedDays,
+    ]);
+  });
+
+  it('sets the model of each step', () => {
+    const f = full();
+    const bare = <T extends object>(s: T): T => ({ ...s, model: undefined });
+    const r = resolvePipeline({
+      ...f,
+      spec: bare(f.spec),
+      code: bare(f.code),
+      checks: f.checks.map(bare),
+      triage: bare(f.triage!),
+      plan: bare(f.plan!),
+    });
+    const steps = [r.spec, r.code, ...r.checks, r.triage, r.plan];
+    expect(steps.map((s) => s.model)).toEqual(steps.map(() => LEGACY_PIPELINE.model));
+  });
+
+  it('gives an equal pipeline for a full pipeline and does not change the input', () => {
+    const p = full();
+    const copy = structuredClone(p);
+    expect(resolvePipeline(p)).toEqual(p);
+    expect(p).toEqual(copy);
+  });
+});
+
+describe('resolveStep', () => {
+  it('keeps a model and sets a missing one', () => {
+    const s = full().code;
+    expect(resolveStep({ ...s, model: 'x-strong' }).model).toBe('x-strong');
+    expect(resolveStep({ ...s, model: undefined }).model).toBe(LEGACY_PIPELINE.model);
+  });
+});

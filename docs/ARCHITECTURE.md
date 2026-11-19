@@ -180,6 +180,7 @@ Notes:
 - **Cancel** moves each state that is not final to `cancelled`. The diagram does not show these transitions.
 - The review step and the QA step run at the same time in the state `reviewing`.
 - The limits `maxFixRounds` and `maxSpecChanges` come from the pipeline. See `docs/PIPELINE.md`.
+- The workflow resolves the saved pipeline with `resolvePipeline()` (`packages/shared/src/pipeline.ts`). The result has all values, also for a task that was saved before a setting existed. The agent step resolves its step with `resolveStep()`, because Temporal can retry an old activity with an old input.
 
 ### Actions of a person
 

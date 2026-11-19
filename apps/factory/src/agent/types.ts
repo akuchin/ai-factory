@@ -3,7 +3,7 @@ import {
   type EventBody,
   type Finding,
   type ModelTier,
-  type PipelineStep,
+  type ResolvedStep,
   type RunOutcome,
   type RunState,
   type Usage,
@@ -47,7 +47,7 @@ export interface WithCheckoutInput {
 export interface AgentInput {
   taskId: number;
   runId: string;
-  step: PipelineStep;
+  step: ResolvedStep;
   /** The fix round. 0 is the first code step. */
   round: number;
   /** From 1. */

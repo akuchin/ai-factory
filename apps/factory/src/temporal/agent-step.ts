@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { LEGACY_PIPELINE, type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
+import { type PipelineCheck, resolveStep, ZERO_USAGE } from '@ai-factory/shared';
 import { type Agent, type AgentInput, type AgentResult, agentTraits } from '../agent/types';
 import { STOPPED_RUN_ERROR } from '../db/store';
 import { branchOf } from '../domain/branches';
@@ -174,7 +174,9 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
 export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepResult> {
   const { config, store, agents, redactor } = deps;
   const ctx = Context.current();
-  const { taskId, step, round } = input;
+  const { taskId, round } = input;
+  // A retry of an activity that an old workflow scheduled reads the old input, which can have a step with no model.
+  const step = resolveStep(input.step);
 
   const task = await requireTask(store, taskId);
   const repo = repoOf(config, task.repo);
@@ -191,8 +193,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
   const logPath = runLogPath(config.dataDir, taskId, runId);
   const events = new RunEventLog(logPath, taskId, runId, redactor);
   const attemptNumber = previousOutcomes.length + 1;
-  // A task from before the model levels has steps with no level.
-  const modelTier = step.model ?? LEGACY_PIPELINE.model;
+  const modelTier = step.model;
   const model = agent.modelFor(modelTier);
   await store.startRun({
     id: runId,
