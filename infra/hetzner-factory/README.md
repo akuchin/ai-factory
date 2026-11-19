@@ -83,8 +83,10 @@ Use the Hetzner Firewall, not `ufw`. Docker writes its own iptables rules, and `
 The dashboard and the Temporal UI listen only on `127.0.0.1` of the server. Open them through an SSH tunnel. The tunnel uses the ports 18080 and 18233, so a local test factory can use 8080 and 8233 at the same time:
 
 ```sh
-ssh -N -L 18080:127.0.0.1:8080 -L 18233:127.0.0.1:8233 factory@<server-ip>
+TUNNEL_SSH_HOST=factory@<server-ip> pnpm tunnel:up   # also tunnel:down and tunnel:status
 ```
+
+`TUNNEL_DASHBOARD_PORT` and `TUNNEL_TEMPORAL_PORT` change the local ports. The log is in `data/tunnel/ssh.log`.
 
 Then open `http://localhost:18233` for the Temporal UI. For the dashboard at the `https://` address of `publicUrl` in the `factory.yaml` of the server, start Caddy on your machine (see "HTTPS with a domain name on this host" in the main README):
 
