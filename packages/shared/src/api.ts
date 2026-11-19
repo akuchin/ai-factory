@@ -108,6 +108,10 @@ export interface SpecCommentDto {
   blockId: string;
   blockText: string;
   body: string;
+  /** The Russian text that the person wrote. Null: the comment has one text only. */
+  bodyOriginal: string | null;
+  /** False: `body` is still Russian, because the translation failed. */
+  translated: boolean;
   /** "you" in the login mode "none", or "factory" for an automatic comment. */
   author: string;
   state: SpecCommentState;
@@ -397,6 +401,16 @@ export interface NewCommentRequest {
   version: number;
   blockId: string;
   body: string;
+  bodyOriginal?: string;
+  translated?: boolean;
+}
+
+export interface TranslateCommentRequest {
+  text: string;
+}
+
+export interface TranslateCommentResponse {
+  text: string;
 }
 
 export interface AnswerQuestionsRequest {

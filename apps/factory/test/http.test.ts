@@ -275,6 +275,67 @@ describe('task routes', () => {
     expect(ok.json()).toMatchObject({ taskId: 1, body: 'hi', author: 'you' });
   });
 
+  describe('comment translation', () => {
+    const translate = (a: Awaited<ReturnType<typeof setup>['app']>, text: unknown) =>
+      post(a, '/api/tasks/1/comments/translate', { text });
+
+    it('translates and saves nothing', async () => {
+      const added: unknown[] = [];
+      const a = await setup({
+        translator: new SimTranslator(),
+        store: {
+          addComment: async (c) => {
+            added.push(c);
+            return commentRow();
+          },
+        },
+      }).app;
+      const res = await translate(a, ' Привет ');
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ text: '[en] Привет' });
+      expect(added).toEqual([]);
+    });
+
+    it('answers 502, 503, 409, and 400', async () => {
+      const a = await setup({ translator: new SimTranslator() }).app;
+      const bad = await translate(a, 'x sim:translation-fail');
+      expect(bad.statusCode).toBe(502);
+      expect(bad.json().error).toContain('translation');
+      expect((await translate(a, '   ')).statusCode).toBe(400);
+      expect((await translate(a, 5)).statusCode).toBe(400);
+      expect((await translate(await setup({ translator: null }).app, 'x')).statusCode).toBe(503);
+      const empty = { translateBlocks: async () => [], translateComment: async () => ' ', model: 'x' };
+      expect((await translate(await setup({ translator: empty }).app, 'x')).statusCode).toBe(502);
+      const other = await setup({ translator: new SimTranslator(), task: { state: 'coding' } }).app;
+      expect((await translate(other, 'x')).statusCode).toBe(409);
+    });
+
+    it('saves the two texts and checks translated = false', async () => {
+      const added: { body: string; bodyOriginal: string | null; translated: boolean }[] = [];
+      const a = await setup({
+        store: {
+          addComment: async (c) => {
+            added.push(c as never);
+            return commentRow({ ...c });
+          },
+        },
+      }).app;
+      const ok = await post(a, '/api/tasks/1/comments', { version: 2, body: 'Hi', bodyOriginal: ' Привет ' });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json()).toMatchObject({ body: 'Hi', bodyOriginal: 'Привет', translated: true });
+      const noOriginal = await post(a, '/api/tasks/1/comments', { version: 2, body: 'Привет', translated: false });
+      expect(noOriginal.statusCode).toBe(400);
+      const ru = await post(a, '/api/tasks/1/comments', {
+        version: 2,
+        body: 'Привет',
+        bodyOriginal: 'Привет',
+        translated: false,
+      });
+      expect(ru.statusCode).toBe(200);
+      expect(added.at(-1)).toMatchObject({ bodyOriginal: 'Привет', translated: false });
+    });
+  });
+
   it('checks the version to approve (R7)', async () => {
     const { app, signals } = setup();
     const a = await app;

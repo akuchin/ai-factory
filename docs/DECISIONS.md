@@ -133,7 +133,11 @@ The factory checks the Mermaid syntax before it saves a spec version. If a diagr
 - In the RU mode, the dashboard reads the translations of the shown version and shows the Russian text in place of each text block, agent reply, and question with its options. The block identity, the line range, and the comments stay those of the English block, so a comment has the same `blockId` in the two modes.
 - A text block with no translation shows English with the mark `EN`. `code` and `mermaid` blocks are always English and have no mark.
 - The Changes view is always English and does not read translations.
-- The dashboard does not translate the comment body, the quote of the block, the own answer of a person, and the labels of the page.
+- The dashboard does not translate the quote of the block, the own answer of a person, and the labels of the page.
+- A new comment in the RU mode is translated before it is saved: "Add comment" calls `POST /api/tasks/:id/comments/translate` (`{ text }` gives `{ text }`, the result of `translateComment(text, 'ru', 'en')`). The endpoint saves nothing. It gives 503 with no translator and 502 when the translator fails or gives an empty text. The person corrects the English text and saves: `body` is English and `bodyOriginal` is the Russian text. The RU mode shows `bodyOriginal`.
+- When the translation fails, the person can save the Russian text: `body` = `bodyOriginal` = Russian and `translated = false`. The comment shows the mark "not translated". With `claude-code` or `copilot-cli` there is no translator yet, so each RU comment is saved this way.
+- The second attempt: in a `revise` or `replan` spec run, `collectInputs()` translates each open comment with `translated = false` just before it reads the comments. On success, the store sets the English `body` and `translated = true` (only for a row that still has `translated = false`). On failure, the comment stays Russian, the factory writes a warn log line, and the run continues. No new activity and no workflow patch are necessary. The agent never gets `bodyOriginal` or `translated`.
+- The comment translations are not in the cache `spec_translations`.
 - A failed request shows English and an error line. The review actions stay available.
 
 ### Runners

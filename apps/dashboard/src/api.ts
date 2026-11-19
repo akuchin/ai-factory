@@ -8,6 +8,8 @@ import type {
   ResolveAction,
   RunnerDto,
   SpecCommentDto,
+  TranslateCommentRequest,
+  TranslateCommentResponse,
   SpecTranslationDto,
   StreamMessage,
   TaskDetailDto,
@@ -46,6 +48,10 @@ export const api = {
   retry: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/retry`),
   cancel: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/cancel`),
   addComment: (id: number, c: NewCommentRequest) => request<SpecCommentDto>('POST', `/api/tasks/${id}/comments`, c),
+  translateComment: (id: number, text: string) =>
+    request<TranslateCommentResponse>('POST', `/api/tasks/${id}/comments/translate`, {
+      text,
+    } satisfies TranslateCommentRequest),
   removeComment: (id: number, commentId: number) => request<OkDto>('DELETE', `/api/tasks/${id}/comments/${commentId}`),
   resolveComment: (id: number, commentId: number) =>
     request<OkDto>('POST', `/api/tasks/${id}/comments/${commentId}/resolve`),

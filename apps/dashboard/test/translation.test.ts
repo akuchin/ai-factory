@@ -1,6 +1,6 @@
 import { splitBlocks, textHash } from '@ai-factory/shared';
 import { describe, expect, it } from 'vitest';
-import { blockView, translated } from '../src/translation';
+import { blockView, commentBody, translated } from '../src/translation';
 
 const [para, code, diagram] = splitBlocks(
   'Hello world\n\n```ts\nlet a = 1;\n```\n\n```mermaid\ngraph TD\n  A-->B\n```\n',
@@ -52,5 +52,19 @@ describe('translated', () => {
   it('gives the text when the hash is missing or the map is null', () => {
     expect(translated('Reply', {})).toBe('Reply');
     expect(translated('Reply', null)).toBe('Reply');
+  });
+});
+
+describe('commentBody', () => {
+  it('shows the Russian original in the RU mode and the English body in the EN mode', () => {
+    const c = { body: 'Hello', bodyOriginal: 'Привет' };
+    expect(commentBody(c, 'ru')).toBe('Привет');
+    expect(commentBody(c, 'en')).toBe('Hello');
+  });
+
+  it('shows the body of an old comment in both modes', () => {
+    const c = { body: 'Old', bodyOriginal: null };
+    expect(commentBody(c, 'ru')).toBe('Old');
+    expect(commentBody(c, 'en')).toBe('Old');
   });
 });

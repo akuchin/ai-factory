@@ -1,4 +1,5 @@
-import { textHash, type SpecBlock } from '@ai-factory/shared';
+import { textHash, type SpecBlock, type SpecCommentDto } from '@ai-factory/shared';
+import type { SpecLang } from './storage';
 
 export type Translations = Record<string, string>;
 
@@ -17,4 +18,8 @@ export function blockView(
 // The factory hashes the full untrimmed text of a reply or a question.
 export function translated(text: string, translations: Translations | null): string {
   return translations?.[textHash(text)] ?? text;
+}
+
+export function commentBody(c: Pick<SpecCommentDto, 'body' | 'bodyOriginal'>, lang: SpecLang): string {
+  return lang === 'en' ? c.body : (c.bodyOriginal ?? c.body);
 }

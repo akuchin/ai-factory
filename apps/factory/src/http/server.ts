@@ -29,7 +29,14 @@ import { type Action, type User, NONE_USER, authMode, can } from './access';
 import { requestUser, setupAuth } from './auth';
 import { toTaskDto } from './dto';
 import { epicDetail, storyDetail } from './epic';
-import { AnswerQuestionsBody, ApproveSpecBody, EpicActionBody, NewCommentBody, ResolveProblemBody } from './bodies';
+import {
+  AnswerQuestionsBody,
+  ApproveSpecBody,
+  EpicActionBody,
+  NewCommentBody,
+  ResolveProblemBody,
+  TranslateCommentBody,
+} from './bodies';
 import { checkAnswers, checkNewComment } from './comments';
 import { parseId, parseUuid } from './params';
 import { LogTail } from '../events/log';
@@ -376,6 +383,26 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       const checked = await checkNewComment(parsed.data, (v) => store.getSpecVersion(task.id, v));
       if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
       return { ...(await store.addComment({ taskId: task.id, ...checked.comment, ...authorOf(req) })), mine: true };
+    }),
+  );
+
+  app.post(
+    '/api/tasks/:id/comments/translate',
+    withTask('view', async (task, req, reply) => {
+      if (task.state !== 'spec_review') return reply.code(409).send({ error: COMMENTS_ONLY_IN_REVIEW });
+      const parsed = TranslateCommentBody.safeParse(req.body ?? {});
+      if (!parsed.success) return badBody(reply, parsed.error);
+      const text = parsed.data.text.trim();
+      if (!text) return reply.code(400).send({ error: 'Write the comment text.' });
+      if (!translator) return reply.code(503).send({ error: 'The factory has no translator.' });
+      try {
+        const english = (await translator.translateComment(text, 'ru', 'en')).trim();
+        if (!english) throw new Error('The translator returned an empty text.');
+        return { text: english };
+      } catch (err) {
+        log('http', `Translation of a comment of task ${task.id} failed: ${errorMessage(err)}`);
+        return reply.code(502).send({ error: `The translation failed: ${errorMessage(err)}` });
+      }
     }),
   );
 

@@ -9,7 +9,11 @@ export const NewCommentBody = z.object({
   version: Version,
   body: z.string().max(MAX_TEXT),
   blockId: z.string().optional(),
+  bodyOriginal: z.string().max(MAX_TEXT).optional(),
+  translated: z.boolean().optional(),
 });
+
+export const TranslateCommentBody = z.object({ text: z.string().max(MAX_TEXT) });
 
 export const ApproveSpecBody = z.object({ version: Version });
 

@@ -13,9 +13,33 @@ const getSpec = async (v: number) => (v === 1 ? { content } : null);
 describe('checkNewComment', () => {
   it('saves a comment without blockId as a general comment (R1)', async () => {
     const r = await checkNewComment({ version: 1, body: ' Scope is too wide. ' }, getSpec);
-    expect(r).toEqual({ ok: true, comment: { version: 1, blockId: '', blockText: '', body: 'Scope is too wide.' } });
+    expect(r).toEqual({
+      ok: true,
+      comment: {
+        version: 1,
+        blockId: '',
+        blockText: '',
+        body: 'Scope is too wide.',
+        bodyOriginal: null,
+        translated: true,
+      },
+    });
     const r2 = await checkNewComment({ version: 1, blockId: '', body: 'x' }, getSpec);
     expect(r2.ok && isGeneralComment(r2.comment)).toBe(true);
+  });
+
+  it('keeps the English block text and the original text (R5)', async () => {
+    const r = await checkNewComment({ version: 1, blockId: 'nope', body: 'x', bodyOriginal: 'я' }, getSpec);
+    expect(r.ok).toBe(false);
+    const id = splitBlocks(content)[0]?.id ?? '';
+    const ok = await checkNewComment({ version: 1, blockId: id, body: 'Hi', bodyOriginal: ' Привет ' }, getSpec);
+    expect(ok).toMatchObject({
+      ok: true,
+      comment: { blockText: splitBlocks(content)[0]?.text, body: 'Hi', bodyOriginal: 'Привет', translated: true },
+    });
+    expect(
+      await checkNewComment({ version: 1, body: 'x', translated: false, bodyOriginal: ' ' }, getSpec),
+    ).toMatchObject({ ok: false, status: 400 });
   });
 
   it('refuses an empty text (R2)', async () => {
@@ -93,8 +117,22 @@ describe('checkAnswers', () => {
     if (!r.ok) throw new Error(r.error);
     expect(r.allRecommended).toBe(false);
     expect(r.comments).toEqual([
-      { version: 3, blockId: '', blockText: '', body: 'Answer to the question "Which format?": YAML' },
-      { version: 3, blockId: '', blockText: '', body: 'Answer to the question "Keep the flag?": Only for old clients' },
+      {
+        version: 3,
+        blockId: '',
+        blockText: '',
+        bodyOriginal: null,
+        translated: true,
+        body: 'Answer to the question "Which format?": YAML',
+      },
+      {
+        version: 3,
+        blockId: '',
+        blockText: '',
+        bodyOriginal: null,
+        translated: true,
+        body: 'Answer to the question "Keep the flag?": Only for old clients',
+      },
     ]);
   });
 
