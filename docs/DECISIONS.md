@@ -189,7 +189,7 @@ The board has two views. A switch at the top of the board selects the view. The 
 
 - "Inbox" is the default view. It has three sections:
   1. "Needs you": the tasks in `spec_review`, `needs_spec_change`, `failed` and `stopped`. Each card shows the reason and the next action ("Review spec", "Decide", "Retry").
-  2. "In progress": four lanes, "Queued", "Spec", "Coding" and "Review & QA". The cards are small. A live task shows its run time and cost.
+  2. "In progress": four columns, "Queued", "Spec", "Coding" and "Review & QA". The cards are small. A live task shows its run time and cost. A switch "Group by epic | Flat" selects the layout. The browser keeps the choice (`board.inbox.group`). "Group by epic" is the default: each unfinished epic has a horizontal lane, and a gray "Tasks" lane follows with the usual tasks. A story card shows the story key as its main label. The epic has a card only when it does its own work (the plan), not in the phase of its stories. A story that waits for a person also shows in its lane, with a colored border, and stays in "Needs you" with its actions. A lane opens on load when the epic or a story runs or needs a person. "Flat" is the old board.
   3. "Done": a table of the tasks in `pr_ready`, `pr_closed` and `merged`. The table shows a State column with the state badge. When the note has more data than the state, an info mark shows the note as a tooltip. The table shows 5 rows first. The cancelled tasks are hidden. A check box shows them.
 - "Table" shows all tasks in one list. Filter tabs select a group: "All", "Needs you", "In progress", "Done", "Cancelled". Each row shows the pipeline stage as a bar with 6 parts and one action button. The tasks that wait for a person are at the top.
 

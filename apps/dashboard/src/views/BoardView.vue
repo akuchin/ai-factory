@@ -30,12 +30,15 @@ import StateBadge from '../components/StateBadge.vue';
 import PrLinks from '../components/PrLinks.vue';
 import EpicToggle from '../components/EpicToggle.vue';
 import EpicSummary from '../components/EpicSummary.vue';
+import EpicLane from '../components/EpicLane.vue';
+import { LANE_COLUMNS, boardSummary, buildLanes, columnCounts, laneOpen, type Lane } from '../lanes';
 
 type View = 'inbox' | 'table';
 type Group = 'attention' | 'active' | 'done' | 'cancelled';
 type Filter = 'all' | Group;
 
 const VIEW_KEY = 'board.view';
+const GROUP_KEY = 'board.inbox.group';
 const DONE_PREVIEW = 5;
 
 const route = useRoute();
@@ -101,6 +104,43 @@ const lanes = computed(() =>
     tasks: active.value.filter((t) => (l.states as readonly TaskState[]).includes(t.state)),
   })),
 );
+
+type Mode = 'epic' | 'flat';
+const mode = ref<Mode>(readStored(GROUP_KEY) === 'flat' ? 'flat' : 'epic');
+function setMode(m: Mode) {
+  mode.value = m;
+  writeStored(GROUP_KEY, m);
+}
+
+const epicLanes = computed(() => buildLanes(active.value, attention.value));
+const laneCounts = computed(() => columnCounts(epicLanes.value));
+const summary = computed(() => boardSummary(epicLanes.value));
+
+// The lanes use their own maps and the same stored key as the epic rows of the tables.
+const laneClicked = reactive(new Map<number, boolean>());
+const laneLoaded = new Map<number, boolean>();
+function isLaneOpen(lane: Lane): boolean {
+  const epic = lane.epic;
+  if (!epic) return true;
+  const c = laneClicked.get(epic.id);
+  if (c !== undefined) return c;
+  const known = laneLoaded.get(epic.id);
+  if (known !== undefined) return known;
+  const first = laneOpen(epic, lane.stories, { getItem: readStored });
+  laneLoaded.set(epic.id, first);
+  return first;
+}
+function toggleLane(lane: Lane) {
+  if (!lane.epic) return;
+  setLaneOpen(lane.epic.id, !isLaneOpen(lane));
+}
+function setLaneOpen(id: number, next: boolean) {
+  laneClicked.set(id, next);
+  writeStored(epicOpenKey(id), next ? 'open' : 'closed');
+}
+function collapseAll() {
+  for (const l of epicLanes.value) if (l.epic) setLaneOpen(l.epic.id, false);
+}
 
 // The open state of the epics. A click decides for the rest of the page session.
 const clicked = reactive(new Map<number, boolean>());
@@ -276,8 +316,38 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
       <div class="block-head">
         <h2>In progress</h2>
         <span class="badge" :class="active.length ? 'info' : ''">{{ active.length }}</span>
+        <span v-if="mode === 'epic'" class="sub">
+          {{ summary.epics }} epics · {{ summary.stories }} stories · {{ summary.tasks }} tasks
+        </span>
+        <span class="block-tools">
+          <button v-if="mode === 'epic' && summary.epics > 0" type="button" @click="collapseAll">Collapse all</button>
+          <span class="segmented" role="group" aria-label="Group the cards">
+            <button :class="{ on: mode === 'epic' }" :aria-pressed="mode === 'epic'" @click="setMode('epic')">
+              Group by epic
+            </button>
+            <button :class="{ on: mode === 'flat' }" :aria-pressed="mode === 'flat'" @click="setMode('flat')">
+              Flat
+            </button>
+          </span>
+        </span>
       </div>
       <div v-if="active.length === 0" class="card quiet">No agent works now.</div>
+      <div v-else-if="mode === 'epic' && epicLanes.length > 0" class="card lanes-box">
+        <div class="lane-cols">
+          <div v-for="c in LANE_COLUMNS" :key="c.id" class="col-head">
+            <span>{{ c.title }}</span><span class="count">{{ laneCounts[c.id] }}</span>
+          </div>
+        </div>
+        <EpicLane
+          v-for="l in epicLanes"
+          :key="l.epic?.id ?? 'tasks'"
+          :lane="l"
+          :open="isLaneOpen(l)"
+          :now="now"
+          @toggle="toggleLane(l)"
+        />
+      </div>
+      <div v-else-if="mode === 'epic'" class="card quiet">No agent works now.</div>
       <div v-else class="card lanes">
         <div v-for="l in lanes" :key="l.id" class="lane" :class="{ dim: l.tasks.length === 0 }">
           <header><span>{{ l.title }}</span><span class="count">{{ l.tasks.length }}</span></header>
@@ -572,6 +642,31 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
   background: var(--accent);
 }
 
+.block-tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lanes-box {
+  padding: 12px;
+  overflow-x: auto;
+}
+.lane-cols {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(180px, 1fr));
+  gap: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.col-head {
+  display: flex;
+  justify-content: space-between;
+}
 .lanes {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
