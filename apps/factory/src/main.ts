@@ -117,8 +117,8 @@ async function main() {
   const prompts = await PromptService.create();
   const agents: Record<AgentId, Agent> = {
     simulated: new SimulatedAgent(config.simulation.stepSeconds),
-    'claude-code': new ClaudeCodeAgent(config.claude, prompts),
-    'copilot-cli': new CopilotCliAgent(config.copilot, prompts),
+    'claude-code': new ClaudeCodeAgent(() => holder.current().claude, prompts),
+    'copilot-cli': new CopilotCliAgent(() => holder.current().copilot, prompts),
   };
 
   // This process runs no agent now. All "running" runs belong to a stopped process.

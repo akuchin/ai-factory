@@ -51,4 +51,20 @@ describe('GitHubClient write setting', () => {
     expect(gh.write).toBe(true);
     expect(new GitHubClient(false, new GitHubTokens({})).write).toBe(false);
   });
+
+  it('R5: withWrite gives a view with a fixed value', async () => {
+    const { GitHubClient } = await import('../src/github/github');
+    const { GitHubTokens } = await import('../src/github/auth');
+    const { ConfigHolder } = await import('../src/config-holder');
+    const holder = new ConfigHolder({ github: { write: false } } as never);
+    const gh = new GitHubClient(() => holder.current().github.write, new GitHubTokens({ TOK: 'x' }));
+    const on = gh.withWrite(true);
+    const off = gh.withWrite(false);
+    await holder.replace({ github: { write: true } } as never);
+    expect(on.write).toBe(true);
+    expect(off.write).toBe(false);
+    await expect(
+      off.comment({ repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x' }, 1, 'text'),
+    ).rejects.toThrow('GitHub writes are off');
+  });
 });

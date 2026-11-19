@@ -98,6 +98,10 @@ export class Poller {
       const label = task.kind === 'epic' ? repo.epicLabel : repo.label;
       if (!task.labeledAt) await this.readLabelTime({ ...repo, label }, issue.number, task);
       if (task.workflowStarted) continue;
+      await this.store.saveTaskSettings(task.id, {
+        githubWrite: config.github.write,
+        gitAuthor: repo.gitAuthor ?? config.gitAuthor,
+      });
       try {
         await this.temporal.workflow.start(task.kind === 'epic' ? epicWorkflow : taskWorkflow, {
           taskQueue: config.temporal.taskQueue,

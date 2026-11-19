@@ -6,6 +6,11 @@ export interface IssueRef {
   url: string;
 }
 
+export interface GitAuthor {
+  name: string;
+  email: string;
+}
+
 export interface Task {
   id: number;
   kind: TaskKind;
@@ -51,6 +56,9 @@ export interface Task {
   prRound: number;
   /** The last "Request changes" review that the workflow took. */
   prReviewId: number | null;
+  /** The value of github.write at the start of the task. null: a task from before the setting was saved. */
+  githubWrite: boolean | null;
+  gitAuthor: GitAuthor | null;
 }
 
 export interface FollowedPr {

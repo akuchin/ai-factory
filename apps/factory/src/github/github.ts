@@ -128,6 +128,11 @@ export class GitHubClient {
     this.writeSetting = typeof write === 'function' ? write : () => write;
   }
 
+  /** A view for one task: its own octokit cache, the same tokens, and a write value that does not change. */
+  withWrite(write: boolean): GitHubClient {
+    return new GitHubClient(write, this.tokens);
+  }
+
   get write(): boolean {
     return this.writeSetting();
   }

@@ -164,8 +164,15 @@ The parts of the factory do not keep a copy of the configuration. They read it f
 
 - The poller and the repository checker restart their timers when their interval changes.
 - After a swap, the factory updates the repository rows and checks only the new and the changed repositories.
-- The GitHub client reads `github.write` at each request.
-- These values stay as read at the start: the runners, the Temporal settings, the listen address, the data folder, the database URL, the login providers, the agents, and the secret masking in logs.
+- A new task uses the current `github.write`. A task that runs keeps the value of its start. See "Settings page and reload of factory.yaml".
+- These values stay as read at the start: the runners, the Temporal settings, the listen address, the data folder, the database URL, the login providers, and the secret masking in logs.
+
+### Settings page and reload of factory.yaml
+
+- A task keeps `github.write` and its Git author from the start of its workflow until it ends. The poller saves the two values in the columns `github_write` and `git_author` of the task row before it starts the workflow. A saved value does not change: a second start after an error keeps the first value. A story copies the values of its epic, because its commits go to the epic branch.
+- Reason: a change of the settings page in the middle of a task could push half of the work to GitHub or change the author inside one branch. The row gives the same values at each retry and replay, so the result of a task does not depend on later changes. The workflow code does not read the configuration.
+- The activities get the values with `taskSettings()` (`apps/factory/src/temporal/deps.ts`). `GitHubClient.withWrite()` gives a client view with the fixed value. A task with no saved values (null, a task of an older version) uses the current configuration. The poller labels and the repository checks use the current configuration.
+- `claude.models`, `copilot.models`, `claude.image`, `copilot.image`, and the images of `environments` apply from the next agent step of a running task. The container agents read their settings from `ConfigHolder` at each call.
 
 ### Project configuration
 

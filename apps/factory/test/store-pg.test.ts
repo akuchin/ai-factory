@@ -530,6 +530,24 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(same.id).toBe(epic.id);
     });
 
+    it('R2, R3, R4: saves the settings once, and a story copies the ones of its epic', async () => {
+      const epic = await newEpic();
+      expect(await db.store.getTask(epic.id)).toMatchObject({ githubWrite: null, gitAuthor: null });
+      const first = { githubWrite: false, gitAuthor: { name: 'A', email: 'a@example.com' } };
+      await db.store.saveTaskSettings(epic.id, first);
+      await db.store.saveTaskSettings(epic.id, { githubWrite: true, gitAuthor: { name: 'B', email: 'b@example.com' } });
+      expect(await db.store.getTask(epic.id)).toMatchObject(first);
+      const o = { baseBranch: `factory/epic-${epic.number}`, workflowId: (k: string) => `wf-${epic.number}/${k}` };
+      const [a] = await db.store.upsertStories(epic.id, [story('a')], o);
+      expect(await db.store.getTask(a!.taskId)).toMatchObject(first);
+      const bare = await newEpic();
+      const [b] = await db.store.upsertStories(bare.id, [story('a')], {
+        ...o,
+        workflowId: (k: string) => `wf-${bare.number}/${k}`,
+      });
+      expect(await db.store.getTask(b!.taskId)).toMatchObject({ githubWrite: null, gitAuthor: null });
+    });
+
     it('EP2: keeps the text of a story that started, and removes only a story with no runs', async () => {
       const epic = await newEpic();
       const o = { baseBranch: 'b', workflowId: (k: string) => `wf-${epic.number}/${k}` };

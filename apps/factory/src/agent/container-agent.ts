@@ -239,14 +239,20 @@ export abstract class ContainerAgent implements Agent {
   readonly requiredRunnerType = 'docker' as const;
   readonly usesRepository = true;
   readonly usesWorkspaceInputs = true;
-  readonly defaultImage: string;
 
   constructor(
-    protected readonly settings: ContainerAgentSettings,
+    // A function: the settings page can change the models and the image while the factory runs.
+    private readonly source: ContainerAgentSettings | (() => ContainerAgentSettings),
     private readonly prompts: PromptService,
     protected readonly env: NodeJS.ProcessEnv = process.env,
-  ) {
-    this.defaultImage = settings.image;
+  ) {}
+
+  protected get settings(): ContainerAgentSettings {
+    return typeof this.source === 'function' ? this.source() : this.source;
+  }
+
+  get defaultImage(): string {
+    return this.settings.image;
   }
 
   modelFor(tier: ModelTier): string | null {
