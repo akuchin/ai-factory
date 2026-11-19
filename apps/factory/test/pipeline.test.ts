@@ -164,9 +164,9 @@ steps:
     await expect(buildPipeline('version: 1\nsteps:\n  code:\n    model: opus\n', opts)).rejects.toThrow(PipelineError);
   });
 
-  it('reads the prepare script with its default limit', async () => {
+  it('reads the prepare script with its default limit of 15 minutes', async () => {
     const p = await buildPipeline('version: 1\nprepare:\n  run: .ai-factory/prepare.sh\n', opts);
-    expect(p.prepare).toEqual({ script: 'npm ci\n', source: '.ai-factory/prepare.sh', maxSeconds: 600 });
+    expect(p.prepare).toEqual({ script: 'npm ci\n', source: '.ai-factory/prepare.sh', maxSeconds: 900 });
     const cmd = await buildPipeline('version: 1\nprepare:\n  run: uv sync --frozen\n  maxSeconds: 120\n', opts);
     expect(cmd.prepare).toMatchObject({ source: 'command', maxSeconds: 120 });
     expect(cmd.prepare?.script).toContain('uv sync --frozen');

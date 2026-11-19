@@ -179,7 +179,7 @@ The path must obey these rules:
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `check.run` | A script path in `.ai-factory/`, or one shell command | — | Necessary if `check` is set. |
-| `check.maxMinutes` | A number above 0, 240 or less | `15` | The time limit of the check. The old key `maxSeconds` (seconds) also works in `.ai-factory/pipeline.yaml`. Set only one of the two. |
+| `check.maxMinutes` | A number above 0, 240 or less | `40` | The time limit of the check. The old key `maxSeconds` (seconds) also works in `.ai-factory/pipeline.yaml`. Set only one of the two. |
 
 If `run` is a path such as `.ai-factory/check.sh`, the script must exist on the default branch. Other values run as one shell command with `set -e`.
 
@@ -197,7 +197,7 @@ The check runs in `/work/repo` after each successful code run:
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `prepare.run` | A script path in `.ai-factory/`, or one shell command | — | Necessary if `prepare` is set. |
-| `prepare.maxMinutes` | A number above 0, 60 or less | `10` | The time limit of the preparation. The old key `maxSeconds` also works, as for `check`. |
+| `prepare.maxMinutes` | A number above 0, 60 or less | `15` | The time limit of the preparation. The old key `maxSeconds` also works, as for `check`. |
 
 The preparation makes the workspace the same in each run, so the agent does not install the tools and the dependencies itself.
 
@@ -284,10 +284,10 @@ maxPrRounds: 3                  # rounds after a "Request changes" review of the
 prClosedDays: 14                # a closed PR waits this number of days for a reopen
 check:
   run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command
-  maxMinutes: 15
+  maxMinutes: 40
 prepare:
   run: .ai-factory/prepare.sh   # before each run: tools and dependencies
-  maxMinutes: 10
+  maxMinutes: 15
 steps:
   code:
     maxMinutes: 60

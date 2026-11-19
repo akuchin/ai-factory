@@ -1823,3 +1823,4 @@ Date: 2026-11-19. Status: decision.
 - `.ai-factory/pipeline.yaml` can still use `check.maxSeconds` and `prepare.maxSeconds`. Reason: the files in `.ai-factory/` belong to the people of each repository, so they change later than the factory. A file with both keys is not correct. The layers in `factory.yaml` accept only `maxMinutes`.
 - The saved pipeline of a task keeps `maxSeconds`, so the old tasks replay with no change.
 - The settings of the factory itself keep their units, for example `pollIntervalSeconds` and `power.idleMinutes`. The unit is in the name of each key.
+- The defaults are 40 minutes for `check` and 15 minutes for `prepare` (2026-11-19). Before, they were 15 and 10 minutes. Reason: the longest check of a target repository was 40 minutes (`akuchin/dataz`, `akuchin/kknow`). With the higher defaults, the repositories removed their own time limits.

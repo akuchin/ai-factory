@@ -221,10 +221,10 @@ pipeline:
   prClosedDays: 14
   # The project check after each successful code run. No "run": no check.
   check:
-    maxMinutes: 15
+    maxMinutes: 40
   # The preparation of the workspace before each run. No "run": no preparation.
   prepare:
-    maxMinutes: 10
+    maxMinutes: 15
   # The agent of a step: "agent" of the step, else "agent" of the repository, else "agent" of the factory.
   steps:
     spec: { model: strong, maxMinutes: 30, maxCostUsd: 2 }
