@@ -14,9 +14,39 @@ const status = ref<'connecting' | 'live' | 'ended' | 'reconnecting'>('connecting
 const follow = ref(true);
 const box = ref<HTMLElement | null>(null);
 let source: EventSource | null = null;
+// The server sends the full log at the connect and then bursts of events. Each SSE message is a separate task,
+// so a render for each message renders all lines again for each event of a burst.
+let queue: RunEvent[] = [];
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flush() {
+  flushTimer = null;
+  let changed = false;
+  let usage: Usage | null = null;
+  for (const ev of queue) {
+    const before = events.value.length;
+    const dropped = appendEvent(events.value, ev);
+    if (events.value.length === before && !dropped) continue;
+    changed = true;
+    hidden.value += dropped;
+    if (ev.type === 'usage') usage = ev.usage;
+  }
+  queue = [];
+  if (!changed) return;
+  triggerRef(events);
+  if (usage) emit('usage', usage);
+  if (follow.value) void nextTick().then(() => box.value?.scrollTo({ top: box.value.scrollHeight }));
+}
+
+function stopFlush() {
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = null;
+  queue = [];
+}
 
 function connect(runId: string) {
   source?.close();
+  stopFlush();
   events.value = [];
   hidden.value = 0;
   status.value = 'connecting';
@@ -24,14 +54,8 @@ function connect(runId: string) {
   source = new EventSource(`/api/runs/${runId}/events`);
   source.onopen = () => (status.value = 'live');
   source.onmessage = (e) => {
-    const ev = JSON.parse(e.data) as RunEvent;
-    const before = events.value.length;
-    const dropped = appendEvent(events.value, ev);
-    if (events.value.length === before && !dropped) return;
-    hidden.value += dropped;
-    triggerRef(events);
-    if (ev.type === 'usage') emit('usage', ev.usage);
-    if (follow.value) void nextTick().then(() => box.value?.scrollTo({ top: box.value.scrollHeight }));
+    queue.push(JSON.parse(e.data) as RunEvent);
+    flushTimer ??= setTimeout(flush, 100);
   };
   source.addEventListener('end', () => {
     status.value = 'ended';
@@ -44,7 +68,10 @@ function connect(runId: string) {
 }
 
 watch(() => props.runId, connect, { immediate: true });
-onBeforeUnmount(() => source?.close());
+onBeforeUnmount(() => {
+  source?.close();
+  stopFlush();
+});
 
 function onScroll() {
   const el = box.value;
@@ -108,7 +135,7 @@ function kind(e: RunEvent): string {
     <div ref="box" class="logbox" @scroll="onScroll">
       <div v-if="hidden" class="line line-muted">{{ hidden }} earlier events are hidden.</div>
       <div v-if="events.length === 0" class="line line-muted">Waiting for events…</div>
-      <div v-for="e in events" :key="e.seq" class="line" :class="kind(e)">
+      <div v-for="e in events" :key="e.seq" v-memo="[e.seq]" class="line" :class="kind(e)">
         <span class="ts">{{ time(e.ts) }}</span>
         <span class="src">{{ e.source }}</span>
         <span class="type">{{ e.type }}</span>
