@@ -22,14 +22,14 @@ import { AgentRunSession, makeLog } from './run-session';
 import { shQuote } from './shell';
 import { MAX_ERROR_TEXT, MAX_TEXT } from './text';
 import type { PromptService } from '../prompts/service';
-import type { TriageResult } from '../db/store';
+import type { IssueSnapshot } from '../domain/issue';
+import type { TriageResult } from '../domain/pr';
 import {
   type Agent,
   type AgentContext,
   type AgentInput,
   type AgentResult,
   type AgentStream,
-  type IssueSnapshot,
   type RepositoryInput,
   failedResult,
 } from './types';

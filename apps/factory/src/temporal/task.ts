@@ -11,11 +11,12 @@ import {
 import { SIMULATED_SHA } from '../agent/simulated';
 import { agentFor, pipelineLayers } from '../config';
 import { agentTraits } from '../agent/types';
+import { branchOf, epicBranchFor } from '../domain/branches';
 import { originRef } from '../git/mirror';
 import { PIPELINE_PATH, specPathFor, tryBuildPipeline } from '../pipeline/load';
 import { grantedSecrets } from '../secrets';
 import { log } from '../util';
-import { baseOf, branchOf, type Deps, epicBranchFor, repoOf, requireTask, taskUrl } from './deps';
+import { baseOf, type Deps, repoOf, requireTask, taskUrl } from './deps';
 import { publishStatus } from './status';
 
 export async function recordState(

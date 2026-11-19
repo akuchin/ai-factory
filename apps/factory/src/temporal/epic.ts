@@ -9,12 +9,14 @@ import {
 } from '@ai-factory/shared';
 import { agentFor } from '../config';
 import { agentTraits } from '../agent/types';
+import { branchOf, epicBranchFor } from '../domain/branches';
+import type { Task } from '../domain/task';
 import { SIMULATED_SHA } from '../agent/simulated';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { specPathFor } from '../pipeline/load';
 import { errorMessage, log } from '../util';
-import { branchOf, epicBranchFor, type Deps, repoOf, requireTask, type Task, taskUrl } from './deps';
+import { type Deps, repoOf, requireTask, taskUrl } from './deps';
 import { answerReviews } from './pull-request';
 import { publishStatus } from './status';
 import { summarySection } from './story';

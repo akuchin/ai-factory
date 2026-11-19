@@ -7,7 +7,7 @@ import { LogTail, Redactor, RunEventLog } from '../src/events/log';
 import { SimulatedAgent } from '../src/agent/simulated';
 import { SimulatedRunner } from '../src/runner/simulated';
 import type { Runner } from '../src/runner/types';
-import type { IssueSnapshot } from '../src/agent/types';
+import type { IssueSnapshot } from '../src/domain/issue';
 import { defaultPipeline } from './helpers/defaults';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'factory-test-'));

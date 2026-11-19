@@ -2,7 +2,7 @@ import { TASK_STATE_INFO } from '@ai-factory/shared';
 import { WorkflowNotFoundError } from '@temporalio/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
-import type { FollowedPr } from '../src/db/store';
+import type { FollowedPr } from '../src/domain/task';
 import type { PrReview } from '../src/github/github';
 import { Poller } from '../src/poller';
 

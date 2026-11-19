@@ -1859,3 +1859,13 @@ Date: 2026-11-19.
 - The SSH tunnel to the server uses the local ports 18080 and 18233. The local factory keeps 8080 and 8233.
 - `pnpm tunnel:up`, `tunnel:down`, and `tunnel:status` (`infra/ssh_tunnel.sh`) run the tunnel in the background. `TUNNEL_SSH_HOST` is required. `TUNNEL_DASHBOARD_PORT` and `TUNNEL_TEMPORAL_PORT` change the local ports. The script controls `ssh` through a control socket, because `ssh -f` forks and its PID is not known.
 - `infra/caddy_https.sh` reads `CADDY_HTTPS_HOST` and `CADDY_HTTPS_TARGET`. With them, Caddy sends the `https://` host of the server to the tunnel, and the local `factory.yaml` can have another `publicUrl`.
+
+### Domain module
+
+Date: 2026-11-19.
+
+- The business types (`Task`, `IssueRef`, `FollowedPr`, the PR review and triage types, `IssueSnapshot`) and the branch functions are in `apps/factory/src/domain/`. Reason: the GitHub client, the agents, and the HTTP code imported the database file only for types.
+- `domain/` imports only `@ai-factory/shared` and its own files. There is no index file. `db/store.ts`, `agent/types.ts`, and `temporal/deps.ts` do not export these names again.
+- The types that only the database code makes (`FactTask`, `StateLogRow`, `NewRun`, `StoredComment`, the row types) stay in `db/`.
+- `test/domain-imports.test.ts` reads the import lines and checks these rules.
+- The move changes no type, no field, and no function body.

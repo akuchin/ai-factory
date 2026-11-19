@@ -20,7 +20,8 @@ import {
 } from '@ai-factory/shared';
 import type { Config } from '../config';
 import { authEnvNames } from '../github/auth';
-import { CHANGES_CHANNEL, type Store, type Task } from '../db/store';
+import { CHANGES_CHANNEL, type Store } from '../db/store';
+import type { Task } from '../domain/task';
 import { type Action, type User, NONE_USER, authMode, can } from './access';
 import { requestUser, setupAuth } from './auth';
 import { toTaskDto } from './dto';

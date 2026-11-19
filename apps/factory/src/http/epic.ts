@@ -1,6 +1,7 @@
 import type { EpicDto, EpicStoryDto, StoryRefDto, EpicStory } from '@ai-factory/shared';
-import type { Store, Task } from '../db/store';
-import { epicBranchFor } from '../temporal/deps';
+import type { Store } from '../db/store';
+import { epicBranchFor } from '../domain/branches';
+import type { Task } from '../domain/task';
 
 function storyDto(s: EpicStory, t: Task | undefined): EpicStoryDto {
   return {

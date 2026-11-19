@@ -1,10 +1,12 @@
 import { type Emit, type PipelineCheck, type PipelineStep, shortSha, writesSpec } from '@ai-factory/shared';
 import { type Agent, type AgentInput, agentTraits, type RepositoryInput, type WithCheckoutInput } from '../agent/types';
 import type { RepoConfig } from '../config';
-import type { PrReviewInput, PrTestCase } from '../db/store';
+import { branchOf } from '../domain/branches';
+import type { PrReviewInput, PrTestCase } from '../domain/pr';
+import type { Task } from '../domain/task';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
-import { baseOf, branchOf, dec, type Deps, type StepInput, type Task } from './deps';
+import { baseOf, dec, type Deps, type StepInput } from './deps';
 import { prTestCases } from './pr-review';
 import { type EpicContext, epicContext } from './story';
 

@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type { AgentInput, IssueSnapshot } from '../../src/agent/types';
+import type { AgentInput } from '../../src/agent/types';
+import type { IssueSnapshot } from '../../src/domain/issue';
 import { AGENT_BASE_IMAGE as BASE_IMAGE, defaultPipeline } from './defaults';
 
 export function dockerReady(): boolean {

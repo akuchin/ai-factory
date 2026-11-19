@@ -38,6 +38,8 @@ import type {
   SpecProblemAction,
   SpecQuestion,
 } from '@ai-factory/shared';
+import type { FollowedPr, IssueRef, Task } from '../domain/task';
+import type { NewPrRound, PrReviewInput, TriageResult } from '../domain/pr';
 import { iso } from '../util';
 import { withClient } from './client';
 
@@ -47,107 +49,6 @@ export const CHANGES_CHANNEL = 'factory_changes';
 
 /** Postgres returns bigint as text. The values here stay far below 2^53. */
 pg.types.setTypeParser(20, (v) => Number(v));
-
-export interface IssueRef {
-  number: number;
-  title: string;
-  url: string;
-}
-
-export interface Task {
-  id: number;
-  kind: TaskKind;
-  epicId: number | null;
-  storyKey: string;
-  /** The story of the plan. null for a task and an epic. */
-  story: EpicStory | null;
-  storySkipped: boolean;
-  /** null: the default branch. */
-  baseBranch: string | null;
-  /** A story that the factory merged with no PR: its commit on the epic branch. */
-  mergedSha: string | null;
-  repo: string;
-  issueNumber: number;
-  title: string;
-  issueUrl: string;
-  workflowId: string;
-  state: TaskState;
-  step: string | null;
-  stepState: TaskState | null;
-  round: number;
-  note: string | null;
-  error: string | null;
-  labelPresent: boolean;
-  costUsd: number;
-  runMs: number;
-  inputTokens: number;
-  outputTokens: number;
-  activeRunId: string | null;
-  activeRunStartedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-  finishedAt: Date | null;
-  branch: string | null;
-  headSha: string | null;
-  prNumber: number | null;
-  prUrl: string | null;
-  withPrs: WithPrDto[];
-  statusLabel: string | null;
-  labeledAt: Date | null;
-  prMergedAt: Date | null;
-  prClosedAt: Date | null;
-  prRound: number;
-  /** The last "Request changes" review that the workflow took. */
-  prReviewId: number | null;
-}
-
-/** The kind and the reason are there only after the triage. */
-interface TriageMark {
-  kind?: TriageKind;
-  reason?: string;
-}
-
-/** The input of the triage, of the spec run for the PR review, and of the first code run of a PR round. */
-export interface PrReviewInput {
-  reviews: ({ id: number; author: string; body: string } & TriageMark)[];
-  comments: ({
-    id: number;
-    path: string | null;
-    line: number | null;
-    author: string;
-    body: string;
-    earlier: boolean;
-  } & TriageMark)[];
-}
-
-/** A review text or a thread of the kind "test". The QA step of the PR round needs a test for it. */
-export interface PrTestCase {
-  id: number;
-  path: string | null;
-  line: number | null;
-  remark: string;
-  reason: string;
-}
-
-export interface TriageResult {
-  reviews: { id: number; kind: TriageKind; reason: string; reply: string | null }[];
-  threads: { id: number; kind: TriageKind; reason: string; reply: string | null }[];
-}
-
-export interface FollowedPr {
-  taskId: number;
-  /** null: a simulated PR. */
-  prNumber: number | null;
-  state: TaskState;
-  workflowId: string;
-  prReviewId: number | null;
-}
-
-export interface NewPrRound {
-  reviews: (PrReviewInput['reviews'][number] & { url: string | null; submittedAt: Date | null })[];
-  /** reviewId is null for a thread with no known review. */
-  comments: (PrReviewInput['comments'][number] & { reviewId: number | null })[];
-}
 
 export interface FactTask {
   id: number;
@@ -931,7 +832,7 @@ export class Store {
       'select id, author, body, kind, kind_reason from pr_reviews where task_id = $1 and pr_round = $2 order by id',
       [taskId, prRound],
     );
-    const comments = await this.pool.query<Omit<PrReviewInput['comments'][number], keyof TriageMark> & Mark>(
+    const comments = await this.pool.query<Omit<PrReviewInput['comments'][number], 'kind' | 'reason'> & Mark>(
       `select id, path, line, author, body, earlier, kind, kind_reason from pr_review_comments
        where task_id = $1 and pr_round = $2 order by earlier, id`,
       [taskId, prRound],

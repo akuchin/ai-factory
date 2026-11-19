@@ -6,7 +6,7 @@ import { ZERO_USAGE, type EpicStory } from '@ai-factory/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
-import type { Task } from '../src/db/store';
+import type { Task } from '../src/domain/task';
 import { Redactor, RunEventLog } from '../src/events/log';
 import { buildHttpApp } from '../src/http/server';
 import { login, provider, startServer } from './helpers/oidc';

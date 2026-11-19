@@ -5,6 +5,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import { LEGACY_PIPELINE, type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
 import { type Agent, type AgentInput, type AgentResult, agentTraits } from '../agent/types';
 import { STOPPED_RUN_ERROR } from '../db/store';
+import { branchOf } from '../domain/branches';
 import { type Redactor, RunEventLog, runLogPath } from '../events/log';
 import type { Runner, WorkspaceSpec } from '../runner/types';
 import type { Lease } from '../runner/pool';
@@ -19,7 +20,7 @@ import {
   type RunContext,
 } from './agent-input';
 import { runCheck } from './check';
-import { branchOf, type CheckResult, type Deps, repoOf, requireTask, type StepResult, type StepInput } from './deps';
+import { type CheckResult, type Deps, repoOf, requireTask, type StepResult, type StepInput } from './deps';
 import { taskIssue } from './story';
 import { classifyAbort, makeFinish, type RunControl, startControl } from './run-control';
 import { keepsWork, persistResult, readEvidence, type SavedResult } from './step-result';

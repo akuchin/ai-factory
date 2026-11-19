@@ -18,8 +18,9 @@ import {
   type SpecQuestion,
 } from '@ai-factory/shared';
 import { SimulatedAgent } from '../../src/agent/simulated';
-import type { TriageResult } from '../../src/db/store';
-import type { Agent, AgentContext, AgentInput, AgentResult, IssueSnapshot } from '../../src/agent/types';
+import type { IssueSnapshot } from '../../src/domain/issue';
+import type { TriageResult } from '../../src/domain/pr';
+import type { Agent, AgentContext, AgentInput, AgentResult } from '../../src/agent/types';
 import { loadConfig } from '../../src/config';
 import { Redactor, runLogPath } from '../../src/events/log';
 import { GitMirror } from '../../src/git/mirror';

@@ -6,7 +6,8 @@ import {
 } from '@temporalio/client';
 import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import type { Config } from './config';
-import type { FollowedPr, Store } from './db/store';
+import type { Store } from './db/store';
+import type { FollowedPr } from './domain/task';
 import { type GitHubClient, TRUSTED_ASSOCIATIONS } from './github/github';
 import { simulatedReviewIds } from './github/simulated-pr';
 import { publishStatus } from './temporal/status';

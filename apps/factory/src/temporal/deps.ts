@@ -2,7 +2,8 @@ import { ApplicationFailure } from '@temporalio/common';
 import type { Finding, PipelineCheck, PipelineStep, PrRoute, RunOutcome } from '@ai-factory/shared';
 import type { Agent } from '../agent/types';
 import type { Config } from '../config';
-import type { Store, Task } from '../db/store';
+import type { Store } from '../db/store';
+import type { Task } from '../domain/task';
 import type { Redactor } from '../events/log';
 import type { GitMirror, MirrorRepo } from '../git/mirror';
 import type { GitHubClient } from '../github/github';
@@ -57,16 +58,7 @@ export interface Deps {
   redactor: Redactor;
 }
 
-export type { Task } from '../db/store';
 export type CheckResult = { passed: boolean; findings: Finding[] };
-
-export const branchFor = (issueNumber: number) => `factory/${issueNumber}`;
-
-/** Not factory/epic-<issue>/<key>: Git cannot keep a branch and a folder with the same name. */
-export const branchOf = (task: Pick<Task, 'issueNumber' | 'storyKey'>) =>
-  task.storyKey ? `factory/${task.issueNumber}-${task.storyKey}` : branchFor(task.issueNumber);
-
-export const epicBranchFor = (issueNumber: number) => `factory/epic-${issueNumber}`;
 
 /**
  * The branch that a task starts from and that its PR goes to. For a story it is the epic branch, not the default

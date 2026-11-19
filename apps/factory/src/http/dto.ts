@@ -1,5 +1,5 @@
 import type { TaskDto } from '@ai-factory/shared';
-import type { Task } from '../db/store';
+import type { Task } from '../domain/task';
 import { iso } from '../util';
 
 export function toTaskDto(task: Task): TaskDto {

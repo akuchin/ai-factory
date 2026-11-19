@@ -126,6 +126,14 @@ flowchart TB
 
 The dashboard (`apps/dashboard`) is a Vue application. The factory serves its built files. `packages/shared` contains the types that the factory and the dashboard both use: the task states, the event format, the API types, and the pipeline.
 
+### Domain module
+
+`apps/factory/src/domain/` has the business types and the branch names: `task.ts` (`Task`, `IssueRef`, `FollowedPr`), `pr.ts` (the PR review and triage types), `issue.ts` (`IssueSnapshot`), and `branches.ts` (`branchFor`, `branchOf`, `epicBranchFor`).
+
+- `domain/` imports only `@ai-factory/shared` and other files of `domain/`. It has no index file: each user imports the file that it needs.
+- Code outside `db/` imports `db/store` only for `Store`, `STOPPED_RUN_ERROR`, `CHANGES_CHANNEL`, or a type that only the database code makes (`FactTask`, `StateLogRow`, `NewRun`, `StoredComment`).
+- `test/domain-imports.test.ts` checks these rules.
+
 ## Life of a task
 
 The workflow owns the task state. The database keeps a copy for the board, and the issue gets a status label. `packages/shared/src/states.ts` gives all states.

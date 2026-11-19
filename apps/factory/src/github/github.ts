@@ -1,7 +1,7 @@
 import { Octokit } from '@octokit/rest';
 import { type RepoCheck, TASK_STATE_INFO } from '@ai-factory/shared';
-import type { IssueSnapshot } from '../agent/types';
-import type { IssueRef } from '../db/store';
+import type { IssueSnapshot } from '../domain/issue';
+import type { IssueRef } from '../domain/task';
 import { envNotSetMessage } from '../env';
 import { errorMessage } from '../util';
 import { type GitHubAuth, GitHubTokens } from './auth';

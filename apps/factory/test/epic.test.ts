@@ -4,7 +4,7 @@ import { parsePlan } from '../src/agent/container-agent';
 import { epicPrBody } from '../src/temporal/epic';
 import { summarySection } from '../src/temporal/story';
 import { specPathFor } from '../src/pipeline/load';
-import { branchOf, epicBranchFor } from '../src/temporal/deps';
+import { branchOf, epicBranchFor } from '../src/domain/branches';
 
 const story = (key: string, dependsOn: string[] = [], areas: string[] = []) => ({
   key,

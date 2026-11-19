@@ -3,7 +3,8 @@ import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
-import { baseOf, type Deps, repoOf, requireTask, type Task, taskUrl } from './deps';
+import type { Task } from '../domain/task';
+import { baseOf, type Deps, repoOf, requireTask, taskUrl } from './deps';
 import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from './status';
 
