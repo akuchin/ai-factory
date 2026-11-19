@@ -372,6 +372,10 @@ If a story ends with no merge, or the default branch has a conflict with the epi
 
 If the code agent finds a blocking problem in the spec, the task waits in **Needs spec change**. Select **Change the spec** or **Continue** with an instruction. **Cancel** ends a task in each state that is not final. The branch stays.
 
+### Settings page
+
+An admin opens **Settings** in the menu to edit `factory.yaml` in the browser. **Check** shows the errors, the changed keys, the keys that need a restart, and the variables that are not set. **Save and apply** shows a diff and asks for a confirmation. If another person saved first, the page tells you and offers to load the new file. **Reload from file** reads the file again. The list of saved copies lets you open an old version and load it into the editor. With no login providers, each user is an admin.
+
 ## Configure a repository
 
 A repository can configure its pipeline in `.ai-factory/pipeline.yaml`: the spec approval, the spec path, the limits of the steps, the instructions of the agents, and the project check. A repository with no file uses the default pipeline. The "Repositories" page validates the file.

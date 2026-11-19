@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, uiConfig } from './api';
 import { currentMe as me, useMe } from './composables/useMe';
+import { isAdmin } from './auth';
 import { errorText } from './format';
 
 const route = useRoute();
@@ -41,6 +42,7 @@ async function logout() {
       <RouterLink to="/runners" active-class="active">Runners</RouterLink>
       <RouterLink to="/repositories" active-class="active">Repositories</RouterLink>
       <RouterLink to="/reports" active-class="active">Reports</RouterLink>
+      <RouterLink v-if="isAdmin(me)" to="/settings" active-class="active">Settings</RouterLink>
       <a v-if="temporalUi" :href="temporalUi" target="_blank" rel="noopener" class="external">Temporal ↗</a>
     </nav>
     <div v-if="!route.meta.public && me?.mode === 'oidc' && me.user" class="user">

@@ -53,3 +53,57 @@ describe('uiConfig', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('settings', () => {
+  beforeEach(() => vi.resetModules());
+  const check = { errors: [{ key: 'a', message: 'bad' }], changed: [], restart: [], missingEnv: [] };
+
+  it('sends the text and the hash with PUT', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply(200, { ...check, errors: [], applied: true, hash: 'h2' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { api } = await import('../src/api');
+    const out = await api.saveSettings('x: 1', 'h1');
+    expect(out).toMatchObject({ kind: 'done', result: { applied: true, hash: 'h2' } });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('/api/settings');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body)).toEqual({ text: 'x: 1', hash: 'h1' });
+  });
+
+  it('gives 422 as data and 409 as a conflict', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(reply(422, { ...check, applied: false, hash: '' }))
+      .mockResolvedValueOnce(reply(409, { error: 'changed', hash: 'new' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { api } = await import('../src/api');
+    expect(await api.saveSettings('t', 'h')).toMatchObject({ kind: 'done', result: { errors: check.errors } });
+    expect(await api.saveSettings('t', 'h')).toEqual({ kind: 'conflict', hash: 'new' });
+  });
+
+  it('throws the error text for 500', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(500, { error: 'disk full' })));
+    const { api } = await import('../src/api');
+    await expect(api.saveSettings('t', 'h')).rejects.toThrow('disk full');
+  });
+
+  it('opens the login for 401', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { pathname: '/settings', search: '', assign });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url === '/api/auth/providers' ? reply(200, [{ id: 'kc', name: 'K' }]) : reply(401, {}),
+      ),
+    );
+    const { api } = await import('../src/api');
+    await expect(api.saveSettings('t', 'h')).rejects.toThrow('Log in first');
+    expect(assign).toHaveBeenCalled();
+  });
+
+  it('returns the 422 body of a reload', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(422, { ...check, applied: false })));
+    const { api } = await import('../src/api');
+    expect(await api.reloadSettings()).toMatchObject({ kind: 'done', result: { applied: false } });
+  });
+});

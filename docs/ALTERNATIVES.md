@@ -518,6 +518,15 @@ Date: 2026-11-19. The selected design is in "Settings page and reload of factory
 - A form with one field for each setting. Not selected: many nested lists and maps, and each new setting needs a change of the form.
 - Only a reload command (`SIGHUP` or an endpoint) with no page. Not selected: no check before the apply, and the operator does not see the errors.
 
+## Settings page editor
+
+Date: 2026-11-19. The selected design is in "Settings page and reload of factory.yaml" in `docs/DECISIONS.md`.
+
+- Monaco Editor. Not selected: approximately 2 to 5 MB, and it needs web workers and Vite plugins.
+- A plain `<textarea>`. Not selected: no highlight and no line numbers.
+- A `<textarea>` with a highlight layer (Prism or highlight.js). Not selected: the layer and the text go out of line on long lines and on scroll, and it needs more own code.
+- Ace. Not selected: an older API, and it has no ES modules as its base.
+
 ## Factory host
 
 Date: 2026-11-19. The selected design is in "Factory host on Hetzner Cloud" in `docs/DECISIONS.md`.

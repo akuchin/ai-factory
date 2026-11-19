@@ -192,6 +192,15 @@ Save (`PUT /api/settings`, story `settings-save`):
 - Before the write, the old bytes go to `history/factory.<YYYYMMDDTHHMMSSZ>.yaml` in the same folder. A name that exists gets one second more. Only the 20 newest files that match the name pattern stay. The limit is a constant, not a setting.
 - `GET /api/settings/history` lists the copies, newest first. `GET /api/settings/history/:name` reads one copy. A name that does not match the pattern gives `400`, so a path cannot leave the folder.
 
+Settings page (story `settings-page`):
+
+- The page is `SettingsView.vue` at `/settings`. Only an admin sees the menu link. For a person who is not an admin, the page shows a message and calls no settings endpoint.
+- The editor is CodeMirror 6 with `@codemirror/lang-yaml`. `YamlEditor.vue` loads it with a dynamic `import()`, so the other pages do not get larger. See "Settings page editor" in `docs/ALTERNATIVES.md`.
+- "Save and apply" validates first. It shows the errors, a line diff with the loaded text, and the restart keys. A text with errors cannot be confirmed. The save sends the hash of the last load.
+- `api.saveSettings()` and `api.reloadSettings()` give the `200` and `422` bodies as data and a `409` as a conflict result with the new hash. The editor text stays until the person clicks "Load the new file".
+- "Load into editor" for a saved copy does not change the loaded hash, so its save is a normal save.
+- The page warns before it is left with a text that is not saved.
+
 - A task keeps `github.write` and its Git author from the start of its workflow until it ends. The poller saves the two values in the columns `github_write` and `git_author` of the task row before it starts the workflow. A saved value does not change: a second start after an error keeps the first value. A story copies the values of its epic, because its commits go to the epic branch.
 - Reason: a change of the settings page in the middle of a task could push half of the work to GitHub or change the author inside one branch. The row gives the same values at each retry and replay, so the result of a task does not depend on later changes. The workflow code does not read the configuration.
 - The activities get the values with `taskSettings()` (`apps/factory/src/temporal/deps.ts`). `GitHubClient.withWrite()` gives a client view with the fixed value. A task with no saved values (null, a task of an older version) uses the current configuration. The poller labels and the repository checks use the current configuration.
