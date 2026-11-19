@@ -158,10 +158,11 @@ export class RunnerPool {
     this.setState(name, p, 'stopped');
   }
 
-  private startVm(runner: Runner, p: PowerEntry): Promise<void> {
+  private async startVm(runner: Runner, p: PowerEntry): Promise<void> {
     const name = runner.name;
-    const run = async () => {
-      if (p.stopFlow) await p.stopFlow;
+    try {
+      // Always await: the caller assigns p.bringUp after this call returns, so `finally` must not clear it synchronously.
+      await p.stopFlow;
       // A failed stop leaves the VM running and ready.
       if (p.state === 'ready') return;
       this.setState(name, p, 'starting');
@@ -196,18 +197,16 @@ export class RunnerPool {
       }
       this.failures.delete(name);
       this.setState(name, p, 'ready');
-    };
-    return run()
-      .catch((error: Error) => {
-        this.failures.set(name, { error, waiters: new Set(this.waiters) });
-        this.setState(name, p, 'stopped');
-        log('pool', error.message);
-        return p.provider.stop().catch((err) => log('pool', `Cannot stop ${name}: ${errorMessage(err)}`));
-      })
-      .finally(() => {
-        p.bringUp = null;
-        this.refreshIdle();
-      });
+    } catch (err) {
+      const error = err as Error;
+      this.failures.set(name, { error, waiters: new Set(this.waiters) });
+      this.setState(name, p, 'stopped');
+      log('pool', error.message);
+      await p.provider.stop().catch((e) => log('pool', `Cannot stop ${name}: ${errorMessage(e)}`));
+    } finally {
+      p.bringUp = null;
+      this.refreshIdle();
+    }
   }
 
   /** onWait runs while the run waits, for example to send a heartbeat. */
