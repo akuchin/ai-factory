@@ -185,6 +185,8 @@ translation:
   glossary: [pull request, workflow, runner, agent, branch, commit, spec, epic, story]
   # The limit of the cost of one translation run, in USD.
   maxCostUsd: 0.5
+  # The time limit of one translation run, in seconds. The factory stops the container after it.
+  maxSeconds: 300
 
 temporal:
   namespace: default

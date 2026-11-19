@@ -56,7 +56,10 @@ describe('factory.defaults.yaml', () => {
     expect(config.translation.level).toBe('light');
     expect(config.translation.glossary).toContain('pull request');
     expect(config.translation.maxCostUsd).toBeGreaterThan(0);
+    expect(config.translation.maxSeconds).toBeGreaterThan(0);
     expect(() => load(`${minimal}translation: { maxCostUsd: 0 }\n`)).toThrow(/maxCostUsd/);
+    expect(() => load(`${minimal}translation: { maxSeconds: -1 }\n`)).toThrow(/maxSeconds/);
+    expect(() => load(`${minimal}translation: { maxSeconds: null }\n`)).toThrow(/maxSeconds/);
     expect(() => load(`${minimal}translation: { level: huge }\n`)).toThrow(/level/);
     expect(() => load(`${minimal}translation: { glossary: [''] }\n`)).toThrow(/glossary/);
     expect(() => load(`${minimal}translation: { glossary: null }\n`)).toThrow(/glossary/);

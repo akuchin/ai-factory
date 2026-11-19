@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { execWithTimeout } from '../runner/exec-with-timeout';
 import type { FileBundle } from '../runner/types';
 import { AbortError } from '../util';
+import { firstCredential } from './first-credential';
 import { decideOutcome, type DeclaredResult } from './outcome';
 import { AgentRunSession, makeLog } from './run-session';
 import { shQuote } from './shell';
@@ -34,6 +35,7 @@ import {
 } from './types';
 
 const enc = new TextEncoder();
+
 const dec = new TextDecoder();
 
 export interface ContainerAgentSettings {
@@ -254,13 +256,7 @@ export abstract class ContainerAgent implements Agent {
   }
 
   protected firstCredential(): [name: string, value: string] {
-    for (const name of this.settings.credentialEnv) {
-      const v = this.env[name];
-      if (v) return [name, v];
-    }
-    throw new Error(
-      `Set one of these environment variables for ${this.label}: ${this.settings.credentialEnv.join(', ')}.`,
-    );
+    return firstCredential(this.settings.credentialEnv, this.env, this.label);
   }
 
   protected credentials(): Record<string, string> {

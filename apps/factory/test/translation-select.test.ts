@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { ClaudeCliTranslator } from '../src/translation/cli/claude';
+import { CopilotCliTranslator } from '../src/translation/cli/copilot';
 import { translatorFor } from '../src/translation/select';
 import { SimTranslator } from '../src/translation/sim';
+import { cliConfig } from './helpers/translation-cli';
 
 describe('translatorFor', () => {
-  it('gives SimTranslator for the simulated agent and null for the CLI agents', () => {
-    expect(translatorFor({ agent: 'simulated' })).toBeInstanceOf(SimTranslator);
-    expect(translatorFor({ agent: 'claude-code' })).toBeNull();
-    expect(translatorFor({ agent: 'copilot-cli' })).toBeNull();
+  it('gives the translator of the main agent', () => {
+    expect(translatorFor(cliConfig('simulated'))).toBeInstanceOf(SimTranslator);
+    expect(translatorFor(cliConfig('claude-code'))).toBeInstanceOf(ClaudeCliTranslator);
+    expect(translatorFor(cliConfig('copilot-cli'))).toBeInstanceOf(CopilotCliTranslator);
   });
 });
