@@ -46,7 +46,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | A confidence score of the agent, questions in the spec Markdown, a new spec run for each answer, approval of a spec with an incorrect questions file | Approach, spec approval with open questions | Not selected |
 | A cloud VM for each build, Hetzner Cloud, Kubernetes with an autoscaler, Nomad, a NAT gateway, `az vm stop`, an ephemeral OS disk, `DefaultAzureCredential` | Approach, runners on demand | Not selected |
 | The SDK of each provider, a bearer token in `localStorage`, a join of users by email, rights per user and not per role | Approach, access to repositories | Not selected |
-| Defaults in the code, a TypeScript copy of the defaults, a merge of lists by position, `factory.example.yaml`, named pipeline presets, all code constants in `factory.yaml` | Approach, configuration defaults and layers | Not selected |
+| Defaults in the code, a TypeScript copy of the defaults, a merge of lists by position, `factory.example.yaml`, named pipeline presets, all code constants in `factory.yaml`, a lower value above `pipelineLimits`, `maxMinutes` with no old key | Approach, configuration defaults, layers, and limits | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -504,3 +504,6 @@ Date: 2026-11-19. The selected design is in "Configuration defaults and layers" 
 - `factory.example.yaml` next to `factory.defaults.yaml`. Not selected: two files with the same keys and the same comments. The examples are comments in `factory.defaults.yaml`, and a test validates them.
 - Named pipeline presets in `factory.yaml` (`pipelines: { strict: ..., fast: ... }`) that a repository selects. Not selected for now: one layer for each repository gives the same result. A preset can come later with no break.
 - All constants of the code in `factory.yaml`, for example the heartbeat and the activity timeouts. Not selected: a wrong value breaks the factory, and nobody changes them for one installation.
+- A lower value in place of an error when a pipeline is above `pipelineLimits`. Not selected: the project then gets a run that it did not ask for, with no message.
+- Limits only for the cost. Not selected: the time and the rounds also cost money, and a runner slot is busy for the time of the run.
+- `maxMinutes` only, with no old key `maxSeconds`. Not selected for now: the tasks of a repository with the old key would fail until a person changes `.ai-factory/pipeline.yaml`.

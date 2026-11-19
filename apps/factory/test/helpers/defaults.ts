@@ -3,7 +3,7 @@ import type { EpicSettings, ModelTier, Pipeline } from '@ai-factory/shared';
 import { parse } from 'yaml';
 import { DEFAULTS_PATH } from '../../src/config';
 import { agentLayer, mergePipeline, toPipeline } from '../../src/pipeline/load';
-import type { PipelineLayer } from '../../src/pipeline/schema';
+import type { PipelineLayer, PipelineLimits } from '../../src/pipeline/schema';
 
 interface AgentDefaults {
   models: Record<ModelTier, string>;
@@ -15,6 +15,7 @@ export const DEFAULTS = parse(readFileSync(DEFAULTS_PATH, 'utf8')) as {
   claude: AgentDefaults;
   copilot: AgentDefaults;
   pipeline: PipelineLayer;
+  pipelineLimits: PipelineLimits;
 };
 
 export const AGENT_BASE_IMAGE = DEFAULTS.claude.image;

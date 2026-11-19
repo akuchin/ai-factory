@@ -1808,3 +1808,18 @@ The default values were in the code: `.default()` in the schema of `factory.yaml
 - `LEGACY_PIPELINE` in `packages/shared/src/pipeline.ts` keeps the values for a task with a saved pipeline from before a setting, for example a task with no `maxPrRounds`. The workflow cannot read the configuration, because a replay must give the same result. Do not change these values. The dashboard uses them for the same tasks.
 - `factory.example.yaml` is removed. `factory.defaults.yaml` has the examples of the settings with no default value as comments (`authProviders`, `secrets`, `environments`, `repositories`, `runners`, `github.apps`). A test reads these comments and loads them as a configuration, so the examples cannot become wrong. The README shows a minimal `factory.yaml`.
 - The constants of the code that are not settings stay in the code. Examples: the heartbeat interval, the activity timeouts and retries, the text limits of the log, the session length, the start timeout of a runner, and the limits of the schema (for example `maxFixRounds` 10 or less).
+
+### Pipeline limits and time units
+
+Date: 2026-11-19. Status: decision.
+
+- `pipelineLimits` in `factory.yaml` gives the highest values of the merged pipeline of each repository: the round limits, the time limits of the scripts, the time and cost limits of each step, and two settings of an epic. Reason: a project can set any value up to the limits of the schema, for example a code step of 24 hours and 1000 USD. The owner of the factory pays for the runs.
+- The keys have the same paths as in the pipeline. One function (`overLimits()` in `apps/factory/src/pipeline/schema.ts`) compares the two objects by path, so a new limit needs only a new key in the schema.
+- A value above its limit is an error, not a lower value. Reason: a silent change makes a run that the project did not expect. The error names each key, its value, and its limit.
+- The factory checks the layers of `factory.yaml` at the start. It checks `.ai-factory/pipeline.yaml` when it loads the pipeline of a task and on the "Repositories" page.
+- The default of each limit is `null`: only the limits of the schema. The installation does not change.
+- A repository in `factory.yaml` can have its own `pipelineLimits`. It merges over the limits of the factory.
+- The time limits of the pipeline are in minutes: `steps.<step>.maxMinutes`, `check.maxMinutes`, `prepare.maxMinutes`, and `questionTimeoutMinutes`. Before this decision, `check` and `prepare` used `maxSeconds`.
+- `.ai-factory/pipeline.yaml` can still use `check.maxSeconds` and `prepare.maxSeconds`. Reason: the files in `.ai-factory/` belong to the people of each repository, so they change later than the factory. A file with both keys is not correct. The layers in `factory.yaml` accept only `maxMinutes`.
+- The saved pipeline of a task keeps `maxSeconds`, so the old tasks replay with no change.
+- The settings of the factory itself keep their units, for example `pollIntervalSeconds` and `power.idleMinutes`. The unit is in the name of each key.

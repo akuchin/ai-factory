@@ -25,17 +25,31 @@ const Step = z
   })
   .strict();
 
-/** No "run": no script. A layer can give maxSeconds for the "run" of a later layer. */
-const script = (maxSeconds: number) =>
+/** No "run": no script. A layer can give maxMinutes for the "run" of a later layer. */
+const script = (maxMinutes: number) =>
   z
     .object({
       /** A script in .ai-factory/ or one shell command. */
       run: z.string().min(1).optional(),
-      maxSeconds: z.number().int().positive().max(maxSeconds),
+      maxMinutes: z.number().positive().max(maxMinutes),
     })
     .strict();
-const Check = script(4 * 3600);
-const Prepare = script(3600);
+const Check = script(4 * 60);
+const Prepare = script(60);
+
+/**
+ * The script of .ai-factory/pipeline.yaml: "run" is necessary. "maxSeconds" is the old name of the time limit.
+ * The repositories change their files later than the factory, so the old name stays valid.
+ */
+const fileScript = (s: typeof Check) =>
+  s
+    .partial()
+    .required({ run: true })
+    .extend({ maxSeconds: z.number().int().positive().optional() })
+    .strict()
+    .refine((c) => c.maxSeconds === undefined || c.maxMinutes === undefined, 'set maxMinutes or maxSeconds, not both')
+    .transform(({ maxSeconds, ...c }) => (maxSeconds === undefined ? c : { ...c, maxMinutes: maxSeconds / 60 }))
+    .pipe(s.partial().required({ run: true }).strict());
 
 const Epic = z
   .object({
@@ -82,8 +96,8 @@ export type PipelineLayer = z.infer<typeof PipelineLayer>;
 /** .ai-factory/pipeline.yaml. Here a check or a preparation must have "run". */
 export const PipelineFile = PipelineLayer.extend({
   version: z.literal(1),
-  check: Check.partial().required({ run: true }).strict().optional(),
-  prepare: Prepare.partial().required({ run: true }).strict().optional(),
+  check: fileScript(Check).optional(),
+  prepare: fileScript(Prepare).optional(),
 }).strict();
 
 export const MergedPipeline = Settings.extend({
@@ -93,3 +107,34 @@ export const MergedPipeline = Settings.extend({
   epic: Epic,
 }).strict();
 export type MergedPipeline = z.infer<typeof MergedPipeline>;
+
+/**
+ * The highest values of the merged pipeline of a repository. null: only the limits of the schema.
+ * The keys are the same as in the pipeline, so overLimits() compares them by path.
+ */
+const cap = z.number().positive().nullable();
+const roundCap = z.number().int().min(0).nullable();
+const StepLimits = z.object({ maxMinutes: cap, maxCostUsd: cap }).strict();
+export const PipelineLimits = z
+  .object({
+    maxFixRounds: roundCap,
+    maxSpecChanges: roundCap,
+    maxPrRounds: roundCap,
+    check: z.object({ maxMinutes: cap }).strict(),
+    prepare: z.object({ maxMinutes: cap }).strict(),
+    steps: steps(StepLimits),
+    epic: z.object({ maxParallelStories: roundCap, maxConflictRounds: roundCap }).strict(),
+  })
+  .strict();
+export type PipelineLimits = z.infer<typeof PipelineLimits>;
+
+/** The texts of the values that are above their limits, for example "steps.code.maxCostUsd is 50 (limit 20)". */
+export function overLimits(value: unknown, limit: unknown, path: string[] = []): string[] {
+  if (typeof limit === 'number') {
+    return typeof value === 'number' && value > limit ? [`${path.join('.')} is ${value} (limit ${limit})`] : [];
+  }
+  if (typeof limit !== 'object' || limit === null) return [];
+  return Object.entries(limit).flatMap(([k, l]) =>
+    overLimits((value as Record<string, unknown> | undefined)?.[k], l, [...path, k]),
+  );
+}

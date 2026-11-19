@@ -63,7 +63,16 @@ describe('factory.defaults.yaml', () => {
   it('has commented examples that are a correct configuration', () => {
     const ex = commentedExamples();
     expect(Object.keys(ex).sort()).toEqual(
-      ['authProviders', 'environments', 'github', 'gitAuthor', 'repositories', 'runners', 'secrets'].sort(),
+      [
+        'authProviders',
+        'environments',
+        'github',
+        'gitAuthor',
+        'pipelineLimits',
+        'repositories',
+        'runners',
+        'secrets',
+      ].sort(),
     );
     const config = load(stringify({ publicUrl: 'http://localhost:8080', ...ex }), {
       KC_CLIENT_SECRET: 'x',
@@ -101,6 +110,7 @@ pipeline:
     if (!repo) throw new Error('no repository');
     const p = await buildPipeline('version: 1\nsteps:\n  review:\n    maxMinutes: 5\n', {
       layers: pipelineLayers(config, repo),
+      limits: repo.pipelineLimits,
       agents: ['simulated'],
       readFile: async () => null,
       source: 'test',
@@ -110,6 +120,22 @@ pipeline:
     expect(p.maxFixRounds).toBe(1);
     expect(p.checks[0]).toMatchObject({ role: 'review', maxCostUsd: 1, maxSeconds: 300, agent: 'simulated' });
     expect(() => load(`${minimal}pipeline: { maxFixRounds: 99 }\n`)).toThrow(/maxFixRounds/);
+  });
+
+  it('gives a repository the limits of the factory with its own limits over them', () => {
+    const config =
+      load(`${minimal.replace('tokenEnv: ONE_TOKEN }', 'tokenEnv: ONE_TOKEN, pipelineLimits: { maxPrRounds: 5 } }')}
+pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
+`);
+    expect(config.pipelineLimits).toMatchObject({ maxFixRounds: 4, maxPrRounds: 2, maxSpecChanges: null });
+    expect(config.repositories[0]?.pipelineLimits).toMatchObject({ maxFixRounds: 4, maxPrRounds: 5 });
+  });
+
+  it('refuses a pipeline of factory.yaml above the limits at the start', () => {
+    expect(() => load(`${minimal}pipelineLimits: { steps: { code: { maxCostUsd: 4 } } }\n`)).toThrow(
+      /org\/one is above pipelineLimits: steps.code.maxCostUsd is 5 \(limit 4\)/,
+    );
+    expect(() => load(`${minimal}pipelineLimits: { maxFixRounds: -1 }\n`)).toThrow(/maxFixRounds/);
   });
 
   it('gives the agent of the repository over a step agent in "pipeline" of the factory', () => {

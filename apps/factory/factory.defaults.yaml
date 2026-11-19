@@ -144,6 +144,9 @@ environments: {}
 #     # .ai-factory/pipeline.yaml of the repository can change them again.
 #     pipeline:
 #       specApproval: auto
+#     # The limits of this repository over "pipelineLimits" below.
+#     pipelineLimits:
+#       steps: { code: { maxCostUsd: 20 } }
 repositories: []
 
 # The runners. A list replaces the default list. Each runner gets the values of defaults.runner.
@@ -218,10 +221,10 @@ pipeline:
   prClosedDays: 14
   # The project check after each successful code run. No "run": no check.
   check:
-    maxSeconds: 900
+    maxMinutes: 15
   # The preparation of the workspace before each run. No "run": no preparation.
   prepare:
-    maxSeconds: 600
+    maxMinutes: 10
   # The agent of a step: "agent" of the step, else "agent" of the repository, else "agent" of the factory.
   steps:
     spec: { model: strong, maxMinutes: 30, maxCostUsd: 2 }
@@ -239,3 +242,28 @@ pipeline:
     storyPr: on_problem
     # true: a task with the task label first runs the plan step. More than one story: the task becomes an epic.
     autoSplit: true
+
+# The highest values of the pipeline of each repository, after the merge of all layers. A higher value in any
+# layer gives an error: at the start for factory.yaml, and on the task and the "Repositories" page for
+# .ai-factory/pipeline.yaml. null: only the limits of the schema (docs/PIPELINE.md).
+# A repository in factory.yaml can have its own pipelineLimits over these values.
+# pipelineLimits:
+#   maxFixRounds: 5
+#   steps:
+#     code: { maxMinutes: 120, maxCostUsd: 10 }
+pipelineLimits:
+  maxFixRounds: null
+  maxSpecChanges: null
+  maxPrRounds: null
+  check: { maxMinutes: null }
+  prepare: { maxMinutes: null }
+  steps:
+    spec: { maxMinutes: null, maxCostUsd: null }
+    code: { maxMinutes: null, maxCostUsd: null }
+    review: { maxMinutes: null, maxCostUsd: null }
+    qa: { maxMinutes: null, maxCostUsd: null }
+    triage: { maxMinutes: null, maxCostUsd: null }
+    plan: { maxMinutes: null, maxCostUsd: null }
+  epic:
+    maxParallelStories: null
+    maxConflictRounds: null

@@ -16,6 +16,7 @@ const opts = {
   readFile: async (p: string) => files[p] ?? null,
   source: '.ai-factory/pipeline.yaml@abc1234',
   grantedSecrets: ['akamai-edgerc', 'api-token'],
+  limits: DEFAULTS.pipelineLimits,
 };
 
 describe('tryBuildPipeline', () => {
@@ -73,9 +74,35 @@ describe('pipeline layers', () => {
   it('gives a check of a layer the time limit of a lower layer', async () => {
     const p = await buildPipeline('version: 1\ncheck:\n  run: make test\n', {
       ...opts,
-      layers: [...opts.layers, { check: { maxSeconds: 120 } }],
+      layers: [...opts.layers, { check: { maxMinutes: 2 } }],
     });
     expect(p.check).toMatchObject({ source: 'command', maxSeconds: 120 });
+  });
+
+  it('reads the time limit of a script in minutes, and the old name maxSeconds', async () => {
+    const p = await buildPipeline('version: 1\ncheck:\n  run: make\n  maxMinutes: 2.5\n', opts);
+    expect(p.check?.maxSeconds).toBe(150);
+    const old = await buildPipeline('version: 1\nprepare:\n  run: npm ci\n  maxSeconds: 90\n', opts);
+    expect(old.prepare?.maxSeconds).toBe(90);
+    await expect(
+      buildPipeline('version: 1\ncheck:\n  run: make\n  maxSeconds: 60\n  maxMinutes: 1\n', opts),
+    ).rejects.toThrow(/not both/);
+    await expect(buildPipeline('version: 1\nprepare:\n  run: x\n  maxSeconds: 7200\n', opts)).rejects.toThrow(
+      PipelineError,
+    );
+  });
+
+  it('refuses a value above pipelineLimits', async () => {
+    const limits = {
+      ...DEFAULTS.pipelineLimits,
+      maxFixRounds: 4,
+      steps: { ...DEFAULTS.pipelineLimits.steps, code: { maxMinutes: 90, maxCostUsd: 6 } },
+    };
+    const o = { ...opts, limits };
+    expect((await buildPipeline('version: 1\nmaxFixRounds: 4\n', o)).maxFixRounds).toBe(4);
+    await expect(buildPipeline('version: 1\nmaxFixRounds: 5\nsteps:\n  code:\n    maxCostUsd: 7\n', o)).rejects.toThrow(
+      /maxFixRounds is 5 \(limit 4\), steps.code.maxCostUsd is 7 \(limit 6\)/,
+    );
   });
 
   it('refuses a pipeline file with a check and no run', async () => {

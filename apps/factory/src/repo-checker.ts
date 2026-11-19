@@ -50,6 +50,7 @@ export class RepoChecker {
             async (text, read) => {
               const built = await tryBuildPipeline(text, {
                 layers: pipelineLayers(config, r),
+                limits: r.pipelineLimits,
                 agents: agentNames,
                 readFile: read,
                 source: 'check',

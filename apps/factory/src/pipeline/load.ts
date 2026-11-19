@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Pipeline, PipelineCheck, PipelineStep, StepRole, TaskState } from '@ai-factory/shared';
 import { mergeLayers } from '../merge';
 import { errorMessage } from '../util';
-import { MergedPipeline, PipelineFile, type PipelineLayer } from './schema';
+import { MergedPipeline, PipelineFile, type PipelineLayer, type PipelineLimits, overLimits } from './schema';
 
 export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
 
@@ -23,6 +23,8 @@ export interface LoadOptions {
   source: string;
   /** A step cannot ask for other secrets. */
   grantedSecrets: string[];
+  /** pipelineLimits of the repository in factory.yaml. */
+  limits: PipelineLimits;
 }
 
 export async function tryBuildPipeline(
@@ -113,6 +115,10 @@ export function toPipeline(
 
 export async function buildPipeline(text: string | null, o: LoadOptions): Promise<Pipeline> {
   const m = mergePipeline(text === null ? o.layers : [...o.layers, parsePipelineFile(text)]);
+  const over = overLimits(m, o.limits);
+  if (over.length) {
+    throw new PipelineError(`The pipeline is above the limits of factory.yaml (pipelineLimits): ${over.join(', ')}.`);
+  }
 
   for (const [name, s] of Object.entries(m.steps)) {
     if (!o.agents.includes(s.agent)) {
@@ -135,14 +141,14 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
   }
 
   // The factory keeps the text of the script from the default branch. A change in the task branch has no effect.
-  const script = async (kind: 'check' | 'prepare', s: { run?: string; maxSeconds: number }) => {
+  const script = async (kind: 'check' | 'prepare', s: { run?: string; maxMinutes: number }) => {
     if (!s.run) return null;
-    if (!isScriptPath(s.run))
-      return { script: `#!/bin/sh\nset -e\n${s.run}\n`, source: 'command', maxSeconds: s.maxSeconds };
+    const maxSeconds = Math.round(s.maxMinutes * 60);
+    if (!isScriptPath(s.run)) return { script: `#!/bin/sh\nset -e\n${s.run}\n`, source: 'command', maxSeconds };
     const text = await o.readFile(s.run);
     if (text === null)
       throw new PipelineError(`${PIPELINE_PATH}: the ${kind} script ${s.run} does not exist on the default branch.`);
-    return { script: text, source: s.run, maxSeconds: s.maxSeconds };
+    return { script: text, source: s.run, maxSeconds };
   };
   const scripts = { check: await script('check', m.check), prepare: await script('prepare', m.prepare) };
   return toPipeline(m, text === null ? 'default' : o.source, scripts);

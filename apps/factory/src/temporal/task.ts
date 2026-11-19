@@ -45,6 +45,7 @@ export async function loadPipeline(
   const text = await reader.read(PIPELINE_PATH);
   const built = await tryBuildPipeline(text, {
     layers: pipelineLayers(config, repo),
+    limits: repo.pipelineLimits,
     agents: Object.keys(agents),
     readFile: reader.read,
     source: text === null ? 'default' : `${PIPELINE_PATH}@${shortSha(reader.sha)}`,

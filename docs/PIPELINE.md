@@ -36,9 +36,40 @@ repositories:
       specApproval: manual        # this repository only
 ```
 
-- A lower layer can set `check.maxSeconds` or `prepare.maxSeconds` with no `run`. A higher layer that sets only `run` then gets this time limit. In `.ai-factory/pipeline.yaml`, `check` and `prepare` must have `run`.
+- A lower layer can set `check.maxMinutes` or `prepare.maxMinutes` with no `run`. A higher layer that sets only `run` then gets this time limit. In `.ai-factory/pipeline.yaml`, `check` and `prepare` must have `run`.
 - The agent of a step: `agent` of the step in layer 3 or 4, else `agent` of the repository in `factory.yaml`, else `agent` of the step in layer 2, else `agent` of the factory.
 - The task keeps the merged pipeline. A change of a layer has an effect only on the next tasks and on "Retry".
+
+## Limits of factory.yaml
+
+`pipelineLimits` in `factory.yaml` gives the highest values of the pipeline of each repository. The factory compares them with the pipeline after the merge of all layers. A value above its limit gives an error:
+
+- A layer in `factory.yaml`: the factory does not start.
+- `.ai-factory/pipeline.yaml`: the task fails with the error, and the "Repositories" page shows it.
+
+```yaml
+# factory.yaml
+pipelineLimits:
+  maxFixRounds: 5
+  steps:
+    code: { maxMinutes: 120, maxCostUsd: 10 }
+repositories:
+  - repo: your-org/big-repo
+    app: personal
+    pipelineLimits:
+      steps: { code: { maxCostUsd: 30 } }   # this repository only. maxMinutes stays 120.
+```
+
+| Key | Meaning |
+|---|---|
+| `maxFixRounds`, `maxSpecChanges`, `maxPrRounds` | The highest round limits. |
+| `check.maxMinutes`, `prepare.maxMinutes` | The highest time limits of the scripts. |
+| `steps.<step>.maxMinutes`, `steps.<step>.maxCostUsd` | The highest time and cost limits of one run of the step. |
+| `epic.maxParallelStories`, `epic.maxConflictRounds` | The highest settings of an epic. |
+
+- The keys have the same paths as in the pipeline.
+- `null` is the default: only the limits of the schema apply, for example `maxFixRounds` 10 or less.
+- The `pipelineLimits` of a repository merges over `pipelineLimits` of the factory, so a repository can have higher or lower limits.
 
 ## Default pipeline
 
@@ -148,7 +179,7 @@ The path must obey these rules:
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `check.run` | A script path in `.ai-factory/`, or one shell command | — | Necessary if `check` is set. |
-| `check.maxSeconds` | An integer from 1 to 14400 | `900` | The time limit of the check. |
+| `check.maxMinutes` | A number above 0, 240 or less | `15` | The time limit of the check. The old key `maxSeconds` (seconds) also works in `.ai-factory/pipeline.yaml`. Set only one of the two. |
 
 If `run` is a path such as `.ai-factory/check.sh`, the script must exist on the default branch. Other values run as one shell command with `set -e`.
 
@@ -166,7 +197,7 @@ The check runs in `/work/repo` after each successful code run:
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `prepare.run` | A script path in `.ai-factory/`, or one shell command | — | Necessary if `prepare` is set. |
-| `prepare.maxSeconds` | An integer from 1 to 3600 | `600` | The time limit of the preparation. |
+| `prepare.maxMinutes` | A number above 0, 60 or less | `10` | The time limit of the preparation. The old key `maxSeconds` also works, as for `check`. |
 
 The preparation makes the workspace the same in each run, so the agent does not install the tools and the dependencies itself.
 
@@ -238,6 +269,7 @@ A secret file that the factory cannot read, or a variable that is not set, fails
 - The set of steps and their order. You cannot add or remove a step. The `review` step and the `qa` step always run at the same time.
 - The contract part of the prompt: the files, the result format, and the rules. `instructions` replaces only the role text.
 - The source of the check script and of the prepare script. The factory always uses the copy from the default branch.
+- The limits in `pipelineLimits`. See [Limits of factory.yaml](#limits-of-factoryyaml).
 - The settings of `factory.yaml` outside `pipeline`, for example the container image, the runners, `github.write`, and the secrets that a template grants. A step can only ask for fewer secrets.
 
 ## Example
@@ -252,10 +284,10 @@ maxPrRounds: 3                  # rounds after a "Request changes" review of the
 prClosedDays: 14                # a closed PR waits this number of days for a reopen
 check:
   run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command
-  maxSeconds: 900
+  maxMinutes: 15
 prepare:
   run: .ai-factory/prepare.sh   # before each run: tools and dependencies
-  maxSeconds: 600
+  maxMinutes: 10
 steps:
   code:
     maxMinutes: 60

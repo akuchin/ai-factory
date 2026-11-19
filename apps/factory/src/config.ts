@@ -9,8 +9,8 @@ import { errorMessage } from './util';
 import { AGENT_CREDENTIAL_VARS } from './agent/credentials';
 import { mergeLayers } from './merge';
 import { PROTECTED_TOP_DIRS, SecretName } from './names';
-import { agentLayer } from './pipeline/load';
-import { PipelineLayer } from './pipeline/schema';
+import { agentLayer, mergePipeline, PipelineError } from './pipeline/load';
+import { overLimits, PipelineLayer, PipelineLimits } from './pipeline/schema';
 
 export const DEFAULTS_PATH = fileURLToPath(new URL('../factory.defaults.yaml', import.meta.url));
 const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
@@ -148,6 +148,7 @@ const FileSchema = z.object({
   ),
   simulation: z.object({ stepSeconds: z.number().min(1) }).strict(),
   pipeline: PipelineLayer,
+  pipelineLimits: PipelineLimits,
   repositories: z
     .array(
       z.object({
@@ -175,6 +176,8 @@ const FileSchema = z.object({
         access: z.object({ viewers: Roles, approvers: Roles }).strict(),
         /** A layer over "pipeline" of the factory and under .ai-factory/pipeline.yaml. */
         pipeline: PipelineLayer.optional(),
+        /** pipelineLimits of the factory with the values of the repository over it. */
+        pipelineLimits: PipelineLimits,
       }),
     )
     .min(1, 'add at least one repository'),
@@ -256,7 +259,11 @@ function withItemDefaults(raw: unknown, path: string): unknown {
   const { defaults, ...rest } = all;
   const d = ItemDefaults.safeParse(defaults);
   if (!d.success) throw new Error(`The configuration file ${path} is not correct:\n${z.prettifyError(d.error)}`);
-  const repositories = asList(rest.repositories)?.map((r) => mergeLayers(d.data.repository, r));
+  const repositories = asList(rest.repositories)?.map((r) => {
+    const repo = mergeLayers(d.data.repository, r);
+    const own = asMap(repo)?.pipelineLimits;
+    return asMap(repo) ? { ...asMap(repo), pipelineLimits: mergeLayers(rest.pipelineLimits, own) } : repo;
+  });
   const environments = asMap(rest.environments);
   const runners = asList(rest.runners)?.map((r) => {
     const runner = asMap(mergeLayers(d.data.runner, r));
@@ -368,6 +375,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (dupRepo) throw bad(`${dupRepo.repo} is two times in the "with" list of ${r.repo}.`);
     const dupPath = dup('path');
     if (dupPath) throw bad(`two repositories in the "with" list of ${r.repo} use the folder "${dupPath.path}".`);
+    try {
+      const over = overLimits(mergePipeline(pipelineLayers(parsed.data, r)), r.pipelineLimits);
+      if (over.length) throw bad(`the pipeline of ${r.repo} is above pipelineLimits: ${over.join(', ')}.`);
+    } catch (err) {
+      if (err instanceof PipelineError) throw bad(`the pipeline of ${r.repo}: ${err.message}`);
+      throw err;
+    }
     return { ...r, auth, with: withRepos };
   });
   // The task branch is factory/<issue> in each repository of the task. Two places of one repository give
