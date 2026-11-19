@@ -1,0 +1,108 @@
+# Factory host on Hetzner Cloud
+
+`cloud-init.yaml` prepares an Ubuntu 24.04 server on Hetzner Cloud for the factory: PostgreSQL, Temporal, the Temporal UI, and the factory in Docker Compose. The agents do not run on this host. They run on the runner VMs (see `infra/terraform/azure-runners`).
+
+The file makes:
+
+- The user `factory` with the SSH keys of the server and `sudo` with no password. Root cannot log in with SSH.
+- Docker Engine with Compose. The container logs use the driver `local` with a size limit.
+- A swap file of 4 GB.
+- `fail2ban` for SSH and `unattended-upgrades`.
+- The folders `~/.ai-factory/secrets`, `ssh`, and `azure` with the permissions 700. `compose.yaml` mounts them.
+- The folder `~/ai-factory` for `compose.yaml`, `factory.yaml`, `.env`, and `infra/migrate_data.sh`.
+
+## Server
+
+| Setting | Value |
+|---|---|
+| Type | CX23 (2 vCPU, 4 GB) is the minimum. CX33 (4 vCPU, 8 GB) gives space for many open workflows. |
+| Location | Falkenstein or Nuremberg: near `westeurope` of the runners. |
+| Image | Ubuntu 24.04 |
+| Networking | Public IPv4. The runner NSG allows SSH only from a fixed address. |
+| SSH keys | Your key. cloud-init copies it to the user `factory`. |
+| Firewall | Inbound TCP 22 only. No other port. |
+| Backups | On. PostgreSQL keeps the tasks and the Temporal history. |
+| Cloud config | The content of `cloud-init.yaml`. |
+
+Use the Hetzner Firewall, not `ufw`. Docker writes its own iptables rules, and `ufw` does not block a published port. All ports in `compose.yaml` are on `127.0.0.1`, so this is a second barrier.
+
+## Steps
+
+1. Make the server with the settings above. Wait 3 to 5 minutes.
+2. Log in and wait for the end of cloud-init:
+
+   ```sh
+   ssh factory@<server-ip>
+   cloud-init status --wait     # status: done
+   docker compose version
+   ```
+
+   If the status is `error`, read `/var/log/cloud-init-output.log`.
+
+3. Log in to GitHub Container Registry. The image `ghcr.io/akuchin/ai-factory/factory` is private, as the repository. Make a classic personal access token with only the scope `read:packages` (GHCR does not accept a fine-grained token):
+
+   ```sh
+   docker login ghcr.io -u akuchin     # the password is the token
+   ```
+
+4. Copy the files from your machine. The server has no clone of the repository: `compose.yaml` has all scripts of PostgreSQL and Temporal inline, and the factory image comes from GHCR.
+
+   ```sh
+   scp compose.yaml factory.yaml factory@<server-ip>:ai-factory/
+   scp infra/migrate_data.sh factory@<server-ip>:ai-factory/infra/
+   scp ~/.ai-factory/ssh/* factory@<server-ip>:.ai-factory/ssh/
+   scp ~/.ai-factory/azure/federation.key factory@<server-ip>:.ai-factory/azure/
+   scp ~/.ai-factory/secrets/* factory@<server-ip>:.ai-factory/secrets/
+   ```
+
+   On the server, set the permissions 600 on each file in `~/.ai-factory`.
+
+5. Write the variables in `~/ai-factory/.env` with the permissions 600. Docker Compose reads this file. Write the same names as in `mise.local.toml`, for example `POSTGRES_PASSWORD`, `FACTORY_SESSION_KEY`, `FACTORY_APP_ID`, `FACTORY_APP_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, and the `AZURE_*` variables. A multi-line PEM key must be in base64. `FACTORY_IMAGE` selects another tag, for example `ghcr.io/akuchin/ai-factory/factory:sha-<commit>`.
+6. Add the IPv4 address of the server to `ssh_allowed_cidrs` in `infra/terraform/azure-runners/terraform.tfvars`, and run `terraform apply`.
+7. Move the data (see "Move of the data to another host" in `docs/DECISIONS.md`). On your machine:
+
+   ```sh
+   pnpm data:export factory-data.tar
+   scp factory-data.tar factory@<server-ip>:ai-factory/
+   ```
+
+   On the server:
+
+   ```sh
+   cd ~/ai-factory
+   sh infra/migrate_data.sh import factory-data.tar
+   docker compose up -d --wait
+   ```
+
+   Do not use `--build`: the server has no source. Compose pulls the image of the factory because the image is not on the host.
+
+   Do not start the factory on the old host again. Two factories with the same data start the same tasks two times.
+
+## Dashboard access
+
+The dashboard and the Temporal UI listen only on `127.0.0.1` of the server. Open them through an SSH tunnel:
+
+```sh
+ssh -N -L 8080:127.0.0.1:8080 -L 8233:127.0.0.1:8233 factory@<server-ip>
+```
+
+Then open `http://localhost:8080` and `http://localhost:8233`. The tunnel uses the same local ports as before, so `publicUrl` and the OIDC callback URLs do not change. With an `https://` value of `publicUrl`, run `pnpm local-https:start` on your machine as before: Caddy sends the requests to `localhost:8080`, and the tunnel sends them to the server.
+
+## Update
+
+The workflow `Factory image` pushes the tag `latest` after each green CI run on `master`. To deploy it:
+
+```sh
+cd ~/ai-factory
+docker compose pull
+docker compose up -d --wait
+```
+
+Copy `compose.yaml` again when it changes. Before a deploy, read "Deployment" in `docs/DECISIONS.md`: some versions need a finish of the active tasks first.
+
+## Notes
+
+- `pnpm run up` on a Mac builds the image from the source and gives it the same name. Do not push this image: the server is x86_64.
+- cloud-init runs only at the first boot. A change of `cloud-init.yaml` has no effect on a server that exists.
+- The Docker socket mount in `compose.yaml` is necessary only for a runner with `host: local`. Do not add such a runner on this host: it has no space for the agent containers.
+- The volume `factory-data` keeps the run logs and the Git mirrors. Check the free space with `df -h /` and `docker system df`.

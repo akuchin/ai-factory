@@ -17,12 +17,11 @@ services:
     environment:
       POSTGRES_USER: factory
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-factory-local}
-      POSTGRES_DB: postgres
+      POSTGRES_DB: factory
     ports:
       - "127.0.0.1:${FACTORY_PG_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U factory -d factory"]
       interval: 3s
@@ -35,8 +34,9 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     environment: *temporal-db
-    volumes:
-      - ./infra/temporal:/scripts:ro
+    configs:
+      - source: temporal-setup
+        target: /scripts/setup-postgres.sh
     entrypoint: ["/bin/sh", "/scripts/setup-postgres.sh"]
     restart: "no"
 
@@ -48,8 +48,9 @@ services:
       <<: *temporal-db
       BIND_ON_IP: 0.0.0.0
       DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/dynamicconfig.yaml
-    volumes:
-      - ./infra/temporal/dynamicconfig.yaml:/etc/temporal/config/dynamicconfig/dynamicconfig.yaml:ro
+    configs:
+      - source: temporal-dynamicconfig
+        target: /etc/temporal/config/dynamicconfig/dynamicconfig.yaml
     ports:
       - "127.0.0.1:7233:7233"
     healthcheck:
@@ -67,8 +68,9 @@ services:
     environment:
       TEMPORAL_ADDRESS: temporal:7233
       DEFAULT_NAMESPACE: default
-    volumes:
-      - ./infra/temporal:/scripts:ro
+    configs:
+      - source: temporal-namespace
+        target: /scripts/create-namespace.sh
     entrypoint: ["/bin/sh", "/scripts/create-namespace.sh"]
     restart: "no"
 
@@ -84,6 +86,7 @@ services:
     restart: unless-stopped
 
   factory:
+    image: ${FACTORY_IMAGE:-ghcr.io/akuchin/ai-factory/factory:latest}
     build: .
     init: true
     depends_on:
@@ -149,8 +152,56 @@ services:
     stop_grace_period: 15s
 
 # Needs Docker Compose 2.23.1 or later (inline content).
-# The system file is not checked for owner and permissions, as ~/.ssh/config is.
+# Compose replaces variables in the content too: "$$" is one "$" in a script.
 configs:
+  temporal-setup:
+    content: |
+      #!/bin/sh
+      # The script can run many times: a second run only updates the schemas.
+      set -eu
+      : "$${POSTGRES_SEEDS:?}"; : "$${POSTGRES_USER:?}"; : "$${SQL_PASSWORD:?}"
+      PORT="$${DB_PORT:-5432}"
+      SCHEMA_DIR=/etc/temporal/schema/postgresql/v12
+
+      tool() { temporal-sql-tool --plugin postgres12 --ep "$$POSTGRES_SEEDS" -u "$$POSTGRES_USER" -p "$$PORT" "$$@"; }
+
+      for db in temporal temporal_visibility; do
+        dir=temporal; [ "$$db" = temporal_visibility ] && dir=visibility
+        tool --db "$$db" create 2>/dev/null && echo "Created database $$db" || echo "Database $$db exists"
+        # setup-schema -v 0.0 makes the version table. It fails if the table exists, which is correct.
+        tool --db "$$db" setup-schema -v 0.0 2>/dev/null || true
+        tool --db "$$db" update-schema -d "$$SCHEMA_DIR/$$dir/versioned"
+      done
+      echo "Temporal schema is ready."
+
+  temporal-namespace:
+    content: |
+      #!/bin/sh
+      set -eu
+      NS="$${DEFAULT_NAMESPACE:-default}"
+      ADDR="$${TEMPORAL_ADDRESS:-temporal:7233}"
+      i=0
+      until temporal operator cluster health --address "$$ADDR" >/dev/null 2>&1; do
+        i=$$((i + 1)); [ "$$i" -ge 60 ] && { echo "Temporal is not healthy"; exit 1; }
+        sleep 2
+      done
+      if temporal operator namespace describe -n "$$NS" --address "$$ADDR" >/dev/null 2>&1; then
+        echo "Namespace $$NS exists"
+      else
+        temporal operator namespace create -n "$$NS" --retention 30d --address "$$ADDR"
+        echo "Namespace $$NS created"
+      fi
+
+  temporal-dynamicconfig:
+    content: |
+      limit.maxIDLength:
+        - value: 255
+          constraints: {}
+      system.forceSearchAttributesCacheRefreshOnRead:
+        - value: true
+          constraints: {}
+
+  # The system file is not checked for owner and permissions, as ~/.ssh/config is.
   factory-ssh:
     content: |
       Host *

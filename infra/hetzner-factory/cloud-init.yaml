@@ -1,0 +1,71 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - fail2ban
+  - python3-systemd
+  - unattended-upgrades
+
+# Hetzner puts the SSH keys of the server into the default user (root). Without "default", no user gets them.
+users:
+  - default
+  - name: factory
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+
+swap:
+  filename: /swapfile
+  size: 4G
+  maxsize: 4G
+
+write_files:
+  # sshd uses the first value it reads, and this file comes before 50-cloud-init.conf.
+  - path: /etc/ssh/sshd_config.d/50-ai-factory.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      AllowUsers factory
+  - path: /etc/fail2ban/jail.d/ai-factory.local
+    content: |
+      [sshd]
+      enabled = true
+      backend = systemd
+      maxretry = 5
+      findtime = 10m
+      bantime = 1h
+  - path: /etc/docker/daemon.json
+    content: |
+      {
+        "log-driver": "local",
+        "log-opts": { "max-size": "20m", "max-file": "5" }
+      }
+  - path: /etc/sysctl.d/90-ai-factory.conf
+    content: |
+      vm.swappiness = 10
+
+runcmd:
+  # Copy the keys before the restart of sshd: after it, root cannot log in.
+  - install -d -m 0700 -o factory -g factory /home/factory/.ssh
+  - install -m 0600 -o factory -g factory /root/.ssh/authorized_keys /home/factory/.ssh/authorized_keys
+  - sysctl --system
+  - systemctl restart ssh
+  - systemctl enable --now unattended-upgrades
+  - systemctl restart fail2ban
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - [sh, -c, 'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list']
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - systemctl enable --now docker
+  - usermod -aG docker factory
+  - install -d -m 0700 -o factory -g factory /home/factory/.ai-factory
+  - install -d -m 0700 -o factory -g factory /home/factory/.ai-factory/secrets
+  - install -d -m 0700 -o factory -g factory /home/factory/.ai-factory/ssh
+  - install -d -m 0700 -o factory -g factory /home/factory/.ai-factory/azure
+  - install -d -m 0700 -o factory -g factory /home/factory/ai-factory
+  - install -d -m 0700 -o factory -g factory /home/factory/ai-factory/infra

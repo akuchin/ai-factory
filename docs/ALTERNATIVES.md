@@ -507,3 +507,11 @@ Date: 2026-11-19. The selected design is in "Configuration defaults and layers" 
 - A lower value in place of an error when a pipeline is above `pipelineLimits`. Not selected: the project then gets a run that it did not ask for, with no message.
 - Limits only for the cost. Not selected: the time and the rounds also cost money, and a runner slot is busy for the time of the run.
 - `maxMinutes` only, with no old key `maxSeconds`. Not selected for now: the tasks of a repository with the old key would fail until a person changes `.ai-factory/pipeline.yaml`.
+
+## Factory host
+
+Date: 2026-11-19. The selected design is in "Factory host on Hetzner Cloud" in `docs/DECISIONS.md`.
+
+- An Azure VM (`Standard_B2ms`, 2 vCPU, 8 GB) near the runners. Not selected: approximately 10 times the price of a Hetzner server of the same size. The factory runs all the time, so it cannot use the start and deallocate of the runners. A VM in the same network gives SSH to the runners on private addresses and a managed identity, but the federated credential and an allow list of one address are sufficient.
+- `ufw` on the server. Not selected: Docker writes its own iptables rules, and `ufw` does not block a published port. The Hetzner Firewall is outside the server.
+- Terraform for the server. Not selected: one server that does not change. The cloud config in the Hetzner Console is sufficient.

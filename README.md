@@ -414,6 +414,8 @@ The data is in two volumes: `postgres-data` (the databases `factory`, `temporal`
    pnpm run up
    ```
 
+   A server with no clone uses the image from GHCR. See `infra/hetzner-factory/README.md`.
+
    The command stops if the database `factory` or the volume `factory-data` is not empty. The errors `role "factory" already exists` and `current user cannot be dropped` are expected.
 
 ## Develop
@@ -441,7 +443,8 @@ pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running
 | `apps/dashboard` | The Vue dashboard |
 | `packages/shared` | Task states, the event format, the API types, and the spec blocks |
 | `packages/mermaid-check` | The `mermaid-check` command for the agent image and the factory |
-| `infra` | Setup scripts for PostgreSQL and Temporal |
+| `infra` | The data move and the local HTTPS scripts |
+| `infra/hetzner-factory` | The cloud-init of the factory server on Hetzner Cloud |
 | `infra/images` | The agent images |
 | `docs/ARCHITECTURE.md` | The parts of the factory, the data flows, and the life of a task, with diagrams |
 | `docs/PIPELINE.md` | The settings of `.ai-factory/pipeline.yaml` |

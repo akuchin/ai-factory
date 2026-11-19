@@ -1824,3 +1824,28 @@ Date: 2026-11-19. Status: decision.
 - The saved pipeline of a task keeps `maxSeconds`, so the old tasks replay with no change.
 - The settings of the factory itself keep their units, for example `pollIntervalSeconds` and `power.idleMinutes`. The unit is in the name of each key.
 - The defaults are 40 minutes for `check` and 15 minutes for `prepare` (2026-11-19). Before, they were 15 and 10 minutes. Reason: the longest check of a target repository was 40 minutes (`akuchin/dataz`, `akuchin/kknow`). With the higher defaults, the repositories removed their own time limits.
+
+## Factory host on Hetzner Cloud
+
+Date: 2026-11-19. Status: decision.
+
+- The factory, PostgreSQL, Temporal, and the Temporal UI move from the Mac of the author to one Hetzner Cloud server. The runners stay on Azure VMs.
+- The server type is CX23 (2 vCPU, 4 GB) or CX33 (4 vCPU, 8 GB), with Ubuntu 24.04. Reason: the agents do not run on this host. In idle mode, the services use approximately 1.5 to 2 GB.
+- `infra/hetzner-factory/cloud-init.yaml` prepares the server: the user `factory`, Docker with Compose, a swap file of 4 GB, `fail2ban`, and `unattended-upgrades`. A person makes the server in the Hetzner Console. No Terraform: there is only one server, and the server does not change.
+- The server has no clone of the repository. It has only `compose.yaml`, `factory.yaml`, `.env`, and `infra/migrate_data.sh`. The factory image comes from GHCR (see "Factory image in the registry").
+- The swap file is for the peaks on CX23, for example `pg_dumpall` or many open workflows.
+- The server has no Azure managed identity. The factory logs in to Azure with the federated credential (see "Runners on demand"). The code does not change.
+- The runners accept SSH only from the IPv4 address of the server (`ssh_allowed_cidrs`).
+- The Hetzner Firewall allows only inbound TCP 22. The dashboard and the Temporal UI stay on `127.0.0.1`. A person opens them through an SSH tunnel.
+- The variables are in `.env` next to `compose.yaml`, with the permissions 600. Reason: the server has no mise.
+
+### Factory image in the registry
+
+- The workflow `Factory image` builds the image of the factory from `Dockerfile` and pushes it to `ghcr.io/akuchin/ai-factory/factory` with the tags `latest` and `sha-<commit>`.
+- It starts after a green run of `CI` for a push to `master` (`workflow_run`). Reason: an image with failed tests must not get the tag `latest`.
+- Only `linux/amd64`. Reason: the server is x86_64. A Mac builds the image from the source with `pnpm run up`.
+- The package is private, as the repository. The server logs in to GHCR with a classic token with only `read:packages`. GHCR does not accept a fine-grained token.
+- In `compose.yaml`, the service `factory` has `image` (`FACTORY_IMAGE`, default `ghcr.io/akuchin/ai-factory/factory:latest`) and `build: .`. `pnpm run up` builds. A host with no source runs `docker compose pull` and `docker compose up -d --wait`. Compose pulls a missing image and does not build it.
+- The deploy stays manual (see "Deployment"). The server does not pull a new image itself.
+- The scripts and the files of PostgreSQL and Temporal are inline in `configs` of `compose.yaml`, not in `infra/temporal` and `infra/postgres`. Reason: a host needs only one file. Compose replaces variables in the content, so `$$` in a script is one `$`.
+- `POSTGRES_DB: factory` replaces `init.sql`. Temporal makes its two databases in `temporal-setup`.
