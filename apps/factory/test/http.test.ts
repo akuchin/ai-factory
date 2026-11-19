@@ -436,6 +436,27 @@ describe('routes with a correct request', () => {
     expect(rechecks()).toBe(1);
   });
 
+  it('R4: /api/tasks returns storyPlan for a story and null for a task and an epic', async () => {
+    const plan = { key: 'a', title: 't', body: '', acceptance: [], dependsOn: ['b'], areas: ['x.ts'] };
+    const { app } = setup({
+      store: {
+        listTasks: async () => [
+          taskRow({ id: 1 }),
+          taskRow({ id: 2, kind: 'epic' }),
+          taskRow({ id: 3, kind: 'story', epicId: 2, storyKey: 'a', story: plan, storySkipped: true }),
+        ],
+      },
+    });
+    const list = (await get(await app, '/api/tasks')).json();
+    expect(list.map((t: { storyPlan: unknown }) => t.storyPlan)).toEqual([
+      null,
+      null,
+      { dependsOn: ['b'], areas: ['x.ts'], skipped: true },
+    ]);
+    expect(list[2]).not.toHaveProperty('story');
+    expect(list[2]).not.toHaveProperty('storySkipped');
+  });
+
   it('R13: /api/tasks/:id/state gives the state and its label', async () => {
     const r = await get(await setup({ task: taskIn('coding') }).app, '/api/tasks/1/state');
     expect(r.statusCode).toBe(200);

@@ -22,6 +22,8 @@ export interface TaskDto {
   epicId: number | null;
   /** Empty for a task and an epic. */
   storyKey: string;
+  /** What the board needs to tell why a queued story waits. null for a task, an epic, and a story with no plan story. */
+  storyPlan: { dependsOn: string[]; areas: string[]; skipped: boolean } | null;
   repo: string;
   /** A story has the issue number of its epic. */
   issueNumber: number;

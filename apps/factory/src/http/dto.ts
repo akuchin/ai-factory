@@ -3,9 +3,10 @@ import type { Task } from '../domain/task';
 import { iso } from '../util';
 
 export function toTaskDto(task: Task): TaskDto {
-  const { prReviewId: _, ...t } = task;
+  const { prReviewId: _, story, storySkipped, ...t } = task;
   return {
     ...t,
+    storyPlan: story ? { dependsOn: story.dependsOn, areas: story.areas, skipped: storySkipped } : null,
     activeRunStartedAt: iso(t.activeRunStartedAt),
     createdAt: iso(t.createdAt),
     updatedAt: iso(t.updatedAt),

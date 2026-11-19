@@ -262,7 +262,7 @@ The board has two views. A switch at the top of the board selects the view. The 
 
 - "Inbox" is the default view. It has three sections:
   1. "Needs you": the tasks in `spec_review`, `needs_spec_change`, `failed` and `stopped`. Each card shows the reason and the next action ("Review spec", "Decide", "Retry").
-  2. "In progress": four lanes, "Queued", "Spec", "Coding" and "Review & QA". The cards are small. A live task shows its run time and cost.
+  2. "In progress": four columns, "Queued", "Spec", "Coding" and "Review & QA". The cards are small. A live task shows its run time and cost. A switch "Group by epic | Flat" selects the layout. The browser keeps the choice (`board.inbox.group`). "Group by epic" is the default: each unfinished epic has a horizontal lane, and a gray "Tasks" lane follows with the usual tasks. A story card shows the story key as its main label. The epic has a card only when it does its own work (the plan), not in the phase of its stories. A story that waits for a person also shows in its lane, with a colored border, and stays in "Needs you" with its actions. A lane opens on load when the epic or a story runs or needs a person. A queued story card in a lane shows the wait text of the epic page (for example "after config-holder"). The lane header shows the progress (`merged / total`), one colored segment for each story, the cost of the epic and its stories, the branch, and the start time. A collapsed lane shows the number of stories in each column, or the epic state when no story is in a column. A column with more than 3 cards shows 2 cards (cards that need a person or run now first) and a button `+ N more`. "Flat" is the old board.
   3. "Done": a table of the tasks in `pr_ready`, `pr_closed` and `merged`. The table shows a State column with the state badge. When the note has more data than the state, an info mark shows the note as a tooltip. The table shows 5 rows first. The cancelled tasks are hidden. A check box shows them.
 - "Table" shows all tasks in one list. Filter tabs select a group: "All", "Needs you", "In progress", "Done", "Cancelled". Each row shows the pipeline stage as a bar with 6 parts and one action button. The tasks that wait for a person are at the top.
 
@@ -1701,15 +1701,15 @@ flowchart LR
 
 ## Epics
 
-Date: 2026-11-17. Status: implemented on 2026-11-17, stages 1 to 3. See "Implementation of the epics".
+Date: 2026-11-17. Status: implemented on 2026-11-17, stages 1 to 3. The start by the label `factory-epic` was replaced on 2026-11-19 by "Decision: remove the label `factory-epic` and `epicLabel`" below. See "Implementation of the epics".
 
 The problem: a large task needs many PRs in a fixed order. Today a person splits it, creates the issues, and starts each one after the merge of the issues that it needs.
 
-Decision: the label `factory-epic` starts an epic. A splitter agent writes a plan of stories. The factory runs the stories as usual tasks on one epic branch. At the end, one PR merges the epic branch into the default branch.
+Decision: the split run of a task with the label `factory` starts an epic (until 2026-11-19, the label `factory-epic` started it). A splitter agent writes a plan of stories. The factory runs the stories as usual tasks on one epic branch. At the end, one PR merges the epic branch into the default branch.
 
 ```mermaid
 flowchart TD
-    label["label factory-epic"] --> split["splitter run: plan v1"]
+    label["label factory"] --> split["split run: plan v1"]
     split --> review["plan review in the dashboard"]
     review -- "Request changes" --> split
     review -- approve --> branch["create factory/epic-N from the default branch"]
@@ -1837,12 +1837,19 @@ Decision: `epic.storyPr`, default `on_problem`.
 
 Decision: `epic.autoSplit`, default `true` (changed from `false` on 2026-11-18).
 
-- The problem: a person must select the label `factory` or `factory-epic` before the work is known.
+- The problem: a person must know the size of the task before the work starts.
 - With `true`, a task with the label `factory` first runs the step `plan` in the mode `split`. The prompt tells the agent to write one story when one PR is enough.
 - One story: the factory does not save the plan, and the task continues as usual with its spec step.
 - More stories: the task becomes an epic (`tasks.kind`), and the same workflow continues with the epic steps (`runEpic`). The plan of the split run is the first plan version for the review.
 - Cost: one more plan run for each task.
 - Reason for the default `true`: with `false`, the label `factory` never makes an epic, and a person must know the size of the task before the work starts. That is the problem that the split solves. A repository that does not want the extra plan run sets `epic.autoSplit: false`.
+
+Decision: remove the label `factory-epic` and `epicLabel` (2026-11-19).
+
+- Reasons: a person must know the size of the task to select the label; the split run decides it; one less GitHub request for each repository on each poll; one rule less for an issue with two labels.
+- The poller reads only the label `factory`. Each new issue is a task. An epic comes only from the split run.
+- An old `factory.yaml` with `epicLabel` fails at the start with a clear error.
+- Running epics continue: `epicWorkflow` stays registered. An epic that has only the old label gets `label_present = false`. The operator adds the label `factory`. There is no data migration.
 
 ### Conflict of the final PR with the default branch
 
