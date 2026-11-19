@@ -118,6 +118,7 @@ The factory checks the Mermaid syntax before it saves a spec version. If a diagr
 
 - The factory translates each spec or plan version that waits for a review. It translates the text blocks, the agent replies, and the open questions with their options. It does not translate `code` and `mermaid` blocks.
 - The translator is an interface (`Translator` in `apps/factory/src/translation/`). `SimTranslator` puts `[ru] ` before the text (after the marker of a heading, a list item, a quote, or a table, so the block check accepts it). The translator follows the main agent of the factory (`agent`), not the agent of a repository. `ClaudeCliTranslator` and `CopilotCliTranslator` (in `translation/cli/`) translate for `claude-code` and `copilot-cli`.
+- The translator follows the current configuration (`liveTranslator` in `translation/select.ts`). A reload of `agent`, `claude`, `copilot`, or `translation` applies to the next translation with no restart.
 - The cache is the table `spec_translations`, with the key `(block_hash, lang)`. The hash is `textHash()` of the English text. The cache is global: the same text in two tasks has one translation, and a new spec version sends only the changed blocks.
 - A translated block must keep its structure: `splitBlocks()` must give one block of the same kind. A result that fails this check is not saved.
 - The workflow calls the activity `translateSpec` after the state `spec_review` and before the wait, under `patched('spec-translation')`. The activity has one attempt and catches each error. A translation failure never fails the task and never waits for a person.
@@ -162,7 +163,7 @@ A runner is a machine that executes agent tasks.
 
 ### Factory configuration
 
-The first version reads its settings from a local YAML file and from environment variables. The dashboard has no form for these settings.
+The first version reads its settings from a local YAML file and from environment variables. The dashboard has a page for the text of `factory.yaml` (see "Settings page and reload of factory.yaml").
 
 - The file `factory.yaml` lists the target repositories.
 - Each repository has its own GitHub token. The file contains only the name of an environment variable. The token value stays in the environment.
@@ -185,6 +186,52 @@ repositories:
 ```
 
 Caution: do not write a token value in `factory.yaml`. A token in a file can go to Git by mistake.
+
+The parts of the factory do not keep a copy of the configuration. They read it from `ConfigHolder` (`apps/factory/src/config-holder.ts`) at each operation. `ConfigHolder.replace()` swaps the configuration in one step and calls the listeners in the sequence of registration. A listener error is logged and does not stop the next listeners.
+
+- The poller and the repository checker restart their timers when their interval changes.
+- After a swap, the factory updates the repository rows and checks only the new and the changed repositories.
+- A new task uses the current `github.write`. A task that runs keeps the value of its start. See "Settings page and reload of factory.yaml".
+- These values stay as read at the start: the runners, the Temporal settings, the listen address, the data folder, the database URL, the login providers.
+
+### Settings page and reload of factory.yaml
+
+`parseConfigText(text, env, path)` in `config.ts` checks a settings text with the same steps as the start of the factory. It gives the config, or the list of all errors. Each error has a key: the path of the value in the file (`repositories.2.label`). The key is empty for an error of the whole file. `loadConfig()` reads the file, calls it, and throws one error with a line for each error.
+
+`SettingsService` (`apps/factory/src/settings/service.ts`) uses it. It compares the new config with `ConfigHolder.current()` and applies it with `holder.replace()`. Calls of `apply()` and `reload()` run one after the other.
+
+- Settings that apply with no restart: all keys of the file except the restart keys.
+- Restart keys: `runners`, `authProviders`, `temporal`, `publicUrl`, `simulation`. The factory makes the runners, the login, the Temporal client and worker, and the test agent one time at the start. `publicUrl` and `simulation` are also read at the start only. The listen address, the data folder, the database URL, and the session key come from the environment. A reload keeps the old values of all of them. The answer lists a changed restart key in `restart`.
+- `changed` lists the keys that changed. A repository shows as `repositories.<owner/name>`.
+- A text with a real agent is refused when the running factory has no `docker` runner (key `agent`). A new runner applies only after a restart.
+- A new environment variable needs a restart of Docker Compose. A process cannot get new variables. `missingEnv` lists the names that the text uses and that are not set. It is a warning, except the variables that the start also needs.
+- `secretEnvNames` is the union of the old and the new list. The log hides the values of new secret variables.
+- An answer or a log line never contains the value of a variable.
+- Only an admin can call `GET /api/settings`, `POST /api/settings/validate`, `POST /api/settings/reload`, `PUT /api/settings`, and the two history endpoints. In the mode with no login, each user can. A reload with errors gives `422`, and the configuration stays.
+
+Save (`PUT /api/settings`, story `settings-save`):
+
+- The body is `{ text, hash }`. `hash` is the SHA-256 that `GET /api/settings` gave. If the file has another hash now, or is missing, the answer is `409` with the current hash and nothing changes. A text with errors gives `422`.
+- The save runs in the queue of `apply()` and `reload()`, so two saves with the same hash cannot both pass.
+- The factory writes the text as received, so the comments stay. It writes a temporary file in the folder of `factory.yaml`, calls `fsync`, and renames it over the old file. A failure before the rename deletes the temporary file and keeps the old file and the configuration.
+- The new file gets the owner and the mode of the old file. The container runs as root, and a new file would be owned by root on the host. A `chown` that fails (not root) does not stop the save.
+- Docker Compose mounts the folder `./config:/config`, not the file. A mount of one file binds the inode, and a rename makes a new inode that the container does not see. An existing installation moves `factory.yaml` to `config/`.
+- Before the write, the old bytes go to `history/factory.<YYYYMMDDTHHMMSSZ>.yaml` in the same folder. A name that exists gets one second more. Only the 20 newest files that match the name pattern stay. The limit is a constant, not a setting.
+- `GET /api/settings/history` lists the copies, newest first. `GET /api/settings/history/:name` reads one copy. A name that does not match the pattern gives `400`, so a path cannot leave the folder.
+
+Settings page (story `settings-page`):
+
+- The page is `SettingsView.vue` at `/settings`. Only an admin sees the menu link. For a person who is not an admin, the page shows a message and calls no settings endpoint.
+- The editor is CodeMirror 6 with `@codemirror/lang-yaml`. `YamlEditor.vue` loads it with a dynamic `import()`, so the other pages do not get larger. See "Settings page editor" in `docs/ALTERNATIVES.md`.
+- "Save and apply" validates first. It shows the errors, a line diff with the loaded text, and the restart keys. A text with errors cannot be confirmed. The save sends the hash of the last load.
+- `api.saveSettings()` and `api.reloadSettings()` give the `200` and `422` bodies as data and a `409` as a conflict result with the new hash. The editor text stays until the person clicks "Load the new file".
+- "Load into editor" for a saved copy does not change the loaded hash, so its save is a normal save.
+- The page warns before it is left with a text that is not saved.
+
+- A task keeps `github.write` and its Git author from the start of its workflow until it ends. The poller saves the two values in the columns `github_write` and `git_author` of the task row before it starts the workflow. A saved value does not change: a second start after an error keeps the first value. A story copies the values of its epic, because its commits go to the epic branch.
+- Reason: a change of the settings page in the middle of a task could push half of the work to GitHub or change the author inside one branch. The row gives the same values at each retry and replay, so the result of a task does not depend on later changes. The workflow code does not read the configuration.
+- The activities get the values with `taskSettings()` (`apps/factory/src/temporal/deps.ts`). `GitHubClient.withWrite()` gives a client view with the fixed value. A task with no saved values (null, a task of an older version) uses the current configuration. The poller labels and the repository checks use the current configuration.
+- `claude.models`, `copilot.models`, `claude.image`, `copilot.image`, and the images of `environments` apply from the next agent step of a running task. The container agents read their settings from `ConfigHolder` at each call.
 
 ### Project configuration
 

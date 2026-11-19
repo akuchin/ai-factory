@@ -40,3 +40,10 @@ export const ResolveProblemBody = z.object({
   action: z.enum(['change_spec', 'continue']),
   instruction: z.string().max(MAX_TEXT).optional(),
 });
+
+export const SettingsTextBody = z.object({ text: z.string().max(1_000_000) });
+
+export const SettingsSaveBody = z.object({
+  text: z.string().max(1_000_000),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+});

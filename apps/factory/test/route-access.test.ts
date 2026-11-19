@@ -6,8 +6,10 @@ import { ZERO_USAGE, type EpicStory } from '@ai-factory/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
+import { ConfigHolder } from '../src/config-holder';
 import type { Task } from '../src/domain/task';
 import { Redactor, RunEventLog } from '../src/events/log';
+import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';
 import { login, provider, startServer } from './helpers/oidc';
 import { asStore, fakeStore, repositoryRow, runRow, specVersionRow, taskRow } from './helpers/typed-fakes';
@@ -32,6 +34,34 @@ describe('route access', () => {
   const signals: string[] = [];
   const flowRepos: (string[] | null)[] = [];
   let rechecks = 0;
+  const settingsCalls: string[] = [];
+  const settingsStub = {
+    readFile: async () => {
+      settingsCalls.push('read');
+      return { text: '', hash: '' };
+    },
+    validate: () => {
+      settingsCalls.push('validate');
+      return { errors: [] };
+    },
+    reload: async () => {
+      settingsCalls.push('reload');
+      return { applied: true, errors: [] };
+    },
+    save: async () => {
+      settingsCalls.push('save');
+      return { applied: true, errors: [], hash: '' };
+    },
+    history: async () => {
+      settingsCalls.push('history');
+      return [];
+    },
+    isHistoryName: () => true,
+    historyFile: async () => {
+      settingsCalls.push('historyFile');
+      return { name: 'x', text: '' };
+    },
+  };
   let app: Awaited<ReturnType<typeof buildHttpApp>>;
 
   const tasks: Task[] = [
@@ -68,7 +98,7 @@ describe('route access', () => {
     });
     const plan = { stories: [story('s1')] };
     app = await buildHttpApp({
-      config: {
+      holder: new ConfigHolder({
         dashboardDir: '/no/such/dir',
         publicUrl: PUBLIC,
         temporal: { uiUrl: 'http://t', namespace: 'default' },
@@ -79,7 +109,7 @@ describe('route access', () => {
         admins: ['factory-admins'],
         authProviders: [provider('kc', idp.issuer.url as string)],
         sessionKey: 'ab'.repeat(32),
-      } as unknown as Config,
+      } as unknown as Config),
       store: asStore(
         fakeStore({
           getTask: async (id) => tasks.find((t) => t.id === id) ?? null,
@@ -119,6 +149,7 @@ describe('route access', () => {
         workflow: { getHandle: () => ({ signal: async (s: { name: string }) => void signals.push(s.name) }) },
       } as unknown as Client,
       recheckRepositories: async () => void rechecks++,
+      settings: settingsStub as unknown as SettingsService,
       changes: { subscribe: () => () => undefined },
     });
     for (const [name, r] of Object.entries(USERS)) {
@@ -132,7 +163,7 @@ describe('route access', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const as = (user: UserName, method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) =>
+  const as = (user: UserName, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) =>
     app.inject({
       method,
       url,
@@ -217,6 +248,25 @@ describe('route access', () => {
     const ok = await as('viewer', 'GET', url);
     expect(ok.statusCode).toBe(200);
     expect(ok.body).toContain('event: end');
+  });
+
+  it('lets only an admin use the settings', async () => {
+    const calls = [
+      ['GET', '/api/settings', undefined],
+      ['POST', '/api/settings/validate', { text: 'a: 1' }],
+      ['POST', '/api/settings/reload', undefined],
+      ['PUT', '/api/settings', { text: 'a: 1', hash: 'a'.repeat(64) }],
+      ['GET', '/api/settings/history', undefined],
+      ['GET', '/api/settings/history/factory.20261119T101500Z.yaml', undefined],
+    ] as const;
+    for (const [method, url, body] of calls) {
+      for (const user of ['nobody', 'viewer', 'approver'] as const) {
+        expect((await as(user, method, url, body)).statusCode).toBe(403);
+      }
+    }
+    expect(settingsCalls).toEqual([]);
+    for (const [method, url, body] of calls) expect((await as('admin', method, url, body)).statusCode).toBe(200);
+    expect(settingsCalls).toEqual(['read', 'validate', 'reload', 'save', 'history', 'historyFile']);
   });
 
   it('T7: lets only an admin recheck', async () => {

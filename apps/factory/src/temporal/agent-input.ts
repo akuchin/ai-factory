@@ -6,7 +6,7 @@ import type { PrReviewInput, PrTestCase } from '../domain/pr';
 import type { Task } from '../domain/task';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
-import { baseOf, dec, type Deps, type SpecMode, type StepInput } from './deps';
+import { baseOf, dec, type Deps, type SpecMode, type StepInput, taskSettings } from './deps';
 import { isCodeInput, isPlanInput, isSpecInput } from './step-roles';
 
 export const specModeOf = (input: StepInput): SpecMode | undefined => (isSpecInput(input) ? input.specMode : undefined);
@@ -52,11 +52,12 @@ function describeCheckout(
 
 /** The container gets only a bundle and no GitHub token. */
 export async function prepareRepository(
-  { config, mirror }: Deps,
+  deps: Deps,
   repo: RepoConfig,
   task: Task,
   emit: Emit,
 ): Promise<RepositoryInput> {
+  const { mirror } = deps;
   const branch = branchOf(task);
   // defaultBranch of the input is the base branch: the epic branch for a story.
   const bundleFor = async (m: MirrorRepo) => {
@@ -98,7 +99,7 @@ export async function prepareRepository(
     branch,
     branchTip: main.tip,
     mainBranch: main.mainBranch,
-    gitAuthor: repo.gitAuthor ?? config.gitAuthor,
+    gitAuthor: taskSettings(deps, task).gitAuthor,
     with: withCheckouts,
   };
 }

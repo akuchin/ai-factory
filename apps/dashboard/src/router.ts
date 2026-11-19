@@ -5,6 +5,7 @@ import RunnersView from './views/RunnersView.vue';
 import RepositoriesView from './views/RepositoriesView.vue';
 import LoginView from './views/LoginView.vue';
 import ReportsView from './views/ReportsView.vue';
+import SettingsView from './views/SettingsView.vue';
 
 export function createAppRouter(history: RouterHistory = createWebHistory()) {
   return createRouter({
@@ -16,6 +17,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       { path: '/repositories', component: RepositoriesView, meta: { title: 'Repositories' } },
       { path: '/login', component: LoginView, meta: { title: 'Log in', public: true } },
       { path: '/reports', component: ReportsView, meta: { title: 'Reports' } },
+      { path: '/settings', component: SettingsView, meta: { title: 'Settings' } },
     ],
   });
 }

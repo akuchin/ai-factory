@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
@@ -6,14 +7,16 @@ import { CopilotCliAgent } from './agent/copilot-cli';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
 import { type AgentId, loadConfig } from './config';
+import { ConfigHolder, onRepositoriesReplaced, repositoryRows } from './config-holder';
 import { migrate } from './db/migrations';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
 import { GitMirror } from './git/mirror';
-import { describeAuth, GitHubTokens } from './github/auth';
+import { GitHubTokens } from './github/auth';
 import { GitHubClient } from './github/github';
-import { translatorFor } from './translation/select';
+import { liveTranslator } from './translation/select';
 import { startHttpServer } from './http/server';
+import { SettingsService } from './settings/service';
 import { PromptService } from './prompts/service';
 import { Poller } from './poller';
 import { RepoChecker } from './repo-checker';
@@ -39,6 +42,7 @@ async function retry<T>(what: string, fn: () => Promise<T>, attempts = 60): Prom
 
 async function main() {
   const config = loadConfig();
+  const holder = new ConfigHolder(config);
   log('main', `Repositories: ${config.repositories.map((r) => r.repo).join(', ')}`);
   const tokens = new GitHubTokens();
   for (const r of config.repositories) {
@@ -48,10 +52,10 @@ async function main() {
 
   const store = Store.connect(config.databaseUrl);
   await retry('PostgreSQL', () => migrate(store.pool));
-  await store.syncRepositories(config.repositories.map((r) => ({ ...r, auth: describeAuth(r.auth) })));
+  await store.syncRepositories(repositoryRows(config));
 
   const redactor = new Redactor(config.secretEnvNames);
-  const github = new GitHubClient(config.github.write, tokens);
+  const github = new GitHubClient(() => holder.current().github.write, tokens);
   const repoAgents = config.repositories.filter((r) => r.agent).map((r) => `${r.repo}: ${r.agent}`);
   log(
     'main',
@@ -114,11 +118,11 @@ async function main() {
   for (const name of readyAtStart) pool.initPower(name, 'ready');
   // A template with a variable that the catalog does not know stops the start of the factory.
   const prompts = await PromptService.create();
-  const translator = translatorFor(config);
+  const translator = liveTranslator(holder);
   const agents: Record<AgentId, Agent> = {
     simulated: new SimulatedAgent(config.simulation.stepSeconds),
-    'claude-code': new ClaudeCodeAgent(config.claude, prompts),
-    'copilot-cli': new CopilotCliAgent(config.copilot, prompts),
+    'claude-code': new ClaudeCodeAgent(() => holder.current().claude, prompts),
+    'copilot-cli': new CopilotCliAgent(() => holder.current().copilot, prompts),
   };
 
   // This process runs no agent now. All "running" runs belong to a stopped process.
@@ -145,7 +149,18 @@ async function main() {
     namespace: config.temporal.namespace,
     taskQueue: config.temporal.taskQueue,
     workflowsPath: fileURLToPath(new URL('./temporal/workflows.ts', import.meta.url)),
-    activities: createActivities({ config, store, github, mirror, pool, agents, redactor, translator }),
+    activities: createActivities({
+      get config() {
+        return holder.current();
+      },
+      store,
+      github,
+      mirror,
+      pool,
+      agents,
+      redactor,
+      translator,
+    }),
     // Runs wait for a runner slot inside the activity, so this limit can be above the slot count.
     maxConcurrentActivityTaskExecutions: 50,
     shutdownGraceTime: '3 seconds',
@@ -154,16 +169,24 @@ async function main() {
     defaultHeartbeatThrottleInterval: '1 second',
   });
 
-  const poller = new Poller(config, store, github, temporal);
-  const checker = new RepoChecker({ config, store, github, agentNames: Object.keys(agents) });
+  const poller = new Poller(holder, store, github, temporal);
+  const checker = new RepoChecker({ holder, store, github, agentNames: Object.keys(agents) });
+  const settings = new SettingsService({ holder, path: resolve(process.env.FACTORY_CONFIG ?? 'factory.yaml') });
   const http = await startHttpServer({
-    config,
+    holder,
     store,
     temporal,
     translator,
     recheckRepositories: () => checker.checkAll(),
+    settings,
   });
 
+  const removeRepoListener = holder.onReplace((next, prev) =>
+    onRepositoriesReplaced({ store, checker, tokens }, next, prev),
+  );
+  const removeRedactorListener = holder.onReplace((next) =>
+    redactor.add(next.secretEnvNames.map((n) => process.env[n]).filter((v): v is string => typeof v === 'string')),
+  );
   checker.start();
   const runnerTimer = setInterval(
     () => void store.touchRunners(runners.map((r) => r.name)).catch(() => undefined),
@@ -176,6 +199,8 @@ async function main() {
 
   // The worker stops after SIGINT or SIGTERM.
   log('main', 'Stopping.');
+  removeRepoListener();
+  removeRedactorListener();
   poller.stop();
   checker.stop();
   clearInterval(runnerTimer);

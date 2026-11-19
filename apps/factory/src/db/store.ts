@@ -38,7 +38,7 @@ import type {
   SpecProblemAction,
   SpecQuestion,
 } from '@ai-factory/shared';
-import type { FollowedPr, IssueRef, Task } from '../domain/task';
+import type { FollowedPr, GitAuthor, IssueRef, Task } from '../domain/task';
 import type { NewPrRound, PrReviewInput, TriageResult } from '../domain/pr';
 import { iso } from '../util';
 import { withClient } from './client';
@@ -203,6 +203,15 @@ export class Store {
   async setLabeledAt(taskId: number, at: Date): Promise<void> {
     const { rowCount } = await this.pool.query('update tasks set labeled_at = $2 where id = $1', [taskId, at]);
     if ((rowCount ?? 0) > 0) await this.notify('tasks');
+  }
+
+  /** The first saved value stays: a second start after an error keeps the values of the first one. */
+  async saveTaskSettings(taskId: number, s: { githubWrite: boolean; gitAuthor: GitAuthor }): Promise<void> {
+    await this.pool.query(
+      `update tasks set github_write = coalesce(github_write, $2), git_author = coalesce(git_author, $3::jsonb)
+       where id = $1`,
+      [taskId, s.githubWrite, JSON.stringify(s.gitAuthor)],
+    );
   }
 
   async markWorkflowStarted(taskId: number): Promise<void> {
@@ -1125,8 +1134,9 @@ export class Store {
       for (const s of stories) {
         const { rows } = await client.query<{ id: number; workflow_id: string }>(
           `insert into tasks (repo, issue_number, title, issue_url, workflow_id, state, kind, epic_id, story_key,
-             story, base_branch, workflow_started, label_present)
-           values ($1, $2, $3, $4, $5, 'queued', 'story', $6, $7, $8, $9, true, true)
+             story, base_branch, workflow_started, label_present, github_write, git_author)
+           select $1::text, $2::int, $3::text, $4::text, $5::text, 'queued', 'story', $6::int, $7::text, $8::jsonb, $9::text, true, true, e.github_write, e.git_author
+           from tasks e where e.id = $6
            on conflict (repo, issue_number, story_key) do update
              set title = excluded.title, story = excluded.story, updated_at = now()
              where tasks.epic_id = excluded.epic_id
@@ -1335,6 +1345,8 @@ function toTask(r: TaskRow): Task {
     prClosedAt: r.pr_closed_at,
     prRound: r.pr_round,
     prReviewId: r.pr_review_id,
+    githubWrite: r.github_write,
+    gitAuthor: r.git_author,
   };
 }
 
@@ -1469,6 +1481,8 @@ interface TaskRow {
   pr_closed_at: Date | null;
   pr_round: number;
   pr_review_id: number | null;
+  github_write: boolean | null;
+  git_author: GitAuthor | null;
   active_run_id: string | null;
   active_run_started_at: Date | null;
   with_prs: WithPrDto[] | null;

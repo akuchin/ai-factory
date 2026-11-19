@@ -118,6 +118,20 @@ export function repoOf(config: Config, repo: string) {
   return r;
 }
 
+/**
+ * The github.write value and the Git author of the start of a task. A task of an older version has no saved values:
+ * it uses the current configuration.
+ */
+export function taskSettings(deps: Pick<Deps, 'config' | 'github'>, task: Task) {
+  const repo = repoOf(deps.config, task.repo);
+  return {
+    github: typeof task.githubWrite === 'boolean' ? deps.github.withWrite(task.githubWrite) : deps.github,
+    gitAuthor: task.gitAuthor ?? repo.gitAuthor ?? deps.config.gitAuthor,
+  };
+}
+
+export const forTask = (deps: Deps, task: Task): Deps => ({ ...deps, github: taskSettings(deps, task).github });
+
 export async function requireTask(store: Store, taskId: number): Promise<Task> {
   const task = await store.getTask(taskId);
   if (!task) throw ApplicationFailure.nonRetryable(`Task ${taskId} does not exist.`);
