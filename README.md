@@ -382,17 +382,47 @@ The agent container gets no GitHub token. The factory keeps a Git mirror of each
 
 Do not push to the branch `factory/<issue number>`. The factory owns it and pushes it with `--force`. The next push of the factory removes your commits with no warning. To ask for a change, write a comment in the dashboard or a comment on the PR.
 
-The simulated agent reads markers in the issue text:
+The simulated agent, the simulated check, and the simulated PR review read one `sim` block in the issue text. Each line is `key: result` or `key: [result, result, ...]`. `#` starts a comment.
 
-| Marker | Result |
+````md
+```sim
+spec: [questions, ok]
+code: [fail, ok]
+review: [changes, changes, approve]
+check: [fail, ok]
+```
+````
+
+Each key has an index. The result at the index applies. When the list is shorter, the last result applies again. A key with no line gives the default.
+
+| Key | Results | Index | Default |
+|---|---|---|---|
+| `plan` | `task`, `epic` (3 stories), `bigplan` (5 stories) | attempt of the plan step − 1 | `task` |
+| `spec` | `ok`, `questions`, `mermaid` (a diagram that is not correct), `fail` | attempt of the spec step − 1 | `ok` |
+| `code` | `ok`, `fail`, `blocked` (until the spec has R5 or you give an instruction) | attempt of the code step − 1 | `ok` |
+| `review` | `approve` (or `ok`), `changes` (a blocking finding) | round | `approve` |
+| `qa` | `approve` (or `ok`), `changes` (a blocking finding) | round | `approve` |
+| `check` | `ok`, `fail` (the pipeline must have a `check`) | round | `ok` |
+| `pr` | `none`, `prreview`, `prspec`, `prreply` | 0 | `none` |
+
+An error in the block (unknown key or result, empty list, duplicate key, a line with no `:`, a second block) fails the agent step with the line of the error.
+
+The old markers are short forms of the same lines. A marker is `sim:` and lowercase letters. A key of the block replaces the markers for the same key.
+
+| Marker | Same as |
 |---|---|
-| `sim:fail` | The code step fails one time. |
-| `sim:review` | The review agent returns a blocking finding in the first round. |
-| `sim:qa` | The QA agent returns a blocking finding in the first round. |
-| `sim:loop` | The review agent always returns a blocking finding. The task gets a draft PR. |
-| `sim:mermaid` | Spec version 1 has a diagram that is not correct. The factory starts one more spec run. |
-| `sim:blocked` | The code step returns "blocked" until the spec has R5 or you give an instruction. |
-| `sim:check` | The check fails in the first round. The pipeline must have a `check`. |
+| `sim:fail` | `code: [fail, ok]` |
+| `sim:specfail` | `spec: [fail, ok]` |
+| `sim:blocked` | `code: blocked` |
+| `sim:review` | `review: [changes, approve]` |
+| `sim:loop` | `review: [changes]` (a draft PR at the round limit) |
+| `sim:qa` | `qa: [changes, ok]` |
+| `sim:questions` | `spec: [questions, ok]` |
+| `sim:mermaid` | `spec: [mermaid, ok]` |
+| `sim:check` | `check: [fail, ok]` |
+| `sim:epic` | `plan: epic` |
+| `sim:bigplan` | `plan: bigplan` |
+| `sim:prreview`, `sim:prspec`, `sim:prreply` | `pr: prreview`, `pr: prspec`, `pr: prreply` |
 
 ## Move the factory to another host
 

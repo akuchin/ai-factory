@@ -12,6 +12,7 @@ import type { TriageResult } from '../domain/pr';
 import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
 import { abortableSleep } from '../util';
 import { roundUsd } from './text';
+import { formatSimScript, parseSimScript, type SimScript, simOutcome } from './sim-script';
 
 /** The stored commit ID of a spec approval with no repository. */
 export const SIMULATED_SHA = 'simulated';
@@ -36,7 +37,12 @@ type Action =
   | { kind: 'tool'; name: string; input: string; output: string; ok?: boolean }
   | { kind: 'exec'; cmd: string[]; stdout: string[]; exitCode?: number };
 
-/** Markers in the issue text change its behavior. See "Simulation triggers" in docs/DECISIONS.md. */
+/** The count of the earlier runs of the step. `previousOutcomes` also counts, for an input with a low `attempt`. */
+function attemptIndex(input: AgentInput): number {
+  return Math.max(input.attempt - 1, input.previousOutcomes.filter((o) => o === 'failed').length);
+}
+
+/** The `sim` script in the issue text changes its behavior. See "Simulation triggers" in docs/DECISIONS.md. */
 export class SimulatedAgent implements Agent {
   readonly id = 'simulated';
   readonly requiredRunnerType = null;
@@ -54,8 +60,10 @@ export class SimulatedAgent implements Agent {
   async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
     const { emit, runner, workspace, signal } = ctx;
     const random = rng(input.runId);
-    const markers = new Set((input.issue.body.match(/sim:[a-z]+/g) ?? []).map((m) => m.slice(4)));
     const usage: Usage = { ...ZERO_USAGE };
+    const parsed = parseSimScript(input.issue.body);
+    if (!parsed.ok) return failedResult(parsed.error, { summary: 'The sim script is not valid.', usage });
+    const script = parsed.script;
 
     // The copy rule: the agent sees only the files in the workspace.
     await runner.copyIn(workspace, {
@@ -72,7 +80,7 @@ export class SimulatedAgent implements Agent {
       }`,
     });
 
-    const actions = this.script(input, markers);
+    const actions = this.script(input, script);
     const pause = (this.stepSeconds * 1000) / (actions.length + 1);
     let callId = 0;
 
@@ -115,7 +123,7 @@ export class SimulatedAgent implements Agent {
       emit('agent', { type: 'usage', usage: { ...usage } });
     }
 
-    if (input.step.role === 'code' && this.blocked(input, markers)) {
+    if (input.step.role === 'code' && this.blocked(input, script)) {
       const problem =
         '# Problem in the spec\n\n' +
         'Requirement: R2 says that the parser keeps the old error format.\n\n' +
@@ -140,21 +148,21 @@ export class SimulatedAgent implements Agent {
       };
     }
 
-    // sim:fail fails the first code run. sim:specfail fails the first spec run.
-    let failRole: 'fail' | 'specfail' | null = null;
-    if (input.step.role === 'code') failRole = 'fail';
-    else if (input.step.role === 'spec') failRole = 'specfail';
-    const failNow = failRole !== null && markers.has(failRole) && !input.previousOutcomes.includes('failed');
+    const attempt = attemptIndex(input);
+    const failNow =
+      (input.step.role === 'code' && simOutcome(script, 'code', attempt) === 'fail') ||
+      (input.step.role === 'spec' && simOutcome(script, 'spec', attempt) === 'fail');
     if (failNow) {
+      const isCode = input.step.role === 'code';
       return failedResult(
-        failRole === 'fail'
+        isCode
           ? 'Simulated failure (sim:fail): 2 tests failed in ParserTest.'
           : 'Simulated failure (sim:specfail): the agent lost the connection to the model.',
-        { summary: failRole === 'fail' ? 'The tests failed.' : 'The spec run failed.', usage },
+        { summary: isCode ? 'The tests failed.' : 'The spec run failed.', usage },
       );
     }
 
-    const findings = this.findings(input, markers);
+    const findings = this.findings(input, script);
     for (const f of findings) emit('agent', { type: 'finding', finding: f });
 
     const summary = this.summary(input, findings);
@@ -162,20 +170,20 @@ export class SimulatedAgent implements Agent {
     const triage = input.step.role === 'triage' ? simulatedTriage(input) : undefined;
     let resultPath = `out/${input.step.name}.md`;
     let resultText = `# ${input.step.name}\n\nSimulated result.\n`;
-    const plan = input.step.role === 'plan' ? simulatedPlan(input) : undefined;
+    const plan = input.step.role === 'plan' ? simulatedPlan(input, script) : undefined;
     if (plan) {
       resultPath = 'out/plan.md';
       resultText = simulatedPlanText(input, plan);
     } else if (input.step.role === 'spec') {
       resultPath = 'out/spec.md';
-      resultText = simulatedSpec(input, markers);
+      resultText = simulatedSpec(input, script);
     } else if (triage) {
       resultPath = 'out/triage.json';
       resultText = JSON.stringify(triage, null, 2);
     }
     const questions: Record<string, Uint8Array> =
       input.step.role === 'spec'
-        ? { 'out/questions.json': enc.encode(JSON.stringify(simulatedQuestions(input, markers), null, 2)) }
+        ? { 'out/questions.json': enc.encode(JSON.stringify(simulatedQuestions(input, script), null, 2)) }
         : {};
     await runner.copyIn(workspace, {
       'out/notes.md': enc.encode(notes),
@@ -217,8 +225,12 @@ export class SimulatedAgent implements Agent {
   }
 
   /** sim:blocked: the code step stops until the spec has R5 or a person gives an instruction. */
-  private blocked(input: AgentInput, markers: Set<string>): boolean {
-    return markers.has('blocked') && input.instruction === null && !(input.spec ?? '').includes('**R5**');
+  private blocked(input: AgentInput, script: SimScript): boolean {
+    return (
+      simOutcome(script, 'code', attemptIndex(input)) === 'blocked' &&
+      input.instruction === null &&
+      !(input.spec ?? '').includes('**R5**')
+    );
   }
 
   private summary(input: AgentInput, findings: Finding[]): string {
@@ -249,8 +261,7 @@ export class SimulatedAgent implements Agent {
     }
   }
 
-  private findings(input: AgentInput, markers: Set<string>): Finding[] {
-    const firstRound = input.round === 0;
+  private findings(input: AgentInput, script: SimScript): Finding[] {
     if (input.step.role === 'review') {
       const out: Finding[] = [
         {
@@ -261,7 +272,7 @@ export class SimulatedAgent implements Agent {
           line: 42,
         },
       ];
-      if (markers.has('loop') || (markers.has('review') && firstRound)) {
+      if (simOutcome(script, 'review', input.round) === 'changes') {
         out.push({
           source: 'review',
           severity: 'blocking',
@@ -273,7 +284,7 @@ export class SimulatedAgent implements Agent {
       }
       return out;
     }
-    if (input.step.role === 'qa' && markers.has('qa') && firstRound) {
+    if (input.step.role === 'qa' && simOutcome(script, 'qa', input.round) === 'changes') {
       return [
         {
           source: 'qa',
@@ -286,7 +297,7 @@ export class SimulatedAgent implements Agent {
     return [];
   }
 
-  private script(input: AgentInput, markers: Set<string>): Action[] {
+  private script(input: AgentInput, script: SimScript): Action[] {
     switch (input.step.role) {
       case 'spec':
         return [
@@ -301,7 +312,7 @@ export class SimulatedAgent implements Agent {
           { kind: 'think', text: 'I write the notes for the next runs.' },
         ];
       case 'code': {
-        const fail = markers.has('fail') && !input.previousOutcomes.includes('failed');
+        const fail = simOutcome(script, 'code', attemptIndex(input)) === 'fail';
         return [
           {
             kind: 'think',
@@ -371,11 +382,13 @@ export class SimulatedAgent implements Agent {
 }
 
 /** sim:bigplan gives 5 stories. A comment that contains "split" adds one more story. */
-function simulatedPlan(input: AgentInput): EpicPlan {
+function simulatedPlan(input: AgentInput, script: SimScript): EpicPlan {
+  const { plan: _plan, ...storyScript } = script;
+  const simBlock = formatSimScript(storyScript);
   const story = (key: string, title: string, dependsOn: string[], areas: string[]) => ({
     key,
     title,
-    body: `${title}. Simulated story of the epic "${input.issue.title}".\n\n${input.issue.body.match(/sim:[a-z]+/g)?.join(' ') ?? ''}`,
+    body: `${title}. Simulated story of the epic "${input.issue.title}".${simBlock ? `\n\n${simBlock}` : ''}`,
     acceptance: [`${title} works`, 'The tests pass'],
     dependsOn,
     areas,
@@ -386,8 +399,9 @@ function simulatedPlan(input: AgentInput): EpicPlan {
     story('cli', 'Add the CLI command for the records', ['schema'], ['src/cli']),
   ];
   // A split check gives one story unless the issue asks for an epic.
-  if (input.splitCheck && !/sim:(epic|bigplan)/.test(input.issue.body)) return { stories: stories.slice(0, 1) };
-  if (/sim:bigplan/.test(input.issue.body)) {
+  const kind = simOutcome(script, 'plan', attemptIndex(input));
+  if (input.splitCheck && kind === 'task') return { stories: stories.slice(0, 1) };
+  if (kind === 'bigplan') {
     stories.push(story('docs', 'Document the records', ['api', 'cli'], ['docs']));
     stories.push(story('metrics', 'Count the records', ['api'], ['src/http/metrics']));
   }
@@ -446,8 +460,8 @@ function simulatedTriage(input: AgentInput): TriageResult {
 }
 
 /** sim:questions: the first spec version has two questions. A revision with answers has none. */
-function simulatedQuestions(input: AgentInput, markers: Set<string>): SpecQuestion[] {
-  if (!markers.has('questions') || input.spec !== null) return [];
+function simulatedQuestions(input: AgentInput, script: SimScript): SpecQuestion[] {
+  if (simOutcome(script, 'spec', attemptIndex(input)) !== 'questions') return [];
   return [
     {
       id: 'q1',
@@ -464,9 +478,8 @@ function simulatedQuestions(input: AgentInput, markers: Set<string>): SpecQuesti
   ];
 }
 
-function simulatedSpec(input: AgentInput, markers: Set<string>): string {
-  const first = input.spec === null;
-  const brokenDiagram = markers.has('mermaid') && first;
+function simulatedSpec(input: AgentInput, script: SimScript): string {
+  const brokenDiagram = simOutcome(script, 'spec', attemptIndex(input)) === 'mermaid';
   const diagram = brokenDiagram
     ? 'sequenceDiagram\n  CLI->>Parser parse(text)'
     : 'sequenceDiagram\n  CLI->>Parser: parse(text)\n  Parser-->>CLI: list of records';
