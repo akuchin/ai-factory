@@ -2,6 +2,7 @@ import { TASK_STATE_INFO } from '@ai-factory/shared';
 import { WorkflowNotFoundError } from '@temporalio/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
+import { ConfigHolder } from '../src/config-holder';
 import type { FollowedPr } from '../src/domain/task';
 import type { PrReview } from '../src/github/github';
 import { Poller } from '../src/poller';
@@ -70,8 +71,9 @@ function setup(
       }),
     },
   };
-  const poller = new Poller(config, store as never, github as never, temporal as never);
-  return { poller, store, github, signals };
+  const holder = new ConfigHolder(config);
+  const poller = new Poller(holder, store as never, github as never, temporal as never);
+  return { poller, store, github, signals, holder };
 }
 
 const followed = (o: Partial<FollowedPr> = {}): FollowedPr => ({
@@ -244,5 +246,34 @@ describe('Poller', () => {
       expect(store.setPrEnd).not.toHaveBeenCalled();
       expect(store.setTaskState).not.toHaveBeenCalled();
     });
+  });
+
+  it('R7: restarts the timer at the new interval, and stop removes the listener', async () => {
+    vi.useFakeTimers();
+    const { poller, github, holder } = setup();
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const calls = () => github.listLabeledIssues.mock.calls.length;
+    const n0 = calls();
+    await holder.replace({ ...config, pollIntervalSeconds: 100 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls()).toBe(n0);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(calls()).toBeGreaterThan(n0);
+    poller.stop();
+    const n1 = calls();
+    await holder.replace({ ...config, pollIntervalSeconds: 10 });
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(calls()).toBe(n1);
+  });
+
+  it('R5: the next pollAll reads the new repository', async () => {
+    const { poller, github, holder } = setup();
+    await holder.replace({ ...config, repositories: [{ repo: 'o/c' }] } as unknown as Config);
+    await poller.pollAll();
+    expect((github.listLabeledIssues.mock.calls as unknown as { repo: string }[][]).map((c) => c[0]?.repo)).toEqual([
+      'o/c',
+      'o/c',
+    ]);
   });
 });

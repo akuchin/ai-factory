@@ -36,3 +36,19 @@ describe('fetchWithTimeout', () => {
     await expect(p).rejects.toThrow();
   });
 });
+
+describe('GitHubClient write setting', () => {
+  it('R9: reads the setting at each request', async () => {
+    const { GitHubClient } = await import('../src/github/github');
+    const { GitHubTokens } = await import('../src/github/auth');
+    const { ConfigHolder } = await import('../src/config-holder');
+    const holder = new ConfigHolder({ github: { write: true } } as never);
+    const gh = new GitHubClient(() => holder.current().github.write, new GitHubTokens({}));
+    expect(gh.write).toBe(true);
+    await holder.replace({ github: { write: false } } as never);
+    expect(gh.write).toBe(false);
+    await holder.replace({ github: { write: true } } as never);
+    expect(gh.write).toBe(true);
+    expect(new GitHubClient(false, new GitHubTokens({})).write).toBe(false);
+  });
+});

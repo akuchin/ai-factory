@@ -6,6 +6,7 @@ import { ZERO_USAGE, type EpicStory } from '@ai-factory/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
+import { ConfigHolder } from '../src/config-holder';
 import type { Task } from '../src/domain/task';
 import { Redactor, RunEventLog } from '../src/events/log';
 import { buildHttpApp } from '../src/http/server';
@@ -68,7 +69,7 @@ describe('route access', () => {
     });
     const plan = { stories: [story('s1')] };
     app = await buildHttpApp({
-      config: {
+      holder: new ConfigHolder({
         dashboardDir: '/no/such/dir',
         publicUrl: PUBLIC,
         temporal: { uiUrl: 'http://t', namespace: 'default' },
@@ -79,7 +80,7 @@ describe('route access', () => {
         admins: ['factory-admins'],
         authProviders: [provider('kc', idp.issuer.url as string)],
         sessionKey: 'ab'.repeat(32),
-      } as unknown as Config,
+      } as unknown as Config),
       store: asStore(
         fakeStore({
           getTask: async (id) => tasks.find((t) => t.id === id) ?? null,

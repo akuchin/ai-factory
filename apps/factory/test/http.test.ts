@@ -6,6 +6,7 @@ import { type StreamMessage, type TaskState, ZERO_USAGE } from '@ai-factory/shar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
+import { ConfigHolder } from '../src/config-holder';
 import type { Store } from '../src/db/store';
 import type { Task } from '../src/domain/task';
 import { buildHttpApp, type ChangeSource } from '../src/http/server';
@@ -83,12 +84,12 @@ function setup(
   };
   let rechecks = 0;
   const app = buildHttpApp({
-    config: {
+    holder: new ConfigHolder({
       dashboardDir: opts.dashboardDir ?? '/no/such/dir',
       publicUrl: 'http://factory.test',
       temporal: { uiUrl: 'http://temporal.test', namespace: 'default' },
       repositories: [{ repo: 'a/b', auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } }],
-    } as unknown as Config,
+    } as unknown as Config),
     store: asStore(store),
     temporal: temporal as unknown as Client,
     recheckRepositories: async () => void rechecks++,

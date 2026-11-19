@@ -18,7 +18,7 @@ import {
   DEFAULT_REPORT_FROM,
   parsePeriod,
 } from '@ai-factory/shared';
-import type { Config } from '../config';
+import type { ConfigHolder } from '../config-holder';
 import { authEnvNames } from '../github/auth';
 import { CHANGES_CHANNEL, type Store } from '../db/store';
 import type { Task } from '../domain/task';
@@ -44,7 +44,7 @@ import {
 import { errorMessage, iso, log } from '../util';
 
 export interface ServerDeps {
-  config: Config;
+  holder: ConfigHolder;
   store: Store;
   temporal: Client;
   recheckRepositories: () => Promise<void>;
@@ -198,11 +198,12 @@ const COMMENTS_ONLY_IN_REVIEW = 'Comments are possible only during the spec revi
 
 /** It does not listen, so tests can call the routes with no network. */
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
-  const { config, store, temporal } = deps;
+  const { holder, store, temporal } = deps;
+  const startConfig = holder.current();
   const app = Fastify({ logger: false });
-  await setupAuth(app, config);
+  await setupAuth(app, startConfig);
 
-  const oidc = authMode({ authProviders: config.authProviders ?? [] }) === 'oidc';
+  const oidc = authMode({ authProviders: startConfig.authProviders ?? [] }) === 'oidc';
   const sameUser = (user: User, id: { providerId: string; sub: string }) =>
     user.providerId === id.providerId && user.sub === id.sub;
   const authorOf = (req: FastifyRequest) => {
@@ -216,7 +217,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     return { user: { providerId: u.providerId, sub: u.sub, name: u.name } };
   };
 
-  const visible = (user: User) => (repo: string) => can(user, 'view', repo, config);
+  const visible = (user: User) => (repo: string) => can(user, 'view', repo, holder.current());
 
   /**
    * 400: bad ID. 404: no task, or no right to view it: the reply is the same, so nobody learns that the task exists.
@@ -229,8 +230,9 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       if (id === null) return reply.code(400).send({ error: 'The task ID must be a positive integer.' });
       const task = await store.getTask(id);
       const user = requestUser(req);
-      if (!task || !can(user, 'view', task.repo, config)) return reply.code(404).send({ error: 'Task not found.' });
-      if (action !== 'view' && !can(user, action, task.repo, config)) {
+      if (!task || !can(user, 'view', task.repo, holder.current()))
+        return reply.code(404).send({ error: 'Task not found.' });
+      if (action !== 'view' && !can(user, action, task.repo, holder.current())) {
         return reply.code(403).send({ error: 'You cannot do this action on this repository.' });
       }
       return handler(task, req, reply, user);
@@ -241,9 +243,9 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   app.get(
     '/api/config',
     async (): Promise<UiConfigDto> => ({
-      publicUrl: config.publicUrl,
-      temporalUiUrl: config.temporal.uiUrl,
-      temporalNamespace: config.temporal.namespace,
+      publicUrl: holder.current().publicUrl,
+      temporalUiUrl: holder.current().temporal.uiUrl,
+      temporalNamespace: holder.current().temporal.namespace,
     }),
   );
 
@@ -389,7 +391,11 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       const user = requestUser(req);
       if (oidc) {
         const author = await store.commentAuthor(task.id, commentId);
-        if (author !== undefined && !(author && sameUser(user, author)) && !can(user, 'approve', task.repo, config)) {
+        if (
+          author !== undefined &&
+          !(author && sameUser(user, author)) &&
+          !can(user, 'approve', task.repo, holder.current())
+        ) {
           return reply.code(403).send({ error: 'Only the author of the comment or an approver can remove it.' });
         }
       }
@@ -524,7 +530,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     if (runId === null) return reply.code(400).send({ error: 'The run ID must be a UUID.' });
     const run = await store.getRun(runId);
     const task = run && (await store.getTask(run.taskId));
-    if (!run || !task || !can(requestUser(req), 'view', task.repo, config)) {
+    if (!run || !task || !can(requestUser(req), 'view', task.repo, holder.current())) {
       return reply.code(404).send({ error: 'Run not found.' });
     }
     const header = req.headers['last-event-id'];
@@ -596,12 +602,19 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     const user = requestUser(req);
     const repo = q.repo ? q.repo : null;
     // A hidden repository gives the same error as an unknown one.
-    if (repo && (!config.repositories.some((r) => r.repo === repo) || !can(user, 'view', repo, config))) {
+    if (
+      repo &&
+      (!holder.current().repositories.some((r) => r.repo === repo) || !can(user, 'view', repo, holder.current()))
+    ) {
       return reply.code(400).send({ error: `The repository ${repo} is not in factory.yaml.` });
     }
     let repos: string[] | null = null;
     if (repo) repos = [repo];
-    else if (!can(user, 'admin', null, config)) repos = config.repositories.map((r) => r.repo).filter(visible(user));
+    else if (!can(user, 'admin', null, holder.current()))
+      repos = holder
+        .current()
+        .repositories.map((r) => r.repo)
+        .filter(visible(user));
     const now = new Date();
     const period = parsePeriod(q.from ?? DEFAULT_REPORT_FROM, q.to ?? '', now);
     if (!period.ok) return reply.code(400).send({ error: period.error });
@@ -616,28 +629,28 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     return (await store.listRepositories())
       .filter((r) => canView(r.repo))
       .map((r) => {
-        const auth = config.repositories.find((c) => c.repo === r.repo)?.auth;
+        const auth = holder.current().repositories.find((c) => c.repo === r.repo)?.auth;
         return { ...r, authPresent: Boolean(auth && authEnvNames(auth).every((name) => process.env[name])) };
       });
   });
 
   app.post('/api/repositories/recheck', async (req, reply) => {
-    if (!can(requestUser(req), 'admin', null, config)) {
+    if (!can(requestUser(req), 'admin', null, holder.current())) {
       return reply.code(403).send({ error: 'Only an admin can recheck the repositories.' });
     }
     await deps.recheckRepositories();
     return { ok: true };
   });
 
-  if (existsSync(config.dashboardDir)) {
-    await app.register(fastifyStatic, { root: config.dashboardDir, wildcard: false });
+  if (existsSync(startConfig.dashboardDir)) {
+    await app.register(fastifyStatic, { root: startConfig.dashboardDir, wildcard: false });
     // The dashboard is a single-page application. Unknown paths get index.html.
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'Not found.' });
       return reply.sendFile('index.html');
     });
   } else {
-    log('http', `No dashboard build in ${config.dashboardDir}. Only the API is available.`);
+    log('http', `No dashboard build in ${startConfig.dashboardDir}. Only the API is available.`);
   }
 
   app.setErrorHandler((err, _req, reply) => {
@@ -654,7 +667,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 }
 
 export async function startHttpServer(deps: ServerDeps) {
-  const { config } = deps;
+  const config = deps.holder.current();
   const hub = new ChangeHub(config.databaseUrl);
   await hub.start();
   const app = await buildHttpApp({ ...deps, changes: hub });

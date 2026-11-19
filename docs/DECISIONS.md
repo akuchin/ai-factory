@@ -160,6 +160,13 @@ repositories:
 
 Caution: do not write a token value in `factory.yaml`. A token in a file can go to Git by mistake.
 
+The parts of the factory do not keep a copy of the configuration. They read it from `ConfigHolder` (`apps/factory/src/config-holder.ts`) at each operation. `ConfigHolder.replace()` swaps the configuration in one step and calls the listeners in the sequence of registration. A listener error is logged and does not stop the next listeners.
+
+- The poller and the repository checker restart their timers when their interval changes.
+- After a swap, the factory updates the repository rows and checks only the new and the changed repositories.
+- The GitHub client reads `github.write` at each request.
+- These values stay as read at the start: the runners, the Temporal settings, the listen address, the data folder, the database URL, the login providers, the agents, and the secret masking in logs.
+
 ### Project configuration
 
 - Each target repository has an `.ai-factory/` folder.

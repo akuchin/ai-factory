@@ -119,10 +119,18 @@ interface ThreadsAnswer {
 export class GitHubClient {
   private readonly clients = new Map<string, Octokit>();
 
+  private readonly writeSetting: () => boolean;
+
   constructor(
-    readonly write: boolean,
+    write: boolean | (() => boolean),
     private readonly tokens: GitHubTokens = new GitHubTokens(),
-  ) {}
+  ) {
+    this.writeSetting = typeof write === 'function' ? write : () => write;
+  }
+
+  get write(): boolean {
+    return this.writeSetting();
+  }
 
   private client(r: { repo: string; auth: GitHubAuth }): Octokit {
     const cached = this.clients.get(r.repo);
