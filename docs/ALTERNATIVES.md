@@ -438,6 +438,7 @@ Date: 2026-11-17. The selected design is in "Epics" in `docs/DECISIONS.md`.
 - A PR for each story (now `epic.storyPr: always`). Not the default: the notifications, the CI runs, and the branches on GitHub for PRs that no person reads.
 - The merge API of GitHub for a story with no PR. Not selected: the story branch must then go to GitHub, and the result is a merge commit, not one squash commit.
 - The setting "Automatically delete head branches" of the repository. Not selected as the only way: it does not delete a branch with no PR, and the factory cannot check the setting. The factory deletes its branches itself.
+- A separate label that starts an epic (`factory-epic`). Used until 2026-11-19. Not kept: the person must know the size of the task before the work starts, and the split run of the step `plan` decides it better.
 - An epic for each task. Not selected: one more plan run and one more review for a small task. `epic.autoSplit` lets the plan step decide, with no review for one story.
 - An integration step of the factory for a sync conflict. Not selected: a sync story is a usual story with a fixed text, and the code step, the review, and the QA check the merge.
 

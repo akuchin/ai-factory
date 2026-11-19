@@ -186,8 +186,6 @@ temporal:
 defaults:
   repository:
     label: factory
-    # This label starts an epic: a plan of stories on one epic branch.
-    epicLabel: factory-epic
     with: []
     access:
       viewers: []

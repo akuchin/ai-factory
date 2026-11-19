@@ -5,11 +5,15 @@ import type { Config } from '../src/config';
 import type { FollowedPr } from '../src/domain/task';
 import type { PrReview } from '../src/github/github';
 import { Poller } from '../src/poller';
+import { taskWorkflow } from '../src/temporal/workflows';
 
 const config = {
   pollIntervalSeconds: 30,
   temporal: { taskQueue: 'q' },
-  repositories: [{ repo: 'o/a' }, { repo: 'o/b' }],
+  repositories: [
+    { repo: 'o/a', label: 'factory' },
+    { repo: 'o/b', label: 'factory' },
+  ],
 } as unknown as Config;
 
 function setup(
@@ -42,7 +46,7 @@ function setup(
     write: true,
     setStatusLabel: vi.fn(async () => {}),
     comment: vi.fn(async () => {}),
-    listLabeledIssues: vi.fn(async () => []),
+    listLabeledIssues: vi.fn(async (_repo: { label: string }): Promise<{ number: number }[]> => []),
     labeledAt: vi.fn(),
     pullRequestEnd: vi.fn(async () => opts.end ?? { open: true, mergedAt: null, closedAt: null }),
     listReviews: vi.fn(async () =>
@@ -98,8 +102,7 @@ describe('Poller', () => {
       setRepoPoll: () => Promise.reject(new Error('db down')),
     });
     await expect(poller.pollAll()).resolves.toBeUndefined();
-    // Two labels for each repository: the task label and the epic label.
-    expect(github.listLabeledIssues).toHaveBeenCalledTimes(4);
+    expect(github.listLabeledIssues).toHaveBeenCalledTimes(2);
     expect(store.listFollowedPrs).toHaveBeenCalledTimes(2);
     expect(logged(spy, 'db down')).toBe(true);
   });
@@ -113,10 +116,36 @@ describe('Poller', () => {
     poller.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(logged(spy, 'db down')).toBe(true);
-    expect(github.listLabeledIssues).toHaveBeenCalledTimes(4);
+    expect(github.listLabeledIssues).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(github.listLabeledIssues).toHaveBeenCalledTimes(8);
+    expect(github.listLabeledIssues).toHaveBeenCalledTimes(4);
     poller.stop();
+  });
+
+  it('starts a task for each issue with the label and never asks for another label', async () => {
+    const { poller, github, store } = setup();
+    github.listLabeledIssues.mockImplementation((async (r: { label: string }) =>
+      r.label === 'factory-epic' ? [{ number: 6 }] : [{ number: 5 }]) as never);
+    store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
+    const { workflow } = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } })
+      .temporal;
+    await poller.pollAll();
+    for (const c of github.listLabeledIssues.mock.calls) expect(c[0]).toMatchObject({ label: 'factory' });
+    expect(store.ensureTask).toHaveBeenCalledWith('o/a', { number: 5 }, 'task:o/a#5', 'task');
+    expect(workflow.start).toHaveBeenCalledWith(taskWorkflow, expect.objectContaining({ workflowId: 'task:o/a#5' }));
+    expect(store.ensureTask).not.toHaveBeenCalledWith(
+      'o/a',
+      expect.objectContaining({ number: 6 }),
+      ...[expect.anything(), expect.anything()],
+    );
+  });
+
+  it('reads the label time of an epic with the label of the repository', async () => {
+    const { poller, github, store } = setup();
+    github.listLabeledIssues.mockResolvedValue([{ number: 5 }] as never);
+    store.ensureTask.mockResolvedValue({ id: 1, kind: 'epic', createdAt: new Date(), workflowStarted: true });
+    await poller.pollAll();
+    expect(github.labeledAt).toHaveBeenCalledWith(expect.objectContaining({ label: 'factory' }), 5, expect.any(Date));
   });
 
   it('T3: saves the result and does not notify', async () => {
@@ -216,7 +245,11 @@ describe('Poller', () => {
         note: 'The PR is merged.',
         final: true,
       });
-      expect(merged.github.setStatusLabel).toHaveBeenCalledWith({ repo: 'o/a' }, 7, TASK_STATE_INFO.merged.label);
+      expect(merged.github.setStatusLabel).toHaveBeenCalledWith(
+        { repo: 'o/a', label: 'factory' },
+        7,
+        TASK_STATE_INFO.merged.label,
+      );
       expect(merged.store.setPrEnd).toHaveBeenCalledWith(5, { open: false, mergedAt, closedAt: mergedAt });
 
       const closed = setup({

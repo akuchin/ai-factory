@@ -151,34 +151,36 @@ const FileSchema = z.object({
   pipelineLimits: PipelineLimits,
   repositories: z
     .array(
-      z.object({
-        repo: RepoName,
-        /** Set one of the two: a variable with a fine-grained token, or the name of an App in github.apps. */
-        tokenEnv: EnvName.optional(),
-        app: AppName.optional(),
-        label: z.string().min(1),
-        epicLabel: z.string().min(1),
-        /** The name of an environment template. Empty: the image of the agent. */
-        environment: z.string().optional(),
-        /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
-        gitAuthor: GitAuthor.optional(),
-        /**
-         * The agent of the steps of this repository. Empty: "agent" of the factory.
-         * A step in pipeline.yaml can set its own agent.
-         */
-        agent: AgentIdSchema.optional(),
-        /**
-         * More repositories of the task. Each one is a checkout in /work/repo/<path>, on the same task branch.
-         * The agent can change them. The factory opens a PR in each repository that has new commits.
-         */
-        with: z.array(WithRepo),
-        /** Role names. An approver is also a viewer. */
-        access: z.object({ viewers: Roles, approvers: Roles }).strict(),
-        /** A layer over "pipeline" of the factory and under .ai-factory/pipeline.yaml. */
-        pipeline: PipelineLayer.optional(),
-        /** pipelineLimits of the factory with the values of the repository over it. */
-        pipelineLimits: PipelineLimits,
-      }),
+      z
+        .object({
+          repo: RepoName,
+          /** Set one of the two: a variable with a fine-grained token, or the name of an App in github.apps. */
+          tokenEnv: EnvName.optional(),
+          app: AppName.optional(),
+          label: z.string().min(1),
+          /** The name of an environment template. Empty: the image of the agent. */
+          environment: z.string().optional(),
+          /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
+          gitAuthor: GitAuthor.optional(),
+          /**
+           * The agent of the steps of this repository. Empty: "agent" of the factory.
+           * A step in pipeline.yaml can set its own agent.
+           */
+          agent: AgentIdSchema.optional(),
+          /**
+           * More repositories of the task. Each one is a checkout in /work/repo/<path>, on the same task branch.
+           * The agent can change them. The factory opens a PR in each repository that has new commits.
+           */
+          with: z.array(WithRepo),
+          /** Role names. An approver is also a viewer. */
+          access: z.object({ viewers: Roles, approvers: Roles }).strict(),
+          /** A layer over "pipeline" of the factory and under .ai-factory/pipeline.yaml. */
+          pipeline: PipelineLayer.optional(),
+          /** pipelineLimits of the factory with the values of the repository over it. */
+          pipelineLimits: PipelineLimits,
+        })
+        // strict: an old key such as epicLabel must fail with a message, not vanish.
+        .strict(),
     )
     .min(1, 'add at least one repository'),
   runners: z
@@ -299,12 +301,24 @@ export function pipelineLayers(
   ];
 }
 
+const REMOVED_KEYS: Record<string, string> = {
+  epicLabel: '`epicLabel` was removed: the label `factory` starts each task, and `epic.autoSplit` makes an epic.',
+};
+
 /** Reads factory.defaults.yaml, factory.yaml over it, and the environment. Token values stay in the environment. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const path = resolve(env.FACTORY_CONFIG ?? 'factory.yaml');
   const raw = mergeLayers(readYaml(DEFAULTS_PATH), readYaml(path));
   const parsed = FileSchema.safeParse(withItemDefaults(raw, path), {
-    error: (iss) => (iss.code === 'invalid_type' && iss.input == null ? 'set this value in factory.yaml' : undefined),
+    error: (iss) => {
+      if (iss.code === 'invalid_type' && iss.input == null) return 'set this value in factory.yaml';
+      // A strict schema says only "unrecognized key". The operator needs to know what replaces the setting.
+      if (iss.code === 'unrecognized_keys') {
+        const key = iss.keys.find((k) => k in REMOVED_KEYS);
+        if (key) return REMOVED_KEYS[key];
+      }
+      return undefined;
+    },
   });
   if (!parsed.success) {
     throw new Error(`The configuration file ${path} is not correct:\n${z.prettifyError(parsed.error)}`);

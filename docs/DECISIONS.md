@@ -1628,15 +1628,15 @@ flowchart LR
 
 ## Epics
 
-Date: 2026-11-17. Status: implemented on 2026-11-17, stages 1 to 3. See "Implementation of the epics".
+Date: 2026-11-17. Status: implemented on 2026-11-17, stages 1 to 3. The start by the label `factory-epic` was replaced on 2026-11-19 by "Decision: remove the label `factory-epic` and `epicLabel`" below. See "Implementation of the epics".
 
 The problem: a large task needs many PRs in a fixed order. Today a person splits it, creates the issues, and starts each one after the merge of the issues that it needs.
 
-Decision: the label `factory-epic` starts an epic. A splitter agent writes a plan of stories. The factory runs the stories as usual tasks on one epic branch. At the end, one PR merges the epic branch into the default branch.
+Decision: the split run of a task with the label `factory` starts an epic (until 2026-11-19, the label `factory-epic` started it). A splitter agent writes a plan of stories. The factory runs the stories as usual tasks on one epic branch. At the end, one PR merges the epic branch into the default branch.
 
 ```mermaid
 flowchart TD
-    label["label factory-epic"] --> split["splitter run: plan v1"]
+    label["label factory"] --> split["split run: plan v1"]
     split --> review["plan review in the dashboard"]
     review -- "Request changes" --> split
     review -- approve --> branch["create factory/epic-N from the default branch"]
@@ -1764,12 +1764,19 @@ Decision: `epic.storyPr`, default `on_problem`.
 
 Decision: `epic.autoSplit`, default `true` (changed from `false` on 2026-11-18).
 
-- The problem: a person must select the label `factory` or `factory-epic` before the work is known.
+- The problem: a person must know the size of the task before the work starts.
 - With `true`, a task with the label `factory` first runs the step `plan` in the mode `split`. The prompt tells the agent to write one story when one PR is enough.
 - One story: the factory does not save the plan, and the task continues as usual with its spec step.
 - More stories: the task becomes an epic (`tasks.kind`), and the same workflow continues with the epic steps (`runEpic`). The plan of the split run is the first plan version for the review.
 - Cost: one more plan run for each task.
 - Reason for the default `true`: with `false`, the label `factory` never makes an epic, and a person must know the size of the task before the work starts. That is the problem that the split solves. A repository that does not want the extra plan run sets `epic.autoSplit: false`.
+
+Decision: remove the label `factory-epic` and `epicLabel` (2026-11-19).
+
+- Reasons: a person must know the size of the task to select the label; the split run decides it; one less GitHub request for each repository on each poll; one rule less for an issue with two labels.
+- The poller reads only the label `factory`. Each new issue is a task. An epic comes only from the split run.
+- An old `factory.yaml` with `epicLabel` fails at the start with a clear error.
+- Running epics continue: `epicWorkflow` stays registered. An epic that has only the old label gets `label_present = false`. The operator adds the label `factory`. There is no data migration.
 
 ### Conflict of the final PR with the default branch
 

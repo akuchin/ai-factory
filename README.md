@@ -80,7 +80,6 @@ repositories:
     app: personal                  # the GitHub App from github.apps. Or tokenEnv (see below). Set only one
     # tokenEnv: KKNOW_GITHUB_TOKEN # the NAME of the variable with the GitHub token, not the token
     label: factory                 # the factory takes the issues with this label. Default: factory
-    epicLabel: factory-epic        # this label starts an epic. Default: factory-epic
     environment: rust-tauri        # a template from "environments". No value: the image of the agent
     agent: copilot-cli             # optional: the agent of this repository. No value: "agent" of the factory
     gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
@@ -358,7 +357,7 @@ A task goes through these steps:
 
 ### Epics
 
-Add the label `factory-epic` to a large issue. The factory then does this:
+Add the label `factory` to the issue. The plan agent decides: one story gives a usual task, more stories give an epic. An epic does this:
 
 1. The plan agent splits the issue into stories. You review the plan on the epic page, as a spec. **Approve** starts the epic.
 2. The factory creates the branch `factory/epic-<issue>`. Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
@@ -366,7 +365,7 @@ Add the label `factory-epic` to a large issue. The factory then does this:
    A story gets no PR of its own: GitHub shows only the epic branch and the final PR. A story with open blocking findings gets a PR to the epic branch and waits for you (`epic.storyPr`).
 4. When all stories are merged, the factory opens one PR from the epic branch to the default branch. You review and merge it. **Request changes** starts a fix story on the epic branch.
 
-With `epic.autoSplit: true` in `.ai-factory/pipeline.yaml`, the label `factory` is enough: the plan agent decides. One story: a usual task. More stories: an epic.
+An epic that started with the label `factory-epic` before this change shows that its label was removed. Add the label `factory` to the issue.
 
 If a story ends with no merge, or the default branch has a conflict with the epic branch, the epic waits in **Epic blocked**. Select **Restart**, **Skip**, **Retry sync**, **Resolve by agent**, or **Replan** on the epic page. See [docs/PIPELINE.md](docs/PIPELINE.md#epics).
 
