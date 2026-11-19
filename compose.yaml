@@ -127,7 +127,8 @@ services:
       - source: factory-ssh
         target: /etc/ssh/ssh_config.d/ai-factory.conf
     volumes:
-      - ./factory.yaml:/config/factory.yaml:ro
+      # The folder, not one file: the save renames a new file over factory.yaml, and a mount of one file keeps the old inode.
+      - ./config:/config
       - factory-data:/data
       # Project secret files, for example the .edgerc of Akamai. factory.yaml names them as /secrets/<file>.
       # The folder is outside the repository. Keep the permissions 700 on the folder and 600 on the files.

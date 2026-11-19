@@ -180,9 +180,17 @@ The parts of the factory do not keep a copy of the configuration. They read it f
 - A new environment variable needs a restart of Docker Compose. A process cannot get new variables. `missingEnv` lists the names that the text uses and that are not set. It is a warning, except the variables that the start also needs.
 - `secretEnvNames` is the union of the old and the new list. The log hides the values of new secret variables.
 - An answer or a log line never contains the value of a variable.
-- Only an admin can call `GET /api/settings`, `POST /api/settings/validate`, and `POST /api/settings/reload`. In the mode with no login, each user can. A reload with errors gives `422`, and the configuration stays.
+- Only an admin can call `GET /api/settings`, `POST /api/settings/validate`, `POST /api/settings/reload`, `PUT /api/settings`, and the two history endpoints. In the mode with no login, each user can. A reload with errors gives `422`, and the configuration stays.
 
-### Settings page and reload of factory.yaml
+Save (`PUT /api/settings`, story `settings-save`):
+
+- The body is `{ text, hash }`. `hash` is the SHA-256 that `GET /api/settings` gave. If the file has another hash now, or is missing, the answer is `409` with the current hash and nothing changes. A text with errors gives `422`.
+- The save runs in the queue of `apply()` and `reload()`, so two saves with the same hash cannot both pass.
+- The factory writes the text as received, so the comments stay. It writes a temporary file in the folder of `factory.yaml`, calls `fsync`, and renames it over the old file. A failure before the rename deletes the temporary file and keeps the old file and the configuration.
+- The new file gets the owner and the mode of the old file. The container runs as root, and a new file would be owned by root on the host. A `chown` that fails (not root) does not stop the save.
+- Docker Compose mounts the folder `./config:/config`, not the file. A mount of one file binds the inode, and a rename makes a new inode that the container does not see. An existing installation moves `factory.yaml` to `config/`.
+- Before the write, the old bytes go to `history/factory.<YYYYMMDDTHHMMSSZ>.yaml` in the same folder. A name that exists gets one second more. Only the 20 newest files that match the name pattern stay. The limit is a constant, not a setting.
+- `GET /api/settings/history` lists the copies, newest first. `GET /api/settings/history/:name` reads one copy. A name that does not match the pattern gives `400`, so a path cannot leave the folder.
 
 - A task keeps `github.write` and its Git author from the start of its workflow until it ends. The poller saves the two values in the columns `github_write` and `git_author` of the task row before it starts the workflow. A saved value does not change: a second start after an error keeps the first value. A story copies the values of its epic, because its commits go to the epic branch.
 - Reason: a change of the settings page in the middle of a task could push half of the work to GitHub or change the author inside one branch. The row gives the same values at each retry and replay, so the result of a task does not depend on later changes. The workflow code does not read the configuration.

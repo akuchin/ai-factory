@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ConfigHolder } from '../config-holder';
 import type { SettingsService } from '../settings/service';
 import { can, type User } from './access';
-import { SettingsTextBody } from './bodies';
+import { SettingsSaveBody, SettingsTextBody } from './bodies';
 
 export function registerSettingsRoutes(
   app: FastifyInstance,
@@ -34,5 +34,41 @@ export function registerSettingsRoutes(
     if (!admin(req, reply)) return reply;
     const result = await settings.reload();
     return reply.code(result.applied ? 200 : 422).send(result);
+  });
+
+  app.put('/api/settings', async (req, reply) => {
+    if (!admin(req, reply)) return reply;
+    const parsed = SettingsSaveBody.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
+      return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
+    }
+    let result: Awaited<ReturnType<SettingsService['save']>>;
+    try {
+      result = await settings.save(parsed.data.text, parsed.data.hash);
+    } catch (err) {
+      req.log.error({ err }, 'The settings are not saved');
+      return reply
+        .code(500)
+        .send({ error: `The file is not saved: ${(err as NodeJS.ErrnoException).code ?? 'error'}.` });
+    }
+    if ('kind' in result) {
+      return reply.code(409).send({ error: 'The file changed after it was loaded. Load it again.', hash: result.hash });
+    }
+    return reply.code(result.applied ? 200 : 422).send(result);
+  });
+
+  app.get('/api/settings/history', async (req, reply) => {
+    if (!admin(req, reply)) return reply;
+    return settings.history();
+  });
+
+  app.get('/api/settings/history/:name', async (req, reply) => {
+    if (!admin(req, reply)) return reply;
+    const { name } = req.params as { name: string };
+    if (!settings.isHistoryName(name)) return reply.code(400).send({ error: 'Not a name of a history file.' });
+    const file = await settings.historyFile(name);
+    if (!file) return reply.code(404).send({ error: 'No such history file.' });
+    return file;
   });
 }

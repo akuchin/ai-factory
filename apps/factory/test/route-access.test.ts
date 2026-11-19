@@ -48,6 +48,19 @@ describe('route access', () => {
       settingsCalls.push('reload');
       return { applied: true, errors: [] };
     },
+    save: async () => {
+      settingsCalls.push('save');
+      return { applied: true, errors: [], hash: '' };
+    },
+    history: async () => {
+      settingsCalls.push('history');
+      return [];
+    },
+    isHistoryName: () => true,
+    historyFile: async () => {
+      settingsCalls.push('historyFile');
+      return { name: 'x', text: '' };
+    },
   };
   let app: Awaited<ReturnType<typeof buildHttpApp>>;
 
@@ -150,7 +163,7 @@ describe('route access', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const as = (user: UserName, method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) =>
+  const as = (user: UserName, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) =>
     app.inject({
       method,
       url,
@@ -242,6 +255,9 @@ describe('route access', () => {
       ['GET', '/api/settings', undefined],
       ['POST', '/api/settings/validate', { text: 'a: 1' }],
       ['POST', '/api/settings/reload', undefined],
+      ['PUT', '/api/settings', { text: 'a: 1', hash: 'a'.repeat(64) }],
+      ['GET', '/api/settings/history', undefined],
+      ['GET', '/api/settings/history/factory.20261119T101500Z.yaml', undefined],
     ] as const;
     for (const [method, url, body] of calls) {
       for (const user of ['nobody', 'viewer', 'approver'] as const) {
@@ -250,7 +266,7 @@ describe('route access', () => {
     }
     expect(settingsCalls).toEqual([]);
     for (const [method, url, body] of calls) expect((await as('admin', method, url, body)).statusCode).toBe(200);
-    expect(settingsCalls).toEqual(['read', 'validate', 'reload']);
+    expect(settingsCalls).toEqual(['read', 'validate', 'reload', 'save', 'history', 'historyFile']);
   });
 
   it('T7: lets only an admin recheck', async () => {

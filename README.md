@@ -11,7 +11,7 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
 
 ## Configure
 
-1. Make `factory.yaml` in the root of the repository. Git ignores this file. Write only the keys that you change: the factory reads `apps/factory/factory.defaults.yaml` first and then `factory.yaml` over it, as `values.yaml` in Helm. `factory.defaults.yaml` shows all keys, their default values, and examples. A minimal file:
+1. Make `factory.yaml` in the folder `config/` of the repository (`mkdir -p config`). Git ignores this folder. Docker Compose mounts the whole folder, because a save through the API renames a new file over `factory.yaml`. An existing installation must move the file before the next start: `mkdir -p config && mv factory.yaml config/`. A save through the API keeps the old file in `config/history/` (the last 20 versions) and gives the new file the owner and the mode of the old file, so you can still edit it on the host. Write only the keys that you change: the factory reads `apps/factory/factory.defaults.yaml` first and then `factory.yaml` over it, as `values.yaml` in Helm. `factory.defaults.yaml` shows all keys, their default values, and examples. A minimal file:
 
    ```yaml
    publicUrl: http://localhost:8080
@@ -464,7 +464,7 @@ The data is in two volumes: `postgres-data` (the databases `factory`, `temporal`
 
    The command stops the factory, Temporal, and the Temporal UI, and leaves them stopped. Do not start them again: two factories with the same data start the same tasks two times.
 
-2. Copy `factory.yaml`, the tokens, and the folder of the project secrets (`~/.ai-factory/secrets`, permissions 700 and 600) to the new host.
+2. Copy `config/factory.yaml`, the tokens, and the folder of the project secrets (`~/.ai-factory/secrets`, permissions 700 and 600) to the new host.
 
 3. On the new host, in a clone of the repository:
 

@@ -22,3 +22,21 @@ export interface SettingsCheckDto {
 export interface SettingsReloadDto extends SettingsCheckDto {
   applied: boolean;
 }
+
+export interface SettingsSaveDto extends SettingsReloadDto {
+  /** SHA-256 of the new file. */
+  hash: string;
+}
+
+export interface SettingsHistoryItemDto {
+  name: string;
+  /** ISO 8601 UTC time of the save, from the name. */
+  time: string;
+  /** Bytes. */
+  size: number;
+}
+
+export interface SettingsHistoryFileDto {
+  name: string;
+  text: string;
+}

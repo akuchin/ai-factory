@@ -1,4 +1,14 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Client } from '@temporalio/client';
@@ -9,6 +19,18 @@ import { ConfigHolder } from '../src/config-holder';
 import { buildHttpApp } from '../src/http/server';
 import { SettingsService } from '../src/settings/service';
 import { asStore, fakeStore } from './helpers/typed-fakes';
+
+const failRename = vi.hoisted(() => ({ on: false }));
+vi.mock('node:fs/promises', async (orig) => {
+  const real = await orig<typeof import('node:fs/promises')>();
+  return {
+    ...real,
+    rename: async (...args: Parameters<typeof real.rename>) => {
+      if (failRename.on) throw new Error('disk full');
+      return real.rename(...args);
+    },
+  };
+});
 
 const ENV = {
   FACTORY_DATABASE_URL: 'postgres://user:db-password-value@x/db',
@@ -31,7 +53,7 @@ function setup(text = yaml(), env: NodeJS.ProcessEnv = ENV) {
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
   const holder = new ConfigHolder(parsed.config);
   const service = new SettingsService({ holder, path, env });
-  return { holder, service, path, write: (t: string) => writeFileSync(path, t) };
+  return { holder, service, path, dir, write: (t: string) => writeFileSync(path, t) };
 }
 
 let logs: string[] = [];
@@ -153,6 +175,125 @@ describe('SettingsService', () => {
   });
 });
 
+const sha = (t: string) => createHash('sha256').update(t).digest('hex');
+
+describe('SettingsService save', () => {
+  const histDir = (dir: string) => join(dir, 'history');
+
+  it('refuses a wrong hash and changes nothing (R1)', async () => {
+    const { holder, service, path, dir } = setup();
+    const before = holder.current();
+    const r = await service.save(`${yaml()}pollIntervalSeconds: 5\n`, sha('other'));
+    expect(r).toEqual({ kind: 'conflict', hash: sha(yaml()) });
+    expect(readFileSync(path, 'utf8')).toBe(yaml());
+    expect(existsSync(histDir(dir))).toBe(false);
+    expect(holder.current()).toBe(before);
+  });
+
+  it('gives a conflict with no hash when the file is missing', async () => {
+    const { holder } = setup();
+    const gone = new SettingsService({ holder, path: '/no/such/factory.yaml', env: ENV });
+    expect(await gone.save('a: 1', sha(''))).toEqual({ kind: 'conflict', hash: null });
+  });
+
+  it('refuses a text with errors and changes nothing (R2)', async () => {
+    const { holder, service, path, dir } = setup();
+    const replace = vi.spyOn(holder, 'replace');
+    const r = await service.save(yaml().replace('label: factory', 'label: 5'), sha(yaml()));
+    expect(r).toMatchObject({ applied: false });
+    expect((r as SettingsReloadDto).errors.map((e) => e.key)).toContain('repositories.0.label');
+    expect(readFileSync(path, 'utf8')).toBe(yaml());
+    expect(existsSync(histDir(dir))).toBe(false);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('writes the text as received and applies it (R3, R4)', async () => {
+    const { holder, service, path } = setup();
+    const text = `# keep me\n${yaml(undefined, 'ai')}pollIntervalSeconds: 77\n`;
+    const r = await service.save(text, sha(yaml()));
+    expect(r).toMatchObject({ applied: true, changed: ['pollIntervalSeconds', 'repositories.org/one'], restart: [] });
+    expect(readFileSync(path, 'utf8')).toBe(text);
+    expect(holder.current().repositories[0]?.label).toBe('ai');
+    expect((r as { hash: string }).hash).toBe((await service.readFile()).hash);
+  });
+
+  it('keeps the last 20 copies and names them in the order of the saves (R5, R6)', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-11-19T10:15:00Z'));
+      const { service, dir } = setup();
+      const texts = [yaml()];
+      let hash = sha(yaml());
+      for (let i = 1; i <= 21; i++) {
+        mkdirSync(histDir(dir), { recursive: true });
+        writeFileSync(join(histDir(dir), 'notes.txt'), 'x');
+        const text = `${yaml()}pollIntervalSeconds: ${10 + i}\n`;
+        texts.push(text);
+        const r = await service.save(text, hash);
+        hash = (r as { hash: string }).hash;
+      }
+      const names = readdirSync(histDir(dir))
+        .filter((n) => n.startsWith('factory.'))
+        .sort();
+      expect(names).toHaveLength(20);
+      expect(existsSync(join(histDir(dir), 'notes.txt'))).toBe(true);
+      // All saves ran in one fake second: the names move one second each.
+      expect(names[0]).toBe('factory.20261119T101501Z.yaml');
+      expect(names.at(-1)).toBe('factory.20261119T101520Z.yaml');
+      expect(readFileSync(join(histDir(dir), names[0] as string), 'utf8')).toBe(texts[1]);
+      const list = await service.history();
+      expect(list[0]).toEqual({ name: names.at(-1), time: '2026-11-19T10:15:20Z', size: texts[20]?.length });
+      expect(list).toHaveLength(20);
+      expect(list.map((i) => i.name)).toEqual([...names].reverse());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the old file and deletes the temporary file when the rename fails (R7)', async () => {
+    const { holder, service, path, dir } = setup();
+    const before = holder.current();
+    failRename.on = true;
+    try {
+      await expect(service.save(`${yaml()}pollIntervalSeconds: 5\n`, sha(yaml()))).rejects.toThrow('disk full');
+    } finally {
+      failRename.on = false;
+    }
+    expect(readFileSync(path, 'utf8')).toBe(yaml());
+    expect(holder.current()).toBe(before);
+    expect(readdirSync(dir).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('gives the new file the mode of the old file (R8)', async () => {
+    const { service, path } = setup();
+    chmodSync(path, 0o640);
+    await service.save(`${yaml()}pollIntervalSeconds: 5\n`, sha(yaml()));
+    expect(statSync(path).mode & 0o777).toBe(0o640);
+  });
+
+  it('lets one of two saves with the same hash pass (R9)', async () => {
+    const { service } = setup();
+    const results = await Promise.all([
+      service.save(`${yaml()}pollIntervalSeconds: 10\n`, sha(yaml())),
+      service.save(`${yaml()}pollIntervalSeconds: 20\n`, sha(yaml())),
+    ]);
+    expect(results.filter((r) => 'kind' in r)).toHaveLength(1);
+    expect(results.filter((r) => 'applied' in r && r.applied)).toHaveLength(1);
+  });
+
+  it('reads the history, and refuses a name that is not a copy (R11, R12)', async () => {
+    const { service, dir } = setup();
+    expect(await service.history()).toEqual([]);
+    await service.save(`${yaml()}pollIntervalSeconds: 5\n`, sha(yaml()));
+    const [item] = await service.history();
+    expect((await service.historyFile(item?.name as string))?.text).toBe(yaml());
+    expect(await service.historyFile('factory.20000101T000000Z.yaml')).toBeNull();
+    for (const bad of ['../factory.yaml', 'factory.yaml', 'a/b']) expect(await service.historyFile(bad)).toBeNull();
+    writeFileSync(join(histDir(dir), 'other.yaml'), 'x');
+    expect(await service.history()).toHaveLength(1);
+  });
+});
+
 describe('settings routes', () => {
   async function app() {
     const s = setup();
@@ -204,5 +345,44 @@ describe('settings routes', () => {
     expect(bad.statusCode).toBe(422);
     expect((bad.json() as SettingsReloadDto).applied).toBe(false);
     expect(holder.current().pollIntervalSeconds).toBe(44);
+  });
+
+  it('saves, conflicts, and validates the body (R1, R2, R10)', async () => {
+    const { http, holder, path } = await app();
+    const put = (payload: unknown) => http.inject({ method: 'PUT', url: '/api/settings', payload: payload as object });
+    for (const p of [
+      {},
+      { text: 'a' },
+      { text: 'a', hash: 'ABC' },
+      { hash: sha('x') },
+      { text: 'x'.repeat(1_000_001), hash: sha('x') },
+    ]) {
+      expect((await put(p)).statusCode).toBe(400);
+    }
+    const conflict = await put({ text: yaml(), hash: sha('other') });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toMatchObject({ hash: sha(yaml()) });
+    expect((await put({ text: 'pollIntervalSeconds: 1', hash: sha(yaml()) })).statusCode).toBe(422);
+    const text = `${yaml()}pollIntervalSeconds: 55\n`;
+    const ok = await put({ text, hash: sha(yaml()) });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ applied: true, changed: ['pollIntervalSeconds'], hash: sha(text) });
+    expect(readFileSync(path, 'utf8')).toBe(text);
+    expect(holder.current().pollIntervalSeconds).toBe(55);
+    const list = await http.inject({ method: 'GET', url: '/api/settings/history' });
+    const [item] = list.json() as { name: string }[];
+    const one = await http.inject({ method: 'GET', url: `/api/settings/history/${item?.name}` });
+    expect(one.json()).toEqual({ name: item?.name, text: yaml() });
+  });
+
+  it('refuses a bad history name and gives 404 for a missing copy (R12)', async () => {
+    const { http } = await app();
+    for (const name of ['factory.yaml', '..%2Ffactory.yaml', 'x.yaml']) {
+      expect((await http.inject({ method: 'GET', url: `/api/settings/history/${name}` })).statusCode).toBe(400);
+    }
+    expect(
+      (await http.inject({ method: 'GET', url: '/api/settings/history/factory.20000101T000000Z.yaml' })).statusCode,
+    ).toBe(404);
+    expect((await http.inject({ method: 'GET', url: '/api/settings/history' })).json()).toEqual([]);
   });
 });

@@ -38,3 +38,8 @@ export const ResolveProblemBody = z.object({
 });
 
 export const SettingsTextBody = z.object({ text: z.string().max(1_000_000) });
+
+export const SettingsSaveBody = z.object({
+  text: z.string().max(1_000_000),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+});
