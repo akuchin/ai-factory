@@ -23,7 +23,9 @@ import { authEnvNames } from '../github/auth';
 import { CHANGES_CHANNEL, type Store } from '../db/store';
 import type { Task } from '../domain/task';
 import { type Action, type User, NONE_USER, authMode, can } from './access';
+import type { SettingsService } from '../settings/service';
 import { requestUser, setupAuth } from './auth';
+import { registerSettingsRoutes } from './settings';
 import { toTaskDto } from './dto';
 import { epicDetail, storyDetail } from './epic';
 import { AnswerQuestionsBody, ApproveSpecBody, EpicActionBody, NewCommentBody, ResolveProblemBody } from './bodies';
@@ -48,6 +50,7 @@ export interface ServerDeps {
   store: Store;
   temporal: Client;
   recheckRepositories: () => Promise<void>;
+  settings: SettingsService;
 }
 
 export interface ChangeSource {
@@ -641,6 +644,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     await deps.recheckRepositories();
     return { ok: true };
   });
+
+  registerSettingsRoutes(app, { holder, settings: deps.settings, requestUser });
 
   if (existsSync(startConfig.dashboardDir)) {
     await app.register(fastifyStatic, { root: startConfig.dashboardDir, wildcard: false });

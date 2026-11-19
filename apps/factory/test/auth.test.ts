@@ -5,6 +5,7 @@ import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import { NONE_USER } from '../src/http/access';
 import { requestUser } from '../src/http/auth';
+import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';
 import type { StoredComment } from '../src/db/store';
 import { cookieOf, login, provide, provider, startLogin, startServer } from './helpers/oidc';
@@ -36,6 +37,7 @@ const build = (over: Partial<Config>) =>
     store: asStore(fakeStore({ listTasks: async () => [] })),
     temporal: {} as unknown as Client,
     recheckRepositories: async () => undefined,
+    settings: {} as SettingsService,
     changes: { subscribe: () => () => undefined },
   });
 
@@ -358,6 +360,7 @@ describe('auth', () => {
         store: asStore(store),
         temporal: temporal as unknown as Client,
         recheckRepositories: async () => undefined,
+        settings: {} as SettingsService,
         changes: { subscribe: () => () => undefined },
       });
       apps.push(app);

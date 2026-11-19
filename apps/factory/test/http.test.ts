@@ -9,6 +9,7 @@ import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import type { Store } from '../src/db/store';
 import type { Task } from '../src/domain/task';
+import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp, type ChangeSource } from '../src/http/server';
 import { LogTail, Redactor, RunEventLog } from '../src/events/log';
 import { parseId, parseUuid } from '../src/http/params';
@@ -93,6 +94,7 @@ function setup(
     store: asStore(store),
     temporal: temporal as unknown as Client,
     recheckRepositories: async () => void rechecks++,
+    settings: {} as SettingsService,
     changes: opts.changes ?? { subscribe: () => () => undefined },
   });
   return { app, calls, signals, rechecks: () => rechecks };

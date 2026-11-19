@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
@@ -14,6 +15,7 @@ import { GitMirror } from './git/mirror';
 import { GitHubTokens } from './github/auth';
 import { GitHubClient } from './github/github';
 import { startHttpServer } from './http/server';
+import { SettingsService } from './settings/service';
 import { PromptService } from './prompts/service';
 import { Poller } from './poller';
 import { RepoChecker } from './repo-checker';
@@ -166,10 +168,20 @@ async function main() {
 
   const poller = new Poller(holder, store, github, temporal);
   const checker = new RepoChecker({ holder, store, github, agentNames: Object.keys(agents) });
-  const http = await startHttpServer({ holder, store, temporal, recheckRepositories: () => checker.checkAll() });
+  const settings = new SettingsService({ holder, path: resolve(process.env.FACTORY_CONFIG ?? 'factory.yaml') });
+  const http = await startHttpServer({
+    holder,
+    store,
+    temporal,
+    recheckRepositories: () => checker.checkAll(),
+    settings,
+  });
 
   const removeRepoListener = holder.onReplace((next, prev) =>
     onRepositoriesReplaced({ store, checker, tokens }, next, prev),
+  );
+  const removeRedactorListener = holder.onReplace((next) =>
+    redactor.add(next.secretEnvNames.map((n) => process.env[n]).filter((v): v is string => typeof v === 'string')),
   );
   checker.start();
   const runnerTimer = setInterval(
@@ -184,6 +196,7 @@ async function main() {
   // The worker stops after SIGINT or SIGTERM.
   log('main', 'Stopping.');
   removeRepoListener();
+  removeRedactorListener();
   poller.stop();
   checker.stop();
   clearInterval(runnerTimer);

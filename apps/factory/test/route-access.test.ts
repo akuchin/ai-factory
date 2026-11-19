@@ -9,6 +9,7 @@ import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import type { Task } from '../src/domain/task';
 import { Redactor, RunEventLog } from '../src/events/log';
+import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';
 import { login, provider, startServer } from './helpers/oidc';
 import { asStore, fakeStore, repositoryRow, runRow, specVersionRow, taskRow } from './helpers/typed-fakes';
@@ -33,6 +34,21 @@ describe('route access', () => {
   const signals: string[] = [];
   const flowRepos: (string[] | null)[] = [];
   let rechecks = 0;
+  const settingsCalls: string[] = [];
+  const settingsStub = {
+    readFile: async () => {
+      settingsCalls.push('read');
+      return { text: '', hash: '' };
+    },
+    validate: () => {
+      settingsCalls.push('validate');
+      return { errors: [] };
+    },
+    reload: async () => {
+      settingsCalls.push('reload');
+      return { applied: true, errors: [] };
+    },
+  };
   let app: Awaited<ReturnType<typeof buildHttpApp>>;
 
   const tasks: Task[] = [
@@ -120,6 +136,7 @@ describe('route access', () => {
         workflow: { getHandle: () => ({ signal: async (s: { name: string }) => void signals.push(s.name) }) },
       } as unknown as Client,
       recheckRepositories: async () => void rechecks++,
+      settings: settingsStub as unknown as SettingsService,
       changes: { subscribe: () => () => undefined },
     });
     for (const [name, r] of Object.entries(USERS)) {
@@ -218,6 +235,22 @@ describe('route access', () => {
     const ok = await as('viewer', 'GET', url);
     expect(ok.statusCode).toBe(200);
     expect(ok.body).toContain('event: end');
+  });
+
+  it('lets only an admin use the settings', async () => {
+    const calls = [
+      ['GET', '/api/settings', undefined],
+      ['POST', '/api/settings/validate', { text: 'a: 1' }],
+      ['POST', '/api/settings/reload', undefined],
+    ] as const;
+    for (const [method, url, body] of calls) {
+      for (const user of ['nobody', 'viewer', 'approver'] as const) {
+        expect((await as(user, method, url, body)).statusCode).toBe(403);
+      }
+    }
+    expect(settingsCalls).toEqual([]);
+    for (const [method, url, body] of calls) expect((await as('admin', method, url, body)).statusCode).toBe(200);
+    expect(settingsCalls).toEqual(['read', 'validate', 'reload']);
   });
 
   it('T7: lets only an admin recheck', async () => {

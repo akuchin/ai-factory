@@ -136,7 +136,7 @@ A runner is a machine that executes agent tasks.
 
 ### Factory configuration
 
-The first version reads its settings from a local YAML file and from environment variables. The dashboard has no form for these settings.
+The first version reads its settings from a local YAML file and from environment variables. The dashboard has a page for the text of `factory.yaml` (see "Settings page and reload of factory.yaml").
 
 - The file `factory.yaml` lists the target repositories.
 - Each repository has its own GitHub token. The file contains only the name of an environment variable. The token value stays in the environment.
@@ -165,7 +165,22 @@ The parts of the factory do not keep a copy of the configuration. They read it f
 - The poller and the repository checker restart their timers when their interval changes.
 - After a swap, the factory updates the repository rows and checks only the new and the changed repositories.
 - A new task uses the current `github.write`. A task that runs keeps the value of its start. See "Settings page and reload of factory.yaml".
-- These values stay as read at the start: the runners, the Temporal settings, the listen address, the data folder, the database URL, the login providers, and the secret masking in logs.
+- These values stay as read at the start: the runners, the Temporal settings, the listen address, the data folder, the database URL, the login providers.
+
+### Settings page and reload of factory.yaml
+
+`parseConfigText(text, env, path)` in `config.ts` checks a settings text with the same steps as the start of the factory. It gives the config, or the list of all errors. Each error has a key: the path of the value in the file (`repositories.2.label`). The key is empty for an error of the whole file. `loadConfig()` reads the file, calls it, and throws one error with a line for each error.
+
+`SettingsService` (`apps/factory/src/settings/service.ts`) uses it. It compares the new config with `ConfigHolder.current()` and applies it with `holder.replace()`. Calls of `apply()` and `reload()` run one after the other.
+
+- Settings that apply with no restart: all keys of the file except the restart keys.
+- Restart keys: `runners`, `authProviders`, `temporal`, `publicUrl`, `simulation`. The factory makes the runners, the login, the Temporal client and worker, and the test agent one time at the start. `publicUrl` and `simulation` are also read at the start only. The listen address, the data folder, the database URL, and the session key come from the environment. A reload keeps the old values of all of them. The answer lists a changed restart key in `restart`.
+- `changed` lists the keys that changed. A repository shows as `repositories.<owner/name>`.
+- A text with a real agent is refused when the running factory has no `docker` runner (key `agent`). A new runner applies only after a restart.
+- A new environment variable needs a restart of Docker Compose. A process cannot get new variables. `missingEnv` lists the names that the text uses and that are not set. It is a warning, except the variables that the start also needs.
+- `secretEnvNames` is the union of the old and the new list. The log hides the values of new secret variables.
+- An answer or a log line never contains the value of a variable.
+- Only an admin can call `GET /api/settings`, `POST /api/settings/validate`, and `POST /api/settings/reload`. In the mode with no login, each user can. A reload with errors gives `422`, and the configuration stays.
 
 ### Settings page and reload of factory.yaml
 
