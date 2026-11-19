@@ -1,6 +1,9 @@
 #!/bin/sh
 # HTTPS for the dashboard on this host: Caddy on 80 and 443 -> localhost:8080, for the host of publicUrl in factory.yaml.
-#   pnpm local-https:start | pnpm local-https:stop | pnpm local-https:status
+#   pnpm caddy:https:start | pnpm caddy:https:stop | pnpm caddy:https:status
+# For a factory on a server behind an SSH tunnel (ssh -L 18080:127.0.0.1:8080), while factory.yaml of this host
+# is a local test configuration:
+#   CADDY_HTTPS_HOST=factory.example.com CADDY_HTTPS_TARGET=localhost:18080 pnpm caddy:https:start
 # The host must point to 127.0.0.1 in /etc/hosts. Ports 80 and 443 must be free.
 # --internal-certs: without it, Caddy asks Let's Encrypt for a public certificate, and that fails for a local host.
 # "caddy reverse-proxy" has no admin endpoint and no background mode, so the script keeps a PID file.
@@ -16,6 +19,10 @@ running() {
 }
 
 public_host() {
+  if [ -n "${CADDY_HTTPS_HOST:-}" ]; then
+    echo "$CADDY_HTTPS_HOST"
+    return
+  fi
   url=$(sed -n 's/^publicUrl:[[:space:]]*//p' factory.yaml | tr -d "\"' ")
   case "$url" in
     https://*) ;;
@@ -32,10 +39,11 @@ case "${1:-}" in
       exit 0
     fi
     host=$(public_host)
+    target=${CADDY_HTTPS_TARGET:-localhost:8080}
     grep -Eq "^[[:space:]]*127\.0\.0\.1[[:space:]].*\b$host\b" /etc/hosts ||
       echo "warning: /etc/hosts has no '127.0.0.1 $host'" >&2
     mkdir -p "$dir"
-    nohup caddy reverse-proxy --from "$host" --to localhost:8080 --internal-certs >"$log_file" 2>&1 &
+    nohup caddy reverse-proxy --from "$host" --to "$target" --internal-certs >"$log_file" 2>&1 &
     echo $! >"$pid_file"
     sleep 2
     if ! running; then
@@ -44,7 +52,7 @@ case "${1:-}" in
       tail -n 5 "$log_file" >&2
       exit 1
     fi
-    echo "https://$host -> localhost:8080, PID $(cat "$pid_file"), log $log_file"
+    echo "https://$host -> $target, PID $(cat "$pid_file"), log $log_file"
     ;;
   stop)
     if ! running; then

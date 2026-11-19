@@ -6,3 +6,4 @@ data/
 factory.yaml
 mise.local.toml
 *.log
+factory-data*.tar

@@ -335,9 +335,11 @@ To open the dashboard at the `https://` address in `publicUrl`, use Caddy with i
 1. Install Caddy: `brew install caddy`.
 2. Add `127.0.0.1 <host of publicUrl>` to `/etc/hosts`.
 3. Make sure that no other application uses ports 80 and 443.
-4. Run `pnpm local-https:start`. At the first start, macOS asks for your password to trust the Caddy root certificate.
+4. Run `pnpm caddy:https:start`. At the first start, macOS asks for your password to trust the Caddy root certificate.
 
-`pnpm local-https:stop` stops Caddy. `pnpm local-https:status` shows if Caddy runs. The log is in `data/caddy/caddy.log`.
+`pnpm caddy:https:stop` stops Caddy. `pnpm caddy:https:status` shows if Caddy runs. The log is in `data/caddy/caddy.log`.
+
+For the dashboard of a factory on a server, see "Dashboard access" in `infra/hetzner-factory/README.md`.
 
 ## Use
 

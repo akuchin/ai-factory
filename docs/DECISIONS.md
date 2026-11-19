@@ -1849,3 +1849,12 @@ Date: 2026-11-19. Status: decision.
 - The deploy stays manual (see "Deployment"). The server does not pull a new image itself.
 - The scripts and the files of PostgreSQL and Temporal are inline in `configs` of `compose.yaml`, not in `infra/temporal` and `infra/postgres`. Reason: a host needs only one file. Compose replaces variables in the content, so `$$` in a script is one `$`.
 - `POSTGRES_DB: factory` replaces `init.sql`. Temporal makes its two databases in `temporal-setup`.
+
+### Local test factory next to the server
+
+Date: 2026-11-19.
+
+- A local factory does not use the databases of the server. Reason: its Temporal worker takes the workflows from the same task queue, and two factories run the same tasks.
+- The local factory has its own volumes, the simulated agent and runner, `github.write: false`, and the label `factory-dev`. The label keeps it away from the issues of the server.
+- The SSH tunnel to the server uses the local ports 18080 and 18233. The local factory keeps 8080 and 8233.
+- `infra/caddy_https.sh` reads `CADDY_HTTPS_HOST` and `CADDY_HTTPS_TARGET`. With them, Caddy sends the `https://` host of the server to the tunnel, and the local `factory.yaml` can have another `publicUrl`.

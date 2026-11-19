@@ -80,13 +80,35 @@ Use the Hetzner Firewall, not `ufw`. Docker writes its own iptables rules, and `
 
 ## Dashboard access
 
-The dashboard and the Temporal UI listen only on `127.0.0.1` of the server. Open them through an SSH tunnel:
+The dashboard and the Temporal UI listen only on `127.0.0.1` of the server. Open them through an SSH tunnel. The tunnel uses the ports 18080 and 18233, so a local test factory can use 8080 and 8233 at the same time:
 
 ```sh
-ssh -N -L 8080:127.0.0.1:8080 -L 8233:127.0.0.1:8233 factory@<server-ip>
+ssh -N -L 18080:127.0.0.1:8080 -L 18233:127.0.0.1:8233 factory@<server-ip>
 ```
 
-Then open `http://localhost:8080` and `http://localhost:8233`. The tunnel uses the same local ports as before, so `publicUrl` and the OIDC callback URLs do not change. With an `https://` value of `publicUrl`, run `pnpm local-https:start` on your machine as before: Caddy sends the requests to `localhost:8080`, and the tunnel sends them to the server.
+Then open `http://localhost:18233` for the Temporal UI. For the dashboard at the `https://` address of `publicUrl` in the `factory.yaml` of the server, start Caddy on your machine (see "HTTPS with a domain name on this host" in the main README):
+
+```sh
+CADDY_HTTPS_HOST=<host of publicUrl> CADDY_HTTPS_TARGET=localhost:18080 pnpm caddy:https:start
+```
+
+The OIDC callback URLs stay the same, because the browser still uses `publicUrl`.
+
+## Local test factory
+
+Do not connect a local factory to the databases of the server. Its Temporal worker takes the workflows of the task queue of the server, and the two factories run the same tasks.
+
+A local factory for development has its own volumes and a test `factory.yaml`: the simulated agent and runner (the defaults), `github.write: false`, and a label that the server does not use:
+
+```yaml
+publicUrl: http://localhost:8080
+github:
+  write: false
+repositories:
+  - repo: akuchin/ai-factory
+    tokenEnv: AI_FACTORY_GITHUB_TOKEN
+    label: factory-dev
+```
 
 ## Update
 
