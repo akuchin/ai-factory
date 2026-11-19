@@ -8,9 +8,11 @@ import type {
   ResolveAction,
   RunnerDto,
   SpecCommentDto,
+  SpecTranslationDto,
   StreamMessage,
   TaskDetailDto,
   TaskDto,
+  TranslationLang,
   UiConfigDto,
 } from '@ai-factory/shared';
 import { onBeforeUnmount, onMounted } from 'vue';
@@ -50,6 +52,8 @@ export const api = {
   approveSpec: (id: number, version: number) => request<OkDto>('POST', `/api/tasks/${id}/spec/approve`, { version }),
   answerQuestions: (id: number, body: AnswerQuestionsRequest) =>
     request<OkDto & { approved: boolean }>('POST', `/api/tasks/${id}/spec/answers`, body),
+  specTranslation: (id: number, version: number, lang: TranslationLang) =>
+    request<SpecTranslationDto>('GET', `/api/tasks/${id}/spec/${version}/translation?lang=${lang}`),
   requestChanges: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/spec/request-changes`),
   resolveProblem: (id: number, action: ResolveAction, instruction?: string) =>
     request<OkDto>('POST', `/api/tasks/${id}/problem/resolve`, { action, instruction }),

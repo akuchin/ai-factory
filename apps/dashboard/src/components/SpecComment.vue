@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import type { SpecCommentDto, SpecCommentState } from '@ai-factory/shared';
 import { time } from '../format';
+import { translated, type Translations } from '../translation';
 
-defineProps<{ comment: SpecCommentDto; canRemove: boolean; canResolve: boolean; busy: boolean }>();
+defineProps<{
+  comment: SpecCommentDto;
+  canRemove: boolean;
+  canResolve: boolean;
+  busy: boolean;
+  translations?: Translations | null;
+}>();
 defineEmits<{ remove: []; resolve: [] }>();
 
 const stateTone: Record<SpecCommentState, string> = { open: 'warn', answered: 'info', resolved: 'ok' };
@@ -13,7 +20,7 @@ const stateTone: Record<SpecCommentState, string> = { open: 'warn', answered: 'i
     <div><b>{{ comment.author }}</b> · <span class="sub">{{ time(comment.createdAt) }}</span></div>
     <div class="body">{{ comment.body }}</div>
     <div v-if="comment.reply" class="agent-reply">
-      ↳ <b>agent</b> (v{{ comment.replyVersion }}): {{ comment.reply }}
+      ↳ <b>agent</b> (v{{ comment.replyVersion }}): {{ translated(comment.reply, translations ?? null) }}
     </div>
     <div class="row">
       <span class="badge" :class="stateTone[comment.state]">{{ comment.state }}</span>

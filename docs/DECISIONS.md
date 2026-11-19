@@ -125,6 +125,12 @@ The factory checks the Mermaid syntax before it saves a spec version. If a diagr
 - The simulated failure marker is `sim:translation-fail`. The marker `sim:fail-translation` would match the issue marker `sim:fail` (a failed code step).
 - The settings are in `translation` of `factory.defaults.yaml`: the model level, the glossary, and the cost limit. The simulated translator does not use them. They are for the later CLI translators.
 - The spec file in Git and in the PR does not change.
+- The dashboard has a switch `EN | RU` in the spec header. The selection is in `localStorage` (key `spec-lang`). An unknown value gives `EN`.
+- In the RU mode, the dashboard reads the translations of the shown version and shows the Russian text in place of each text block, agent reply, and question with its options. The block identity, the line range, and the comments stay those of the English block, so a comment has the same `blockId` in the two modes.
+- A text block with no translation shows English with the mark `EN`. `code` and `mermaid` blocks are always English and have no mark.
+- The Changes view is always English and does not read translations.
+- The dashboard does not translate the comment body, the quote of the block, the own answer of a person, and the labels of the page.
+- A failed request shows English and an error line. The review actions stay available.
 
 ### Runners
 
