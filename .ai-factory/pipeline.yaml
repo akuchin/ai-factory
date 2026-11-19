@@ -6,11 +6,11 @@ specApproval: questions
 questionTimeoutMinutes: 120
 prepare:
   run: pnpm install --frozen-lockfile
-  maxSeconds: 600
+  maxMinutes: 10
 # The gate tests by an explicit path, then the type check and the normal tests.
 check:
   run: .ai-factory/check.sh
-  maxSeconds: 1200
+  maxMinutes: 20
 # No step gets project secrets: each step has an empty "secrets" list.
 steps:
   spec:
