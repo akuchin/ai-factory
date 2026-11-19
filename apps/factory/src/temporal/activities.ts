@@ -1,5 +1,6 @@
 import { runAgentStep } from './agent-step';
 import type { Deps, StepInput } from './deps';
+import { translateSpec } from './translate';
 import { startPrRound } from './pr-review';
 import { answerPrRound, openPullRequest } from './pull-request';
 import { acceptRecommended, commitSpec, loadPipeline, recordDecision, recordState } from './task';
@@ -31,6 +32,7 @@ export function createActivities(deps: Deps) {
     openPullRequest: (input: Parameters<typeof openPullRequest>[1]) => openPullRequest(deps, input),
     startPrRound: (input: Parameters<typeof startPrRound>[1]) => startPrRound(deps, input),
     answerPrRound: (input: Parameters<typeof answerPrRound>[1]) => answerPrRound(deps, input),
+    translateSpec: (input: Parameters<typeof translateSpec>[1]) => translateSpec(deps, input),
     runAgentStep: (input: StepInput) => runAgentStep(deps, input),
     startEpic: (input: Parameters<typeof startEpic>[1]) => startEpic(deps, input),
     syncEpic: (input: Parameters<typeof syncEpic>[1]) => syncEpic(deps, input),

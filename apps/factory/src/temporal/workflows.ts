@@ -128,6 +128,13 @@ const {
  * Its round keeps the route of that time: a fix round in the code.
  */
 const TRIAGE_PATCH = 'pr-triage';
+const SPEC_TRANSLATION_PATCH = 'spec-translation';
+
+// One attempt: the activity catches its own errors, and the review does not wait for the translation.
+const { translateSpec } = proxyActivities<Activities>({
+  startToCloseTimeout: '10 minutes',
+  retry: { maximumAttempts: 1 },
+});
 const EPIC_FINAL_SYNC_PATCH = 'epic-final-sync';
 
 function agentStep(step: ResolvedStep, check: Pipeline['check']) {
@@ -382,6 +389,13 @@ function createRuntime(taskId: number) {
             'the factory takes the recommended options.'
           : `${what} v${version} waits for a review.`,
       });
+      if (patched(SPEC_TRANSLATION_PATCH)) {
+        try {
+          await translateSpec({ taskId, version });
+        } catch {
+          // The activity writes the error in the log. The dashboard shows English.
+        }
+      }
       const reviewed = () => rt.approved !== null || rt.changesRequested;
       if (timed && !(await waitFor(reviewed, timeoutMinutes * 60_000))) {
         const { accepted } = await acceptRecommended({ taskId, version });

@@ -515,3 +515,14 @@ Date: 2026-11-19. The selected design is in "Factory host on Hetzner Cloud" in `
 - An Azure VM (`Standard_B2ms`, 2 vCPU, 8 GB) near the runners. Not selected: approximately 10 times the price of a Hetzner server of the same size. The factory runs all the time, so it cannot use the start and deallocate of the runners. A VM in the same network gives SSH to the runners on private addresses and a managed identity, but the federated credential and an allow list of one address are sufficient.
 - `ufw` on the server. Not selected: Docker writes its own iptables rules, and `ufw` does not block a published port. The Hetzner Firewall is outside the server.
 - Terraform for the server. Not selected: one server that does not change. The cloud config in the Hetzner Console is sufficient.
+
+## Spec translation
+
+Date: 2026-11-19. The selected design is in "Spec translation" in `docs/DECISIONS.md`.
+
+- The translation in the browser (Chrome page translation or the Translator API). Not selected: it does not keep the terms, it breaks code, and it cannot translate a comment to English.
+- The spec agent writes `spec.ru.md`. Not selected: each spec run becomes longer and costs more, and the blocks do not always match 1:1.
+- A direct call of the Anthropic API from the factory. Not selected: the subscription permits only the unmodified Claude Code program.
+- The CLIs in the factory image. Not selected: the image becomes larger, and the code differs from the agent code.
+- The translation on a runner. Not selected: an Azure VM can be deallocated, and a start only for a translation is slow.
+- The translation of the Mermaid labels. Not selected: a changed label can break the diagram.

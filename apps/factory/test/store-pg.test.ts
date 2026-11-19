@@ -111,6 +111,23 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
   });
 
+  describe('Translations', () => {
+    it('saves and reads translations, and a second save of the same key does not fail', async () => {
+      const h = `t${Date.now()}`;
+      await db.store.saveTranslations('ru', 'simulated', [{ hash: `${h}a`, text: '[ru] a' }]);
+      await db.store.saveTranslations('ru', 'other', [
+        { hash: `${h}a`, text: 'changed' },
+        { hash: `${h}b`, text: '[ru] b' },
+      ]);
+      const got = await db.store.getTranslations('ru', [`${h}a`, `${h}b`, `${h}c`]);
+      expect([...got]).toEqual([
+        [`${h}a`, '[ru] a'],
+        [`${h}b`, '[ru] b'],
+      ]);
+      expect((await db.store.getTranslations('ru', [])).size).toBe(0);
+    });
+  });
+
   describe('Task dates', () => {
     it('T2: getTask gives createdAt and updatedAt as Date', async () => {
       const t = await newTask();

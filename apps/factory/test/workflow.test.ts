@@ -77,12 +77,15 @@ async function runWorkflow(
     prEnded?: 'merged' | 'closed';
     /** The route that the reviewer sets with "factory: spec" or "factory: code". */
     override?: 'spec' | 'code';
+    /** The translateSpec activity throws (it should catch its own errors, so this is the worst case). */
+    translateThrows?: boolean;
   } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number }[] = [];
   const calls: AnyStepInput[] = [];
   const counts: Record<string, number> = {};
   const commits: number[] = [];
+  const translated: number[] = [];
   const approvals: (string | null)[] = [];
   const users: unknown[] = [];
   let accepts = 0;
@@ -143,6 +146,11 @@ async function runWorkflow(
         commits.push(i.version);
         approvals.push(i.by ?? null);
         return { path: 'docs/specs/1-t.md', sha: 'abc' };
+      },
+      async translateSpec(i: { version: number }) {
+        translated.push(i.version);
+        if (opts.translateThrows) throw new Error('translation exploded');
+        return { ok: true };
       },
       async acceptRecommended() {
         accepts++;
@@ -223,6 +231,7 @@ async function runWorkflow(
     commits,
     decisions,
     approvals,
+    translated,
     users,
     accepts,
     prCalls,
@@ -384,6 +393,23 @@ describe('spec review', () => {
     const specs = calls.filter((c) => c.step.role === 'spec');
     expect(specs.map((c) => c.specMode)).toEqual(['new', 'revise']);
     expect(commits).toEqual([2]);
+  });
+
+  it('translates each version that waits for a review, and a failure does not fail the task', async () => {
+    for (const translateThrows of [false, true]) {
+      const { translated, commits } = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await waitState('spec_review');
+          await signal('requestChanges');
+          await waitState('spec_review', 2);
+          await signal({ approve: 2 });
+        },
+        { ...manual, translateThrows },
+      );
+      expect(translated).toEqual([1, 2]);
+      expect(commits).toEqual([2]);
+    }
   });
 
   it('gives the user of a manual approval to commitSpec, and null with no user or with an automatic approval', async () => {

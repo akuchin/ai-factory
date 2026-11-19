@@ -12,6 +12,7 @@ import { Redactor } from './events/log';
 import { GitMirror } from './git/mirror';
 import { describeAuth, GitHubTokens } from './github/auth';
 import { GitHubClient } from './github/github';
+import { translatorFor } from './translation/select';
 import { startHttpServer } from './http/server';
 import { PromptService } from './prompts/service';
 import { Poller } from './poller';
@@ -113,6 +114,7 @@ async function main() {
   for (const name of readyAtStart) pool.initPower(name, 'ready');
   // A template with a variable that the catalog does not know stops the start of the factory.
   const prompts = await PromptService.create();
+  const translator = translatorFor(config);
   const agents: Record<AgentId, Agent> = {
     simulated: new SimulatedAgent(config.simulation.stepSeconds),
     'claude-code': new ClaudeCodeAgent(config.claude, prompts),
@@ -143,7 +145,7 @@ async function main() {
     namespace: config.temporal.namespace,
     taskQueue: config.temporal.taskQueue,
     workflowsPath: fileURLToPath(new URL('./temporal/workflows.ts', import.meta.url)),
-    activities: createActivities({ config, store, github, mirror, pool, agents, redactor }),
+    activities: createActivities({ config, store, github, mirror, pool, agents, redactor, translator }),
     // Runs wait for a runner slot inside the activity, so this limit can be above the slot count.
     maxConcurrentActivityTaskExecutions: 50,
     shutdownGraceTime: '3 seconds',
@@ -154,7 +156,13 @@ async function main() {
 
   const poller = new Poller(config, store, github, temporal);
   const checker = new RepoChecker({ config, store, github, agentNames: Object.keys(agents) });
-  const http = await startHttpServer({ config, store, temporal, recheckRepositories: () => checker.checkAll() });
+  const http = await startHttpServer({
+    config,
+    store,
+    temporal,
+    translator,
+    recheckRepositories: () => checker.checkAll(),
+  });
 
   checker.start();
   const runnerTimer = setInterval(

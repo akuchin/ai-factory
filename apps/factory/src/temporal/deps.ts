@@ -8,6 +8,7 @@ import type { Redactor } from '../events/log';
 import type { GitMirror, MirrorRepo } from '../git/mirror';
 import type { GitHubClient } from '../github/github';
 import type { RunnerPool } from '../runner/pool';
+import type { Translator } from '../translation/types';
 
 interface StepResultBase {
   step: string;
@@ -85,6 +86,7 @@ export interface Deps {
   pool: RunnerPool;
   agents: Record<string, Agent>;
   redactor: Redactor;
+  translator: Translator | null;
 }
 
 export type CheckResult = { passed: boolean; findings: Finding[] };

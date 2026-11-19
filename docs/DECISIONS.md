@@ -114,6 +114,18 @@ Comment rules:
 
 The factory checks the Mermaid syntax before it saves a spec version. If a diagram has an error, the agent corrects it. If the dashboard cannot render a diagram, it shows the error and the diagram source.
 
+### Spec translation
+
+- The factory translates each spec or plan version that waits for a review. It translates the text blocks, the agent replies, and the open questions with their options. It does not translate `code` and `mermaid` blocks.
+- The translator is an interface (`Translator` in `apps/factory/src/translation/`). Only `SimTranslator` exists now: it puts `[ru] ` before the text (after the marker of a heading, a list item, a quote, or a table, so the block check accepts it). The translator follows the main agent of the factory (`agent`), not the agent of a repository. For `claude-code` and `copilot-cli` there is no translator yet, so the dashboard shows English.
+- The cache is the table `spec_translations`, with the key `(block_hash, lang)`. The hash is `textHash()` of the English text. The cache is global: the same text in two tasks has one translation, and a new spec version sends only the changed blocks.
+- A translated block must keep its structure: `splitBlocks()` must give one block of the same kind. A result that fails this check is not saved.
+- The workflow calls the activity `translateSpec` after the state `spec_review` and before the wait, under `patched('spec-translation')`. The activity has one attempt and catches each error. A translation failure never fails the task and never waits for a person.
+- `GET /api/tasks/:id/spec/:version/translation?lang=ru` gives `hash -> text`. It translates the missing hashes on request. When the translator fails, it gives the cached part with the status 200.
+- The simulated failure marker is `sim:translation-fail`. The marker `sim:fail-translation` would match the issue marker `sim:fail` (a failed code step).
+- The settings are in `translation` of `factory.defaults.yaml`: the model level, the glossary, and the cost limit. The simulated translator does not use them. They are for the later CLI translators.
+- The spec file in Git and in the PR does not change.
+
 ### Runners
 
 A runner is a machine that executes agent tasks.

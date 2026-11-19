@@ -469,6 +469,25 @@ export class Store {
     await this.notify('tasks');
   }
 
+  async getTranslations(lang: string, hashes: string[]): Promise<Map<string, string>> {
+    if (!hashes.length) return new Map();
+    const { rows } = await this.pool.query<{ block_hash: string; text: string }>(
+      'select block_hash, text from spec_translations where lang = $1 and block_hash = any($2)',
+      [lang, hashes],
+    );
+    return new Map(rows.map((r) => [r.block_hash, r.text]));
+  }
+
+  async saveTranslations(lang: string, model: string, items: { hash: string; text: string }[]): Promise<void> {
+    if (!items.length) return;
+    await this.pool.query(
+      `insert into spec_translations (block_hash, lang, model, text)
+       select h, $1, $2, t from unnest($3::text[], $4::text[]) as x(h, t)
+       on conflict do nothing`,
+      [lang, model, items.map((i) => i.hash), items.map((i) => i.text)],
+    );
+  }
+
   async listComments(taskId: number): Promise<StoredComment[]> {
     const { rows } = await this.pool.query<SpecCommentRow>(
       'select * from spec_comments where task_id = $1 order by id',

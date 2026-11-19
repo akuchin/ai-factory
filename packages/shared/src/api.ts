@@ -1,7 +1,14 @@
 import type { EpicDto, EpicPlan, EpicStory, StoryRefDto } from './epic';
 import type { Finding, Usage } from './events';
 import type { Pipeline, StepRole } from './pipeline';
-import type { MermaidError, SpecAnswer, SpecApprovalKind, SpecProblemAction, SpecQuestion } from './spec';
+import type {
+  MermaidError,
+  SpecAnswer,
+  SpecApprovalKind,
+  SpecProblemAction,
+  SpecQuestion,
+  TranslationLang,
+} from './spec';
 import type { RunState, TaskState } from './states';
 import type { PrRoute, PrRouteOverride, TriageKind } from './triage';
 
@@ -395,4 +402,11 @@ export interface NewCommentRequest {
 export interface AnswerQuestionsRequest {
   version: number;
   answers: { questionId: string; choice: number | null; text?: string }[];
+}
+
+export interface SpecTranslationDto {
+  version: number;
+  lang: TranslationLang;
+  /** The hash of the English text (`textHash()`) to the translated text. */
+  translations: Record<string, string>;
 }

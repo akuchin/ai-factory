@@ -11,9 +11,12 @@ import {
   TASK_STATE_INFO,
   type ApprovalUser,
   type RunEvent,
+  type SpecTranslationDto,
   type StreamMessage,
   type TaskDetailDto,
   type TaskStateDto,
+  type TranslationLang,
+  TRANSLATION_LANGS,
   type UiConfigDto,
   DEFAULT_REPORT_FROM,
   parsePeriod,
@@ -41,12 +44,15 @@ import {
   retrySignal,
   stopSignal,
 } from '../temporal/workflows';
+import { translateVersion, versionItems } from '../translation/service';
+import type { Translator } from '../translation/types';
 import { errorMessage, iso, log } from '../util';
 
 export interface ServerDeps {
   config: Config;
   store: Store;
   temporal: Client;
+  translator?: Translator | null;
   recheckRepositories: () => Promise<void>;
 }
 
@@ -199,6 +205,7 @@ const COMMENTS_ONLY_IN_REVIEW = 'Comments are possible only during the spec revi
 /** It does not listen, so tests can call the routes with no network. */
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
   const { config, store, temporal } = deps;
+  const translator = deps.translator ?? null;
   const app = Fastify({ logger: false });
   await setupAuth(app, config);
 
@@ -405,6 +412,36 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       const ok = await store.resolveComment(task.id, commentId);
       if (!ok) return reply.code(409).send({ error: 'The comment is already resolved.' });
       return { ok: true };
+    }),
+  );
+
+  app.get(
+    '/api/tasks/:id/spec/:version/translation',
+    withTask('view', async (task, req, reply): Promise<SpecTranslationDto | undefined> => {
+      const { version: v, lang } = { ...(req.params as { version?: string }), ...(req.query as { lang?: string }) };
+      if (!(TRANSLATION_LANGS as readonly string[]).includes(lang ?? '')) {
+        reply.code(400).send({ error: `Use lang=${TRANSLATION_LANGS.join(' or ')}.` });
+        return;
+      }
+      const l = lang as TranslationLang;
+      const version = parseId(v);
+      const items = version === null ? null : await versionItems(store, task.id, version);
+      if (version === null || !items) {
+        reply.code(404).send({ error: 'Spec version not found.' });
+        return;
+      }
+      const hashes = items.map((i) => i.hash);
+      let found: Map<string, string>;
+      if (!translator) found = new Map();
+      else {
+        try {
+          found = await translateVersion({ store, translator }, task.id, version, l);
+        } catch (err) {
+          log('http', `Translation of task ${task.id} spec v${version} (${l}) failed: ${errorMessage(err)}`);
+          found = await store.getTranslations(l, hashes);
+        }
+      }
+      return { version, lang: l, translations: Object.fromEntries(found) };
     }),
   );
 

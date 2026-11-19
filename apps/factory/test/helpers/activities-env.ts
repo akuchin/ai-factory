@@ -444,6 +444,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     pool: new RunnerPool([runner], mem.store),
     agents,
     redactor: new Redactor([]),
+    translator: null,
   });
   const env = new MockActivityEnvironment();
 

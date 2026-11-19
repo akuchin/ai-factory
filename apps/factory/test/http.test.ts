@@ -21,9 +21,22 @@ import {
   specVersionRow,
   taskRow,
 } from './helpers/typed-fakes';
+import { SimTranslator } from '../src/translation/sim';
+import type { Translator } from '../src/translation/types';
 import { defaultPipeline } from './helpers/defaults';
 
 const UPDATED = new Date('2026-11-16T10:00:00.000Z');
+
+const cache = () => {
+  const m = new Map<string, string>();
+  return {
+    getTranslations: async (_l: string, hashes: string[]) =>
+      new Map(hashes.flatMap((h) => (m.has(h) ? [[h, m.get(h)!] as [string, string]] : []))),
+    saveTranslations: async (_l: string, _m: string, items: { hash: string; text: string }[]) => {
+      for (const i of items) m.set(i.hash, i.text);
+    },
+  };
+};
 
 const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: string[]) =>
   fakeStore({
@@ -53,6 +66,7 @@ const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: s
     listRunners: async () => [],
     listRepositories: async () => [],
     flowFacts: async () => ({ tasks: [], log: [], logSince: null, openPrs: 0 }),
+    ...cache(),
   });
 
 type StoreFake = Partial<Pick<Store, keyof ReturnType<typeof defaultStore>>>;
@@ -64,6 +78,7 @@ function setup(
     changes?: ChangeSource;
     delay?: number;
     dashboardDir?: string;
+    translator?: Translator | null;
   } = {},
 ) {
   const calls: string[] = [];
@@ -91,6 +106,7 @@ function setup(
     } as unknown as Config,
     store: asStore(store),
     temporal: temporal as unknown as Client,
+    translator: opts.translator,
     recheckRepositories: async () => void rechecks++,
     changes: opts.changes ?? { subscribe: () => () => undefined },
   });
@@ -688,5 +704,58 @@ describe('/api/stream', () => {
       req.destroy();
       await a.close();
     }
+  });
+});
+
+describe('GET /api/tasks/:id/spec/:version/translation', () => {
+  const content = '## Goal\n\nText.\n\n```ts\nx\n```\n\n```mermaid\ngraph TD; A-->B\n```\n';
+  const questions = [{ id: 'q1', question: 'Which?', options: ['A', 'B'], recommended: 0 }];
+  const store: StoreFake = {
+    getSpecVersion: async (_id, v) => (v === 2 ? specVersionRow({ version: 2, content, questions }) : null),
+    listComments: async () => [commentRow({ reply: 'Done.', replyVersion: 2 })],
+  };
+  const get = async (opts: Parameters<typeof setup>[0], url: string) => {
+    const { app } = setup(opts);
+    return (await app).inject({ method: 'GET', url });
+  };
+  const url = '/api/tasks/1/spec/2/translation?lang=ru';
+
+  it('gives [ru] texts for blocks, replies, questions, and options, and none for code and mermaid', async () => {
+    const res = await get({ store, translator: new SimTranslator() }, url);
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { version: number; lang: string; translations: Record<string, string> };
+    expect(body.version).toBe(2);
+    expect(body.lang).toBe('ru');
+    expect(Object.values(body.translations).sort()).toEqual(
+      ['## [ru] Goal', '[ru] A', '[ru] B', '[ru] Done.', '[ru] Text.', '[ru] Which?'].sort(),
+    );
+  });
+
+  it('gives 400 for an unknown language and 404 for an unknown version', async () => {
+    expect(
+      (await get({ store, translator: new SimTranslator() }, '/api/tasks/1/spec/2/translation?lang=de')).statusCode,
+    ).toBe(400);
+    expect(
+      (await get({ store, translator: new SimTranslator() }, '/api/tasks/1/spec/9/translation?lang=ru')).statusCode,
+    ).toBe(404);
+  });
+
+  it('gives an empty map with no translator', async () => {
+    const res = await get({ store, translator: null }, url);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ version: 2, lang: 'ru', translations: {} });
+  });
+
+  it('gives the cached part with 200 when the translator throws', async () => {
+    const failing: Translator = {
+      model: 'f',
+      translateBlocks: async () => {
+        throw new Error('down');
+      },
+      translateComment: async (t) => t,
+    };
+    const res = await get({ store, translator: failing }, url);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ version: 2, lang: 'ru', translations: {} });
   });
 });
