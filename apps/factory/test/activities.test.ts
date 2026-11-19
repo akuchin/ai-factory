@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ActivityCancellationDetails, ApplicationFailure, CancelledFailure } from '@temporalio/common';
-import { type Emit, ZERO_USAGE } from '@ai-factory/shared';
+import { type Emit, LEGACY_PIPELINE, ZERO_USAGE } from '@ai-factory/shared';
 import { SimulatedRunner } from '../src/runner/simulated';
 import { activityEnv, GitEditAgent, ScriptedAgent } from './helpers/activities-env';
 
@@ -26,6 +26,21 @@ describe('runAgentStep', () => {
     expect(t.runs).toHaveLength(1);
     expect(t.runs[0]!.state).toBe('succeeded');
     expect(t.events(t.runs[0]!.id).at(-1)).toMatchObject({ type: 'run.finished', outcome: 'succeeded' });
+  });
+
+  it('uses the legacy model for a step with no model', async () => {
+    const models: unknown[] = [];
+    const t = await open({
+      agents: scripted(async (i) => {
+        models.push(i.step.model);
+        return {};
+      }),
+    });
+    const input = t.stepInput('code', { agent: 'scripted' });
+    const step = { ...input.step, model: undefined } as unknown as typeof input.step;
+    const r = await t.run({ ...input, step });
+    expect(r.outcome).toBe('succeeded');
+    expect(models).toEqual([LEGACY_PIPELINE.model]);
   });
 
   it('R4: the time limit gives the outcome failed, with no throw', async () => {
@@ -144,6 +159,35 @@ describe('runAgentStep', () => {
     const t = await open({ runner: new DownRunner('down', 'local', 1) });
     await expect(t.run(t.stepInput('code'))).rejects.toThrow('runner down');
     expect(t.runs[0]!.state).toBe('failed');
+  });
+
+  describe('the keys of the result', () => {
+    const keys = (r: object) => Object.keys(JSON.parse(JSON.stringify(r)));
+    const common = ['step', 'outcome', 'summary', 'findings'];
+
+    it('spec: the common keys and the spec keys', async () => {
+      const t = await open({ issueBody: 'Write a spec.' });
+      const r = await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
+      expect(keys(r)).toEqual([...common, 'specVersion', 'mermaidErrors', 'openQuestions']);
+    });
+
+    it('code: checkFailed only when the check ran', async () => {
+      const t = await open();
+      expect(keys(await t.run(t.stepInput('code')))).toEqual(common);
+      const check = { script: '#!/bin/sh\nexit 0\n', source: 'command', maxSeconds: 60 };
+      expect(keys(await t.run(t.stepInput('code', {}, { check })))).toEqual([...common, 'checkFailed']);
+    });
+
+    it('a failed run: the common keys and error', async () => {
+      const t = await open({
+        agents: scripted(async (_i, ctx) => {
+          await sleepUntilAbort(ctx.signal);
+          return {};
+        }),
+      });
+      const r = await t.run(t.stepInput('spec', { agent: 'scripted', maxSeconds: 1 }));
+      expect(keys(r)).toEqual([...common, 'error']);
+    });
   });
 
   it('R10: a failed check gives checkFailed and a blocking finding of the check', async () => {

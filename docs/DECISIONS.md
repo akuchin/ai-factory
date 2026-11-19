@@ -1806,6 +1806,7 @@ The default values were in the code: `.default()` in the schema of `factory.yaml
 - After the merge, the schema `MergedPipeline` must find each key. A test checks that `factory.defaults.yaml` alone gives a full pipeline.
 - The task keeps the merged pipeline in the database and in the Temporal history. A change of `factory.yaml` does not change a task that runs.
 - `LEGACY_PIPELINE` in `packages/shared/src/pipeline.ts` keeps the values for a task with a saved pipeline from before a setting, for example a task with no `maxPrRounds`. The workflow cannot read the configuration, because a replay must give the same result. Do not change these values. The dashboard uses them for the same tasks.
+- `resolvePipeline()` and `resolveStep()` in `packages/shared/src/pipeline.ts` are the only code that reads `LEGACY_PIPELINE` for the workflow and the agent step. The workflow calls `resolvePipeline()` one time, in `loadTaskPipeline()`, and uses `ResolvedPipeline` after that. The activity `loadPipeline` and the stored data do not change, so a replay gives the same result and no `patched()` is necessary. `runAgentStep` calls `resolveStep()` because a retry of an old activity reads its old input with no `model`. A missing `epic.autoSplit` becomes `false`, not the `true` of `LEGACY_PIPELINE`: the workflow did not split such a task before. The dashboard keeps its own fallbacks.
 - `factory.example.yaml` is removed. `factory.defaults.yaml` has the examples of the settings with no default value as comments (`authProviders`, `secrets`, `environments`, `repositories`, `runners`, `github.apps`). A test reads these comments and loads them as a configuration, so the examples cannot become wrong. The README shows a minimal `factory.yaml`.
 - The constants of the code that are not settings stay in the code. Examples: the heartbeat interval, the activity timeouts and retries, the text limits of the log, the session length, the start timeout of a runner, and the limits of the schema (for example `maxFixRounds` 10 or less).
 
@@ -1859,3 +1860,21 @@ Date: 2026-11-19.
 - The SSH tunnel to the server uses the local ports 18080 and 18233. The local factory keeps 8080 and 8233.
 - `pnpm tunnel:up`, `tunnel:down`, and `tunnel:status` (`infra/ssh_tunnel.sh`) run the tunnel in the background. `TUNNEL_SSH_HOST` is required. `TUNNEL_DASHBOARD_PORT` and `TUNNEL_TEMPORAL_PORT` change the local ports. The script controls `ssh` through a control socket, because `ssh -f` forks and its PID is not known.
 - `infra/caddy_https.sh` reads `CADDY_HTTPS_HOST` and `CADDY_HTTPS_TARGET`. With them, Caddy sends the `https://` host of the server to the tunnel, and the local `factory.yaml` can have another `publicUrl`.
+
+### Domain module
+
+Date: 2026-11-19.
+
+- The business types (`Task`, `IssueRef`, `FollowedPr`, the PR review and triage types, `IssueSnapshot`) and the branch functions are in `apps/factory/src/domain/`. Reason: the GitHub client, the agents, and the HTTP code imported the database file only for types.
+- `domain/` imports only `@ai-factory/shared` and its own files. There is no index file. `db/store.ts`, `agent/types.ts`, and `temporal/deps.ts` do not export these names again.
+- The types that only the database code makes (`FactTask`, `StateLogRow`, `NewRun`, `StoredComment`, the row types) stay in `db/`.
+- `test/domain-imports.test.ts` reads the import lines and checks these rules.
+- The move changes no type, no field, and no function body.
+
+### Step types by role
+
+Date: 2026-11-19.
+
+- Each role group has its own step input type and step result type (`SpecStepResult`, `PlanStepResult`, `CodeStepResult`, `TriageStepResult`, `CheckStepResult`). The compiler rejects a read of a field that the role does not set.
+- No role field is stored. The stored JSON and the Temporal history do not change. The workflow knows the role from the step that it starts, and the typed run functions (`runSpec`, `runPlan`, `runCode`, `runTriage`) use one type assertion each.
+- The role fields stay optional in the stored types. The fallback values (0, 0, `null`, 1, `false`, `'code'`) are in the readers of `temporal/step-roles.ts`, in one place. The workflow reads plain values.

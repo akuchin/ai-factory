@@ -7,7 +7,7 @@ import {
   type ApprovalUser,
   type MermaidError,
   type Pipeline,
-  type PipelineStep,
+  type ResolvedStep,
   type PrReviewDto,
   type PrRoundDto,
   type PrRoute,
@@ -18,8 +18,9 @@ import {
   type SpecQuestion,
 } from '@ai-factory/shared';
 import { SimulatedAgent } from '../../src/agent/simulated';
-import type { TriageResult } from '../../src/db/store';
-import type { Agent, AgentContext, AgentInput, AgentResult, IssueSnapshot } from '../../src/agent/types';
+import type { IssueSnapshot } from '../../src/domain/issue';
+import type { TriageResult } from '../../src/domain/pr';
+import type { Agent, AgentContext, AgentInput, AgentResult } from '../../src/agent/types';
 import { loadConfig } from '../../src/config';
 import { Redactor, runLogPath } from '../../src/events/log';
 import { GitMirror } from '../../src/git/mirror';
@@ -27,7 +28,8 @@ import { RunnerPool } from '../../src/runner/pool';
 import { SimulatedRunner } from '../../src/runner/simulated';
 import type { Runner } from '../../src/runner/types';
 import type { GitHubClient } from '../../src/github/github';
-import { createActivities, type StepInput, type StepResult } from '../../src/temporal/activities';
+import { createActivities, type StepInput } from '../../src/temporal/activities';
+import type { AnyStepResult } from './step-types';
 import { asGitHub, asStore, commentRow, fakeGitHub, fakeStore, specVersionRow, taskRow } from './typed-fakes';
 import { defaultPipeline } from './defaults';
 
@@ -448,16 +450,16 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   /** `step` changes the fields of the code step. */
   const stepInput = (
     role: 'spec' | 'code',
-    step: Partial<PipelineStep> = {},
+    step: Partial<ResolvedStep> = {},
     rest: Partial<StepInput> = {},
   ): StepInput => {
-    const pipeline: Pipeline = defaultPipeline('simulated');
+    const pipeline = defaultPipeline('simulated');
     const base = role === 'spec' ? pipeline.spec : pipeline.code;
     return { taskId: 1, step: { ...base, ...step }, round: 0, findings: [], ...rest };
   };
   const heartbeats: number[] = [];
   env.on('heartbeat', () => heartbeats.push(Date.now()));
-  const run = (input: StepInput): Promise<StepResult> => env.run(activities.runAgentStep, input);
+  const run = (input: StepInput): Promise<AnyStepResult> => env.run(activities.runAgentStep, input);
   const events = (runId: string): { type: string; [k: string]: unknown }[] =>
     readFileSync(runLogPath(config.dataDir, 1, runId), 'utf8')
       .trimEnd()

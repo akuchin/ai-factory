@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { DefaultLogger, Runtime, Worker } from '@temporalio/worker';
 import type { EpicPlan, Pipeline, TaskState } from '@ai-factory/shared';
-import type { StepInput, StepResult } from '../src/temporal/activities';
+import type { StepResult } from '../src/temporal/activities';
+import type { AnyStepInput } from './helpers/step-types';
 import {
   approveSpecSignal,
   cancelSignal,
@@ -56,7 +57,7 @@ interface Opts {
 async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
   const taskQueue = `epic-${Math.random().toString(36).slice(2)}`;
   const states: { taskId: number; state: TaskState; step: string | null }[] = [];
-  const calls: StepInput[] = [];
+  const calls: AnyStepInput[] = [];
   const merges: number[] = [];
   const mergeKinds: string[] = [];
   const prsOpened: number[] = [];
@@ -106,7 +107,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       async loadPipeline() {
         return { ok: true, pipeline };
       },
-      async runAgentStep(input: StepInput): Promise<StepResult> {
+      async runAgentStep(input: AnyStepInput): Promise<StepResult> {
         calls.push(input);
         const ok: StepResult = { step: input.step.name, outcome: 'succeeded', summary: 'ok', findings: [] };
         if (input.step.role === 'plan') {

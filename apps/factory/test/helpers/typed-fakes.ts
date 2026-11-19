@@ -1,5 +1,6 @@
 import { type RepositoryDto, type RunDto, type RunnerDto, type SpecVersionDto, ZERO_USAGE } from '@ai-factory/shared';
-import type { Store, StoredComment, Task } from '../../src/db/store';
+import type { Store, StoredComment } from '../../src/db/store';
+import type { Task } from '../../src/domain/task';
 import type { GitHubClient } from '../../src/github/github';
 
 /** The compiler checks each method of a fake against `Store`: a renamed or changed method stops the type check. */

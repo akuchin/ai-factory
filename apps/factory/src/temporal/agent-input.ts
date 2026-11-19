@@ -1,10 +1,18 @@
 import { type Emit, type PipelineCheck, type PipelineStep, shortSha, writesSpec } from '@ai-factory/shared';
 import { type Agent, type AgentInput, agentTraits, type RepositoryInput, type WithCheckoutInput } from '../agent/types';
 import type { RepoConfig } from '../config';
-import type { PrReviewInput, PrTestCase } from '../db/store';
+import { branchOf } from '../domain/branches';
+import type { PrReviewInput, PrTestCase } from '../domain/pr';
+import type { Task } from '../domain/task';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
-import { baseOf, branchOf, dec, type Deps, type StepInput, type Task } from './deps';
+import { baseOf, dec, type Deps, type SpecMode, type StepInput } from './deps';
+import { isCodeInput, isPlanInput, isSpecInput } from './step-roles';
+
+export const specModeOf = (input: StepInput): SpecMode | undefined => (isSpecInput(input) ? input.specMode : undefined);
+
+const instructionOf = (input: StepInput): string | null =>
+  (isCodeInput(input) || isPlanInput(input) ? input.instruction : null) ?? null;
 import { prTestCases } from './pr-review';
 import { type EpicContext, epicContext } from './story';
 
@@ -119,9 +127,9 @@ export async function collectInputs(deps: Deps, run: RunContext, baseSha: string
   const checkpoint = await store.latestCheckpoint(taskId);
   const lastSpec = (await store.listSpecVersions(taskId)).at(-1) ?? null;
   // A new spec run gets no spec. A revision gets the last version. Other steps get the approved spec.
-  const spec = writesSpec(step.role) && (input.specMode ?? 'new') === 'new' ? null : lastSpec;
+  const spec = writesSpec(step.role) && (specModeOf(input) ?? 'new') === 'new' ? null : lastSpec;
   const comments =
-    writesSpec(step.role) && (input.specMode === 'revise' || input.specMode === 'replan')
+    writesSpec(step.role) && (specModeOf(input) === 'revise' || specModeOf(input) === 'replan')
       ? await store.openComments(taskId)
       : [];
   await store.markCommentsSent(
@@ -129,21 +137,21 @@ export async function collectInputs(deps: Deps, run: RunContext, baseSha: string
     base.runId,
   );
   const problem =
-    step.role === 'spec' && input.specMode === 'problem'
+    step.role === 'spec' && specModeOf(input) === 'problem'
       ? ((await store.latestProblem(taskId))?.content ?? null)
       : null;
   const specBase =
     writesSpec(step.role) && spec && lastSpec?.baseSha && baseSha && lastSpec.baseSha !== baseSha
       ? { old: lastSpec.baseSha, current: baseSha }
       : null;
-  const check = step.role === 'code' ? (input.check ?? null) : null;
+  const check = step.role === 'code' ? ((isCodeInput(input) ? input.check : null) ?? null) : null;
   // A task from before the prepare setting has no value.
   const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
   const prRound = input.prRound ?? 0;
   const wantsReview =
-    (step.role === 'code' && input.prReview) ||
+    (isCodeInput(input) && input.prReview) ||
     step.role === 'triage' ||
-    (step.role === 'spec' && input.specMode === 'pr_feedback');
+    (step.role === 'spec' && specModeOf(input) === 'pr_feedback');
   const prReview = wantsReview && prRound ? await store.prReviewInput(taskId, prRound) : null;
   const prTests = step.role === 'qa' && prRound ? prTestCases(await store.prReviewInput(taskId, prRound)) : [];
   // The plan step gets the states only after the start of the epic: for a new plan version.
@@ -201,13 +209,13 @@ export function buildAgentInput(
     comments: c.comments.map((x) => ({ id: x.id, blockText: x.blockText, body: x.body, author: x.author })),
     problem: c.problem,
     specBase: c.specBase,
-    instruction: run.input.instruction ?? null,
+    instruction: instructionOf(run.input),
     check: c.check ? { script: c.check.script } : null,
     prepare: agentTraits(run.agent).usesWorkspaceInputs ? c.prepare : null,
     prReview: c.prReview,
     prTests: c.prTests,
     epic: c.epic,
-    ...(run.input.specMode === 'split' ? { splitCheck: true } : {}),
+    ...(specModeOf(run.input) === 'split' ? { splitCheck: true } : {}),
     secrets,
     repository,
   };

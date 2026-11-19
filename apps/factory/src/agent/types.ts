@@ -3,26 +3,17 @@ import {
   type EventBody,
   type Finding,
   type ModelTier,
-  type PipelineStep,
+  type ResolvedStep,
   type RunOutcome,
   type RunState,
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
 import type { EpicPlan } from '@ai-factory/shared';
-import type { PrReviewInput, PrTestCase, TriageResult } from '../db/store';
+import type { IssueSnapshot } from '../domain/issue';
+import type { PrReviewInput, PrTestCase, TriageResult } from '../domain/pr';
 import type { FileBundle, Runner, Workspace } from '../runner/types';
 import type { StepSecrets } from '../secrets';
-
-export interface IssueSnapshot {
-  repo: string;
-  number: number;
-  title: string;
-  body: string;
-  url: string;
-  comments: { author: string; body: string; createdAt: string }[];
-  readAt: string;
-}
 
 /** A git bundle, so the container needs no GitHub token. */
 export interface RepositoryInput {
@@ -56,7 +47,7 @@ export interface WithCheckoutInput {
 export interface AgentInput {
   taskId: number;
   runId: string;
-  step: PipelineStep;
+  step: ResolvedStep;
   /** The fix round. 0 is the first code step. */
   round: number;
   /** From 1. */

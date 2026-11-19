@@ -1,4 +1,4 @@
-import type { NewPrRound } from '../db/store';
+import type { NewPrRound } from '../domain/pr';
 
 export const SIMULATED_REVIEW_ID = 1;
 

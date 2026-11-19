@@ -1,29 +1,46 @@
 import { ApplicationFailure } from '@temporalio/common';
-import type { Finding, PipelineCheck, PipelineStep, PrRoute, RunOutcome } from '@ai-factory/shared';
+import type { Finding, PipelineCheck, PrRoute, ResolvedStep, RunOutcome } from '@ai-factory/shared';
 import type { Agent } from '../agent/types';
 import type { Config } from '../config';
-import type { Store, Task } from '../db/store';
+import type { Store } from '../db/store';
+import type { Task } from '../domain/task';
 import type { Redactor } from '../events/log';
 import type { GitMirror, MirrorRepo } from '../git/mirror';
 import type { GitHubClient } from '../github/github';
 import type { RunnerPool } from '../runner/pool';
 
-export interface StepResult {
+interface StepResultBase {
   step: string;
   outcome: RunOutcome;
   summary: string;
   findings: Finding[];
   error?: string;
-  checkFailed?: boolean;
+}
+
+export interface SpecStepResult extends StepResultBase {
   specVersion?: number;
   mermaidErrors?: number;
-  /** Spec step: the number of open questions. null: the questions file is missing or not correct. */
+  /** The number of open questions. null: the questions file is missing or not correct. */
   openQuestions?: number | null;
-  /** Triage step: the route of the PR round. */
-  prRoute?: PrRoute;
-  /** Plan step: the number of stories. A split check with one story saves no plan version. */
+}
+
+export interface PlanStepResult extends SpecStepResult {
+  /** The number of stories. A split check with one story saves no plan version. */
   planStories?: number;
 }
+
+export interface CodeStepResult extends StepResultBase {
+  checkFailed?: boolean;
+}
+
+export interface TriageStepResult extends StepResultBase {
+  /** The route of the PR round. */
+  prRoute?: PrRoute;
+}
+
+export type CheckStepResult = StepResultBase;
+
+export type StepResult = SpecStepResult | PlanStepResult | CodeStepResult | TriageStepResult | CheckStepResult;
 
 /**
  * "pr_feedback": a new version of the approved spec for a PR review with "spec" remarks.
@@ -32,20 +49,33 @@ export interface StepResult {
  */
 export type SpecMode = 'new' | 'revise' | 'problem' | 'pr_feedback' | 'replan' | 'split';
 
-export interface StepInput {
+export interface BaseStepInput {
   taskId: number;
-  step: PipelineStep;
+  step: ResolvedStep;
   round: number;
   /** 0 before the first "Request changes" review of the PR. */
   prRound?: number;
-  /** Code step: the first run of a PR round gets the review. */
-  prReview?: boolean;
   findings: Finding[];
+}
+
+export interface SpecStepInput extends BaseStepInput {
   specMode?: SpecMode;
-  /** Code step after "Continue", or after a merge conflict of a story. Plan step: the reason of a new plan. */
+}
+
+export interface PlanStepInput extends SpecStepInput {
+  /** The reason of a new plan. */
+  instruction?: string;
+}
+
+export interface CodeStepInput extends BaseStepInput {
+  /** After "Continue", or after a merge conflict of a story. */
   instruction?: string | null;
   check?: PipelineCheck | null;
+  /** The first run of a PR round gets the review. */
+  prReview?: boolean;
 }
+
+export type StepInput = SpecStepInput | PlanStepInput | CodeStepInput | BaseStepInput;
 
 export interface Deps {
   config: Config;
@@ -57,16 +87,7 @@ export interface Deps {
   redactor: Redactor;
 }
 
-export type { Task } from '../db/store';
 export type CheckResult = { passed: boolean; findings: Finding[] };
-
-export const branchFor = (issueNumber: number) => `factory/${issueNumber}`;
-
-/** Not factory/epic-<issue>/<key>: Git cannot keep a branch and a folder with the same name. */
-export const branchOf = (task: Pick<Task, 'issueNumber' | 'storyKey'>) =>
-  task.storyKey ? `factory/${task.issueNumber}-${task.storyKey}` : branchFor(task.issueNumber);
-
-export const epicBranchFor = (issueNumber: number) => `factory/epic-${issueNumber}`;
 
 /**
  * The branch that a task starts from and that its PR goes to. For a story it is the epic branch, not the default

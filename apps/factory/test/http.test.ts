@@ -6,7 +6,8 @@ import { type StreamMessage, type TaskState, ZERO_USAGE } from '@ai-factory/shar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
-import type { Store, Task } from '../src/db/store';
+import type { Store } from '../src/db/store';
+import type { Task } from '../src/domain/task';
 import { buildHttpApp, type ChangeSource } from '../src/http/server';
 import { LogTail, Redactor, RunEventLog } from '../src/events/log';
 import { parseId, parseUuid } from '../src/http/params';

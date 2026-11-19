@@ -16,11 +16,13 @@ import {
 import { parseQuestions } from '../agent/questions';
 import type { AgentResult } from '../agent/types';
 import type { RepoConfig } from '../config';
-import type { TriageResult } from '../db/store';
+import { branchOf } from '../domain/branches';
+import type { TriageResult } from '../domain/pr';
+import type { Task } from '../domain/task';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { checkMermaid } from '../pipeline/mermaid';
 import { errorMessage } from '../util';
-import { baseOf, branchOf, type CheckResult, dec, type Deps, enc, type Task } from './deps';
+import { baseOf, type CheckResult, dec, type Deps, enc } from './deps';
 
 /** In characters. A GitHub PR body has a limit of 65536 characters. */
 const EVIDENCE_MAX = 20_000;

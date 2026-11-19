@@ -126,6 +126,14 @@ flowchart TB
 
 The dashboard (`apps/dashboard`) is a Vue application. The factory serves its built files. `packages/shared` contains the types that the factory and the dashboard both use: the task states, the event format, the API types, and the pipeline.
 
+### Domain module
+
+`apps/factory/src/domain/` has the business types and the branch names: `task.ts` (`Task`, `IssueRef`, `FollowedPr`), `pr.ts` (the PR review and triage types), `issue.ts` (`IssueSnapshot`), and `branches.ts` (`branchFor`, `branchOf`, `epicBranchFor`).
+
+- `domain/` imports only `@ai-factory/shared` and other files of `domain/`. It has no index file: each user imports the file that it needs.
+- Code outside `db/` imports `db/store` only for `Store`, `STOPPED_RUN_ERROR`, `CHANGES_CHANNEL`, or a type that only the database code makes (`FactTask`, `StateLogRow`, `NewRun`, `StoredComment`).
+- `test/domain-imports.test.ts` checks these rules.
+
 ## Life of a task
 
 The workflow owns the task state. The database keeps a copy for the board, and the issue gets a status label. `packages/shared/src/states.ts` gives all states.
@@ -172,6 +180,7 @@ Notes:
 - **Cancel** moves each state that is not final to `cancelled`. The diagram does not show these transitions.
 - The review step and the QA step run at the same time in the state `reviewing`.
 - The limits `maxFixRounds` and `maxSpecChanges` come from the pipeline. See `docs/PIPELINE.md`.
+- The workflow resolves the saved pipeline with `resolvePipeline()` (`packages/shared/src/pipeline.ts`). The result has all values, also for a task that was saved before a setting existed. The agent step resolves its step with `resolveStep()`, because Temporal can retry an old activity with an old input.
 
 ### Actions of a person
 
@@ -240,6 +249,10 @@ sequenceDiagram
     A->>S: finishRun with outcome, findings, usage
     A-->>W: StepResult
 ```
+
+Each role group has its own step input and step result type in `temporal/deps.ts`: spec, plan (spec fields and `planStories`), code, triage, and `BaseStepInput` or `CheckStepResult` for review and qa. All have a common part. The role fields are optional, because an old or a failed result can miss them. The stored JSON has no role field: the workflow knows the role from the step that it starts.
+
+`temporal/step-roles.ts` has the input builders (`specInput`, `planInput`, `codeInput`, `baseInput`), the result readers (`readSpec`, `readPlan`, `readCode`, `readTriage`) with the fallback values, and the role checks (`isSpecInput`, `isPlanInput`, `isCodeInput`) that the activity uses. It imports only types, so the workflow bundle can load it.
 
 The files of a run:
 

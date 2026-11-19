@@ -68,7 +68,7 @@ describe('the triage step', () => {
     e.prRounds.push({ prRound: 1, route: override === 'spec' ? 'spec' : null, override });
     return e;
   };
-  const triageStep = () => defaultPipeline('simulated').triage!;
+  const triageStep = () => defaultPipeline('simulated').triage;
 
   it('classifies each remark and gives the route "code" for a rename, a test, and a question', async () => {
     const e = await open('sim:prreview');

@@ -1,8 +1,9 @@
 import type { EpicPlan } from '@ai-factory/shared';
-import type { IssueSnapshot } from '../agent/types';
+import type { IssueSnapshot } from '../domain/issue';
 import type { RepoConfig } from '../config';
-import type { Task } from '../db/store';
-import { epicBranchFor, type Deps, taskUrl } from './deps';
+import { epicBranchFor } from '../domain/branches';
+import type { Task } from '../domain/task';
+import { type Deps, taskUrl } from './deps';
 
 /**
  * A story has no issue. The agent gets the story of the plan as the issue, and the epic issue below it.

@@ -1,5 +1,4 @@
 import {
-  LEGACY_PIPELINE,
   FINDING_SEVERITIES,
   type Emit,
   type Finding,
@@ -22,14 +21,14 @@ import { AgentRunSession, makeLog } from './run-session';
 import { shQuote } from './shell';
 import { MAX_ERROR_TEXT, MAX_TEXT } from './text';
 import type { PromptService } from '../prompts/service';
-import type { TriageResult } from '../db/store';
+import type { IssueSnapshot } from '../domain/issue';
+import type { TriageResult } from '../domain/pr';
 import {
   type Agent,
   type AgentContext,
   type AgentInput,
   type AgentResult,
   type AgentStream,
-  type IssueSnapshot,
   type RepositoryInput,
   failedResult,
 } from './types';
@@ -432,7 +431,7 @@ export abstract class ContainerAgent implements Agent {
     session: AgentRunSession,
   ): Promise<{ exitCode: number }> {
     const { runner, workspace, emit, signal } = session.ctx;
-    const model = this.modelFor(input.step.model ?? LEGACY_PIPELINE.model);
+    const model = this.modelFor(input.step.model);
     const quoted = this.command(input, model).map(shQuote).join(' ');
     emit('agent', {
       type: 'message',

@@ -1,5 +1,4 @@
 import {
-  LEGACY_PIPELINE,
   type EpicPlan,
   type Finding,
   planGraph,
@@ -9,7 +8,7 @@ import {
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
-import type { TriageResult } from '../db/store';
+import type { TriageResult } from '../domain/pr';
 import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
 import { abortableSleep } from '../util';
 import { roundUsd } from './text';
@@ -193,7 +192,7 @@ export class SimulatedAgent implements Agent {
       outputs: out,
       findings,
       usage,
-      model: this.modelFor(input.step.model ?? LEGACY_PIPELINE.model),
+      model: this.modelFor(input.step.model),
       replies: this.replies(input),
       ...(triage ? { triage } : {}),
       ...(plan ? { plan } : {}),

@@ -1,7 +1,7 @@
 import { type PrRouteOverride, routeOverride } from '@ai-factory/shared';
 import { type ReviewThread, TRUSTED_ASSOCIATIONS } from '../github/github';
 import { simulatedPrRound } from '../github/simulated-pr';
-import type { NewPrRound, PrReviewInput, PrTestCase } from '../db/store';
+import type { NewPrRound, PrReviewInput, PrTestCase } from '../domain/pr';
 import { log } from '../util';
 import { type Deps, repoOf, requireTask } from './deps';
 
