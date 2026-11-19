@@ -6,6 +6,7 @@ import { Context } from '@temporalio/activity';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { type Finding, LEGACY_PIPELINE, type Pipeline, type TaskState } from '@ai-factory/shared';
 import type { StepInput, StepResult } from '../src/temporal/activities';
+import type { AnyStepInput } from './helpers/step-types';
 import {
   approveSpecSignal,
   cancelSignal,
@@ -79,7 +80,7 @@ async function runWorkflow(
   } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number }[] = [];
-  const calls: StepInput[] = [];
+  const calls: AnyStepInput[] = [];
   const counts: Record<string, number> = {};
   const commits: number[] = [];
   const approvals: (string | null)[] = [];
@@ -159,7 +160,7 @@ async function runWorkflow(
       async recordDecision(d: { action: string; instruction: string | null; specChanges: number }) {
         decisions.push(d);
       },
-      async runAgentStep(input: StepInput) {
+      async runAgentStep(input: AnyStepInput) {
         calls.push(input);
         const n = (counts[input.step.name] ?? 0) + 1;
         counts[input.step.name] = n;

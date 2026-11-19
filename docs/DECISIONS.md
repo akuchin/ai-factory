@@ -1870,3 +1870,11 @@ Date: 2026-11-19.
 - The types that only the database code makes (`FactTask`, `StateLogRow`, `NewRun`, `StoredComment`, the row types) stay in `db/`.
 - `test/domain-imports.test.ts` reads the import lines and checks these rules.
 - The move changes no type, no field, and no function body.
+
+### Step types by role
+
+Date: 2026-11-19.
+
+- Each role group has its own step input type and step result type (`SpecStepResult`, `PlanStepResult`, `CodeStepResult`, `TriageStepResult`, `CheckStepResult`). The compiler rejects a read of a field that the role does not set.
+- No role field is stored. The stored JSON and the Temporal history do not change. The workflow knows the role from the step that it starts, and the typed run functions (`runSpec`, `runPlan`, `runCode`, `runTriage`) use one type assertion each.
+- The role fields stay optional in the stored types. The fallback values (0, 0, `null`, 1, `false`, `'code'`) are in the readers of `temporal/step-roles.ts`, in one place. The workflow reads plain values.

@@ -161,6 +161,35 @@ describe('runAgentStep', () => {
     expect(t.runs[0]!.state).toBe('failed');
   });
 
+  describe('the keys of the result', () => {
+    const keys = (r: object) => Object.keys(JSON.parse(JSON.stringify(r)));
+    const common = ['step', 'outcome', 'summary', 'findings'];
+
+    it('spec: the common keys and the spec keys', async () => {
+      const t = await open({ issueBody: 'Write a spec.' });
+      const r = await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
+      expect(keys(r)).toEqual([...common, 'specVersion', 'mermaidErrors', 'openQuestions']);
+    });
+
+    it('code: checkFailed only when the check ran', async () => {
+      const t = await open();
+      expect(keys(await t.run(t.stepInput('code')))).toEqual(common);
+      const check = { script: '#!/bin/sh\nexit 0\n', source: 'command', maxSeconds: 60 };
+      expect(keys(await t.run(t.stepInput('code', {}, { check })))).toEqual([...common, 'checkFailed']);
+    });
+
+    it('a failed run: the common keys and error', async () => {
+      const t = await open({
+        agents: scripted(async (_i, ctx) => {
+          await sleepUntilAbort(ctx.signal);
+          return {};
+        }),
+      });
+      const r = await t.run(t.stepInput('spec', { agent: 'scripted', maxSeconds: 1 }));
+      expect(keys(r)).toEqual([...common, 'error']);
+    });
+  });
+
   it('R10: a failed check gives checkFailed and a blocking finding of the check', async () => {
     const t = await open({ issueBody: 'Do the work. sim:check' });
     const check = { script: '#!/bin/sh\nexit 0\n', source: 'command', maxSeconds: 60 };

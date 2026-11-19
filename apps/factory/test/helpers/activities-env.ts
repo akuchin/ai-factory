@@ -28,7 +28,8 @@ import { RunnerPool } from '../../src/runner/pool';
 import { SimulatedRunner } from '../../src/runner/simulated';
 import type { Runner } from '../../src/runner/types';
 import type { GitHubClient } from '../../src/github/github';
-import { createActivities, type StepInput, type StepResult } from '../../src/temporal/activities';
+import { createActivities, type StepInput } from '../../src/temporal/activities';
+import type { AnyStepResult } from './step-types';
 import { asGitHub, asStore, commentRow, fakeGitHub, fakeStore, specVersionRow, taskRow } from './typed-fakes';
 import { defaultPipeline } from './defaults';
 
@@ -458,7 +459,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   };
   const heartbeats: number[] = [];
   env.on('heartbeat', () => heartbeats.push(Date.now()));
-  const run = (input: StepInput): Promise<StepResult> => env.run(activities.runAgentStep, input);
+  const run = (input: StepInput): Promise<AnyStepResult> => env.run(activities.runAgentStep, input);
   const events = (runId: string): { type: string; [k: string]: unknown }[] =>
     readFileSync(runLogPath(config.dataDir, 1, runId), 'utf8')
       .trimEnd()

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { type PipelineCheck, resolveStep, ZERO_USAGE } from '@ai-factory/shared';
+import { type PipelineCheck, type PipelineStep, resolveStep, ZERO_USAGE } from '@ai-factory/shared';
 import { type Agent, type AgentInput, type AgentResult, agentTraits } from '../agent/types';
 import { STOPPED_RUN_ERROR } from '../db/store';
 import { branchOf } from '../domain/branches';
@@ -15,12 +15,24 @@ import {
   collectInputs,
   describeInput,
   inputParts,
+  specModeOf,
   loadSecrets,
   prepareRepository,
   type RunContext,
 } from './agent-input';
 import { runCheck } from './check';
-import { type CheckResult, type Deps, repoOf, requireTask, type StepResult, type StepInput } from './deps';
+import {
+  type CheckResult,
+  type CodeStepResult,
+  type Deps,
+  repoOf,
+  requireTask,
+  type SpecStepResult,
+  type StepInput,
+  type StepResult,
+  type TriageStepResult,
+} from './deps';
+import { isCodeInput } from './step-roles';
 import { taskIssue } from './story';
 import { classifyAbort, makeFinish, type RunControl, startControl } from './run-control';
 import { keepsWork, persistResult, readEvidence, type SavedResult } from './step-result';
@@ -171,6 +183,39 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
   return { ...attempt, baseSha };
 }
 
+function stepResult(
+  step: PipelineStep,
+  result: AgentResult,
+  saved: SavedResult,
+  checkResult: CheckResult | null,
+): StepResult {
+  const common = {
+    step: step.name,
+    outcome: result.outcome,
+    summary: result.summary,
+    findings: saved.findings,
+    error: result.error,
+  };
+  switch (step.role) {
+    case 'spec':
+    case 'plan': {
+      const spec: SpecStepResult = {
+        ...common,
+        specVersion: saved.specVersion,
+        mermaidErrors: saved.specVersion !== undefined ? saved.mermaidErrors.length : undefined,
+        openQuestions: saved.specVersion !== undefined ? (saved.questions?.length ?? null) : undefined,
+      };
+      return step.role === 'plan' && result.plan ? { ...spec, planStories: result.plan.stories.length } : spec;
+    }
+    case 'code':
+      return { ...common, checkFailed: checkResult ? !checkResult.passed : undefined } satisfies CodeStepResult;
+    case 'triage':
+      return { ...common, ...(saved.prRoute ? { prRoute: saved.prRoute } : {}) } satisfies TriageStepResult;
+    default:
+      return common;
+  }
+}
+
 export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepResult> {
   const { config, store, agents, redactor } = deps;
   const ctx = Context.current();
@@ -232,9 +277,9 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
         result,
         checkResult: attempt.checkResult,
         baseSha: attempt.baseSha,
-        prReviewRound: input.prReview && input.prRound ? input.prRound : null,
+        prReviewRound: isCodeInput(input) && input.prReview && input.prRound ? input.prRound : null,
         prRound: input.prRound ?? 0,
-        splitCheck: input.specMode === 'split',
+        splitCheck: specModeOf(input) === 'split',
         emit: control.emit,
       });
     } catch (err) {
@@ -253,19 +298,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
       usage: result.usage,
       evidence: readEvidence(deps, result, step.role),
     });
-    return {
-      step: step.name,
-      outcome: result.outcome,
-      summary: result.summary,
-      findings: saved.findings,
-      error: result.error,
-      checkFailed: attempt.checkResult ? !attempt.checkResult.passed : undefined,
-      specVersion: saved.specVersion,
-      mermaidErrors: saved.specVersion !== undefined ? saved.mermaidErrors.length : undefined,
-      openQuestions: saved.specVersion !== undefined ? (saved.questions?.length ?? null) : undefined,
-      ...(saved.prRoute ? { prRoute: saved.prRoute } : {}),
-      ...(result.plan ? { planStories: result.plan.stories.length } : {}),
-    };
+    return stepResult(step, result, saved, attempt.checkResult);
   } finally {
     control.dispose();
   }

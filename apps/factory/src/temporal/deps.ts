@@ -9,22 +9,38 @@ import type { GitMirror, MirrorRepo } from '../git/mirror';
 import type { GitHubClient } from '../github/github';
 import type { RunnerPool } from '../runner/pool';
 
-export interface StepResult {
+interface StepResultBase {
   step: string;
   outcome: RunOutcome;
   summary: string;
   findings: Finding[];
   error?: string;
-  checkFailed?: boolean;
+}
+
+export interface SpecStepResult extends StepResultBase {
   specVersion?: number;
   mermaidErrors?: number;
-  /** Spec step: the number of open questions. null: the questions file is missing or not correct. */
+  /** The number of open questions. null: the questions file is missing or not correct. */
   openQuestions?: number | null;
-  /** Triage step: the route of the PR round. */
-  prRoute?: PrRoute;
-  /** Plan step: the number of stories. A split check with one story saves no plan version. */
+}
+
+export interface PlanStepResult extends SpecStepResult {
+  /** The number of stories. A split check with one story saves no plan version. */
   planStories?: number;
 }
+
+export interface CodeStepResult extends StepResultBase {
+  checkFailed?: boolean;
+}
+
+export interface TriageStepResult extends StepResultBase {
+  /** The route of the PR round. */
+  prRoute?: PrRoute;
+}
+
+export type CheckStepResult = StepResultBase;
+
+export type StepResult = SpecStepResult | PlanStepResult | CodeStepResult | TriageStepResult | CheckStepResult;
 
 /**
  * "pr_feedback": a new version of the approved spec for a PR review with "spec" remarks.
@@ -33,20 +49,33 @@ export interface StepResult {
  */
 export type SpecMode = 'new' | 'revise' | 'problem' | 'pr_feedback' | 'replan' | 'split';
 
-export interface StepInput {
+export interface BaseStepInput {
   taskId: number;
   step: ResolvedStep;
   round: number;
   /** 0 before the first "Request changes" review of the PR. */
   prRound?: number;
-  /** Code step: the first run of a PR round gets the review. */
-  prReview?: boolean;
   findings: Finding[];
+}
+
+export interface SpecStepInput extends BaseStepInput {
   specMode?: SpecMode;
-  /** Code step after "Continue", or after a merge conflict of a story. Plan step: the reason of a new plan. */
+}
+
+export interface PlanStepInput extends SpecStepInput {
+  /** The reason of a new plan. */
+  instruction?: string;
+}
+
+export interface CodeStepInput extends BaseStepInput {
+  /** After "Continue", or after a merge conflict of a story. */
   instruction?: string | null;
   check?: PipelineCheck | null;
+  /** The first run of a PR round gets the review. */
+  prReview?: boolean;
 }
+
+export type StepInput = SpecStepInput | PlanStepInput | CodeStepInput | BaseStepInput;
 
 export interface Deps {
   config: Config;

@@ -25,16 +25,28 @@ import {
   type ResolvedPipeline,
   type ResolvedStep,
   resolvePipeline,
+  type PipelineCheck,
   type PrRoute,
   type PrRouteOverride,
   readyStories,
   type SpecApprovalKind,
   type SpecProblemAction,
   type TaskState,
-  writesSpec,
 } from '@ai-factory/shared';
 import { errorText } from './error-text';
 import type { Activities, SpecMode, StepInput, StepResult } from './activities';
+import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from './deps';
+import {
+  baseInput,
+  codeInput,
+  planInput,
+  readCode,
+  readPlan,
+  readSpec,
+  readTriage,
+  type SpecRun,
+  specInput,
+} from './step-roles';
 
 export const stopSignal = defineSignal('stop');
 export const retrySignal = defineSignal('retry');
@@ -134,7 +146,31 @@ function agentStep(step: ResolvedStep, check: Pipeline['check']) {
 
 class TaskCancelled extends Error {}
 
-type StepExtras = Pick<StepInput, 'specMode' | 'instruction' | 'check' | 'prReview'> & { findings?: Finding[] };
+type StepExtras = {
+  specMode?: SpecMode;
+  instruction?: string | null;
+  check?: PipelineCheck | null;
+  prReview?: boolean;
+  findings?: Finding[];
+};
+
+function inputFor(c: Parameters<typeof baseInput>[0], extras: StepExtras): StepInput {
+  switch (c.step.role) {
+    case 'spec':
+      return specInput(c, extras.specMode ?? 'new');
+    case 'plan':
+      return planInput(c, extras.specMode ?? 'new', extras.instruction);
+    case 'code':
+      return codeInput(c, {
+        findings: extras.findings ?? [],
+        instruction: extras.instruction ?? null,
+        check: extras.check ?? null,
+        prReview: extras.prReview ?? false,
+      });
+    default:
+      return baseInput(c);
+  }
+}
 
 /** The signals, the state, and the steps that a task and an epic share. */
 function createRuntime(taskId: number) {
@@ -236,17 +272,7 @@ function createRuntime(taskId: number) {
               agentStep(
                 s,
                 extras.check ?? null,
-              )({
-                taskId,
-                step: s,
-                round: rt.round,
-                ...(rt.prRound ? { prRound: rt.prRound } : {}),
-                findings: s.role === 'code' ? (extras.findings ?? []) : [],
-                ...(writesSpec(s.role) ? { specMode: extras.specMode ?? 'new' } : {}),
-                ...(s.role === 'code' ? { instruction: extras.instruction ?? null, check: extras.check ?? null } : {}),
-                ...(s.role === 'plan' && extras.instruction ? { instruction: extras.instruction } : {}),
-                ...(s.role === 'code' && extras.prReview ? { prReview: true } : {}),
-              }),
+              )(inputFor({ taskId, step: s, round: rt.round, prRound: rt.prRound }, extras)),
             ),
           ),
         );
@@ -276,11 +302,20 @@ function createRuntime(taskId: number) {
     }
   }
 
+  /** The stored result has no role field. The typed run functions below cast it: the step that they start has the role. */
   async function runOne(step: ResolvedStep, extras: StepExtras = {}): Promise<StepResult> {
     const [r] = await phase([step], extras);
     if (!r) throw new Error(`The step ${step.name} returned no result.`);
     return r;
   }
+
+  const runSpec = async (step: ResolvedStep, mode: SpecMode, instruction: string | null = null) =>
+    readSpec((await runOne(step, { specMode: mode, instruction })) as SpecStepResult);
+  const runPlan = async (step: ResolvedStep, mode: SpecMode) =>
+    readPlan((await runOne(step, { specMode: mode })) as PlanStepResult);
+  const runCode = async (step: ResolvedStep, extras: StepExtras) =>
+    readCode((await runOne(step, extras)) as CodeStepResult);
+  const runTriage = async (step: ResolvedStep) => readTriage((await runOne(step)) as TriageStepResult);
 
   async function guarded<T>(stepName: string, fn: () => Promise<T>): Promise<T> {
     for (;;) {
@@ -310,18 +345,18 @@ function createRuntime(taskId: number) {
     step: ResolvedStep = pipeline.spec,
     instruction: string | null = null,
     /** The split check of a task already wrote the first plan version. */
-    first: StepResult | null = null,
+    first: SpecRun | null = null,
   ): Promise<{ version: number; by: SpecApprovalKind; user: ApprovalUser | null }> {
     let mode = firstMode;
     let given = first;
     let autoFix = false;
     const what = step.role === 'plan' ? 'Plan' : 'Spec';
     for (;;) {
-      const r = given ?? (await runOne(step, { specMode: mode, ...(instruction ? { instruction } : {}) }));
+      const r = given ?? (await runSpec(step, mode, instruction));
       given = null;
-      const version = r.specVersion ?? 0;
+      const version = r.specVersion;
       // A Mermaid error starts one more run automatically, one time for each version that a person did not see.
-      if ((r.mermaidErrors ?? 0) > 0 && !autoFix) {
+      if (r.mermaidErrors > 0 && !autoFix) {
         autoFix = true;
         mode = 'revise';
         continue;
@@ -330,19 +365,19 @@ function createRuntime(taskId: number) {
       if (pipeline.specApproval === 'auto') return { version, by: 'auto', user: null };
       const questionsMode = pipeline.specApproval === 'questions';
       // A version with a Mermaid error after the automatic run waits for a person.
-      const clean = (r.mermaidErrors ?? 0) === 0;
+      const clean = r.mermaidErrors === 0;
       if (questionsMode && clean && r.openQuestions === 0) return { version, by: 'no_questions', user: null };
 
       rt.approved = null;
       rt.approvedUser = null;
       rt.changesRequested = false;
       rt.reviewVersion = version;
-      const questions = r.openQuestions ?? 0;
+      const { openQuestions } = r;
       const timeoutMinutes = pipeline.questionTimeoutMinutes;
-      const timed = questionsMode && clean && questions > 0 && timeoutMinutes > 0;
+      const timed = questionsMode && clean && openQuestions !== null && openQuestions > 0 && timeoutMinutes > 0;
       await setState('spec_review', step.role === 'plan' ? 'plan' : 'spec', {
         note: timed
-          ? `Spec v${version} has ${questions} open questions. ` +
+          ? `Spec v${version} has ${openQuestions} open questions. ` +
             `With no answer in ${formatMinutes(timeoutMinutes)} and no open comments, ` +
             'the factory takes the recommended options.'
           : `${what} v${version} waits for a review.`,
@@ -367,8 +402,7 @@ function createRuntime(taskId: number) {
   ): Promise<PrRoute> {
     if (!patched(TRIAGE_PATCH)) return 'code';
     if (override === 'spec') return 'spec';
-    const r = await runOne(pipeline.triage);
-    return r.prRoute ?? 'code';
+    return (await runTriage(pipeline.triage)).prRoute;
   }
 
   /** A push over the commits of a person waits for "Retry" (overwrite) or "Cancel". */
@@ -453,7 +487,10 @@ function createRuntime(taskId: number) {
     waitFor,
     waitRetry,
     phase,
-    runOne,
+    runSpec,
+    runPlan,
+    runCode,
+    runTriage,
     guarded,
     loadTaskPipeline,
     specStage,
@@ -470,7 +507,7 @@ const joinText = (...parts: (string | null)[]) => parts.filter(Boolean).join('\n
 export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkflowResult> {
   const { taskId } = input;
   const w = createRuntime(taskId);
-  const { rt, setState, waitFor, waitRetry, runOne, phase, guarded } = w;
+  const { rt, setState, waitFor, waitRetry, runPlan, runCode, phase, guarded } = w;
   let decision: { action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null } | null = null;
   setHandler(resolveProblemSignal, (d) => {
     if (rt.current.state === 'needs_spec_change') decision = d;
@@ -487,8 +524,8 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     const maxConflictRounds = pipeline.epic.maxConflictRounds;
 
     if (pipeline.epic.autoSplit && !input.story) {
-      const split = await runOne(pipeline.plan, { specMode: 'split' });
-      if ((split.planStories ?? 1) > 1) {
+      const split = await runPlan(pipeline.plan, 'split');
+      if (split.planStories > 1) {
         await makeEpic({ taskId });
         const r = await runEpic(w, taskId, pipeline, split);
         return {
@@ -522,7 +559,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       let draft = false;
       let changeSpec = false;
       for (;;) {
-        const code = await runOne(pipeline.code, {
+        const code = await runCode(pipeline.code, {
           findings,
           instruction: mergeConflict ? joinText(instruction, mergeConflict) : instruction,
           check: pipeline.check,
@@ -691,7 +728,7 @@ async function runEpic(
   w: Runtime,
   taskId: number,
   pipeline: ResolvedPipeline,
-  first: StepResult | null,
+  first: SpecRun | null,
 ): Promise<EpicWorkflowResult> {
   const { rt, setState, waitFor, guarded } = w;
   let action: EpicAction | null = null;

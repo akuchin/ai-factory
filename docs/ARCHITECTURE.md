@@ -250,6 +250,10 @@ sequenceDiagram
     A-->>W: StepResult
 ```
 
+Each role group has its own step input and step result type in `temporal/deps.ts`: spec, plan (spec fields and `planStories`), code, triage, and `BaseStepInput` or `CheckStepResult` for review and qa. All have a common part. The role fields are optional, because an old or a failed result can miss them. The stored JSON has no role field: the workflow knows the role from the step that it starts.
+
+`temporal/step-roles.ts` has the input builders (`specInput`, `planInput`, `codeInput`, `baseInput`), the result readers (`readSpec`, `readPlan`, `readCode`, `readTriage`) with the fallback values, and the role checks (`isSpecInput`, `isPlanInput`, `isCodeInput`) that the activity uses. It imports only types, so the workflow bundle can load it.
+
 The files of a run:
 
 | Path in the container | Content |
