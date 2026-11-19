@@ -378,3 +378,59 @@ describe('openPullRequest after a push of a person and in a PR round', () => {
     expect(calls.replyToReviewComment).toHaveLength(2);
   });
 });
+
+describe('settings of a task', () => {
+  let env: Env | null = null;
+  afterEach(() => env?.cleanup());
+
+  const withBranch = async (opts: Parameters<typeof activityEnv>[0]) => {
+    env = await activityEnv({
+      agents: { 'git-edit': new GitEditAgent({}) },
+      pipeline: defaultPipeline('git-edit'),
+      ...opts,
+    });
+    env.specs.push({ version: 1, content: '# Spec', mermaidErrors: [] });
+    return env;
+  };
+  const author = (e: Env) => git(e.mirrorPath, 'log', '-1', '--format=%an <%ae>', 'factory/1').trim();
+
+  it('R8: a task that started with github.write: true still writes after the current value is false', async () => {
+    const { github, calls } = recordingGitHub();
+    const e = await withBranch({ github: { ...github, write: false } });
+    e.task.githubWrite = true;
+    e.task.branch = 'factory/1';
+    await e.activities.commitSpec({ taskId: 1, version: 1 });
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(calls.upsertPullRequest).toHaveLength(1);
+    expect(calls.setStatusLabel).toHaveLength(1);
+  });
+
+  it('R8: a task that started with github.write: false sends no write after the current value is true', async () => {
+    const { github, calls } = recordingGitHub();
+    const e = await withBranch({ github });
+    e.task.githubWrite = false;
+    await e.activities.commitSpec({ taskId: 1, version: 1 });
+    const r = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(r.note).toContain('GitHub writes are off');
+    expect(calls.upsertPullRequest).toEqual([]);
+    expect(calls.setStatusLabel).toEqual([]);
+  });
+
+  it('R9: the spec commit has the author of the start of the task', async () => {
+    const e = await withBranch({});
+    e.task.gitAuthor = { name: 'Old Author', email: 'old@example.com' };
+    await e.activities.commitSpec({ taskId: 1, version: 1 });
+    expect(author(e)).toBe('Old Author <old@example.com>');
+  });
+
+  it('R9, R10: a task with no saved values uses the current configuration', async () => {
+    const { github, calls } = recordingGitHub();
+    const e = await withBranch({ github });
+    expect(e.task.githubWrite).toBeNull();
+    expect(e.task.gitAuthor).toBeNull();
+    await e.activities.commitSpec({ taskId: 1, version: 1 });
+    expect(author(e)).toBe('Test Factory <factory@example.com>');
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(calls.upsertPullRequest).toHaveLength(1);
+  });
+});

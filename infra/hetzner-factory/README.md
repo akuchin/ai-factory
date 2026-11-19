@@ -9,7 +9,7 @@ The file makes:
 - A swap file of 4 GB.
 - `fail2ban` for SSH and `unattended-upgrades`.
 - The folders `~/.ai-factory/secrets`, `ssh`, and `azure` with the permissions 700. `compose.yaml` mounts them.
-- The folder `~/ai-factory` for `compose.yaml`, `factory.yaml`, `.env`, and `infra/migrate_data.sh`.
+- The folder `~/ai-factory` for `compose.yaml`, `config/factory.yaml`, `.env`, and `infra/migrate_data.sh`.
 
 ## Server
 
@@ -45,10 +45,11 @@ Use the Hetzner Firewall, not `ufw`. Docker writes its own iptables rules, and `
    docker login ghcr.io -u akuchin     # the password is the token
    ```
 
-4. Copy the files from your machine. The server has no clone of the repository: `compose.yaml` has all scripts of PostgreSQL and Temporal inline, and the factory image comes from GHCR.
+4. Copy the files from your machine. On an existing server, move the file first: `cd ~/ai-factory && mkdir -p config && mv factory.yaml config/`. The factory does not start without `config/factory.yaml`. The server has no clone of the repository: `compose.yaml` has all scripts of PostgreSQL and Temporal inline, and the factory image comes from GHCR.
 
    ```sh
-   scp compose.yaml factory.yaml factory@<server-ip>:ai-factory/
+   scp compose.yaml factory@<server-ip>:ai-factory/
+   scp config/factory.yaml factory@<server-ip>:ai-factory/config/
    scp infra/migrate_data.sh factory@<server-ip>:ai-factory/infra/
    scp ~/.ai-factory/ssh/* factory@<server-ip>:.ai-factory/ssh/
    scp ~/.ai-factory/azure/federation.key factory@<server-ip>:.ai-factory/azure/

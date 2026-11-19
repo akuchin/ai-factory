@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Redactor } from '../src/events/log';
-import { AGENT_IDS, agentFor, loadConfig } from '../src/config';
+import { AGENT_IDS, agentFor, loadConfig, parseConfigText } from '../src/config';
 import { AGENT_BASE_IMAGE } from './helpers/defaults';
 
 function load(yaml: string, extraEnv: Record<string, string> = {}) {
@@ -445,5 +445,61 @@ repositories:
       expect(bad(provider('none').replace('NONE_SECRET', 'KC_SECRET'))).toThrow();
       expect(bad('', `${oneRepo}    access: { other: x }\n`)).toThrow();
     });
+  });
+});
+
+describe('parseConfigText', () => {
+  const env = { FACTORY_DATABASE_URL: 'postgres://x' };
+  const repo = (n: number, extra = '') => `  - { repo: org/r${n}, tokenEnv: T${n}${extra} }\n`;
+  const keys = (text: string) => {
+    const r = parseConfigText(text, env);
+    return r.ok ? [] : r.errors.map((e) => e.key);
+  };
+
+  it('gives one error with an empty key for a YAML error or a text that is not a map', () => {
+    for (const text of ['a: [', '- x\n', 'just text']) {
+      const r = parseConfigText(text, env);
+      expect(r).toMatchObject({ ok: false });
+      expect(!r.ok && r.errors.map((e) => e.key)).toEqual(['']);
+    }
+  });
+
+  it('gives the key of each schema issue', () => {
+    const text = `gitAuthor: { name: F, email: f@example.com }\nrepositories:\n${repo(0)}${repo(1)}  - { repo: org/r2, tokenEnv: T2, label: 5 }\n`;
+    const r = parseConfigText(text, env);
+    expect(r.ok).toBe(false);
+    const errors = r.ok ? [] : r.errors;
+    expect(errors.find((e) => e.key === 'publicUrl')?.message).toContain('set this value in factory.yaml');
+    expect(errors.map((e) => e.key)).toContain('repositories.2.label');
+    expect(keys('publicUrl: http://x\ndefaults: { other: {} }\n').some((k) => k.startsWith('defaults'))).toBe(true);
+  });
+
+  it('collects the errors of all items', () => {
+    const text = `${base}repositories:\n${repo(0, ', environment: nope')}${repo(1, ', environment: nope')}`;
+    expect(keys(text)).toEqual(['repositories.0.environment', 'repositories.1.environment']);
+  });
+
+  it('gives a repository pipeline above pipelineLimits an error with a key', () => {
+    const text = `${base}pipelineLimits: { steps: { code: { maxCostUsd: 4 } } }\nrepositories:\n${repo(0)}`;
+    const r = parseConfigText(text, env);
+    expect(r.ok).toBe(false);
+    const e = r.ok ? undefined : r.errors.find((x) => x.key === 'repositories.0.pipeline');
+    expect(e?.message).toContain('steps.code.maxCostUsd is 5 (limit 4)');
+  });
+
+  it('makes loadConfig throw one error with a line for each error', () => {
+    const text = `${base}repositories:\n${repo(0, ', environment: nope')}${repo(1, ', environment: nope')}`;
+    let message = '';
+    try {
+      load(text);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    const lines = message.split('\n');
+    expect(lines[0]).toMatch(/^The configuration file .*factory\.yaml is not correct:$/);
+    expect(lines.slice(1)).toEqual([
+      'repositories.0.environment: the environment "nope" of org/r0 does not exist.',
+      'repositories.1.environment: the environment "nope" of org/r1 does not exist.',
+    ]);
   });
 });

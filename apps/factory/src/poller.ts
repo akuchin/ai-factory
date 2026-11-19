@@ -6,6 +6,7 @@ import {
 } from '@temporalio/client';
 import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import type { Config } from './config';
+import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
 import type { FollowedPr } from './domain/task';
 import { type GitHubClient, TRUSTED_ASSOCIATIONS } from './github/github';
@@ -19,6 +20,8 @@ export const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${is
 /** It is a timer in the factory process, not a workflow. */
 export class Poller {
   private timer: NodeJS.Timeout | null = null;
+  private unsubscribe: (() => void) | null = null;
+  private intervalSeconds = 0;
   private running = false;
   /** The tasks with no running workflow that got a review. The log tells it one time. */
   private readonly noWorkflow = new Set<number>();
@@ -26,7 +29,7 @@ export class Poller {
   private readonly untrusted = new Set<number>();
 
   constructor(
-    private readonly config: Config,
+    private readonly holder: ConfigHolder,
     private readonly store: Store,
     private readonly github: GitHubClient,
     private readonly temporal: Client,
@@ -34,21 +37,33 @@ export class Poller {
 
   start(): void {
     const run = () => void this.pollAll().catch((err) => log('poller', errorMessage(err)));
+    this.stop();
     run();
-    this.timer = setInterval(run, this.config.pollIntervalSeconds * 1000);
+    this.intervalSeconds = this.holder.current().pollIntervalSeconds;
+    this.timer = setInterval(run, this.intervalSeconds * 1000);
+    this.unsubscribe = this.holder.onReplace((next) => {
+      if (next.pollIntervalSeconds === this.intervalSeconds) return;
+      if (this.timer) clearInterval(this.timer);
+      this.intervalSeconds = next.pollIntervalSeconds;
+      this.timer = setInterval(run, this.intervalSeconds * 1000);
+    });
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
   }
 
   async pollAll(): Promise<void> {
     if (this.running) return;
     this.running = true;
     try {
-      for (const repo of this.config.repositories) {
+      const config = this.holder.current();
+      for (const repo of config.repositories) {
         try {
-          await this.pollRepo(repo);
+          await this.pollRepo(repo, config);
           await this.store.setRepoPoll(repo.repo, null);
         } catch (err) {
           log('poller', `${repo.repo}: ${errorMessage(err)}`);
@@ -64,7 +79,7 @@ export class Poller {
     }
   }
 
-  private async pollRepo(repo: Config['repositories'][number]): Promise<void> {
+  private async pollRepo(repo: Config['repositories'][number], config: Config): Promise<void> {
     const tasks = await this.github.listLabeledIssues(repo);
     const epics = await this.github.listLabeledIssues({ ...repo, label: repo.epicLabel });
     // An issue with the two labels is a task. The first poll decides, and the kind does not change later.
@@ -83,9 +98,13 @@ export class Poller {
       const label = task.kind === 'epic' ? repo.epicLabel : repo.label;
       if (!task.labeledAt) await this.readLabelTime({ ...repo, label }, issue.number, task);
       if (task.workflowStarted) continue;
+      await this.store.saveTaskSettings(task.id, {
+        githubWrite: config.github.write,
+        gitAuthor: repo.gitAuthor ?? config.gitAuthor,
+      });
       try {
         await this.temporal.workflow.start(task.kind === 'epic' ? epicWorkflow : taskWorkflow, {
-          taskQueue: this.config.temporal.taskQueue,
+          taskQueue: config.temporal.taskQueue,
           workflowId,
           // The database keeps one task for each issue. A closed workflow of a removed task can start again.
           workflowIdReusePolicy: WorkflowIdReusePolicy.ALLOW_DUPLICATE,
@@ -191,7 +210,7 @@ export class Poller {
       note,
       final: TASK_STATE_INFO[state].final,
     });
-    await publishStatus({ config: this.config, store: this.store, github: this.github }, pr.taskId, state);
+    await publishStatus({ config: this.holder.current(), store: this.store, github: this.github }, pr.taskId, state);
   }
 }
 

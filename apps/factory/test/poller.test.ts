@@ -2,6 +2,7 @@ import { TASK_STATE_INFO } from '@ai-factory/shared';
 import { WorkflowNotFoundError } from '@temporalio/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
+import { ConfigHolder } from '../src/config-holder';
 import type { FollowedPr } from '../src/domain/task';
 import type { PrReview } from '../src/github/github';
 import { Poller } from '../src/poller';
@@ -30,11 +31,21 @@ function setup(
     syncLabelPresence: vi.fn(async () => {}),
     ensureTask: vi.fn(),
     markWorkflowStarted: vi.fn(),
+    saveTaskSettings: vi.fn(async () => {}),
     setLabeledAt: vi.fn(),
     listFollowedPrs: vi.fn(async (repo: string) => (repo === 'o/a' ? (opts.followed ?? []) : [])),
     setPrEnd: vi.fn(async () => {}),
     lastIssueBody: vi.fn(async () => opts.issueBody ?? null),
-    getTask: vi.fn(async () => ({ id: 5, round: 2, kind: 'task', repo: 'o/a', issueNumber: 7, statusLabel: null })),
+    getTask: vi.fn(async () => ({
+      id: 5,
+      round: 2,
+      kind: 'task',
+      repo: 'o/a',
+      issueNumber: 7,
+      statusLabel: null,
+      githubWrite: null,
+      gitAuthor: null,
+    })),
     setTaskState: vi.fn(async () => {}),
     setStatusLabel: vi.fn(async () => {}),
   };
@@ -70,8 +81,9 @@ function setup(
       }),
     },
   };
-  const poller = new Poller(config, store as never, github as never, temporal as never);
-  return { poller, store, github, signals };
+  const holder = new ConfigHolder(config);
+  const poller = new Poller(holder, store as never, github as never, temporal as never);
+  return { poller, store, github, signals, holder };
 }
 
 const followed = (o: Partial<FollowedPr> = {}): FollowedPr => ({
@@ -117,6 +129,27 @@ describe('Poller', () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(github.listLabeledIssues).toHaveBeenCalledTimes(8);
     poller.stop();
+  });
+
+  it('R3: saves github.write and the author from the current configuration before the workflow start', async () => {
+    const { poller, store, github, holder } = setup();
+    const order: string[] = [];
+    store.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
+    store.saveTaskSettings.mockImplementation(async () => void order.push('save'));
+    const start = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } }).temporal
+      .workflow.start;
+    start.mockImplementation(async () => void order.push('start'));
+    github.listLabeledIssues.mockImplementation(async () => [{ number: 7, title: 't', url: 'u' }] as never);
+    const author = { name: 'N', email: 'n@example.com' };
+    await holder.replace({
+      ...config,
+      github: { write: false },
+      gitAuthor: author,
+      repositories: [{ repo: 'o/a', label: 'factory', epicLabel: 'epic' }],
+    } as unknown as Config);
+    await poller.pollAll();
+    expect(store.saveTaskSettings).toHaveBeenCalledWith(5, { githubWrite: false, gitAuthor: author });
+    expect(order.slice(0, 2)).toEqual(['save', 'start']);
   });
 
   it('T3: saves the result and does not notify', async () => {
@@ -244,5 +277,34 @@ describe('Poller', () => {
       expect(store.setPrEnd).not.toHaveBeenCalled();
       expect(store.setTaskState).not.toHaveBeenCalled();
     });
+  });
+
+  it('R7: restarts the timer at the new interval, and stop removes the listener', async () => {
+    vi.useFakeTimers();
+    const { poller, github, holder } = setup();
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const calls = () => github.listLabeledIssues.mock.calls.length;
+    const n0 = calls();
+    await holder.replace({ ...config, pollIntervalSeconds: 100 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls()).toBe(n0);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(calls()).toBeGreaterThan(n0);
+    poller.stop();
+    const n1 = calls();
+    await holder.replace({ ...config, pollIntervalSeconds: 10 });
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(calls()).toBe(n1);
+  });
+
+  it('R5: the next pollAll reads the new repository', async () => {
+    const { poller, github, holder } = setup();
+    await holder.replace({ ...config, repositories: [{ repo: 'o/c' }] } as unknown as Config);
+    await poller.pollAll();
+    expect((github.listLabeledIssues.mock.calls as unknown as { repo: string }[][]).map((c) => c[0]?.repo)).toEqual([
+      'o/c',
+      'o/c',
+    ]);
   });
 });
