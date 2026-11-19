@@ -1,15 +1,20 @@
 import type { NewPrRound } from '../domain/pr';
+import { parseSimScript, simOutcome } from '../agent/sim-script';
 
 export const SIMULATED_REVIEW_ID = 1;
 
-const PR_MARKERS = /sim:(prreview|prspec|prreply)\b/;
+/** A bad script gives `none`: the agent step shows the error. */
+function prKind(issueBody: string) {
+  const parsed = parseSimScript(issueBody);
+  return parsed.ok ? simOutcome(parsed.script, 'pr', 0) : 'none';
+}
 
 /**
  * sim:prreview, sim:prspec, sim:prreply: a task with a simulated PR gets one "Request changes" review.
  * The factory then does one PR round, as for a real review.
  */
 export function simulatedReviewIds(issueBody: string, prReviewId: number | null): number[] {
-  return PR_MARKERS.test(issueBody) && prReviewId === null ? [SIMULATED_REVIEW_ID] : [];
+  return prKind(issueBody) !== 'none' && prReviewId === null ? [SIMULATED_REVIEW_ID] : [];
 }
 
 /**
@@ -18,7 +23,8 @@ export function simulatedReviewIds(issueBody: string, prReviewId: number | null)
  * sim:prreply: only a question. The triage gives the route "reply".
  */
 export function simulatedPrRound(issueBody: string): NewPrRound {
-  const kind = PR_MARKERS.exec(issueBody)?.[1] ?? 'prreview';
+  const found = prKind(issueBody);
+  const kind = found === 'none' ? 'prreview' : found;
   const thread = (id: number, line: number, body: string) => ({
     id,
     reviewId: SIMULATED_REVIEW_ID,

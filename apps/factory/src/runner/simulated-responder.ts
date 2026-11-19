@@ -1,3 +1,5 @@
+import { parseSimScript, simOutcome } from '../agent/sim-script';
+
 export interface SimulatedOutput {
   stdout: string[];
   exitCode: number;
@@ -11,9 +13,10 @@ export type SimulatedResponder = (
 
 const dec = new TextDecoder();
 
-/** sim:check fails in the first round. */
 export function simulatedCheck(issueBody: string, round: number): { exitCode: number; stdout: string[] } {
-  if (/sim:check/.test(issueBody) && round === 0) {
+  // A bad script gives the default: the agent step shows the error.
+  const parsed = parseSimScript(issueBody);
+  if (parsed.ok && simOutcome(parsed.script, 'check', round) === 'fail') {
     return {
       exitCode: 1,
       stdout: [

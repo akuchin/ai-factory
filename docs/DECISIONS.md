@@ -691,12 +691,15 @@ A status label shows what a person must do, not the step of the task. The factor
 
 ### Simulation triggers
 
-The simulated agent reads markers in the issue text. The markers help to test the dashboard.
+The simulated agent, check, and PR review read one script from the issue text. Only `apps/factory/src/agent/sim-script.ts` parses it. The script helps to test the dashboard.
 
-- `sim:fail`: the code step fails one time.
-- `sim:review`: the review agent returns a blocking finding in the first round.
-- `sim:qa`: the QA agent returns a blocking finding in the first round.
-- `sim:loop`: the review agent always returns a blocking finding. The task goes to a draft PR at the round limit.
+- Format: one fenced block with the language `sim`. Each line is `key: result` or `key: [result, ...]`. `#` starts a comment. The parser is a small line reader, not a YAML library, so an error shows the line of the block. An unknown key or result, an empty list, a duplicate key, a line with no `:`, and a second block are errors.
+- The last item applies again: when the index is past the end of the list, the last result is used. A key with no line gives its default.
+- Index: `plan`, `spec`, and `code` use the attempt of the step − 1. `review`, `qa`, and `check` use the round. `pr` uses 0.
+- Keys: `plan` (`task`, `epic`, `bigplan`), `spec` (`ok`, `questions`, `mermaid`, `fail`), `code` (`ok`, `fail`, `blocked`), `review` and `qa` (`approve`, alias `ok`, and `changes`), `check` (`ok`, `fail`), `pr` (`none`, `prreview`, `prspec`, `prreply`).
+- The old markers (`\bsim:[a-z]+\b`) are short forms of lines. The table is in `README.md`. An unknown marker is ignored. Two markers for the same key join: the items of each marker, then the last item of the last marker. `sim:blocked sim:fail` is `code: [blocked, fail, ok]`. A key of the block replaces the markers for the same key.
+- A bad script fails the agent step with the parser error. The check and the PR review use the defaults, so they do not throw.
+- The simulated epic plan writes the script of the epic, with no `plan` line, as a `sim` block in each story body.
 
 ## Stage 2 decisions
 
@@ -1117,14 +1120,7 @@ Results:
 
 ### Simulation triggers of stage 3
 
-- `sim:blocked`: the first code run returns the outcome `blocked` with a problem report.
-- `sim:mermaid`: spec version 1 has a diagram that is not correct.
-- `sim:check`: the check fails in the first round.
-- `sim:questions`: spec version 1 has two open questions. A revision has no questions. Added on 2026-11-17.
-- `sim:specfail`: the first spec run fails. Added on 2026-11-15 to test the spec rework cause "Retry after failed".
-- `sim:prreview`: a task with a simulated PR gets one "Request changes" review with two threads. One thread is a question. Added on 2026-11-17. The triage gives the route "code".
-- `sim:prspec`: the same, but one thread is about the approach. The triage gives the route "spec". Added on 2026-11-17.
-- `sim:prreply`: the same, but the review has only a question. The triage gives the route "reply". Added on 2026-11-17.
+The markers `sim:blocked`, `sim:mermaid`, `sim:check`, `sim:questions`, `sim:specfail`, `sim:prreview`, `sim:prspec`, and `sim:prreply` are short forms of the `sim` script. See "Simulation triggers".
 
 ### Deployment of stage 3
 
@@ -1861,6 +1857,16 @@ Date: 2026-11-19.
 - The SSH tunnel to the server uses the local ports 18080 and 18233. The local factory keeps 8080 and 8233.
 - `pnpm tunnel:up`, `tunnel:down`, and `tunnel:status` (`infra/ssh_tunnel.sh`) run the tunnel in the background. `TUNNEL_SSH_HOST` is required. `TUNNEL_DASHBOARD_PORT` and `TUNNEL_TEMPORAL_PORT` change the local ports. The script controls `ssh` through a control socket, because `ssh -f` forks and its PID is not known.
 - `infra/caddy_https.sh` reads `CADDY_HTTPS_HOST` and `CADDY_HTTPS_TARGET`. With them, Caddy sends the `https://` host of the server to the tunnel, and the local `factory.yaml` can have another `publicUrl`.
+
+### Seed command for simulation issues
+
+Date: 2026-11-19.
+
+- `apps/factory/sim-scenarios.yaml` is the catalog of the test cases of the simulated agent. A zod schema checks it. A test checks that each `sim` block gives the expected script in `parseSimScript()`.
+- `pnpm sim:seed --repo <owner/repo> [--label <label>] [--dry-run] [scenario...]` (`apps/factory/scripts/sim-seed.ts`) makes one issue for each scenario.
+- The title is `sim: <title>`. The body is the description, an empty line, and a fenced `sim` block. The space after `sim:` keeps the title away from the old marker pattern.
+- The default label is `factory-dev`, the label of the local test factory. It is a constant of the script, not a factory setting. The command does not make the label.
+- The command runs `gh issue create` with the account of the person. Reason: the factory token has no write use for issues, and a developer command must not need the factory config. The command does not read the factory token.
 
 ### Domain module
 
