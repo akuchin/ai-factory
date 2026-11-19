@@ -119,10 +119,23 @@ interface ThreadsAnswer {
 export class GitHubClient {
   private readonly clients = new Map<string, Octokit>();
 
+  private readonly writeSetting: () => boolean;
+
   constructor(
-    readonly write: boolean,
+    write: boolean | (() => boolean),
     private readonly tokens: GitHubTokens = new GitHubTokens(),
-  ) {}
+  ) {
+    this.writeSetting = typeof write === 'function' ? write : () => write;
+  }
+
+  /** A view for one task: its own octokit cache, the same tokens, and a write value that does not change. */
+  withWrite(write: boolean): GitHubClient {
+    return new GitHubClient(write, this.tokens);
+  }
+
+  get write(): boolean {
+    return this.writeSetting();
+  }
 
   private client(r: { repo: string; auth: GitHubAuth }): Octokit {
     const cached = this.clients.get(r.repo);

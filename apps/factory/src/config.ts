@@ -4,7 +4,7 @@ import { parse } from 'yaml';
 import { fileURLToPath } from 'node:url';
 import { MODEL_TIERS } from '@ai-factory/shared';
 import { z } from 'zod';
-import type { GitHubAuth } from './github/auth';
+import { authEnvNames, type GitHubAuth } from './github/auth';
 import { errorMessage } from './util';
 import { AGENT_CREDENTIAL_VARS } from './agent/credentials';
 import { mergeLayers } from './merge';
@@ -254,13 +254,36 @@ const asList = (v: unknown): unknown[] | null => (Array.isArray(v) ? v : null);
 const asMap = (v: unknown): Record<string, unknown> | null =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
+export interface ConfigError {
+  /** The path of the value in the file, joined with ".". Empty: the whole file or the environment. */
+  key: string;
+  message: string;
+}
+
+const issueKey = (path: PropertyKey[]) => path.map(String).join('.');
+const REMOVED_KEYS: Record<string, string> = {
+  epicLabel: '`epicLabel` was removed: the label `factory` starts each task, and `epic.autoSplit` makes an epic.',
+};
+
+const NOT_SET = (iss: { code: string; input?: unknown; keys?: string[] }) => {
+  if (iss.code === 'invalid_type' && iss.input == null) return 'set this value in factory.yaml';
+  // A strict schema says only "unrecognized key". The operator needs to know what replaces the setting.
+  if (iss.code === 'unrecognized_keys') {
+    const key = iss.keys?.find((k) => k in REMOVED_KEYS);
+    if (key) return REMOVED_KEYS[key];
+  }
+  return undefined;
+};
+
 /** A list or a map that is not correct stays as it is: the schema then tells about it. */
-function withItemDefaults(raw: unknown, path: string): unknown {
+function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigError[] } {
   const all = asMap(raw);
-  if (!all) return raw;
+  if (!all) return { value: raw };
   const { defaults, ...rest } = all;
   const d = ItemDefaults.safeParse(defaults);
-  if (!d.success) throw new Error(`The configuration file ${path} is not correct:\n${z.prettifyError(d.error)}`);
+  if (!d.success) {
+    return { errors: d.error.issues.map((i) => ({ key: issueKey(['defaults', ...i.path]), message: i.message })) };
+  }
   const repositories = asList(rest.repositories)?.map((r) => {
     const repo = mergeLayers(d.data.repository, r);
     const own = asMap(repo)?.pipelineLimits;
@@ -272,16 +295,18 @@ function withItemDefaults(raw: unknown, path: string): unknown {
     return runner?.power ? { ...runner, power: mergeLayers(d.data.power, runner.power) } : (runner ?? r);
   });
   return {
-    ...rest,
-    ...(repositories ? { repositories } : {}),
-    ...(environments
-      ? {
-          environments: Object.fromEntries(
-            Object.entries(environments).map(([k, e]) => [k, mergeLayers(d.data.environment, e)]),
-          ),
-        }
-      : {}),
-    ...(runners ? { runners } : {}),
+    value: {
+      ...rest,
+      ...(repositories ? { repositories } : {}),
+      ...(environments
+        ? {
+            environments: Object.fromEntries(
+              Object.entries(environments).map(([k, e]) => [k, mergeLayers(d.data.environment, e)]),
+            ),
+          }
+        : {}),
+      ...(runners ? { runners } : {}),
+    },
   };
 }
 
@@ -301,29 +326,57 @@ export function pipelineLayers(
   ];
 }
 
-const REMOVED_KEYS: Record<string, string> = {
-  epicLabel: '`epicLabel` was removed: the label `factory` starts each task, and `epic.autoSplit` makes an epic.',
-};
+/** These parts of the factory are made one time at the start. A change of the file reaches them at the next start. */
+export const RESTART_KEYS = ['runners', 'authProviders', 'temporal', 'publicUrl', 'simulation'] as const;
 
-/** Reads factory.defaults.yaml, factory.yaml over it, and the environment. Token values stay in the environment. */
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const path = resolve(env.FACTORY_CONFIG ?? 'factory.yaml');
-  const raw = mergeLayers(readYaml(DEFAULTS_PATH), readYaml(path));
-  const parsed = FileSchema.safeParse(withItemDefaults(raw, path), {
-    error: (iss) => {
-      if (iss.code === 'invalid_type' && iss.input == null) return 'set this value in factory.yaml';
-      // A strict schema says only "unrecognized key". The operator needs to know what replaces the setting.
-      if (iss.code === 'unrecognized_keys') {
-        const key = iss.keys.find((k) => k in REMOVED_KEYS);
-        if (key) return REMOVED_KEYS[key];
-      }
-      return undefined;
-    },
-  });
-  if (!parsed.success) {
-    throw new Error(`The configuration file ${path} is not correct:\n${z.prettifyError(parsed.error)}`);
+/** The keys of the file that Config has, in the sequence of the schema. */
+export const SETTING_KEYS = Object.keys(FileSchema.shape) as (keyof FileConfig)[];
+
+export function agentErrors(config: {
+  agent: string;
+  repositories: { agent?: string }[];
+  runners: { type: string }[];
+}): ConfigError[] {
+  if (config.runners.some((r) => r.type === 'docker')) return [];
+  const message = (a: string) =>
+    `the agent "${a}" needs a runner of the type "docker". Restart the factory to add one.`;
+  return [
+    ...(config.agent !== 'simulated' ? [{ key: 'agent', message: message(config.agent) }] : []),
+    ...config.repositories.flatMap((r, i) =>
+      r.agent && r.agent !== 'simulated' ? [{ key: `repositories.${i}.agent`, message: message(r.agent) }] : [],
+    ),
+  ];
+}
+
+/** Names only, never values. */
+export function missingEnvNames(config: Config, env: NodeJS.ProcessEnv): string[] {
+  const names = [
+    ...config.repositories.flatMap((r) => [r.auth, ...r.with.map((w) => w.auth)]).flatMap((a) => authEnvNames(a)),
+    ...Object.values(config.github.apps).flatMap((a) => [a.appIdEnv, a.privateKeyEnv]),
+    ...Object.values(config.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
+  ];
+  return [...new Set(names)].filter((n) => !env[n]).sort();
+}
+
+export type ParsedConfig = { ok: true; config: Config } | { ok: false; errors: ConfigError[] };
+
+/** The same steps as the start of the factory. It collects the errors of all the items. */
+export function parseConfigText(text: string, env: NodeJS.ProcessEnv = process.env): ParsedConfig {
+  let user: unknown;
+  try {
+    user = parse(text);
+  } catch (err) {
+    return { ok: false, errors: [{ key: '', message: errorMessage(err) }] };
   }
-  const bad = (text: string) => new Error(`The configuration file ${path} is not correct: ${text}`);
+  if (!asMap(user)) return { ok: false, errors: [{ key: '', message: 'the file must be a map of settings.' }] };
+  const layered = withItemDefaults(mergeLayers(readYaml(DEFAULTS_PATH), user));
+  if ('errors' in layered) return { ok: false, errors: layered.errors };
+  const parsed = FileSchema.safeParse(layered.value, { error: NOT_SET });
+  if (!parsed.success) {
+    return { ok: false, errors: parsed.error.issues.map((i) => ({ key: issueKey(i.path), message: i.message })) };
+  }
+  const errors: ConfigError[] = [];
+  const fail = (key: string, message: string) => void errors.push({ key, message });
   // The variables of the factory itself must not change in the container.
   const reserved = new Set([
     'HOME',
@@ -334,120 +387,158 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...parsed.data.copilot.credentialEnv,
   ]);
   for (const [name, e] of Object.entries(parsed.data.environments)) {
+    const key = `environments.${name}`;
     for (const secret of [...e.files.map((f) => f.secret), ...Object.values(e.env)]) {
       if (!parsed.data.secrets[secret])
-        throw bad(`the environment "${name}" uses the secret "${secret}", but "secrets" has no such secret.`);
+        fail(key, `the environment "${name}" uses the secret "${secret}", but "secrets" has no such secret.`);
     }
     const paths = e.files.map((f) => f.path);
     const dupPath = paths.find((p, i) => paths.indexOf(p) !== i);
-    if (dupPath) throw bad(`the environment "${name}" has two secret files with the path ${dupPath}.`);
+    if (dupPath) fail(key, `the environment "${name}" has two secret files with the path ${dupPath}.`);
     for (const v of Object.keys(e.env)) {
       if (reserved.has(v) || v.startsWith('FACTORY_'))
-        throw bad(`the environment "${name}" must not set the variable ${v}.`);
+        fail(key, `the environment "${name}" must not set the variable ${v}.`);
     }
   }
   const providerIds = parsed.data.authProviders.map((p) => p.id);
   const dupProvider = providerIds.find((id, i) => providerIds.indexOf(id) !== i);
-  if (dupProvider) throw bad(`two authProviders have the id "${dupProvider}".`);
-  for (const p of parsed.data.authProviders) {
+  if (dupProvider) fail('authProviders', `two authProviders have the id "${dupProvider}".`);
+  parsed.data.authProviders.forEach((p, i) => {
     if (!env[p.clientSecretEnv])
-      throw bad(`the provider "${p.id}" needs the environment variable ${p.clientSecretEnv}, but it is not set.`);
-  }
+      fail(
+        `authProviders.${i}.clientSecretEnv`,
+        `the provider "${p.id}" needs the environment variable ${p.clientSecretEnv}, but it is not set.`,
+      );
+  });
   const sessionKey = parsed.data.authProviders.length > 0 ? (env.FACTORY_SESSION_KEY ?? '') : null;
   if (sessionKey !== null && !/^[0-9a-fA-F]{64}$/.test(sessionKey)) {
-    throw new Error(
+    fail(
+      'authProviders',
       'authProviders needs the environment variable FACTORY_SESSION_KEY: 64 hexadecimal characters (32 bytes). ' +
         'Make a key with: openssl rand -hex 32',
     );
   }
-  const resolveAuth = (repo: string, a: { tokenEnv?: string; app?: string }): GitHubAuth | null => {
-    if (a.tokenEnv && a.app) throw bad(`${repo} has "tokenEnv" and "app". Set only one.`);
+  const resolveAuth = (key: string, repo: string, a: { tokenEnv?: string; app?: string }): GitHubAuth | null => {
+    if (a.tokenEnv && a.app) {
+      fail(key, `${repo} has "tokenEnv" and "app". Set only one.`);
+      return null;
+    }
     if (a.tokenEnv) return { kind: 'token', tokenEnv: a.tokenEnv };
     if (!a.app) return null;
     const app = parsed.data.github.apps[a.app];
-    if (!app) throw bad(`${repo} uses the app "${a.app}", but github.apps has no such app.`);
+    if (!app) {
+      fail(key, `${repo} uses the app "${a.app}", but github.apps has no such app.`);
+      return null;
+    }
     return { kind: 'app', app: a.app, ...app };
   };
-  const repositories: RepoConfig[] = parsed.data.repositories.map(({ tokenEnv, app, ...r }) => {
+  const repositories: { index: number; repo: RepoConfig }[] = [];
+  parsed.data.repositories.forEach(({ tokenEnv, app, ...r }, index) => {
+    const key = `repositories.${index}`;
+    const before = errors.length;
     if (r.environment && !parsed.data.environments[r.environment]) {
-      throw bad(`the environment "${r.environment}" of ${r.repo} does not exist.`);
+      fail(`${key}.environment`, `the environment "${r.environment}" of ${r.repo} does not exist.`);
     }
-    const auth = resolveAuth(r.repo, { tokenEnv, app });
-    if (!auth) throw bad(`${r.repo} has no GitHub access. Set "app" or "tokenEnv".`);
-    const withRepos = r.with.map((w) => ({
-      repo: w.repo,
-      path: w.path ?? w.repo.split('/')[1] ?? '',
-      auth: resolveAuth(w.repo, w) ?? auth,
-    }));
+    const auth = resolveAuth(key, r.repo, { tokenEnv, app });
+    if (!auth && errors.length === before) fail(key, `${r.repo} has no GitHub access. Set "app" or "tokenEnv".`);
+    const withRepos: WithRepoConfig[] = [];
+    r.with.forEach((w, j) => {
+      const wAuth = resolveAuth(`${key}.with.${j}`, w.repo, w) ?? auth;
+      if (wAuth) withRepos.push({ repo: w.repo, path: w.path ?? w.repo.split('/')[1] ?? '', auth: wAuth });
+    });
+    const withKey = `${key}.with`;
     for (const w of withRepos) {
-      if (w.repo === r.repo) throw bad(`${r.repo} is in its own "with" list.`);
+      if (w.repo === r.repo) fail(withKey, `${r.repo} is in its own "with" list.`);
       if (!WithPath.safeParse(w.path).success)
-        throw bad(`the folder "${w.path}" of ${w.repo} is not correct. Set "path".`);
+        fail(withKey, `the folder "${w.path}" of ${w.repo} is not correct. Set "path".`);
     }
-    const dup = (key: 'repo' | 'path') => withRepos.find((w, i) => withRepos.findIndex((x) => x[key] === w[key]) !== i);
+    const dup = (k: 'repo' | 'path') => withRepos.find((w, i) => withRepos.findIndex((x) => x[k] === w[k]) !== i);
     const dupRepo = dup('repo');
-    if (dupRepo) throw bad(`${dupRepo.repo} is two times in the "with" list of ${r.repo}.`);
+    if (dupRepo) fail(withKey, `${dupRepo.repo} is two times in the "with" list of ${r.repo}.`);
     const dupPath = dup('path');
-    if (dupPath) throw bad(`two repositories in the "with" list of ${r.repo} use the folder "${dupPath.path}".`);
+    if (dupPath) fail(withKey, `two repositories in the "with" list of ${r.repo} use the folder "${dupPath.path}".`);
     try {
       const over = overLimits(mergePipeline(pipelineLayers(parsed.data, r)), r.pipelineLimits);
-      if (over.length) throw bad(`the pipeline of ${r.repo} is above pipelineLimits: ${over.join(', ')}.`);
+      if (over.length)
+        fail(`${key}.pipeline`, `the pipeline of ${r.repo} is above pipelineLimits: ${over.join(', ')}.`);
     } catch (err) {
-      if (err instanceof PipelineError) throw bad(`the pipeline of ${r.repo}: ${err.message}`);
-      throw err;
+      if (!(err instanceof PipelineError)) throw err;
+      fail(`${key}.pipeline`, `the pipeline of ${r.repo}: ${err.message}`);
     }
-    return { ...r, auth, with: withRepos };
+    if (auth && errors.length === before) repositories.push({ index, repo: { ...r, auth, with: withRepos } });
   });
   // The task branch is factory/<issue> in each repository of the task. Two places of one repository give
   // two tasks with the same branch, for example issue 5 of the main repository and issue 5 of the other one.
   const places = new Map<string, string>();
-  for (const r of repositories) {
+  for (const { index, repo: r } of repositories) {
     for (const [name, where] of [
       [r.repo, 'a repository'],
       ...r.with.map((w) => [w.repo, `in "with" of ${r.repo}`]),
     ] as [string, string][]) {
       const first = places.get(name);
-      if (first) throw bad(`${name} is ${first} and also ${where}. Use each repository in one place only.`);
+      if (first)
+        fail(`repositories.${index}`, `${name} is ${first} and also ${where}. Use each repository in one place only.`);
       places.set(name, where);
     }
   }
-  const realAgent = [parsed.data.agent, ...repositories.map((r) => r.agent)].find((a) => a && a !== 'simulated');
-  if (realAgent && parsed.data.runners.every((r) => r.type !== 'docker')) {
-    throw new Error(
-      `The configuration file ${path} is not correct: the agent "${realAgent}" needs a runner of the type "docker".`,
-    );
-  }
-  for (const r of parsed.data.runners) {
+  errors.push(...agentErrors(parsed.data));
+  parsed.data.runners.forEach((r, i) => {
     if (r.power && r.type !== 'docker')
-      throw bad(`the runner "${r.name}" has "power", but only a runner of the type "docker" can have it.`);
-  }
+      fail(
+        `runners.${i}.power`,
+        `the runner "${r.name}" has "power", but only a runner of the type "docker" can have it.`,
+      );
+  });
   const databaseUrl = env.FACTORY_DATABASE_URL;
-  if (!databaseUrl) throw new Error('Set the environment variable FACTORY_DATABASE_URL.');
+  if (!databaseUrl) fail('', 'Set the environment variable FACTORY_DATABASE_URL.');
+  if (errors.length > 0 || !databaseUrl) return { ok: false, errors };
 
   return {
-    ...parsed.data,
-    repositories,
-    databaseUrl,
-    temporalAddress: env.TEMPORAL_ADDRESS ?? 'localhost:7233',
-    listenHost: env.FACTORY_LISTEN_HOST ?? '127.0.0.1',
-    listenPort: Number(env.FACTORY_PORT ?? 8080),
-    dataDir: resolve(env.FACTORY_DATA_DIR ?? 'data'),
-    dashboardDir: resolve(env.FACTORY_DASHBOARD_DIR ?? '../dashboard/dist'),
-    sessionKey,
-    secretEnvNames: [
-      ...new Set([
-        // The App ID is not a secret. A short number in the hidden list would hide parts of the log.
-        ...repositories
-          .flatMap((r) => [r.auth, ...r.with.map((w) => w.auth)])
-          .map((a) => (a.kind === 'token' ? a.tokenEnv : a.privateKeyEnv)),
-        ...AGENT_CREDENTIAL_VARS,
-        ...parsed.data.claude.credentialEnv,
-        ...parsed.data.copilot.credentialEnv,
-        ...parsed.data.authProviders.map((p) => p.clientSecretEnv),
-        ...(sessionKey === null ? [] : ['FACTORY_SESSION_KEY']),
-        ...Object.values(parsed.data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
-        ...(parsed.data.runners.some((r) => r.power?.provider === 'azure-vm') ? AZURE_ENV : []),
-      ]),
-    ],
+    ok: true,
+    config: {
+      ...parsed.data,
+      repositories: repositories.map((r) => r.repo),
+      databaseUrl,
+      temporalAddress: env.TEMPORAL_ADDRESS ?? 'localhost:7233',
+      listenHost: env.FACTORY_LISTEN_HOST ?? '127.0.0.1',
+      listenPort: Number(env.FACTORY_PORT ?? 8080),
+      dataDir: resolve(env.FACTORY_DATA_DIR ?? 'data'),
+      dashboardDir: resolve(env.FACTORY_DASHBOARD_DIR ?? '../dashboard/dist'),
+      sessionKey,
+      secretEnvNames: [
+        ...new Set([
+          // The App ID is not a secret. A short number in the hidden list would hide parts of the log.
+          ...repositories
+            .flatMap(({ repo: r }) => [r.auth, ...r.with.map((w) => w.auth)])
+            .map((a) => (a.kind === 'token' ? a.tokenEnv : a.privateKeyEnv)),
+          ...AGENT_CREDENTIAL_VARS,
+          ...parsed.data.claude.credentialEnv,
+          ...parsed.data.copilot.credentialEnv,
+          ...parsed.data.authProviders.map((p) => p.clientSecretEnv),
+          ...(sessionKey === null ? [] : ['FACTORY_SESSION_KEY']),
+          ...Object.values(parsed.data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
+          ...(parsed.data.runners.some((r) => r.power?.provider === 'azure-vm') ? AZURE_ENV : []),
+        ]),
+      ],
+    },
   };
+}
+
+export function formatConfigErrors(path: string, errors: ConfigError[]): string {
+  const lines = errors.map((e) => (e.key ? `${e.key}: ${e.message}` : e.message));
+  return `The configuration file ${path} is not correct:\n${lines.join('\n')}`;
+}
+
+/** Reads factory.defaults.yaml, factory.yaml over it, and the environment. Token values stay in the environment. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const path = resolve(env.FACTORY_CONFIG ?? 'factory.yaml');
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (err) {
+    throw new Error(`Cannot read the configuration file ${path}: ${errorMessage(err)}`);
+  }
+  const result = parseConfigText(text, env);
+  if (!result.ok) throw new Error(formatConfigErrors(path, result.errors));
+  return result.config;
 }

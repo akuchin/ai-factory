@@ -4,7 +4,7 @@ import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
 import type { Task } from '../domain/task';
-import { baseOf, type Deps, repoOf, requireTask, taskUrl } from './deps';
+import { baseOf, type Deps, forTask, repoOf, requireTask, taskUrl } from './deps';
 import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from './status';
 
@@ -84,12 +84,12 @@ async function pushAndUpsert(
 
 /** A GitHub error does not stop the task. A repeated PR step does not reply to a thread two times. */
 export async function answerReviews(
-  deps: Deps,
+  allDeps: Deps,
   task: Task,
   pr: number,
   p: { prRound: number; draft: boolean; summaries: string[] },
 ): Promise<void> {
-  const { config, store, github } = deps;
+  const { config, store, github } = forTask(allDeps, task);
   const repo = repoOf(config, task.repo);
   const round = (await store.listPrReviews(task.id)).filter((r) => r.prRound === p.prRound);
   const reviews = round.filter((r) => r.author !== UNKNOWN_AUTHOR);
@@ -146,11 +146,12 @@ export async function answerReviews(
  * The factory posts the replies of the triage and requests the review again. It does not push.
  */
 export async function answerPrRound(
-  deps: Deps,
+  allDeps: Deps,
   input: { taskId: number; prRound: number },
 ): Promise<{ note: string; ended?: 'merged' | 'closed' }> {
+  const task = await requireTask(allDeps.store, input.taskId);
+  const deps = forTask(allDeps, task);
   const { config, store, github } = deps;
-  const task = await requireTask(store, input.taskId);
   if (!github.write || task.prNumber === null) {
     const why = task.prNumber === null ? 'no PR' : 'GitHub writes are off';
     const note = `PR round ${input.prRound}: only replies, no change of the code. Simulated replies (${why}).`;
@@ -176,12 +177,12 @@ export async function answerPrRound(
 
 /** A GitHub error does not stop the task. */
 async function announcePullRequests(
-  deps: Deps,
+  allDeps: Deps,
   task: Task,
   all: { repo: string; url: string; created: boolean }[],
   draft: boolean,
 ): Promise<void> {
-  const { config, store, github } = deps;
+  const { config, store, github } = forTask(allDeps, task);
   // A story has no issue. The epic page shows its PR.
   if (task.kind === 'story') return;
   try {
@@ -208,14 +209,15 @@ async function announcePullRequests(
 
 /** With github.write: false, or with no branch (the simulated agent), it only records what a real run would do. */
 export async function openPullRequest(
-  deps: Deps,
+  allDeps: Deps,
   input: { taskId: number; draft: boolean; findings: Finding[]; prRound?: number; overwrite?: boolean },
 ): Promise<{ note: string; conflict?: string; ended?: 'merged' | 'closed' }> {
   const prRound = input.prRound ?? 0;
-  const { config, store, github } = deps;
   const blocking = input.findings.filter((f) => f.severity === 'blocking').length;
   const notes = input.findings.length - blocking;
-  const task = await requireTask(store, input.taskId);
+  const task = await requireTask(allDeps.store, input.taskId);
+  const deps = forTask(allDeps, task);
+  const { config, store, github } = deps;
 
   const withBranches = await store.listTaskRepos(task.id);
   const branch = task.branch ?? withBranches[0]?.branch ?? null;

@@ -23,7 +23,9 @@ public_host() {
     echo "$CADDY_HTTPS_HOST"
     return
   fi
-  url=$(sed -n 's/^publicUrl:[[:space:]]*//p' factory.yaml | tr -d "\"' ")
+  file=factory.yaml
+  [ -f config/factory.yaml ] && file=config/factory.yaml
+  url=$(sed -n 's/^publicUrl:[[:space:]]*//p' "$file" | tr -d "\"' ")
   case "$url" in
     https://*) ;;
     *) echo "publicUrl in factory.yaml must start with https://, now: '$url'" >&2; exit 1 ;;

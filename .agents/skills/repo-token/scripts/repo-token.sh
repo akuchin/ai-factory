@@ -10,7 +10,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 MISE="$ROOT/mise.local.toml"
 COMPOSE="$ROOT/compose.yaml"
-FACTORY="$ROOT/factory.yaml"
+FACTORY="$ROOT/config/factory.yaml"
+[[ -f "$FACTORY" ]] || FACTORY="$ROOT/factory.yaml"
 WAIT_SECONDS="${WAIT_SECONDS:-300}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }

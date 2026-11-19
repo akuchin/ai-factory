@@ -59,4 +59,15 @@ describe('dashboard sources', () => {
     expect(runners.text).not.toMatch(/setInterval|clearInterval|onMounted|onBeforeUnmount/);
     expect(runners.text).toContain('useNow(10000)');
   });
+
+  it('shows the Settings link only to admins', () => {
+    const app = vue.find((f) => f.name === 'App.vue')!;
+    expect(app.text).toMatch(/<RouterLink v-if="isAdmin\(me\)" to="\/settings"/);
+  });
+
+  it('loads codemirror with a dynamic import only', () => {
+    const editor = vue.find((f) => f.name.endsWith('YamlEditor.vue'))!;
+    expect(editor.text).toContain("import('codemirror')");
+    expect(editor.text).not.toMatch(/from 'codemirror'|from '@codemirror\//);
+  });
 });

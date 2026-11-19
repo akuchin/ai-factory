@@ -47,6 +47,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | A cloud VM for each build, Hetzner Cloud, Kubernetes with an autoscaler, Nomad, a NAT gateway, `az vm stop`, an ephemeral OS disk, `DefaultAzureCredential` | Approach, runners on demand | Not selected |
 | The SDK of each provider, a bearer token in `localStorage`, a join of users by email, rights per user and not per role | Approach, access to repositories | Not selected |
 | Defaults in the code, a TypeScript copy of the defaults, a merge of lists by position, `factory.example.yaml`, named pipeline presets, all code constants in `factory.yaml`, a lower value above `pipelineLimits`, `maxMinutes` with no old key | Approach, configuration defaults, layers, and limits | Not selected |
+| The configuration in the database with versions, a watch of the file with `fs.watch`, a form with one field for each setting, a reload command with no page | Approach, settings page and reload | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -508,6 +509,24 @@ Date: 2026-11-19. The selected design is in "Configuration defaults and layers" 
 - A lower value in place of an error when a pipeline is above `pipelineLimits`. Not selected: the project then gets a run that it did not ask for, with no message.
 - Limits only for the cost. Not selected: the time and the rounds also cost money, and a runner slot is busy for the time of the run.
 - `maxMinutes` only, with no old key `maxSeconds`. Not selected for now: the tasks of a repository with the old key would fail until a person changes `.ai-factory/pipeline.yaml`.
+
+## Settings page and reload of factory.yaml
+
+Date: 2026-11-19. The selected design is in "Settings page and reload of factory.yaml" in `docs/DECISIONS.md`.
+
+- The configuration in the database with versions. Not selected: a second source of truth next to the file, and the Hetzner server has the file.
+- A watch of the file with `fs.watch`. Not selected: an editor writes a file in more than one step, so the factory could load a half file. A bind mount of one file does not send events after a rename.
+- A form with one field for each setting. Not selected: many nested lists and maps, and each new setting needs a change of the form.
+- Only a reload command (`SIGHUP` or an endpoint) with no page. Not selected: no check before the apply, and the operator does not see the errors.
+
+## Settings page editor
+
+Date: 2026-11-19. The selected design is in "Settings page and reload of factory.yaml" in `docs/DECISIONS.md`.
+
+- Monaco Editor. Not selected: approximately 2 to 5 MB, and it needs web workers and Vite plugins.
+- A plain `<textarea>`. Not selected: no highlight and no line numbers.
+- A `<textarea>` with a highlight layer (Prism or highlight.js). Not selected: the layer and the text go out of line on long lines and on scroll, and it needs more own code.
+- Ace. Not selected: an older API, and it has no ES modules as its base.
 
 ## Factory host
 

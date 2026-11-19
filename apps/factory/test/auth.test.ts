@@ -2,8 +2,10 @@ import type { OAuth2Server } from 'oauth2-mock-server';
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
+import { ConfigHolder } from '../src/config-holder';
 import { NONE_USER } from '../src/http/access';
 import { requestUser } from '../src/http/auth';
+import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';
 import type { StoredComment } from '../src/db/store';
 import { cookieOf, login, provide, provider, startLogin, startServer } from './helpers/oidc';
@@ -31,10 +33,11 @@ function config(over: Partial<Config>): Config {
 
 const build = (over: Partial<Config>) =>
   buildHttpApp({
-    config: config(over),
+    holder: new ConfigHolder(config(over)),
     store: asStore(fakeStore({ listTasks: async () => [] })),
     temporal: {} as unknown as Client,
     recheckRepositories: async () => undefined,
+    settings: {} as SettingsService,
     changes: { subscribe: () => () => undefined },
   });
 
@@ -347,14 +350,17 @@ describe('auth', () => {
         workflow: { getHandle: () => ({ signal: async (_n: unknown, arg: unknown) => void signals.push(arg) }) },
       };
       const app = await buildHttpApp({
-        config: config({
-          publicUrl: PUBLIC,
-          sessionKey: KEY,
-          authProviders: [provider('kc', kc.issuer.url as string)],
-        }),
+        holder: new ConfigHolder(
+          config({
+            publicUrl: PUBLIC,
+            sessionKey: KEY,
+            authProviders: [provider('kc', kc.issuer.url as string)],
+          }),
+        ),
         store: asStore(store),
         temporal: temporal as unknown as Client,
         recheckRepositories: async () => undefined,
+        settings: {} as SettingsService,
         changes: { subscribe: () => () => undefined },
       });
       apps.push(app);
