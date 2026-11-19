@@ -327,6 +327,7 @@ export interface ActivityEnvOptions {
 
 type GitHubFake =
   | 'write'
+  | 'withWrite'
   | 'setStatusLabel'
   | 'comment'
   | 'upsertPullRequest'
@@ -353,19 +354,32 @@ export function recordingGitHub(o: { created?: boolean } = {}) {
     replyToReviewComment: [],
     requestReviewers: [],
   };
-  const github = fakeGitHub({
-    write: true,
-    setStatusLabel: async (...a) => void calls.setStatusLabel.push(a),
-    comment: async (...a) => void calls.comment.push(a),
-    replyToReviewComment: async (...a) => void calls.replyToReviewComment.push(a),
-    requestReviewers: async (...a) => void calls.requestReviewers.push(a),
-    upsertPullRequest: async (r, pr) => {
-      calls.upsertPullRequest.push({ repo: r.repo, ...pr });
-      const number = 6 + calls.upsertPullRequest.length;
-      return { number, url: `https://github.com/${r.repo}/pull/${number}`, created: o.created ?? true };
-    },
-  });
-  return { github, calls };
+  const make = (
+    write: boolean,
+  ): Pick<
+    GitHubClient,
+    | 'write'
+    | 'withWrite'
+    | 'setStatusLabel'
+    | 'comment'
+    | 'replyToReviewComment'
+    | 'requestReviewers'
+    | 'upsertPullRequest'
+  > =>
+    fakeGitHub({
+      write,
+      withWrite: (w) => asGitHub(make(w)),
+      setStatusLabel: async (...a) => void calls.setStatusLabel.push(a),
+      comment: async (...a) => void calls.comment.push(a),
+      replyToReviewComment: async (...a) => void calls.replyToReviewComment.push(a),
+      requestReviewers: async (...a) => void calls.requestReviewers.push(a),
+      upsertPullRequest: async (r, pr) => {
+        calls.upsertPullRequest.push({ repo: r.repo, ...pr });
+        const number = 6 + calls.upsertPullRequest.length;
+        return { number, url: `https://github.com/${r.repo}/pull/${number}`, created: o.created ?? true };
+      },
+    });
+  return { github: make(true), calls };
 }
 
 /** Only GitHub and PostgreSQL are fakes. */

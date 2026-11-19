@@ -52,6 +52,18 @@ describe('the credential of a container agent', () => {
   });
 });
 
+describe('the settings of a container agent', () => {
+  it('R12: reads the models and the image at each call', () => {
+    let current = settings;
+    const agent = new TestClaude(() => current, {} as PromptService, {});
+    expect(agent.modelFor('base')).toBe('a');
+    expect(agent.defaultImage).toBe('x');
+    current = { ...settings, models: { ...settings.models, base: 'b' }, image: 'y' };
+    expect(agent.modelFor('base')).toBe('b');
+    expect(agent.defaultImage).toBe('y');
+  });
+});
+
 describe('shQuote and the secret scripts', () => {
   it('quotes a text', () => {
     expect(shQuote('abc')).toBe(`'abc'`);

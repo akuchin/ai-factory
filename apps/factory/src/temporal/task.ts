@@ -16,7 +16,7 @@ import { originRef } from '../git/mirror';
 import { PIPELINE_PATH, specPathFor, tryBuildPipeline } from '../pipeline/load';
 import { grantedSecrets } from '../secrets';
 import { log } from '../util';
-import { baseOf, type Deps, repoOf, requireTask, taskUrl } from './deps';
+import { baseOf, type Deps, repoOf, requireTask, taskSettings, taskUrl } from './deps';
 import { publishStatus } from './status';
 
 export async function recordState(
@@ -60,9 +60,10 @@ export async function loadPipeline(
 
 /** The agent does not commit the spec. */
 export async function commitSpec(
-  { config, store, mirror, agents }: Deps,
+  deps: Deps,
   input: { taskId: number; version: number; by?: SpecApprovalKind; user?: ApprovalUser | null },
 ): Promise<{ path: string; sha: string }> {
+  const { config, store, mirror, agents } = deps;
   const by = input.by ?? null;
   const user = input.user ?? null;
   const task = await requireTask(store, input.taskId);
@@ -89,7 +90,7 @@ export async function commitSpec(
     path,
     content: latest.content.endsWith('\n') ? latest.content : `${latest.content}\n`,
     message: `Add the approved ${what} v${input.version} for #${task.issueNumber}${task.storyKey ? ` (${task.storyKey})` : ''}\n\nTask page: ${taskUrl(config, task.id)}`,
-    author: repo.gitAuthor ?? config.gitAuthor,
+    author: taskSettings(deps, task).gitAuthor,
   });
   await store.setTaskBranch(task.id, branch, sha);
   await store.setApprovedSpec(task.id, input.version, path, sha, by, user);

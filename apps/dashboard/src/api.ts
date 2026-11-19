@@ -7,6 +7,12 @@ import type {
   RepositoryDto,
   ResolveAction,
   RunnerDto,
+  SettingsFileDto,
+  SettingsHistoryFileDto,
+  SettingsHistoryItemDto,
+  SettingsReloadDto,
+  SettingsSaveDto,
+  SettingsCheckDto,
   SpecCommentDto,
   StreamMessage,
   TaskDetailDto,
@@ -16,9 +22,10 @@ import type {
 import { onBeforeUnmount, onMounted } from 'vue';
 import { goToLogin } from './auth';
 import type { EpicAction } from './epic';
+import { settingsStatus, type SettingsWrite } from './settings';
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const send = method === 'POST';
+  const send = method !== 'GET';
   const res = await fetch(path, {
     method,
     headers: send ? { 'content-type': 'application/json' } : {},
@@ -31,6 +38,23 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const answer = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((answer as { error?: string }).error ?? `${res.status} ${res.statusText}`);
   return answer as T;
+}
+
+// 200 and 422 carry a result body, and 409 carries the new hash. The page needs these as data.
+async function settingsWrite<T>(method: string, path: string, body?: unknown): Promise<SettingsWrite<T>> {
+  const res = await fetch(path, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body ?? {}),
+  });
+  if (res.status === 401) {
+    await goToLogin();
+    throw new Error('Log in first.');
+  }
+  const answer = await res.json().catch(() => ({}));
+  const kind = settingsStatus(res.status, answer);
+  if (kind) return kind as SettingsWrite<T>;
+  throw new Error((answer as { error?: string }).error ?? `${res.status} ${res.statusText}`);
 }
 
 export const api = {
@@ -58,6 +82,13 @@ export const api = {
   runners: () => request<RunnerDto[]>('GET', '/api/runners'),
   repositories: () => request<RepositoryDto[]>('GET', '/api/repositories'),
   recheck: () => request<OkDto>('POST', '/api/repositories/recheck'),
+  settings: () => request<SettingsFileDto>('GET', '/api/settings'),
+  validateSettings: (text: string) => request<SettingsCheckDto>('POST', '/api/settings/validate', { text }),
+  saveSettings: (text: string, hash: string) => settingsWrite<SettingsSaveDto>('PUT', '/api/settings', { text, hash }),
+  reloadSettings: () => settingsWrite<SettingsReloadDto>('POST', '/api/settings/reload'),
+  settingsHistory: () => request<SettingsHistoryItemDto[]>('GET', '/api/settings/history'),
+  settingsHistoryFile: (name: string) =>
+    request<SettingsHistoryFileDto>('GET', `/api/settings/history/${encodeURIComponent(name)}`),
   flowReport: (q: { repo: string | null; from: string; to: string }) =>
     request<FlowReportDto>(
       'GET',

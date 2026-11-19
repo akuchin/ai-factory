@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
+import { ConfigHolder } from '../src/config-holder';
 import { RepoChecker } from '../src/repo-checker';
 
 const config = {
@@ -10,13 +11,14 @@ const config = {
 function setup(opts: { check?: (repo: string) => Promise<unknown>; set?: () => Promise<void> } = {}) {
   const check = vi.fn((r: { repo: string }) => (opts.check ? opts.check(r.repo) : Promise.resolve({ repo: r.repo })));
   const setRepoChecks = vi.fn((_repo: string, _res: unknown) => (opts.set ? opts.set() : Promise.resolve()));
+  const holder = new ConfigHolder(config);
   const checker = new RepoChecker({
-    config,
+    holder,
     store: { setRepoChecks } as never,
     github: { check } as never,
     agentNames: ['simulated'],
   });
-  return { checker, check, setRepoChecks };
+  return { checker, check, setRepoChecks, holder };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -76,5 +78,29 @@ describe('RepoChecker', () => {
     checker.stop();
     await vi.advanceTimersByTimeAsync(120_000);
     expect(check).toHaveBeenCalledTimes(n);
+  });
+
+  it('R7: restarts the timer at the new interval', async () => {
+    vi.useFakeTimers();
+    const { checker, check, holder } = setup();
+    checker.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const n0 = check.mock.calls.length;
+    await holder.replace({ ...config, checkIntervalSeconds: 100 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(check.mock.calls.length).toBe(n0);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(check.mock.calls.length).toBeGreaterThan(n0);
+    checker.stop();
+    const n1 = check.mock.calls.length;
+    await holder.replace({ ...config, checkIntervalSeconds: 10 });
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(check.mock.calls.length).toBe(n1);
+  });
+
+  it('R8: checkRepos checks only the named repositories', async () => {
+    const { checker, check } = setup();
+    await checker.checkRepos(['o/a']);
+    expect(check.mock.calls.map((c) => c[0].repo)).toEqual(['o/a']);
   });
 });

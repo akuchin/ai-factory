@@ -4,6 +4,7 @@ node_modules/
 dist/
 data/
 factory.yaml
+config/
 mise.local.toml
 *.log
 factory-data*.tar
