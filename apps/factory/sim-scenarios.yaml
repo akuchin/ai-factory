@@ -1,0 +1,59 @@
+# Test cases for the simulated agent. `pnpm sim:seed` makes one GitHub issue for each scenario.
+# `sim` is the body of the fenced `sim` block. A description must not have a `sim:<name>` marker.
+scenarios:
+  - name: simple
+    title: A simple task goes to a PR
+    description: The plan is one task. The spec, the code, and the review all pass. The task gets a PR.
+    sim: |
+      plan: task
+      spec: ok
+      code: ok
+      review: approve
+  - name: epic
+    title: The plan is an epic
+    description: The plan splits the issue into stories. Each story goes through the pipeline.
+    sim: |
+      plan: epic
+  - name: spec-questions
+    title: The spec asks questions, then passes
+    description: The first spec has questions for a person. After the answers, the spec passes.
+    sim: |
+      spec: [questions, ok]
+  - name: review-rework
+    title: The review requests changes one time, then approves
+    description: The first review gives one blocking finding. The fix round runs, and the second review approves. The task gets a PR.
+    sim: |
+      review: [changes, approve]
+  - name: review-loop
+    title: The review always requests changes
+    description: Each review gives a blocking finding. At the round limit, the task gets a draft PR.
+    sim: |
+      review: [changes]
+  - name: epic-rework
+    title: An epic with one review rework
+    description: The plan is an epic. The first review of a story requests changes, and the second approves.
+    sim: |
+      plan: epic
+      review: [changes, approve]
+  - name: pr-review-code
+    title: A PR review asks for a code change
+    description: The simulated review of the PR asks for a change in the code.
+    sim: |
+      pr: prreview
+  - name: pr-review-spec
+    title: A PR review asks for a spec change
+    description: The simulated review of the PR asks for a change in the spec.
+    sim: |
+      pr: prspec
+  - name: pr-review-reply
+    title: A PR review needs only a reply
+    description: The simulated review of the PR needs a reply and no change.
+    sim: |
+      pr: prreply
+  - name: flaky
+    title: Each step fails one time, then passes
+    description: The spec, the code, and the check fail one time and pass after the retry. The check line has an effect only when the pipeline of the repository has a project check.
+    sim: |
+      spec: [fail, ok]
+      code: [fail, ok]
+      check: [fail, ok]

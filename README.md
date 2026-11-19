@@ -424,6 +424,33 @@ The old markers are short forms of the same lines. A marker is `sim:` and lowerc
 | `sim:bigplan` | `plan: bigplan` |
 | `sim:prreview`, `sim:prspec`, `sim:prreply` | `pr: prreview`, `pr: prspec`, `pr: prreply` |
 
+## Make test issues with `sim:seed`
+
+`apps/factory/sim-scenarios.yaml` is a catalog of test cases for the simulated agent. Each scenario has a name, a title, a description, and a `sim` block. One command makes a GitHub issue for each scenario:
+
+```sh
+pnpm sim:seed --repo owner/repo [--label factory-dev] [--dry-run] [scenario...]
+```
+
+- With no scenario name, the command uses all scenarios. With names, it uses only these, in the given order.
+- `--label` is the label of the issues. The default is `factory-dev`. The label must exist in the repository: the command does not make it.
+- `--dry-run` prints the issues and does not call `gh`.
+- The command runs `gh issue create` with your account. Install `gh` and run `gh auth login` first. The factory token is not used. A failed creation stops the command; the issues that it made before stay.
+- The title is `sim: <title>`. The body is the description and a fenced `sim` block.
+
+| Scenario | Test case |
+|---|---|
+| `simple` | A task goes to a PR. |
+| `epic` | The plan is an epic. |
+| `spec-questions` | The spec asks questions, then passes. |
+| `review-rework` | The review requests changes one time, then approves. |
+| `review-loop` | The review always requests changes: a draft PR. |
+| `epic-rework` | An epic with one review rework. |
+| `pr-review-code` | A PR review asks for a code change. |
+| `pr-review-spec` | A PR review asks for a spec change. |
+| `pr-review-reply` | A PR review needs only a reply. |
+| `flaky` | The spec, the code, and the check fail one time. The `check` line has an effect only when the pipeline has a project check. |
+
 ## Move the factory to another host
 
 The data is in two volumes: `postgres-data` (the databases `factory`, `temporal`, and `temporal_visibility`) and `factory-data` (the run logs and the Git mirrors with the task branches).

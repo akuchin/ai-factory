@@ -1858,6 +1858,16 @@ Date: 2026-11-19.
 - `pnpm tunnel:up`, `tunnel:down`, and `tunnel:status` (`infra/ssh_tunnel.sh`) run the tunnel in the background. `TUNNEL_SSH_HOST` is required. `TUNNEL_DASHBOARD_PORT` and `TUNNEL_TEMPORAL_PORT` change the local ports. The script controls `ssh` through a control socket, because `ssh -f` forks and its PID is not known.
 - `infra/caddy_https.sh` reads `CADDY_HTTPS_HOST` and `CADDY_HTTPS_TARGET`. With them, Caddy sends the `https://` host of the server to the tunnel, and the local `factory.yaml` can have another `publicUrl`.
 
+### Seed command for simulation issues
+
+Date: 2026-11-19.
+
+- `apps/factory/sim-scenarios.yaml` is the catalog of the test cases of the simulated agent. A zod schema checks it. A test checks that each `sim` block gives the expected script in `parseSimScript()`.
+- `pnpm sim:seed --repo <owner/repo> [--label <label>] [--dry-run] [scenario...]` (`apps/factory/scripts/sim-seed.ts`) makes one issue for each scenario.
+- The title is `sim: <title>`. The body is the description, an empty line, and a fenced `sim` block. The space after `sim:` keeps the title away from the old marker pattern.
+- The default label is `factory-dev`, the label of the local test factory. It is a constant of the script, not a factory setting. The command does not make the label.
+- The command runs `gh issue create` with the account of the person. Reason: the factory token has no write use for issues, and a developer command must not need the factory config. The command does not read the factory token.
+
 ### Domain module
 
 Date: 2026-11-19.
