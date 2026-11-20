@@ -149,13 +149,16 @@ const PUSH_CONFLICT_PATCH = 'task-push-conflict';
 const PR_CONFLICT_ROUND_PATCH = 'pr-conflict-round';
 /** A workflow history from before the sync before the triage starts the triage of a PR with a conflict mark at once. */
 const PR_ROUND_SYNC_PATCH = 'pr-round-sync';
+/** A history from before it runs review and QA after a conflict round with no new commit. */
+const EMPTY_CONFLICT_ROUND_PATCH = 'empty-conflict-round';
 
+const emptyRoundNote = (empty: boolean) =>
+  empty ? ' The agent made no commit in the last conflict round: read the log of its run.' : '';
+const withStop = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/** The merge command with the name of the base branch is in the code contract (the flag mergeBase). */
 function mergeBaseText(reason: string, keep: string): string {
-  return (
-    `${reason} First merge the base branch into the task branch with "git merge origin/<base>" ` +
-    `(the base is in the prompt) and resolve each conflict. Keep the behavior of the spec and of ${keep}. ` +
-    'Run the check and commit the merge.'
-  );
+  return `${reason} Merge the base branch first, as the conflict round rule tells. Keep the behavior of the spec and of ${keep}.`;
 }
 
 function agentStep(step: ResolvedStep, check: Pipeline['check']) {
@@ -189,6 +192,7 @@ type StepExtras = {
   instruction?: string | null;
   check?: PipelineCheck | null;
   prReview?: boolean;
+  mergeBase?: boolean;
   findings?: Finding[];
 };
 
@@ -204,6 +208,7 @@ function inputFor(c: Parameters<typeof baseInput>[0], extras: StepExtras): StepI
         instruction: extras.instruction ?? null,
         check: extras.check ?? null,
         prReview: extras.prReview ?? false,
+        mergeBase: extras.mergeBase ?? false,
       });
     default:
       return baseInput(c);
@@ -637,6 +642,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       // Per repository: the base of the last sync and the conflict files of all syncs of the cycle.
       const conflictCycle = syncFirst ? new Map<string, SyncRepo>() : null;
       let noPush = false;
+      let emptyConflictRound = false;
       if (needSpec) {
         const { version, by, user } = await w.specStage(specPipeline, specMode);
         await guarded('spec', () => commitSpec({ taskId, version, by, user }));
@@ -653,11 +659,13 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       for (;;) {
         const firstSync = syncFirst;
         if (!syncFirst) {
+          const merging = mergeConflict !== null;
           const code = await runCode(pipeline.code, {
             findings,
             instruction: mergeConflict ? joinText(instruction, mergeConflict) : instruction,
             check: pipeline.check,
             prReview: reviewPending,
+            mergeBase: merging,
           });
           if (code.outcome === 'blocked') {
             decision = null;
@@ -683,37 +691,42 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
           }
           reviewPending = false;
           mergeConflict = null;
+          // The conflict is still there: the merge or the sync finds it again with no cost of review and QA.
+          // A person can also fix the branch by hand. Then the merge or the sync is clean.
+          emptyConflictRound = merging && code.noCommits === true && patched(EMPTY_CONFLICT_ROUND_PATCH);
 
-          // The factory findings (the check and protected files) come before review and QA.
-          const gate = code.findings.filter((f) => f.severity === 'blocking');
-          if (gate.length > 0) {
-            if (rt.round >= pipeline.maxFixRounds) {
-              const what = code.checkFailed
-                ? 'The check of the project still fails'
-                : 'Blocking findings of the factory remain';
-              await setState('failed', 'code', {
-                error: `${what} at the round limit (${pipeline.maxFixRounds}). "Retry" gives one more fix round.`,
-              });
-              await waitRetry();
+          if (!emptyConflictRound) {
+            // The factory findings (the check and protected files) come before review and QA.
+            const gate = code.findings.filter((f) => f.severity === 'blocking');
+            if (gate.length > 0) {
+              if (rt.round >= pipeline.maxFixRounds) {
+                const what = code.checkFailed
+                  ? 'The check of the project still fails'
+                  : 'Blocking findings of the factory remain';
+                await setState('failed', 'code', {
+                  error: `${what} at the round limit (${pipeline.maxFixRounds}). "Retry" gives one more fix round.`,
+                });
+                await waitRetry();
+              }
+              findings = gate;
+              rt.round++;
+              continue;
             }
-            findings = gate;
-            rt.round++;
-            continue;
-          }
 
-          const results = await phase(pipeline.checks);
-          allFindings = [...code.findings, ...results.flatMap((r) => r.findings)];
-          const blocking = allFindings.filter((f) => f.severity === 'blocking');
-          if (blocking.length > 0) {
-            if (rt.round >= pipeline.maxFixRounds) {
-              draft = true;
-              // A draft PR has no sync. The note of an earlier sync in this loop is old.
-              syncNote = null;
-              break;
+            const results = await phase(pipeline.checks);
+            allFindings = [...code.findings, ...results.flatMap((r) => r.findings)];
+            const blocking = allFindings.filter((f) => f.severity === 'blocking');
+            if (blocking.length > 0) {
+              if (rt.round >= pipeline.maxFixRounds) {
+                draft = true;
+                // A draft PR has no sync. The note of an earlier sync in this loop is old.
+                syncNote = null;
+                break;
+              }
+              findings = blocking;
+              rt.round++;
+              continue;
             }
-            findings = blocking;
-            rt.round++;
-            continue;
           }
           if (input.story || !patched(PUSH_SYNC_PATCH)) break;
         }
@@ -735,7 +748,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
             await setState('failed', 'sync', {
               error:
                 `The task branch still has a conflict with the base branch after ${syncConflicts} conflict rounds: ` +
-                `${synced.note} "Retry" gives one more conflict round.`,
+                `${synced.note}${emptyRoundNote(emptyConflictRound)} "Retry" gives one more conflict round.`,
             });
             await waitRetry();
           }
@@ -793,7 +806,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
           await setState('failed', 'merge', {
             error:
               `The factory cannot merge the story PR into the epic branch after ${conflictRounds} conflict rounds: ` +
-              `${m.conflict} "Retry" gives one more conflict round.`,
+              `${withStop(m.conflict)}${emptyRoundNote(emptyConflictRound)} "Retry" gives one more conflict round.`,
           });
           await waitRetry();
         }

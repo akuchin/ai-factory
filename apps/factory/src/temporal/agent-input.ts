@@ -222,6 +222,7 @@ export function buildAgentInput(
     prTests: c.prTests,
     epic: c.epic,
     ...(specModeOf(run.input) === 'split' ? { splitCheck: true } : {}),
+    ...(isCodeInput(run.input) && run.input.mergeBase ? { mergeBase: true } : {}),
     secrets,
     repository,
   };

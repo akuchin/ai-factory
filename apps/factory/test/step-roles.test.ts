@@ -34,13 +34,13 @@ describe('input builders', () => {
     );
   });
 
-  it('code: null instruction and check, prReview only when true', () => {
-    const none = { findings: [], instruction: null, check: null, prReview: false };
+  it('code: null instruction and check, prReview and mergeBase only when true', () => {
+    const none = { findings: [], instruction: null, check: null, prReview: false, mergeBase: false };
     expect(json(codeInput(c(p.code), none))).toBe(`{${head(p.code)},"findings":[],"instruction":null,"check":null}`);
     const f = { source: 'check', severity: 'blocking', title: 't', detail: 'd' } as const;
-    const full = { findings: [f], instruction: 'go', check, prReview: true };
+    const full = { findings: [f], instruction: 'go', check, prReview: true, mergeBase: true };
     expect(json(codeInput(c(p.code, 2), full))).toBe(
-      `{${head(p.code, 2)},"findings":[${json(f)}],"instruction":"go","check":${json(check)},"prReview":true}`,
+      `{${head(p.code, 2)},"findings":[${json(f)}],"instruction":"go","check":${json(check)},"prReview":true,"mergeBase":true}`,
     );
   });
 

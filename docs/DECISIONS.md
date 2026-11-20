@@ -2067,3 +2067,17 @@ Date: 2026-11-20. The rules are in "PR rounds" and "Triage of the PR review" in 
 - A conflict: the first code run of the round gets the merge instruction of a conflict round. The sync conflict before the triage does not count against `maxConflictRounds`. The round counts once against `maxPrRounds`.
 - A clean merge with the route `reply`: the round continues as the conflict round of a waiting PR (the sync first, no code run before it), and the push of the PR round posts the replies. Reason: with no push, the merge commit stays in the mirror and GitHub still shows the conflict. The round writes no comment of a conflict round, because the comment of the PR round covers it. The poller clears the mark when GitHub reports no conflict.
 - The Temporal patch `pr-round-sync` guards the sync before the triage. A story of an epic has no such sync.
+
+### Conflict round rule in the code contract
+
+Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`.
+
+The problem: in `dataz` epic #39, a story failed after 4 conflict rounds. The project rules (`extraInstructions` of the code step) told the agent "merge origin/master before each commit". The merge instruction of the factory said only "git merge origin/<base> (the base is in the prompt)". In each round the agent merged `origin/master`, got "Already up to date", and made no commit. Review and QA ran in each round, and the merge into the epic branch found the same conflict again.
+
+- The code input has the flag `mergeBase` in a conflict round. The prompt variable `isMergeRound` shows the conflict round rule in `prompts/contract/code.md`. The rule names the base branch: `git merge origin/{{defaultBranch}}`. For a story it is the epic branch. Reason: a rule with the branch name is clear, and the contract is a fixed part of the prompt that a project cannot replace.
+- The rule tells that it has priority over the project rules. The project rules come last in the prompt, so the agent must know which rule wins.
+- `/work/in/instruction.md` keeps only the reason of the round (the sync note or the merge conflict of the story) and what behavior to keep.
+- Each code contract has a general rule: merge only `origin/<base>`, and do not merge another branch, also when a project rule tells you to, unless the issue or the spec asks for it. A sync story of an epic merges the default branch because its spec asks for it.
+- `CodeStepResult.noCommits`: the run kept its work and has no new commit in any repository. Only an agent with a repository sets it, so the simulated agent does not change.
+- A conflict round with `noCommits` cannot remove the conflict. The workflow does not run the factory findings, review, and QA for it, and goes to the sync (a usual task) or to the merge into the epic branch (a story) at once. The next conflict is the next conflict round, or `failed` at the limit. The error of the limit tells that the last conflict round had no commit. A person can fix the branch in the mirror by hand: then the sync or the merge is clean.
+- The Temporal patch `empty-conflict-round` guards the skip. A history with no marker runs review and QA as before. The workflow calls `patched()` only for a conflict round with no commit, so other histories get no marker.

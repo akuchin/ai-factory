@@ -1048,7 +1048,7 @@ describe('sync with the base branch before the push', () => {
     expect(counts.code).toBe(2);
     const codes = calls.filter((c) => c.step.role === 'code');
     expect(codes[1]?.instruction).toContain('conflict with main in a.txt.');
-    expect(codes[1]?.instruction).toContain('git merge origin/<base>');
+    expect(codes[1]?.mergeBase).toBe(true);
     expect(codes[1]?.instruction).toContain('Keep the behavior of the spec and of the base branch.');
     expect(codes[1]).toMatchObject({ round: 0, findings: [] });
     const after = events.slice(events.lastIndexOf('code'));
@@ -1064,7 +1064,43 @@ describe('sync with the base branch before the push', () => {
     });
     const codes = calls.filter((c) => c.step.role === 'code');
     expect(codes).toHaveLength(3);
-    expect(codes[2]?.instruction ?? '').not.toContain('git merge');
+    expect(codes[2]?.instruction ?? '').not.toContain('Merge the base branch');
+    expect(codes[2]?.mergeBase).toBeUndefined();
+  });
+
+  it('a conflict round with no new commit skips review and QA and goes to the sync', async () => {
+    const { events, calls, counts } = await runWorkflow(
+      { code: (_i, n) => (n === 2 ? ok('code', [], { noCommits: true }) : ok('code')) },
+      undefined,
+      { sync: (n) => (n <= 2 ? conflict : merged(true)) },
+    );
+    expect(counts.code).toBe(3);
+    const codes = calls.filter((c) => c.step.role === 'code');
+    expect(codes.map((c) => c.mergeBase ?? false)).toEqual([false, true, true]);
+    const second = events.indexOf('code', events.indexOf('code') + 1);
+    expect(events.slice(second, second + 3)).toEqual(['code', 'sync', 'code']);
+    expect(events.filter((e) => e === 'review')).toHaveLength(2);
+    expect(events.slice(-2)).toEqual(['sync', 'pr']);
+  });
+
+  it('"no commits" of a usual code run changes nothing', async () => {
+    const { events } = await runWorkflow({ code: () => ok('code', [], { noCommits: true }) });
+    expect(events.filter((e) => e === 'review')).toHaveLength(1);
+    expect(events.at(-1)).toBe('pr');
+  });
+
+  it('the error of the limit tells that the last conflict round had no commit', async () => {
+    let error = '';
+    await runWorkflow(
+      { code: (_i, n) => (n === 2 ? ok('code', [], { noCommits: true }) : ok('code')) },
+      async ({ signal, waitState }) => {
+        await waitState('failed');
+        await signal('cancel');
+      },
+      { pipeline: { maxConflictRounds: 1 }, sync: () => conflict, autoMerge: false, onFailed: (e) => (error = e) },
+    );
+    expect(error).toContain('conflict with main in a.txt. The agent made no commit in the last conflict round');
+    expect(error).toContain(conflictError);
   });
 
   it('a conflict at the limit fails the task, and "Retry" gives one more conflict round', async () => {
@@ -1236,7 +1272,7 @@ describe('conflict round of a waiting PR', () => {
     );
     const codes = r.calls.filter((c) => c.step.role === 'code');
     expect(codes).toHaveLength(2);
-    expect(codes[1]?.instruction).toContain('git merge origin/<base>');
+    expect(codes[1]?.mergeBase).toBe(true);
     expect(codes[1]).toMatchObject({ round: 0, findings: [] });
     const after = r.events.slice(r.events.lastIndexOf('code'));
     expect([after[0], ...after.slice(1, 3).sort(), ...after.slice(3)]).toEqual([
@@ -1334,7 +1370,7 @@ describe('conflict round of a waiting PR', () => {
       expect(r.roundSyncs).toEqual([{ prRound: 1, result: 'conflict' }]);
       const codes = r.calls.filter((c) => c.step.role === 'code' && c.prRound === 1);
       expect(codes[0]).toMatchObject({ prReview: true, round: 0 });
-      expect(codes[0]?.instruction).toContain('git merge origin/<base>');
+      expect(codes[0]?.mergeBase).toBe(true);
       expect(codes[0]?.instruction).toContain(conflict.note);
       expect(r.counts.spec).toBe(1);
       expect(r.finishes).toEqual([]);
@@ -1347,7 +1383,7 @@ describe('conflict round of a waiting PR', () => {
         sync: round([conflict, clean]),
       });
       const codes = r.calls.filter((c) => c.step.role === 'code' && c.prRound === 1);
-      expect(codes[0]?.instruction).toContain('git merge origin/<base>');
+      expect(codes[0]?.mergeBase).toBe(true);
       expect(r.counts.spec).toBe(2);
     });
 

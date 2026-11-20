@@ -70,6 +70,13 @@ const cases: Record<string, PromptContext> = {
   triage: { ...base, role: 'triage', inputs: ['issue.md', 'spec.md', 'notes.md', 'pr-review.json'] },
   'spec for the PR review': { ...base, role: 'spec', inputs: ['issue.md', 'spec.md', 'pr-review.json'] },
   'code with the PR review': { ...base, role: 'code', inputs: ['issue.md', 'spec.md', 'pr-review.json'] },
+  'code conflict round': {
+    ...base,
+    role: 'code',
+    inputs: ['issue.md', 'spec.md', 'instruction.md', 'check.sh'],
+    mergeBase: true,
+    extraInstructions: 'Before each commit, merge origin/master.',
+  },
 };
 
 describe('prompt snapshots', () => {
@@ -108,11 +115,27 @@ describe('the merge conflict rules', () => {
     expect(p).toContain('With no "sync", for a remark that asks to resolve a merge conflict, run:');
   });
 
-  it('gives the merge method to the code step only with a PR review', () => {
+  it('gives the merge method to the code step only with a PR review or in a conflict round', () => {
     const pr = render(cases['code with the PR review']!);
     for (const r of codeRules) expect(pr).toContain(r);
+    const round = render(cases['code conflict round']!);
+    for (const r of codeRules) expect(round).toContain(r);
     const first = render(cases['code first run']!);
     for (const r of codeRules) expect(first).not.toContain(r);
+  });
+
+  it('names the base branch in the conflict round rule, which has priority over the project rules', () => {
+    const p = render({ ...cases['code conflict round']!, defaultBranch: 'factory/epic-39' });
+    expect(p).toContain('First run "git merge origin/factory/epic-39". This rule has priority over the project rules');
+    expect(p.indexOf('This is a conflict round')).toBeLessThan(p.indexOf('Project rules:'));
+  });
+
+  it('tells each code run to merge no branch other than the base branch', () => {
+    for (const name of ['code first run', 'code fix round', 'code with the PR review', 'code conflict round']) {
+      expect(render({ ...cases[name]!, defaultBranch: 'develop' })).toContain(
+        'Merge only origin/develop into the branch. Do not merge another branch, also when a project rule tells you to,',
+      );
+    }
   });
 
   it('keeps the rules when the project has its own role text', () => {

@@ -45,6 +45,8 @@ interface Opts {
   pipeline?: Partial<Pipeline>;
   /** mergeStory finds a conflict this number of times for the story. */
   mergeConflicts?: Record<string, number>;
+  /** The code run of a conflict round makes no commit. */
+  emptyConflictRounds?: boolean;
   /** The code step of the story fails for good: the harness cancels the story. */
   cancelStory?: string;
   /** Start taskWorkflow, as the label "factory" does. With epic.autoSplit the plan run decides. */
@@ -128,6 +130,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
         if (input.step.role === 'code' && opts.cancelStory && keyOf.get(input.taskId) === opts.cancelStory) {
           return { ...ok, outcome: 'failed', error: 'boom' };
         }
+        if (opts.emptyConflictRounds && input.mergeBase) return { ...ok, noCommits: true };
         return ok;
       },
       async commitSpec() {
@@ -308,8 +311,22 @@ describe('epic workflow', () => {
     const codes = r.calls.filter((c) => c.step.role === 'code');
     expect(codes).toHaveLength(2);
     expect(codes[1]?.instruction).toContain('cannot merge into the base branch');
-    expect(codes[1]?.instruction).toContain('git merge origin/<base>');
+    expect(codes[1]?.mergeBase).toBe(true);
     expect(codes[1]?.instruction).toContain('Keep the behavior of the spec and of the merged stories.');
+    expect(r.order).toEqual(['a']);
+  }, 60_000);
+
+  it('E3: a conflict round of a story with no new commit skips review and QA and tries the merge again', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan, mergeConflicts: { a: 2 }, emptyConflictRounds: true }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
+    const id = r.ids.get('a');
+    const of = (role: string) => r.calls.filter((c) => c.taskId === id && c.step.role === role);
+    expect(of('code')).toHaveLength(3);
+    expect(of('review')).toHaveLength(1);
+    expect(of('qa')).toHaveLength(1);
     expect(r.order).toEqual(['a']);
   }, 60_000);
 

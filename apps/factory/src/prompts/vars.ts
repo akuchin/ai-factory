@@ -22,6 +22,7 @@ export interface PromptContext {
   with?: { repo: string; path: string; defaultBranch: string }[];
   /** Plan step of a task with epic.autoSplit. */
   splitCheck?: boolean;
+  mergeBase?: boolean;
 }
 
 const WithRepo = z.object({
@@ -60,6 +61,11 @@ export const PromptVars = z.strictObject({
   isSplitCheck: z
     .boolean()
     .describe('Plan step: the task is not an epic yet. One story keeps it a task, more stories make it an epic.'),
+  isMergeRound: z
+    .boolean()
+    .describe(
+      'Code step: a conflict round. The branch has a merge conflict with the base branch, and the agent merges it first.',
+    ),
   with: z.array(WithRepo).describe('The more repositories of the task. Each item has repo, path, and defaultBranch.'),
 });
 export type PromptVars = z.infer<typeof PromptVars>;
@@ -86,6 +92,7 @@ export function toVars(c: PromptContext): PromptVars {
     secretList: (c.secrets ?? []).join(', '),
     hasWith: withRepos.length > 0,
     isSplitCheck: c.splitCheck ?? false,
+    isMergeRound: c.mergeBase ?? false,
     with: withRepos.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
   });
 }

@@ -107,6 +107,7 @@ To add a variable, add it to `PromptVars` and `toVars()`, then update this table
 | `secretList` | The paths and the variable names of the project secrets, separated by ", ". Never the values. |
 | `hasWith` | The task has more repositories. |
 | `isSplitCheck` | Plan step: the task is not an epic yet. One story keeps it a task, more stories make it an epic. |
+| `isMergeRound` | Code step: a conflict round. The branch has a merge conflict with the base branch, and the agent merges it first. |
 | `with` | The more repositories of the task. Each item has repo, path, and defaultBranch. |
 
 ## Versions

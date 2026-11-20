@@ -80,6 +80,8 @@ export interface AgentInput {
   prTests?: PrTestCase[] | null;
   /** Plan step of a task with epic.autoSplit: one story keeps the task a task. */
   splitCheck?: boolean;
+  /** Code step of a conflict round. */
+  mergeBase?: boolean;
   /** A story, and a plan run after the start of the epic: the plan and the state of each story. */
   epic?: unknown;
   /** Code step: the check of the project. The agent can run it. The factory runs its own copy after the run. */

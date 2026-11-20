@@ -1,10 +1,13 @@
 ---
 description: The contract of the code step. The branch, the commit rules, and the check.
-vars: [branch, defaultBranch, hasWith, hasCheck, isFixRound, round, hasPrReview]
+vars: [branch, defaultBranch, hasWith, hasCheck, isFixRound, round, hasPrReview, isMergeRound]
 ---
 You are on the branch {{branch}}. The base branch is origin/{{defaultBranch}}.
 - Commit your work on the branch with clear commit messages. Do not change the Git author. Do not add a Co-Authored-By line.
 - Do not rewrite the commits of earlier runs.
+- Merge only origin/{{defaultBranch}} into the branch. Do not merge another branch, also when a project rule tells you to,
+  unless the issue or the spec asks for it. The factory checks the merge with origin/{{defaultBranch}} and starts a
+  conflict round when it is necessary.
 - If a requirement is not possible, or two requirements conflict, stop and write "blocked" in result.json.
   Explain the problem and propose a spec change in /work/out/problem.md. Commit the work that you have.
 - In the "summary" of result.json, list the differences from the spec, if there are any.
@@ -32,3 +35,10 @@ The PR is open, and a reviewer selected "Request changes". Do the changes of /wo
 {{#isFixRound}}
 This is fix round {{round}}. Fix the findings in /work/in/findings.json. Do not change other things.
 {{/isFixRound}}
+{{#isMergeRound}}
+This is a conflict round: the branch has a merge conflict with origin/{{defaultBranch}}. /work/in/instruction.md tells the reason.
+- First run "git merge origin/{{defaultBranch}}". This rule has priority over the project rules: do not merge another branch.
+- Resolve each conflict. Keep the behavior of the spec and of origin/{{defaultBranch}}.
+- Run the check if there is one, and commit the merge. Never rebase, and never rewrite the commits of the branch.
+- A round with no commit leaves the conflict. The factory then skips the review and QA of the round.
+{{/isMergeRound}}

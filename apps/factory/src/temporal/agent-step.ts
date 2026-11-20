@@ -188,6 +188,7 @@ function stepResult(
   result: AgentResult,
   saved: SavedResult,
   checkResult: CheckResult | null,
+  usesRepository: boolean,
 ): StepResult {
   const common = {
     step: step.name,
@@ -207,8 +208,18 @@ function stepResult(
       };
       return step.role === 'plan' && result.plan ? { ...spec, planStories: result.plan.stories.length } : spec;
     }
-    case 'code':
-      return { ...common, checkFailed: checkResult ? !checkResult.passed : undefined } satisfies CodeStepResult;
+    case 'code': {
+      const noCommits =
+        usesRepository &&
+        keepsWork(result) &&
+        !result.branchBundle &&
+        Object.keys(result.withBundles ?? {}).length === 0;
+      return {
+        ...common,
+        checkFailed: checkResult ? !checkResult.passed : undefined,
+        ...(noCommits ? { noCommits: true } : {}),
+      } satisfies CodeStepResult;
+    }
     case 'triage':
       return { ...common, ...(saved.prRoute ? { prRoute: saved.prRoute } : {}) } satisfies TriageStepResult;
     default:
@@ -298,7 +309,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
       usage: result.usage,
       evidence: readEvidence(deps, result, step.role),
     });
-    return stepResult(step, result, saved, attempt.checkResult);
+    return stepResult(step, result, saved, attempt.checkResult, agentTraits(agent).usesRepository);
   } finally {
     control.dispose();
   }

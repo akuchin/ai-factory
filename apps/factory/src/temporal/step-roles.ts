@@ -42,12 +42,19 @@ export const planInput = (c: Common, specMode: SpecMode, instruction: string | n
 
 export const codeInput = (
   c: Common,
-  x: { findings: Finding[]; instruction: string | null; check: PipelineCheck | null; prReview: boolean },
+  x: {
+    findings: Finding[];
+    instruction: string | null;
+    check: PipelineCheck | null;
+    prReview: boolean;
+    mergeBase: boolean;
+  },
 ): CodeStepInput => ({
   ...head(c, x.findings),
   instruction: x.instruction,
   check: x.check,
   ...(x.prReview ? { prReview: true } : {}),
+  ...(x.mergeBase ? { mergeBase: true } : {}),
 });
 
 export const isSpecInput = (i: StepInput): i is SpecStepInput => i.step.role === 'spec' || i.step.role === 'plan';

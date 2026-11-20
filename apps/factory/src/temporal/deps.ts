@@ -40,6 +40,8 @@ export interface PlanStepResult extends SpecStepResult {
 
 export interface CodeStepResult extends StepResultBase {
   checkFailed?: boolean;
+  /** The run kept its work and has no new commit in any repository. Only for an agent with a repository. */
+  noCommits?: boolean;
 }
 
 export interface TriageStepResult extends StepResultBase {
@@ -82,6 +84,8 @@ export interface CodeStepInput extends BaseStepInput {
   check?: PipelineCheck | null;
   /** The first run of a PR round gets the review. */
   prReview?: boolean;
+  /** A conflict round: the contract tells the agent to merge origin/<base branch> first. */
+  mergeBase?: boolean;
 }
 
 export type StepInput = SpecStepInput | PlanStepInput | CodeStepInput | BaseStepInput;
