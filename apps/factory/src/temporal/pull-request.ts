@@ -1,4 +1,5 @@
 import { type Finding, shortSha, TASK_STATE_INFO, TRIAGE_KINDS, type TriageKind } from '@ai-factory/shared';
+import { SYNC_STEP } from '../agent/types';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
@@ -253,7 +254,7 @@ export async function openPullRequest(
     taskUrl: taskUrl(config, task.id),
     draft: input.draft,
     codeSummaries: runs
-      .filter((r) => r.role === 'code' && r.state === 'succeeded')
+      .filter((r) => r.role === 'code' && r.step !== SYNC_STEP && r.state === 'succeeded')
       .map((r) => ({ round: r.round, prRound: r.prRound, summary: r.summary ?? '' })),
     spec: await approvedSpecLink(deps, task),
     answers: specAnswers(await store.listSpecVersions(task.id)),
@@ -318,7 +319,7 @@ export async function openPullRequest(
   await announcePullRequests(deps, task, all, input.draft);
   if (prRound > 0) {
     const summaries = runs
-      .filter((r) => r.role === 'code' && r.state === 'succeeded' && r.prRound === prRound)
+      .filter((r) => r.role === 'code' && r.step !== SYNC_STEP && r.state === 'succeeded' && r.prRound === prRound)
       .map((r) => r.summary ?? '');
     await answerReviews(deps, task, first.number, { prRound, draft: input.draft, summaries });
   }

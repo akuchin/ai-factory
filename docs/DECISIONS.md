@@ -2003,6 +2003,17 @@ Date: 2026-11-20.
 - `RouteContext` has the new field `commands`. The deps of `createServer` do not change.
 - The change gives no visible change of URL, body, reply, status code, or error text.
 
+### Sync with the base branch before each push
+
+Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`. This is part A of epic #58, with no conflict round.
+
+- A usual task merges `origin/<base>` into its task branch before each push, with `git merge-tree --write-tree` and `git commit-tree` in the mirror (`GitMirror.syncWithBase()`). The merge commit has the old task tip as the first parent and the base tip as the second parent. The ref moves with a compare-and-swap on the old tip.
+- A clean merge needs no agent run. The factory runs `pipeline.check` on the merge commit in a check-only run: the agent of the code step in its no-agent mode (`AgentInput.checkOnly`) runs the setup and the prepare script, and the factory runs the check as after a code run.
+- The sync runs in the inner loop of `taskWorkflow()` when review and QA have no blocking finding. So it runs for the first PR and for each PR round. A failed check is a fix round as a failed check after a code run, with `maxFixRounds`.
+- First a pass with no ref change checks each repository. A conflict in one repository merges no repository, so the PRs of the task stay consistent. A conflict pushes as before: the next story of the epic adds the conflict round.
+- A tip that is already a factory merge commit with the current base as its second parent gives "merged" again. A retry of the activity after the ref moved then does not skip the check.
+- The Temporal patch `task-push-sync` guards the sync. A story (`input.story`) and the epic workflow have no sync.
+
 ### PR conflict mark
 
 Date: 2026-11-20.

@@ -136,6 +136,8 @@ const { translateSpec } = proxyActivities<Activities>({
   retry: { maximumAttempts: 1 },
 });
 const EPIC_FINAL_SYNC_PATCH = 'epic-final-sync';
+/** A workflow history from before the sync with the base branch replays with no sync. See docs/PIPELINE.md. */
+const PUSH_SYNC_PATCH = 'task-push-sync';
 
 function agentStep(step: ResolvedStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
@@ -149,6 +151,16 @@ function agentStep(step: ResolvedStep, check: Pipeline['check']) {
     // Retries are only for infrastructure errors. An agent failure is a result, not an error.
     retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },
   }).runAgentStep;
+}
+
+/** The sync can run the check-only run: the same timeouts as a code step with a check. */
+function syncActivity(step: ResolvedStep, check: Pipeline['check']) {
+  return proxyActivities<Activities>({
+    startToCloseTimeout: `${step.maxSeconds + (check?.maxSeconds ?? 0) + 600} seconds`,
+    heartbeatTimeout: '15 seconds',
+    cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+    retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },
+  }).syncTaskBranch;
 }
 
 class TaskCancelled extends Error {}
@@ -420,13 +432,13 @@ function createRuntime(taskId: number) {
   }
 
   /** A push over the commits of a person waits for "Retry" (overwrite) or "Cancel". */
-  async function publishPr(draft: boolean, findings: Finding[]) {
+  async function publishPr(draft: boolean, findings: Finding[], syncNote: string | null = null) {
     let overwrite = false;
     for (;;) {
       const pr = await guarded('pr', () =>
         openPullRequest({ taskId, draft, findings, prRound: rt.prRound, overwrite }),
       );
-      if (!pr.conflict) return pr;
+      if (!pr.conflict) return syncNote ? { ...pr, note: `${syncNote} ${pr.note}` } : pr;
       await setState('failed', 'pr', { error: pr.conflict });
       await waitRetry();
       overwrite = true;
@@ -529,6 +541,25 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
   // TypeScript narrows `decision` to null in the workflow body: the signal handler sets it.
   const takeDecision = () => decision;
 
+  async function syncBranch(pipeline: ResolvedPipeline) {
+    await setState('coding', 'sync');
+    const synced = await guarded('sync', () =>
+      syncActivity(
+        pipeline.code,
+        pipeline.check,
+      )({
+        taskId,
+        step: pipeline.code,
+        check: pipeline.check,
+        round: rt.round,
+        prRound: rt.prRound,
+      }),
+    );
+    if (rt.cancelRequested) throw new TaskCancelled();
+    await setState('coding', 'sync', { note: synced.note });
+    return synced;
+  }
+
   try {
     await setState('queued', null);
     const pipeline = await w.loadTaskPipeline();
@@ -572,6 +603,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       let allFindings: Finding[] = [];
       let draft = false;
       let changeSpec = false;
+      let syncNote: string | null = null;
       for (;;) {
         const code = await runCode(pipeline.code, {
           findings,
@@ -624,9 +656,27 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         const results = await phase(pipeline.checks);
         allFindings = [...code.findings, ...results.flatMap((r) => r.findings)];
         const blocking = allFindings.filter((f) => f.severity === 'blocking');
-        if (blocking.length === 0) break;
+        if (blocking.length === 0) {
+          if (input.story || !patched(PUSH_SYNC_PATCH)) break;
+          const synced = await syncBranch(pipeline);
+          syncNote = synced.note;
+          if (!synced.check || synced.check.passed) break;
+          if (rt.round >= pipeline.maxFixRounds) {
+            await setState('failed', 'sync', {
+              error:
+                `The check of the project still fails at the round limit (${pipeline.maxFixRounds}). ` +
+                '"Retry" gives one more fix round.',
+            });
+            await waitRetry();
+          }
+          findings = synced.check.findings.filter((f) => f.severity === 'blocking');
+          rt.round++;
+          continue;
+        }
         if (rt.round >= pipeline.maxFixRounds) {
           draft = true;
+          // A draft PR has no sync. The note of an earlier sync in this loop is old.
+          syncNote = null;
           break;
         }
         findings = blocking;
@@ -649,7 +699,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       });
       // A story with no PR: the factory merges its branch. A draft story gets a PR and waits for a person.
       const noPr = input.story && !draft && pipeline.epic.storyPr === 'on_problem';
-      const pr = noPr ? { note: '', ended: undefined } : await w.publishPr(draft, allFindings);
+      const pr = noPr ? { note: '', ended: undefined } : await w.publishPr(draft, allFindings, syncNote);
 
       if (input.story && !draft && !pr.ended) {
         const m = await guarded('merge', () => (noPr ? mergeStoryBranch({ taskId }) : mergeStory({ taskId })));

@@ -16,6 +16,9 @@ import type { FileBundle, Runner, Workspace } from '../runner/types';
 import type { StepSecrets } from '../secrets';
 
 /** A git bundle, so the container needs no GitHub token. */
+/** The step name of the sync with the base branch before a push: the run records and FACTORY_STEP. */
+export const SYNC_STEP = 'sync';
+
 export interface RepositoryInput {
   /** The full history of the base branch and of the task branch, if it exists. */
   bundle: Uint8Array;
@@ -81,6 +84,11 @@ export interface AgentInput {
   epic?: unknown;
   /** Code step: the check of the project. The agent can run it. The factory runs its own copy after the run. */
   check: { script: string } | null;
+  /**
+   * The check of a merge commit of the sync before a push: the setup and the prepare script run, then the run ends.
+   * No agent process, no finish.sh. The prepare script gets FACTORY_STEP=sync.
+   */
+  checkOnly?: boolean;
   /** It runs after the repository setup, before the agent. */
   prepare: { script: string; source: string; maxSeconds: number } | null;
   /** The prepare script and the agent get them. Empty for the spec step. */

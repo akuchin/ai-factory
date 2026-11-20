@@ -154,4 +154,58 @@ describe('GitMirror', () => {
       }),
     ).toBeNull();
   });
+
+  describe('syncWithBase', () => {
+    const dir = () => mirror.path(R.repo);
+    const file = (branch: string, baseRef: string, path: string, content: string) =>
+      mirror.commitFile(R.repo, { branch, baseRef, path, content, message: `${branch}: ${path}`, author });
+    const sync = (n: number, dryRun = false) =>
+      mirror.syncWithBase(R.repo, {
+        baseRef: `refs/remotes/origin/main-${n}`,
+        branch: `factory/${n}`,
+        message: `Merge main into factory/${n}`,
+        author,
+        dryRun,
+      });
+    const commits = () => g(dir(), 'rev-list', '--all', '--count');
+
+    it('T8: the base has no new commits: up_to_date, no ref change, no new commit', async () => {
+      const b = await file('main-20', 'refs/remotes/origin/main', 'base.txt', 'b\n');
+      g(dir(), 'update-ref', 'refs/remotes/origin/main-20', b);
+      const tip = await file('factory/20', 'refs/remotes/origin/main-20', 'task.txt', 't\n');
+      const before = commits();
+      expect(await sync(20)).toEqual({ result: 'up_to_date' });
+      expect(await mirror.tip(R.repo, 'factory/20')).toBe(tip);
+      expect(commits()).toBe(before);
+    });
+
+    it('T9: a clean merge has two parents and the files of both sides; a second call gives the same sha', async () => {
+      await file('factory/21', 'refs/remotes/origin/main', 'task.txt', 't\n');
+      const tip = await mirror.tip(R.repo, 'factory/21');
+      const b = await file('main-21', 'refs/remotes/origin/main', 'base.txt', 'b\n');
+      g(dir(), 'update-ref', 'refs/remotes/origin/main-21', b);
+
+      const dry = await sync(21, true);
+      expect(dry.result).toBe('merged');
+      expect(await mirror.tip(R.repo, 'factory/21')).toBe(tip);
+
+      const r = await sync(21);
+      if (r.result !== 'merged') throw new Error(r.result);
+      expect(await mirror.tip(R.repo, 'factory/21')).toBe(r.sha);
+      expect(g(dir(), 'rev-list', '--parents', '-n', '1', r.sha).split(' ').slice(1)).toEqual([tip, b]);
+      expect(g(dir(), 'ls-tree', '--name-only', r.sha).split('\n')).toEqual(['base.txt', 'task.txt']);
+      expect(g(dir(), 'log', '-1', '--format=%an <%ae> %cn <%ce>', r.sha)).toBe('T <t@example.com> T <t@example.com>');
+
+      expect(await sync(21)).toEqual({ result: 'merged', sha: r.sha });
+      expect(await mirror.tip(R.repo, 'factory/21')).toBe(r.sha);
+    });
+
+    it('T10: a conflict gives the files and does not move the ref', async () => {
+      const tip = await file('factory/22', 'refs/remotes/origin/main', 'same.txt', 'task\n');
+      const b = await file('main-22', 'refs/remotes/origin/main', 'same.txt', 'base\n');
+      g(dir(), 'update-ref', 'refs/remotes/origin/main-22', b);
+      expect(await sync(22)).toEqual({ result: 'conflict', files: ['same.txt'] });
+      expect(await mirror.tip(R.repo, 'factory/22')).toBe(tip);
+    });
+  });
 });

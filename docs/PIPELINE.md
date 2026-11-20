@@ -131,6 +131,21 @@ After the PR, the task waits for the merge, the close, or a review with the stat
 - A close with no merge: the task goes to `pr_closed`. To continue, reopen the PR in `prClosedDays` and select "Request changes". After this time the task ends.
 - If a person pushed to the task branch, the factory does not push. The task goes to `failed`. **Retry** overwrites the branch. **Cancel** keeps it.
 
+### Sync with the base branch
+
+Before each push of a usual task (the first PR and each PR round), when review and QA have no blocking finding, the factory merges `origin/<base>` into the task branch. It does this in its own Git mirror, with no agent. It never rebases and it does not use `--force` for the sync.
+
+- The sync does each repository of the task that has a task branch: the main repository and each `with` repository.
+- The result is one of these. The task page shows it in the note of the step `sync` and in the note of `pr_ready`:
+  - "The base branch has no new commits": no change.
+  - "Merged <base> with no conflict": a merge commit with two parents (first the old task tip, then the base tip).
+  - "Conflict with <base> in <files>": no repository is merged. The push occurs as before the sync. A task with `with` repositories names each repository.
+- After a merge, if the pipeline has a `check`, the factory runs a check-only run in one workspace: the repository setup, the prepare script (`FACTORY_STEP` is `sync`), and the check. No agent process runs. The run shows on the task page as the step `sync`. With no `check`, the factory pushes the merge commit with no run.
+- A failed check (or a failed prepare script) gives a usual fix round of the code step with the check findings, limited by `maxFixRounds`. Then check, review, QA, and the sync run again before the push. At the limit the task goes to `failed`. **Retry** gives one more fix round.
+- A draft PR at the round limit has no sync.
+- A story of an epic and the final PR of an epic have no sync. They keep their own merge of the epic branch.
+- A task that started before this version continues with no sync until it gets to a push for the first time after the update.
+
 ### Triage of the PR review
 
 | Kind | Meaning | What happens |
@@ -205,7 +220,7 @@ The preparation makes the workspace the same in each run, so the agent does not 
 
 It runs in `/work/repo` in each run of each step (spec, code, review, QA, and triage), after the repositories are ready and before the agent starts:
 
-- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, `triage`, or `plan`. The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, `triage`, `plan`, or `sync` (the check-only run of the [sync with the base branch](#sync-with-the-base-branch)). The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
 - The file `/work/in/with.tsv` lists the checkouts of the `with` repositories, if the task has them.
 - Exit code 0 means that the preparation is done. Another exit code, or the time limit, stops the run: the run fails, and the agent does not start. **Retry** starts the step again.
 - The preparation must not change a file that Git tracks, for example a lock file. Then the run fails with the list of the files. Use the frozen mode of the package manager, for example `npm ci` or `uv sync --frozen`.
