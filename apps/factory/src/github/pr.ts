@@ -35,10 +35,10 @@ export interface PrBodyInput {
    */
   codeSummaries: { round: number; prRound?: number; summary: string }[];
   findings: Finding[];
-  /** The approved spec file in the task branch. */
   spec: {
     version: number;
-    path: string;
+    /** null: the spec is not a file in the branch. */
+    path: string | null;
     url: string | null;
     historyUrl: string;
     by?: SpecApprovalKind | null;
@@ -197,7 +197,11 @@ export function prBody(p: PrBodyInput): string {
     const file = p.spec.url ? `[\`${p.spec.path}\`](${p.spec.url})` : `\`${p.spec.path}\``;
     let how = p.spec.by ? APPROVAL_TEXT[p.spec.by] : '';
     if (p.spec.by === 'person' && p.spec.userName) how = `, approved by ${escapeMarkdown(p.spec.userName)}`;
-    parts.push(`Approved spec: ${file} (version ${p.spec.version}${how}). History and comments: ${p.spec.historyUrl}`);
+    parts.push(
+      p.spec.path === null
+        ? `Approved spec: version ${p.spec.version}${how ? ` (${how.replace(/^, /, '')})` : ''}. Text, history and comments: ${p.spec.historyUrl}`
+        : `Approved spec: ${file} (version ${p.spec.version}${how}). History and comments: ${p.spec.historyUrl}`,
+    );
   }
   if (p.answers?.length) {
     const items = p.answers.map(

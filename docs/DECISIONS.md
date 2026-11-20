@@ -1752,6 +1752,20 @@ flowchart TD
 - The spec agent of a story gets `/work/in/epic.json`: the plan, its `story_key`, the merged stories (title, PR, "Summary" of the spec), and the running stories with their areas.
 - The spec of a story starts from the epic branch after the merge of its dependencies. So the spec agent sees the real code, also when the plan text is old.
 
+### Story specs stay in the factory
+
+Date: 2026-11-20. Status: implemented.
+
+The problem: with `epic.storySpecApproval: auto`, no person reads a story spec, but the factory committed each one to the story branch. The final PR of a large epic had many spec files that nobody approved.
+
+Decision: `epic.commitStorySpecs`, default `false`. A person approves the plan, so only the plan goes to the repository. The spec of a story stays in the database and on the task page. The agents get it as `in/spec.md` from the database, so they work as before. With `true`, the factory commits each story spec as before.
+
+- `commitSpec()` of a story with `false` creates the story branch at the tip of the epic branch (or keeps its current tip) and records the approval with this SHA. The spec path is stored as a label only: no file exists at it.
+- A story PR (`epic.storyPr: always`) shows the spec version and the link to the task page, with no file link.
+- A usual task and the plan of an epic always commit their spec.
+- A saved pipeline with no value acts as `true`: `resolvePipeline()` sets it, and `LEGACY_PIPELINE` does not change. Reason: a task from before the setting committed each story spec, and a replay must not change.
+- A story branch has no commit before its first code run.
+
 ### Epic branch
 
 - The branch is `factory/epic-<issue>`. The factory creates it after the plan approval. With `with` repositories, the branch exists in each repository that a story changes.

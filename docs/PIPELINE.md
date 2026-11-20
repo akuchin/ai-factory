@@ -156,7 +156,9 @@ An epic starts from the split run of a task with the label `factory` (`epic.auto
 | `epic.maxConflictRounds` | An integer from 0 to 5 | `2` | The code runs that merge the epic branch into a story branch when the factory cannot merge the story. After the last one, the story fails. **Retry** gives one more round. |
 | `epic.storyPr` | `on_problem`, `always` | `on_problem` | `on_problem`: a story has no PR. The factory merges the story branch into the epic branch with one squash commit and does not push the story branch. Only a story with open blocking findings gets a PR to the epic branch and waits for a person. `always`: each story has a PR, and the factory merges it. |
 | `epic.autoSplit` | `true`, `false` | `true` | `true`: a task with the label `factory` first runs the step `plan`. One story: the task continues as usual, and the plan is not saved. More stories: the task becomes an epic, and its plan goes to the review. |
+| `epic.commitStorySpecs` | `true`, `false` | `false` | `false`: only the plan of the epic goes to the repository. The spec of a story stays in the factory database and on the task page, and the agents get it as `in/spec.md`. `true`: the factory also commits the spec of each story to its story branch. A usual task always commits its spec. A task that started before this setting has `true`. |
 
+- With the default settings, the only spec file that an epic puts in the repository is its plan. See `epic.commitStorySpecs`.
 - The factory merges a story into the epic branch when the check passes and the review and the QA have no blocking finding.
 - After the merge of the final PR, the factory deletes the epic branch and each story branch that it pushed.
 - Before each new group of stories, the factory merges the default branch into the epic branch. A conflict stops the epic until a person decides.

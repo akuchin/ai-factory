@@ -58,6 +58,7 @@ const Epic = z
     maxConflictRounds: z.number().int().min(0).max(5),
     storyPr: z.enum(STORY_PR_MODES),
     autoSplit: z.boolean(),
+    commitStorySpecs: z.boolean(),
   })
   .strict();
 
