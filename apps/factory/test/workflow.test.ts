@@ -85,6 +85,7 @@ async function runWorkflow(
     /** The result of each call of syncTaskBranch. Default: the base branch has no new commits. */
     sync?: (call: number) => SyncTaskResult;
     story?: boolean;
+    onFailed?: (error: string) => void;
   } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number }[] = [];
@@ -123,8 +124,9 @@ async function runWorkflow(
     defaultHeartbeatThrottleInterval: '100ms',
     workflowsPath: fileURLToPath(new URL('../src/temporal/workflows.ts', import.meta.url)),
     activities: {
-      async recordState(s: { state: TaskState; step: string | null; round: number; note?: string }) {
+      async recordState(s: { state: TaskState; step: string | null; round: number; note?: string; error?: string }) {
         states.push({ state: s.state, step: s.step, round: s.round });
+        if (s.state === 'failed' && s.error) opts.onFailed?.(s.error);
         if (s.note) notes.push(s.note);
         if (slowPending && s.state === opts.slowState) {
           slowPending = false;
@@ -1005,13 +1007,84 @@ describe('sync with the base branch before the push', () => {
     expect(events.slice(-2)).toEqual(['sync', 'pr']);
   });
 
-  it('a conflict pushes as now, and the note tells the conflict', async () => {
-    const { events, notes, counts } = await runWorkflow({}, undefined, {
-      sync: () => ({ result: 'conflict', note: 'conflict with main in a.txt.', check: null }),
+  const conflict: SyncTaskResult = { result: 'conflict', note: 'conflict with main in a.txt.', check: null };
+  const conflictError = '"Retry" gives one more conflict round.';
+
+  it('a conflict gives a conflict round with the merge instruction, then review, QA, the sync, and the push', async () => {
+    const { events, calls, counts, result } = await runWorkflow({}, undefined, {
+      sync: (n) => (n === 1 ? conflict : merged(true)),
     });
-    expect(counts.code).toBe(1);
+    expect(counts.code).toBe(2);
+    const codes = calls.filter((c) => c.step.role === 'code');
+    expect(codes[1]?.instruction).toContain('conflict with main in a.txt.');
+    expect(codes[1]?.instruction).toContain('git merge origin/<base>');
+    expect(codes[1]?.instruction).toContain('Keep the behavior of the spec and of the base branch.');
+    expect(codes[1]).toMatchObject({ round: 0, findings: [] });
+    const after = events.slice(events.lastIndexOf('code'));
+    // Review and QA run in parallel: their order is not fixed.
+    expect([after[0], ...after.slice(1, 3).sort(), ...after.slice(3)]).toEqual(['code', 'qa', 'review', 'sync', 'pr']);
+    expect(events.filter((e) => e === 'pr')).toHaveLength(1);
+    expect(result.rounds).toBe(0);
+  });
+
+  it('the code run after a conflict round has no merge instruction', async () => {
+    const { calls } = await runWorkflow({ review: (_i, n) => ok('review', n === 2 ? [blocking] : []) }, undefined, {
+      sync: (n) => (n === 1 ? conflict : merged(true)),
+    });
+    const codes = calls.filter((c) => c.step.role === 'code');
+    expect(codes).toHaveLength(3);
+    expect(codes[2]?.instruction ?? '').not.toContain('git merge');
+  });
+
+  it('a conflict at the limit fails the task, and "Retry" gives one more conflict round', async () => {
+    const { counts, events, syncStates, states } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('failed');
+        await signal('retry');
+      },
+      { pipeline: { maxConflictRounds: 1 }, sync: (n) => (n <= 2 ? conflict : merged(true)) },
+    );
+    expect(syncStates.filter((s) => s === 'failed')).toHaveLength(1);
+    expect(counts.code).toBe(3);
     expect(events.slice(-2)).toEqual(['sync', 'pr']);
-    expect(notes).toContain('conflict with main in a.txt. pr');
+    expect(states.at(-1)).toBe('pr_ready');
+  });
+
+  it('the error of the limit tells the rounds, the sync note, and "Retry"', async () => {
+    let error = '';
+    const { counts } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('failed');
+        await signal('cancel');
+      },
+      { pipeline: { maxConflictRounds: 0 }, sync: () => conflict, autoMerge: false, onFailed: (e) => (error = e) },
+    );
+    expect(counts.code).toBe(1);
+    expect(error).toContain('after 0 conflict rounds');
+    expect(error).toContain('conflict with main in a.txt.');
+    expect(error).toContain(conflictError);
+  });
+
+  it('the count of conflict rounds starts again in a PR round', async () => {
+    const { syncStates, counts, syncs } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal({ pr: { kind: 'review', reviewIds: [7] } });
+        await waitState('pr_ready', 2);
+        await signal({ pr: { kind: 'merged' } });
+      },
+      {
+        autoMerge: false,
+        pipeline: { maxConflictRounds: 1 },
+        sync: (n) => (n === 1 || n === 3 ? conflict : merged(true)),
+      },
+    );
+    expect(syncStates).not.toContain('failed');
+    expect(counts.code).toBe(4);
+    expect(syncs.map((x) => x.prRound)).toEqual([0, 0, 1, 1]);
   });
 
   it('R9: a story has no sync', async () => {
@@ -1053,6 +1126,17 @@ describe('replay', () => {
       { workflowsPath: fileURLToPath(new URL('../src/temporal/workflows.ts', import.meta.url)) },
       historyFromJSON(json),
       'task-before-push-sync',
+    );
+  }, 60_000);
+
+  it('R12: a history from before the conflict round (a conflict, the push, and the merge) replays with no error', async () => {
+    const json = JSON.parse(
+      readFileSync(new URL('./fixtures/task-before-push-conflict.history.json', import.meta.url), 'utf8'),
+    );
+    await Worker.runReplayHistory(
+      { workflowsPath: fileURLToPath(new URL('../src/temporal/workflows.ts', import.meta.url)) },
+      historyFromJSON(json),
+      'task-before-push-conflict',
     );
   }, 60_000);
 });

@@ -138,6 +138,16 @@ const { translateSpec } = proxyActivities<Activities>({
 const EPIC_FINAL_SYNC_PATCH = 'epic-final-sync';
 /** A workflow history from before the sync with the base branch replays with no sync. See docs/PIPELINE.md. */
 const PUSH_SYNC_PATCH = 'task-push-sync';
+/** A workflow history from before the conflict round pushes the branch with the conflict. */
+const PUSH_CONFLICT_PATCH = 'task-push-conflict';
+
+function mergeBaseText(reason: string, keep: string): string {
+  return (
+    `${reason} First merge the base branch into the task branch with "git merge origin/<base>" ` +
+    `(the base is in the prompt) and resolve each conflict. Keep the behavior of the spec and of ${keep}. ` +
+    'Run the check and commit the merge.'
+  );
+}
 
 function agentStep(step: ResolvedStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
@@ -589,7 +599,8 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     let needSpec = true;
     // The first code run of a PR round gets the review. It keeps it after "Continue" on a blocked run.
     let reviewPending = false;
-    // A story PR that GitHub cannot merge into the epic branch: the next code run merges the epic branch.
+    // A story PR that GitHub cannot merge into the epic branch, or a sync conflict of a usual task: the next code run
+    // merges the base branch.
     let mergeConflict: string | null = null;
     let conflictRounds = 0;
     for (;;) {
@@ -604,6 +615,8 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       let draft = false;
       let changeSpec = false;
       let syncNote: string | null = null;
+      // The inner loop starts again at each push cycle, so the count starts again at 0.
+      let syncConflicts = 0;
       for (;;) {
         const code = await runCode(pipeline.code, {
           findings,
@@ -660,6 +673,23 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
           if (input.story || !patched(PUSH_SYNC_PATCH)) break;
           const synced = await syncBranch(pipeline);
           syncNote = synced.note;
+          if (synced.result === 'conflict' && patched(PUSH_CONFLICT_PATCH)) {
+            if (syncConflicts >= pipeline.maxConflictRounds) {
+              await setState('failed', 'sync', {
+                error:
+                  `The task branch still has a conflict with the base branch after ${syncConflicts} conflict rounds: ` +
+                  `${synced.note} "Retry" gives one more conflict round.`,
+              });
+              await waitRetry();
+            }
+            syncConflicts++;
+            mergeConflict = mergeBaseText(
+              `The task branch has a conflict with the base branch: ${synced.note}`,
+              'the base branch',
+            );
+            findings = [];
+            continue;
+          }
           if (!synced.check || synced.check.passed) break;
           if (rt.round >= pipeline.maxFixRounds) {
             await setState('failed', 'sync', {
@@ -716,10 +746,10 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
           await waitRetry();
         }
         conflictRounds++;
-        mergeConflict =
-          `The story cannot merge into the base branch (${m.conflict}). Other stories of the epic ` +
-          'changed the base branch. First merge the base branch into the task branch with "git merge origin/<base>" ' +
-          '(the base is in the prompt) and resolve each conflict. Keep the behavior of the spec and of the merged stories.';
+        mergeConflict = mergeBaseText(
+          `The story cannot merge into the base branch (${m.conflict}). Other stories of the epic changed the base branch.`,
+          'the merged stories',
+        );
         needSpec = false;
         reviewPending = false;
         continue;

@@ -78,6 +78,7 @@ const Settings = z.object({
   maxFixRounds: z.number().int().min(0).max(10),
   maxSpecChanges: z.number().int().min(0).max(10),
   maxPrRounds: z.number().int().min(0).max(10),
+  maxConflictRounds: z.number().int().min(0).max(5),
   prClosedDays: z.number().int().min(1).max(90),
 });
 
@@ -121,6 +122,7 @@ export const PipelineLimits = z
     maxFixRounds: roundCap,
     maxSpecChanges: roundCap,
     maxPrRounds: roundCap,
+    maxConflictRounds: roundCap,
     check: z.object({ maxMinutes: cap }).strict(),
     prepare: z.object({ maxMinutes: cap }).strict(),
     steps: steps(StepLimits),

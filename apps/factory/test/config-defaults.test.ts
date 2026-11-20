@@ -148,7 +148,12 @@ pipeline:
       load(`${minimal.replace('tokenEnv: ONE_TOKEN }', 'tokenEnv: ONE_TOKEN, pipelineLimits: { maxPrRounds: 5 } }')}
 pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
 `);
-    expect(config.pipelineLimits).toMatchObject({ maxFixRounds: 4, maxPrRounds: 2, maxSpecChanges: null });
+    expect(config.pipelineLimits).toMatchObject({
+      maxFixRounds: 4,
+      maxPrRounds: 2,
+      maxSpecChanges: null,
+      maxConflictRounds: null,
+    });
     expect(config.repositories[0]?.pipelineLimits).toMatchObject({ maxFixRounds: 4, maxPrRounds: 5 });
   });
 

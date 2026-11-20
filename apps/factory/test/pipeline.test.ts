@@ -225,6 +225,17 @@ steps:
     await expect(buildPipeline('version: 1\nmaxPrRounds: 11\n', opts)).rejects.toThrow(PipelineError);
   });
 
+  it('reads the limit of the conflict rounds', async () => {
+    expect((await buildPipeline(null, opts)).maxConflictRounds).toBe(2);
+    expect((await buildPipeline('version: 1\nmaxConflictRounds: 4\n', opts)).maxConflictRounds).toBe(4);
+    await expect(buildPipeline('version: 1\nmaxConflictRounds: 6\n', opts)).rejects.toThrow(PipelineError);
+    await expect(buildPipeline('version: 1\nmaxConflictRounds: -1\n', opts)).rejects.toThrow(PipelineError);
+    const o = { ...opts, limits: { ...DEFAULTS.pipelineLimits, maxConflictRounds: 1 } };
+    await expect(buildPipeline('version: 1\nmaxConflictRounds: 2\n', o)).rejects.toThrow(
+      /maxConflictRounds is 2 \(limit 1\)/,
+    );
+  });
+
   it('gives a light triage step, reads its settings, and gives it no secrets', async () => {
     const base = await buildPipeline(null, opts);
     expect(base.triage).toMatchObject({ role: 'triage', model: 'light', maxSeconds: 600, maxCostUsd: 0.5 });

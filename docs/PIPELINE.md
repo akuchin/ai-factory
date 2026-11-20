@@ -62,7 +62,7 @@ repositories:
 
 | Key | Meaning |
 |---|---|
-| `maxFixRounds`, `maxSpecChanges`, `maxPrRounds` | The highest round limits. |
+| `maxFixRounds`, `maxSpecChanges`, `maxPrRounds`, `maxConflictRounds` | The highest round limits. |
 | `check.maxMinutes`, `prepare.maxMinutes` | The highest time limits of the scripts. |
 | `steps.<step>.maxMinutes`, `steps.<step>.maxCostUsd` | The highest time and cost limits of one run of the step. |
 | `epic.maxParallelStories`, `epic.maxConflictRounds` | The highest settings of an epic. |
@@ -88,6 +88,7 @@ repositories:
 | `maxFixRounds` | An integer from 0 to 10 | `3` | The maximum number of fix rounds. A fix round is one more code run after a blocking finding. See [Round limits](#round-limits). |
 | `maxSpecChanges` | An integer from 0 to 10 | `3` | The maximum number of spec changes after the code agent reports a blocking problem in the spec. After the last change, only **Continue** or **Cancel** is possible. |
 | `maxPrRounds` | An integer from 0 to 10 | `3` | The maximum number of PR rounds. A PR round starts after a "Request changes" review of the PR. See [PR rounds](#pr-rounds). |
+| `maxConflictRounds` | An integer from 0 to 5 | `2` | The maximum number of conflict rounds before one push of a usual task. A story of an epic uses `epic.maxConflictRounds`. See [Sync with the base branch](#sync-with-the-base-branch). |
 | `prClosedDays` | An integer from 1 to 90 | `14` | After a close of the PR with no merge, the task waits this number of days for a reopen. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
 | `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
@@ -139,12 +140,16 @@ Before each push of a usual task (the first PR and each PR round), when review a
 - The result is one of these. The task page shows it in the note of the step `sync` and in the note of `pr_ready`:
   - "The base branch has no new commits": no change.
   - "Merged <base> with no conflict": a merge commit with two parents (first the old task tip, then the base tip).
-  - "Conflict with <base> in <files>": no repository is merged. The push occurs as before the sync. A task with `with` repositories names each repository.
+  - "Conflict with <base> in <files>": no repository is merged, and no push occurs. A task with `with` repositories names each repository.
+- A conflict gives a conflict round: one more code run with an instruction to run `git merge origin/<base>`, resolve each conflict, keep the behavior of the spec and of the base branch, run the check, and commit the merge. The instruction contains the note of the sync. Then the factory findings (the check), review, QA, and the sync run again before the push.
+- A conflict round is not a fix round: it does not count against `maxFixRounds`.
+- `maxConflictRounds` limits the conflict rounds before one push. The count starts again at 0 at the first PR, at each PR round, and after a spec change. A conflict at the limit puts the task in `failed` with the step `sync`. **Retry** gives one more conflict round. With `0`, the first conflict puts the task in `failed`.
 - After a merge, if the pipeline has a `check`, the factory runs a check-only run in one workspace: the repository setup, the prepare script (`FACTORY_STEP` is `sync`), and the check. No agent process runs. The run shows on the task page as the step `sync`. With no `check`, the factory pushes the merge commit with no run.
 - A failed check (or a failed prepare script) gives a usual fix round of the code step with the check findings, limited by `maxFixRounds`. Then check, review, QA, and the sync run again before the push. At the limit the task goes to `failed`. **Retry** gives one more fix round.
 - A draft PR at the round limit has no sync.
 - A story of an epic and the final PR of an epic have no sync. They keep their own merge of the epic branch.
 - A task that started before this version continues with no sync until it gets to a push for the first time after the update.
+- A task that pushed a branch with a conflict before the conflict round continues as before until it gets to its next sync after the update.
 
 ### Triage of the PR review
 
@@ -298,6 +303,7 @@ specPath: docs/specs/{issue}-{slug}.md
 maxFixRounds: 3                 # code runs after blocking findings
 maxSpecChanges: 3
 maxPrRounds: 3                  # rounds after a "Request changes" review of the PR
+maxConflictRounds: 2            # code runs that resolve a conflict with the base branch before a push
 prClosedDays: 14                # a closed PR waits this number of days for a reopen
 check:
   run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command
