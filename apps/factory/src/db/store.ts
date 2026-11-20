@@ -119,6 +119,10 @@ export class Store {
     await this.pool.query('select pg_notify($1, $2)', [CHANGES_CHANNEL, message]);
   }
 
+  async notifyLabelsChanged(): Promise<void> {
+    await Promise.all([this.notify('runners'), this.notify('repositories')]);
+  }
+
   async syncRepositories(repos: { repo: string; label: string; auth: string }[]): Promise<void> {
     await this.transaction(async (client) => {
       for (const r of repos) {
@@ -149,7 +153,7 @@ export class Store {
     await this.notify('repositories');
   }
 
-  async listRepositories(): Promise<Omit<RepositoryDto, 'authPresent'>[]> {
+  async listRepositories(): Promise<Omit<RepositoryDto, 'authPresent' | 'labels' | 'runners'>[]> {
     const { rows } = await this.pool.query<RepositoryRow>('select * from repositories order by repo');
     return rows.map((r) => ({
       repo: r.repo,
@@ -325,6 +329,11 @@ export class Store {
 
   async setRunRunner(runId: string, runner: string): Promise<void> {
     await this.pool.query('update runs set runner = $2 where id = $1', [runId, runner]);
+    await this.notify('tasks');
+  }
+
+  async setRunWaitingFor(runId: string, text: string | null): Promise<void> {
+    await this.pool.query('update runs set waiting_for = $2 where id = $1', [runId, text]);
     await this.notify('tasks');
   }
 
@@ -1282,7 +1291,7 @@ export class Store {
     await this.notify('runners');
   }
 
-  async listRunners(offlineAfterSeconds: number): Promise<RunnerDto[]> {
+  async listRunners(offlineAfterSeconds: number): Promise<Omit<RunnerDto, 'labels'>[]> {
     const { rows } = await this.pool.query<RunnerRow>(
       `select r.*, (r.last_seen_at > now() - make_interval(secs => $1)) as online,
          coalesce((select json_agg(json_build_object('runId', x.id, 'taskId', x.task_id, 'step', x.step))
@@ -1308,11 +1317,11 @@ export class Store {
 
 const TASK_SELECT = `
   select t.*,
-    a.id as active_run_id, a.started_at as active_run_started_at, s.state as step_state,
+    a.id as active_run_id, a.started_at as active_run_started_at, a.waiting_for as active_run_waiting_for, s.state as step_state,
     coalesce(w.prs, '[]'::jsonb) as with_prs
   from tasks t
   left join lateral (
-    select x.id, x.started_at from runs x
+    select x.id, x.started_at, x.waiting_for from runs x
     where x.task_id = t.id and x.state = 'running' order by x.started_at desc limit 1
   ) a on true
   left join lateral (
@@ -1359,6 +1368,7 @@ function toTask(r: TaskRow): Task {
     outputTokens: r.output_tokens,
     activeRunId: r.active_run_id,
     activeRunStartedAt: r.active_run_started_at,
+    activeRunWaitingFor: r.active_run_waiting_for,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     finishedAt: r.finished_at,
@@ -1424,6 +1434,7 @@ function toRun(r: RunRow): RunDto {
     modelTier: r.model_tier ?? null,
     model: r.model ?? null,
     runner: r.runner,
+    waitingFor: r.waiting_for ?? null,
     state: r.state,
     summary: r.summary,
     error: r.error,
@@ -1515,6 +1526,7 @@ interface TaskRow {
   git_author: GitAuthor | null;
   active_run_id: string | null;
   active_run_started_at: Date | null;
+  active_run_waiting_for: string | null;
   with_prs: WithPrDto[] | null;
 }
 
@@ -1530,6 +1542,7 @@ interface RunRow {
   model_tier: string | null;
   model: string | null;
   runner: string | null;
+  waiting_for: string | null;
   state: RunState;
   summary: string | null;
   error: string | null;

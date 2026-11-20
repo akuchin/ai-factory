@@ -38,6 +38,14 @@ watch(now, () => void refresh());
         last start {{ ago(r.power.lastStartedAt, now) }} · last stop {{ ago(r.power.lastStoppedAt, now) }}
       </div>
       <div class="sub">
+        labels
+        <template v-if="r.labels.length"
+          ><code v-for="l in r.labels" :key="l" class="runner-label">{{ l }}</code></template
+        >
+        <template v-else>none</template>
+        · the name <code>{{ r.name }}</code> is also a label
+      </div>
+      <div class="sub">
         type <code>{{ r.type }}</code> · host <code>{{ r.host }}</code> · last seen {{ ago(r.lastSeenAt, now) }}
       </div>
       <div class="slots" :aria-label="`${r.busy} of ${r.slots} slots busy`">

@@ -45,8 +45,10 @@ function commentedExamples(): Record<string, unknown> {
 describe('factory.defaults.yaml', () => {
   it('needs only the values with no default', () => {
     const config = load(minimal);
-    expect(config.runners).toEqual([{ name: 'sim-1', type: 'simulated', host: 'local', slots: 3, pull: 'missing' }]);
-    expect(config.repositories[0]).toMatchObject({ label: 'factory', with: [] });
+    expect(config.runners).toEqual([
+      { name: 'sim-1', type: 'simulated', host: 'local', slots: 3, labels: [], pull: 'missing' },
+    ]);
+    expect(config.repositories[0]).toMatchObject({ label: 'factory', labels: [], with: [] });
     expect(config.repositories[0]).not.toHaveProperty('epicLabel');
     expect(config.repositories[0]?.access).toEqual({ viewers: [], approvers: [] });
     expect(config.pipeline.steps?.code).toEqual({ model: 'base', maxMinutes: 60, maxCostUsd: 5 });

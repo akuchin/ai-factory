@@ -166,6 +166,8 @@ const FileSchema = z.object({
           tokenEnv: EnvName.optional(),
           app: AppName.optional(),
           label: z.string().min(1),
+          /** The runner labels of the repository. A run uses only a runner that has all of them (docs/DECISIONS.md, "Runners"). */
+          labels: z.array(z.string().min(1)),
           /** The name of an environment template. Empty: the image of the agent. */
           environment: z.string().optional(),
           /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
@@ -198,6 +200,7 @@ const FileSchema = z.object({
         type: z.enum(['simulated', 'docker']),
         host: z.string(),
         slots: z.number().int().min(1),
+        labels: z.array(z.string().min(1)),
         pull: z.enum(['always', 'missing', 'never']),
         power: PowerSchema.optional(),
       }),

@@ -19,6 +19,7 @@ export interface PoolOptions {
   now?: () => Date;
   pollMs?: number;
   startTimeoutMs?: number;
+  labels?: Map<string, string[]>;
 }
 
 export interface Lease {
@@ -72,6 +73,7 @@ export class RunnerPool {
   private readonly pollMs: number;
   private readonly startTimeoutMs: number;
   private readonly now: () => Date;
+  private labels: Map<string, string[]>;
 
   constructor(
     readonly runners: Runner[],
@@ -85,6 +87,15 @@ export class RunnerPool {
     this.pollMs = options.pollMs ?? 2000;
     this.startTimeoutMs = options.startTimeoutMs ?? 300000;
     this.now = options.now ?? (() => new Date());
+    this.labels = new Map(options.labels);
+  }
+
+  setLabels(labels: Map<string, string[]>): void {
+    this.labels = new Map(labels);
+  }
+
+  labelsOf(name: string): string[] {
+    return this.labels.get(name) ?? [];
   }
 
   private count(name: string): number {
@@ -209,14 +220,32 @@ export class RunnerPool {
     }
   }
 
-  /** onWait runs while the run waits, for example to send a heartbeat. */
-  async acquire(signal: AbortSignal, onWait: () => void, accepts: (r: Runner) => boolean = () => true): Promise<Lease> {
-    if (!this.runners.some(accepts)) throw new Error('No runner in factory.yaml can run this agent.');
+  /**
+   * onWait runs while the run waits, for example to send a heartbeat.
+   * With no accepted runner the call waits and does not throw: a reload can change the labels. onNoMatch tells when this state begins or ends.
+   */
+  async acquire(
+    signal: AbortSignal,
+    onWait: () => void,
+    accepts: (r: Runner) => boolean = () => true,
+    onNoMatch?: (noMatch: boolean) => void,
+  ): Promise<Lease> {
+    let noMatch = false;
     const waiter: Waiter = { accepts };
     this.waiters.add(waiter);
     this.refreshIdle();
     try {
       for (;;) {
+        const none = !this.runners.some(accepts);
+        if (none !== noMatch) {
+          noMatch = none;
+          onNoMatch?.(none);
+        }
+        if (none) {
+          onWait();
+          await abortableSleep(1000, signal);
+          continue;
+        }
         const runner = this.runners
           .filter((r) => accepts(r) && this.isReady(r) && this.count(r.name) < r.slots)
           .sort((a, b) => this.count(a.name) - this.count(b.name))[0];
@@ -228,6 +257,7 @@ export class RunnerPool {
       }
     } finally {
       this.waiters.delete(waiter);
+      if (noMatch) onNoMatch?.(false);
       this.refreshIdle();
     }
   }

@@ -104,7 +104,15 @@ function setup(
       dashboardDir: opts.dashboardDir ?? '/no/such/dir',
       publicUrl: 'http://factory.test',
       temporal: { uiUrl: 'http://temporal.test', namespace: 'default' },
-      repositories: [{ repo: 'a/b', auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } }],
+      runners: [
+        { name: 'r1', labels: ['java'] },
+        { name: 'r2', labels: [] },
+      ],
+      repositories: [
+        { repo: 'a/b', labels: ['java'], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
+        { repo: 'a/none', labels: [], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
+        { repo: 'a/name', labels: ['r2'], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
+      ],
     } as unknown as Config),
     store: asStore(store),
     temporal: temporal as unknown as Client,
@@ -482,6 +490,23 @@ describe('routes with a correct request', () => {
     });
     const s = await get(await setup({ task: taskIn('coding') }).app, '/api/tasks/1/state');
     expect(s.json().updatedAt).toBe('2026-11-16T10:00:00.000Z');
+  });
+
+  it('R13: the DTOs have the labels and the matching runners from the configuration', async () => {
+    const store = {
+      listRunners: async () => [runnerRow({ name: 'r1' }), runnerRow({ name: 'r2' })],
+      listRepositories: async () => ['a/b', 'a/none', 'a/name'].map((repo) => repositoryRow({ repo })),
+    };
+    const a = await setup({ store }).app;
+    expect((await get(a, '/api/runners')).json()).toMatchObject([
+      { name: 'r1', labels: ['java'] },
+      { name: 'r2', labels: [] },
+    ]);
+    expect((await get(a, '/api/repositories')).json()).toMatchObject([
+      { repo: 'a/b', labels: ['java'], runners: ['r1'] },
+      { repo: 'a/none', labels: [], runners: [] },
+      { repo: 'a/name', labels: ['r2'], runners: ['r2'] },
+    ]);
   });
 
   it('T4: authPresent comes from the environment', async () => {

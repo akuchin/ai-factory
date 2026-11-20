@@ -41,6 +41,7 @@ export interface Task {
   outputTokens: number;
   activeRunId: string | null;
   activeRunStartedAt: Date | null;
+  activeRunWaitingFor: string | null;
   createdAt: Date;
   updatedAt: Date;
   finishedAt: Date | null;
