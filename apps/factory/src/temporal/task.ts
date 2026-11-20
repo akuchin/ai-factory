@@ -16,7 +16,7 @@ import { originRef } from '../git/mirror';
 import { PIPELINE_PATH, specPathFor, tryBuildPipeline } from '../pipeline/load';
 import { grantedSecrets } from '../secrets';
 import { log } from '../util';
-import { baseOf, type Deps, repoOf, requireTask, taskSettings, taskUrl } from './deps';
+import { baseOf, commitsSpec, type Deps, repoOf, requireTask, taskSettings, taskUrl } from './deps';
 import { publishStatus } from './status';
 
 export async function recordState(
@@ -84,17 +84,20 @@ export async function commitSpec(
   // The plan of an epic is the first commit of the epic branch. The final PR shows it.
   const branch = task.kind === 'epic' ? epicBranchFor(task.issueNumber) : branchOf(task);
   const what = task.kind === 'epic' ? 'plan' : 'spec';
-  const sha = await mirror.commitFile(repo.repo, {
-    branch,
-    baseRef: originRef(baseBranch),
-    path,
-    content: latest.content.endsWith('\n') ? latest.content : `${latest.content}\n`,
-    message: `Add the approved ${what} v${input.version} for #${task.issueNumber}${task.storyKey ? ` (${task.storyKey})` : ''}\n\nTask page: ${taskUrl(config, task.id)}`,
-    author: taskSettings(deps, task).gitAuthor,
-  });
+  // With no spec commit the path is only a label: no file exists at it, but getTaskExtra() needs a path.
+  const sha = commitsSpec(task, pipeline)
+    ? await mirror.commitFile(repo.repo, {
+        branch,
+        baseRef: originRef(baseBranch),
+        path,
+        content: latest.content.endsWith('\n') ? latest.content : `${latest.content}\n`,
+        message: `Add the approved ${what} v${input.version} for #${task.issueNumber}${task.storyKey ? ` (${task.storyKey})` : ''}\n\nTask page: ${taskUrl(config, task.id)}`,
+        author: taskSettings(deps, task).gitAuthor,
+      })
+    : await mirror.createBranch(repo.repo, branch, originRef(baseBranch));
   await store.setTaskBranch(task.id, branch, sha);
   await store.setApprovedSpec(task.id, input.version, path, sha, by, user);
-  log('spec', `task ${task.id}: committed spec v${input.version} to ${branch} as ${path} (${shortSha(sha)}).`);
+  log('spec', `task ${task.id}: spec v${input.version} approved on ${branch}, ${path} (${shortSha(sha)}).`);
   return { path, sha };
 }
 

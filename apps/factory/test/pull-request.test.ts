@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { ApplicationFailure } from '@temporalio/common';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type Finding, TASK_STATE_INFO } from '@ai-factory/shared';
+import { type Finding, type Pipeline, TASK_STATE_INFO } from '@ai-factory/shared';
 import { SIMULATED_SHA } from '../src/agent/simulated';
 import { specPathFor } from '../src/pipeline/load';
 import { activityEnv, GitEditAgent, recordingGitHub } from './helpers/activities-env';
@@ -56,6 +56,78 @@ describe('commitSpec and openPullRequest', () => {
     expect(git(env.mirrorPath, 'log', '-1', '--format=%B', 'factory/1')).toContain('Add the approved spec v1 for #1');
     expect(env.branches).toEqual([{ branch: 'factory/1', head: sha }]);
     expect(env.approved).toEqual([{ version: 1, path, sha }]);
+  });
+
+  describe('story specs', () => {
+    const EPIC = 'factory/epic-1';
+    const storyPipeline = (commitStorySpecs?: boolean) => {
+      const p = gitPipeline();
+      if (commitStorySpecs === undefined) return { ...p, epic: undefined };
+      return { ...p, epic: { ...p.epic, commitStorySpecs } };
+    };
+    /** A story task on an epic branch that is one commit ahead of the default branch. */
+    const storyEnv = async (commitStorySpecs?: boolean, kind: 'story' | 'task' = 'story') => {
+      const e = await activityEnv({ agents: gitAgents(), pipeline: storyPipeline(commitStorySpecs) as Pipeline });
+      env = e;
+      const main = git(e.origin, 'rev-parse', 'main').trim();
+      const tree = git(e.origin, 'rev-parse', 'main^{tree}').trim();
+      const tip = git(
+        e.origin,
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=t@example.com',
+        'commit-tree',
+        tree,
+        '-p',
+        main,
+        '-m',
+        'Epic plan',
+      ).trim();
+      git(e.origin, 'update-ref', `refs/heads/${EPIC}`, tip);
+      Object.assign(e.task, { kind, baseBranch: EPIC });
+      withSpec(e);
+      return { e, tip };
+    };
+    const files = (e: Env, branch: string) => git(e.mirrorPath, 'ls-tree', '-r', '--name-only', branch);
+
+    it('S1: a story with commitStorySpecs false makes the branch and no spec commit', async () => {
+      const { e, tip } = await storyEnv(false);
+      const { path, sha } = await e.activities.commitSpec({ taskId: 1, version: 1 });
+      expect(sha).toBe(tip);
+      expect(git(e.mirrorPath, 'rev-parse', `refs/heads/${e.task.branch}`).trim()).toBe(tip);
+      expect(files(e, e.task.branch!)).not.toContain(path);
+      expect(e.branches).toEqual([{ branch: e.task.branch, head: tip }]);
+      expect(e.approved).toEqual([{ version: 1, path, sha: tip }]);
+    });
+
+    it('S2: a second approval gives the tip of the story branch and does not move it', async () => {
+      const { e } = await storyEnv(false);
+      await e.activities.commitSpec({ taskId: 1, version: 1 });
+      const code = await e.mirror.commitFile('test/demo', {
+        branch: e.task.branch!,
+        baseRef: 'refs/remotes/origin/main',
+        path: 'code.txt',
+        content: 'code\n',
+        message: 'Code',
+        author: { name: 'Test', email: 'test@example.com' },
+      });
+      e.specs.push({ version: 2, content: '# Spec 2', mermaidErrors: [] });
+      const r = await e.activities.commitSpec({ taskId: 1, version: 2 });
+      expect(r.sha).toBe(code);
+      expect(git(e.mirrorPath, 'rev-parse', `refs/heads/${e.task.branch}`).trim()).toBe(code);
+    });
+
+    it.each([
+      ['a story with commitStorySpecs true', true, 'story'],
+      ['a usual task', false, 'task'],
+      ['a story with a saved pipeline with no epic settings', undefined, 'story'],
+    ] as const)('S3: commits the spec of %s', async (_name, setting, kind) => {
+      const { e } = await storyEnv(setting, kind);
+      const { path, sha } = await e.activities.commitSpec({ taskId: 1, version: 1 });
+      expect(git(e.mirrorPath, 'show', `${e.task.branch}:${path}`)).toBe('# Spec\n');
+      expect(git(e.mirrorPath, 'rev-parse', `refs/heads/${e.task.branch}`).trim()).toBe(sha);
+    });
   });
 
   const withBranch = async (opts: Parameters<typeof activityEnv>[0]) => {

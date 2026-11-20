@@ -58,6 +58,15 @@ describe('protected folders and secret names in the pipeline file', () => {
 });
 
 describe('pipeline layers', () => {
+  it('commitStorySpecs is false by default, a layer sets it, and a string is refused', async () => {
+    expect((await buildPipeline('version: 1\n', opts)).epic?.commitStorySpecs).toBe(false);
+    const on = await buildPipeline('version: 1\nepic:\n  commitStorySpecs: true\n', opts);
+    expect(on.epic?.commitStorySpecs).toBe(true);
+    await expect(buildPipeline('version: 1\nepic:\n  commitStorySpecs: "yes"\n', opts)).rejects.toThrow(
+      /commitStorySpecs/,
+    );
+  });
+
   it('takes each key from the last layer that sets it', async () => {
     const factory = { specApproval: 'auto' as const, steps: { code: { maxMinutes: 90, maxCostUsd: 8 } } };
     const repo = { maxFixRounds: 1, steps: { code: { maxCostUsd: 4 } } };

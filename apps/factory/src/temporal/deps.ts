@@ -1,5 +1,13 @@
 import { ApplicationFailure } from '@temporalio/common';
-import type { Finding, PipelineCheck, PrRoute, ResolvedStep, RunOutcome } from '@ai-factory/shared';
+import {
+  type Finding,
+  type Pipeline,
+  type PipelineCheck,
+  type PrRoute,
+  type ResolvedStep,
+  type RunOutcome,
+  resolvePipeline,
+} from '@ai-factory/shared';
 import type { Agent } from '../agent/types';
 import type { Config } from '../config';
 import type { Store } from '../db/store';
@@ -136,4 +144,9 @@ export async function requireTask(store: Store, taskId: number): Promise<Task> {
   const task = await store.getTask(taskId);
   if (!task) throw ApplicationFailure.nonRetryable(`Task ${taskId} does not exist.`);
   return task;
+}
+
+/** A task with no saved pipeline commits (the old behaviour). */
+export function commitsSpec(task: Pick<Task, 'kind'>, pipeline: Pipeline | null): boolean {
+  return task.kind !== 'story' || !pipeline || resolvePipeline(pipeline).epic.commitStorySpecs;
 }

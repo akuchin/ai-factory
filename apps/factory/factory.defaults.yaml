@@ -251,6 +251,8 @@ pipeline:
     storyPr: on_problem
     # true: a task with the task label first runs the plan step. More than one story: the task becomes an epic.
     autoSplit: true
+    # false: only the plan goes to the repository. The person approves the plan; the story specs stay on the task page.
+    commitStorySpecs: false
 
 # The highest values of the pipeline of each repository, after the merge of all layers. A higher value in any
 # layer gives an error: at the start for factory.yaml, and on the task and the "Repositories" page for

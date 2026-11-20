@@ -112,6 +112,8 @@ export interface EpicSettings {
    * More stories: the task becomes an epic.
    */
   autoSplit: boolean;
+  /** false: only the plan of the epic goes to the repository. A story spec stays in the database. */
+  commitStorySpecs: boolean;
 }
 
 export const STORY_PR_MODES = ['on_problem', 'always'] as const;
@@ -134,6 +136,7 @@ export const LEGACY_PIPELINE = {
     maxConflictRounds: 2,
     storyPr: 'on_problem',
     autoSplit: true,
+    commitStorySpecs: true,
   } as EpicSettings,
   triage: (agent: string): PipelineStep => ({
     name: 'triage',
@@ -188,6 +191,8 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
       ...LEGACY_PIPELINE.epic,
       // The workflow did not split a task with no autoSplit value, so the old table value (true) does not apply.
       autoSplit: false,
+      // A task from before the setting committed each story spec.
+      commitStorySpecs: true,
       ...p.epic,
     },
     questionTimeoutMinutes: p.questionTimeoutMinutes ?? LEGACY_PIPELINE.questionTimeoutMinutes,

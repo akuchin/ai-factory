@@ -131,3 +131,30 @@ describe('prBody', () => {
     expect(body).toContain('## Fix rounds\n\n- Round 1: Fixed a flaky test.');
   });
 });
+
+describe('prBody of a story with no spec file', () => {
+  const body = (path: string | null) =>
+    prBody({
+      issueNumber: 22,
+      taskUrl: 'u',
+      findings: [],
+      spec: {
+        version: 2,
+        path,
+        url: path ? 'https://github.com/o/r/blob/b/f.md' : null,
+        historyUrl: 'u#spec',
+        by: 'auto',
+      },
+      instructions: [],
+      commits: [],
+      draft: false,
+      codeSummaries: [],
+    });
+
+  it('shows the version and the task page link, with no file', () => {
+    expect(body(null)).toContain(
+      'Approved spec: version 2 (approved automatically). Text, history and comments: u#spec',
+    );
+    expect(body('docs/specs/f.md')).toContain('[`docs/specs/f.md`](https://github.com/o/r/blob/b/f.md) (version 2');
+  });
+});
