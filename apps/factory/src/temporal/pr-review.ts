@@ -1,9 +1,10 @@
 import { type PrRouteOverride, routeOverride } from '@ai-factory/shared';
 import { type ReviewThread, TRUSTED_ASSOCIATIONS } from '../github/github';
 import { simulatedPrRound } from '../github/simulated-pr';
-import type { NewPrRound, PrReviewInput, PrTestCase } from '../domain/pr';
+import type { NewPrRound, PrReviewInput, PrRoundSync, PrTestCase } from '../domain/pr';
 import { log } from '../util';
 import { type Deps, repoOf, requireTask } from './deps';
+import type { SyncTaskResult } from './sync';
 
 const FACTORY_PREFIX = 'AI Factory:';
 
@@ -49,7 +50,7 @@ export function prTestCases(input: PrReviewInput): PrTestCase[] {
 export async function startPrRound(
   { config, store, github }: Deps,
   input: { taskId: number; prRound: number; reviewIds: number[] },
-): Promise<{ reviewers: string[]; comments: number; override: PrRouteOverride | null }> {
+): Promise<{ reviewers: string[]; comments: number; override: PrRouteOverride | null; conflictMark: boolean }> {
   const task = await requireTask(store, input.taskId);
   let round: NewPrRound;
   if (task.prNumber === null) {
@@ -76,5 +77,23 @@ export async function startPrRound(
     `task ${task.id}: PR round ${input.prRound} for the review of ${reviewers.join(', ')}, ` +
       `${round.comments.length} threads${override ? `, the reviewer set the route "${override}"` : ''}.`,
   );
-  return { reviewers, comments: round.comments.length, override };
+  return { reviewers, comments: round.comments.length, override, conflictMark: task.prConflictBase !== null };
+}
+
+export function prRoundSync(sync: SyncTaskResult): PrRoundSync {
+  let check: PrRoundSync['check'] = 'none';
+  if (sync.check) check = sync.check.passed ? 'passed' : 'failed';
+  return {
+    result: sync.result === 'up_to_date' ? 'no_new_commits' : sync.result,
+    note: sync.note,
+    check,
+    repos: sync.repos.map((r) => ({ repo: r.repo, baseBranch: r.baseBranch, files: r.conflictFiles })),
+  };
+}
+
+export async function savePrRoundSync(
+  { store }: Deps,
+  input: { taskId: number; prRound: number; sync: SyncTaskResult },
+): Promise<void> {
+  await store.setPrRoundSync(input.taskId, input.prRound, prRoundSync(input.sync));
 }

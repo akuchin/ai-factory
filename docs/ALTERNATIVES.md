@@ -562,3 +562,10 @@ Date: 2026-11-20. The selected design is in "Sync with the base branch before ea
 - A sync only before the code step. Not selected: the base branch changes during the fix rounds and the review, so the PR can still have a conflict when it opens.
 - A code run for each sync. Not selected: an agent run costs money and time, and the factory can do a clean merge itself.
 
+
+## Route of a conflict review
+
+Date: 2026-11-20. The selected design is in "Route of a conflict review" in `docs/DECISIONS.md`.
+
+- A conflict kind in the triage only. Not selected: the triage cannot know the result of the merge and of the check, and a reply with no push leaves the conflict on GitHub.
+- The rule in the default role text of the triage. Not selected: a project can replace the role text, and then the rule would be lost.

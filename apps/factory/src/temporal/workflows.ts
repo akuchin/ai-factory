@@ -36,7 +36,7 @@ import {
 import { errorText } from './error-text';
 import type { Activities, SpecMode, StepInput, StepResult } from './activities';
 import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from './deps';
-import type { SyncRepo } from './sync';
+import type { SyncRepo, SyncTaskResult } from './sync';
 import {
   baseInput,
   codeInput,
@@ -122,6 +122,7 @@ const {
   createSyncStory,
   skipStory,
   finishConflictRound,
+  savePrRoundSync,
 } = proxyActivities<Activities>({
   startToCloseTimeout: '2 minutes',
   retry: { initialInterval: '1s', maximumInterval: '30s', maximumAttempts: 20 },
@@ -146,6 +147,8 @@ const PUSH_SYNC_PATCH = 'task-push-sync';
 const PUSH_CONFLICT_PATCH = 'task-push-conflict';
 /** A workflow history from before the conflict round of a waiting PR never leaves followPr() for a conflict. */
 const PR_CONFLICT_ROUND_PATCH = 'pr-conflict-round';
+/** A workflow history from before the sync before the triage starts the triage of a PR with a conflict mark at once. */
+const PR_ROUND_SYNC_PATCH = 'pr-round-sync';
 
 function mergeBaseText(reason: string, keep: string): string {
   return (
@@ -628,6 +631,8 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     let conflictRounds = 0;
     // A conflict round of a waiting PR: the cycle starts with the sync and runs no code before it.
     let syncFirst = false;
+    // A "reply" round after a clean sync before the triage: the push of the PR round posts the replies.
+    let pushReplies = false;
     for (;;) {
       // Per repository: the base of the last sync and the conflict files of all syncs of the cycle.
       const conflictCycle = syncFirst ? new Map<string, SyncRepo>() : null;
@@ -720,7 +725,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
             const had = conflictCycle.get(r.repo)?.conflictFiles ?? [];
             conflictCycle.set(r.repo, { ...r, conflictFiles: [...new Set([...had, ...r.conflictFiles])] });
           }
-          if (firstSync && synced.result === 'up_to_date') {
+          if (firstSync && synced.result === 'up_to_date' && !pushReplies) {
             noPush = true;
             break;
           }
@@ -773,7 +778,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       const noPr = input.story && !draft && pipeline.epic.storyPr === 'on_problem';
       const pr =
         noPr || noPush ? { note: syncNote ?? '', ended: undefined } : await w.publishPr(draft, allFindings, syncNote);
-      if (conflictCycle && !noPush && !pr.ended) {
+      if (conflictCycle && !noPush && !pr.ended && !pushReplies) {
         const repos = [...conflictCycle.values()];
         await guarded('pr', () => finishConflictRound({ taskId, repos }));
       }
@@ -804,7 +809,9 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
 
       let note = pr.note;
       let ended = pr.ended;
-      let route: Exclude<PrRoute, 'reply'> | 'conflict';
+      let route: Exclude<PrRoute, 'reply'> | 'conflict' | 'push_replies';
+      let roundSync: SyncTaskResult | null = null;
+      pushReplies = false;
       for (;;) {
         const next = await w.followPr(pipeline, note, ended ? { kind: ended } : null, !input.story);
         if ('end' in next) return result(next.end === 'merged');
@@ -817,22 +824,38 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         const reviewIds = next.reviewIds;
         const prRound = rt.prRound;
         const started = await guarded('pr', () => startPrRound({ taskId, prRound, reviewIds }));
+        roundSync = null;
+        if (!input.story && started.conflictMark && patched(PR_ROUND_SYNC_PATCH)) {
+          const sync = await syncBranch(pipeline);
+          roundSync = sync;
+          await guarded('pr', () => savePrRoundSync({ taskId, prRound, sync }));
+        }
         const r = await w.triagePrRound(pipeline, started.override);
         if (r !== 'reply') {
           route = r;
+          break;
+        }
+        if (roundSync?.result === 'merged') {
+          route = 'push_replies';
           break;
         }
         const answered = await guarded('pr', () => answerPrRound({ taskId, prRound }));
         note = answered.note;
         ended = answered.ended;
       }
-      if (route === 'conflict') {
+      if (route === 'conflict' || route === 'push_replies') {
         needSpec = false;
         reviewPending = false;
         mergeConflict = null;
         syncFirst = true;
+        pushReplies = route === 'push_replies';
         continue;
       }
+      // The sync before the triage does not count against maxConflictRounds: the round counts against maxPrRounds.
+      mergeConflict =
+        roundSync?.result === 'conflict'
+          ? mergeBaseText(`The task branch has a conflict with the base branch: ${roundSync.note}`, 'the base branch')
+          : null;
       needSpec = route === 'spec';
       if (needSpec) specMode = 'pr_feedback';
       reviewPending = true;

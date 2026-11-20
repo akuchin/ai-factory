@@ -101,6 +101,13 @@ describe('the merge conflict rules', () => {
     );
   });
 
+  it('R6: tells the triage to use "sync" of pr-review.json and keeps the merge-tree rule for no "sync"', () => {
+    const p = render(cases.triage!);
+    expect(p).toContain('If /work/in/pr-review.json has "sync"');
+    expect(p).toContain('do not run git merge-tree. "conflict" gives the kind\n  "code"');
+    expect(p).toContain('With no "sync", for a remark that asks to resolve a merge conflict, run:');
+  });
+
   it('gives the merge method to the code step only with a PR review', () => {
     const pr = render(cases['code with the PR review']!);
     for (const r of codeRules) expect(pr).toContain(r);

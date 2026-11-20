@@ -8,7 +8,7 @@ import {
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
-import type { TriageResult } from '../domain/pr';
+import type { PrRoundSync, TriageResult } from '../domain/pr';
 import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
 import { abortableSleep } from '../util';
 import { roundUsd } from './text';
@@ -428,8 +428,12 @@ ${plan.stories.map((s) => `### ${s.key}: ${s.title}\n\n${s.body.split('\n')[0]}\
 `;
 }
 
-/** A question gets "no_change", the approach gets "spec", a test gets "test". Other remarks get "code". */
-function simulatedKind(text: string): TriageKind {
+/**
+ * A question gets "no_change", the approach gets "spec", a test gets "test". Other remarks get "code".
+ * A conflict remark follows the sync before the triage, as the contract tells.
+ */
+function simulatedKind(text: string, sync: PrRoundSync | undefined): TriageKind {
+  if (sync && /conflict/i.test(text)) return sync.result === 'conflict' ? 'code' : 'no_change';
   if (/\?\s*$|question/i.test(text)) return 'no_change';
   if (/approach/i.test(text)) return 'spec';
   if (/\btest/i.test(text)) return 'test';
@@ -444,11 +448,11 @@ function simulatedTriage(input: AgentInput): TriageResult {
     reviews: review.reviews
       .filter((r) => r.body.trim())
       .map((r) => {
-        const kind = simulatedKind(r.body);
+        const kind = simulatedKind(r.body, review.sync);
         return { id: r.id, kind, reason: 'Simulated triage.', reply: kind === 'no_change' ? SIMULATED_ANSWER : null };
       }),
     threads: review.comments.map((c) => {
-      const kind = simulatedKind(c.body);
+      const kind = simulatedKind(c.body, review.sync);
       return {
         id: c.id,
         kind,

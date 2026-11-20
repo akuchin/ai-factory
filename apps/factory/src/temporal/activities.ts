@@ -2,7 +2,7 @@ import { runAgentStep } from './agent-step';
 import type { Deps, StepInput } from './deps';
 import { syncTaskBranch } from './sync';
 import { translateSpec } from './translate';
-import { startPrRound } from './pr-review';
+import { savePrRoundSync, startPrRound } from './pr-review';
 import { answerPrRound, finishConflictRound, openPullRequest } from './pull-request';
 import { acceptRecommended, commitSpec, loadPipeline, recordDecision, recordState } from './task';
 import {
@@ -33,6 +33,7 @@ export function createActivities(deps: Deps) {
     openPullRequest: (input: Parameters<typeof openPullRequest>[1]) => openPullRequest(deps, input),
     finishConflictRound: (input: Parameters<typeof finishConflictRound>[1]) => finishConflictRound(deps, input),
     startPrRound: (input: Parameters<typeof startPrRound>[1]) => startPrRound(deps, input),
+    savePrRoundSync: (input: Parameters<typeof savePrRoundSync>[1]) => savePrRoundSync(deps, input),
     answerPrRound: (input: Parameters<typeof answerPrRound>[1]) => answerPrRound(deps, input),
     translateSpec: (input: Parameters<typeof translateSpec>[1]) => translateSpec(deps, input),
     runAgentStep: (input: StepInput) => runAgentStep(deps, input),

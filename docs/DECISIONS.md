@@ -2055,3 +2055,15 @@ Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE
 - After the push, the activity `finishConflictRound` writes one PR comment for each pushed repository with the base commit and the files that had conflicts, and clears `tasks.pr_conflict_base`. The clear lets the poller see the next conflict as a new mark. If GitHub still reports a conflict, the next poll sets the mark again. A failed comment is logged and does not fail the task.
 - `SyncTaskResult.repos` gives the base SHA and the conflict files of each repository. The activity reads the base SHA, so the workflow stays deterministic.
 - The Temporal patch `pr-conflict-round` guards the new result of `followPr()`. A history with no marker never leaves the wait for a conflict. A story of an epic and the epic workflow do not get the round.
+
+### Route of a conflict review
+
+Date: 2026-11-20. The rules are in "PR rounds" and "Triage of the PR review" in `docs/PIPELINE.md`. This extends the decision "Conflict round of a waiting PR".
+
+- A "Request changes" review of a PR with the conflict mark starts a usual PR round. After `startPrRound()` and before the triage, the workflow runs the sync with the base branch. The triage then knows the result of the merge and of the check, so a remark "resolve the conflicts" never goes to the spec step.
+- `startPrRound()` returns `conflictMark`. The workflow reads the mark only from this result, because a workflow cannot read the database.
+- The activity `savePrRoundSync` saves the result in the column `pr_rounds.sync` (`jsonb`). `pr-review.json` gets it as `sync`. `up_to_date` becomes `no_new_commits`, because the triage must not read it as "the PR is up to date with the review".
+- The rule for `sync` is in the fixed triage text (`prompts/contract/triage.md`), not in the role text. Reason: a project can replace the role text, and then the rule would be lost.
+- A conflict: the first code run of the round gets the merge instruction of a conflict round. The sync conflict before the triage does not count against `maxConflictRounds`. The round counts once against `maxPrRounds`.
+- A clean merge with the route `reply`: the round continues as the conflict round of a waiting PR (the sync first, no code run before it), and the push of the PR round posts the replies. Reason: with no push, the merge commit stays in the mirror and GitHub still shows the conflict. The round writes no comment of a conflict round, because the comment of the PR round covers it. The poller clears the mark when GitHub reports no conflict.
+- The Temporal patch `pr-round-sync` guards the sync before the triage. A story of an epic has no such sync.

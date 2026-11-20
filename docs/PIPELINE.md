@@ -123,15 +123,20 @@ When the task gets to `maxFixRounds` and a blocking finding remains:
 After the PR, the task waits for the merge, the close, or a review with the state **Request changes**.
 
 - A "Request changes" review of a person with the role `OWNER`, `MEMBER`, or `COLLABORATOR` starts a PR round. The factory ignores the reviews of other people.
+- If the task has the conflict mark of the poller (the badge "Conflict with <base>"), the PR round starts with the sync with the base branch, before the triage. The task page shows the step `sync` with its note. The factory saves the result with the PR round, and `pr-review.json` gets the field `sync` (see [Triage of the PR review](#triage-of-the-pr-review)). With no conflict mark, the round has no sync before the triage. A story of an epic has no such sync.
 - First the step `triage` gives each remark (a review text or a thread) a kind: `code`, `test`, `spec`, or `no_change`. See [Triage of the PR review](#triage-of-the-pr-review).
 - Route `code`: the code step gets the review text, the open review threads, and their kinds. The spec does not change. Then review and QA run, with the fix rounds of `maxFixRounds`. The factory pushes to the same branch and PR.
 - Route `spec`: the spec step writes a new spec version first. The rules of `specApproval` apply. Then the code step, review, and QA run as in the route `code`.
+- After a sync before the triage with a conflict, the first code run of the round (route `code` or `spec`) also gets the merge instruction of a conflict round.
 - Route `reply`: no code step and no push. The factory posts the replies of the triage: a thread reply in its thread, and the answer to a review text in the comment of the round, under a quote of the question.
 - After the push or the replies, the factory replies in each thread, writes one comment on the PR, and requests a review again from the reviewer.
 - "Approve" and "Comment" reviews start nothing.
 - A new review at `maxPrRounds` puts the task in `failed`. **Retry** gives one more PR round.
 - A close with no merge: the task goes to `pr_closed`. To continue, reopen the PR in `prClosedDays` and select "Request changes". After this time the task ends.
 - If a person pushed to the task branch, the factory does not push. The task goes to `failed`. **Retry** overwrites the branch. **Cancel** keeps it.
+- Route `reply` after a sync before the triage with a clean merge: the round does not stop at the replies, because the merge commit must get to GitHub. It continues as the conflict round of a waiting PR: the sync again, the check, and the push. The push of the PR round posts the replies. A failed check gives a fix round. The round writes no comment of a conflict round. After "No new commits", the route `reply` has no push, as before.
+- A PR round with a sync before the triage counts once against `maxPrRounds`. A conflict of the sync before the triage does not count against `maxConflictRounds`.
+- A task that was in a PR round before this version has no sync before the triage in that round.
 - The conflict round of a waiting PR (see [Sync with the base branch](#sync-with-the-base-branch)) is not a PR round. It does not count against `maxPrRounds`.
 
 ### Sync with the base branch
@@ -160,6 +165,7 @@ A PR that waits in `pr_ready` can get a conflict when other PRs merge. The task 
 - The round has no spec step and no triage. It is not a PR round.
 - After the push, the factory writes one comment on each pushed PR: the base branch, the short SHA of its merged commit, and the files that had conflicts in the round (or no conflicts). Then it clears the conflict mark. If GitHub still reports a conflict, the next poll sets the mark again.
 - A story of an epic and the final PR of an epic have no such round.
+- A "Request changes" review of a PR with the conflict mark starts a PR round with the sync before the triage (see [PR rounds](#pr-rounds)), not a conflict round.
 
 ### Triage of the PR review
 
@@ -173,6 +179,15 @@ A PR that waits in `pr_ready` can get a conflict when other PRs merge. The task 
 - One `spec` remark or more gives the route `spec`. Only `no_change` remarks give the route `reply`. Other rounds use the route `code`.
 - The reviewer can set the route with a line in the text of the review: `factory: spec` or `factory: code`. With `factory: spec`, the triage does not run.
 - A remark that the triage did not classify gets `code`.
+- A remark that asks to resolve a merge conflict is never `spec`. If `pr-review.json` has `sync`, the triage uses it: `conflict` gives `code`, and `merged` or `no_new_commits` gives `no_change` with a reply that the branch merges with no conflict. With no `sync`, the triage runs `git merge-tree` itself.
+- The format of `sync` in `pr-review.json`. `files` lists the conflict files of the repository:
+
+  ```json
+  {"result": "conflict", "note": "conflict with main in a.ts.", "check": "none",
+   "repos": [{"repo": "o/r", "baseBranch": "main", "files": ["a.ts"]}]}
+  ```
+
+  `result` is `merged`, `no_new_commits`, or `conflict`. `check` is `passed`, `failed`, or `none`.
 - The task page and the comment of the round on the PR show the kinds and the route.
 
 ### Epics

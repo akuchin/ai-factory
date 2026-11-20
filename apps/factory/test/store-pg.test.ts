@@ -425,6 +425,20 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       ],
     });
 
+    it('saves the sync before the triage with the round and gives it to the agent input', async () => {
+      const t = await newTask();
+      await db.store.startPrRound(t.id, 1, round(55));
+      expect((await db.store.prReviewInput(t.id, 1)).sync).toBeUndefined();
+      const sync = {
+        result: 'conflict' as const,
+        note: 'conflict with main in a.ts.',
+        check: 'none' as const,
+        repos: [{ repo: 'o/r', baseBranch: 'main', files: ['a.ts'] }],
+      };
+      await db.store.setPrRoundSync(t.id, 1, sync);
+      expect((await db.store.prReviewInput(t.id, 1)).sync).toEqual(sync);
+    });
+
     it('P1: saves a round, the input of the agent, the replies, and the posted replies', async () => {
       const t = await newTask();
       const run = await start(t.id);

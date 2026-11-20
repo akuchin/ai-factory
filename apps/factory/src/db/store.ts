@@ -39,7 +39,7 @@ import type {
   SpecQuestion,
 } from '@ai-factory/shared';
 import type { FollowedPr, GitAuthor, IssueRef, Task } from '../domain/task';
-import type { NewPrRound, PrReviewInput, TriageResult } from '../domain/pr';
+import type { NewPrRound, PrReviewInput, PrRoundSync, TriageResult } from '../domain/pr';
 import { iso } from '../util';
 import { withClient } from './client';
 
@@ -903,7 +903,20 @@ export class Store {
        where task_id = $1 and pr_round = $2 order by earlier, id`,
       [taskId, prRound],
     );
-    return { reviews: reviews.rows.map(mark), comments: comments.rows.map(mark) };
+    const round = await this.pool.query<{ sync: PrRoundSync | null }>(
+      'select sync from pr_rounds where task_id = $1 and pr_round = $2',
+      [taskId, prRound],
+    );
+    const sync = round.rows[0]?.sync;
+    return { reviews: reviews.rows.map(mark), comments: comments.rows.map(mark), ...(sync ? { sync } : {}) };
+  }
+
+  async setPrRoundSync(taskId: number, prRound: number, sync: PrRoundSync): Promise<void> {
+    await this.pool.query('update pr_rounds set sync = $3 where task_id = $1 and pr_round = $2', [
+      taskId,
+      prRound,
+      JSON.stringify(sync),
+    ]);
   }
 
   async prRoundInfo(

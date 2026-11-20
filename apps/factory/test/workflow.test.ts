@@ -87,6 +87,8 @@ async function runWorkflow(
     /** The result of each call of syncTaskBranch. Default: the base branch has no new commits. */
     sync?: (call: number) => SyncTaskResult;
     story?: boolean;
+    /** startPrRound finds the conflict mark of the poller on the task. */
+    conflictMark?: boolean;
     onFailed?: (error: string) => void;
   } = {},
 ) {
@@ -111,6 +113,7 @@ async function runWorkflow(
   const events: string[] = [];
   const syncs: { round: number; prRound: number }[] = [];
   const finishes: unknown[] = [];
+  const roundSyncs: { prRound: number; result: string }[] = [];
   let slowPending = opts.slowState !== undefined;
   // The split check has its own tests in epic-workflow.test.ts. Here the task flow starts with the spec step.
   const pipeline: Pipeline = {
@@ -174,10 +177,21 @@ async function runWorkflow(
       },
       async startPrRound(i: { prRound: number; reviewIds: number[] }) {
         prRounds.push({ prRound: i.prRound, reviewIds: i.reviewIds });
-        return { reviewers: ['alice'], comments: 1, override: opts.override ?? null };
+        events.push('round');
+        return {
+          reviewers: ['alice'],
+          comments: 1,
+          override: opts.override ?? null,
+          conflictMark: opts.conflictMark ?? false,
+        };
+      },
+      async savePrRoundSync(i: { prRound: number; sync: SyncTaskResult }) {
+        roundSyncs.push({ prRound: i.prRound, result: i.sync.result });
+        events.push('saveSync');
       },
       async answerPrRound(i: { prRound: number }) {
         answers.push(i.prRound);
+        events.push('answer');
         if (opts.prEnded) return { note: 'ended', ended: opts.prEnded };
         return { note: 'replies' };
       },
@@ -284,6 +298,7 @@ async function runWorkflow(
     answers,
     syncs,
     finishes,
+    roundSyncs,
     notes,
     events,
     syncStates: states.filter((s) => s.step === 'sync').map((s) => s.state),
@@ -1304,6 +1319,84 @@ describe('conflict round of a waiting PR', () => {
     expect(r.result.draft).toBe(true);
     expect(r.syncs).toEqual([]);
     expect(r.prCalls).toHaveLength(1);
+  });
+  describe('PR round with the conflict mark', () => {
+    const review = async ({ signal, waitState }: Driver) => {
+      await waitState('pr_ready');
+      await signal({ pr: { kind: 'review', reviewIds: [7] } });
+      await waitState('pr_ready', 2);
+    };
+    const afterRound = (events: string[]) => events.slice(events.indexOf('round'));
+
+    it('R1/R4/R7: runs the sync before the triage, saves it, and gives the merge instruction to the first code run', async () => {
+      const r = await runWorkflow({}, review, { conflictMark: true, sync: round([conflict, clean]) });
+      expect(afterRound(r.events).slice(0, 4)).toEqual(['round', 'sync', 'saveSync', 'triage']);
+      expect(r.roundSyncs).toEqual([{ prRound: 1, result: 'conflict' }]);
+      const codes = r.calls.filter((c) => c.step.role === 'code' && c.prRound === 1);
+      expect(codes[0]).toMatchObject({ prReview: true, round: 0 });
+      expect(codes[0]?.instruction).toContain('git merge origin/<base>');
+      expect(codes[0]?.instruction).toContain(conflict.note);
+      expect(r.counts.spec).toBe(1);
+      expect(r.finishes).toEqual([]);
+      expect(r.prCalls.map((c) => c.prRound)).toEqual([0, 1]);
+    });
+
+    it('R7: the route "spec" after a conflict gives the merge instruction to the code run after the spec', async () => {
+      const r = await runWorkflow({ triage: () => ok('triage', [], { prRoute: 'spec' }) }, review, {
+        conflictMark: true,
+        sync: round([conflict, clean]),
+      });
+      const codes = r.calls.filter((c) => c.step.role === 'code' && c.prRound === 1);
+      expect(codes[0]?.instruction).toContain('git merge origin/<base>');
+      expect(r.counts.spec).toBe(2);
+    });
+
+    it('R8: the route "reply" after a clean merge pushes with the PR round and posts no conflict comment', async () => {
+      const r = await runWorkflow({ triage: () => ok('triage', [], { prRoute: 'reply' }) }, review, {
+        conflictMark: true,
+        sync: round([clean, clean]),
+      });
+      expect(afterRound(r.events)).toEqual(['round', 'sync', 'saveSync', 'triage', 'sync', 'pr']);
+      expect(r.answers).toEqual([]);
+      expect(r.finishes).toEqual([]);
+      expect(r.prCalls.map((c) => c.prRound)).toEqual([0, 1]);
+      expect(r.counts.code).toBe(1);
+      expect(r.result).toMatchObject({ prRounds: 1 });
+    });
+
+    it('R8: a failed check of the merge in the route "reply" gives a fix round before the push', async () => {
+      const failed: SyncTaskResult = {
+        ...clean,
+        note: 'Merged main with no conflict. The check failed.',
+        check: { passed: false, findings: [checkFinding] },
+      };
+      const r = await runWorkflow({ triage: () => ok('triage', [], { prRoute: 'reply' }) }, review, {
+        conflictMark: true,
+        sync: round([clean, failed, clean]),
+      });
+      const codes = r.calls.filter((c) => c.step.role === 'code' && c.prRound === 1);
+      expect(codes.map((c) => [c.round, c.findings])).toEqual([[1, [checkFinding]]]);
+      expect(r.answers).toEqual([]);
+      expect(r.prCalls.map((c) => c.prRound)).toEqual([0, 1]);
+    });
+
+    it('R9: the route "reply" after "no new commits" only answers', async () => {
+      const r = await runWorkflow({ triage: () => ok('triage', [], { prRoute: 'reply' }) }, review, {
+        conflictMark: true,
+        sync: round([upToDate]),
+      });
+      expect(r.roundSyncs).toEqual([{ prRound: 1, result: 'up_to_date' }]);
+      expect(r.answers).toEqual([1]);
+      expect(r.prCalls.map((c) => c.prRound)).toEqual([0]);
+    });
+
+    it('R2: no conflict mark gives no sync before the triage', async () => {
+      const r = await runWorkflow({}, review, { sync: round([clean]) });
+      expect(afterRound(r.events).slice(0, 2)).toEqual(['round', 'triage']);
+      expect(r.roundSyncs).toEqual([]);
+      const codes = r.calls.filter((c) => c.step.role === 'code' && c.prRound === 1);
+      expect(codes[0]?.instruction ?? null).toBeNull();
+    });
   });
 });
 
