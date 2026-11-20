@@ -516,6 +516,26 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(ids).not.toContain(merged.id);
     });
 
+    it('keeps the conflict mark, notifies only on a change, and a merge clears it', async () => {
+      const t = await newTask();
+      await set(t.id, 'pr_ready', null);
+      const spy = vi.spyOn(db.store, 'notify');
+      await db.store.setPrConflict(t.id, 'main');
+      await db.store.setPrConflict(t.id, 'main');
+      expect(spy.mock.calls.filter((c) => c[0] === 'tasks')).toHaveLength(1);
+      const mark = async () => (await db.store.listFollowedPrs(REPO)).find((p) => p.taskId === t.id)?.prConflictBase;
+      expect(await mark()).toBe('main');
+      expect((await db.store.getTask(t.id))?.prConflictBase).toBe('main');
+      await db.store.setPrEnd(t.id, { mergedAt: null, closedAt: null });
+      expect(await mark()).toBe('main');
+      await db.store.setPrConflict(t.id, null);
+      expect(await mark()).toBeNull();
+      await db.store.setPrConflict(t.id, 'dev');
+      await db.store.setPrEnd(t.id, { mergedAt: new Date(), closedAt: new Date() });
+      expect((await db.store.getTask(t.id))?.prConflictBase).toBeNull();
+      spy.mockRestore();
+    });
+
     it('P4: keeps the commit of the last push for each repository', async () => {
       const t = await newTask();
       expect(await db.store.pushedSha(t.id, null)).toBeNull();

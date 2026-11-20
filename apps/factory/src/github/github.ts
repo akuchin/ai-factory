@@ -116,6 +116,20 @@ interface ThreadsAnswer {
  * With write=false the factory sends only GET requests.
  * With write=true it can also send the requests in ALLOWED_WRITES and no others.
  */
+/**
+ * GitHub calculates `mergeable` in the background: `null` (or the state `unknown`) means "not known yet".
+ * The call of `pulls.get` starts the calculation.
+ */
+export interface PullRequestEnd {
+  open: boolean;
+  mergedAt: Date | null;
+  closedAt: Date | null;
+  mergeable: boolean | null;
+  /** For example `clean`, `dirty` (a conflict), `blocked`, `behind`, `unstable`, `unknown`. */
+  mergeableState: string | null;
+  baseRef: string;
+}
+
 export class GitHubClient {
   private readonly clients = new Map<string, Octokit>();
 
@@ -192,16 +206,16 @@ export class GitHubClient {
   }
 
   /** Both dates are null for an open PR. */
-  async pullRequestEnd(
-    r: RepoSettings,
-    number: number,
-  ): Promise<{ open: boolean; mergedAt: Date | null; closedAt: Date | null }> {
+  async pullRequestEnd(r: RepoSettings, number: number): Promise<PullRequestEnd> {
     const { data } = await this.client(r).pulls.get({ ...this.split(r.repo), pull_number: number });
     const open = data.state === 'open';
     return {
       open,
       mergedAt: data.merged_at ? new Date(data.merged_at) : null,
       closedAt: !open && data.closed_at ? new Date(data.closed_at) : null,
+      mergeable: data.mergeable ?? null,
+      mergeableState: data.mergeable_state ?? null,
+      baseRef: data.base.ref,
     };
   }
 

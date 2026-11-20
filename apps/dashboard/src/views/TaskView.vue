@@ -119,6 +119,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
             >{{ task.repo }}#{{ task.issueNumber }}<template v-if="task.story"> (epic issue)</template></a
           >
           <span v-if="task.kind === 'epic'" class="badge accent">epic</span>
+          <span v-if="task.prConflictBase" class="badge bad">Conflict with {{ task.prConflictBase }}</span>
         </div>
         <h1>{{ task.title }}</h1>
         <p v-if="task.story" class="sub story-of">

@@ -1,4 +1,4 @@
-export type SimKey = 'plan' | 'spec' | 'code' | 'review' | 'qa' | 'check' | 'pr';
+export type SimKey = 'plan' | 'spec' | 'code' | 'review' | 'qa' | 'check' | 'pr' | 'merge';
 export interface SimOutcomes {
   plan: 'task' | 'epic' | 'bigplan';
   spec: 'ok' | 'questions' | 'mermaid' | 'fail';
@@ -7,6 +7,7 @@ export interface SimOutcomes {
   qa: 'approve' | 'changes';
   check: 'ok' | 'fail';
   pr: 'none' | 'prreview' | 'prspec' | 'prreply';
+  merge: 'clean' | 'dirty';
 }
 export type SimScript = { [K in SimKey]?: SimOutcomes[K][] };
 export type SimParse = { ok: true; script: SimScript } | { ok: false; error: string };
@@ -25,6 +26,7 @@ const KEYS: { [K in SimKey]: KeySpec } = {
   qa: { outcomes: ['approve', 'changes'], aliases: { ok: 'approve' }, default: 'approve' },
   check: { outcomes: ['ok', 'fail'], aliases: {}, default: 'ok' },
   pr: { outcomes: ['none', 'prreview', 'prspec', 'prreply'], aliases: {}, default: 'none' },
+  merge: { outcomes: ['clean', 'dirty'], aliases: {}, default: 'clean' },
 };
 const KEY_NAMES = Object.keys(KEYS) as SimKey[];
 
@@ -47,6 +49,7 @@ const MARKERS: { name: string; key: SimKey; items: string[]; tail: string | null
   { name: 'prreview', key: 'pr', items: [], tail: 'prreview' },
   { name: 'prspec', key: 'pr', items: [], tail: 'prspec' },
   { name: 'prreply', key: 'pr', items: [], tail: 'prreply' },
+  { name: 'conflict', key: 'merge', items: [], tail: 'dirty' },
 ];
 
 const BLOCK = /```sim[ \t]*\r?\n([\s\S]*?)```/g;

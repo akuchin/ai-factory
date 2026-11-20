@@ -191,7 +191,12 @@ describe('answerPrRound', () => {
 
   const ready = async (end: { open: boolean; mergedAt: Date | null; closedAt: Date | null }) => {
     const rec = recordingGitHub({ created: false });
-    const e = await activityEnv({ github: { ...rec.github, pullRequestEnd: async () => end } });
+    const e = await activityEnv({
+      github: {
+        ...rec.github,
+        pullRequestEnd: async () => ({ mergeable: true, mergeableState: 'clean', baseRef: 'main', ...end }),
+      },
+    });
     env = e;
     e.task.prNumber = 7;
     e.prReviews.push({

@@ -2002,3 +2002,16 @@ Date: 2026-11-20.
 - The workflow signal handlers still check the state again, because a signal can arrive after the state changed. The checks in the module give a fast and clear reply.
 - `RouteContext` has the new field `commands`. The deps of `createServer` do not change.
 - The change gives no visible change of URL, body, reply, status code, or error text.
+
+### PR conflict mark
+
+Date: 2026-11-20.
+
+- On each poll, the poller reads `mergeable`, `mergeable_state`, and `base.ref` from `pulls.get` for the PR of the main repository of a task in `pr_ready`. No new API call: the poller already reads the PR.
+- The rule is `nextConflictBase()` in `apps/factory/src/poller.ts`: `dirty` gives the mark `base.ref`. `mergeable: null` or the state `unknown` keeps the last mark, because GitHub calculates the value in the background and the badge must not flicker. Another state removes the mark.
+- One column `tasks.pr_conflict_base` (migration `0021_pr_conflict.sql`) holds the mark and the base name. `null` means no conflict. The badge needs the name, and a usual task has `base_branch` null, so the poller saves `base.ref` from GitHub.
+- The poller writes only when the mark changes (`setPrConflict`). A failed write is logged and does not stop the review check of the same PR. A merge (`setPrEnd` with `mergedAt`) clears the mark.
+- The poller sends no Temporal signal for the mark in this story. `PrEvent` does not change.
+- Only the PR of the main repository gets a mark. The PRs of the `with` repositories do not.
+- `toTaskDto()` sends the mark only in `pr_ready`, so an old mark never shows on a task in another state. The board card and the task page show "Conflict with <base>".
+- The simulated PR uses the key `merge` (`clean` or `dirty`) of the `sim` script and the marker `sim:conflict`. The base is `tasks.base_branch`, or `main` when it is null: the poller does not read the default branch.

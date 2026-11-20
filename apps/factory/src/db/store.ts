@@ -785,8 +785,10 @@ export class Store {
       state: TaskState;
       workflow_id: string;
       pr_review_id: number | null;
+      pr_conflict_base: string | null;
+      base_branch: string | null;
     }>(
-      `select id, pr_number, state, workflow_id, pr_review_id from tasks
+      `select id, pr_number, state, workflow_id, pr_review_id, pr_conflict_base, base_branch from tasks
        where repo = $1 and state = any($2)
          and (pr_closed_at is null
            or (state = 'pr_closed'
@@ -800,7 +802,18 @@ export class Store {
       state: r.state,
       workflowId: r.workflow_id,
       prReviewId: r.pr_review_id,
+      prConflictBase: r.pr_conflict_base,
+      baseBranch: r.base_branch,
     }));
+  }
+
+  async setPrConflict(taskId: number, base: string | null): Promise<void> {
+    const { rowCount } = await this.pool.query(
+      `update tasks set pr_conflict_base = $2::text, updated_at = now()
+       where id = $1 and pr_conflict_base is distinct from $2::text`,
+      [taskId, base],
+    );
+    if ((rowCount ?? 0) > 0) await this.notify('tasks');
   }
 
   /** The issue text that the last run read. The simulated PR reads its markers. */
@@ -1042,7 +1055,9 @@ export class Store {
 
   async setPrEnd(taskId: number, end: { mergedAt: Date | null; closedAt: Date | null }): Promise<void> {
     const { rowCount } = await this.pool.query(
-      'update tasks set pr_merged_at = $2, pr_closed_at = $3, updated_at = now() where id = $1',
+      `update tasks set pr_merged_at = $2, pr_closed_at = $3,
+         pr_conflict_base = case when $2::timestamptz is null then pr_conflict_base end, updated_at = now()
+       where id = $1`,
       [taskId, end.mergedAt, end.mergedAt ? null : end.closedAt],
     );
     if ((rowCount ?? 0) > 0) await this.notify('tasks');
@@ -1345,6 +1360,7 @@ function toTask(r: TaskRow): Task {
     prClosedAt: r.pr_closed_at,
     prRound: r.pr_round,
     prReviewId: r.pr_review_id,
+    prConflictBase: r.pr_conflict_base,
     githubWrite: r.github_write,
     gitAuthor: r.git_author,
   };
@@ -1481,6 +1497,7 @@ interface TaskRow {
   pr_closed_at: Date | null;
   pr_round: number;
   pr_review_id: number | null;
+  pr_conflict_base: string | null;
   github_write: boolean | null;
   git_author: GitAuthor | null;
   active_run_id: string | null;

@@ -14,5 +14,7 @@ export function toTaskDto(task: Task): TaskDto {
     labeledAt: iso(t.labeledAt),
     prMergedAt: iso(t.prMergedAt),
     prClosedAt: iso(t.prClosedAt),
+    // The mark stays in the database after the task leaves pr_ready. An old mark must not show.
+    prConflictBase: t.state === 'pr_ready' ? t.prConflictBase : null,
   };
 }

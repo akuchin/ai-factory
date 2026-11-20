@@ -68,3 +68,44 @@ describe('GitHubClient write setting', () => {
     ).rejects.toThrow('GitHub writes are off');
   });
 });
+
+describe('GitHubClient.pullRequestEnd', () => {
+  it('maps mergeable, mergeable_state, and base.ref', async () => {
+    const { GitHubClient } = await import('../src/github/github');
+    const { GitHubTokens } = await import('../src/github/auth');
+    const gh = new GitHubClient(true, new GitHubTokens({}));
+    const answer = (data: Record<string, unknown>) => {
+      (gh as unknown as { client: () => unknown }).client = () => ({ pulls: { get: async () => ({ data }) } });
+    };
+    const repo = { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x' } as never;
+    answer({
+      state: 'open',
+      merged_at: null,
+      closed_at: null,
+      mergeable: false,
+      mergeable_state: 'dirty',
+      base: { ref: 'dev' },
+    });
+    expect(await gh.pullRequestEnd(repo, 3)).toEqual({
+      open: true,
+      mergedAt: null,
+      closedAt: null,
+      mergeable: false,
+      mergeableState: 'dirty',
+      baseRef: 'dev',
+    });
+    answer({
+      state: 'open',
+      merged_at: null,
+      closed_at: null,
+      mergeable: null,
+      mergeable_state: 'unknown',
+      base: { ref: 'main' },
+    });
+    expect(await gh.pullRequestEnd(repo, 3)).toMatchObject({
+      mergeable: null,
+      mergeableState: 'unknown',
+      baseRef: 'main',
+    });
+  });
+});

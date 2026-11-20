@@ -141,6 +141,7 @@ describe('Store notifications', () => {
     ['applyReplies', (s) => s.applyReplies('r', 1, new Map()), 'tasks'],
     ['setSpecChanges', (s) => s.setSpecChanges(1, 1), 'tasks'],
     ['setPrEnd', (s) => s.setPrEnd(1, { mergedAt: new Date(), closedAt: null }), 'tasks'],
+    ['setPrConflict', (s) => s.setPrConflict(1, 'main'), 'tasks'],
     ['setStatusLabel', (s) => s.setStatusLabel(1, 'x'), 'tasks'],
     ['syncLabelPresence', (s) => s.syncLabelPresence('a/a', [1]), 'tasks'],
     ['markInterrupted', (s) => s.markInterrupted(1, 'code'), 'tasks'],
