@@ -371,6 +371,24 @@ The `factory-data` volume contains the mirrors in `repos/` and the run logs in `
 - At the start, the factory marks all runs with the state `running` as `interrupted`. Then it removes the orphan containers on each runner.
 - Temporal sees the missing heartbeat of an interrupted run after 15 seconds. It then starts the activity again.
 
+## Replay test of the workflows
+
+A change of `apps/factory/src/temporal/workflows.ts` can break a task that already runs. Temporal saves each step of a task in a history. After a deploy, the worker replays the history on the new code. If the new code gives other steps, the task stops with a nondeterminism error.
+
+The replay test finds this before the merge:
+
+- `apps/factory/test/replay/scenarios/` has one file for each scenario. A scenario gives the workflow, the input, the fake activities, and a drive function that sends signals.
+- `pnpm --filter factory record-histories [name...]` runs the scenarios on a local time-skipping test server. It writes `apps/factory/test/histories/<scenario>.<commit>.json`. `<commit>` is the short Git commit.
+- `apps/factory/test/replay.test.ts` replays each file in `test/histories/` on the current workflow code. It needs no Temporal server. A mismatch fails the test and names the file.
+- `pnpm --filter factory test` runs the replay test.
+
+When to record:
+
+- After the commit of a workflow change that adds a `patched()`.
+- For a new scenario.
+
+The old history files stay. Each file shows that the old branch of a patch still replays. A change of the workflow code must pass the replay test with all files.
+
 ## Security boundaries
 
 ```mermaid

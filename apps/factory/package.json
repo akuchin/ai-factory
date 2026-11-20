@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node --import tsx src/main.ts",
+    "record-histories": "node --import tsx scripts/record-histories.ts",
     "sim:seed": "node --import tsx scripts/sim-seed.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run"

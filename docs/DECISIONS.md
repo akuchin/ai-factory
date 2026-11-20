@@ -1965,3 +1965,12 @@ Date: 2026-11-19.
 - Each role group has its own step input type and step result type (`SpecStepResult`, `PlanStepResult`, `CodeStepResult`, `TriageStepResult`, `CheckStepResult`). The compiler rejects a read of a field that the role does not set.
 - No role field is stored. The stored JSON and the Temporal history do not change. The workflow knows the role from the step that it starts, and the typed run functions (`runSpec`, `runPlan`, `runCode`, `runTriage`) use one type assertion each.
 - The role fields stay optional in the stored types. The fallback values (0, 0, `null`, 1, `false`, `'code'`) are in the readers of `temporal/step-roles.ts`, in one place. The workflow reads plain values.
+
+### Replay test with recorded histories
+
+Date: 2026-11-20.
+
+- The histories of the replay scenarios are files in the repository: `apps/factory/test/histories/<scenario>.<commit>.json`. The file name has the scenario and the short Git commit.
+- The old files stay. A new record never deletes or changes a file of another commit. Reason: a task that started on old code must still replay on new code.
+- `apps/factory/test/replay.test.ts` replays each file on the current workflow code, and the normal test command runs it. Each change of the workflow code must pass it.
+- A person records after the commit of a workflow change that adds a `patched()`, and for a new scenario.
