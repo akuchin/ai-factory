@@ -1974,3 +1974,4 @@ Date: 2026-11-20.
 - The old files stay. A new record never deletes or changes a file of another commit. Reason: a task that started on old code must still replay on new code.
 - `apps/factory/test/replay.test.ts` replays each file on the current workflow code, and the normal test command runs it. Each change of the workflow code must pass it.
 - A person records after the commit of a workflow change that adds a `patched()`, and for a new scenario.
+- A scenario can name the patches that its history must contain (`patches`). The record script refuses a history with no marker of such a patch. Reason: a change of a scenario or of the default fake activities can move the task off the patched path with no visible error.

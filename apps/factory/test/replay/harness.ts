@@ -1,8 +1,9 @@
 import { fileURLToPath } from 'node:url';
 import type { Pipeline, TaskState } from '@ai-factory/shared';
-import type { SignalDefinition } from '@temporalio/common';
-import type { WorkflowHandle } from '@temporalio/client';
+import { Context } from '@temporalio/activity';
+import { CancelledFailure, defaultPayloadConverter, type SignalDefinition } from '@temporalio/common';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
+import type { WorkflowHandle } from '@temporalio/client';
 import { DefaultLogger, Runtime, Worker } from '@temporalio/worker';
 import { storyWorkflowId } from '../../src/temporal/epic';
 import type { StepResult } from '../../src/temporal/activities';
@@ -30,6 +31,8 @@ export interface Scenario {
   /** Story keys of an epic. The harness also saves the history of each story workflow. */
   children?: string[];
   drive: (driver: Driver, states: StateEntry[]) => Promise<void>;
+  /** Patch IDs that the history must contain as markers. A scenario that left the patched path fails the recording. */
+  patches?: string[];
   /** Throws when the scenario did not run as planned. It runs before the history is returned. */
   verify?: (states: StateEntry[], result: unknown) => void;
 }
@@ -39,6 +42,20 @@ type Behavior = (input: AnyStepInput, call: number) => Promise<StepResult> | Ste
 export interface FakeTaskOptions {
   behaviors?: Partial<Record<string, Behavior>>;
   pipeline?: Partial<Pipeline>;
+  activities?: Record<string, (...args: never[]) => unknown>;
+}
+
+/** A step that runs until the activity is cancelled by a stop or a cancel. */
+export async function untilCancelled(): Promise<StepResult> {
+  const ctx = Context.current();
+  for (;;) {
+    ctx.heartbeat();
+    try {
+      await ctx.sleep(50);
+    } catch {
+      throw new CancelledFailure('stopped');
+    }
+  }
 }
 
 export function fakeTaskActivities(opts: FakeTaskOptions = {}): Scenario['activities'] {
@@ -88,6 +105,7 @@ export function fakeTaskActivities(opts: FakeTaskOptions = {}): Scenario['activi
           return { mermaidErrors: 0, ...r, specVersion: ++specVersion };
         return r;
       },
+      ...opts.activities,
     } as unknown as Record<string, (...args: never[]) => unknown>;
   };
 }
@@ -138,7 +156,9 @@ export async function recordScenario(scenario: Scenario): Promise<RecordedHistor
       );
       const result = await handle.result();
       scenario.verify?.(states, result);
-      const recorded: RecordedHistory[] = [{ name: scenario.name, history: await handle.fetchHistory() }];
+      const history = await handle.fetchHistory();
+      checkPatches(scenario, history);
+      const recorded: RecordedHistory[] = [{ name: scenario.name, history }];
       for (const key of scenario.children ?? []) {
         const child = env.client.workflow.getHandle(storyWorkflowId(handle.workflowId, key));
         recorded.push({ name: `${scenario.name}--${key}`, history: await child.fetchHistory() });
@@ -148,4 +168,16 @@ export async function recordScenario(scenario: Scenario): Promise<RecordedHistor
   } finally {
     await env.teardown();
   }
+}
+
+function checkPatches(scenario: Scenario, history: Awaited<ReturnType<WorkflowHandle['fetchHistory']>>) {
+  const found = new Set<string>();
+  for (const e of history.events ?? []) {
+    const attrs = e.markerRecordedEventAttributes;
+    if (attrs?.markerName !== 'core_patch') continue;
+    const payload = attrs.details?.['patch-data']?.payloads?.[0];
+    if (payload) found.add((defaultPayloadConverter.fromPayload(payload) as { id: string }).id);
+  }
+  for (const id of scenario.patches ?? [])
+    if (!found.has(id)) throw new Error(`The history of ${scenario.name} has no marker of the patch ${id}.`);
 }
