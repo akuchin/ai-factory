@@ -70,6 +70,7 @@ export const api = {
   task: (id: number) => request<TaskDetailDto>('GET', `/api/tasks/${id}`),
   stop: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/stop`),
   retry: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/retry`),
+  resolveConflicts: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/resolve-conflicts`),
   cancel: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/cancel`),
   addComment: (id: number, c: NewCommentRequest) => request<SpecCommentDto>('POST', `/api/tasks/${id}/comments`, c),
   translateComment: (id: number, text: string) =>

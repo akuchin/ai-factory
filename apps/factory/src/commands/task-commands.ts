@@ -15,6 +15,7 @@ import {
   type EpicAction,
   epicActionSignal,
   requestChangesSignal,
+  resolveConflictSignal,
   resolveProblemSignal,
   retrySignal,
   stopSignal,
@@ -98,6 +99,14 @@ export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
         return conflict(`A task in the state "${task.state}" cannot retry.`);
       }
       await signal(task).signal(retrySignal);
+      return { ok: true };
+    },
+
+    async resolveConflicts(task: Task): Promise<CommandResult> {
+      if (task.kind !== 'task') return conflict('Only a usual task has a conflict round.');
+      if (task.state !== 'pr_ready') return conflict(`A task in the state "${task.state}" has no conflict round.`);
+      if (task.prConflictBase === null) return conflict('The PR has no conflict with the base branch.');
+      await signal(task).signal(resolveConflictSignal, { source: 'person' });
       return { ok: true };
     },
 

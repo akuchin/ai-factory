@@ -2012,3 +2012,58 @@ Date: 2026-11-20.
 - The workflow signal handlers still check the state again, because a signal can arrive after the state changed. The checks in the module give a fast and clear reply.
 - `RouteContext` has the new field `commands`. The deps of `createServer` do not change.
 - The change gives no visible change of URL, body, reply, status code, or error text.
+
+### Sync with the base branch before each push
+
+Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`. This is part A of epic #58.
+
+- A usual task merges `origin/<base>` into its task branch before each push, with `git merge-tree --write-tree` and `git commit-tree` in the mirror (`GitMirror.syncWithBase()`). The merge commit has the old task tip as the first parent and the base tip as the second parent. The ref moves with a compare-and-swap on the old tip.
+- A clean merge needs no agent run. The factory runs `pipeline.check` on the merge commit in a check-only run: the agent of the code step in its no-agent mode (`AgentInput.checkOnly`) runs the setup and the prepare script, and the factory runs the check as after a code run.
+- The sync runs in the inner loop of `taskWorkflow()` when review and QA have no blocking finding. So it runs for the first PR and for each PR round. A failed check is a fix round as a failed check after a code run, with `maxFixRounds`.
+- First a pass with no ref change checks each repository. A conflict in one repository merges no repository, so the PRs of the task stay consistent.
+- A conflict gives a conflict round, not a push. The next code run gets the merge instruction with the sync note. Then the factory findings, review, QA, and the sync run again. Thus a PR that the factory opens or updates has no conflict with the base branch at the time of the push. The agent merges, not the factory, because only the agent can resolve a conflict.
+- `maxConflictRounds` (top level, default 2 in `factory.defaults.yaml`) limits the conflict rounds. The counter is local to the inner loop of `taskWorkflow()`, so it starts again at each push cycle. A conflict round does not increment `rt.round`: a conflict is not a defect of the code, so it must not use the fix rounds. At the limit the task goes to `failed` (step `sync`), and **Retry** gives one more conflict round, as for a story.
+- A task from before the setting has no value. `resolvePipeline()` then uses `LEGACY_PIPELINE.epic.maxConflictRounds` (2), so `LEGACY_PIPELINE` does not change.
+- One function `mergeBaseText()` in `workflows.ts` gives the merge instruction for a usual task and for a story of an epic. The story keeps `epic.maxConflictRounds` and its own counter.
+- The Temporal patch `task-push-conflict` guards the conflict round. A history with no marker pushes on a conflict as before.
+- A tip that is already a factory merge commit with the current base as its second parent gives "merged" again. A retry of the activity after the ref moved then does not skip the check.
+- The Temporal patch `task-push-sync` guards the sync. A story (`input.story`) and the epic workflow have no sync.
+
+### PR conflict mark
+
+Date: 2026-11-20.
+
+- On each poll, the poller reads `mergeable`, `mergeable_state`, and `base.ref` from `pulls.get` for the PR of the main repository of a task in `pr_ready`. No new API call: the poller already reads the PR.
+- The rule is `nextConflictBase()` in `apps/factory/src/poller.ts`: `dirty` gives the mark `base.ref`. `mergeable: null` or the state `unknown` keeps the last mark, because GitHub calculates the value in the background and the badge must not flicker. Another state removes the mark.
+- One column `tasks.pr_conflict_base` (migration `0021_pr_conflict.sql`) holds the mark and the base name. `null` means no conflict. The badge needs the name, and a usual task has `base_branch` null, so the poller saves `base.ref` from GitHub.
+- The poller writes only when the mark changes (`setPrConflict`). A failed write is logged and does not stop the review check of the same PR. A merge (`setPrEnd` with `mergedAt`) clears the mark.
+- The poller sends no Temporal signal for the mark in this story. `PrEvent` does not change. The decision "Conflict round of a waiting PR" adds a signal.
+- Only the PR of the main repository gets a mark. The PRs of the `with` repositories do not.
+- `toTaskDto()` sends the mark only in `pr_ready`, so an old mark never shows on a task in another state. The board card and the task page show "Conflict with <base>".
+- The simulated PR uses the key `merge` (`clean` or `dirty`) of the `sim` script and the marker `sim:conflict`. The base is `tasks.base_branch`, or `main` when it is null: the poller does not read the default branch.
+
+### Conflict round of a waiting PR
+
+Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`. This extends the decision "PR conflict mark".
+
+- The top-level setting `prConflict` has two values. `button` (the default in `factory.defaults.yaml`): a person clicks **Resolve conflicts** on the task page. `auto`: the factory starts the round when the poller sees the conflict. Many teams want to see a conflict before the factory changes the PR, so `button` is the default.
+- A task from before the setting has no value. The workflow and the dashboard treat each value other than `auto` as `button`, so `LEGACY_PIPELINE` and `resolvePipeline()` do not change. `prConflict` is not a limit, so it is not in `pipelineLimits`.
+- The poller sends `resolveConflict` with `source: 'poller'` for each new mark, and one time for each task after a start of the poller. The workflow decides with the resolved pipeline of the task, because the poller does not have the pipeline. In the `button` mode the workflow drops the poller request.
+- The signal is recorded only in `pr_ready`. In `followPr()` a PR event (merge, close, review) wins over a conflict request.
+- The round starts with the sync, not with a code run: a clean merge needs no agent. It reuses the inner loop of `taskWorkflow()`, so a conflict gives the usual conflict round (`maxConflictRounds`) and a failed check gives the usual fix round (`maxFixRounds`). It has no spec step and no triage. It is not a PR round: `rt.prRound` does not change and `maxPrRounds` does not apply.
+- When the first sync of the round finds no new commits, the factory does not push and writes no comment.
+- After the push, the activity `finishConflictRound` writes one PR comment for each pushed repository with the base commit and the files that had conflicts, and clears `tasks.pr_conflict_base`. The clear lets the poller see the next conflict as a new mark. If GitHub still reports a conflict, the next poll sets the mark again. A failed comment is logged and does not fail the task.
+- `SyncTaskResult.repos` gives the base SHA and the conflict files of each repository. The activity reads the base SHA, so the workflow stays deterministic.
+- The Temporal patch `pr-conflict-round` guards the new result of `followPr()`. A history with no marker never leaves the wait for a conflict. A story of an epic and the epic workflow do not get the round.
+
+### Route of a conflict review
+
+Date: 2026-11-20. The rules are in "PR rounds" and "Triage of the PR review" in `docs/PIPELINE.md`. This extends the decision "Conflict round of a waiting PR".
+
+- A "Request changes" review of a PR with the conflict mark starts a usual PR round. After `startPrRound()` and before the triage, the workflow runs the sync with the base branch. The triage then knows the result of the merge and of the check, so a remark "resolve the conflicts" never goes to the spec step.
+- `startPrRound()` returns `conflictMark`. The workflow reads the mark only from this result, because a workflow cannot read the database.
+- The activity `savePrRoundSync` saves the result in the column `pr_rounds.sync` (`jsonb`). `pr-review.json` gets it as `sync`. `up_to_date` becomes `no_new_commits`, because the triage must not read it as "the PR is up to date with the review".
+- The rule for `sync` is in the fixed triage text (`prompts/contract/triage.md`), not in the role text. Reason: a project can replace the role text, and then the rule would be lost.
+- A conflict: the first code run of the round gets the merge instruction of a conflict round. The sync conflict before the triage does not count against `maxConflictRounds`. The round counts once against `maxPrRounds`.
+- A clean merge with the route `reply`: the round continues as the conflict round of a waiting PR (the sync first, no code run before it), and the push of the PR round posts the replies. Reason: with no push, the merge commit stays in the mirror and GitHub still shows the conflict. The round writes no comment of a conflict round, because the comment of the PR round covers it. The poller clears the mark when GitHub reports no conflict.
+- The Temporal patch `pr-round-sync` guards the sync before the triage. A story of an epic has no such sync.

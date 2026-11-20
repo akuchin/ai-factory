@@ -59,6 +59,8 @@ export interface Task {
   /** The value of github.write at the start of the task. null: a task from before the setting was saved. */
   githubWrite: boolean | null;
   gitAuthor: GitAuthor | null;
+  /** The base branch that the PR has a conflict with. null: no conflict, or not known. */
+  prConflictBase: string | null;
 }
 
 export interface FollowedPr {
@@ -68,4 +70,6 @@ export interface FollowedPr {
   state: TaskState;
   workflowId: string;
   prReviewId: number | null;
+  prConflictBase: string | null;
+  baseBranch: string | null;
 }

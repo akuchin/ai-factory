@@ -544,6 +544,21 @@ describe('stop, retry, and cancel', () => {
   }
 });
 
+describe('resolve conflicts', () => {
+  it('R13: sends the signal of a person for a marked PR in pr_ready, and gives 409 without the mark', async () => {
+    const marked = setup({ task: { ...taskIn('pr_ready'), prConflictBase: 'main' } });
+    const r = await post(await marked.app, '/api/tasks/1/resolve-conflicts');
+    expect(r.statusCode).toBe(200);
+    expect(marked.signals).toEqual([{ name: 'resolveConflict', arg: { source: 'person' } }]);
+
+    const clean = setup({ task: { ...taskIn('pr_ready'), prConflictBase: null } });
+    const bad = await post(await clean.app, '/api/tasks/1/resolve-conflicts');
+    expect(bad.statusCode).toBe(409);
+    expect(typeof bad.json().error).toBe('string');
+    expect(clean.signals).toEqual([]);
+  });
+});
+
 describe('error answers', () => {
   it('R14: the comment delete and resolve give 409 with a string error', async () => {
     const a = await setup().app;

@@ -1,4 +1,4 @@
-import { MODEL_TIERS, SPEC_APPROVAL_MODES, STORY_PR_MODES } from '@ai-factory/shared';
+import { MODEL_TIERS, PR_CONFLICT_MODES, SPEC_APPROVAL_MODES, STORY_PR_MODES } from '@ai-factory/shared';
 import { z } from 'zod';
 import { PROTECTED_TOP_DIRS, SecretName } from '../names';
 
@@ -78,6 +78,8 @@ const Settings = z.object({
   maxFixRounds: z.number().int().min(0).max(10),
   maxSpecChanges: z.number().int().min(0).max(10),
   maxPrRounds: z.number().int().min(0).max(10),
+  maxConflictRounds: z.number().int().min(0).max(5),
+  prConflict: z.enum(PR_CONFLICT_MODES),
   prClosedDays: z.number().int().min(1).max(90),
 });
 
@@ -121,6 +123,7 @@ export const PipelineLimits = z
     maxFixRounds: roundCap,
     maxSpecChanges: roundCap,
     maxPrRounds: roundCap,
+    maxConflictRounds: roundCap,
     check: z.object({ maxMinutes: cap }).strict(),
     prepare: z.object({ maxMinutes: cap }).strict(),
     steps: steps(StepLimits),

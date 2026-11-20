@@ -9,6 +9,7 @@ import {
   writesSpec,
   TRIAGE_KINDS,
   type Usage,
+  ZERO_USAGE,
 } from '@ai-factory/shared';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,7 @@ import {
   type AgentStream,
   type RepositoryInput,
   failedResult,
+  SYNC_STEP,
 } from './types';
 
 const enc = new TextEncoder();
@@ -306,6 +308,17 @@ export abstract class ContainerAgent implements Agent {
     await this.installSecrets(session, secrets.files, secretPaths);
     const prepareFailed = await this.runPrepare(input, repo, secrets.env, ctx);
     if (prepareFailed) return prepareFailed;
+    if (input.checkOnly) {
+      await this.removeSecrets(session, secretPaths);
+      return {
+        outcome: 'succeeded',
+        summary: 'The workspace is ready for the check.',
+        checkpoint: null,
+        outputs: {},
+        findings: [],
+        usage: ZERO_USAGE,
+      };
+    }
 
     const parser = this.stream();
     const agentRun = await this.runAgentProcess(input, secrets.env, parser, session);
@@ -411,7 +424,7 @@ export abstract class ContainerAgent implements Agent {
           FACTORY_BASE_SHA: repo.baseSha,
           FACTORY_BRANCH: repo.branch,
           FACTORY_ROUND: String(input.round),
-          FACTORY_STEP: input.step.role,
+          FACTORY_STEP: input.checkOnly ? SYNC_STEP : input.step.role,
         },
       },
     );

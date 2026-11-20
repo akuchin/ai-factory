@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import type { FollowedPr } from '../src/domain/task';
-import type { PrReview } from '../src/github/github';
-import { Poller } from '../src/poller';
+import type { PrReview, PullRequestEnd } from '../src/github/github';
+import { nextConflictBase, Poller } from '../src/poller';
 import { taskWorkflow } from '../src/temporal/workflows';
 
 const config = {
@@ -22,7 +22,8 @@ function setup(
   opts: {
     setRepoPoll?: () => Promise<void>;
     followed?: FollowedPr[];
-    end?: { open: boolean; mergedAt: Date | null; closedAt: Date | null };
+    end?: Partial<PullRequestEnd>;
+    setPrConflict?: () => Promise<void>;
     reviews?: Partial<PrReview>[];
     issueBody?: string;
     signal?: () => Promise<void>;
@@ -40,6 +41,9 @@ function setup(
     setLabeledAt: vi.fn(),
     listFollowedPrs: vi.fn(async (repo: string) => (repo === 'o/a' ? (opts.followed ?? []) : [])),
     setPrEnd: vi.fn(async () => {}),
+    setPrConflict: vi.fn(async (_taskId: number, _base: string | null) =>
+      opts.setPrConflict ? opts.setPrConflict() : undefined,
+    ),
     lastIssueBody: vi.fn(async () => opts.issueBody ?? null),
     getTask: vi.fn(async () => ({
       id: 5,
@@ -60,7 +64,17 @@ function setup(
     comment: vi.fn(async () => {}),
     listLabeledIssues: vi.fn(async (_repo: { label: string }): Promise<{ number: number }[]> => []),
     labeledAt: vi.fn(),
-    pullRequestEnd: vi.fn(async () => opts.end ?? { open: true, mergedAt: null, closedAt: null }),
+    pullRequestEnd: vi.fn(
+      async (): Promise<PullRequestEnd> => ({
+        open: true,
+        mergedAt: null,
+        closedAt: null,
+        mergeable: true,
+        mergeableState: 'clean',
+        baseRef: 'main',
+        ...opts.end,
+      }),
+    ),
     listReviews: vi.fn(async () =>
       (opts.reviews ?? []).map((r) => ({
         id: 1,
@@ -97,6 +111,8 @@ const followed = (o: Partial<FollowedPr> = {}): FollowedPr => ({
   state: 'pr_ready',
   workflowId: 'task:o/a#5',
   prReviewId: null,
+  prConflictBase: null,
+  baseBranch: null,
   ...o,
 });
 
@@ -199,7 +215,7 @@ describe('Poller', () => {
         end: { open: false, mergedAt, closedAt: mergedAt },
       });
       await poller.pollAll();
-      expect(store.setPrEnd).toHaveBeenCalledWith(5, { open: false, mergedAt, closedAt: mergedAt });
+      expect(store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt, closedAt: mergedAt });
       expect(signals).toEqual([{ workflowId: 'task:o/a#5', event: { kind: 'merged' } }]);
     });
 
@@ -284,7 +300,7 @@ describe('Poller', () => {
         7,
         TASK_STATE_INFO.merged.label,
       );
-      expect(merged.store.setPrEnd).toHaveBeenCalledWith(5, { open: false, mergedAt, closedAt: mergedAt });
+      expect(merged.store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt, closedAt: mergedAt });
 
       const closed = setup({
         followed: [followed()],
@@ -310,6 +326,163 @@ describe('Poller', () => {
       await poller.pollAll();
       expect(store.setPrEnd).not.toHaveBeenCalled();
       expect(store.setTaskState).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the conflict mark', () => {
+    const dirty = { mergeable: false, mergeableState: 'dirty', baseRef: 'main' };
+
+    const poller = { source: 'poller' };
+
+    it('R11: marks a PR in pr_ready with a conflict and sends one conflict signal', async () => {
+      const pr = followed();
+      const t = setup({ followed: [pr], end: dirty });
+      await t.poller.pollAll();
+      expect(t.store.setPrConflict).toHaveBeenCalledWith(5, 'main');
+      expect(t.signals).toEqual([{ workflowId: 'task:o/a#5', event: poller }]);
+      pr.prConflictBase = 'main';
+      await t.poller.pollAll();
+      expect(t.signals).toHaveLength(1);
+    });
+
+    it('R11: a new poller sends the signal again for a saved mark', async () => {
+      const t = setup({ followed: [followed({ prConflictBase: 'main' })], end: dirty });
+      await t.poller.pollAll();
+      expect(t.store.setPrConflict).not.toHaveBeenCalled();
+      expect(t.signals.map((s) => s.event)).toEqual([poller]);
+    });
+
+    it('R11: a cleared mark and a new mark send a new signal', async () => {
+      const pr = followed();
+      const end: Partial<PullRequestEnd> = { ...dirty };
+      const t = setup({ followed: [pr], end });
+      t.github.pullRequestEnd.mockImplementation(async () => ({
+        open: true,
+        mergedAt: null,
+        closedAt: null,
+        mergeable: true,
+        mergeableState: 'clean',
+        baseRef: 'main',
+        ...end,
+      }));
+      await t.poller.pollAll();
+      pr.prConflictBase = 'main';
+      Object.assign(end, { mergeable: true, mergeableState: 'clean' });
+      await t.poller.pollAll();
+      pr.prConflictBase = null;
+      Object.assign(end, dirty);
+      await t.poller.pollAll();
+      expect(t.signals.map((s) => s.event)).toEqual([poller, poller]);
+    });
+
+    it('R11: a missing workflow is not an error, and a failed signal does not stop the review check', async () => {
+      const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const gone = setup({
+        followed: [followed()],
+        end: dirty,
+        signal: () => Promise.reject(new WorkflowNotFoundError('gone', 'task:o/a#5', undefined)),
+      });
+      await gone.poller.pollAll();
+      expect(logged(spy, 'cannot send the conflict signal')).toBe(false);
+
+      let calls = 0;
+      const down = setup({
+        followed: [followed()],
+        end: dirty,
+        reviews: [{ id: 4 }],
+        signal: async () => {
+          if (calls++ === 0) throw new Error('temporal down');
+        },
+      });
+      await down.poller.pollAll();
+      expect(logged(spy, 'cannot send the conflict signal')).toBe(true);
+      expect(down.signals.map((s) => s.event)).toEqual([{ kind: 'review', reviewIds: [4] }]);
+    });
+
+    it('removes the mark when the PR is clean', async () => {
+      const { poller, store } = setup({ followed: [followed({ prConflictBase: 'main' })] });
+      await poller.pollAll();
+      expect(store.setPrConflict).toHaveBeenCalledWith(5, null);
+    });
+
+    it('keeps the mark while GitHub calculates', async () => {
+      const { poller, store } = setup({
+        followed: [followed({ prConflictBase: 'main' })],
+        end: { mergeable: null, mergeableState: 'unknown' },
+      });
+      await poller.pollAll();
+      expect(store.setPrConflict).not.toHaveBeenCalled();
+    });
+
+    it('does not write when the mark does not change', async () => {
+      const marked = setup({ followed: [followed({ prConflictBase: 'main' })], end: dirty });
+      await marked.poller.pollAll();
+      expect(marked.store.setPrConflict).not.toHaveBeenCalled();
+      const clean = setup({ followed: [followed()] });
+      await clean.poller.pollAll();
+      expect(clean.store.setPrConflict).not.toHaveBeenCalled();
+    });
+
+    it('does not mark a PR in pr_closed or a merged PR, and a merge still goes to the workflow', async () => {
+      const closed = setup({ followed: [followed({ state: 'pr_closed' })], end: dirty });
+      await closed.poller.pollAll();
+      expect(closed.store.setPrConflict).not.toHaveBeenCalled();
+      const mergedAt = new Date();
+      const merged = setup({ followed: [followed()], end: { ...dirty, open: false, mergedAt, closedAt: mergedAt } });
+      await merged.poller.pollAll();
+      expect(merged.store.setPrConflict).not.toHaveBeenCalled();
+      expect(merged.signals.map((s) => s.event)).toEqual([{ kind: 'merged' }]);
+    });
+
+    it('a failed write of the mark still sends a new review of the same PR', async () => {
+      const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const { poller, signals } = setup({
+        followed: [followed()],
+        end: dirty,
+        reviews: [{ id: 4 }],
+        setPrConflict: () => Promise.reject(new Error('db down')),
+      });
+      await poller.pollAll();
+      expect(signals.map((s) => s.event)).toEqual([{ source: 'poller' }, { kind: 'review', reviewIds: [4] }]);
+      expect(logged(spy, 'cannot save the conflict mark')).toBe(true);
+    });
+
+    it('a simulated PR with sim:conflict gets the mark of its base branch', async () => {
+      const task = setup({ followed: [followed({ prNumber: null })], issueBody: 'Do it. sim:conflict' });
+      await task.poller.pollAll();
+      expect(task.store.setPrConflict).toHaveBeenCalledWith(5, 'main');
+      expect(task.github.pullRequestEnd).not.toHaveBeenCalled();
+
+      const story = setup({
+        followed: [followed({ prNumber: null, baseBranch: 'factory/epic-1' })],
+        issueBody: 'sim:conflict',
+      });
+      await story.poller.pollAll();
+      expect(story.store.setPrConflict).toHaveBeenCalledWith(5, 'factory/epic-1');
+
+      const plain = setup({ followed: [followed({ prNumber: null, prConflictBase: 'main' })], issueBody: 'Do it.' });
+      await plain.poller.pollAll();
+      expect(plain.store.setPrConflict).toHaveBeenCalledWith(5, null);
+
+      const done = setup({ followed: [followed({ prNumber: null, state: 'pr_closed' })], issueBody: 'sim:conflict' });
+      await done.poller.pollAll();
+      expect(done.store.setPrConflict).not.toHaveBeenCalled();
+    });
+
+    it('nextConflictBase: dirty gives the base, unknown keeps the mark, another state removes it', () => {
+      const at = (mergeable: boolean | null, mergeableState: string | null) => ({
+        mergeable,
+        mergeableState,
+        baseRef: 'dev',
+      });
+      expect(nextConflictBase(null, at(false, 'dirty'))).toBe('dev');
+      expect(nextConflictBase('main', at(false, 'dirty'))).toBe('dev');
+      expect(nextConflictBase('dev', at(true, 'clean'))).toBeNull();
+      expect(nextConflictBase('dev', at(true, 'behind'))).toBeNull();
+      expect(nextConflictBase('dev', at(true, 'unknown'))).toBe('dev');
+      expect(nextConflictBase('dev', at(null, 'unknown'))).toBe('dev');
+      expect(nextConflictBase(null, at(null, 'clean'))).toBeNull();
+      expect(nextConflictBase('dev', at(null, 'blocked'))).toBe('dev');
     });
   });
 

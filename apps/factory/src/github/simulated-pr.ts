@@ -17,6 +17,12 @@ export function simulatedReviewIds(issueBody: string, prReviewId: number | null)
   return prKind(issueBody) !== 'none' && prReviewId === null ? [SIMULATED_REVIEW_ID] : [];
 }
 
+/** sim:conflict: the simulated PR has a conflict with its base branch. A bad script gives `clean`. */
+export function simulatedMergeState(issueBody: string): 'clean' | 'dirty' {
+  const parsed = parseSimScript(issueBody);
+  return parsed.ok ? simOutcome(parsed.script, 'merge', 0) : 'clean';
+}
+
 /**
  * sim:prreview: a rename, a test, and a question. The triage gives the route "code".
  * sim:prspec: a remark about the approach. The triage gives the route "spec".

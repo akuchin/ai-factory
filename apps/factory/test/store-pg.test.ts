@@ -425,6 +425,20 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       ],
     });
 
+    it('saves the sync before the triage with the round and gives it to the agent input', async () => {
+      const t = await newTask();
+      await db.store.startPrRound(t.id, 1, round(55));
+      expect((await db.store.prReviewInput(t.id, 1)).sync).toBeUndefined();
+      const sync = {
+        result: 'conflict' as const,
+        note: 'conflict with main in a.ts.',
+        check: 'none' as const,
+        repos: [{ repo: 'o/r', baseBranch: 'main', files: ['a.ts'] }],
+      };
+      await db.store.setPrRoundSync(t.id, 1, sync);
+      expect((await db.store.prReviewInput(t.id, 1)).sync).toEqual(sync);
+    });
+
     it('P1: saves a round, the input of the agent, the replies, and the posted replies', async () => {
       const t = await newTask();
       const run = await start(t.id);
@@ -514,6 +528,26 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(ids).toEqual(expect.arrayContaining([ready.id, closed.id, lost.id]));
       expect(ids).not.toContain(old.id);
       expect(ids).not.toContain(merged.id);
+    });
+
+    it('keeps the conflict mark, notifies only on a change, and a merge clears it', async () => {
+      const t = await newTask();
+      await set(t.id, 'pr_ready', null);
+      const spy = vi.spyOn(db.store, 'notify');
+      await db.store.setPrConflict(t.id, 'main');
+      await db.store.setPrConflict(t.id, 'main');
+      expect(spy.mock.calls.filter((c) => c[0] === 'tasks')).toHaveLength(1);
+      const mark = async () => (await db.store.listFollowedPrs(REPO)).find((p) => p.taskId === t.id)?.prConflictBase;
+      expect(await mark()).toBe('main');
+      expect((await db.store.getTask(t.id))?.prConflictBase).toBe('main');
+      await db.store.setPrEnd(t.id, { mergedAt: null, closedAt: null });
+      expect(await mark()).toBe('main');
+      await db.store.setPrConflict(t.id, null);
+      expect(await mark()).toBeNull();
+      await db.store.setPrConflict(t.id, 'dev');
+      await db.store.setPrEnd(t.id, { mergedAt: new Date(), closedAt: new Date() });
+      expect((await db.store.getTask(t.id))?.prConflictBase).toBeNull();
+      spy.mockRestore();
     });
 
     it('P4: keeps the commit of the last push for each repository', async () => {

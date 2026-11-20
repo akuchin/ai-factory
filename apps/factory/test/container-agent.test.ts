@@ -12,7 +12,8 @@ import { shQuote } from '../src/agent/shell';
 import { type AgentContext, type RepositoryInput, failedResult } from '../src/agent/types';
 import { AbortError } from '../src/util';
 import { CopilotCliAgent } from '../src/agent/copilot-cli';
-import type { PromptService } from '../src/prompts/service';
+import { PromptService } from '../src/prompts/service';
+import { agentInput } from './helpers/container-agent';
 
 const settings: ContainerAgentSettings = {
   models: { 'x-strong': 'a', strong: 'a', base: 'a', light: 'a' },
@@ -142,5 +143,60 @@ describe('FindingsFile', () => {
   it('turns an unknown severity into info', () => {
     const r = FindingsFile.parse([{ severity: 'huge', title: 't' }]);
     expect(r[0]?.severity).toBe('info');
+  });
+});
+
+describe('the no-agent mode of a container agent', () => {
+  it('R6: runs the setup and the prepare script, and not the agent process or finish.sh', async () => {
+    const prompts = await PromptService.create();
+    const agent = new TestClaude(settings, prompts, { A: 'a' });
+    const commands: string[][] = [];
+    const envs: Record<string, string>[] = [];
+    const runner = {
+      name: 'fake',
+      type: 'docker',
+      host: 'local',
+      slots: 1,
+      start: async () => ({ id: 'w', runner: 'fake', runId: 'r' }),
+      copyIn: async () => {},
+      exec: async (_ws: unknown, cmd: string[], opts: { env?: Record<string, string> }) => {
+        commands.push(cmd);
+        envs.push(opts.env ?? {});
+        return { exitCode: 0 };
+      },
+      copyOut: async () => ({}),
+      remove: async () => {},
+      listOrphans: async () => [],
+      health: async () => ({ ok: true, detail: '' }),
+    };
+    const repository: RepositoryInput = {
+      bundle: new Uint8Array(),
+      defaultBranch: 'main',
+      baseSha: 'b'.repeat(40),
+      branch: 'factory/1',
+      branchTip: 'c'.repeat(40),
+      gitAuthor: { name: 'T', email: 't@example.com' },
+      with: [],
+    };
+    const input = agentInput({
+      repository,
+      checkOnly: true,
+      prepare: { script: 'echo ok', source: '.ai-factory/prepare.sh', maxSeconds: 60 },
+    });
+    const ctx = {
+      runner,
+      workspace: { id: 'w', runner: 'fake', runId: 'r' },
+      emit: () => {},
+      signal: new AbortController().signal,
+    } as unknown as AgentContext;
+    const r = await agent.run(input, ctx);
+    expect(r.outcome).toBe('succeeded');
+    const joined = commands.map((c) => c.join(' '));
+    expect(joined.some((c) => c.includes('/work/in/setup.sh'))).toBe(true);
+    const prepare = joined.findIndex((c) => c.includes('prepare-run.sh'));
+    expect(prepare).toBeGreaterThanOrEqual(0);
+    expect(envs[prepare]?.FACTORY_STEP).toBe('sync');
+    expect(joined.some((c) => c.includes('finish.sh'))).toBe(false);
+    expect(joined.some((c) => c.includes('prompt.md'))).toBe(false);
   });
 });

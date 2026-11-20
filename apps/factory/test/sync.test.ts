@@ -1,0 +1,180 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
+import type { Agent, AgentInput, AgentResult } from '../src/agent/types';
+import { SimulatedRunner } from '../src/runner/simulated';
+import type { SyncTaskResult } from '../src/temporal/sync';
+import { activityEnv, recordingGitHub } from './helpers/activities-env';
+import { defaultPipeline } from './helpers/defaults';
+
+type Env = Awaited<ReturnType<typeof activityEnv>>;
+const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
+const author = { name: 'Test', email: 'test@example.com' };
+const CHECK: PipelineCheck = { script: 'true', source: '.ai-factory/check.sh', maxSeconds: 60 };
+
+/** It respects the no-agent mode: a real container agent runs only the setup and the prepare script. */
+class CheckOnlyAgent implements Agent {
+  readonly id = 'check-only';
+  readonly requiredRunnerType = 'docker' as const;
+  readonly usesRepository = true;
+  readonly usesWorkspaceInputs = true;
+  readonly defaultImage = 'test/check-only';
+  readonly inputs: AgentInput[] = [];
+  modelFor(): string | null {
+    return null;
+  }
+  async run(input: AgentInput): Promise<AgentResult> {
+    this.inputs.push(input);
+    return { outcome: 'succeeded', summary: 'ok', checkpoint: null, outputs: {}, findings: [], usage: ZERO_USAGE };
+  }
+}
+
+function checkRunner(exitCode: number) {
+  const checks: { env: Record<string, string> }[] = [];
+  const runner = new SimulatedRunner('test-docker', 'local', 2, (cmd, ws) => {
+    if (cmd.join(' ').includes('/work/check/check.sh')) {
+      checks.push({ env: ws.env });
+      return { stdout: ['check output'], exitCode, durationMs: 0 };
+    }
+    return { stdout: [], exitCode: 0, durationMs: 0 };
+  });
+  Object.defineProperty(runner, 'type', { value: 'docker' });
+  return { runner, checks };
+}
+
+describe('syncTaskBranch', () => {
+  let env: Env | null = null;
+  let work: string | null = null;
+  afterEach(() => {
+    env?.cleanup();
+    if (work) rmSync(work, { recursive: true, force: true });
+    env = null;
+    work = null;
+  });
+
+  async function setup(o: { withRepos?: string[]; exitCode?: number } = {}) {
+    const agent = new CheckOnlyAgent();
+    const { runner, checks } = checkRunner(o.exitCode ?? 0);
+    const { github } = recordingGitHub();
+    const pipeline = { ...defaultPipeline('check-only') };
+    const e = await activityEnv({ agents: { 'check-only': agent }, runner, github, withRepos: o.withRepos, pipeline });
+    env = e;
+    e.task.branch = 'factory/1';
+    return { e, agent, checks, step: pipeline.code };
+  }
+
+  /** A commit on the task branch in the mirror, from the base of the mirror. */
+  async function taskCommit(e: Env, repo: string, path: string, content: string) {
+    await e.mirror.fetch({ repo, auth: { kind: 'token', tokenEnv: 'TEST_GITHUB_TOKEN' } });
+    return e.mirror.commitFile(repo, {
+      branch: 'factory/1',
+      baseRef: 'refs/remotes/origin/main',
+      path,
+      content,
+      message: `Task: ${path}`,
+      author,
+    });
+  }
+
+  /** A new commit of the default branch on GitHub (the origin). */
+  function baseCommit(origin: string, path: string, content: string) {
+    work = work ?? mkdtempSync(join(tmpdir(), 'sync-work-'));
+    const dir = join(work, String(Math.random()).slice(2));
+    execFileSync('git', ['clone', '-q', origin, dir]);
+    execFileSync('sh', ['-c', `printf '%s' "$2" > "$1"`, 'sh', join(dir, path), content]);
+    git(dir, 'add', '-A');
+    git(dir, '-c', 'user.name=P', '-c', 'user.email=p@example.com', 'commit', '-q', '-m', `Base: ${path}`);
+    git(dir, 'push', '-q', 'origin', 'HEAD:main');
+    return git(dir, 'rev-parse', 'HEAD');
+  }
+
+  const sync = (
+    e: Env,
+    step: ReturnType<typeof defaultPipeline>['code'],
+    check: PipelineCheck | null,
+  ): Promise<SyncTaskResult> =>
+    e.env.run(e.activities.syncTaskBranch, { taskId: 1, step, check, round: 0, prRound: 0 });
+
+  it('R2/R6: a clean merge runs the check once on the merge commit with no agent', async () => {
+    const { e, agent, checks, step } = await setup();
+    const tip = await taskCommit(e, 'test/demo', 'task.txt', 't');
+    const base = baseCommit(e.origin, 'base.txt', 'b');
+    const r = await sync(e, step, CHECK);
+    expect(r.result).toBe('merged');
+    expect(r.note).toBe('Merged main with no conflict. The check passed.');
+    expect(r.check).toEqual({ passed: true, findings: [] });
+    const merged = git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1');
+    expect(git(e.mirrorPath, 'rev-list', '--parents', '-n', '1', merged).split(' ').slice(1)).toEqual([tip, base]);
+    expect(checks).toHaveLength(1);
+    expect(agent.inputs).toHaveLength(1);
+    expect(agent.inputs[0]?.checkOnly).toBe(true);
+    expect(agent.inputs[0]?.repository?.branchTip).toBe(merged);
+    expect(e.runs.map((x) => [x.step, x.state])).toEqual([['sync', 'succeeded']]);
+  });
+
+  it('R8: a failed check gives its blocking findings', async () => {
+    const { e, step } = await setup({ exitCode: 1 });
+    await taskCommit(e, 'test/demo', 'task.txt', 't');
+    baseCommit(e.origin, 'base.txt', 'b');
+    const r = await sync(e, step, CHECK);
+    expect(r.result).toBe('merged');
+    expect(r.check?.passed).toBe(false);
+    expect(r.check?.findings[0]).toMatchObject({ severity: 'blocking', title: 'The check failed with exit code 1' });
+    expect(e.runs.map((x) => [x.step, x.state])).toEqual([['sync', 'failed']]);
+  });
+
+  it('R7: with no check in the pipeline, it merges and starts no container', async () => {
+    const { e, agent, checks, step } = await setup();
+    await taskCommit(e, 'test/demo', 'task.txt', 't');
+    const base = baseCommit(e.origin, 'base.txt', 'b');
+    const r = await sync(e, step, null);
+    expect(r).toEqual({
+      result: 'merged',
+      note: 'Merged main with no conflict.',
+      check: null,
+      repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: base, conflictFiles: [] }],
+    });
+    expect(agent.inputs).toHaveLength(0);
+    expect(checks).toHaveLength(0);
+    expect(e.runs).toHaveLength(0);
+  });
+
+  it('the base branch has no new commits: no change and no check', async () => {
+    const { e, agent, step } = await setup();
+    const tip = await taskCommit(e, 'test/demo', 'task.txt', 't');
+    const r = await sync(e, step, CHECK);
+    expect(r).toMatchObject({ result: 'up_to_date', note: 'The base branch has no new commits.', check: null });
+    expect(git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')).toBe(tip);
+    expect(agent.inputs).toHaveLength(0);
+  });
+
+  it('R5: a conflict in a with repository merges no repository', async () => {
+    const { e, agent, step } = await setup({ withRepos: ['test/extra'] });
+    const mainTip = await taskCommit(e, 'test/demo', 'task.txt', 't');
+    const mainBase = baseCommit(e.origin, 'base.txt', 'b');
+    const extraTip = await taskCommit(e, 'test/extra', 'same.txt', 'task');
+    e.taskRepos.push({ repo: 'test/extra', branch: 'factory/1', headSha: extraTip, prNumber: null, prUrl: null });
+    const extraBase = baseCommit(e.origins.get('test/extra') ?? '', 'same.txt', 'base');
+    const r = await sync(e, step, CHECK);
+    expect(r.result).toBe('conflict');
+    expect(r.repos).toEqual([
+      { repo: 'test/demo', baseBranch: 'main', baseSha: mainBase, conflictFiles: [] },
+      { repo: 'test/extra', baseBranch: 'main', baseSha: extraBase, conflictFiles: ['same.txt'] },
+    ]);
+    expect(r.note).toBe('test/extra: conflict with main in same.txt.');
+    expect(git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')).toBe(mainTip);
+    expect(git(e.mirrorPathOf('test/extra'), 'rev-parse', 'refs/heads/factory/1')).toBe(extraTip);
+    expect(agent.inputs).toHaveLength(0);
+  });
+
+  it('with no task branch, it does nothing', async () => {
+    const { e, step } = await setup();
+    e.task.branch = null;
+    const r = await sync(e, step, CHECK);
+    expect(r.result).toBe('up_to_date');
+    expect(r.check).toBeNull();
+  });
+});

@@ -407,6 +407,7 @@ Each key has an index. The result at the index applies. When the list is shorter
 | `qa` | `approve` (or `ok`), `changes` (a blocking finding) | round | `approve` |
 | `check` | `ok`, `fail` (the pipeline must have a `check`) | round | `ok` |
 | `pr` | `none`, `prreview`, `prspec`, `prreply` | 0 | `none` |
+| `merge` | `clean`, `dirty` (the simulated PR has a conflict with its base branch while it is in `pr_ready`) | 0 | `clean` |
 
 An error in the block (unknown key or result, empty list, duplicate key, a line with no `:`, a second block) fails the agent step with the line of the error.
 
@@ -426,6 +427,7 @@ The old markers are short forms of the same lines. A marker is `sim:` and lowerc
 | `sim:epic` | `plan: epic` |
 | `sim:bigplan` | `plan: bigplan` |
 | `sim:prreview`, `sim:prspec`, `sim:prreply` | `pr: prreview`, `pr: prspec`, `pr: prreply` |
+| `sim:conflict` | `merge: [dirty]` (the badge "Conflict with main", or with the epic branch for a story) |
 
 ## Make test issues with `sim:seed`
 

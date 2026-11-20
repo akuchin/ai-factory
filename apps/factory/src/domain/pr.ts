@@ -17,6 +17,16 @@ export interface PrReviewInput {
     body: string;
     earlier: boolean;
   } & TriageMark)[];
+  /** Only for a PR round with a sync before the triage. */
+  sync?: PrRoundSync;
+}
+
+/** `files`: the conflict files. */
+export interface PrRoundSync {
+  result: 'merged' | 'no_new_commits' | 'conflict';
+  note: string;
+  check: 'passed' | 'failed' | 'none';
+  repos: { repo: string; baseBranch: string; files: string[] }[];
 }
 
 /** A review text or a thread of the kind "test". The QA step of the PR round needs a test for it. */

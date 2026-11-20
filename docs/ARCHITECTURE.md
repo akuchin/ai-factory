@@ -383,6 +383,7 @@ The replay test finds this before the merge:
   - `task-fail-retry`: the code step fails, a retry, a stop during the review, a retry, and merge.
   - `task-spec-problem`: the code step is blocked, `change_spec` and a new spec, blocked again, `continue`, and merge.
   - `task-pr-triage`: two PR review rounds. The first triage routes to code and the second to spec. Then merge.
+  - `task-pr-round-sync`: two PR rounds of a PR with the conflict mark. The first sync before the triage has a conflict and the route is code. The second sync is clean, the route is reply, and the factory pushes. Then merge.
   - `task-spec-translation`: the translation of spec v2 fails and the review continues. Then merge.
   - `task-cancel`: a cancel during the code step.
 - A scenario can set `patches`. The record script fails when the history has no marker of each listed patch.

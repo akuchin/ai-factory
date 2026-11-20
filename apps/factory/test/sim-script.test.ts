@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SimulatedAgent } from '../src/agent/simulated';
 import { formatSimScript, parseSimScript, type SimKey, type SimScript, simOutcome } from '../src/agent/sim-script';
-import { simulatedReviewIds } from '../src/github/simulated-pr';
+import { simulatedMergeState, simulatedReviewIds } from '../src/github/simulated-pr';
 import { simulatedCheck } from '../src/runner/simulated-responder';
 import { SimulatedRunner } from '../src/runner/simulated';
 import { defaultPipeline } from './helpers/defaults';
@@ -48,6 +48,7 @@ describe('parseSimScript', () => {
       qa: ['approve', 'changes'],
       check: ['ok', 'fail'],
       pr: ['none', 'prreview', 'prspec', 'prreply'],
+      merge: ['clean', 'dirty'],
     };
     for (const [key, outcomes] of Object.entries(all)) {
       for (const o of outcomes) expect(script(block(`${key}: ${o}`))).toEqual({ [key]: [o] });
@@ -101,6 +102,7 @@ describe('parseSimScript', () => {
       'sim:prreview': { pr: ['prreview'] },
       'sim:prspec': { pr: ['prspec'] },
       'sim:prreply': { pr: ['prreply'] },
+      'sim:conflict': { merge: ['dirty'] },
     };
     for (const [marker, want] of Object.entries(forms)) {
       const got = script(`text ${marker}.`);
@@ -215,5 +217,12 @@ describe('the source files (R11)', () => {
         !f.endsWith('agent/sim-script.ts') && /\/[^/\n*][^/\n]*sim:[^/\n]*\/[a-z]*[.,;)]/.test(readFileSync(f, 'utf8')),
     );
     expect(bad).toEqual([]);
+  });
+
+  it('sim:conflict gives a dirty merge state; no marker and a bad script give clean', () => {
+    expect(simulatedMergeState('Do it. sim:conflict')).toBe('dirty');
+    expect(simulatedMergeState(block('merge: dirty'))).toBe('dirty');
+    expect(simulatedMergeState('Do it.')).toBe('clean');
+    expect(simulatedMergeState(`sim:conflict ${block('merge: maybe')}`)).toBe('clean');
   });
 });

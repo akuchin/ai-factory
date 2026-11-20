@@ -226,6 +226,12 @@ pipeline:
   maxFixRounds: 3
   maxSpecChanges: 3
   maxPrRounds: 3
+  # The code runs that resolve a merge conflict with the base branch before the push of a usual task.
+  # A story of an epic uses epic.maxConflictRounds.
+  maxConflictRounds: 2
+  # The conflict round of a PR that waits in pr_ready. button: a person clicks "Resolve conflicts".
+  # auto: the factory starts the round when it sees the conflict.
+  prConflict: button
   # After a close with no merge, the task waits this number of days for a reopen.
   prClosedDays: 14
   # The project check after each successful code run. No "run": no check.
@@ -266,6 +272,7 @@ pipelineLimits:
   maxFixRounds: null
   maxSpecChanges: null
   maxPrRounds: null
+  maxConflictRounds: null
   check: { maxMinutes: null }
   prepare: { maxMinutes: null }
   steps:

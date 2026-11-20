@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { type PipelineCheck, type PipelineStep, resolveStep, ZERO_USAGE } from '@ai-factory/shared';
-import { type Agent, type AgentInput, type AgentResult, agentTraits } from '../agent/types';
+import { type PipelineCheck, type PipelineStep, type ResolvedStep, resolveStep, ZERO_USAGE } from '@ai-factory/shared';
+import { type Agent, type AgentInput, type AgentResult, agentTraits, SYNC_STEP } from '../agent/types';
 import { STOPPED_RUN_ERROR } from '../db/store';
 import { branchOf } from '../domain/branches';
 import { type Redactor, RunEventLog, runLogPath } from '../events/log';
@@ -299,6 +299,138 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
       evidence: readEvidence(deps, result, step.role),
     });
     return stepResult(step, result, saved, attempt.checkResult);
+  } finally {
+    control.dispose();
+  }
+}
+
+/**
+ * The check of the merge commits of the sync before a push: setup, prepare, and the check in one workspace, with the
+ * agent of the code step in its no-agent mode. The run shows on the task page as the step "sync". It does not throw
+ * for a failed prepare or check: they are blocking findings of the result.
+ */
+export async function runCheckOnly(
+  deps: Deps,
+  input: { taskId: number; step: ResolvedStep; check: PipelineCheck; round: number; prRound: number },
+): Promise<CheckResult> {
+  const { config, store, agents, redactor } = deps;
+  const ctx = Context.current();
+  const { taskId, round } = input;
+  const step: ResolvedStep = { ...input.step, name: SYNC_STEP };
+  const task = await requireTask(store, taskId);
+  const repo = repoOf(config, task.repo);
+  const agent = agents[step.agent];
+  if (!agent) throw ApplicationFailure.nonRetryable(`The agent "${step.agent}" does not exist.`);
+  if (!agentTraits(agent).usesRepository) {
+    log('sync', `task ${taskId}: the agent ${agent.id} has no repository. The factory skips the check of the merge.`);
+    return { passed: true, findings: [] };
+  }
+
+  closeInterruptedLogs(await store.markInterrupted(taskId, SYNC_STEP), redactor);
+  const previousOutcomes = await store.previousOutcomes(taskId, SYNC_STEP);
+  const issue = await taskIssue(deps, repo, task);
+  const runId = randomUUID();
+  const logPath = runLogPath(config.dataDir, taskId, runId);
+  const events = new RunEventLog(logPath, taskId, runId, redactor);
+  const attemptNumber = previousOutcomes.length + 1;
+  await store.startRun({
+    id: runId,
+    taskId,
+    step: SYNC_STEP,
+    role: step.role,
+    round,
+    prRound: input.prRound,
+    attempt: attemptNumber,
+    agent: agent.id,
+    modelTier: step.model,
+    model: null,
+    issueSnapshot: issue,
+    logPath,
+  });
+
+  const started = Date.now();
+  const control = startControl(ctx, step, events, runId);
+  const { emit } = control;
+  try {
+    const base = { taskId, runId, step, round, attempt: attemptNumber, previousOutcomes, issue };
+    const run: RunContext = {
+      input: { taskId, step, round, prRound: input.prRound, findings: [] },
+      task,
+      repo,
+      agent,
+      base,
+      modelTier: step.model,
+      model: null,
+    };
+    let attempt: Omit<RunAttempt, 'baseSha'> = { result: null, checkResult: null, error: null };
+    try {
+      const repository = await prepareRepository(deps, repo, task, emit);
+      const secrets = loadSecrets(deps, repo, step, agent, emit);
+      const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
+      attempt = await withRunnerSlot(deps, ctx, run, control, async (runner) => {
+        await store.setRunRunner(runId, runner.name);
+        emit('factory', { type: 'log', level: 'info', text: 'The check of the merge with the base branch. No agent.' });
+        const environment = repo.environment ? config.environments[repo.environment] : undefined;
+        return executeInWorkspace({
+          runner,
+          spec: {
+            taskId,
+            runId,
+            image: environment?.image ?? agent.defaultImage,
+            env: {},
+            volumes: environment?.volumes ?? [],
+            docker: environment?.docker ?? false,
+          },
+          agentInput: {
+            ...base,
+            checkpoint: null,
+            findings: [],
+            spec: null,
+            comments: [],
+            problem: null,
+            specBase: null,
+            instruction: null,
+            check: { script: input.check.script },
+            prepare,
+            secrets,
+            repository,
+            checkOnly: true,
+          },
+          agent,
+          check: input.check,
+          control,
+          baseSha: repository.baseSha,
+          branch: branchOf(task),
+        });
+      });
+    } catch (error) {
+      attempt = { ...attempt, error };
+    }
+    control.stopTimeLimit();
+
+    const finish = makeFinish(store, runId, control, Date.now() - started, undefined);
+    const verdict = await classifyAbort(step, control, attempt.error, attempt.result, finish);
+    const blocking = (title: string, detail: string): CheckResult => ({
+      passed: false,
+      findings: [{ source: 'check', severity: 'blocking', title, detail }],
+    });
+    // classifyAbort already wrote the end of the run.
+    if ('done' in verdict)
+      return blocking('The check of the merge did not finish', verdict.done.error ?? verdict.done.summary);
+    const { result } = verdict;
+    const checked =
+      result.outcome !== 'succeeded'
+        ? blocking('The prepare script failed', result.error ?? result.summary)
+        : (attempt.checkResult ?? { passed: true, findings: [] });
+    const state = checked.passed ? 'succeeded' : 'failed';
+    await finish(state, state, {
+      summary: checked.passed
+        ? 'The check passed on the merge with the base branch.'
+        : 'The check failed on the merge.',
+      ...(checked.passed ? {} : { error: checked.findings[0]?.title }),
+      findings: checked.findings,
+    });
+    return checked;
   } finally {
     control.dispose();
   }

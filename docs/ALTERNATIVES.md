@@ -553,3 +553,19 @@ Date: 2026-11-20. The selected design is in "Story specs stay in the factory" in
 
 - Commit each story spec always (the old behaviour). Not selected: the files are not read or approved by a person, and they fill the final PR of a large epic.
 - Commit the story specs to one folder of the epic. Not selected: they are still files that nobody approved, and the plan already has the content.
+
+## Sync of a task branch with the base branch
+
+Date: 2026-11-20. The selected design is in "Sync with the base branch before each push" in `docs/DECISIONS.md`.
+
+- A rebase of the task branch on the base branch. Not selected: it rewrites the commits of an open PR, the review threads become outdated, and the push needs `--force`. This conflicts with `pushed_sha` and `--force-with-lease`.
+- A sync only before the code step. Not selected: the base branch changes during the fix rounds and the review, so the PR can still have a conflict when it opens.
+- A code run for each sync. Not selected: an agent run costs money and time, and the factory can do a clean merge itself.
+
+
+## Route of a conflict review
+
+Date: 2026-11-20. The selected design is in "Route of a conflict review" in `docs/DECISIONS.md`.
+
+- A conflict kind in the triage only. Not selected: the triage cannot know the result of the merge and of the check, and a reply with no push leaves the conflict on GitHub.
+- The rule in the default role text of the triage. Not selected: a project can replace the role text, and then the rule would be lost.

@@ -19,7 +19,7 @@ import {
 } from '@ai-factory/shared';
 import { SimulatedAgent } from '../../src/agent/simulated';
 import type { IssueSnapshot } from '../../src/domain/issue';
-import type { TriageResult } from '../../src/domain/pr';
+import type { PrRoundSync, TriageResult } from '../../src/domain/pr';
 import type { Agent, AgentContext, AgentInput, AgentResult } from '../../src/agent/types';
 import { loadConfig } from '../../src/config';
 import { Redactor, runLogPath } from '../../src/events/log';
@@ -176,6 +176,7 @@ function memoryStore(
   const prRounds: PrRoundDto[] = [];
   const triages: { prRound: number; triage: TriageResult; route: PrRoute }[] = [];
   const replied: number[] = [];
+  const roundSyncs = new Map<number, PrRoundSync>();
   const impl = fakeStore({
     pushedSha: async (_id, repo) => pushed.get(repo ?? '') ?? null,
     setPushedSha: async (_id, repo, sha) => void pushed.set(repo ?? '', sha),
@@ -202,8 +203,10 @@ function memoryStore(
             earlier: c.earlier,
             ...mark(c),
           })),
+        ...(roundSyncs.has(prRound) ? { sync: roundSyncs.get(prRound) } : {}),
       };
     },
+    setPrRoundSync: async (_id, prRound, sync) => void roundSyncs.set(prRound, sync),
     saveTriage: async (_id, prRound, _run, triage, route) => {
       triages.push({ prRound, triage, route });
       const info = prRounds.find((x) => x.prRound === prRound);
@@ -271,6 +274,9 @@ function memoryStore(
       branches.push({ branch, head });
     },
     notify: async () => undefined,
+    setPrConflict: async (_id: number, base: string | null) => {
+      task.prConflictBase = base;
+    },
     setRunnerBusy: async () => undefined,
   });
   const store = asStore(
@@ -303,6 +309,7 @@ function memoryStore(
     pushed,
     prReviews,
     prRounds,
+    roundSyncs,
     triages,
     replied,
   };

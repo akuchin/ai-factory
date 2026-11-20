@@ -1,8 +1,9 @@
 import { runAgentStep } from './agent-step';
 import type { Deps, StepInput } from './deps';
+import { syncTaskBranch } from './sync';
 import { translateSpec } from './translate';
-import { startPrRound } from './pr-review';
-import { answerPrRound, openPullRequest } from './pull-request';
+import { savePrRoundSync, startPrRound } from './pr-review';
+import { answerPrRound, finishConflictRound, openPullRequest } from './pull-request';
 import { acceptRecommended, commitSpec, loadPipeline, recordDecision, recordState } from './task';
 import {
   cleanupEpic,
@@ -30,10 +31,13 @@ export function createActivities(deps: Deps) {
     acceptRecommended: (input: Parameters<typeof acceptRecommended>[1]) => acceptRecommended(deps, input),
     recordDecision: (input: Parameters<typeof recordDecision>[1]) => recordDecision(deps, input),
     openPullRequest: (input: Parameters<typeof openPullRequest>[1]) => openPullRequest(deps, input),
+    finishConflictRound: (input: Parameters<typeof finishConflictRound>[1]) => finishConflictRound(deps, input),
     startPrRound: (input: Parameters<typeof startPrRound>[1]) => startPrRound(deps, input),
+    savePrRoundSync: (input: Parameters<typeof savePrRoundSync>[1]) => savePrRoundSync(deps, input),
     answerPrRound: (input: Parameters<typeof answerPrRound>[1]) => answerPrRound(deps, input),
     translateSpec: (input: Parameters<typeof translateSpec>[1]) => translateSpec(deps, input),
     runAgentStep: (input: StepInput) => runAgentStep(deps, input),
+    syncTaskBranch: (input: Parameters<typeof syncTaskBranch>[1]) => syncTaskBranch(deps, input),
     startEpic: (input: Parameters<typeof startEpic>[1]) => startEpic(deps, input),
     syncEpic: (input: Parameters<typeof syncEpic>[1]) => syncEpic(deps, input),
     mergeStory: (input: Parameters<typeof mergeStory>[1]) => mergeStory(deps, input),

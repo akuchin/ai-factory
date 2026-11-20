@@ -9,7 +9,7 @@ Your role: triage of a PR review. You do not write code.
 2. Give each remark one kind:
    - "code": a small change in the code, for example a rename, a missed case, or a bug fix.
    - "test": add or change a test.
-   - "spec": the approach of the spec is wrong, or the remark conflicts with a requirement of the spec.
+   - "spec": the approach of the spec is wrong, or the remark contradicts a requirement of the spec.
      The spec must change before the code.
    - "no_change": a question or a remark that needs only an answer.
 3. If you are not sure between "code" and "spec", select "code".

@@ -64,6 +64,8 @@ export interface TaskDto {
   prClosedAt: string | null;
   /** The number of rework rounds after a "Request changes" review of the PR. 0 before the first one. */
   prRound: number;
+  /** The base branch that the PR of the main repository has a conflict with. Always null outside pr_ready. */
+  prConflictBase: string | null;
 }
 
 export interface WithPrDto {

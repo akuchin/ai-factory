@@ -42,6 +42,26 @@ function setup(o: { latest?: number; questions?: boolean; comments?: number; spe
 const t = (state: TaskState, o = {}) => taskRow({ state, ...o });
 const conflict = (error: string) => ({ ok: false, kind: 'conflict', error });
 
+describe('resolveConflicts', () => {
+  it('R12: sends the signal of a person only for a usual task in pr_ready with a mark', async () => {
+    const s = setup();
+    const ok = { kind: 'task', prConflictBase: 'main' };
+    expect(await s.commands.resolveConflicts(t('coding', ok))).toMatchObject({ kind: 'conflict' });
+    expect(await s.commands.resolveConflicts(t('pr_ready', { ...ok, prConflictBase: null }))).toMatchObject({
+      kind: 'conflict',
+    });
+    expect(await s.commands.resolveConflicts(t('pr_ready', { ...ok, kind: 'epic' }))).toMatchObject({
+      kind: 'conflict',
+    });
+    expect(await s.commands.resolveConflicts(t('pr_ready', { ...ok, kind: 'story' }))).toMatchObject({
+      kind: 'conflict',
+    });
+    expect(s.sent).toEqual([]);
+    expect(await s.commands.resolveConflicts(t('pr_ready', ok))).toEqual({ ok: true });
+    expect(s.sent).toEqual([{ name: 'resolveConflict', arg: { source: 'person' } }]);
+  });
+});
+
 describe('stop, retry, cancel', () => {
   it('send the signal in an allowed state', async () => {
     const s = setup();

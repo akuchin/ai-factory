@@ -86,6 +86,10 @@ export interface Pipeline {
   maxPrRounds?: number;
   /** After a close with no merge, the task waits this number of days for a reopen. A task from before has no value. */
   prClosedDays?: number;
+  /** The conflict rounds before the push of a usual task. A task from before has no value. */
+  maxConflictRounds?: number;
+  /** A task from before has no value. The workflow and the dashboard treat each value other than "auto" as "button". */
+  prConflict?: PrConflictMode;
   check: PipelineCheck | null;
   /**
    * The preparation of the workspace. The factory runs it in each run after the repositories are ready
@@ -115,6 +119,9 @@ export interface EpicSettings {
   /** false: only the plan of the epic goes to the repository. A story spec stays in the database. */
   commitStorySpecs: boolean;
 }
+
+export const PR_CONFLICT_MODES = ['button', 'auto'] as const;
+export type PrConflictMode = (typeof PR_CONFLICT_MODES)[number];
 
 export const STORY_PR_MODES = ['on_problem', 'always'] as const;
 export type StoryPrMode = (typeof STORY_PR_MODES)[number];
@@ -162,7 +169,16 @@ export type ResolvedStep = PipelineStep & { model: ModelTier };
 export interface ResolvedPipeline
   extends Omit<
     Pipeline,
-    'spec' | 'code' | 'checks' | 'triage' | 'plan' | 'epic' | 'questionTimeoutMinutes' | 'maxPrRounds' | 'prClosedDays'
+    | 'spec'
+    | 'code'
+    | 'checks'
+    | 'triage'
+    | 'plan'
+    | 'epic'
+    | 'questionTimeoutMinutes'
+    | 'maxPrRounds'
+    | 'prClosedDays'
+    | 'maxConflictRounds'
   > {
   spec: ResolvedStep;
   code: ResolvedStep;
@@ -173,6 +189,7 @@ export interface ResolvedPipeline
   questionTimeoutMinutes: number;
   maxPrRounds: number;
   prClosedDays: number;
+  maxConflictRounds: number;
 }
 
 export const resolveStep = (s: PipelineStep): ResolvedStep => ({ ...s, model: s.model ?? LEGACY_PIPELINE.model });
@@ -197,6 +214,7 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
     questionTimeoutMinutes: p.questionTimeoutMinutes ?? LEGACY_PIPELINE.questionTimeoutMinutes,
     maxPrRounds: p.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds,
     prClosedDays: p.prClosedDays ?? LEGACY_PIPELINE.prClosedDays,
+    maxConflictRounds: p.maxConflictRounds ?? LEGACY_PIPELINE.epic.maxConflictRounds,
   };
 }
 

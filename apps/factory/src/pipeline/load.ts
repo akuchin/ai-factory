@@ -108,6 +108,8 @@ export function toPipeline(
     maxSpecChanges: m.maxSpecChanges,
     maxPrRounds: m.maxPrRounds,
     prClosedDays: m.prClosedDays,
+    maxConflictRounds: m.maxConflictRounds,
+    prConflict: m.prConflict,
     ...scripts,
     source,
   };

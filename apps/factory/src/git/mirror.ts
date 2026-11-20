@@ -7,6 +7,18 @@ import { type GitHubAuth, GitHubTokens } from '../github/auth';
 
 export const originRef = (branch: string) => `refs/remotes/origin/${branch}`;
 
+/** stdout of "git merge-tree --write-tree --name-only" with exit code 1: the tree, the files, an empty line, the messages. */
+function conflictFiles(stdout: string): string[] {
+  return (stdout.split('\n\n')[0] ?? '').split('\n').slice(1).filter(Boolean);
+}
+
+/** `base`: the commit of the base ref at the sync. */
+export type SyncResult = { base: string } & (
+  | { result: 'up_to_date' }
+  | { result: 'merged'; sha: string }
+  | { result: 'conflict'; files: string[] }
+);
+
 export interface MirrorRepo {
   repo: string;
   auth: GitHubAuth;
@@ -178,8 +190,7 @@ export class GitMirror {
         tree = out.split('\n')[0] ?? '';
       } catch (err) {
         if (err instanceof GitError && err.exitCode === 1) {
-          // stdout: the tree, the conflicted files, an empty line, and the messages.
-          const files = (err.stdout.split('\n\n')[0] ?? '').split('\n').slice(1).filter(Boolean);
+          const files = conflictFiles(err.stdout);
           return { conflict: `a merge conflict in ${files.slice(0, 5).join(', ') || 'some files'}` };
         }
         throw err;
@@ -194,6 +205,63 @@ export class GitMirror {
       const sha = await this.git(dir, ['commit-tree', tree, ...parents, '-F', '-'], who, `${c.message}\n`);
       return { sha };
     });
+  }
+
+  /**
+   * Merges the base ref into the task branch with a merge commit: the old tip is the first parent, the base the second.
+   * It never rebases, and it moves only refs/heads/<branch>. `dryRun` moves no ref: the caller first checks each
+   * repository of the task for a conflict.
+   * A tip that is already a merge commit with this message and the current base as second parent gives "merged"
+   * again: a retry of the activity after the ref moved must not skip the check of the merge.
+   */
+  syncWithBase(
+    repo: string,
+    c: { baseRef: string; branch: string; message: string; author: { name: string; email: string }; dryRun?: boolean },
+  ): Promise<SyncResult> {
+    return this.serial(repo, async () => {
+      const dir = this.path(repo);
+      const ref = `refs/heads/${c.branch}`;
+      const base = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
+      const tip = await this.git(dir, ['rev-parse', '--verify', ref]);
+      if (await this.isAncestor(dir, base, tip)) {
+        const [parents, message] = await Promise.all([
+          this.git(dir, ['rev-list', '--parents', '-n', '1', tip]),
+          this.git(dir, ['log', '-1', '--format=%B', tip]),
+        ]);
+        const ids = parents.split(' ').slice(1);
+        if (ids.length === 2 && ids[1] === base && message === c.message.trim())
+          return { result: 'merged', sha: tip, base };
+        return { result: 'up_to_date', base };
+      }
+      let tree: string;
+      try {
+        const out = await this.git(dir, ['merge-tree', '--write-tree', '--name-only', tip, base]);
+        tree = out.split('\n')[0] ?? '';
+      } catch (err) {
+        if (err instanceof GitError && err.exitCode === 1)
+          return { result: 'conflict', files: conflictFiles(err.stdout), base };
+        throw err;
+      }
+      const who = {
+        GIT_AUTHOR_NAME: c.author.name,
+        GIT_AUTHOR_EMAIL: c.author.email,
+        GIT_COMMITTER_NAME: c.author.name,
+        GIT_COMMITTER_EMAIL: c.author.email,
+      };
+      const sha = await this.git(dir, ['commit-tree', tree, '-p', tip, '-p', base, '-F', '-'], who, `${c.message}\n`);
+      if (!c.dryRun) await this.git(dir, ['update-ref', ref, sha, tip]);
+      return { result: 'merged', sha, base };
+    });
+  }
+
+  private async isAncestor(dir: string, a: string, b: string): Promise<boolean> {
+    try {
+      await this.git(dir, ['merge-base', '--is-ancestor', a, b]);
+      return true;
+    } catch (err) {
+      if (err instanceof GitError && err.exitCode === 1) return false;
+      throw err;
+    }
   }
 
   /**

@@ -3,7 +3,8 @@ import { prRoute, routeOverride } from '@ai-factory/shared';
 import { TriageFile } from '../src/agent/container-agent';
 import { prRoundComment } from '../src/github/pr';
 import { simulatedPrRound } from '../src/github/simulated-pr';
-import { prTestCases } from '../src/temporal/pr-review';
+import { prRoundSync, prTestCases, savePrRoundSync, startPrRound } from '../src/temporal/pr-review';
+import type { Deps } from '../src/temporal/deps';
 import { SimulatedAgent } from '../src/agent/simulated';
 import { activityEnv, recordingGitHub } from './helpers/activities-env';
 import { defaultPipeline } from './helpers/defaults';
@@ -83,6 +84,89 @@ describe('the triage step', () => {
     expect(saved.triage.threads[1]!.reply).toContain('No change');
     const events = e.events(e.runs.find((x) => x.step === 'triage')!.id);
     expect(events.some((ev) => String(ev.text ?? '').includes('not in the review'))).toBe(false);
+  });
+
+  describe('a conflict remark with the sync before the triage', () => {
+    const conflictRound = async () => {
+      const e = await open('sim:prreply');
+      e.prReviews[0]!.body = 'Please resolve the conflicts with main.';
+      e.prReviews[0]!.comments = [];
+      return e;
+    };
+    const sync = (result: 'merged' | 'no_new_commits' | 'conflict') => ({
+      result,
+      note: 'n',
+      check: 'none' as const,
+      repos: [],
+    });
+    const route = async (e: Awaited<ReturnType<typeof conflictRound>>) =>
+      (await e.run({ taskId: 1, step: triageStep(), round: 0, prRound: 1, findings: [] })).prRoute;
+
+    it('R6: "conflict" gives "code"', async () => {
+      const e = await conflictRound();
+      e.roundSyncs.set(1, sync('conflict'));
+      expect(await route(e)).toBe('code');
+      expect(e.triages[0]!.triage.reviews.map((x) => x.kind)).toEqual(['code']);
+    });
+
+    it('R6: "merged" and "no_new_commits" give "no_change" and the route "reply"', async () => {
+      for (const r of ['merged', 'no_new_commits'] as const) {
+        const e = await conflictRound();
+        e.roundSyncs.set(1, sync(r));
+        expect(await route(e)).toBe('reply');
+        env?.cleanup();
+      }
+      env = null;
+    });
+  });
+
+  it('R5: maps the sync result to the format of pr-review.json and saves it with the round', async () => {
+    const saved: unknown[] = [];
+    const deps = { store: { setPrRoundSync: async (...a: unknown[]) => void saved.push(a) } } as unknown as Deps;
+    await savePrRoundSync(deps, {
+      taskId: 1,
+      prRound: 2,
+      sync: {
+        result: 'merged',
+        note: 'Merged main with no conflict. The check failed.',
+        check: { passed: false, findings: [] },
+        repos: [{ repo: 'o/r', baseBranch: 'main', baseSha: 'a'.repeat(40), conflictFiles: [] }],
+      },
+    });
+    expect(saved).toEqual([
+      [
+        1,
+        2,
+        {
+          result: 'merged',
+          note: 'Merged main with no conflict. The check failed.',
+          check: 'failed',
+          repos: [{ repo: 'o/r', baseBranch: 'main', files: [] }],
+        },
+      ],
+    ]);
+    expect(
+      prRoundSync({
+        result: 'up_to_date',
+        note: 'x',
+        check: null,
+        repos: [{ repo: 'o/r', baseBranch: 'main', baseSha: 'b', conflictFiles: ['a.ts'] }],
+      }),
+    ).toMatchObject({ result: 'no_new_commits', check: 'none', repos: [{ files: ['a.ts'] }] });
+  });
+
+  it('R3: startPrRound returns the conflict mark of the task', async () => {
+    const mark = async (prConflictBase: string | null) => {
+      const store = {
+        getTask: async () => ({ id: 1, prNumber: null, prConflictBase }),
+        lastIssueBody: async () => 'sim:prreply',
+        startPrRound: async () => undefined,
+      };
+      const deps = { store, config: {}, github: {} } as unknown as Deps;
+      return (await startPrRound(deps, { taskId: 1, prRound: 1, reviewIds: [] })).conflictMark;
+    };
+    expect(await mark(null)).toBe(false);
+    expect(await mark('c'.repeat(40))).toBe(true);
   });
 
   const WARNING = 'The triage file has IDs that are not in the review: 7, 9. The factory ignores them.';
@@ -191,7 +275,12 @@ describe('answerPrRound', () => {
 
   const ready = async (end: { open: boolean; mergedAt: Date | null; closedAt: Date | null }) => {
     const rec = recordingGitHub({ created: false });
-    const e = await activityEnv({ github: { ...rec.github, pullRequestEnd: async () => end } });
+    const e = await activityEnv({
+      github: {
+        ...rec.github,
+        pullRequestEnd: async () => ({ mergeable: true, mergeableState: 'clean', baseRef: 'main', ...end }),
+      },
+    });
     env = e;
     e.task.prNumber = 7;
     e.prReviews.push({

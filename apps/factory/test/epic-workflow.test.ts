@@ -146,6 +146,9 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
         }
         return { conflict: null };
       },
+      async syncTaskBranch() {
+        return { result: 'up_to_date', note: 'The base branch has no new commits.', check: null, repos: [] };
+      },
       async openPullRequest(i: { taskId: number }) {
         prsOpened.push(i.taskId);
         return { note: 'pr' };
@@ -305,6 +308,8 @@ describe('epic workflow', () => {
     const codes = r.calls.filter((c) => c.step.role === 'code');
     expect(codes).toHaveLength(2);
     expect(codes[1]?.instruction).toContain('cannot merge into the base branch');
+    expect(codes[1]?.instruction).toContain('git merge origin/<base>');
+    expect(codes[1]?.instruction).toContain('Keep the behavior of the spec and of the merged stories.');
     expect(r.order).toEqual(['a']);
   }, 60_000);
 

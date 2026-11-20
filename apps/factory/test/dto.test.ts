@@ -16,4 +16,10 @@ describe('toTaskDto', () => {
     expect(toTaskDto(taskRow()).storyPlan).toBeNull();
     expect(toTaskDto(taskRow({ kind: 'epic' })).storyPlan).toBeNull();
   });
+
+  it('sends the conflict mark only in pr_ready', () => {
+    expect(toTaskDto(taskRow({ state: 'pr_ready', prConflictBase: 'main' })).prConflictBase).toBe('main');
+    expect(toTaskDto(taskRow({ state: 'merged', prConflictBase: 'main' })).prConflictBase).toBeNull();
+    expect(toTaskDto(taskRow({ state: 'pr_closed', prConflictBase: 'main' })).prConflictBase).toBeNull();
+  });
 });

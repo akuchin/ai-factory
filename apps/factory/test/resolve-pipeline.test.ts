@@ -43,12 +43,19 @@ describe('resolvePipeline', () => {
       questionTimeoutMinutes: undefined,
       maxPrRounds: undefined,
       prClosedDays: undefined,
+      maxConflictRounds: undefined,
     });
-    expect([r.questionTimeoutMinutes, r.maxPrRounds, r.prClosedDays]).toEqual([
+    expect([r.questionTimeoutMinutes, r.maxPrRounds, r.prClosedDays, r.maxConflictRounds]).toEqual([
       LEGACY_PIPELINE.questionTimeoutMinutes,
       LEGACY_PIPELINE.maxPrRounds,
       LEGACY_PIPELINE.prClosedDays,
+      LEGACY_PIPELINE.epic.maxConflictRounds,
     ]);
+  });
+
+  it('R2: keeps prConflict as it is, also with no value', () => {
+    expect(resolvePipeline({ ...full(), prConflict: 'auto' }).prConflict).toBe('auto');
+    expect(resolvePipeline({ ...full(), prConflict: undefined }).prConflict).toBeUndefined();
   });
 
   it('sets the model of each step', () => {

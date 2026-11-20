@@ -62,7 +62,7 @@ repositories:
 
 | Key | Meaning |
 |---|---|
-| `maxFixRounds`, `maxSpecChanges`, `maxPrRounds` | The highest round limits. |
+| `maxFixRounds`, `maxSpecChanges`, `maxPrRounds`, `maxConflictRounds` | The highest round limits. |
 | `check.maxMinutes`, `prepare.maxMinutes` | The highest time limits of the scripts. |
 | `steps.<step>.maxMinutes`, `steps.<step>.maxCostUsd` | The highest time and cost limits of one run of the step. |
 | `epic.maxParallelStories`, `epic.maxConflictRounds` | The highest settings of an epic. |
@@ -88,6 +88,8 @@ repositories:
 | `maxFixRounds` | An integer from 0 to 10 | `3` | The maximum number of fix rounds. A fix round is one more code run after a blocking finding. See [Round limits](#round-limits). |
 | `maxSpecChanges` | An integer from 0 to 10 | `3` | The maximum number of spec changes after the code agent reports a blocking problem in the spec. After the last change, only **Continue** or **Cancel** is possible. |
 | `maxPrRounds` | An integer from 0 to 10 | `3` | The maximum number of PR rounds. A PR round starts after a "Request changes" review of the PR. See [PR rounds](#pr-rounds). |
+| `maxConflictRounds` | An integer from 0 to 5 | `2` | The maximum number of conflict rounds before one push of a usual task. A story of an epic uses `epic.maxConflictRounds`. See [Sync with the base branch](#sync-with-the-base-branch). |
+| `prConflict` | `button`, `auto` | `button` | The conflict round of a PR that waits in `pr_ready`. `button`: a person clicks **Resolve conflicts**. `auto`: the factory starts the round when it sees the conflict. See [Sync with the base branch](#sync-with-the-base-branch). |
 | `prClosedDays` | An integer from 1 to 90 | `14` | After a close of the PR with no merge, the task waits this number of days for a reopen. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
 | `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
@@ -121,15 +123,49 @@ When the task gets to `maxFixRounds` and a blocking finding remains:
 After the PR, the task waits for the merge, the close, or a review with the state **Request changes**.
 
 - A "Request changes" review of a person with the role `OWNER`, `MEMBER`, or `COLLABORATOR` starts a PR round. The factory ignores the reviews of other people.
+- If the task has the conflict mark of the poller (the badge "Conflict with <base>"), the PR round starts with the sync with the base branch, before the triage. The task page shows the step `sync` with its note. The factory saves the result with the PR round, and `pr-review.json` gets the field `sync` (see [Triage of the PR review](#triage-of-the-pr-review)). With no conflict mark, the round has no sync before the triage. A story of an epic has no such sync.
 - First the step `triage` gives each remark (a review text or a thread) a kind: `code`, `test`, `spec`, or `no_change`. See [Triage of the PR review](#triage-of-the-pr-review).
 - Route `code`: the code step gets the review text, the open review threads, and their kinds. The spec does not change. Then review and QA run, with the fix rounds of `maxFixRounds`. The factory pushes to the same branch and PR.
 - Route `spec`: the spec step writes a new spec version first. The rules of `specApproval` apply. Then the code step, review, and QA run as in the route `code`.
+- After a sync before the triage with a conflict, the first code run of the round (route `code` or `spec`) also gets the merge instruction of a conflict round.
 - Route `reply`: no code step and no push. The factory posts the replies of the triage: a thread reply in its thread, and the answer to a review text in the comment of the round, under a quote of the question.
 - After the push or the replies, the factory replies in each thread, writes one comment on the PR, and requests a review again from the reviewer.
 - "Approve" and "Comment" reviews start nothing.
 - A new review at `maxPrRounds` puts the task in `failed`. **Retry** gives one more PR round.
 - A close with no merge: the task goes to `pr_closed`. To continue, reopen the PR in `prClosedDays` and select "Request changes". After this time the task ends.
 - If a person pushed to the task branch, the factory does not push. The task goes to `failed`. **Retry** overwrites the branch. **Cancel** keeps it.
+- Route `reply` after a sync before the triage with a clean merge: the round does not stop at the replies, because the merge commit must get to GitHub. It continues as the conflict round of a waiting PR: the sync again, the check, and the push. The push of the PR round posts the replies. A failed check gives a fix round. The round writes no comment of a conflict round. After "No new commits", the route `reply` has no push, as before.
+- A PR round with a sync before the triage counts once against `maxPrRounds`. A conflict of the sync before the triage does not count against `maxConflictRounds`.
+- A task that was in a PR round before this version has no sync before the triage in that round.
+- The conflict round of a waiting PR (see [Sync with the base branch](#sync-with-the-base-branch)) is not a PR round. It does not count against `maxPrRounds`.
+
+### Sync with the base branch
+
+Before each push of a usual task (the first PR and each PR round), when review and QA have no blocking finding, the factory merges `origin/<base>` into the task branch. It does this in its own Git mirror, with no agent. It never rebases and it does not use `--force` for the sync.
+
+- The sync does each repository of the task that has a task branch: the main repository and each `with` repository.
+- The result is one of these. The task page shows it in the note of the step `sync` and in the note of `pr_ready`:
+  - "The base branch has no new commits": no change.
+  - "Merged <base> with no conflict": a merge commit with two parents (first the old task tip, then the base tip).
+  - "Conflict with <base> in <files>": no repository is merged, and no push occurs. A task with `with` repositories names each repository.
+- A conflict gives a conflict round: one more code run with an instruction to run `git merge origin/<base>`, resolve each conflict, keep the behavior of the spec and of the base branch, run the check, and commit the merge. The instruction contains the note of the sync. Then the factory findings (the check), review, QA, and the sync run again before the push.
+- A conflict round is not a fix round: it does not count against `maxFixRounds`.
+- `maxConflictRounds` limits the conflict rounds before one push. The count starts again at 0 at the first PR, at each PR round, and after a spec change. A conflict at the limit puts the task in `failed` with the step `sync`. **Retry** gives one more conflict round. With `0`, the first conflict puts the task in `failed`.
+- After a merge, if the pipeline has a `check`, the factory runs a check-only run in one workspace: the repository setup, the prepare script (`FACTORY_STEP` is `sync`), and the check. No agent process runs. The run shows on the task page as the step `sync`. With no `check`, the factory pushes the merge commit with no run.
+- A failed check (or a failed prepare script) gives a usual fix round of the code step with the check findings, limited by `maxFixRounds`. Then check, review, QA, and the sync run again before the push. At the limit the task goes to `failed`. **Retry** gives one more fix round.
+- A draft PR at the round limit has no sync.
+- A story of an epic and the final PR of an epic have no sync. They keep their own merge of the epic branch.
+- A task that started before this version continues with no sync until it gets to a push for the first time after the update.
+- A task that pushed a branch with a conflict before the conflict round continues as before until it gets to its next sync after the update.
+
+A PR that waits in `pr_ready` can get a conflict when other PRs merge. The task page then shows the badge "Conflict with <base>". A usual task can get a conflict round of the waiting PR:
+
+- With `prConflict: button`, a person clicks **Resolve conflicts** on the task page. With `prConflict: auto`, the factory starts the round when its poll sees the conflict.
+- The round starts with the sync, with no code run. "No new commits": no push and no comment, and the task waits in `pr_ready` again. A clean merge: the check runs, then the push. A conflict: a conflict round, limited by `maxConflictRounds`. A failed check: a fix round, limited by `maxFixRounds`. After each code run, the factory findings, review, QA, and the sync run again before the push.
+- The round has no spec step and no triage. It is not a PR round.
+- After the push, the factory writes one comment on each pushed PR: the base branch, the short SHA of its merged commit, and the files that had conflicts in the round (or no conflicts). Then it clears the conflict mark. If GitHub still reports a conflict, the next poll sets the mark again.
+- A story of an epic and the final PR of an epic have no such round.
+- A "Request changes" review of a PR with the conflict mark starts a PR round with the sync before the triage (see [PR rounds](#pr-rounds)), not a conflict round.
 
 ### Triage of the PR review
 
@@ -143,6 +179,15 @@ After the PR, the task waits for the merge, the close, or a review with the stat
 - One `spec` remark or more gives the route `spec`. Only `no_change` remarks give the route `reply`. Other rounds use the route `code`.
 - The reviewer can set the route with a line in the text of the review: `factory: spec` or `factory: code`. With `factory: spec`, the triage does not run.
 - A remark that the triage did not classify gets `code`.
+- A remark that asks to resolve a merge conflict is never `spec`. If `pr-review.json` has `sync`, the triage uses it: `conflict` gives `code`, and `merged` or `no_new_commits` gives `no_change` with a reply that the branch merges with no conflict. With no `sync`, the triage runs `git merge-tree` itself.
+- The format of `sync` in `pr-review.json`. `files` lists the conflict files of the repository:
+
+  ```json
+  {"result": "conflict", "note": "conflict with main in a.ts.", "check": "none",
+   "repos": [{"repo": "o/r", "baseBranch": "main", "files": ["a.ts"]}]}
+  ```
+
+  `result` is `merged`, `no_new_commits`, or `conflict`. `check` is `passed`, `failed`, or `none`.
 - The task page and the comment of the round on the PR show the kinds and the route.
 
 ### Epics
@@ -205,7 +250,7 @@ The preparation makes the workspace the same in each run, so the agent does not 
 
 It runs in `/work/repo` in each run of each step (spec, code, review, QA, and triage), after the repositories are ready and before the agent starts:
 
-- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, `triage`, or `plan`. The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, `triage`, `plan`, or `sync` (the check-only run of the [sync with the base branch](#sync-with-the-base-branch)). The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
 - The file `/work/in/with.tsv` lists the checkouts of the `with` repositories, if the task has them.
 - Exit code 0 means that the preparation is done. Another exit code, or the time limit, stops the run: the run fails, and the agent does not start. **Retry** starts the step again.
 - The preparation must not change a file that Git tracks, for example a lock file. Then the run fails with the list of the files. Use the frozen mode of the package manager, for example `npm ci` or `uv sync --frozen`.
@@ -283,6 +328,8 @@ specPath: docs/specs/{issue}-{slug}.md
 maxFixRounds: 3                 # code runs after blocking findings
 maxSpecChanges: 3
 maxPrRounds: 3                  # rounds after a "Request changes" review of the PR
+maxConflictRounds: 2            # code runs that resolve a conflict with the base branch before a push
+prConflict: button              # button: a person starts the conflict round of a waiting PR. auto: the factory.
 prClosedDays: 14                # a closed PR waits this number of days for a reopen
 check:
   run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command

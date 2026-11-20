@@ -36,6 +36,7 @@ import {
 import { errorText } from './error-text';
 import type { Activities, SpecMode, StepInput, StepResult } from './activities';
 import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from './deps';
+import type { SyncRepo, SyncTaskResult } from './sync';
 import {
   baseInput,
   codeInput,
@@ -78,6 +79,8 @@ export type PrEvent =
   | { kind: 'reopened' }
   | { kind: 'review'; reviewIds: number[] };
 export const prEventSignal = defineSignal<[PrEvent]>('prEvent');
+/** The poller sends it for each new conflict mark. The workflow decides with `prConflict` of the task pipeline. */
+export const resolveConflictSignal = defineSignal<[{ source: 'person' | 'poller' }]>('resolveConflict');
 
 const WAITED_PR_EVENTS: Partial<Record<TaskState, PrEvent['kind'][]>> = {
   pr_ready: ['merged', 'closed', 'review'],
@@ -118,6 +121,8 @@ const {
   createFixStory,
   createSyncStory,
   skipStory,
+  finishConflictRound,
+  savePrRoundSync,
 } = proxyActivities<Activities>({
   startToCloseTimeout: '2 minutes',
   retry: { initialInterval: '1s', maximumInterval: '30s', maximumAttempts: 20 },
@@ -136,6 +141,22 @@ const { translateSpec } = proxyActivities<Activities>({
   retry: { maximumAttempts: 1 },
 });
 const EPIC_FINAL_SYNC_PATCH = 'epic-final-sync';
+/** A workflow history from before the sync with the base branch replays with no sync. See docs/PIPELINE.md. */
+const PUSH_SYNC_PATCH = 'task-push-sync';
+/** A workflow history from before the conflict round pushes the branch with the conflict. */
+const PUSH_CONFLICT_PATCH = 'task-push-conflict';
+/** A workflow history from before the conflict round of a waiting PR never leaves followPr() for a conflict. */
+const PR_CONFLICT_ROUND_PATCH = 'pr-conflict-round';
+/** A workflow history from before the sync before the triage starts the triage of a PR with a conflict mark at once. */
+const PR_ROUND_SYNC_PATCH = 'pr-round-sync';
+
+function mergeBaseText(reason: string, keep: string): string {
+  return (
+    `${reason} First merge the base branch into the task branch with "git merge origin/<base>" ` +
+    `(the base is in the prompt) and resolve each conflict. Keep the behavior of the spec and of ${keep}. ` +
+    'Run the check and commit the merge.'
+  );
+}
 
 function agentStep(step: ResolvedStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
@@ -149,6 +170,16 @@ function agentStep(step: ResolvedStep, check: Pipeline['check']) {
     // Retries are only for infrastructure errors. An agent failure is a result, not an error.
     retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },
   }).runAgentStep;
+}
+
+/** The sync can run the check-only run: the same timeouts as a code step with a check. */
+function syncActivity(step: ResolvedStep, check: Pipeline['check']) {
+  return proxyActivities<Activities>({
+    startToCloseTimeout: `${step.maxSeconds + (check?.maxSeconds ?? 0) + 600} seconds`,
+    heartbeatTimeout: '15 seconds',
+    cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+    retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },
+  }).syncTaskBranch;
 }
 
 class TaskCancelled extends Error {}
@@ -195,6 +226,7 @@ function createRuntime(taskId: number) {
     prRound: 0,
     lastReviewId: 0,
     prEvent: null as PrEvent | null,
+    conflictRequest: null as 'person' | 'poller' | null,
   };
 
   setHandler(stopSignal, () => {
@@ -230,6 +262,11 @@ function createRuntime(taskId: number) {
     if (fresh.length && (rt.prEvent === null || rt.prEvent.kind === 'review')) {
       rt.prEvent = { kind: 'review', reviewIds: [...new Set([...pending, ...fresh])] };
     }
+  });
+  setHandler(resolveConflictSignal, ({ source }) => {
+    if (rt.current.state !== 'pr_ready') return;
+    // A later poller request must not hide the click of a person.
+    if (rt.conflictRequest !== 'person') rt.conflictRequest = source;
   });
   setHandler(stateQuery, () => rt.current);
 
@@ -420,13 +457,13 @@ function createRuntime(taskId: number) {
   }
 
   /** A push over the commits of a person waits for "Retry" (overwrite) or "Cancel". */
-  async function publishPr(draft: boolean, findings: Finding[]) {
+  async function publishPr(draft: boolean, findings: Finding[], syncNote: string | null = null) {
     let overwrite = false;
     for (;;) {
       const pr = await guarded('pr', () =>
         openPullRequest({ taskId, draft, findings, prRound: rt.prRound, overwrite }),
       );
-      if (!pr.conflict) return pr;
+      if (!pr.conflict) return syncNote ? { ...pr, note: `${syncNote} ${pr.note}` } : pr;
       await setState('failed', 'pr', { error: pr.conflict });
       await waitRetry();
       overwrite = true;
@@ -437,20 +474,31 @@ function createRuntime(taskId: number) {
    * The task waits for the merge, the close, or a "Request changes" review of the PR.
    * After a close with no merge, it waits prClosedDays for a reopen.
    * `first`: the PR step found the PR merged or closed during a PR round.
+   * `conflictRound`: a usual task also returns for an accepted conflict request (see "prConflict" in docs/PIPELINE.md).
    */
   async function followPr(
     pipeline: ResolvedPipeline,
     note: string,
     first: PrEvent | null,
-  ): Promise<{ end: 'merged' | 'closed' } | { reviewIds: number[] }> {
+    conflictRound = false,
+  ): Promise<{ end: 'merged' | 'closed' } | { reviewIds: number[] } | { conflict: true }> {
     let e = first;
     rt.prEvent = null;
+    rt.conflictRequest = null;
     if (!e) await setState('pr_ready', null, { note });
+    const accepted = () =>
+      conflictRound &&
+      (rt.conflictRequest === 'person' || (rt.conflictRequest === 'poller' && pipeline.prConflict === 'auto'));
     for (;;) {
       if (!e) {
-        await waitFor(() => rt.prEvent !== null);
+        await waitFor(() => rt.prEvent !== null || accepted());
         e = takePrEvent();
         rt.prEvent = null;
+        if (!e) {
+          rt.conflictRequest = null;
+          // patched() must not run in the wait condition.
+          if (patched(PR_CONFLICT_ROUND_PATCH)) return { conflict: true };
+        }
         continue;
       }
       if (e.kind === 'review') return { reviewIds: e.reviewIds };
@@ -529,6 +577,25 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
   // TypeScript narrows `decision` to null in the workflow body: the signal handler sets it.
   const takeDecision = () => decision;
 
+  async function syncBranch(pipeline: ResolvedPipeline) {
+    await setState('coding', 'sync');
+    const synced = await guarded('sync', () =>
+      syncActivity(
+        pipeline.code,
+        pipeline.check,
+      )({
+        taskId,
+        step: pipeline.code,
+        check: pipeline.check,
+        round: rt.round,
+        prRound: rt.prRound,
+      }),
+    );
+    if (rt.cancelRequested) throw new TaskCancelled();
+    await setState('coding', 'sync', { note: synced.note });
+    return synced;
+  }
+
   try {
     await setState('queued', null);
     const pipeline = await w.loadTaskPipeline();
@@ -558,10 +625,18 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     let needSpec = true;
     // The first code run of a PR round gets the review. It keeps it after "Continue" on a blocked run.
     let reviewPending = false;
-    // A story PR that GitHub cannot merge into the epic branch: the next code run merges the epic branch.
+    // A story PR that GitHub cannot merge into the epic branch, or a sync conflict of a usual task: the next code run
+    // merges the base branch.
     let mergeConflict: string | null = null;
     let conflictRounds = 0;
+    // A conflict round of a waiting PR: the cycle starts with the sync and runs no code before it.
+    let syncFirst = false;
+    // A "reply" round after a clean sync before the triage: the push of the PR round posts the replies.
+    let pushReplies = false;
     for (;;) {
+      // Per repository: the base of the last sync and the conflict files of all syncs of the cycle.
+      const conflictCycle = syncFirst ? new Map<string, SyncRepo>() : null;
+      let noPush = false;
       if (needSpec) {
         const { version, by, user } = await w.specStage(specPipeline, specMode);
         await guarded('spec', () => commitSpec({ taskId, version, by, user }));
@@ -572,64 +647,116 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       let allFindings: Finding[] = [];
       let draft = false;
       let changeSpec = false;
+      let syncNote: string | null = null;
+      // The inner loop starts again at each push cycle, so the count starts again at 0.
+      let syncConflicts = 0;
       for (;;) {
-        const code = await runCode(pipeline.code, {
-          findings,
-          instruction: mergeConflict ? joinText(instruction, mergeConflict) : instruction,
-          check: pipeline.check,
-          prReview: reviewPending,
-        });
-        if (code.outcome === 'blocked') {
-          decision = null;
-          await setState('needs_spec_change', 'code', {
-            note:
-              specChanges >= pipeline.maxSpecChanges
-                ? `The spec changed ${specChanges} times. Only "Continue" or "Cancel" is possible.`
-                : 'The agent found a blocking problem in the spec.',
+        const firstSync = syncFirst;
+        if (!syncFirst) {
+          const code = await runCode(pipeline.code, {
+            findings,
+            instruction: mergeConflict ? joinText(instruction, mergeConflict) : instruction,
+            check: pipeline.check,
+            prReview: reviewPending,
           });
-          await waitFor(
-            () => decision !== null && (decision.action === 'continue' || specChanges < pipeline.maxSpecChanges),
-          );
-          const d = takeDecision();
-          if (!d) throw new Error('The spec problem was resolved with no decision.');
-          if (d.action === 'change_spec') specChanges++;
-          await recordDecision({ taskId, action: d.action, instruction: d.instruction, specChanges });
-          if (d.action === 'change_spec') {
-            changeSpec = true;
+          if (code.outcome === 'blocked') {
+            decision = null;
+            await setState('needs_spec_change', 'code', {
+              note:
+                specChanges >= pipeline.maxSpecChanges
+                  ? `The spec changed ${specChanges} times. Only "Continue" or "Cancel" is possible.`
+                  : 'The agent found a blocking problem in the spec.',
+            });
+            await waitFor(
+              () => decision !== null && (decision.action === 'continue' || specChanges < pipeline.maxSpecChanges),
+            );
+            const d = takeDecision();
+            if (!d) throw new Error('The spec problem was resolved with no decision.');
+            if (d.action === 'change_spec') specChanges++;
+            await recordDecision({ taskId, action: d.action, instruction: d.instruction, specChanges });
+            if (d.action === 'change_spec') {
+              changeSpec = true;
+              break;
+            }
+            instruction = [instruction, d.instruction].filter(Boolean).join('\n\n') || null;
+            continue;
+          }
+          reviewPending = false;
+          mergeConflict = null;
+
+          // The factory findings (the check and protected files) come before review and QA.
+          const gate = code.findings.filter((f) => f.severity === 'blocking');
+          if (gate.length > 0) {
+            if (rt.round >= pipeline.maxFixRounds) {
+              const what = code.checkFailed
+                ? 'The check of the project still fails'
+                : 'Blocking findings of the factory remain';
+              await setState('failed', 'code', {
+                error: `${what} at the round limit (${pipeline.maxFixRounds}). "Retry" gives one more fix round.`,
+              });
+              await waitRetry();
+            }
+            findings = gate;
+            rt.round++;
+            continue;
+          }
+
+          const results = await phase(pipeline.checks);
+          allFindings = [...code.findings, ...results.flatMap((r) => r.findings)];
+          const blocking = allFindings.filter((f) => f.severity === 'blocking');
+          if (blocking.length > 0) {
+            if (rt.round >= pipeline.maxFixRounds) {
+              draft = true;
+              // A draft PR has no sync. The note of an earlier sync in this loop is old.
+              syncNote = null;
+              break;
+            }
+            findings = blocking;
+            rt.round++;
+            continue;
+          }
+          if (input.story || !patched(PUSH_SYNC_PATCH)) break;
+        }
+        syncFirst = false;
+        const synced = await syncBranch(pipeline);
+        syncNote = synced.note;
+        if (conflictCycle) {
+          for (const r of synced.repos) {
+            const had = conflictCycle.get(r.repo)?.conflictFiles ?? [];
+            conflictCycle.set(r.repo, { ...r, conflictFiles: [...new Set([...had, ...r.conflictFiles])] });
+          }
+          if (firstSync && synced.result === 'up_to_date' && !pushReplies) {
+            noPush = true;
             break;
           }
-          instruction = [instruction, d.instruction].filter(Boolean).join('\n\n') || null;
-          continue;
         }
-        reviewPending = false;
-        mergeConflict = null;
-
-        // The factory findings (the check and protected files) come before review and QA.
-        const gate = code.findings.filter((f) => f.severity === 'blocking');
-        if (gate.length > 0) {
-          if (rt.round >= pipeline.maxFixRounds) {
-            const what = code.checkFailed
-              ? 'The check of the project still fails'
-              : 'Blocking findings of the factory remain';
-            await setState('failed', 'code', {
-              error: `${what} at the round limit (${pipeline.maxFixRounds}). "Retry" gives one more fix round.`,
+        if (synced.result === 'conflict' && patched(PUSH_CONFLICT_PATCH)) {
+          if (syncConflicts >= pipeline.maxConflictRounds) {
+            await setState('failed', 'sync', {
+              error:
+                `The task branch still has a conflict with the base branch after ${syncConflicts} conflict rounds: ` +
+                `${synced.note} "Retry" gives one more conflict round.`,
             });
             await waitRetry();
           }
-          findings = gate;
-          rt.round++;
+          syncConflicts++;
+          mergeConflict = mergeBaseText(
+            `The task branch has a conflict with the base branch: ${synced.note}`,
+            'the base branch',
+          );
+          findings = [];
           continue;
         }
-
-        const results = await phase(pipeline.checks);
-        allFindings = [...code.findings, ...results.flatMap((r) => r.findings)];
-        const blocking = allFindings.filter((f) => f.severity === 'blocking');
-        if (blocking.length === 0) break;
+        if (!synced.check || synced.check.passed) break;
         if (rt.round >= pipeline.maxFixRounds) {
-          draft = true;
-          break;
+          await setState('failed', 'sync', {
+            error:
+              `The check of the project still fails at the round limit (${pipeline.maxFixRounds}). ` +
+              '"Retry" gives one more fix round.',
+          });
+          await waitRetry();
         }
-        findings = blocking;
+        findings = synced.check.findings.filter((f) => f.severity === 'blocking');
         rt.round++;
       }
       if (changeSpec) {
@@ -649,7 +776,12 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       });
       // A story with no PR: the factory merges its branch. A draft story gets a PR and waits for a person.
       const noPr = input.story && !draft && pipeline.epic.storyPr === 'on_problem';
-      const pr = noPr ? { note: '', ended: undefined } : await w.publishPr(draft, allFindings);
+      const pr =
+        noPr || noPush ? { note: syncNote ?? '', ended: undefined } : await w.publishPr(draft, allFindings, syncNote);
+      if (conflictCycle && !noPush && !pr.ended && !pushReplies) {
+        const repos = [...conflictCycle.values()];
+        await guarded('pr', () => finishConflictRound({ taskId, repos }));
+      }
 
       if (input.story && !draft && !pr.ended) {
         const m = await guarded('merge', () => (noPr ? mergeStoryBranch({ taskId }) : mergeStory({ taskId })));
@@ -666,10 +798,10 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
           await waitRetry();
         }
         conflictRounds++;
-        mergeConflict =
-          `The story cannot merge into the base branch (${m.conflict}). Other stories of the epic ` +
-          'changed the base branch. First merge the base branch into the task branch with "git merge origin/<base>" ' +
-          '(the base is in the prompt) and resolve each conflict. Keep the behavior of the spec and of the merged stories.';
+        mergeConflict = mergeBaseText(
+          `The story cannot merge into the base branch (${m.conflict}). Other stories of the epic changed the base branch.`,
+          'the merged stories',
+        );
         needSpec = false;
         reviewPending = false;
         continue;
@@ -677,24 +809,53 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
 
       let note = pr.note;
       let ended = pr.ended;
-      let route: Exclude<PrRoute, 'reply'>;
+      let route: Exclude<PrRoute, 'reply'> | 'conflict' | 'push_replies';
+      let roundSync: SyncTaskResult | null = null;
+      pushReplies = false;
       for (;;) {
-        const next = await w.followPr(pipeline, note, ended ? { kind: ended } : null);
+        const next = await w.followPr(pipeline, note, ended ? { kind: ended } : null, !input.story);
         if ('end' in next) return result(next.end === 'merged');
+        if ('conflict' in next) {
+          route = 'conflict';
+          break;
+        }
 
         await w.nextPrRound(pipeline, next.reviewIds);
         const reviewIds = next.reviewIds;
         const prRound = rt.prRound;
         const started = await guarded('pr', () => startPrRound({ taskId, prRound, reviewIds }));
+        roundSync = null;
+        if (!input.story && started.conflictMark && patched(PR_ROUND_SYNC_PATCH)) {
+          const sync = await syncBranch(pipeline);
+          roundSync = sync;
+          await guarded('pr', () => savePrRoundSync({ taskId, prRound, sync }));
+        }
         const r = await w.triagePrRound(pipeline, started.override);
         if (r !== 'reply') {
           route = r;
+          break;
+        }
+        if (roundSync?.result === 'merged') {
+          route = 'push_replies';
           break;
         }
         const answered = await guarded('pr', () => answerPrRound({ taskId, prRound }));
         note = answered.note;
         ended = answered.ended;
       }
+      if (route === 'conflict' || route === 'push_replies') {
+        needSpec = false;
+        reviewPending = false;
+        mergeConflict = null;
+        syncFirst = true;
+        pushReplies = route === 'push_replies';
+        continue;
+      }
+      // The sync before the triage does not count against maxConflictRounds: the round counts against maxPrRounds.
+      mergeConflict =
+        roundSync?.result === 'conflict'
+          ? mergeBaseText(`The task branch has a conflict with the base branch: ${roundSync.note}`, 'the base branch')
+          : null;
       needSpec = route === 'spec';
       if (needSpec) specMode = 'pr_feedback';
       reviewPending = true;
@@ -914,6 +1075,8 @@ async function runEpic(
         if (next.end === 'merged') await cleanupEpic({ taskId });
         return { merged: next.end === 'merged', stories: plan.stories.length };
       }
+      // An epic waits with no conflict round, so this does not occur.
+      if ('conflict' in next) continue;
       await w.nextPrRound(pipeline, next.reviewIds);
       const prRound = rt.prRound;
       const reviewIds = next.reviewIds;

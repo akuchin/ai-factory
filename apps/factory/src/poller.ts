@@ -9,10 +9,10 @@ import type { Config } from './config';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
 import type { FollowedPr } from './domain/task';
-import { type GitHubClient, TRUSTED_ASSOCIATIONS } from './github/github';
-import { simulatedReviewIds } from './github/simulated-pr';
+import { type GitHubClient, type PullRequestEnd, TRUSTED_ASSOCIATIONS } from './github/github';
+import { simulatedMergeState, simulatedReviewIds } from './github/simulated-pr';
 import { publishStatus } from './temporal/status';
-import { type PrEvent, prEventSignal, taskWorkflow } from './temporal/workflows';
+import { type PrEvent, prEventSignal, resolveConflictSignal, taskWorkflow } from './temporal/workflows';
 import { errorMessage, log } from './util';
 
 export const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${issue}`;
@@ -27,6 +27,8 @@ export class Poller {
   private readonly noWorkflow = new Set<number>();
   /** The untrusted reviews that the log told about. */
   private readonly untrusted = new Set<number>();
+  /** The tasks that got the conflict signal for their current mark. A new poller sends it again for a saved mark. */
+  private readonly conflictSignaled = new Set<number>();
 
   constructor(
     private readonly holder: ConfigHolder,
@@ -142,7 +144,8 @@ export class Poller {
         const found = await this.prEvent(repo, pr);
         if (!found) continue;
         await this.deliver(pr, found.event);
-        if (found.end) await this.store.setPrEnd(pr.taskId, found.end);
+        if (found.end)
+          await this.store.setPrEnd(pr.taskId, { mergedAt: found.end.mergedAt, closedAt: found.end.closedAt });
         if (found.event.kind !== 'review')
           log('poller', `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId}: ${found.event.kind}`);
       } catch (err) {
@@ -154,13 +157,23 @@ export class Poller {
   private async prEvent(repo: Config['repositories'][number], pr: FollowedPr): Promise<FoundPrEvent | null> {
     if (pr.prNumber === null) {
       if (pr.state !== 'pr_ready') return null;
-      const reviewIds = simulatedReviewIds((await this.store.lastIssueBody(pr.taskId)) ?? '', pr.prReviewId);
+      const body = (await this.store.lastIssueBody(pr.taskId)) ?? '';
+      // A simulated PR has no GitHub data. The poller does not read the default branch, so `main` stands for it.
+      const mergeableState = simulatedMergeState(body);
+      const mark = await this.markConflict(pr, {
+        mergeable: mergeableState === 'clean',
+        mergeableState,
+        baseRef: pr.baseBranch ?? 'main',
+      });
+      await this.requestConflictRound(pr, mark);
+      const reviewIds = simulatedReviewIds(body, pr.prReviewId);
       return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
     }
     const end = await this.github.pullRequestEnd(repo, pr.prNumber);
     if (end.mergedAt) return { event: { kind: 'merged' }, end };
     if (!end.open) return pr.state === 'pr_ready' ? { event: { kind: 'closed' }, end } : null;
     if (pr.state === 'pr_closed') return { event: { kind: 'reopened' }, end: { mergedAt: null, closedAt: null } };
+    if (pr.state === 'pr_ready') await this.requestConflictRound(pr, await this.markConflict(pr, end));
     const fresh = (await this.github.listReviews(repo, pr.prNumber)).filter(
       (r) => r.state === 'CHANGES_REQUESTED' && r.id > (pr.prReviewId ?? 0),
     );
@@ -175,6 +188,43 @@ export class Poller {
     }
     const reviewIds = fresh.filter((r) => TRUSTED_ASSOCIATIONS.includes(r.association)).map((r) => r.id);
     return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
+  }
+
+  /** A failed write does not stop the review check of the same PR. */
+  private async markConflict(pr: FollowedPr, merge: MergeState): Promise<string | null> {
+    const next = nextConflictBase(pr.prConflictBase, merge);
+    if (next === pr.prConflictBase) return next;
+    try {
+      await this.store.setPrConflict(pr.taskId, next);
+    } catch (err) {
+      log(
+        'poller',
+        `PR #${pr.prNumber ?? 'simulated'} of task ${pr.taskId}: cannot save the conflict mark: ${errorMessage(err)}`,
+      );
+    }
+    return next;
+  }
+
+  /**
+   * The poller does not know the pipeline of the task: the workflow decides with `prConflict` and drops the request
+   * in the "button" mode. A failed signal does not stop the review check of the same PR.
+   */
+  private async requestConflictRound(pr: FollowedPr, mark: string | null): Promise<void> {
+    if (mark === null) {
+      this.conflictSignaled.delete(pr.taskId);
+      return;
+    }
+    if (pr.prConflictBase !== null && this.conflictSignaled.has(pr.taskId)) return;
+    this.conflictSignaled.add(pr.taskId);
+    try {
+      await this.temporal.workflow.getHandle(pr.workflowId).signal(resolveConflictSignal, { source: 'poller' });
+    } catch (err) {
+      if (err instanceof WorkflowNotFoundError) return;
+      log(
+        'poller',
+        `PR #${pr.prNumber ?? 'simulated'} of task ${pr.taskId}: cannot send the conflict signal: ${errorMessage(err)}`,
+      );
+    }
   }
 
   /**
@@ -208,6 +258,15 @@ export class Poller {
 }
 
 type FoundPrEvent = { event: PrEvent; end?: { mergedAt: Date | null; closedAt: Date | null } };
+
+type MergeState = Pick<PullRequestEnd, 'mergeable' | 'mergeableState' | 'baseRef'>;
+
+/** GitHub gives `mergeable: null` or `unknown` while it calculates. The mark stays, so the badge does not flicker. */
+export function nextConflictBase(current: string | null, merge: MergeState): string | null {
+  if (merge.mergeableState === 'dirty') return merge.baseRef;
+  if (merge.mergeable === null || merge.mergeableState === 'unknown' || merge.mergeableState === null) return current;
+  return null;
+}
 
 const NO_WORKFLOW_STATE: Record<Exclude<PrEvent['kind'], 'review'>, [TaskState, string]> = {
   merged: ['merged', 'The PR is merged.'],
