@@ -2037,7 +2037,21 @@ Date: 2026-11-20.
 - The rule is `nextConflictBase()` in `apps/factory/src/poller.ts`: `dirty` gives the mark `base.ref`. `mergeable: null` or the state `unknown` keeps the last mark, because GitHub calculates the value in the background and the badge must not flicker. Another state removes the mark.
 - One column `tasks.pr_conflict_base` (migration `0021_pr_conflict.sql`) holds the mark and the base name. `null` means no conflict. The badge needs the name, and a usual task has `base_branch` null, so the poller saves `base.ref` from GitHub.
 - The poller writes only when the mark changes (`setPrConflict`). A failed write is logged and does not stop the review check of the same PR. A merge (`setPrEnd` with `mergedAt`) clears the mark.
-- The poller sends no Temporal signal for the mark in this story. `PrEvent` does not change.
+- The poller sends no Temporal signal for the mark in this story. `PrEvent` does not change. The decision "Conflict round of a waiting PR" adds a signal.
 - Only the PR of the main repository gets a mark. The PRs of the `with` repositories do not.
 - `toTaskDto()` sends the mark only in `pr_ready`, so an old mark never shows on a task in another state. The board card and the task page show "Conflict with <base>".
 - The simulated PR uses the key `merge` (`clean` or `dirty`) of the `sim` script and the marker `sim:conflict`. The base is `tasks.base_branch`, or `main` when it is null: the poller does not read the default branch.
+
+### Conflict round of a waiting PR
+
+Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`. This extends the decision "PR conflict mark".
+
+- The top-level setting `prConflict` has two values. `button` (the default in `factory.defaults.yaml`): a person clicks **Resolve conflicts** on the task page. `auto`: the factory starts the round when the poller sees the conflict. Many teams want to see a conflict before the factory changes the PR, so `button` is the default.
+- A task from before the setting has no value. The workflow and the dashboard treat each value other than `auto` as `button`, so `LEGACY_PIPELINE` and `resolvePipeline()` do not change. `prConflict` is not a limit, so it is not in `pipelineLimits`.
+- The poller sends `resolveConflict` with `source: 'poller'` for each new mark, and one time for each task after a start of the poller. The workflow decides with the resolved pipeline of the task, because the poller does not have the pipeline. In the `button` mode the workflow drops the poller request.
+- The signal is recorded only in `pr_ready`. In `followPr()` a PR event (merge, close, review) wins over a conflict request.
+- The round starts with the sync, not with a code run: a clean merge needs no agent. It reuses the inner loop of `taskWorkflow()`, so a conflict gives the usual conflict round (`maxConflictRounds`) and a failed check gives the usual fix round (`maxFixRounds`). It has no spec step and no triage. It is not a PR round: `rt.prRound` does not change and `maxPrRounds` does not apply.
+- When the first sync of the round finds no new commits, the factory does not push and writes no comment.
+- After the push, the activity `finishConflictRound` writes one PR comment for each pushed repository with the base commit and the files that had conflicts, and clears `tasks.pr_conflict_base`. The clear lets the poller see the next conflict as a new mark. If GitHub still reports a conflict, the next poll sets the mark again. A failed comment is logged and does not fail the task.
+- `SyncTaskResult.repos` gives the base SHA and the conflict files of each repository. The activity reads the base SHA, so the workflow stays deterministic.
+- The Temporal patch `pr-conflict-round` guards the new result of `followPr()`. A history with no marker never leaves the wait for a conflict. A story of an epic and the epic workflow do not get the round.

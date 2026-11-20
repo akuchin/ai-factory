@@ -96,6 +96,11 @@ export function register(app: FastifyInstance, ctx: RouteContext): void {
   );
 
   app.post(
+    '/api/tasks/:id/resolve-conflicts',
+    withTask('approve', async (task, _req, reply) => sendResult(reply, await commands.resolveConflicts(task))),
+  );
+
+  app.post(
     '/api/tasks/:id/cancel',
     withTask('approve', async (task, _req, reply) => sendResult(reply, await commands.cancel(task))),
   );

@@ -332,11 +332,71 @@ describe('Poller', () => {
   describe('the conflict mark', () => {
     const dirty = { mergeable: false, mergeableState: 'dirty', baseRef: 'main' };
 
-    it('marks a PR in pr_ready with a conflict, and sends no signal', async () => {
-      const { poller, store, signals } = setup({ followed: [followed()], end: dirty });
-      await poller.pollAll();
-      expect(store.setPrConflict).toHaveBeenCalledWith(5, 'main');
-      expect(signals).toEqual([]);
+    const poller = { source: 'poller' };
+
+    it('R11: marks a PR in pr_ready with a conflict and sends one conflict signal', async () => {
+      const pr = followed();
+      const t = setup({ followed: [pr], end: dirty });
+      await t.poller.pollAll();
+      expect(t.store.setPrConflict).toHaveBeenCalledWith(5, 'main');
+      expect(t.signals).toEqual([{ workflowId: 'task:o/a#5', event: poller }]);
+      pr.prConflictBase = 'main';
+      await t.poller.pollAll();
+      expect(t.signals).toHaveLength(1);
+    });
+
+    it('R11: a new poller sends the signal again for a saved mark', async () => {
+      const t = setup({ followed: [followed({ prConflictBase: 'main' })], end: dirty });
+      await t.poller.pollAll();
+      expect(t.store.setPrConflict).not.toHaveBeenCalled();
+      expect(t.signals.map((s) => s.event)).toEqual([poller]);
+    });
+
+    it('R11: a cleared mark and a new mark send a new signal', async () => {
+      const pr = followed();
+      const end: Partial<PullRequestEnd> = { ...dirty };
+      const t = setup({ followed: [pr], end });
+      t.github.pullRequestEnd.mockImplementation(async () => ({
+        open: true,
+        mergedAt: null,
+        closedAt: null,
+        mergeable: true,
+        mergeableState: 'clean',
+        baseRef: 'main',
+        ...end,
+      }));
+      await t.poller.pollAll();
+      pr.prConflictBase = 'main';
+      Object.assign(end, { mergeable: true, mergeableState: 'clean' });
+      await t.poller.pollAll();
+      pr.prConflictBase = null;
+      Object.assign(end, dirty);
+      await t.poller.pollAll();
+      expect(t.signals.map((s) => s.event)).toEqual([poller, poller]);
+    });
+
+    it('R11: a missing workflow is not an error, and a failed signal does not stop the review check', async () => {
+      const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const gone = setup({
+        followed: [followed()],
+        end: dirty,
+        signal: () => Promise.reject(new WorkflowNotFoundError('gone', 'task:o/a#5', undefined)),
+      });
+      await gone.poller.pollAll();
+      expect(logged(spy, 'cannot send the conflict signal')).toBe(false);
+
+      let calls = 0;
+      const down = setup({
+        followed: [followed()],
+        end: dirty,
+        reviews: [{ id: 4 }],
+        signal: async () => {
+          if (calls++ === 0) throw new Error('temporal down');
+        },
+      });
+      await down.poller.pollAll();
+      expect(logged(spy, 'cannot send the conflict signal')).toBe(true);
+      expect(down.signals.map((s) => s.event)).toEqual([{ kind: 'review', reviewIds: [4] }]);
     });
 
     it('removes the mark when the PR is clean', async () => {
@@ -383,7 +443,7 @@ describe('Poller', () => {
         setPrConflict: () => Promise.reject(new Error('db down')),
       });
       await poller.pollAll();
-      expect(signals.map((s) => s.event)).toEqual([{ kind: 'review', reviewIds: [4] }]);
+      expect(signals.map((s) => s.event)).toEqual([{ source: 'poller' }, { kind: 'review', reviewIds: [4] }]);
       expect(logged(spy, 'cannot save the conflict mark')).toBe(true);
     });
 

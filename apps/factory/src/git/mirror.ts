@@ -12,10 +12,12 @@ function conflictFiles(stdout: string): string[] {
   return (stdout.split('\n\n')[0] ?? '').split('\n').slice(1).filter(Boolean);
 }
 
-export type SyncResult =
+/** `base`: the commit of the base ref at the sync. */
+export type SyncResult = { base: string } & (
   | { result: 'up_to_date' }
   | { result: 'merged'; sha: string }
-  | { result: 'conflict'; files: string[] };
+  | { result: 'conflict'; files: string[] }
+);
 
 export interface MirrorRepo {
   repo: string;
@@ -227,8 +229,9 @@ export class GitMirror {
           this.git(dir, ['log', '-1', '--format=%B', tip]),
         ]);
         const ids = parents.split(' ').slice(1);
-        if (ids.length === 2 && ids[1] === base && message === c.message.trim()) return { result: 'merged', sha: tip };
-        return { result: 'up_to_date' };
+        if (ids.length === 2 && ids[1] === base && message === c.message.trim())
+          return { result: 'merged', sha: tip, base };
+        return { result: 'up_to_date', base };
       }
       let tree: string;
       try {
@@ -236,7 +239,7 @@ export class GitMirror {
         tree = out.split('\n')[0] ?? '';
       } catch (err) {
         if (err instanceof GitError && err.exitCode === 1)
-          return { result: 'conflict', files: conflictFiles(err.stdout) };
+          return { result: 'conflict', files: conflictFiles(err.stdout), base };
         throw err;
       }
       const who = {
@@ -247,7 +250,7 @@ export class GitMirror {
       };
       const sha = await this.git(dir, ['commit-tree', tree, '-p', tip, '-p', base, '-F', '-'], who, `${c.message}\n`);
       if (!c.dryRun) await this.git(dir, ['update-ref', ref, sha, tip]);
-      return { result: 'merged', sha };
+      return { result: 'merged', sha, base };
     });
   }
 

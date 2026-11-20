@@ -271,6 +271,9 @@ function memoryStore(
       branches.push({ branch, head });
     },
     notify: async () => undefined,
+    setPrConflict: async (_id: number, base: string | null) => {
+      task.prConflictBase = base;
+    },
     setRunnerBusy: async () => undefined,
   });
   const store = asStore(

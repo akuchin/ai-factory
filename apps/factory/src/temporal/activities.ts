@@ -3,7 +3,7 @@ import type { Deps, StepInput } from './deps';
 import { syncTaskBranch } from './sync';
 import { translateSpec } from './translate';
 import { startPrRound } from './pr-review';
-import { answerPrRound, openPullRequest } from './pull-request';
+import { answerPrRound, finishConflictRound, openPullRequest } from './pull-request';
 import { acceptRecommended, commitSpec, loadPipeline, recordDecision, recordState } from './task';
 import {
   cleanupEpic,
@@ -31,6 +31,7 @@ export function createActivities(deps: Deps) {
     acceptRecommended: (input: Parameters<typeof acceptRecommended>[1]) => acceptRecommended(deps, input),
     recordDecision: (input: Parameters<typeof recordDecision>[1]) => recordDecision(deps, input),
     openPullRequest: (input: Parameters<typeof openPullRequest>[1]) => openPullRequest(deps, input),
+    finishConflictRound: (input: Parameters<typeof finishConflictRound>[1]) => finishConflictRound(deps, input),
     startPrRound: (input: Parameters<typeof startPrRound>[1]) => startPrRound(deps, input),
     answerPrRound: (input: Parameters<typeof answerPrRound>[1]) => answerPrRound(deps, input),
     translateSpec: (input: Parameters<typeof translateSpec>[1]) => translateSpec(deps, input),

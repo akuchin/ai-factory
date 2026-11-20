@@ -174,7 +174,7 @@ describe('GitMirror', () => {
       g(dir(), 'update-ref', 'refs/remotes/origin/main-20', b);
       const tip = await file('factory/20', 'refs/remotes/origin/main-20', 'task.txt', 't\n');
       const before = commits();
-      expect(await sync(20)).toEqual({ result: 'up_to_date' });
+      expect(await sync(20)).toEqual({ result: 'up_to_date', base: b });
       expect(await mirror.tip(R.repo, 'factory/20')).toBe(tip);
       expect(commits()).toBe(before);
     });
@@ -196,7 +196,7 @@ describe('GitMirror', () => {
       expect(g(dir(), 'ls-tree', '--name-only', r.sha).split('\n')).toEqual(['base.txt', 'task.txt']);
       expect(g(dir(), 'log', '-1', '--format=%an <%ae> %cn <%ce>', r.sha)).toBe('T <t@example.com> T <t@example.com>');
 
-      expect(await sync(21)).toEqual({ result: 'merged', sha: r.sha });
+      expect(await sync(21)).toEqual({ result: 'merged', sha: r.sha, base: b });
       expect(await mirror.tip(R.repo, 'factory/21')).toBe(r.sha);
     });
 
@@ -204,7 +204,7 @@ describe('GitMirror', () => {
       const tip = await file('factory/22', 'refs/remotes/origin/main', 'same.txt', 'task\n');
       const b = await file('main-22', 'refs/remotes/origin/main', 'same.txt', 'base\n');
       g(dir(), 'update-ref', 'refs/remotes/origin/main-22', b);
-      expect(await sync(22)).toEqual({ result: 'conflict', files: ['same.txt'] });
+      expect(await sync(22)).toEqual({ result: 'conflict', files: ['same.txt'], base: b });
       expect(await mirror.tip(R.repo, 'factory/22')).toBe(tip);
     });
   });

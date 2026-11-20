@@ -53,6 +53,11 @@ describe('resolvePipeline', () => {
     ]);
   });
 
+  it('R2: keeps prConflict as it is, also with no value', () => {
+    expect(resolvePipeline({ ...full(), prConflict: 'auto' }).prConflict).toBe('auto');
+    expect(resolvePipeline({ ...full(), prConflict: undefined }).prConflict).toBeUndefined();
+  });
+
   it('sets the model of each step', () => {
     const f = full();
     const bare = <T extends object>(s: T): T => ({ ...s, model: undefined });

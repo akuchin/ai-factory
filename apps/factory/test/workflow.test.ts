@@ -16,6 +16,7 @@ import {
   type PrEvent,
   prEventSignal,
   requestChangesSignal,
+  resolveConflictSignal,
   resolveProblemSignal,
   retrySignal,
   stopSignal,
@@ -53,7 +54,8 @@ type Signal =
   | 'requestChanges'
   | { approve: number; user?: { providerId: string; sub: string; name: string } }
   | { resolve: 'change_spec' | 'continue'; instruction?: string }
-  | { pr: PrEvent };
+  | { pr: PrEvent }
+  | { conflict: 'person' | 'poller' };
 
 interface Driver {
   signal: (s: Signal) => Promise<void>;
@@ -108,6 +110,7 @@ async function runWorkflow(
   const notes: string[] = [];
   const events: string[] = [];
   const syncs: { round: number; prRound: number }[] = [];
+  const finishes: unknown[] = [];
   let slowPending = opts.slowState !== undefined;
   // The split check has its own tests in epic-workflow.test.ts. Here the task flow starts with the spec step.
   const pipeline: Pipeline = {
@@ -186,8 +189,13 @@ async function runWorkflow(
             result: 'up_to_date',
             note: 'The base branch has no new commits.',
             check: null,
+            repos: [],
           }
         );
+      },
+      async finishConflictRound(i: { repos: unknown[] }) {
+        finishes.push(i.repos);
+        events.push('finish');
       },
       async mergeStoryBranch() {
         return { merged: true, note: 'merged into the epic branch' };
@@ -229,6 +237,7 @@ async function runWorkflow(
           if (s === 'requestChanges') return handle.signal(requestChangesSignal);
           if ('approve' in s) return handle.signal(approveSpecSignal, { version: s.approve, user: s.user });
           if ('pr' in s) return handle.signal(prEventSignal, s.pr);
+          if ('conflict' in s) return handle.signal(resolveConflictSignal, { source: s.conflict });
           return handle.signal(resolveProblemSignal, { action: s.resolve, instruction: s.instruction ?? null });
         },
         accepts: () => accepts,
@@ -274,6 +283,7 @@ async function runWorkflow(
     prRounds,
     answers,
     syncs,
+    finishes,
     notes,
     events,
     syncStates: states.filter((s) => s.step === 'sync').map((s) => s.state),
@@ -963,6 +973,7 @@ describe('sync with the base branch before the push', () => {
     result: 'merged',
     note: `Merged main with no conflict.${checkNote(passed)}`,
     check: passed === null ? null : { passed, findings: passed ? [] : [checkFinding] },
+    repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: 'b'.repeat(40), conflictFiles: [] }],
   });
 
   it('R11: a clean merge with a passed check pushes after the sync, and the notes tell "merged"', async () => {
@@ -1007,7 +1018,12 @@ describe('sync with the base branch before the push', () => {
     expect(events.slice(-2)).toEqual(['sync', 'pr']);
   });
 
-  const conflict: SyncTaskResult = { result: 'conflict', note: 'conflict with main in a.txt.', check: null };
+  const conflict: SyncTaskResult = {
+    result: 'conflict',
+    note: 'conflict with main in a.txt.',
+    check: null,
+    repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: 'a'.repeat(40), conflictFiles: ['a.txt'] }],
+  };
   const conflictError = '"Retry" gives one more conflict round.';
 
   it('a conflict gives a conflict round with the merge instruction, then review, QA, the sync, and the push', async () => {
@@ -1114,6 +1130,180 @@ describe('sync with the base branch before the push', () => {
     });
     expect(result.draft).toBe(true);
     expect(syncs).toEqual([]);
+  });
+});
+
+describe('conflict round of a waiting PR', () => {
+  const upToDate: SyncTaskResult = {
+    result: 'up_to_date',
+    note: 'The base branch has no new commits.',
+    check: null,
+    repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: 'c'.repeat(40), conflictFiles: [] }],
+  };
+  const clean: SyncTaskResult = {
+    result: 'merged',
+    note: 'Merged main with no conflict. The check passed.',
+    check: { passed: true, findings: [] },
+    repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: 'd'.repeat(40), conflictFiles: [] }],
+  };
+  const conflict: SyncTaskResult = {
+    result: 'conflict',
+    note: 'conflict with main in a.txt.',
+    check: null,
+    repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: 'e'.repeat(40), conflictFiles: ['a.txt'] }],
+  };
+  const pause = () => new Promise((r) => setTimeout(r, 300));
+  /** The first sync is the push of the task. The round starts at the second sync. */
+  const round = (results: SyncTaskResult[]) => (n: number) => (n === 1 ? upToDate : (results[n - 2] ?? clean));
+
+  it('R5/R7/R8: button mode ignores the poller; a person starts a clean merge with no code run, then push and comment', async () => {
+    const r = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal({ conflict: 'poller' });
+        await pause();
+        await signal({ conflict: 'person' });
+        await waitState('pr_ready', 2);
+        await signal({ pr: { kind: 'merged' } });
+      },
+      { autoMerge: false, sync: round([clean]) },
+    );
+    expect(r.counts).toMatchObject({ spec: 1, code: 1 });
+    expect(r.events.slice(r.events.indexOf('pr') + 1)).toEqual(['sync', 'pr', 'finish']);
+    expect(r.prCalls.map((c) => c.prRound)).toEqual([0, 0]);
+    expect(r.prRounds).toEqual([]);
+    expect(r.counts.triage).toBeUndefined();
+    expect(r.finishes).toEqual([clean.repos]);
+    expect(r.result).toMatchObject({ merged: true, prRounds: 0 });
+  });
+
+  it('R5: auto mode starts the round for a poller signal', async () => {
+    const r = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal({ conflict: 'poller' });
+        await waitState('pr_ready', 2);
+        await signal({ pr: { kind: 'merged' } });
+      },
+      { autoMerge: false, pipeline: { prConflict: 'auto' }, sync: round([clean]) },
+    );
+    expect(r.syncs).toHaveLength(2);
+    expect(r.events.at(-1)).toBe('finish');
+  });
+
+  it('R5: button mode does not start the round for a poller signal', async () => {
+    const r = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal({ conflict: 'poller' });
+        await pause();
+        await signal({ pr: { kind: 'merged' } });
+      },
+      { autoMerge: false, sync: round([clean]) },
+    );
+    expect(r.syncs).toHaveLength(1);
+    expect(r.finishes).toEqual([]);
+  });
+
+  it('R8/R9: a conflict gives a code run with the merge instruction, review, QA, the sync, the push, and the comment', async () => {
+    const r = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal({ conflict: 'person' });
+        await waitState('pr_ready', 2);
+        await signal({ pr: { kind: 'merged' } });
+      },
+      { autoMerge: false, sync: round([conflict, clean]) },
+    );
+    const codes = r.calls.filter((c) => c.step.role === 'code');
+    expect(codes).toHaveLength(2);
+    expect(codes[1]?.instruction).toContain('git merge origin/<base>');
+    expect(codes[1]).toMatchObject({ round: 0, findings: [] });
+    const after = r.events.slice(r.events.lastIndexOf('code'));
+    expect([after[0], ...after.slice(1, 3).sort(), ...after.slice(3)]).toEqual([
+      'code',
+      'qa',
+      'review',
+      'sync',
+      'pr',
+      'finish',
+    ]);
+    expect(r.finishes).toEqual([[{ ...clean.repos[0], conflictFiles: ['a.txt'] }]]);
+    expect(r.counts.spec).toBe(1);
+  });
+
+  it('R8: a conflict at maxConflictRounds fails the task with the step sync', async () => {
+    let error = '';
+    const r = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal({ conflict: 'person' });
+        await waitState('failed');
+        await signal('cancel');
+      },
+      {
+        autoMerge: false,
+        pipeline: { maxConflictRounds: 0 },
+        sync: round([conflict]),
+        onFailed: (e) => (error = e),
+      },
+    );
+    expect(r.syncStates).toContain('failed');
+    expect(error).toContain('"Retry" gives one more conflict round.');
+    expect(r.counts.code).toBe(1);
+    expect(r.finishes).toEqual([]);
+  });
+
+  it('R8: up_to_date gives no push and no comment, and the task waits again', async () => {
+    const r = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal({ conflict: 'person' });
+        await waitState('pr_ready', 2);
+        await signal({ pr: { kind: 'merged' } });
+      },
+      { autoMerge: false, sync: round([upToDate]) },
+    );
+    expect(r.events.filter((e) => e === 'pr')).toHaveLength(1);
+    expect(r.syncs).toHaveLength(2);
+    expect(r.finishes).toEqual([]);
+    expect(r.notes.at(-2)).toBe('The base branch has no new commits.');
+  });
+
+  it('R4: a signal outside pr_ready is ignored', async () => {
+    const r = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await signal({ conflict: 'person' });
+        await waitState('pr_ready');
+        await pause();
+        await signal({ pr: { kind: 'merged' } });
+      },
+      { autoMerge: false, sync: round([clean]) },
+    );
+    expect(r.syncs).toHaveLength(1);
+  });
+
+  it('R6: a story ignores the signal', async () => {
+    const r = await runWorkflow(
+      { review: () => ok('review', [blocking]) },
+      async ({ signal, waitState }) => {
+        await waitState('pr_ready');
+        await signal({ conflict: 'person' });
+        await pause();
+        await signal({ pr: { kind: 'merged' } });
+      },
+      { autoMerge: false, story: true, pipeline: { maxFixRounds: 0 } },
+    );
+    expect(r.result.draft).toBe(true);
+    expect(r.syncs).toEqual([]);
+    expect(r.prCalls).toHaveLength(1);
   });
 });
 

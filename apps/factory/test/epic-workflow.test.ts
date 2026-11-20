@@ -147,7 +147,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
         return { conflict: null };
       },
       async syncTaskBranch() {
-        return { result: 'up_to_date', note: 'The base branch has no new commits.', check: null };
+        return { result: 'up_to_date', note: 'The base branch has no new commits.', check: null, repos: [] };
       },
       async openPullRequest(i: { taskId: number }) {
         prsOpened.push(i.taskId);

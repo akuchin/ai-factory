@@ -236,6 +236,13 @@ steps:
     );
   });
 
+  it('R1/R3: reads prConflict with the default "button", and it is not a limit', async () => {
+    expect((await buildPipeline(null, opts)).prConflict).toBe('button');
+    expect((await buildPipeline('version: 1\nprConflict: auto\n', opts)).prConflict).toBe('auto');
+    await expect(buildPipeline('version: 1\nprConflict: always\n', opts)).rejects.toThrow(PipelineError);
+    expect(DEFAULTS.pipelineLimits).not.toHaveProperty('prConflict');
+  });
+
   it('gives a light triage step, reads its settings, and gives it no secrets', async () => {
     const base = await buildPipeline(null, opts);
     expect(base.triage).toMatchObject({ role: 'triage', model: 'light', maxSeconds: 600, maxCostUsd: 0.5 });

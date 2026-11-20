@@ -129,9 +129,14 @@ describe('syncTaskBranch', () => {
   it('R7: with no check in the pipeline, it merges and starts no container', async () => {
     const { e, agent, checks, step } = await setup();
     await taskCommit(e, 'test/demo', 'task.txt', 't');
-    baseCommit(e.origin, 'base.txt', 'b');
+    const base = baseCommit(e.origin, 'base.txt', 'b');
     const r = await sync(e, step, null);
-    expect(r).toEqual({ result: 'merged', note: 'Merged main with no conflict.', check: null });
+    expect(r).toEqual({
+      result: 'merged',
+      note: 'Merged main with no conflict.',
+      check: null,
+      repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: base, conflictFiles: [] }],
+    });
     expect(agent.inputs).toHaveLength(0);
     expect(checks).toHaveLength(0);
     expect(e.runs).toHaveLength(0);
@@ -141,7 +146,7 @@ describe('syncTaskBranch', () => {
     const { e, agent, step } = await setup();
     const tip = await taskCommit(e, 'test/demo', 'task.txt', 't');
     const r = await sync(e, step, CHECK);
-    expect(r).toEqual({ result: 'up_to_date', note: 'The base branch has no new commits.', check: null });
+    expect(r).toMatchObject({ result: 'up_to_date', note: 'The base branch has no new commits.', check: null });
     expect(git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')).toBe(tip);
     expect(agent.inputs).toHaveLength(0);
   });
@@ -149,12 +154,16 @@ describe('syncTaskBranch', () => {
   it('R5: a conflict in a with repository merges no repository', async () => {
     const { e, agent, step } = await setup({ withRepos: ['test/extra'] });
     const mainTip = await taskCommit(e, 'test/demo', 'task.txt', 't');
-    baseCommit(e.origin, 'base.txt', 'b');
+    const mainBase = baseCommit(e.origin, 'base.txt', 'b');
     const extraTip = await taskCommit(e, 'test/extra', 'same.txt', 'task');
     e.taskRepos.push({ repo: 'test/extra', branch: 'factory/1', headSha: extraTip, prNumber: null, prUrl: null });
-    baseCommit(e.origins.get('test/extra') ?? '', 'same.txt', 'base');
+    const extraBase = baseCommit(e.origins.get('test/extra') ?? '', 'same.txt', 'base');
     const r = await sync(e, step, CHECK);
     expect(r.result).toBe('conflict');
+    expect(r.repos).toEqual([
+      { repo: 'test/demo', baseBranch: 'main', baseSha: mainBase, conflictFiles: [] },
+      { repo: 'test/extra', baseBranch: 'main', baseSha: extraBase, conflictFiles: ['same.txt'] },
+    ]);
     expect(r.note).toBe('test/extra: conflict with main in same.txt.');
     expect(git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')).toBe(mainTip);
     expect(git(e.mirrorPathOf('test/extra'), 'rev-parse', 'refs/heads/factory/1')).toBe(extraTip);

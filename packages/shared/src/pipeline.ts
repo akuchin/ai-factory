@@ -88,6 +88,8 @@ export interface Pipeline {
   prClosedDays?: number;
   /** The conflict rounds before the push of a usual task. A task from before has no value. */
   maxConflictRounds?: number;
+  /** A task from before has no value. The workflow and the dashboard treat each value other than "auto" as "button". */
+  prConflict?: PrConflictMode;
   check: PipelineCheck | null;
   /**
    * The preparation of the workspace. The factory runs it in each run after the repositories are ready
@@ -117,6 +119,9 @@ export interface EpicSettings {
   /** false: only the plan of the epic goes to the repository. A story spec stays in the database. */
   commitStorySpecs: boolean;
 }
+
+export const PR_CONFLICT_MODES = ['button', 'auto'] as const;
+export type PrConflictMode = (typeof PR_CONFLICT_MODES)[number];
 
 export const STORY_PR_MODES = ['on_problem', 'always'] as const;
 export type StoryPrMode = (typeof STORY_PR_MODES)[number];

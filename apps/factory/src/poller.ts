@@ -12,7 +12,7 @@ import type { FollowedPr } from './domain/task';
 import { type GitHubClient, type PullRequestEnd, TRUSTED_ASSOCIATIONS } from './github/github';
 import { simulatedMergeState, simulatedReviewIds } from './github/simulated-pr';
 import { publishStatus } from './temporal/status';
-import { type PrEvent, prEventSignal, taskWorkflow } from './temporal/workflows';
+import { type PrEvent, prEventSignal, resolveConflictSignal, taskWorkflow } from './temporal/workflows';
 import { errorMessage, log } from './util';
 
 export const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${issue}`;
@@ -27,6 +27,8 @@ export class Poller {
   private readonly noWorkflow = new Set<number>();
   /** The untrusted reviews that the log told about. */
   private readonly untrusted = new Set<number>();
+  /** The tasks that got the conflict signal for their current mark. A new poller sends it again for a saved mark. */
+  private readonly conflictSignaled = new Set<number>();
 
   constructor(
     private readonly holder: ConfigHolder,
@@ -158,11 +160,12 @@ export class Poller {
       const body = (await this.store.lastIssueBody(pr.taskId)) ?? '';
       // A simulated PR has no GitHub data. The poller does not read the default branch, so `main` stands for it.
       const mergeableState = simulatedMergeState(body);
-      await this.markConflict(pr, {
+      const mark = await this.markConflict(pr, {
         mergeable: mergeableState === 'clean',
         mergeableState,
         baseRef: pr.baseBranch ?? 'main',
       });
+      await this.requestConflictRound(pr, mark);
       const reviewIds = simulatedReviewIds(body, pr.prReviewId);
       return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
     }
@@ -170,7 +173,7 @@ export class Poller {
     if (end.mergedAt) return { event: { kind: 'merged' }, end };
     if (!end.open) return pr.state === 'pr_ready' ? { event: { kind: 'closed' }, end } : null;
     if (pr.state === 'pr_closed') return { event: { kind: 'reopened' }, end: { mergedAt: null, closedAt: null } };
-    if (pr.state === 'pr_ready') await this.markConflict(pr, end);
+    if (pr.state === 'pr_ready') await this.requestConflictRound(pr, await this.markConflict(pr, end));
     const fresh = (await this.github.listReviews(repo, pr.prNumber)).filter(
       (r) => r.state === 'CHANGES_REQUESTED' && r.id > (pr.prReviewId ?? 0),
     );
@@ -187,16 +190,39 @@ export class Poller {
     return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
   }
 
-  /** The workflow does not get the mark. A failed write does not stop the review check of the same PR. */
-  private async markConflict(pr: FollowedPr, merge: MergeState): Promise<void> {
+  /** A failed write does not stop the review check of the same PR. */
+  private async markConflict(pr: FollowedPr, merge: MergeState): Promise<string | null> {
     const next = nextConflictBase(pr.prConflictBase, merge);
-    if (next === pr.prConflictBase) return;
+    if (next === pr.prConflictBase) return next;
     try {
       await this.store.setPrConflict(pr.taskId, next);
     } catch (err) {
       log(
         'poller',
         `PR #${pr.prNumber ?? 'simulated'} of task ${pr.taskId}: cannot save the conflict mark: ${errorMessage(err)}`,
+      );
+    }
+    return next;
+  }
+
+  /**
+   * The poller does not know the pipeline of the task: the workflow decides with `prConflict` and drops the request
+   * in the "button" mode. A failed signal does not stop the review check of the same PR.
+   */
+  private async requestConflictRound(pr: FollowedPr, mark: string | null): Promise<void> {
+    if (mark === null) {
+      this.conflictSignaled.delete(pr.taskId);
+      return;
+    }
+    if (pr.prConflictBase !== null && this.conflictSignaled.has(pr.taskId)) return;
+    this.conflictSignaled.add(pr.taskId);
+    try {
+      await this.temporal.workflow.getHandle(pr.workflowId).signal(resolveConflictSignal, { source: 'poller' });
+    } catch (err) {
+      if (err instanceof WorkflowNotFoundError) return;
+      log(
+        'poller',
+        `PR #${pr.prNumber ?? 'simulated'} of task ${pr.taskId}: cannot send the conflict signal: ${errorMessage(err)}`,
       );
     }
   }

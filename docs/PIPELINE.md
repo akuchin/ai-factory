@@ -89,6 +89,7 @@ repositories:
 | `maxSpecChanges` | An integer from 0 to 10 | `3` | The maximum number of spec changes after the code agent reports a blocking problem in the spec. After the last change, only **Continue** or **Cancel** is possible. |
 | `maxPrRounds` | An integer from 0 to 10 | `3` | The maximum number of PR rounds. A PR round starts after a "Request changes" review of the PR. See [PR rounds](#pr-rounds). |
 | `maxConflictRounds` | An integer from 0 to 5 | `2` | The maximum number of conflict rounds before one push of a usual task. A story of an epic uses `epic.maxConflictRounds`. See [Sync with the base branch](#sync-with-the-base-branch). |
+| `prConflict` | `button`, `auto` | `button` | The conflict round of a PR that waits in `pr_ready`. `button`: a person clicks **Resolve conflicts**. `auto`: the factory starts the round when it sees the conflict. See [Sync with the base branch](#sync-with-the-base-branch). |
 | `prClosedDays` | An integer from 1 to 90 | `14` | After a close of the PR with no merge, the task waits this number of days for a reopen. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
 | `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
@@ -131,6 +132,7 @@ After the PR, the task waits for the merge, the close, or a review with the stat
 - A new review at `maxPrRounds` puts the task in `failed`. **Retry** gives one more PR round.
 - A close with no merge: the task goes to `pr_closed`. To continue, reopen the PR in `prClosedDays` and select "Request changes". After this time the task ends.
 - If a person pushed to the task branch, the factory does not push. The task goes to `failed`. **Retry** overwrites the branch. **Cancel** keeps it.
+- The conflict round of a waiting PR (see [Sync with the base branch](#sync-with-the-base-branch)) is not a PR round. It does not count against `maxPrRounds`.
 
 ### Sync with the base branch
 
@@ -150,6 +152,14 @@ Before each push of a usual task (the first PR and each PR round), when review a
 - A story of an epic and the final PR of an epic have no sync. They keep their own merge of the epic branch.
 - A task that started before this version continues with no sync until it gets to a push for the first time after the update.
 - A task that pushed a branch with a conflict before the conflict round continues as before until it gets to its next sync after the update.
+
+A PR that waits in `pr_ready` can get a conflict when other PRs merge. The task page then shows the badge "Conflict with <base>". A usual task can get a conflict round of the waiting PR:
+
+- With `prConflict: button`, a person clicks **Resolve conflicts** on the task page. With `prConflict: auto`, the factory starts the round when its poll sees the conflict.
+- The round starts with the sync, with no code run. "No new commits": no push and no comment, and the task waits in `pr_ready` again. A clean merge: the check runs, then the push. A conflict: a conflict round, limited by `maxConflictRounds`. A failed check: a fix round, limited by `maxFixRounds`. After each code run, the factory findings, review, QA, and the sync run again before the push.
+- The round has no spec step and no triage. It is not a PR round.
+- After the push, the factory writes one comment on each pushed PR: the base branch, the short SHA of its merged commit, and the files that had conflicts in the round (or no conflicts). Then it clears the conflict mark. If GitHub still reports a conflict, the next poll sets the mark again.
+- A story of an epic and the final PR of an epic have no such round.
 
 ### Triage of the PR review
 
@@ -304,6 +314,7 @@ maxFixRounds: 3                 # code runs after blocking findings
 maxSpecChanges: 3
 maxPrRounds: 3                  # rounds after a "Request changes" review of the PR
 maxConflictRounds: 2            # code runs that resolve a conflict with the base branch before a push
+prConflict: button              # button: a person starts the conflict round of a waiting PR. auto: the factory.
 prClosedDays: 14                # a closed PR waits this number of days for a reopen
 check:
   run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command

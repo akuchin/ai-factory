@@ -58,7 +58,7 @@ function selectRun(id: string, isNewest: boolean) {
   selectedRun.value = id;
 }
 
-async function act(action: 'stop' | 'retry' | 'cancel') {
+async function act(action: 'stop' | 'retry' | 'cancel' | 'resolveConflicts') {
   if (!task.value) return;
   if (
     action === 'cancel' &&
@@ -69,6 +69,7 @@ async function act(action: 'stop' | 'retry' | 'cancel') {
   const ok = await run(() => {
     if (action === 'stop') return api.stop(id);
     if (action === 'retry') return api.retry(id);
+    if (action === 'resolveConflicts') return api.resolveConflicts(id);
     return api.cancel(id);
   });
   if (!ok) return;
@@ -81,6 +82,10 @@ const approver = computed(() => !!task.value && canApprove(me.value, task.value.
 const simulated = computed(() => !!task.value?.runs.some((r) => r.agent === 'simulated'));
 const canStop = computed(() => !!task.value && STOPPABLE_STATES.includes(task.value.state));
 const canRetry = computed(() => !!task.value && RETRYABLE_STATES.includes(task.value.state));
+const canResolveConflicts = computed(() => {
+  const t = task.value;
+  return !!t && t.kind === 'task' && t.state === 'pr_ready' && !!t.prConflictBase && t.pipeline?.prConflict !== 'auto';
+});
 const canCancel = computed(() => !!task.value && CANCELLABLE_STATES.includes(task.value.state));
 const shownError = computed(() => {
   const t = task.value;
@@ -133,6 +138,9 @@ function runMs(r: TaskDetailDto['runs'][number]) {
       <div v-if="approver" class="actions">
         <button class="danger" :disabled="!canStop || busy" @click="act('stop')">Stop</button>
         <button class="primary" :disabled="!canRetry || busy" @click="act('retry')">Retry</button>
+        <button v-if="canResolveConflicts" class="primary" :disabled="busy" @click="act('resolveConflicts')">
+          Resolve conflicts
+        </button>
         <button class="danger" :disabled="!canCancel || busy" @click="act('cancel')">Cancel</button>
       </div>
     </div>

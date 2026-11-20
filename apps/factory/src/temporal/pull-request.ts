@@ -8,6 +8,7 @@ import type { Task } from '../domain/task';
 import { baseOf, commitsSpec, type Deps, forTask, repoOf, requireTask, taskUrl } from './deps';
 import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from './status';
+import type { SyncRepo } from './sync';
 
 async function approvedSpecLink(deps: Deps, task: Task) {
   const taskId = task.id;
@@ -328,4 +329,49 @@ export async function openPullRequest(
   const note = `${input.draft ? 'Draft PR' : 'PR'} ${prs}. Open findings: ${open}. Review notes: ${notes}.`;
   log('pr', `task ${task.id}: ${note}`);
   return { note };
+}
+
+export function conflictRoundComment(r: SyncRepo): string {
+  const files = r.conflictFiles.length
+    ? `The factory resolved the conflicts in: ${r.conflictFiles.map((f) => `\`${f}\``).join(', ')}.`
+    : 'The merge had no conflicts.';
+  return (
+    `AI Factory merged \`${r.baseBranch}\` at ${shortSha(r.baseSha)} into the task branch to resolve the conflict ` +
+    `of this PR. ${files}`
+  );
+}
+
+/**
+ * After the push of the conflict round of a waiting PR. The poller sets the mark again on the next poll if GitHub
+ * still reports a conflict. A failed comment does not fail the task.
+ */
+export async function finishConflictRound(allDeps: Deps, input: { taskId: number; repos: SyncRepo[] }): Promise<void> {
+  const task = await requireTask(allDeps.store, input.taskId);
+  const deps = forTask(allDeps, task);
+  const { config, store, github } = deps;
+  const main = repoOf(config, task.repo);
+  const withRepos = await store.listTaskRepos(task.id);
+  for (const r of input.repos) {
+    const body = conflictRoundComment(r);
+    const w = main.with.find((x) => x.repo === r.repo);
+    let settings: RepoSettings | null = null;
+    let pr: number | null = null;
+    if (r.repo === task.repo) {
+      settings = main;
+      pr = task.prNumber;
+    } else if (w) {
+      settings = { repo: w.repo, auth: w.auth, label: main.label };
+      pr = withRepos.find((x) => x.repo === r.repo)?.prNumber ?? null;
+    }
+    if (!github.write || !settings || pr === null) {
+      log('pr', `task ${task.id}: no PR comment (${pr === null ? 'no PR' : 'GitHub writes are off'}): ${body}`);
+      continue;
+    }
+    try {
+      await github.comment(settings, pr, body);
+    } catch (err) {
+      log('github', `task ${task.id}: cannot comment on PR ${r.repo}#${pr}: ${errorMessage(err)}`);
+    }
+  }
+  await store.setPrConflict(task.id, null);
 }

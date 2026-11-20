@@ -506,3 +506,59 @@ describe('settings of a task', () => {
     expect(calls.upsertPullRequest).toHaveLength(1);
   });
 });
+
+describe('finishConflictRound', () => {
+  let env: Env | null = null;
+  afterEach(() => {
+    env?.cleanup();
+    env = null;
+  });
+  const repo = { repo: 'test/demo', baseBranch: 'main', baseSha: 'abcdef1234567890', conflictFiles: ['a.txt', 'b.ts'] };
+
+  it('R9/R10: comments the base commit and the conflict files on the PR, and clears the mark', async () => {
+    const { github, calls } = recordingGitHub();
+    env = await activityEnv({ github });
+    env.task.prNumber = 9;
+    env.task.prConflictBase = 'main';
+    await env.activities.finishConflictRound({ taskId: 1, repos: [repo] });
+    expect(calls.comment).toHaveLength(1);
+    const [, number, body] = calls.comment[0] as [unknown, number, string];
+    expect(number).toBe(9);
+    expect(body).toContain('`main` at abcdef1');
+    expect(body).toContain('`a.txt`, `b.ts`');
+    expect(env.task.prConflictBase).toBeNull();
+  });
+
+  it('R9: a clean merge tells "no conflicts"', async () => {
+    const { github, calls } = recordingGitHub();
+    env = await activityEnv({ github });
+    env.task.prNumber = 9;
+    await env.activities.finishConflictRound({ taskId: 1, repos: [{ ...repo, conflictFiles: [] }] });
+    expect(calls.comment[0]?.[2]).toContain('no conflicts');
+  });
+
+  it('R9: a failed comment does not fail the activity, and the mark is cleared', async () => {
+    const { github } = recordingGitHub();
+    env = await activityEnv({
+      github: {
+        ...github,
+        comment: async () => {
+          throw new Error('GitHub down');
+        },
+      },
+    });
+    env.task.prNumber = 9;
+    env.task.prConflictBase = 'main';
+    await env.activities.finishConflictRound({ taskId: 1, repos: [repo] });
+    expect(env.task.prConflictBase).toBeNull();
+  });
+
+  it('with no PR, it writes no comment and clears the mark', async () => {
+    const { github, calls } = recordingGitHub();
+    env = await activityEnv({ github });
+    env.task.prConflictBase = 'main';
+    await env.activities.finishConflictRound({ taskId: 1, repos: [repo] });
+    expect(calls.comment).toEqual([]);
+    expect(env.task.prConflictBase).toBeNull();
+  });
+});

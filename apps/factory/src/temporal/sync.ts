@@ -19,6 +19,15 @@ export interface SyncTaskResult {
   note: string;
   /** null: no check ran. */
   check: { passed: boolean; findings: Finding[] } | null;
+  /** Empty when no sync ran. `conflictFiles` comes from the pass with no ref change. */
+  repos: SyncRepo[];
+}
+
+export interface SyncRepo {
+  repo: string;
+  baseBranch: string;
+  baseSha: string;
+  conflictFiles: string[];
 }
 
 interface Target {
@@ -49,7 +58,7 @@ async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult
   const withBranches = await store.listTaskRepos(task.id);
   const branch = task.branch ?? withBranches[0]?.branch ?? null;
   if (!github.write || !branch) {
-    return { result: 'up_to_date', note: 'No sync with the base branch: no push.', check: null };
+    return { result: 'up_to_date', note: 'No sync with the base branch: no push.', check: null, repos: [] };
   }
 
   const repo = repoOf(config, task.repo);
@@ -80,6 +89,12 @@ async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult
 
   // First a pass with no ref change: a conflict in one repository merges no repository.
   const dry = await syncAll(true);
+  const repos: SyncRepo[] = dry.map(({ t, r }) => ({
+    repo: t.settings.repo,
+    baseBranch: t.baseBranch,
+    baseSha: r.base,
+    conflictFiles: r.result === 'conflict' ? r.files : [],
+  }));
   const conflicts = dry.filter(
     (x): x is { t: Target; r: Extract<SyncResult, { result: 'conflict' }> } => x.r.result === 'conflict',
   );
@@ -90,12 +105,12 @@ async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult
       )
       .join('; ');
     log('sync', `task ${task.id}: ${note}`);
-    return { result: 'conflict', note: `${note}.`, check: null };
+    return { result: 'conflict', note: `${note}.`, check: null, repos };
   }
   if (dry.every((x) => x.r.result === 'up_to_date')) {
     const note = 'The base branch has no new commits.';
     log('sync', `task ${task.id}: ${note}`);
-    return { result: 'up_to_date', note, check: null };
+    return { result: 'up_to_date', note, check: null, repos };
   }
 
   const done = await syncAll(false);
@@ -106,7 +121,7 @@ async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult
   log('sync', `task ${task.id}: ${note}`);
   if (!input.check) {
     log('sync', `task ${task.id}: the pipeline has no check. The factory pushes the merge with no check.`);
-    return { result: 'merged', note, check: null };
+    return { result: 'merged', note, check: null, repos };
   }
   const check = await runCheckOnly(deps, {
     taskId: task.id,
@@ -119,5 +134,6 @@ async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult
     result: 'merged',
     note: check.passed ? `${note} The check passed.` : `${note} The check failed.`,
     check,
+    repos,
   };
 }

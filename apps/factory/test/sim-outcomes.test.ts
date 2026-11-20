@@ -239,7 +239,7 @@ describe('the task workflow with a sim block', () => {
         },
         async recordDecision() {},
         async syncTaskBranch() {
-          return { result: 'up_to_date', note: 'The base branch has no new commits.', check: null };
+          return { result: 'up_to_date', note: 'The base branch has no new commits.', check: null, repos: [] };
         },
         async openPullRequest(i: { draft: boolean }) {
           prs.push({ draft: i.draft });
