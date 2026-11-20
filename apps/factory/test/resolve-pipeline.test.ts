@@ -17,7 +17,7 @@ describe('resolvePipeline', () => {
 
   it('sets the epic settings, with no automatic split', () => {
     const p = { ...full(), epic: undefined };
-    expect(resolvePipeline(p).epic).toEqual({ ...LEGACY_PIPELINE.epic, autoSplit: false });
+    expect(resolvePipeline(p).epic).toEqual({ ...LEGACY_PIPELINE.epic, autoSplit: false, commitStorySpecs: true });
     expect(resolvePipeline(p).epic.commitStorySpecs).toBe(true);
   });
 

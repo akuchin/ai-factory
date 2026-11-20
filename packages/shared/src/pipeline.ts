@@ -136,8 +136,7 @@ export const LEGACY_PIPELINE = {
     maxConflictRounds: 2,
     storyPr: 'on_problem',
     autoSplit: true,
-    commitStorySpecs: true,
-  } as EpicSettings,
+  } as Omit<EpicSettings, 'commitStorySpecs'>,
   triage: (agent: string): PipelineStep => ({
     name: 'triage',
     role: 'triage',
