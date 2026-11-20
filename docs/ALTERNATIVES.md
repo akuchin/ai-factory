@@ -570,6 +570,15 @@ Date: 2026-11-20. The selected design is in "Route of a conflict review" in `doc
 - A conflict kind in the triage only. Not selected: the triage cannot know the result of the merge and of the check, and a reply with no push leaves the conflict on GitHub.
 - The rule in the default role text of the triage. Not selected: a project can replace the role text, and then the rule would be lost.
 
+## Runner labels
+
+Date: 2026-11-20. The selected design is in "Runners" in `docs/DECISIONS.md`.
+
+- The rule "any label" (a runner needs one label of the repository). Not selected: a repository that needs both Docker-in-Docker and the Akamai tools could run on a runner with only one of them. The rule "all labels" is the safe one.
+- Two keys on a repository: the runner names and the labels. Not selected: one key with the name as a label does the same, and the operator learns one rule.
+- A failed run when no runner matches. Not selected: a missing runner is often temporary (a new runner, a label that the operator adds), and a failed run needs a manual retry. A waiting run continues after a reload.
+- Labels on a pipeline step or on an environment. Not selected: the problem is the tools and the network of the repository, and the repository is the unit that the operator knows. This can come later.
+
 ## Story size for an agent
 
 Date: 2026-11-20. The selected design is in "Story size for an agent" in `docs/DECISIONS.md`.

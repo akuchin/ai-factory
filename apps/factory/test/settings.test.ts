@@ -117,6 +117,38 @@ describe('SettingsService', () => {
     expect(cur.publicUrl).toBe('http://localhost:8080');
   });
 
+  it('applies a change of only the runner labels with no restart', async () => {
+    const { holder } = setup();
+    const service = new SettingsService({ holder, path: '/none', env: ENV });
+    const r = await service.apply(yaml().replace('slots: 1 }', 'slots: 1, labels: [java] }'));
+    expect(r.applied).toBe(true);
+    expect(r.changed).toEqual(['runners']);
+    expect(r.restart).toEqual([]);
+    expect(holder.current().runners[0]?.labels).toEqual(['java']);
+  });
+
+  it('still needs a restart for a new runner or a change of the slots, and keeps the old runners', async () => {
+    const { holder } = setup();
+    const service = new SettingsService({ holder, path: '/none', env: ENV });
+    const more = await service.apply(
+      yaml().replace(sim, `${sim}  - { name: sim-2, type: simulated, host: local, slots: 1, labels: [x] }\n`),
+    );
+    expect(more.restart).toEqual(['runners']);
+    const slots = await service.apply(yaml().replace('slots: 1 }', 'slots: 2, labels: [java] }'));
+    expect(slots.restart).toEqual(['runners']);
+    expect(holder.current().runners).toHaveLength(1);
+    expect(holder.current().runners[0]).toMatchObject({ slots: 1, labels: [] });
+  });
+
+  it('applies a change of the repository labels with no restart', async () => {
+    const { holder } = setup();
+    const service = new SettingsService({ holder, path: '/none', env: ENV });
+    const r = await service.apply(yaml().replace('label: factory', 'label: factory, labels: [sim-1]'));
+    expect(r.changed).toEqual(['repositories.org/one']);
+    expect(r.restart).toEqual([]);
+    expect(holder.current().repositories[0]?.labels).toEqual(['sim-1']);
+  });
+
   it('tells the missing variables by name only', async () => {
     const { service } = setup();
     const text = `${yaml()}  - { repo: org/two, tokenEnv: TWO_TOKEN }\n`;

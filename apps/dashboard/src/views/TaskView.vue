@@ -127,6 +127,7 @@ function runMs(r: TaskDetailDto['runs'][number]) {
           <span v-if="task.prConflictBase" class="badge bad">Conflict with {{ task.prConflictBase }}</span>
         </div>
         <h1>{{ task.title }}</h1>
+        <p v-if="activeRun?.waitingFor" class="sub">{{ activeRun.waitingFor }}</p>
         <p v-if="task.story" class="sub story-of">
           Story <code>{{ task.story.key }}</code> of epic
           <RouterLink :to="`/tasks/${task.story.epicTaskId}#epic`">{{

@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
@@ -6,7 +7,7 @@ import { ClaudeCodeAgent } from './agent/claude-code';
 import { CopilotCliAgent } from './agent/copilot-cli';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
-import { type AgentId, loadConfig } from './config';
+import { type AgentId, type Config, loadConfig } from './config';
 import { ConfigHolder, onRepositoriesReplaced, repositoryRows } from './config-holder';
 import { migrate } from './db/migrations';
 import { Store } from './db/store';
@@ -106,7 +107,9 @@ async function main() {
   );
   // pg.Pool runs two queries on two connections, so unchained writes could commit in the wrong order.
   let powerWrites: Promise<void> = Promise.resolve();
+  const labelsOf = (c: Config) => new Map(c.runners.map((r) => [r.name, r.labels]));
   const pool = new RunnerPool(runners, store, {
+    labels: labelsOf(config),
     power,
     onPowerChange: (name, state, at) => {
       log('main', `Runner ${name}: power ${state}.`);
@@ -184,6 +187,16 @@ async function main() {
   const removeRepoListener = holder.onReplace((next, prev) =>
     onRepositoriesReplaced({ store, checker, tokens }, next, prev),
   );
+  const removeLabelsListener = holder.onReplace((next, prev) => {
+    pool.setLabels(labelsOf(next));
+    const runnersChanged = !isDeepStrictEqual(labelsOf(next), labelsOf(prev));
+    const reposChanged = !isDeepStrictEqual(
+      next.repositories.map((r) => [r.repo, r.labels]),
+      prev.repositories.map((r) => [r.repo, r.labels]),
+    );
+    if (!runnersChanged && !reposChanged) return;
+    void store.notifyLabelsChanged().catch((err) => log('main', `Cannot send the label change: ${errorMessage(err)}`));
+  });
   const removeRedactorListener = holder.onReplace((next) =>
     redactor.add(next.secretEnvNames.map((n) => process.env[n]).filter((v): v is string => typeof v === 'string')),
   );
@@ -200,6 +213,7 @@ async function main() {
   // The worker stops after SIGINT or SIGTERM.
   log('main', 'Stopping.');
   removeRepoListener();
+  removeLabelsListener();
   removeRedactorListener();
   poller.stop();
   checker.stop();

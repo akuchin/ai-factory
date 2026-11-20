@@ -166,7 +166,7 @@ const FileSchema = z.object({
           tokenEnv: EnvName.optional(),
           app: AppName.optional(),
           label: z.string().min(1),
-          /** Issue #63: the runners of the repository. The factory does not read it yet. */
+          /** The runner labels of the repository. A run uses only a runner that has all of them (docs/DECISIONS.md, "Runners"). */
           labels: z.array(z.string().min(1)),
           /** The name of an environment template. Empty: the image of the agent. */
           environment: z.string().optional(),
@@ -200,9 +200,8 @@ const FileSchema = z.object({
         type: z.enum(['simulated', 'docker']),
         host: z.string(),
         slots: z.number().int().min(1),
-        pull: z.enum(['always', 'missing', 'never']),
-        /** Issue #63. The factory does not read it yet. */
         labels: z.array(z.string().min(1)),
+        pull: z.enum(['always', 'missing', 'never']),
         power: PowerSchema.optional(),
       }),
     )

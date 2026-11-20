@@ -111,6 +111,7 @@ repositories:
   - repo: akuchin/ai-factory
     tokenEnv: AI_FACTORY_GITHUB_TOKEN
     label: factory-dev
+    labels: [hetzner]   # the runner labels: add the name or a label of your runner
 ```
 
 ## Update

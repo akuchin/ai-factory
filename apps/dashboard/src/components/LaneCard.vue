@@ -21,6 +21,7 @@ defineProps<{ item: LaneCardItem; now: number }>();
     </div>
     <div class="card-title">{{ item.task.title }}</div>
     <div v-if="item.wait" class="sub small">{{ item.wait }}</div>
+    <div v-if="item.task.activeRunWaitingFor" class="sub small">{{ item.task.activeRunWaitingFor }}</div>
     <div v-if="item.task.prConflictBase">
       <span class="badge bad">Conflict with {{ item.task.prConflictBase }}</span>
     </div>

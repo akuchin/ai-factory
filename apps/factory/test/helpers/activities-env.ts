@@ -155,6 +155,7 @@ function memoryStore(
 ) {
   const task = taskRow({ id: 1, repo: REPO, issueNumber: issue.number, title: issue.title });
   const runs: RecordedRun[] = [];
+  const waitingFor: (string | null)[] = [];
   const specs: {
     version: number;
     content: string;
@@ -242,6 +243,7 @@ function memoryStore(
       if (r && r.state === 'running') Object.assign(r, f);
     },
     setRunRunner: async () => undefined,
+    setRunWaitingFor: async (_id, text) => void waitingFor.push(text),
     latestCheckpoint: async () => null,
     listSpecVersions: async () => specs.map((s) => specVersionRow(s)),
     openComments: async () => [],
@@ -294,6 +296,7 @@ function memoryStore(
     store,
     task,
     runs,
+    waitingFor,
     specs,
     comments,
     problems,
@@ -322,6 +325,10 @@ export interface ActivityEnvOptions {
   agents?: Record<string, Agent>;
   docker?: boolean;
   runner?: Runner;
+  /** The labels of the repository. Default: the name of the runner. */
+  repoLabels?: string[];
+  /** The labels of the runner. Default: none, so the name is the only label. */
+  runnerLabels?: string[];
   /** A spec save (`Store.saveSpec`) that waits this time. It makes `persistResult` slow. */
   saveDelayMs?: number;
   saveFails?: boolean;
@@ -410,6 +417,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     origins.set(repo, o);
   }
 
+  const runner = opts.runner ?? (opts.docker ? dockerLikeRunner() : new SimulatedRunner('test-sim', 'local', 2));
   writeFileSync(
     join(dir, 'factory.yaml'),
     [
@@ -419,9 +427,10 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
       'repositories:',
       `  - repo: ${REPO}`,
       `    tokenEnv: ${TOKEN_ENV}`,
+      `    labels: [${(opts.repoLabels ?? [runner.name]).join(', ')}]`,
       ...(opts.withRepos?.length ? ['    with:', ...opts.withRepos.map((r) => `      - ${r}`)] : []),
       'runners:',
-      '  - { name: test-sim, type: simulated, slots: 2 }',
+      `  - { name: ${runner.name}, type: ${runner.type === 'docker' ? 'docker' : 'simulated'}, slots: 2, labels: [${(opts.runnerLabels ?? []).join(', ')}] }`,
       '',
     ].join('\n'),
   );
@@ -454,15 +463,15 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     { delayMs: opts.saveDelayMs, fails: opts.saveFails },
     { pipeline: opts.pipeline ?? null, approvedSpec: null },
   );
-  const runner = opts.runner ?? (opts.docker ? dockerLikeRunner() : new SimulatedRunner('test-sim', 'local', 2));
   const agents: Record<string, Agent> = { simulated: new SimulatedAgent(0), ...opts.agents };
   const mirror = new GitMirror(config.dataDir, processEnv, (repo) => origins.get(repo) ?? origin);
+  const pool = new RunnerPool([runner], mem.store, { labels: new Map([[runner.name, opts.runnerLabels ?? []]]) });
   const activities = createActivities({
     config,
     store: mem.store,
     github,
     mirror,
-    pool: new RunnerPool([runner], mem.store),
+    pool,
     agents,
     redactor: new Redactor([]),
     translator: null,
@@ -498,6 +507,8 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     mirrorPath: mirror.path(REPO),
     mirrorPathOf: (repo: string) => mirror.path(repo),
     heartbeats,
+    pool,
+    config,
     run,
     stepInput,
     events,

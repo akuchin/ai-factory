@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { authEnvNames } from '../../github/auth';
+import { runnerMatches } from '../../runner/labels';
 import { can } from '../access';
 import { requestUser } from '../auth';
 import type { RouteContext } from './context';
@@ -7,15 +8,29 @@ import type { RouteContext } from './context';
 export function register(app: FastifyInstance, ctx: RouteContext): void {
   const { store, holder, recheckRepositories, visible } = ctx;
 
-  app.get('/api/runners', async () => store.listRunners(30));
+  app.get('/api/runners', async () => {
+    const configured = holder.current().runners;
+    return (await store.listRunners(30)).map((r) => ({
+      ...r,
+      labels: configured.find((c) => c.name === r.name)?.labels ?? [],
+    }));
+  });
 
   app.get('/api/repositories', async (req) => {
     const canView = visible(requestUser(req));
     return (await store.listRepositories())
       .filter((r) => canView(r.repo))
       .map((r) => {
-        const auth = holder.current().repositories.find((c) => c.repo === r.repo)?.auth;
-        return { ...r, authPresent: Boolean(auth && authEnvNames(auth).every((name) => process.env[name])) };
+        const config = holder.current();
+        const auth = config.repositories.find((c) => c.repo === r.repo)?.auth;
+        const labels = config.repositories.find((c) => c.repo === r.repo)?.labels ?? [];
+        const runners = config.runners.filter((c) => runnerMatches(c, labels)).map((c) => c.name);
+        return {
+          ...r,
+          labels,
+          runners,
+          authPresent: Boolean(auth && authEnvNames(auth).every((name) => process.env[name])),
+        };
       });
   });
 

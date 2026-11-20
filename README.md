@@ -26,6 +26,7 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
    repositories:
      - repo: your-name/your-repo
        app: personal
+       labels: [local-docker]   # runner labels: a run uses only a runner with all of them (see "Runner labels")
    runners:
      - { name: local-docker, type: docker, slots: 1 }
    ```
@@ -80,6 +81,7 @@ repositories:
     app: personal                  # the GitHub App from github.apps. Or tokenEnv (see below). Set only one
     # tokenEnv: KKNOW_GITHUB_TOKEN # the NAME of the variable with the GitHub token, not the token
     label: factory                 # the factory takes the issues with this label. Default: factory
+    labels: [local-docker]         # the RUNNER labels, not the issue label. No labels: "No runners" (see "Runner labels")
     environment: rust-tauri        # a template from "environments". No value: the image of the agent
     agent: copilot-cli             # optional: the agent of this repository. No value: "agent" of the factory
     gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
@@ -229,9 +231,29 @@ steps:
 | `copilot.credentialEnv` | The names of the variables with the Copilot token. The default is `COPILOT_GITHUB_TOKEN`. The container gets the value as `COPILOT_GITHUB_TOKEN`. |
 | `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
 | `github.apps` | GitHub Apps by name: `appIdEnv` and `privateKeyEnv`. A repository selects one with `app`. See [GitHub access](#github-access-an-app-or-a-token). |
-| `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). |
+| `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. `labels` is a list of texts: see [Runner labels](#runner-labels). A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). |
+| `repositories[].labels` | The runner labels of the repository: see [Runner labels](#runner-labels). Do not confuse it with `label`, the GitHub issue label. |
 
 Caution: do not write token values or App keys in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
+
+### Runner labels
+
+A run uses only a runner that has all `labels` of its repository. The name of a runner is also one of its labels.
+
+```yaml
+runners:
+  - { name: local-docker, type: docker, labels: [mac] }
+  - { name: server, type: docker, host: ssh://factory@runner.example.com, labels: [linux, dind, java] }
+repositories:
+  - { repo: your-name/dataz, app: personal, labels: [mac] }          # only local-docker
+  - { repo: your-name/big-java, app: personal, labels: [java, dind] } # only server
+```
+
+- `labels` of a repository is not `label`. `label` is the GitHub issue label (`factory`). `labels` selects the runners.
+- A repository with no `labels` matches no runner. Its runs wait with "No runners (labels: none)". They do not fail.
+- Migration: before the update, add `labels` to each repository. For the simulation use `labels: [sim-1]`.
+- A change of only the `labels` applies at a reload of `factory.yaml` with no restart. A waiting run continues. A new runner or a change of `host`, `slots`, `pull`, or `power` still needs a restart.
+- The "Repositories" page shows the labels and the matching runners of each repository. The "Runners" page shows the labels of each runner.
 
 ### Runners on demand
 

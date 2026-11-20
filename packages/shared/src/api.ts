@@ -44,6 +44,8 @@ export interface TaskDto {
   outputTokens: number;
   activeRunId: string | null;
   activeRunStartedAt: string | null;
+  /** "No runners (labels: ...)" while the active run waits for a runner that matches its repository. */
+  activeRunWaitingFor: string | null;
   createdAt: string;
   updatedAt: string;
   finishedAt: string | null;
@@ -92,6 +94,7 @@ export interface RunDto {
    */
   model: string | null;
   runner: string | null;
+  waitingFor: string | null;
   state: RunState;
   summary: string | null;
   error: string | null;
@@ -250,6 +253,8 @@ export interface RunnerDto {
   type: string;
   host: string;
   slots: number;
+  /** The configured labels. The name of the runner is also a label, but it is not in this list. */
+  labels: string[];
   busy: number;
   state: 'online' | 'offline';
   lastSeenAt: string | null;
@@ -269,6 +274,10 @@ export interface RepoCheck {
 export interface RepositoryDto {
   repo: string;
   label: string;
+  /** The runner labels. A run uses only a runner that has all of them. */
+  labels: string[];
+  /** The names of the runners that match the labels. The type of the agent is not checked. */
+  runners: string[];
   /** "token <variable>" or "app <name>". */
   auth: string;
   /** All variables of the access are set. */

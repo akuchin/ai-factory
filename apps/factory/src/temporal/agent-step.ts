@@ -8,6 +8,7 @@ import { STOPPED_RUN_ERROR } from '../db/store';
 import { branchOf } from '../domain/branches';
 import { type Redactor, RunEventLog, runLogPath } from '../events/log';
 import type { Runner, WorkspaceSpec } from '../runner/types';
+import { noRunnersText, runnerMatches } from '../runner/labels';
 import type { Lease } from '../runner/pool';
 import { errorMessage, log } from '../util';
 import {
@@ -61,26 +62,52 @@ export function closeInterruptedLogs(paths: string[], redactor: Redactor): void 
 
 /** The caller owns the timers. */
 async function withRunnerSlot<T>(
-  { pool }: Deps,
+  deps: Deps,
   ctx: Context,
   run: RunContext,
   control: RunControl,
   fn: (runner: Runner, lease: Lease) => Promise<T>,
 ): Promise<T> {
+  const { pool, store } = deps;
   let lease: Lease | null = null;
+  // The labels come from the current configuration at each call: a reload can add the missing label.
+  const repoLabels = () => deps.config.repositories.find((r) => r.repo === run.task.repo)?.labels ?? [];
+  let shown: string | null = null;
+  // One write at a time keeps the order of the writes: the last text must win.
+  let writes: Promise<void> = Promise.resolve();
+  const show = (text: string | null) => {
+    if (text === shown) return;
+    shown = text;
+    if (text) control.emit('factory', { type: 'log', level: 'info', text: `${text}.` });
+    writes = writes
+      .then(() => store.setRunWaitingFor(run.base.runId, text))
+      .catch((err) => log('run', `Cannot save the waiting text: ${errorMessage(err)}`));
+  };
   try {
     control.emit('factory', { type: 'log', level: 'info', text: `Waiting for a free runner slot.` });
     lease = await pool.acquire(
       control.signal,
-      () => ctx.heartbeat({ runId: run.base.runId }),
+      () => {
+        ctx.heartbeat({ runId: run.base.runId });
+        // The text follows the labels while no runner matches: a reload can change them.
+        if (shown !== null) show(noRunnersText(repoLabels()));
+      },
       (r) => {
         const required = agentTraits(run.agent).requiredRunnerType;
-        return required === null || r.type === required;
+        return (
+          (required === null || r.type === required) &&
+          runnerMatches(
+            { name: r.name, labels: deps.config.runners.find((c) => c.name === r.name)?.labels ?? [] },
+            repoLabels(),
+          )
+        );
       },
+      (noMatch) => show(noMatch ? noRunnersText(repoLabels()) : null),
     );
     return await fn(lease.runner, lease);
   } finally {
     await lease?.release();
+    await writes;
   }
 }
 

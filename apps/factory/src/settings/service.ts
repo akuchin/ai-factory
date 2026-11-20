@@ -43,6 +43,12 @@ interface Checked extends SettingsCheckDto {
   next: Config | null;
 }
 
+/** The pool reads the labels at each try to get a slot, so only a change of labels applies with no restart. */
+function onlyLabelsChanged(before: Config['runners'], after: Config['runners']): boolean {
+  const bare = (list: Config['runners']) => list.map(({ labels: _, ...r }) => r);
+  return !isDeepStrictEqual(before, after) && isDeepStrictEqual(bare(before), bare(after));
+}
+
 export class SettingsService {
   private chain: Promise<unknown> = Promise.resolve();
   private readonly holder: ConfigHolder;
@@ -219,9 +225,11 @@ export class SettingsService {
     if (!parsed.ok) return { errors: parsed.errors, ...none };
     const current = this.holder.current();
     const fresh = parsed.config;
+    const labelsOnly = onlyLabelsChanged(current.runners, fresh.runners);
     const next: Config = {
       ...fresh,
       ...(Object.fromEntries(KEPT.map((k) => [k, current[k]])) as Pick<Config, (typeof KEPT)[number]>),
+      ...(labelsOnly ? { runners: fresh.runners } : {}),
       secretEnvNames: [...new Set([...current.secretEnvNames, ...fresh.secretEnvNames])],
     };
     const errors = agentErrors(next);
@@ -235,7 +243,9 @@ export class SettingsService {
         .filter((name) => !isDeepStrictEqual(before.get(name), after.get(name)))
         .map((name) => `repositories.${name}`);
     });
-    const restart = changed.filter((k) => (RESTART_KEYS as readonly string[]).includes(k));
+    const restart = changed.filter(
+      (k) => (RESTART_KEYS as readonly string[]).includes(k) && !(labelsOnly && k === 'runners'),
+    );
     return { errors: [], changed, restart, missingEnv: missingEnvNames(fresh, this.env), next };
   }
 }
