@@ -1452,6 +1452,9 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
   - the `Agent` and `Runner` interfaces. The harness adds two test agents: `gate-scripted` and `gate-git`.
 - The tests do not use the names of internal functions.
 - The other cases of the workflow stay in `apps/factory/test/workflow.test.ts`.
+- Runner labels (issue #63). Date: 2026-11-20. Before the task, a person added the key `labels` to a repository and to a runner in the config schema (default `[]`), with no behavior. The `factory.yaml` of the harness gives the label `gate` to the repository and to the two runners `gate-sim` and `gate-local`. `setRunWaitingFor` is in the ignored Store methods.
+  - Reason: a repository with no labels matches no runner after #63, and the gate runs wait forever. `labels: [gate-sim]` is not enough: the agent `gate-git` needs the Docker runner `gate-local`.
+  - Reason for the key on the default branch: the schema of a repository is strict, so the new harness fails on the default branch with no key.
 
 ### Check script of the factory repository
 

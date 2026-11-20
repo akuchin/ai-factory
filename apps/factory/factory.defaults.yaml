@@ -197,6 +197,7 @@ temporal:
 defaults:
   repository:
     label: factory
+    labels: []
     with: []
     access:
       viewers: []
@@ -211,6 +212,7 @@ defaults:
     host: local
     slots: 3
     pull: missing
+    labels: []
   # The values of "power" of a runner that has "power".
   power:
     idleMinutes: 15

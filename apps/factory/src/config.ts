@@ -166,6 +166,8 @@ const FileSchema = z.object({
           tokenEnv: EnvName.optional(),
           app: AppName.optional(),
           label: z.string().min(1),
+          /** Issue #63: the runners of the repository. The factory does not read it yet. */
+          labels: z.array(z.string().min(1)),
           /** The name of an environment template. Empty: the image of the agent. */
           environment: z.string().optional(),
           /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
@@ -199,6 +201,8 @@ const FileSchema = z.object({
         host: z.string(),
         slots: z.number().int().min(1),
         pull: z.enum(['always', 'missing', 'never']),
+        /** Issue #63. The factory does not read it yet. */
+        labels: z.array(z.string().min(1)),
         power: PowerSchema.optional(),
       }),
     )
