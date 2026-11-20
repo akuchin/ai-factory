@@ -380,6 +380,7 @@ The replay test finds this before the merge:
 - `apps/factory/test/replay/scenarios/` has one file for each scenario. A scenario gives the workflow, the input, the fake activities, and a drive function that sends signals.
 - `pnpm --filter factory record-histories [name...]` runs the scenarios on a local time-skipping test server. It writes `apps/factory/test/histories/<scenario>.<commit>.json`. `<commit>` is the short Git commit.
 - `apps/factory/test/replay.test.ts` replays each file in `test/histories/` on the current workflow code. It needs no Temporal server. A mismatch fails the test and names the file.
+- A scenario with `children` (story keys) also writes `<scenario>--<key>.<commit>.json` for the history of each child story workflow. The epic scenario `epic-final-sync` starts as a task that the plan splits, because this is the only way that the factory starts an epic.
 - `pnpm --filter factory test` runs the replay test.
 
 When to record:

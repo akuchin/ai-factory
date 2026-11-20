@@ -25,8 +25,9 @@ for (const file of files) {
   const base = file.replace(/\.ts$/, '');
   if (wanted.length > 0 && !wanted.includes(base)) continue;
   const scenario = (await import(`${scenarioDir}${file}`)).default as Scenario;
-  const history = await recordScenario(scenario);
-  const path = `${historyDir}${scenario.name}.${commit}.json`;
-  writeFileSync(path, `${historyToJSON(history)}\n`);
-  console.log(path);
+  for (const { name, history } of await recordScenario(scenario)) {
+    const path = `${historyDir}${name}.${commit}.json`;
+    writeFileSync(path, `${historyToJSON(history)}\n`);
+    console.log(path);
+  }
 }

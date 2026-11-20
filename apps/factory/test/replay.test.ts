@@ -29,4 +29,16 @@ describe('replay of the recorded histories', () => {
     },
     60_000,
   );
+
+  it('has a history that goes through the patch epic-final-sync', () => {
+    const hasMarker = (file: string) => {
+      const history = historyFromJSON(JSON.parse(readFileSync(`${historyDir}${file}`, 'utf8')));
+      return (history.events ?? []).some((e) =>
+        Object.values(e.markerRecordedEventAttributes?.details ?? {}).some((p) =>
+          (p.payloads ?? []).some((x) => x.data && Buffer.from(x.data).toString('utf8').includes('epic-final-sync')),
+        ),
+      );
+    };
+    expect(files.some(hasMarker)).toBe(true);
+  });
 });

@@ -1,8 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import type { Pipeline, TaskState } from '@ai-factory/shared';
 import type { SignalDefinition } from '@temporalio/common';
+import type { WorkflowHandle } from '@temporalio/client';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { DefaultLogger, Runtime, Worker } from '@temporalio/worker';
+import { storyWorkflowId } from '../../src/temporal/epic';
 import type { StepResult } from '../../src/temporal/activities';
 import type { TaskWorkflowInput } from '../../src/temporal/workflows';
 import { DEFAULT_EPIC, defaultPipeline } from '../helpers/defaults';
@@ -25,6 +27,8 @@ export interface Scenario {
   workflow: 'taskWorkflow' | 'epicWorkflow';
   input: TaskWorkflowInput;
   activities: (states: StateEntry[]) => Record<string, (...args: never[]) => unknown>;
+  /** Story keys of an epic. The harness also saves the history of each story workflow. */
+  children?: string[];
   drive: (driver: Driver, states: StateEntry[]) => Promise<void>;
   /** Throws when the scenario did not run as planned. It runs before the history is returned. */
   verify?: (states: StateEntry[], result: unknown) => void;
@@ -90,7 +94,12 @@ export function fakeTaskActivities(opts: FakeTaskOptions = {}): Scenario['activi
 
 let runtimeInstalled = false;
 
-export async function recordScenario(scenario: Scenario) {
+export interface RecordedHistory {
+  name: string;
+  history: Awaited<ReturnType<WorkflowHandle['fetchHistory']>>;
+}
+
+export async function recordScenario(scenario: Scenario): Promise<RecordedHistory[]> {
   if (!runtimeInstalled) {
     Runtime.install({ logger: new DefaultLogger('WARN') });
     runtimeInstalled = true;
@@ -129,7 +138,12 @@ export async function recordScenario(scenario: Scenario) {
       );
       const result = await handle.result();
       scenario.verify?.(states, result);
-      return handle.fetchHistory();
+      const recorded: RecordedHistory[] = [{ name: scenario.name, history: await handle.fetchHistory() }];
+      for (const key of scenario.children ?? []) {
+        const child = env.client.workflow.getHandle(storyWorkflowId(handle.workflowId, key));
+        recorded.push({ name: `${scenario.name}--${key}`, history: await child.fetchHistory() });
+      }
+      return recorded;
     });
   } finally {
     await env.teardown();
