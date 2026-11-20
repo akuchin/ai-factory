@@ -21,7 +21,7 @@ describe('runAgentStep with the runner labels', () => {
     const result = t.run(t.stepInput('code', { agent: 'git-edit' }));
     await until(() => t.waitingFor.length > 0);
     expect(t.waitingFor).toEqual(['No runners (labels: java)']);
-    t.pool.setLabels(new Map([['test-docker', ['java']]]));
+    for (const r of t.config.runners) if (r.name === 'test-docker') r.labels = ['java'];
     expect((await result).outcome).toBe('succeeded');
     expect(t.waitingFor).toEqual(['No runners (labels: java)', null]);
     const texts = t.events(t.runs[0]!.id).flatMap((e) => (e.type === 'log' ? [e.text] : []));

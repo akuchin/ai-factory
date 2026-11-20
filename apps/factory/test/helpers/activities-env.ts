@@ -430,7 +430,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
       `    labels: [${(opts.repoLabels ?? [runner.name]).join(', ')}]`,
       ...(opts.withRepos?.length ? ['    with:', ...opts.withRepos.map((r) => `      - ${r}`)] : []),
       'runners:',
-      '  - { name: test-sim, type: simulated, slots: 2 }',
+      `  - { name: ${runner.name}, type: ${runner.type === 'docker' ? 'docker' : 'simulated'}, slots: 2, labels: [${(opts.runnerLabels ?? []).join(', ')}] }`,
       '',
     ].join('\n'),
   );
@@ -508,6 +508,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     mirrorPathOf: (repo: string) => mirror.path(repo),
     heartbeats,
     pool,
+    config,
     run,
     stepInput,
     events,
