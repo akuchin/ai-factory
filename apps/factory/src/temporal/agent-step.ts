@@ -96,7 +96,10 @@ async function withRunnerSlot<T>(
         const required = agentTraits(run.agent).requiredRunnerType;
         return (
           (required === null || r.type === required) &&
-          runnerMatches({ name: r.name, labels: pool.labelsOf(r.name) }, repoLabels())
+          runnerMatches(
+            { name: r.name, labels: deps.config.runners.find((c) => c.name === r.name)?.labels ?? [] },
+            repoLabels(),
+          )
         );
       },
       (noMatch) => show(noMatch ? noRunnersText(repoLabels()) : null),
