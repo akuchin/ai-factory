@@ -1965,3 +1965,14 @@ Date: 2026-11-19.
 - Each role group has its own step input type and step result type (`SpecStepResult`, `PlanStepResult`, `CodeStepResult`, `TriageStepResult`, `CheckStepResult`). The compiler rejects a read of a field that the role does not set.
 - No role field is stored. The stored JSON and the Temporal history do not change. The workflow knows the role from the step that it starts, and the typed run functions (`runSpec`, `runPlan`, `runCode`, `runTriage`) use one type assertion each.
 - The role fields stay optional in the stored types. The fallback values (0, 0, `null`, 1, `false`, `'code'`) are in the readers of `temporal/step-roles.ts`, in one place. The workflow reads plain values.
+
+### Route modules
+
+Date: 2026-11-20.
+
+- The HTTP routes are in `apps/factory/src/http/routes/`: `tasks.ts`, `spec.ts`, `comments.ts`, `epic.ts`, `runs.ts`, `reports.ts`, and `runners.ts`. Each module exports `register(app, ctx)`. The settings routes stay in `http/settings.ts`.
+- `RouteContext` (`routes/context.ts`) holds the shared parts: `store`, `temporal`, `holder`, `translator`, `oidc`, `changes`, `recheckRepositories`, `withTask`, `badBody`, `authorOf`, `approvalOf`, `sameUser`, and `visible`.
+- `http/server.ts` keeps Fastify, the login hooks, `withTask`, `/api/health`, `/api/config`, and the calls of `register`. `ChangeHub` is in `http/change-hub.ts` and `sse()` is in `http/sse.ts`. `server.ts` exports `ChangeHub`, `ChangeSource`, and `ListenClient` again.
+- A module is a plain function, not a Fastify plugin. A plugin makes a new encapsulation context. A plain call keeps the routes in the root context, so the login hooks and the error handler apply as before.
+- The route `POST /api/tasks/:id/problem/resolve` is in `tasks.ts`: there is no module for problems.
+- The move changes no URL, body, reply, status code, or signal call.
