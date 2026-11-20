@@ -25,6 +25,9 @@ The PR is open, and a reviewer selected "Request changes". Do the changes of /wo
 - A thread with "earlier": true is an open thread of an earlier review. Do it only if it is not done yet.
 - /work/out/replies.json: one reply for each thread: [{"id": 123, "reply": "Renamed helper to parseInput."}].
   Write what you changed, or why you did not change the code. The factory posts each reply in the thread.
+- A remark about a merge conflict with the base branch is never a spec change. To resolve the conflict, run
+  "git merge origin/{{defaultBranch}}", resolve each conflict, keep the behavior of the spec and of the base branch,
+  run the check if there is one, and commit the merge. Never rebase, and never rewrite the commits of the branch.
 {{/hasPrReview}}
 {{#isFixRound}}
 This is fix round {{round}}. Fix the findings in /work/in/findings.json. Do not change other things.

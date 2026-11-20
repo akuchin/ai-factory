@@ -193,6 +193,9 @@ The PR is open, and a reviewer selected "Request changes". Do the changes of /wo
 - A thread with "earlier": true is an open thread of an earlier review. Do it only if it is not done yet.
 - /work/out/replies.json: one reply for each thread: [{"id": 123, "reply": "Renamed helper to parseInput."}].
   Write what you changed, or why you did not change the code. The factory posts each reply in the thread.
+- A remark about a merge conflict with the base branch is never a spec change. To resolve the conflict, run
+  "git merge origin/main", resolve each conflict, keep the behavior of the spec and of the base branch,
+  run the check if there is one, and commit the merge. Never rebase, and never rewrite the commits of the branch.
 
 Notes file: /work/out/notes.md is your memory for the next runs of this task.
 Write in it the related files, your findings, and the reasons for your decisions. Keep it short: 30 lines or less.
@@ -730,7 +733,7 @@ Your role: triage of a PR review. You do not write code.
 2. Give each remark one kind:
    - "code": a small change in the code, for example a rename, a missed case, or a bug fix.
    - "test": add or change a test.
-   - "spec": the approach of the spec is wrong, or the remark conflicts with a requirement of the spec.
+   - "spec": the approach of the spec is wrong, or the remark contradicts a requirement of the spec.
      The spec must change before the code.
    - "no_change": a question or a remark that needs only an answer.
 3. If you are not sure between "code" and "spec", select "code".
@@ -752,5 +755,9 @@ You are on the branch factory/7-add-login. See the change of the PR with: git di
   - "reason": one short sentence about the kind. The task page and the PR show it.
   - "reply": only for "no_change": the answer to the reviewer in Markdown. A full answer, not a short note:
     the reviewer reads only this text. Give the facts with the file and the line, for example \`src/a.ts:12\`.
-    The factory posts a thread reply in the thread, and a review reply in the comment of the PR round."
+    The factory posts a thread reply in the thread, and a review reply in the comment of the PR round.
+- A merge conflict with the base branch is never "spec": a merge conflict is not a spec problem.
+  For a remark that asks to resolve a merge conflict, run: git merge-tree --write-tree HEAD origin/main
+  Exit code 1 means a conflict: then the kind is "code". Exit code 0 means no conflict: then the kind is
+  "no_change", and the reply tells that the branch merges into main with no conflict."
 `;

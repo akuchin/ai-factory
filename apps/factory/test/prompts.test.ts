@@ -80,6 +80,44 @@ describe('prompt snapshots', () => {
   }
 });
 
+describe('the merge conflict rules', () => {
+  const triageRules = ['never "spec"', 'git merge-tree --write-tree HEAD origin/main'];
+  const codeRules = ['git merge origin/main', 'Never rebase'];
+  const ownRole = 'Your role: our own reviewer.';
+
+  it('has no "conflict" in the definition of the kind "spec"', () => {
+    const specLines = render(cases.triage!)
+      .split('\n')
+      .filter((l) => l.trimStart().startsWith('- "spec":'));
+    expect(specLines).toHaveLength(1);
+    for (const l of specLines) expect(l).not.toMatch(/conflict/i);
+  });
+
+  it('gives the triage the rule with the base branch of the task', () => {
+    const p = render(cases.triage!);
+    for (const r of triageRules) expect(p).toContain(r);
+    expect(render({ ...cases.triage!, defaultBranch: 'develop' })).toContain(
+      'git merge-tree --write-tree HEAD origin/develop',
+    );
+  });
+
+  it('gives the merge method to the code step only with a PR review', () => {
+    const pr = render(cases['code with the PR review']!);
+    for (const r of codeRules) expect(pr).toContain(r);
+    const first = render(cases['code first run']!);
+    for (const r of codeRules) expect(first).not.toContain(r);
+  });
+
+  it('keeps the rules when the project has its own role text', () => {
+    const triage = render({ ...cases.triage!, instructions: ownRole });
+    expect(triage).toContain(ownRole);
+    for (const r of triageRules) expect(triage).toContain(r);
+    const code = render({ ...cases['code with the PR review']!, instructions: ownRole });
+    expect(code).toContain(ownRole);
+    for (const r of codeRules) expect(code).toContain(r);
+  });
+});
+
 const check = (text: string) => () => checkTemplate('test', text);
 const template = (vars: string[], text: string) =>
   promptFile('notes', `---\ndescription: A test template.\nvars: [${vars.join(', ')}]\n---\n${text}`);
