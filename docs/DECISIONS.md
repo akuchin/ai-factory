@@ -114,6 +114,33 @@ Comment rules:
 
 The factory checks the Mermaid syntax before it saves a spec version. If a diagram has an error, the agent corrects it. If the dashboard cannot render a diagram, it shows the error and the diagram source.
 
+### Spec translation
+
+- The factory translates each spec or plan version that waits for a review. It translates the text blocks, the agent replies, and the open questions with their options. It does not translate `code` and `mermaid` blocks.
+- The translator is an interface (`Translator` in `apps/factory/src/translation/`). `SimTranslator` puts `[ru] ` before the text (after the marker of a heading, a list item, a quote, or a table, so the block check accepts it). The translator follows the main agent of the factory (`agent`), not the agent of a repository. `ClaudeCliTranslator` and `CopilotCliTranslator` (in `translation/cli/`) translate for `claude-code` and `copilot-cli`.
+- The translator follows the current configuration (`liveTranslator` in `translation/select.ts`). A reload of `agent`, `claude`, `copilot`, or `translation` applies to the next translation with no restart.
+- The cache is the table `spec_translations`, with the key `(block_hash, lang)`. The hash is `textHash()` of the English text. The cache is global: the same text in two tasks has one translation, and a new spec version sends only the changed blocks.
+- A translated block must keep its structure: `splitBlocks()` must give one block of the same kind. A result that fails this check is not saved.
+- The workflow calls the activity `translateSpec` after the state `spec_review` and before the wait, under `patched('spec-translation')`. The activity has one attempt and catches each error. A translation failure never fails the task and never waits for a person.
+- `GET /api/tasks/:id/spec/:version/translation?lang=ru` gives `hash -> text`. It translates the missing hashes on request. When the translator fails, it gives the cached part with the status 200.
+- The simulated failure marker is `sim:translation-fail`. The marker `sim:fail-translation` would match the issue marker `sim:fail` (a failed code step).
+- The settings are in `translation` of `factory.defaults.yaml`: the model level, the glossary, the cost limit, and the time limit `maxSeconds`. The simulated translator does not use them.
+- A CLI translator starts one short container with the `docker` command of the factory: `docker run --rm -i --init` with the image of the agent (`claude.image` or `copilot.image`). No runner takes part, so a translation does not wait for a machine to start. The credential goes as `--env NAME`, and its value is only in the environment of the `docker` process.
+- The prompt (`apps/factory/prompts/translate.md`), the language, the glossary, and the JSON list `[{hash, kind, text}]` go through stdin. All blocks of one version go in one call. The agent gets no permission flags (no `--dangerously-skip-permissions`, no `--yolo`), so it cannot run commands.
+- The parse is strict. The answer must be one JSON array, or one array in one fenced block. Other text makes the call fail, and the cache stays as it was. An element with a bad shape, an unknown hash, or a repeated hash is ignored, so its block stays in English.
+- Claude Code has a hard cost limit (`--max-budget-usd`). Copilot CLI has a soft limit (`--max-ai-credits`): a larger cost writes a warning, and the result is used. A container that runs longer than `translation.maxSeconds` is stopped with `docker rm -f`, and the call fails.
+- The spec file in Git and in the PR does not change.
+- The dashboard has a switch `EN | RU` in the spec header. The selection is in `localStorage` (key `spec-lang`). An unknown value gives `EN`.
+- In the RU mode, the dashboard reads the translations of the shown version and shows the Russian text in place of each text block, agent reply, and question with its options. The block identity, the line range, and the comments stay those of the English block, so a comment has the same `blockId` in the two modes.
+- A text block with no translation shows English with the mark `EN`. `code` and `mermaid` blocks are always English and have no mark.
+- The Changes view is always English and does not read translations.
+- The dashboard does not translate the quote of the block, the own answer of a person, and the labels of the page.
+- A new comment in the RU mode is translated before it is saved: "Add comment" calls `POST /api/tasks/:id/comments/translate` (`{ text }` gives `{ text }`, the result of `translateComment(text, 'ru', 'en')`). The endpoint saves nothing. It gives 503 with no translator and 502 when the translator fails or gives an empty text. The person corrects the English text and saves: `body` is English and `bodyOriginal` is the Russian text. The RU mode shows `bodyOriginal`.
+- When the translation fails, the person can save the Russian text: `body` = `bodyOriginal` = Russian and `translated = false`. The comment shows the mark "not translated". With `claude-code` or `copilot-cli` there is no translator yet, so each RU comment is saved this way.
+- The second attempt: in a `revise` or `replan` spec run, `collectInputs()` translates each open comment with `translated = false` just before it reads the comments. On success, the store sets the English `body` and `translated = true` (only for a row that still has `translated = false`). On failure, the comment stays Russian, the factory writes a warn log line, and the run continues. No new activity and no workflow patch are necessary. The agent never gets `bodyOriginal` or `translated`.
+- The comment translations are not in the cache `spec_translations`.
+- A failed request shows English and an error line. The review actions stay available.
+
 ### Runners
 
 A runner is a machine that executes agent tasks.

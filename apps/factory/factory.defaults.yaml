@@ -177,6 +177,17 @@ simulation:
   # The average time of one simulated step, in seconds.
   stepSeconds: 12
 
+# The translation of specs and replies to Russian. The simulated translator does not use these values.
+translation:
+  # The model level of the translator (docs/PIPELINE.md lists the levels).
+  level: light
+  # Terms that the translator keeps in English.
+  glossary: [pull request, workflow, runner, agent, branch, commit, spec, epic, story]
+  # The limit of the cost of one translation run, in USD.
+  maxCostUsd: 0.5
+  # The time limit of one translation run, in seconds. The factory stops the container after it.
+  maxSeconds: 300
+
 temporal:
   namespace: default
   taskQueue: factory

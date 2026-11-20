@@ -83,6 +83,8 @@ export function commentRow(o: Partial<StoredComment> = {}): StoredComment {
     blockId: '',
     blockText: '',
     body: '',
+    bodyOriginal: null,
+    translated: true,
     author: 'you',
     state: 'open',
     reply: null,

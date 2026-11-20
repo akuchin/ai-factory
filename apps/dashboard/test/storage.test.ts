@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readStored, writeStored } from '../src/storage';
+import { readSpecLang, readStored, writeSpecLang, writeStored } from '../src/storage';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -36,5 +36,30 @@ describe('stored values', () => {
   it('works with no localStorage', () => {
     expect(readStored('k')).toBeNull();
     expect(() => writeStored('k', 'v')).not.toThrow();
+  });
+});
+
+describe('spec language', () => {
+  it('gives en for no value, an unknown value, or blocked storage', () => {
+    vi.stubGlobal('localStorage', { getItem: () => null });
+    expect(readSpecLang()).toBe('en');
+    vi.stubGlobal('localStorage', { getItem: () => 'de' });
+    expect(readSpecLang()).toBe('en');
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    expect(readSpecLang()).toBe('en');
+  });
+
+  it('gives ru after writeSpecLang', () => {
+    const map = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => map.set(k, v),
+    });
+    writeSpecLang('ru');
+    expect(readSpecLang()).toBe('ru');
   });
 });

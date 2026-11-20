@@ -147,6 +147,14 @@ const FileSchema = z.object({
       .strict(),
   ),
   simulation: z.object({ stepSeconds: z.number().min(1) }).strict(),
+  translation: z
+    .object({
+      level: z.enum(MODEL_TIERS),
+      glossary: z.array(z.string().min(1)),
+      maxCostUsd: z.number().positive(),
+      maxSeconds: z.number().int().positive(),
+    })
+    .strict(),
   pipeline: PipelineLayer,
   pipelineLimits: PipelineLimits,
   repositories: z

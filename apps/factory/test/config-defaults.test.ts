@@ -52,6 +52,20 @@ describe('factory.defaults.yaml', () => {
     expect(config.pipeline.steps?.code).toEqual({ model: 'base', maxMinutes: 60, maxCostUsd: 5 });
   });
 
+  it('has the translation settings, and the schema rejects a bad value', () => {
+    const config = load(minimal);
+    expect(config.translation.level).toBe('light');
+    expect(config.translation.glossary).toContain('pull request');
+    expect(config.translation.maxCostUsd).toBeGreaterThan(0);
+    expect(config.translation.maxSeconds).toBeGreaterThan(0);
+    expect(() => load(`${minimal}translation: { maxCostUsd: 0 }\n`)).toThrow(/maxCostUsd/);
+    expect(() => load(`${minimal}translation: { maxSeconds: -1 }\n`)).toThrow(/maxSeconds/);
+    expect(() => load(`${minimal}translation: { maxSeconds: null }\n`)).toThrow(/maxSeconds/);
+    expect(() => load(`${minimal}translation: { level: huge }\n`)).toThrow(/level/);
+    expect(() => load(`${minimal}translation: { glossary: [''] }\n`)).toThrow(/glossary/);
+    expect(() => load(`${minimal}translation: { glossary: null }\n`)).toThrow(/glossary/);
+  });
+
   it('tells which values factory.yaml must set', () => {
     expect(() => load('repositories: [{ repo: org/one, tokenEnv: T }]\n')).toThrow(
       /set this value in factory.yaml[\s\S]*publicUrl|publicUrl[\s\S]*set this value in factory.yaml/,

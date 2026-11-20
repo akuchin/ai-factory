@@ -1,7 +1,14 @@
 import type { EpicDto, EpicPlan, EpicStory, StoryRefDto } from './epic';
 import type { Finding, Usage } from './events';
 import type { Pipeline, StepRole } from './pipeline';
-import type { MermaidError, SpecAnswer, SpecApprovalKind, SpecProblemAction, SpecQuestion } from './spec';
+import type {
+  MermaidError,
+  SpecAnswer,
+  SpecApprovalKind,
+  SpecProblemAction,
+  SpecQuestion,
+  TranslationLang,
+} from './spec';
 import type { RunState, TaskState } from './states';
 import type { PrRoute, PrRouteOverride, TriageKind } from './triage';
 
@@ -103,6 +110,10 @@ export interface SpecCommentDto {
   blockId: string;
   blockText: string;
   body: string;
+  /** The Russian text that the person wrote. Null: the comment has one text only. */
+  bodyOriginal: string | null;
+  /** False: `body` is still Russian, because the translation failed. */
+  translated: boolean;
   /** "you" in the login mode "none", or "factory" for an automatic comment. */
   author: string;
   state: SpecCommentState;
@@ -392,9 +403,26 @@ export interface NewCommentRequest {
   version: number;
   blockId: string;
   body: string;
+  bodyOriginal?: string;
+  translated?: boolean;
+}
+
+export interface TranslateCommentRequest {
+  text: string;
+}
+
+export interface TranslateCommentResponse {
+  text: string;
 }
 
 export interface AnswerQuestionsRequest {
   version: number;
   answers: { questionId: string; choice: number | null; text?: string }[];
+}
+
+export interface SpecTranslationDto {
+  version: number;
+  lang: TranslationLang;
+  /** The hash of the English text (`textHash()`) to the translated text. */
+  translations: Record<string, string>;
 }

@@ -14,6 +14,7 @@ import { Redactor } from './events/log';
 import { GitMirror } from './git/mirror';
 import { GitHubTokens } from './github/auth';
 import { GitHubClient } from './github/github';
+import { liveTranslator } from './translation/select';
 import { startHttpServer } from './http/server';
 import { SettingsService } from './settings/service';
 import { PromptService } from './prompts/service';
@@ -117,6 +118,7 @@ async function main() {
   for (const name of readyAtStart) pool.initPower(name, 'ready');
   // A template with a variable that the catalog does not know stops the start of the factory.
   const prompts = await PromptService.create();
+  const translator = liveTranslator(holder);
   const agents: Record<AgentId, Agent> = {
     simulated: new SimulatedAgent(config.simulation.stepSeconds),
     'claude-code': new ClaudeCodeAgent(() => holder.current().claude, prompts),
@@ -157,6 +159,7 @@ async function main() {
       pool,
       agents,
       redactor,
+      translator,
     }),
     // Runs wait for a runner slot inside the activity, so this limit can be above the slot count.
     maxConcurrentActivityTaskExecutions: 50,
@@ -173,6 +176,7 @@ async function main() {
     holder,
     store,
     temporal,
+    translator,
     recheckRepositories: () => checker.checkAll(),
     settings,
   });

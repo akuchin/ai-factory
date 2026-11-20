@@ -11,6 +11,7 @@ import {
   type SpecApprovalKind,
   type SpecCommentDto,
   type SpecCommentState,
+  TRANSLATION_LANGS,
   type TaskDetailDto,
 } from '@ai-factory/shared';
 import { api } from '../api';
@@ -18,6 +19,8 @@ import { canApprove, canRemoveComment } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { time } from '../format';
+import { readSpecLang, writeSpecLang, type SpecLang } from '../storage';
+import { blockView, translated, type Translations } from '../translation';
 import MarkdownBlock from './MarkdownBlock.vue';
 import SpecComment from './SpecComment.vue';
 import SpecQuestions from './SpecQuestions.vue';
@@ -29,9 +32,21 @@ const route = useRoute();
 const selected = ref<number | null>(null);
 const expanded = ref(false);
 const view = ref<'document' | 'changes'>('document');
+const lang = ref<SpecLang>(readSpecLang());
+const LANGS: SpecLang[] = ['en', ...TRANSLATION_LANGS];
+const setLang = (l: SpecLang) => {
+  lang.value = l;
+  writeSpecLang(l);
+  staged.value = null;
+};
 const composer = ref<string | null>(null);
 const draft = ref('');
 const generalDraft = ref('');
+// In the RU mode a comment is saved in two steps: the translation, then the check by the person. `key` is the
+// block ID of the form, empty for the general form.
+const staged = ref<{ key: string; english: string | null; error: string | null } | null>(null);
+const englishText = ref('');
+const translatingComment = ref(false);
 const { busy, error, run: runAction } = useAsyncAction();
 
 const me = useMe();
@@ -90,6 +105,37 @@ const generalComments = computed(() =>
   props.task.comments.filter((c) => c.version === current.value?.version && isGeneralComment(c)),
 );
 const replies = computed(() => props.task.comments.filter((c) => c.replyVersion === current.value?.version));
+
+// The map depends on the reply count: a new agent reply adds texts to translate.
+const maps = ref(new Map<string, Translations>());
+const translating = ref(false);
+const translationError = ref<string | null>(null);
+const mapKey = computed(() => (current.value ? `${current.value.version}:${replies.value.length}` : null));
+const translations = computed(() =>
+  lang.value === 'en' || mapKey.value === null ? null : (maps.value.get(mapKey.value) ?? null),
+);
+watch(
+  [lang, mapKey, view],
+  async () => {
+    const key = mapKey.value;
+    const version = current.value?.version;
+    const l = lang.value;
+    translationError.value = null;
+    translating.value = false;
+    if (l === 'en' || view.value !== 'document' || key === null || version === undefined) return;
+    if (maps.value.has(key)) return;
+    translating.value = true;
+    try {
+      const dto = await api.specTranslation(props.task.id, version, l);
+      maps.value.set(key, dto.translations);
+    } catch (e) {
+      if (mapKey.value === key && lang.value === l) translationError.value = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (mapKey.value === key) translating.value = false;
+    }
+  },
+  { immediate: true },
+);
 const openCount = computed(() => props.task.comments.filter((c) => c.state === 'open').length);
 const openOld = computed(() =>
   props.task.comments.filter((c) => c.state === 'open' && c.version !== latest.value?.version),
@@ -114,18 +160,54 @@ async function run(fn: () => Promise<unknown>) {
 function openComposer(blockId: string) {
   composer.value = composer.value === blockId ? null : blockId;
   draft.value = '';
+  staged.value = null;
 }
 
-const addComment = (blockId: string, text: Ref<string>) =>
+const saveComment = (
+  blockId: string,
+  text: Ref<string>,
+  body: string,
+  extra: { bodyOriginal?: string; translated?: boolean },
+) =>
   run(async () => {
-    if (!current.value || !text.value.trim()) return;
-    await api.addComment(props.task.id, { version: current.value.version, blockId, body: text.value.trim() });
+    if (!current.value || !body.trim()) return;
+    await api.addComment(props.task.id, { version: current.value.version, blockId, body: body.trim(), ...extra });
     text.value = '';
+    staged.value = null;
     if (blockId) composer.value = null;
   });
+
+const addComment = async (blockId: string, text: Ref<string>) => {
+  const russian = text.value.trim();
+  if (!current.value || !russian) return;
+  if (lang.value === 'en') return saveComment(blockId, text, russian, {});
+  translatingComment.value = true;
+  const l = lang.value;
+  try {
+    const { text: english } = await api.translateComment(props.task.id, russian);
+    if (lang.value === l) {
+      englishText.value = english;
+      staged.value = { key: blockId, english, error: null };
+    }
+  } catch (e) {
+    if (lang.value === l)
+      staged.value = { key: blockId, english: null, error: e instanceof Error ? e.message : String(e) };
+  } finally {
+    translatingComment.value = false;
+  }
+};
+const saveEnglish = (blockId: string, text: Ref<string>) =>
+  saveComment(blockId, text, englishText.value, { bodyOriginal: text.value.trim() });
+const saveRussian = (blockId: string, text: Ref<string>) =>
+  saveComment(blockId, text, text.value, { bodyOriginal: text.value.trim(), translated: false });
+const stagedFor = (key: string) => (staged.value?.key === key ? staged.value : null);
 // A template unwraps a ref, so it cannot pass the draft ref itself.
 const commentOnSpec = () => addComment('', generalDraft);
 const commentOnBlock = (blockId: string) => addComment(blockId, draft);
+const saveEnglishOnSpec = () => saveEnglish('', generalDraft);
+const saveEnglishOnBlock = (blockId: string) => saveEnglish(blockId, draft);
+const saveRussianOnSpec = () => saveRussian('', generalDraft);
+const saveRussianOnBlock = (blockId: string) => saveRussian(blockId, draft);
 const removeComment = (c: SpecCommentDto) => run(() => api.removeComment(props.task.id, c.id));
 const resolveComment = (c: SpecCommentDto) => run(() => api.resolveComment(props.task.id, c.id));
 const approve = () => {
@@ -169,6 +251,13 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
           v{{ v.version }}<span v-if="approved?.version === v.version" title="Approved"> ✓</span>
         </button>
       </div>
+      <div class="views">
+        <button v-for="l in LANGS" :key="l" :class="{ active: lang === l }" @click="setLang(l)">
+          {{ l.toUpperCase() }}
+        </button>
+      </div>
+      <span v-if="translating" class="sub small">Translating…</span>
+      <span v-if="translationError" class="sub small error-line">{{ translationError }}</span>
       <div class="views" v-if="previous">
         <button :class="{ active: view === 'document' }" @click="view = 'document'">Document</button>
         <button :class="{ active: view === 'changes' }" @click="view = 'changes'">
@@ -210,14 +299,21 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
     <p v-if="reviewing && current && current.questions === null" class="badge warn wrap">
       The agent wrote no correct list of open questions for v{{ current.version }}. Review the spec.
     </p>
-    <SpecQuestions v-if="current" :spec="current" :editable="reviewing" :busy="busy" @send="sendAnswers" />
+    <SpecQuestions
+      v-if="current"
+      :spec="current"
+      :translations="translations"
+      :editable="reviewing"
+      :busy="busy"
+      @send="sendAnswers"
+    />
 
     <div v-if="replies.length" class="replies">
       <h3>Replies of the agent in v{{ current?.version }}</h3>
       <div v-for="c in replies" :id="`reply-${c.id}`" :key="c.id" class="reply-card">
         <div class="quote">{{ quoteOf(c.blockText) }}</div>
         <div><b>{{ c.author }}</b> (v{{ c.version }}): {{ c.body }}</div>
-        <div class="reply-line">↳ <b>agent</b>: {{ c.reply }}</div>
+        <div class="reply-line">↳ <b>agent</b>: {{ translated(c.reply ?? '', translations) }}</div>
         <div class="row">
           <span class="badge" :class="TONE[c.state]">{{ c.state }}</span>
           <button
@@ -252,6 +348,8 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
           :can-remove="c.state === 'open' && reviewing && canRemoveComment(me, task.repo, c.mine)"
           :can-resolve="c.state === 'answered' && inReview"
           :busy="busy"
+          :translations="translations"
+          :lang="lang"
           @remove="removeComment(c)"
           @resolve="resolveComment(c)"
         />
@@ -259,11 +357,35 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
           <textarea
             v-model="generalDraft"
             rows="3"
+            :readonly="!!stagedFor('')"
             placeholder="Comment on the whole spec"
             @keydown.meta.enter="commentOnSpec()"
           ></textarea>
-          <div class="row">
-            <button class="primary" :disabled="busy || !generalDraft.trim()" @click="commentOnSpec()">
+          <div v-if="stagedFor('')" class="staged">
+            <template v-if="stagedFor('')?.english !== null">
+              <div class="sub small">English text for the agent. Check it and correct it.</div>
+              <textarea v-model="englishText" rows="3"></textarea>
+            </template>
+            <div v-else class="error-box">{{ stagedFor('')?.error }}</div>
+            <div class="row">
+              <button
+                v-if="stagedFor('')?.english !== null"
+                class="primary"
+                :disabled="busy || !englishText.trim()"
+                @click="saveEnglishOnSpec()"
+              >
+                Save
+              </button>
+              <button v-else class="primary" :disabled="busy" @click="saveRussianOnSpec()">Save in Russian</button>
+              <button @click="staged = null">Back</button>
+            </div>
+          </div>
+          <div v-if="!stagedFor('')" class="row">
+            <button
+              class="primary"
+              :disabled="busy || translatingComment || !generalDraft.trim()"
+              @click="commentOnSpec()"
+            >
               Add comment
             </button>
             <span class="sub small">⌘ Enter</span>
@@ -282,8 +404,9 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
         }"
       >
         <div class="block-main">
-          <MarkdownBlock :text="b.text" :mermaid="b.kind === 'mermaid'" />
+          <MarkdownBlock :text="blockView(b, translations).text" :mermaid="b.kind === 'mermaid'" />
           <div class="block-side">
+            <span v-if="blockView(b, translations).untranslated" class="badge" title="No translation">EN</span>
             <span
               v-if="previous && !previousHashes.has(b.hash)"
               class="badge info"
@@ -302,6 +425,8 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
           :can-remove="c.state === 'open' && reviewing && canRemoveComment(me, task.repo, c.mine)"
           :can-resolve="c.state === 'answered' && inReview"
           :busy="busy"
+          :translations="translations"
+          :lang="lang"
           @remove="removeComment(c)"
           @resolve="resolveComment(c)"
         />
@@ -309,12 +434,45 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
           <textarea
             v-model="draft"
             rows="3"
+            :readonly="!!stagedFor(b.id)"
             placeholder="What must change in this block?"
             @keydown.meta.enter="commentOnBlock(b.id)"
           ></textarea>
-          <div class="row">
-            <button class="primary" :disabled="busy || !draft.trim()" @click="commentOnBlock(b.id)">Add comment</button>
-            <button @click="composer = null">Cancel</button>
+          <div v-if="stagedFor(b.id)" class="staged">
+            <template v-if="stagedFor(b.id)?.english !== null">
+              <div class="sub small">English text for the agent. Check it and correct it.</div>
+              <textarea v-model="englishText" rows="3"></textarea>
+            </template>
+            <div v-else class="error-box">{{ stagedFor(b.id)?.error }}</div>
+            <div class="row">
+              <button
+                v-if="stagedFor(b.id)?.english !== null"
+                class="primary"
+                :disabled="busy || !englishText.trim()"
+                @click="saveEnglishOnBlock(b.id)"
+              >
+                Save
+              </button>
+              <button v-else class="primary" :disabled="busy" @click="saveRussianOnBlock(b.id)">Save in Russian</button>
+              <button @click="staged = null">Back</button>
+            </div>
+          </div>
+          <div v-if="!stagedFor(b.id)" class="row">
+            <button
+              class="primary"
+              :disabled="busy || translatingComment || !draft.trim()"
+              @click="commentOnBlock(b.id)"
+            >
+              Add comment
+            </button>
+            <button
+              @click="
+                composer = null;
+                staged = null;
+              "
+            >
+              Cancel
+            </button>
             <span class="sub small">⌘ Enter</span>
           </div>
         </div>
@@ -359,6 +517,9 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
+}
+.error-line {
+  color: var(--bad);
 }
 .review-hint {
   background: var(--warn-soft);

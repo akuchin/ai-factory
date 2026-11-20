@@ -111,6 +111,23 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
   });
 
+  describe('Translations', () => {
+    it('saves and reads translations, and a second save of the same key does not fail', async () => {
+      const h = `t${Date.now()}`;
+      await db.store.saveTranslations('ru', 'simulated', [{ hash: `${h}a`, text: '[ru] a' }]);
+      await db.store.saveTranslations('ru', 'other', [
+        { hash: `${h}a`, text: 'changed' },
+        { hash: `${h}b`, text: '[ru] b' },
+      ]);
+      const got = await db.store.getTranslations('ru', [`${h}a`, `${h}b`, `${h}c`]);
+      expect([...got]).toEqual([
+        [`${h}a`, '[ru] a'],
+        [`${h}b`, '[ru] b'],
+      ]);
+      expect((await db.store.getTranslations('ru', [])).size).toBe(0);
+    });
+  });
+
   describe('Task dates', () => {
     it('T2: getTask gives createdAt and updatedAt as Date', async () => {
       const t = await newTask();
@@ -310,6 +327,26 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(await db.store.commentAuthor(t.id, old.id)).toBeNull();
       expect(await db.store.commentAuthor(t.id, 99999)).toBeUndefined();
       expect(mine).not.toHaveProperty('identity');
+    });
+    it('keeps the original text of a comment and translates it one time', async () => {
+      const t = await newTask();
+      const base = { taskId: t.id, version: 1, blockId: '', blockText: '', author: 'you' };
+      const ru = await db.store.addComment({ ...base, body: 'Привет', bodyOriginal: 'Привет', translated: false });
+      const en = await db.store.addComment({ ...base, body: 'Hi', bodyOriginal: 'Привет' });
+      const old = await db.store.addComment({ ...base, body: 'Old' });
+      expect(ru).toMatchObject({ bodyOriginal: 'Привет', translated: false });
+      expect(en).toMatchObject({ body: 'Hi', bodyOriginal: 'Привет', translated: true });
+      expect(old).toMatchObject({ bodyOriginal: null, translated: true });
+      expect(await db.store.setCommentTranslation(t.id, ru.id, 'Hello')).toBe(true);
+      expect(await db.store.setCommentTranslation(t.id, ru.id, 'Again')).toBe(false);
+      expect(await db.store.setCommentTranslation(t.id, en.id, 'Other')).toBe(false);
+      const rows = await db.store.listComments(t.id);
+      expect(rows.find((c) => c.id === ru.id)).toMatchObject({
+        body: 'Hello',
+        translated: true,
+        bodyOriginal: 'Привет',
+      });
+      expect(rows.find((c) => c.id === en.id)?.body).toBe('Hi');
     });
   });
 

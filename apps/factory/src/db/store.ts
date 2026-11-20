@@ -478,6 +478,25 @@ export class Store {
     await this.notify('tasks');
   }
 
+  async getTranslations(lang: string, hashes: string[]): Promise<Map<string, string>> {
+    if (!hashes.length) return new Map();
+    const { rows } = await this.pool.query<{ block_hash: string; text: string }>(
+      'select block_hash, text from spec_translations where lang = $1 and block_hash = any($2)',
+      [lang, hashes],
+    );
+    return new Map(rows.map((r) => [r.block_hash, r.text]));
+  }
+
+  async saveTranslations(lang: string, model: string, items: { hash: string; text: string }[]): Promise<void> {
+    if (!items.length) return;
+    await this.pool.query(
+      `insert into spec_translations (block_hash, lang, model, text)
+       select h, $1, $2, t from unnest($3::text[], $4::text[]) as x(h, t)
+       on conflict do nothing`,
+      [lang, model, items.map((i) => i.hash), items.map((i) => i.text)],
+    );
+  }
+
   async listComments(taskId: number): Promise<StoredComment[]> {
     const { rows } = await this.pool.query<SpecCommentRow>(
       'select * from spec_comments where task_id = $1 order by id',
@@ -492,18 +511,43 @@ export class Store {
     blockId: string;
     blockText: string;
     body: string;
+    bodyOriginal?: string | null;
+    translated?: boolean;
     author: string;
     authorProvider?: string | null;
     authorSub?: string | null;
   }): Promise<SpecCommentDto> {
     const { rows } = await this.pool.query<SpecCommentRow>(
-      `insert into spec_comments (task_id, version, block_id, block_text, body, author, author_provider, author_sub)
-       values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
-      [c.taskId, c.version, c.blockId, c.blockText, c.body, c.author, c.authorProvider ?? null, c.authorSub ?? null],
+      `insert into spec_comments
+         (task_id, version, block_id, block_text, body, body_original, translated, author, author_provider, author_sub)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
+      [
+        c.taskId,
+        c.version,
+        c.blockId,
+        c.blockText,
+        c.body,
+        c.bodyOriginal ?? null,
+        c.translated ?? true,
+        c.author,
+        c.authorProvider ?? null,
+        c.authorSub ?? null,
+      ],
     );
     await this.notify('tasks');
     const { identity: _identity, ...dto } = toComment(firstRow(rows, 'Insert of a spec comment'));
     return dto;
+  }
+
+  /** The condition makes a repeat of the update harmless: an activity can run again. */
+  async setCommentTranslation(taskId: number, id: number, body: string): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `update spec_comments set body = $3, translated = true, updated_at = now()
+       where task_id = $1 and id = $2 and translated = false`,
+      [taskId, id, body],
+    );
+    if (rowCount) await this.notify('tasks');
+    return !!rowCount;
   }
 
   /** `undefined`: no such comment. `null`: an old or automatic comment with no identity. */
@@ -1316,6 +1360,8 @@ function toComment(r: SpecCommentRow): StoredComment {
     blockId: r.block_id,
     blockText: r.block_text,
     body: r.body,
+    bodyOriginal: r.body_original,
+    translated: r.translated,
     author: r.author,
     state: r.state,
     reply: r.reply,
@@ -1477,6 +1523,8 @@ interface SpecCommentRow {
   block_id: string;
   block_text: string;
   body: string;
+  body_original: string | null;
+  translated: boolean;
   author: string;
   author_provider: string | null;
   author_sub: string | null;

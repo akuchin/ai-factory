@@ -54,6 +54,22 @@ describe('uiConfig', () => {
   });
 });
 
+describe('specTranslation', () => {
+  beforeEach(() => vi.resetModules());
+
+  it('reads the translation of a version', async () => {
+    const dto = { version: 2, lang: 'ru', translations: { h: 'т' } };
+    const fetchMock = vi.fn().mockResolvedValue(reply(200, dto));
+    vi.stubGlobal('fetch', fetchMock);
+    const { api } = await import('../src/api');
+    await expect(api.specTranslation(3, 2, 'ru')).resolves.toEqual(dto);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/tasks/3/spec/2/translation?lang=ru',
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
+});
+
 describe('settings', () => {
   beforeEach(() => vi.resetModules());
   const check = { errors: [{ key: 'a', message: 'bad' }], changed: [], restart: [], missingEnv: [] };

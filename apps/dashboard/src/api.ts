@@ -14,9 +14,13 @@ import type {
   SettingsSaveDto,
   SettingsCheckDto,
   SpecCommentDto,
+  TranslateCommentRequest,
+  TranslateCommentResponse,
+  SpecTranslationDto,
   StreamMessage,
   TaskDetailDto,
   TaskDto,
+  TranslationLang,
   UiConfigDto,
 } from '@ai-factory/shared';
 import { onBeforeUnmount, onMounted } from 'vue';
@@ -68,12 +72,18 @@ export const api = {
   retry: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/retry`),
   cancel: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/cancel`),
   addComment: (id: number, c: NewCommentRequest) => request<SpecCommentDto>('POST', `/api/tasks/${id}/comments`, c),
+  translateComment: (id: number, text: string) =>
+    request<TranslateCommentResponse>('POST', `/api/tasks/${id}/comments/translate`, {
+      text,
+    } satisfies TranslateCommentRequest),
   removeComment: (id: number, commentId: number) => request<OkDto>('DELETE', `/api/tasks/${id}/comments/${commentId}`),
   resolveComment: (id: number, commentId: number) =>
     request<OkDto>('POST', `/api/tasks/${id}/comments/${commentId}/resolve`),
   approveSpec: (id: number, version: number) => request<OkDto>('POST', `/api/tasks/${id}/spec/approve`, { version }),
   answerQuestions: (id: number, body: AnswerQuestionsRequest) =>
     request<OkDto & { approved: boolean }>('POST', `/api/tasks/${id}/spec/answers`, body),
+  specTranslation: (id: number, version: number, lang: TranslationLang) =>
+    request<SpecTranslationDto>('GET', `/api/tasks/${id}/spec/${version}/translation?lang=${lang}`),
   requestChanges: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/spec/request-changes`),
   resolveProblem: (id: number, action: ResolveAction, instruction?: string) =>
     request<OkDto>('POST', `/api/tasks/${id}/problem/resolve`, { action, instruction }),

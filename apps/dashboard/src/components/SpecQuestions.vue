@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue';
 import { isRecommendedAnswer, type SpecAnswer, type SpecVersionDto } from '@ai-factory/shared';
+import { translated, type Translations } from '../translation';
 
-const props = defineProps<{ spec: SpecVersionDto; editable: boolean; busy: boolean }>();
+const props = defineProps<{
+  spec: SpecVersionDto;
+  editable: boolean;
+  busy: boolean;
+  translations?: Translations | null;
+}>();
+const tr = (text: string) => translated(text, props.translations ?? null);
 const emit = defineEmits<{ send: [answers: { questionId: string; choice: number | null; text?: string }[]] }>();
 
 /** choice -1 is "my own answer". */
@@ -45,7 +52,7 @@ function send() {
 }
 
 const answerText = (a: SpecAnswer, options: string[]) =>
-  [a.choice !== null ? options[a.choice] : null, a.text].filter(Boolean).join('. ');
+  [a.choice !== null ? tr(options[a.choice] ?? '') : null, a.text].filter(Boolean).join('. ');
 </script>
 
 <template>
@@ -55,11 +62,11 @@ const answerText = (a: SpecAnswer, options: string[]) =>
       The spec follows the recommended options (★). Change an option only if it is wrong.
     </p>
     <div v-for="{ q, f, a } in rows" :key="q.id" class="question">
-      <div class="q-text">{{ q.question }}</div>
+      <div class="q-text">{{ tr(q.question) }}</div>
       <template v-if="editable">
         <label v-for="(o, i) in q.options" :key="i" class="option">
           <input v-model="f.choice" type="radio" :name="`q-${q.id}`" :value="i" :disabled="busy">
-          <span>{{ o }}</span><span v-if="i === q.recommended" class="star" title="Recommended"> ★</span>
+          <span>{{ tr(o) }}</span><span v-if="i === q.recommended" class="star" title="Recommended"> ★</span>
         </label>
         <label class="option">
           <input v-model="f.choice" type="radio" :name="`q-${q.id}`" :value="-1" :disabled="busy">
@@ -80,7 +87,7 @@ const answerText = (a: SpecAnswer, options: string[]) =>
             {{ a.by === 'default' ? '(no answer in time: the recommended option)' : '(a person)' }}
           </span>
         </template>
-        <span v-else class="sub small">No answer. Recommended: {{ q.options[q.recommended] }}</span>
+        <span v-else class="sub small">No answer. Recommended: {{ tr(q.options[q.recommended] ?? '') }}</span>
       </div>
     </div>
     <div v-if="editable" class="row">

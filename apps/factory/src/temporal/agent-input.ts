@@ -13,6 +13,7 @@ export const specModeOf = (input: StepInput): SpecMode | undefined => (isSpecInp
 
 const instructionOf = (input: StepInput): string | null =>
   (isCodeInput(input) || isPlanInput(input) ? input.instruction : null) ?? null;
+import { retryCommentTranslations } from '../translation/comments';
 import { prTestCases } from './pr-review';
 import { type EpicContext, epicContext } from './story';
 
@@ -121,7 +122,12 @@ export function loadSecrets(
 }
 
 /** It marks the comments as sent. */
-export async function collectInputs(deps: Deps, run: RunContext, baseSha: string | null): Promise<CollectedInputs> {
+export async function collectInputs(
+  deps: Deps,
+  run: RunContext,
+  baseSha: string | null,
+  emit: Emit,
+): Promise<CollectedInputs> {
   const { store } = deps;
   const { input, base } = run;
   const { taskId, step } = base;
@@ -129,10 +135,9 @@ export async function collectInputs(deps: Deps, run: RunContext, baseSha: string
   const lastSpec = (await store.listSpecVersions(taskId)).at(-1) ?? null;
   // A new spec run gets no spec. A revision gets the last version. Other steps get the approved spec.
   const spec = writesSpec(step.role) && (specModeOf(input) ?? 'new') === 'new' ? null : lastSpec;
-  const comments =
-    writesSpec(step.role) && (specModeOf(input) === 'revise' || specModeOf(input) === 'replan')
-      ? await store.openComments(taskId)
-      : [];
+  const readsComments = writesSpec(step.role) && (specModeOf(input) === 'revise' || specModeOf(input) === 'replan');
+  if (readsComments) await retryCommentTranslations(store, deps.translator, taskId, emit);
+  const comments = readsComments ? await store.openComments(taskId) : [];
   await store.markCommentsSent(
     comments.map((c) => c.id),
     base.runId,

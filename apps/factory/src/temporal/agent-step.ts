@@ -150,7 +150,7 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
         modelTier: run.modelTier,
         model: run.model,
       });
-      const inputs = await collectInputs(deps, run, baseSha);
+      const inputs = await collectInputs(deps, run, baseSha, emit);
       emit('factory', { type: 'log', level: 'info', text: describeInput(inputParts(inputs, input)) });
       const environment = repo.environment ? deps.config.environments[repo.environment] : undefined;
       const spec: WorkspaceSpec = {

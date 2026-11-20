@@ -6,15 +6,27 @@ import {
   type SpecVersionDto,
 } from '@ai-factory/shared';
 
-export type NewComment = { version: number; blockId: string; blockText: string; body: string };
+export type NewComment = {
+  version: number;
+  blockId: string;
+  blockText: string;
+  body: string;
+  bodyOriginal: string | null;
+  translated: boolean;
+};
 export type CommentCheck = { ok: true; comment: NewComment } | { ok: false; status: 400; error: string };
 
 /** An empty or missing `blockId` is a comment on the whole spec: the block fields stay empty. */
 export async function checkNewComment(
-  b: { version: number; body: string; blockId?: string },
+  b: { version: number; body: string; blockId?: string; bodyOriginal?: string; translated?: boolean },
   getSpec: (version: number) => Promise<Pick<SpecVersionDto, 'content'> | null>,
 ): Promise<CommentCheck> {
   const text = b.body.trim();
+  const bodyOriginal = b.bodyOriginal?.trim() || null;
+  const translated = b.translated ?? true;
+  if (!translated && !bodyOriginal) {
+    return { ok: false, status: 400, error: 'A comment that is not translated needs the original text.' };
+  }
   const version = b.version;
   const blockId = b.blockId ?? '';
   if (!text) return { ok: false, status: 400, error: 'Write the comment text.' };
@@ -26,7 +38,7 @@ export async function checkNewComment(
     if (!block) return { ok: false, status: 400, error: 'The block does not exist in this version.' };
     blockText = block.text;
   }
-  return { ok: true, comment: { version, blockId, blockText, body: text } };
+  return { ok: true, comment: { version, blockId, blockText, body: text, bodyOriginal, translated } };
 }
 
 export type AnswersCheck =
@@ -66,6 +78,8 @@ export function checkAnswers(
       version: spec.version,
       blockId: '',
       blockText: '',
+      bodyOriginal: null,
+      translated: true,
       body: `Answer to the question "${q.question}": ${parts.join('. ')}`,
     });
   }
