@@ -17,13 +17,24 @@ describe('resolvePipeline', () => {
 
   it('sets the epic settings, with no automatic split', () => {
     const p = { ...full(), epic: undefined };
-    expect(resolvePipeline(p).epic).toEqual({ ...LEGACY_PIPELINE.epic, autoSplit: false });
+    expect(resolvePipeline(p).epic).toEqual({ ...LEGACY_PIPELINE.epic, autoSplit: false, commitStorySpecs: true });
+    expect(resolvePipeline(p).epic.commitStorySpecs).toBe(true);
   });
 
   it('keeps the values of the first epic version', () => {
     const epic = { maxParallelStories: 5, storySpecApproval: 'manual' as const, maxConflictRounds: 7 };
     const r = resolvePipeline({ ...full(), epic });
-    expect(r.epic).toEqual({ ...epic, storyPr: LEGACY_PIPELINE.epic.storyPr, autoSplit: false });
+    expect(r.epic).toEqual({
+      ...epic,
+      storyPr: LEGACY_PIPELINE.epic.storyPr,
+      autoSplit: false,
+      commitStorySpecs: true,
+    });
+  });
+
+  it('keeps a saved commitStorySpecs value', () => {
+    const p = full();
+    expect(resolvePipeline({ ...p, epic: { ...p.epic!, commitStorySpecs: false } }).epic.commitStorySpecs).toBe(false);
   });
 
   it('sets the missing limits', () => {

@@ -4,17 +4,20 @@ import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
 import type { Task } from '../domain/task';
-import { baseOf, type Deps, forTask, repoOf, requireTask, taskUrl } from './deps';
+import { baseOf, commitsSpec, type Deps, forTask, repoOf, requireTask, taskUrl } from './deps';
 import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from './status';
 
-async function approvedSpecLink(deps: Deps, taskId: number, repo: string, branch: string | null) {
-  const { approvedSpec } = await deps.store.getTaskExtra(taskId);
+async function approvedSpecLink(deps: Deps, task: Task) {
+  const taskId = task.id;
+  const { approvedSpec, pipeline } = await deps.store.getTaskExtra(taskId);
   if (!approvedSpec) return null;
-  const url = branch ? `https://github.com/${repo}/blob/${branch}/${approvedSpec.path}` : null;
+  const committed = commitsSpec(task, pipeline);
+  const url =
+    committed && task.branch ? `https://github.com/${task.repo}/blob/${task.branch}/${approvedSpec.path}` : null;
   return {
     version: approvedSpec.version,
-    path: approvedSpec.path,
+    path: committed ? approvedSpec.path : null,
     url,
     historyUrl: `${taskUrl(deps.config, taskId)}#spec`,
     by: approvedSpec.by,
@@ -252,7 +255,7 @@ export async function openPullRequest(
     codeSummaries: runs
       .filter((r) => r.role === 'code' && r.state === 'succeeded')
       .map((r) => ({ round: r.round, prRound: r.prRound, summary: r.summary ?? '' })),
-    spec: await approvedSpecLink(deps, task.id, task.repo, task.branch),
+    spec: await approvedSpecLink(deps, task),
     answers: specAnswers(await store.listSpecVersions(task.id)),
     instructions: (await store.listProblems(task.id)).flatMap((p) =>
       p.action === 'continue' && p.instruction ? [p.instruction] : [],

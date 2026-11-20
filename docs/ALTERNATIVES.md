@@ -546,3 +546,10 @@ Date: 2026-11-19. The selected design is in "Spec translation" in `docs/DECISION
 - The CLIs in the factory image. Not selected: the image becomes larger, and the code differs from the agent code.
 - The translation on a runner. Not selected: an Azure VM can be deallocated, and a start only for a translation is slow.
 - The translation of the Mermaid labels. Not selected: a changed label can break the diagram.
+
+## Story specs in the repository
+
+Date: 2026-11-20. The selected design is in "Story specs stay in the factory" in `docs/DECISIONS.md`.
+
+- Commit each story spec always (the old behaviour). Not selected: the files are not read or approved by a person, and they fill the final PR of a large epic.
+- Commit the story specs to one folder of the epic. Not selected: they are still files that nobody approved, and the plan already has the content.

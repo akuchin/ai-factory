@@ -1752,6 +1752,20 @@ flowchart TD
 - The spec agent of a story gets `/work/in/epic.json`: the plan, its `story_key`, the merged stories (title, PR, "Summary" of the spec), and the running stories with their areas.
 - The spec of a story starts from the epic branch after the merge of its dependencies. So the spec agent sees the real code, also when the plan text is old.
 
+### Story specs stay in the factory
+
+Date: 2026-11-20. Status: implemented.
+
+The problem: with `epic.storySpecApproval: auto`, no person reads a story spec, but the factory committed each one to the story branch. The final PR of a large epic had many spec files that nobody approved.
+
+Decision: `epic.commitStorySpecs`, default `false`. A person approves the plan, so only the plan goes to the repository. The spec of a story stays in the database and on the task page. The agents get it as `in/spec.md` from the database, so they work as before. With `true`, the factory commits each story spec as before.
+
+- `commitSpec()` of a story with `false` creates the story branch at the tip of the epic branch (or keeps its current tip) and records the approval with this SHA. The spec path is stored as a label only: no file exists at it.
+- A story PR (`epic.storyPr: always`) shows the spec version and the link to the task page, with no file link.
+- A usual task and the plan of an epic always commit their spec.
+- A saved pipeline with no value acts as `true`: `resolvePipeline()` sets it, and `LEGACY_PIPELINE` does not change. Reason: a task from before the setting committed each story spec, and a replay must not change.
+- A story branch has no commit before its first code run.
+
 ### Epic branch
 
 - The branch is `factory/epic-<issue>`. The factory creates it after the plan approval. With `with` repositories, the branch exists in each repository that a story changes.
@@ -1975,3 +1989,26 @@ Date: 2026-11-20.
 - `apps/factory/test/replay.test.ts` replays each file on the current workflow code, and the normal test command runs it. Each change of the workflow code must pass it.
 - A person records after the commit of a workflow change that adds a `patched()`, and for a new scenario.
 - A scenario can name the patches that its history must contain (`patches`). The record script refuses a history with no marker of such a patch. Reason: a change of a scenario or of the default fake activities can move the task off the patched path with no visible error.
+
+### Route modules
+
+Date: 2026-11-20.
+
+- The HTTP routes are in `apps/factory/src/http/routes/`: `tasks.ts`, `spec.ts`, `comments.ts`, `epic.ts`, `runs.ts`, `reports.ts`, and `runners.ts`. Each module exports `register(app, ctx)`. The settings routes stay in `http/settings.ts`.
+- `RouteContext` (`routes/context.ts`) holds the shared parts: `store`, `temporal`, `holder`, `translator`, `oidc`, `changes`, `recheckRepositories`, `withTask`, `badBody`, `authorOf`, `approvalOf`, `sameUser`, and `visible`.
+- `http/server.ts` keeps Fastify, the login hooks, `withTask`, `/api/health`, `/api/config`, and the calls of `register`. `ChangeHub` is in `http/change-hub.ts` and `sse()` is in `http/sse.ts`. `server.ts` exports `ChangeHub`, `ChangeSource`, and `ListenClient` again.
+- A module is a plain function, not a Fastify plugin. A plugin makes a new encapsulation context. A plain call keeps the routes in the root context, so the login hooks and the error handler apply as before.
+- The route `POST /api/tasks/:id/problem/resolve` is in `tasks.ts`: there is no module for problems.
+- The move changes no URL, body, reply, status code, or signal call.
+
+### TaskCommands
+
+Date: 2026-11-20.
+
+- The rules of the eight task actions (stop, retry, cancel, approve, answer, request changes, epic action, and problem decision) are in `apps/factory/src/commands/task-commands.ts`. Only this module sends Temporal signals from the HTTP layer.
+- A method returns `{ ok: true, ... }` or `{ ok: false, kind: 'conflict' | 'bad_input', error }`. The helper `sendResult` in `routes/context.ts` changes `conflict` to 409 and `bad_input` to 400.
+- The routes keep the zod parse of the body and the `badBody` reply. The module depends on `Pick<Store, ...>` and a narrow signal client, so a test needs no Fastify and no database.
+- Some actions check the state before the body parse. The module exports `precheck(action, task)` for these actions, and the route calls it first. Each method also checks the state, so a direct call is safe.
+- The workflow signal handlers still check the state again, because a signal can arrive after the state changed. The checks in the module give a fast and clear reply.
+- `RouteContext` has the new field `commands`. The deps of `createServer` do not change.
+- The change gives no visible change of URL, body, reply, status code, or error text.
