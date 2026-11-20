@@ -1976,3 +1976,15 @@ Date: 2026-11-20.
 - A module is a plain function, not a Fastify plugin. A plugin makes a new encapsulation context. A plain call keeps the routes in the root context, so the login hooks and the error handler apply as before.
 - The route `POST /api/tasks/:id/problem/resolve` is in `tasks.ts`: there is no module for problems.
 - The move changes no URL, body, reply, status code, or signal call.
+
+### TaskCommands
+
+Date: 2026-11-20.
+
+- The rules of the eight task actions (stop, retry, cancel, approve, answer, request changes, epic action, and problem decision) are in `apps/factory/src/commands/task-commands.ts`. Only this module sends Temporal signals from the HTTP layer.
+- A method returns `{ ok: true, ... }` or `{ ok: false, kind: 'conflict' | 'bad_input', error }`. The helper `sendResult` in `routes/context.ts` changes `conflict` to 409 and `bad_input` to 400.
+- The routes keep the zod parse of the body and the `badBody` reply. The module depends on `Pick<Store, ...>` and a narrow signal client, so a test needs no Fastify and no database.
+- Some actions check the state before the body parse. The module exports `precheck(action, task)` for these actions, and the route calls it first. Each method also checks the state, so a direct call is safe.
+- The workflow signal handlers still check the state again, because a signal can arrive after the state changed. The checks in the module give a fast and clear reply.
+- `RouteContext` has the new field `commands`. The deps of `createServer` do not change.
+- The change gives no visible change of URL, body, reply, status code, or error text.

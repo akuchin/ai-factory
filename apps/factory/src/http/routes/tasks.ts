@@ -1,23 +1,15 @@
 import type { FastifyInstance } from 'fastify';
-import {
-  CANCELLABLE_STATES,
-  RETRYABLE_STATES,
-  STOPPABLE_STATES,
-  TASK_STATE_INFO,
-  type TaskDetailDto,
-  type TaskStateDto,
-} from '@ai-factory/shared';
+import { TASK_STATE_INFO, type TaskDetailDto, type TaskStateDto } from '@ai-factory/shared';
 import { NONE_USER } from '../access';
 import { toTaskDto } from '../dto';
 import { epicDetail, storyDetail } from '../epic';
 import { ResolveProblemBody } from '../bodies';
-import { cancelSignal, resolveProblemSignal, retrySignal, stopSignal } from '../../temporal/workflows';
 import { iso } from '../../util';
 import { requestUser } from '../auth';
-import type { RouteContext } from './context';
+import { type RouteContext, sendResult } from './context';
 
 export function register(app: FastifyInstance, ctx: RouteContext): void {
-  const { store, temporal, oidc, withTask, badBody, sameUser, visible } = ctx;
+  const { store, commands, oidc, withTask, badBody, sameUser, visible } = ctx;
 
   app.get('/api/tasks', async (req) => {
     const canView = visible(requestUser(req));
@@ -95,42 +87,24 @@ export function register(app: FastifyInstance, ctx: RouteContext): void {
 
   app.post(
     '/api/tasks/:id/stop',
-    withTask('approve', async (task, _req, reply) => {
-      if (!STOPPABLE_STATES.includes(task.state)) {
-        return reply.code(409).send({ error: `A task in the state "${task.state}" cannot stop.` });
-      }
-      await temporal.workflow.getHandle(task.workflowId).signal(stopSignal);
-      return { ok: true };
-    }),
+    withTask('approve', async (task, _req, reply) => sendResult(reply, await commands.stop(task))),
   );
 
   app.post(
     '/api/tasks/:id/retry',
-    withTask('approve', async (task, _req, reply) => {
-      if (!RETRYABLE_STATES.includes(task.state)) {
-        return reply.code(409).send({ error: `A task in the state "${task.state}" cannot retry.` });
-      }
-      await temporal.workflow.getHandle(task.workflowId).signal(retrySignal);
-      return { ok: true };
-    }),
+    withTask('approve', async (task, _req, reply) => sendResult(reply, await commands.retry(task))),
   );
 
   app.post(
     '/api/tasks/:id/cancel',
-    withTask('approve', async (task, _req, reply) => {
-      if (!CANCELLABLE_STATES.includes(task.state)) {
-        return reply.code(409).send({ error: `A task in the state "${task.state}" cannot be cancelled.` });
-      }
-      await temporal.workflow.getHandle(task.workflowId).signal(cancelSignal);
-      return { ok: true };
-    }),
+    withTask('approve', async (task, _req, reply) => sendResult(reply, await commands.cancel(task))),
   );
 
   app.post(
     '/api/tasks/:id/problem/resolve',
     withTask('approve', async (task, req, reply) => {
-      if (task.state !== 'needs_spec_change')
-        return reply.code(409).send({ error: 'The task does not wait for a decision.' });
+      const wrong = commands.precheck('resolveProblem', task);
+      if (wrong) return sendResult(reply, wrong);
       const parsed = ResolveProblemBody.safeParse(req.body ?? {});
       if (!parsed.success) {
         const actionWrong = parsed.error.issues.some((i) => i.path[0] === 'action');
@@ -138,21 +112,7 @@ export function register(app: FastifyInstance, ctx: RouteContext): void {
           ? reply.code(400).send({ error: 'Use the action "change_spec" or "continue".' })
           : badBody(reply, parsed.error);
       }
-      const { action } = parsed.data;
-      const instruction = (parsed.data.instruction ?? '').trim();
-      if (action === 'continue' && !instruction)
-        return reply.code(400).send({ error: 'Write the instruction for the agent.' });
-      const { pipeline, specChanges } = await store.getTaskExtra(task.id);
-      if (action === 'change_spec' && pipeline && specChanges >= pipeline.maxSpecChanges) {
-        return reply
-          .code(409)
-          .send({ error: `The spec changed ${specChanges} times. The limit is ${pipeline.maxSpecChanges}.` });
-      }
-      await temporal.workflow.getHandle(task.workflowId).signal(resolveProblemSignal, {
-        action,
-        instruction: action === 'continue' ? instruction : null,
-      });
-      return { ok: true };
+      return sendResult(reply, await commands.resolveProblem(task, parsed.data));
     }),
   );
 }

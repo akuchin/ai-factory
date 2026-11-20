@@ -1,15 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { type SpecTranslationDto, type TranslationLang, TRANSLATION_LANGS } from '@ai-factory/shared';
 import { AnswerQuestionsBody, ApproveSpecBody } from '../bodies';
-import { checkAnswers } from '../comments';
 import { parseId } from '../params';
-import { approveSpecSignal, requestChangesSignal } from '../../temporal/workflows';
 import { translateVersion, versionItems } from '../../translation/service';
 import { errorMessage, log } from '../../util';
-import type { RouteContext } from './context';
+import { type RouteContext, sendResult } from './context';
 
 export function register(app: FastifyInstance, ctx: RouteContext): void {
-  const { store, temporal, translator, withTask, badBody, authorOf, approvalOf } = ctx;
+  const { store, commands, translator, withTask, badBody, authorOf, approvalOf } = ctx;
 
   app.get(
     '/api/tasks/:id/spec/:version/translation',
@@ -44,59 +42,27 @@ export function register(app: FastifyInstance, ctx: RouteContext): void {
   app.post(
     '/api/tasks/:id/spec/approve',
     withTask('approve', async (task, req, reply) => {
-      if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
+      const wrong = commands.precheck('approveSpec', task);
+      if (wrong) return sendResult(reply, wrong);
       const parsed = ApproveSpecBody.safeParse(req.body ?? {});
       if (!parsed.success) return badBody(reply, parsed.error);
-      const { version } = parsed.data;
-      const latest = await store.latestSpec(task.id);
-      if (!latest || latest.version !== version) {
-        return reply
-          .code(409)
-          .send({ error: `Only the last version (v${latest?.version ?? 0}) can be approved. Reload the page.` });
-      }
-      await temporal.workflow.getHandle(task.workflowId).signal(approveSpecSignal, { version, ...approvalOf(req) });
-      return { ok: true };
+      return sendResult(reply, await commands.approveSpec(task, parsed.data, approvalOf(req)));
     }),
   );
 
   app.post(
     '/api/tasks/:id/spec/answers',
     withTask('view', async (task, req, reply) => {
-      if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
+      const wrong = commands.precheck('answerQuestions', task);
+      if (wrong) return sendResult(reply, wrong);
       const parsed = AnswerQuestionsBody.safeParse(req.body ?? {});
       if (!parsed.success) return badBody(reply, parsed.error);
-      const latest = await store.latestSpec(task.id);
-      if (!latest || latest.version !== parsed.data.version) {
-        return reply
-          .code(409)
-          .send({ error: `Only the last version (v${latest?.version ?? 0}) can get answers. Reload the page.` });
-      }
-      const spec = await store.getSpecVersion(task.id, latest.version);
-      if (!spec) return reply.code(409).send({ error: 'The spec version does not exist.' });
-      const checked = checkAnswers(parsed.data, spec);
-      if (!checked.ok) return reply.code(checked.status).send({ error: checked.error });
-      await store.saveAnswers(task.id, spec.version, checked.answers);
-      for (const c of checked.comments) await store.addComment({ taskId: task.id, ...c, ...authorOf(req) });
-      const handle = temporal.workflow.getHandle(task.workflowId);
-      // Open comments of the person also go to the revision. With them, the recommended answers are not enough.
-      if (checked.allRecommended && (await store.openComments(task.id)).length === 0) {
-        await handle.signal(approveSpecSignal, { version: spec.version, ...approvalOf(req) });
-        return { ok: true, approved: true };
-      }
-      await handle.signal(requestChangesSignal);
-      return { ok: true, approved: false };
+      return sendResult(reply, await commands.answerQuestions(task, parsed.data, authorOf(req), approvalOf(req)));
     }),
   );
 
   app.post(
     '/api/tasks/:id/spec/request-changes',
-    withTask('approve', async (task, _req, reply) => {
-      if (task.state !== 'spec_review') return reply.code(409).send({ error: 'The spec does not wait for a review.' });
-      if ((await store.openComments(task.id)).length === 0) {
-        return reply.code(409).send({ error: 'Add one or more comments first.' });
-      }
-      await temporal.workflow.getHandle(task.workflowId).signal(requestChangesSignal);
-      return { ok: true };
-    }),
+    withTask('approve', async (task, _req, reply) => sendResult(reply, await commands.requestChanges(task))),
   );
 }

@@ -4,6 +4,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { Client } from '@temporalio/client';
 import type { ApprovalUser, UiConfigDto } from '@ai-factory/shared';
+import { createTaskCommands } from '../commands/task-commands';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import type { Task } from '../domain/task';
@@ -99,6 +100,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   const ctx: RouteContext = {
     store,
     temporal,
+    commands: createTaskCommands({ store, temporal }),
     holder,
     translator,
     oidc,
