@@ -104,8 +104,8 @@ describe('route access', () => {
         temporal: { uiUrl: 'http://t', namespace: 'default' },
         runners: [],
         repositories: [
-          { repo: 'org/a', labels: [], access: { viewers: ['a-view'], approvers: ['a-approve'] } },
-          { repo: 'org/b', labels: [], access: { viewers: ['b-view'], approvers: [] } },
+          { repo: 'org/a', runsOn: [], access: { viewers: ['a-view'], approvers: ['a-approve'] } },
+          { repo: 'org/b', runsOn: [], access: { viewers: ['b-view'], approvers: [] } },
         ],
         admins: ['factory-admins'],
         authProviders: [provider('kc', idp.issuer.url as string)],

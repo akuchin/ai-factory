@@ -191,8 +191,8 @@ async function main() {
     pool.setLabels(labelsOf(next));
     const runnersChanged = !isDeepStrictEqual(labelsOf(next), labelsOf(prev));
     const reposChanged = !isDeepStrictEqual(
-      next.repositories.map((r) => [r.repo, r.labels]),
-      prev.repositories.map((r) => [r.repo, r.labels]),
+      next.repositories.map((r) => [r.repo, r.runsOn]),
+      prev.repositories.map((r) => [r.repo, r.runsOn]),
     );
     if (!runnersChanged && !reposChanged) return;
     void store.notifyLabelsChanged().catch((err) => log('main', `Cannot send the label change: ${errorMessage(err)}`));

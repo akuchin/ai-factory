@@ -275,7 +275,7 @@ export interface RepositoryDto {
   repo: string;
   label: string;
   /** The runner labels. A run uses only a runner that has all of them. */
-  labels: string[];
+  runsOn: string[];
   /** The names of the runners that match the labels. The type of the agent is not checked. */
   runners: string[];
   /** "token <variable>" or "app <name>". */

@@ -109,9 +109,9 @@ function setup(
         { name: 'r2', labels: [] },
       ],
       repositories: [
-        { repo: 'a/b', labels: ['java'], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
-        { repo: 'a/none', labels: [], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
-        { repo: 'a/name', labels: ['r2'], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
+        { repo: 'a/b', runsOn: ['java'], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
+        { repo: 'a/none', runsOn: [], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
+        { repo: 'a/name', runsOn: ['r2'], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
       ],
     } as unknown as Config),
     store: asStore(store),
@@ -503,9 +503,9 @@ describe('routes with a correct request', () => {
       { name: 'r2', labels: [] },
     ]);
     expect((await get(a, '/api/repositories')).json()).toMatchObject([
-      { repo: 'a/b', labels: ['java'], runners: ['r1'] },
-      { repo: 'a/none', labels: [], runners: [] },
-      { repo: 'a/name', labels: ['r2'], runners: ['r2'] },
+      { repo: 'a/b', runsOn: ['java'], runners: ['r1'] },
+      { repo: 'a/none', runsOn: [], runners: [] },
+      { repo: 'a/name', runsOn: ['r2'], runners: ['r2'] },
     ]);
   });
 

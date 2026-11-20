@@ -167,7 +167,7 @@ const FileSchema = z.object({
           app: AppName.optional(),
           label: z.string().min(1),
           /** The runner labels of the repository. A run uses only a runner that has all of them (docs/DECISIONS.md, "Runners"). */
-          labels: z.array(z.string().min(1)),
+          runsOn: z.array(z.string().min(1)),
           /** The name of an environment template. Empty: the image of the agent. */
           environment: z.string().optional(),
           /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */

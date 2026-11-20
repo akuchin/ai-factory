@@ -71,7 +71,7 @@ async function withRunnerSlot<T>(
   const { pool, store } = deps;
   let lease: Lease | null = null;
   // The labels come from the current configuration at each call: a reload can add the missing label.
-  const repoLabels = () => deps.config.repositories.find((r) => r.repo === run.task.repo)?.labels ?? [];
+  const repoLabels = () => deps.config.repositories.find((r) => r.repo === run.task.repo)?.runsOn ?? [];
   let shown: string | null = null;
   // One write at a time keeps the order of the writes: the last text must win.
   let writes: Promise<void> = Promise.resolve();

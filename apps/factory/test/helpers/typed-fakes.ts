@@ -146,7 +146,7 @@ export function repositoryRow(o: Partial<RepositoryRow> = {}): RepositoryRow {
   return {
     repo: 'a/b',
     label: 'factory',
-    labels: [],
+    runsOn: [],
     runners: [],
     auth: 'token TOKEN',
     checks: [],

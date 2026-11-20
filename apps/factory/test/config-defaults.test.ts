@@ -48,7 +48,7 @@ describe('factory.defaults.yaml', () => {
     expect(config.runners).toEqual([
       { name: 'sim-1', type: 'simulated', host: 'local', slots: 3, labels: [], pull: 'missing' },
     ]);
-    expect(config.repositories[0]).toMatchObject({ label: 'factory', labels: [], with: [] });
+    expect(config.repositories[0]).toMatchObject({ label: 'factory', runsOn: [], with: [] });
     expect(config.repositories[0]).not.toHaveProperty('epicLabel');
     expect(config.repositories[0]?.access).toEqual({ viewers: [], approvers: [] });
     expect(config.pipeline.steps?.code).toEqual({ model: 'base', maxMinutes: 60, maxCostUsd: 5 });

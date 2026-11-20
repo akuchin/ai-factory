@@ -377,7 +377,7 @@ export async function startTask(o: GateOptions): Promise<GateTask> {
       `  - repo: ${REPO}`,
       `    tokenEnv: ${TOKEN_ENV}`,
       // Both runners have the label: gate-git needs the Docker runner gate-local, the other agents can take gate-sim.
-      '    labels: [gate]',
+      '    runsOn: [gate]',
       'runners:',
       '  - { name: gate-sim, type: simulated, slots: 4, labels: [gate] }',
       '  - { name: gate-local, type: docker, slots: 4, labels: [gate] }',

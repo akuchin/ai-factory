@@ -153,7 +153,7 @@ export class Store {
     await this.notify('repositories');
   }
 
-  async listRepositories(): Promise<Omit<RepositoryDto, 'authPresent' | 'labels' | 'runners'>[]> {
+  async listRepositories(): Promise<Omit<RepositoryDto, 'authPresent' | 'runsOn' | 'runners'>[]> {
     const { rows } = await this.pool.query<RepositoryRow>('select * from repositories order by repo');
     return rows.map((r) => ({
       repo: r.repo,

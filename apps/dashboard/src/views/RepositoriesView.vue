@@ -45,8 +45,8 @@ const TONE: Record<CheckStatus, string> = { ok: 'ok', fail: 'bad', note: 'info',
       </span>
     </div>
     <div class="sub">
-      labels
-      <template v-if="r.labels.length"><code v-for="l in r.labels" :key="l" class="repo-label">{{ l }}</code></template>
+      runs on
+      <template v-if="r.runsOn.length"><code v-for="l in r.runsOn" :key="l" class="repo-label">{{ l }}</code></template>
       <template v-else>none</template>
     </div>
     <div class="sub">

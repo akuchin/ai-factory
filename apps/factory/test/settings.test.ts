@@ -140,13 +140,13 @@ describe('SettingsService', () => {
     expect(holder.current().runners[0]).toMatchObject({ slots: 1, labels: [] });
   });
 
-  it('applies a change of the repository labels with no restart', async () => {
+  it('applies a change of the repository runsOn with no restart', async () => {
     const { holder } = setup();
     const service = new SettingsService({ holder, path: '/none', env: ENV });
-    const r = await service.apply(yaml().replace('label: factory', 'label: factory, labels: [sim-1]'));
+    const r = await service.apply(yaml().replace('label: factory', 'label: factory, runsOn: [sim-1]'));
     expect(r.changed).toEqual(['repositories.org/one']);
     expect(r.restart).toEqual([]);
-    expect(holder.current().repositories[0]?.labels).toEqual(['sim-1']);
+    expect(holder.current().repositories[0]?.runsOn).toEqual(['sim-1']);
   });
 
   it('tells the missing variables by name only', async () => {

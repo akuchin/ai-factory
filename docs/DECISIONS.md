@@ -153,12 +153,12 @@ A runner is a machine that executes agent tasks.
 - Rule: the factory does not share its own folders with a container. It copies the input to the container and copies the result from the container. This rule keeps the local host and a remote host the same for the code.
 - A second implementation comes later for scale. In that implementation, the runner pulls tasks from the queue.
 - A runner can start and stop its VM on demand. See "Runners on demand".
-- Runner labels (issue #63): a runner and a repository have a list `labels`. A run uses only a runner that has all labels of its repository. The name of a runner is always one of its labels. A repository with `labels: [server]` uses only the runner `server`.
-- An empty list on a repository matches no runner. A repository must opt in. After the update, an existing repository with no labels waits with "No runners" until the operator adds labels. The simulation runner is `sim-1`: use `labels: [sim-1]`.
+- Runner labels (issue #63): a runner has a list `labels`, and a repository has a list `runsOn`. A run uses only a runner that has all labels in `runsOn` of its repository. The name of a runner is always one of its labels. A repository with `runsOn: [server]` uses only the runner `server`.
+- An empty list on a repository matches no runner. A repository must opt in. After the update, an existing repository with no labels waits with "No runners" until the operator adds `runsOn`. The simulation runner is `sim-1`: use `runsOn: [sim-1]`.
 - The type check stays: a real agent uses only a `docker` runner. A runner must pass the type check and the label check.
 - "No runners" is a wait state, not an error. The run waits, sends heartbeats, and shows `No runners (labels: ...)` in the run log, on the board card, and on the task page. The text is in the column `runs.waiting_for` and is cleared when the run gets a slot.
-- At each try to get a slot, the run reads the labels from the current configuration. A reload that changes only `runners[].labels` or `repositories[].labels` applies at once with no restart. All other changes of `runners` (a new runner, `type`, `host`, `slots`, `pull`, `power`) still need a restart. A run that has a slot keeps it after a change of the labels.
-- The repository key `labels` (runner labels) is not the key `label` (the GitHub issue label of the factory).
+- At each try to get a slot, the run reads the labels from the current configuration. A reload that changes only `runners[].labels` or `repositories[].runsOn` applies at once with no restart. All other changes of `runners` (a new runner, `type`, `host`, `slots`, `pull`, `power`) still need a restart. A run that has a slot keeps it after a change of the labels.
+- Decision: the repository key of the runner labels is `runsOn`, not `labels` (2026-11-20). Reason: `labels` was near the key `label` (the GitHub issue label) and operators confused the two. `runsOn` has the same meaning as `runs-on` in GitHub Actions. The runner key stays `labels`: it is the labels of the runner. Consequence: an old `factory.yaml` with `labels` on a repository fails with a clear error (the schema is strict).
 - A VM of a runner with `power` starts only for a run that the runner matches.
 
 ### Scale

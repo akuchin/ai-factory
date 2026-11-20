@@ -427,7 +427,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
       'repositories:',
       `  - repo: ${REPO}`,
       `    tokenEnv: ${TOKEN_ENV}`,
-      `    labels: [${(opts.repoLabels ?? [runner.name]).join(', ')}]`,
+      `    runsOn: [${(opts.repoLabels ?? [runner.name]).join(', ')}]`,
       ...(opts.withRepos?.length ? ['    with:', ...opts.withRepos.map((r) => `      - ${r}`)] : []),
       'runners:',
       `  - { name: ${runner.name}, type: ${runner.type === 'docker' ? 'docker' : 'simulated'}, slots: 2, labels: [${(opts.runnerLabels ?? []).join(', ')}] }`,

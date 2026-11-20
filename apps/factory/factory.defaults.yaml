@@ -123,14 +123,14 @@ environments: {}
 #   - repo: akuchin/dataz
 #     app: personal
 #     environment: node-pnpm
-#     # The runner labels, not the GitHub issue label ("label"). The runs of this repository use only a runner
-#     # that has ALL these labels. The name of a runner is also one of its labels. No labels: "No runners".
-#     # A change of labels applies at a reload with no restart.
-#     labels: [local-docker]
+#     # The runner labels. The runs of this repository use only a runner that has ALL these labels.
+#     # The name of a runner is also one of its labels. Empty: "No runners".
+#     # A change of runsOn applies at a reload with no restart.
+#     runsOn: [local-docker]
 #   - repo: your-org/edge-tools
 #     tokenEnv: EDGE_TOOLS_GITHUB_TOKEN
 #     environment: akamai-tools
-#     labels: [linux, akamai]
+#     runsOn: [linux, akamai]
 #     # The agent of this repository. No value: "agent" of the factory.
 #     agent: copilot-cli
 #     # The Git author of this repository. No value: gitAuthor of the factory.
@@ -170,14 +170,14 @@ repositories: []
 #     host: ssh://factory@runner.example.com
 #     slots: 4
 #     pull: always
-#     # The labels of the runner. A repository needs all of its labels in this list or in the runner name.
+#     # The labels of the runner. A repository needs all of its runsOn in this list or in the runner name.
 #     labels: [linux, dind, java]
 #   - name: azure
 #     type: docker
 #     host: ssh://factory@10.0.0.4
 #     # The factory starts the VM for a run and stops it after defaults.power.idleMinutes with no runs.
 #     power: { provider: azure-vm, resourceGroup: factory, vm: runner-1 }
-# The simulation runner has the name sim-1. A repository for the simulation needs labels: [sim-1].
+# The simulation runner has the name sim-1. A repository for the simulation needs runsOn: [sim-1].
 runners:
   - name: sim-1
     type: simulated
@@ -206,8 +206,8 @@ temporal:
 defaults:
   repository:
     label: factory
-    # No labels: no runner matches, and the runs of the repository wait with "No runners".
-    labels: []
+    # Empty: no runner matches, and the runs of the repository wait with "No runners".
+    runsOn: []
     with: []
     access:
       viewers: []
