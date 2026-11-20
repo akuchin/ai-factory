@@ -1865,6 +1865,21 @@ Decision: remove the label `factory-epic` and `epicLabel` (2026-11-19).
 - An old `factory.yaml` with `epicLabel` fails at the start with a clear error.
 - Running epics continue: `epicWorkflow` stays registered. An epic that has only the old label gets `label_present = false`. The operator adds the label `factory`. There is no data migration.
 
+### Story size for an agent
+
+Date: 2026-11-20. Status: implemented.
+
+The problem: the plan prompt used a rule for a person: "one PR that a person can review in less than one hour". An agent writes the story, and a person reviews only the final PR of the epic. The rule gave many small stories. Each story has its own spec, code, review, and QA runs, a merge into the epic branch, and often a conflict round. Many stories made an epic slower and gave more merge conflicts.
+
+Decision: the plan prompt uses a rule for an agent.
+
+- A story is the largest part of the work that one agent can do and check in one code run. The plan has the smallest number of stories.
+- A new story is necessary only when one code run cannot do the work, when the parts can run at the same time and do not touch the same files, or when a part has a high risk and must be checked first.
+- The agent merges two stories when the second depends on the first and nothing else depends on the first, when they change the same files, or when one of them is small.
+- The split check writes one story when one code run can do and check the work. The size of the diff alone is not a reason to split.
+- The rule "prefer vertical slices" is removed: it made the agent add more small stories.
+- The rules are in the default role text (`prompts/role/plan.md`) and in the contract (`prompts/contract/plan.md`). A project with its own role text keeps the rule of the contract for the split check.
+
 ### Conflict of the final PR with the default branch
 
 Date: 2026-11-18. Status: implemented.

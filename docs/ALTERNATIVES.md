@@ -569,3 +569,9 @@ Date: 2026-11-20. The selected design is in "Route of a conflict review" in `doc
 
 - A conflict kind in the triage only. Not selected: the triage cannot know the result of the merge and of the check, and a reply with no push leaves the conflict on GitHub.
 - The rule in the default role text of the triage. Not selected: a project can replace the role text, and then the rule would be lost.
+
+## Story size for an agent
+
+Date: 2026-11-20. The selected design is in "Story size for an agent" in `docs/DECISIONS.md`.
+
+- A setting `epic.maxStories` that fails a plan with more stories. Not selected: a fixed number does not fit epics of different sizes, and a failed plan run costs money. The prompt rule decides the size of each story.

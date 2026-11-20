@@ -4,8 +4,9 @@ vars: [hasComments, hasSpecBase, specBaseShort, defaultBranch, isSplitCheck]
 ---
 {{#isSplitCheck}}
 This task is not an epic yet. First decide if it needs more than one pull request.
-If one pull request that a person reviews in less than one hour can do the work, write exactly one story:
-the factory then does the task as usual and does not show your plan. Split only when one PR is too large or too risky.
+If one code run of an agent can do and check the work, write exactly one story: the factory then does the task
+as usual and does not show your plan. Split only when one code run cannot do the work, or the risk is too high.
+The size of the diff alone is not a reason to split.
 {{/isSplitCheck}}
 Output:
 - /work/out/plan.md: the plan in Markdown. It starts with "## Summary": the problem, the idea of the solution,
