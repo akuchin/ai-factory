@@ -68,7 +68,7 @@ flowchart TB
     subgraph proc["factory process"]
         main["main.ts<br/>start and recovery"]
         poller["Poller<br/>poller.ts"]
-        http["HTTP server<br/>http/server.ts, Fastify"]
+        http["HTTP server<br/>http/server.ts, http/routes/, Fastify"]
         worker["Temporal worker"]
         wf["taskWorkflow<br/>temporal/workflows.ts"]
         act["Activities<br/>temporal/activities.ts<br/>agent-step.ts, task.ts, pull-request.ts"]
@@ -113,7 +113,7 @@ flowchart TB
 | `main.ts` | Reads `factory.yaml`, runs the database migrations, and marks old runs as interrupted. It removes orphan containers and starts the other parts. |
 | `Poller` | Reads the labeled issues each 30 seconds. It creates a task and starts one workflow for each new issue. |
 | `RepoChecker` | Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A call during a running check gets that check. |
-| HTTP server | Serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals. |
+| HTTP server | `http/server.ts` sets up Fastify and the login hooks. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
 | `taskWorkflow` | Decides the order of the steps. It has no files, no network, and no clock, because Temporal replays it after a restart. |
 | Activities | Do all work with the outside world: GitHub, Git, the runners, the database, and the files. |
 | Pipeline loader | Reads `.ai-factory/pipeline.yaml` from the default branch and validates it. See `docs/PIPELINE.md`. |

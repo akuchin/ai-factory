@@ -1,0 +1,68 @@
+import type { FastifyInstance } from 'fastify';
+import { type SpecTranslationDto, type TranslationLang, TRANSLATION_LANGS } from '@ai-factory/shared';
+import { AnswerQuestionsBody, ApproveSpecBody } from '../bodies';
+import { parseId } from '../params';
+import { translateVersion, versionItems } from '../../translation/service';
+import { errorMessage, log } from '../../util';
+import { type RouteContext, sendResult } from './context';
+
+export function register(app: FastifyInstance, ctx: RouteContext): void {
+  const { store, commands, translator, withTask, badBody, authorOf, approvalOf } = ctx;
+
+  app.get(
+    '/api/tasks/:id/spec/:version/translation',
+    withTask('view', async (task, req, reply): Promise<SpecTranslationDto | undefined> => {
+      const { version: v, lang } = { ...(req.params as { version?: string }), ...(req.query as { lang?: string }) };
+      if (!(TRANSLATION_LANGS as readonly string[]).includes(lang ?? '')) {
+        reply.code(400).send({ error: `Use lang=${TRANSLATION_LANGS.join(' or ')}.` });
+        return;
+      }
+      const l = lang as TranslationLang;
+      const version = parseId(v);
+      const items = version === null ? null : await versionItems(store, task.id, version);
+      if (version === null || !items) {
+        reply.code(404).send({ error: 'Spec version not found.' });
+        return;
+      }
+      const hashes = items.map((i) => i.hash);
+      let found: Map<string, string>;
+      if (!translator) found = new Map();
+      else {
+        try {
+          found = await translateVersion({ store, translator }, task.id, version, l);
+        } catch (err) {
+          log('http', `Translation of task ${task.id} spec v${version} (${l}) failed: ${errorMessage(err)}`);
+          found = await store.getTranslations(l, hashes);
+        }
+      }
+      return { version, lang: l, translations: Object.fromEntries(found) };
+    }),
+  );
+
+  app.post(
+    '/api/tasks/:id/spec/approve',
+    withTask('approve', async (task, req, reply) => {
+      const wrong = commands.precheck('approveSpec', task);
+      if (wrong) return sendResult(reply, wrong);
+      const parsed = ApproveSpecBody.safeParse(req.body ?? {});
+      if (!parsed.success) return badBody(reply, parsed.error);
+      return sendResult(reply, await commands.approveSpec(task, parsed.data, approvalOf(req)));
+    }),
+  );
+
+  app.post(
+    '/api/tasks/:id/spec/answers',
+    withTask('view', async (task, req, reply) => {
+      const wrong = commands.precheck('answerQuestions', task);
+      if (wrong) return sendResult(reply, wrong);
+      const parsed = AnswerQuestionsBody.safeParse(req.body ?? {});
+      if (!parsed.success) return badBody(reply, parsed.error);
+      return sendResult(reply, await commands.answerQuestions(task, parsed.data, authorOf(req), approvalOf(req)));
+    }),
+  );
+
+  app.post(
+    '/api/tasks/:id/spec/request-changes',
+    withTask('approve', async (task, _req, reply) => sendResult(reply, await commands.requestChanges(task))),
+  );
+}
