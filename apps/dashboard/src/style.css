@@ -107,7 +107,7 @@ code,
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-weight: 650;
   color: var(--text);
 }
@@ -115,10 +115,8 @@ code,
   text-decoration: none;
 }
 .brand-mark {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: linear-gradient(135deg, var(--accent), var(--info));
+  width: 30px;
+  height: 30px;
 }
 .topbar nav {
   display: flex;

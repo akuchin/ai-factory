@@ -34,7 +34,7 @@ async function logout() {
 <template>
   <header class="topbar">
     <RouterLink to="/" class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
+      <img class="brand-mark" src="/favicon.svg" alt="" />
       AI Factory
     </RouterLink>
     <nav v-if="!route.meta.public">
