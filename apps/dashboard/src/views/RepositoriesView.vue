@@ -44,10 +44,10 @@ const TONE: Record<CheckStatus, string> = { ok: 'ok', fail: 'bad', note: 'info',
         <span class="badge" :class="r.authPresent ? 'ok' : 'bad'">{{ r.authPresent ? 'set' : 'not set' }}</span>
       </span>
     </div>
-    <div class="sub">
+    <div class="sub tags">
       runs on
-      <template v-if="r.runsOn.length"><code v-for="l in r.runsOn" :key="l" class="repo-label">{{ l }}</code></template>
-      <template v-else>none</template>
+      <template v-if="r.runsOn.length"><span v-for="l in r.runsOn" :key="l" class="badge">{{ l }}</span></template>
+      <span v-else class="badge bad">none</span>
     </div>
     <div class="sub">
       <template v-if="matching(r).length">
@@ -78,7 +78,6 @@ const TONE: Record<CheckStatus, string> = { ok: 'ok', fail: 'bad', note: 'info',
 </template>
 
 <style scoped>
-.repo-label,
 .runner-ref {
   margin-right: 8px;
 }

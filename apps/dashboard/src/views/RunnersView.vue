@@ -37,9 +37,9 @@ watch(now, () => void refresh());
       <div v-if="r.power" class="sub">
         last start {{ ago(r.power.lastStartedAt, now) }} · last stop {{ ago(r.power.lastStoppedAt, now) }}
       </div>
-      <div class="sub">
+      <div class="sub tags">
         labels
-        <code v-for="l in new Set([r.name, ...r.labels])" :key="l" class="runner-label">{{ l }}</code>
+        <span v-for="l in new Set([r.name, ...r.labels])" :key="l" class="badge">{{ l }}</span>
       </div>
       <div class="sub">
         type <code>{{ r.type }}</code> · host <code>{{ r.host }}</code> · last seen {{ ago(r.lastSeenAt, now) }}
@@ -96,8 +96,5 @@ watch(now, () => void refresh());
 .slot.busy {
   background: var(--accent);
   border-color: var(--accent);
-}
-.runner-label {
-  margin-right: 8px;
 }
 </style>

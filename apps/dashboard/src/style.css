@@ -228,6 +228,13 @@ button.primary:hover:not(:disabled) {
   color: var(--accent);
 }
 
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .dot {
   width: 7px;
   height: 7px;
