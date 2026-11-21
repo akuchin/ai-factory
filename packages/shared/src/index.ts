@@ -8,3 +8,4 @@ export * from './period';
 export * from './triage';
 export * from './epic';
 export * from './settings';
+export * from './board';

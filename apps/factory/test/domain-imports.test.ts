@@ -24,6 +24,7 @@ const STORE_NAMES = [
   'StateLogRow',
   'NewRun',
   'StoredComment',
+  'FinishedFilter',
 ];
 
 interface Import {

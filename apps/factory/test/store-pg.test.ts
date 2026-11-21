@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { FINISHED_STATES } from '@ai-factory/shared';
+import type { FinishedFilter } from '../src/db/store';
 import { NO_POSTGRES, usePostgres } from './helpers/postgres';
 
 const db = usePostgres();
@@ -142,7 +144,12 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const t = await newTask();
       for (const s of states) await set(t.id, s, null);
       const one = await db.store.getTask(t.id);
-      const listed = (await db.store.listTasks()).find((x) => x.id === t.id);
+      const live = await db.store.listLiveTasks([REPO]);
+      const finished = await db.store.finishedTasks(
+        { repos: [REPO], repo: null, text: null, states: FINISHED_STATES },
+        { offset: 0, limit: 100 },
+      );
+      const listed = [...live, ...finished].find((x) => x.id === t.id);
       expect(listed!.stepState).toBe(one!.stepState);
       return one!.stepState;
     };
@@ -639,6 +646,117 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const plan = { stories: [story('a')] };
       const v = await db.store.saveSpec(epic.id, run, '## Summary', { plan });
       expect((await db.store.getSpecVersion(epic.id, v))?.plan).toEqual(plan);
+    });
+  });
+
+  describe('board lists', () => {
+    const A = 'board/alpha';
+    const B = 'board/beta';
+    let issue = 1;
+    const add = async (repo: string, title: string, state: string, kind: 'task' | 'epic' = 'task') => {
+      const number = issue++;
+      const t = await db.store.ensureTask(repo, { number, title, url: `u/${number}` }, `wf-${repo}-${number}`, kind);
+      await set(t.id, state, null);
+      return t.id;
+    };
+    const ids = (tasks: { id: number }[]) => tasks.map((t) => t.id);
+    const filter = (o: Partial<FinishedFilter> = {}): FinishedFilter => ({
+      repos: [A, B],
+      repo: null,
+      text: null,
+      states: FINISHED_STATES,
+      ...o,
+    });
+    const page = { offset: 0, limit: 100 };
+
+    let running = 0;
+    let merged = 0;
+    let cancelled = 0;
+    let hidden = 0;
+    let epic = 0;
+    let doneStory = 0;
+    let failedStory = 0;
+    let finishedEpic = 0;
+    let finishedStory = 0;
+    let waitingStory = 0;
+    beforeAll(async () => {
+      if (!db.available) return;
+      running = await add(A, 'Running task', 'coding');
+      merged = await add(A, 'Merged 100% task', 'merged');
+      cancelled = await add(B, 'Cancelled task', 'cancelled');
+      hidden = await add('board/hidden', 'Hidden task', 'merged');
+      epic = await add(A, 'Live epic', 'stories_running', 'epic');
+      const live = await db.store.upsertStories(
+        epic,
+        [
+          { key: 'a', title: 'Done story', body: '', acceptance: [], dependsOn: [], areas: [] },
+          { key: 'b', title: 'Failed story', body: '', acceptance: [], dependsOn: [], areas: [] },
+        ],
+        { baseBranch: 'factory/epic', workflowId: (k) => `wf-live-${k}` },
+      );
+      doneStory = live[0]!.taskId;
+      failedStory = live[1]!.taskId;
+      await set(doneStory, 'merged', null);
+      await set(failedStory, 'failed', null);
+      finishedEpic = await add(B, 'Old epic', 'merged', 'epic');
+      const old = await db.store.upsertStories(
+        finishedEpic,
+        [
+          { key: 'a', title: 'Needle story', body: '', acceptance: [], dependsOn: [], areas: [] },
+          { key: 'b', title: 'Stuck story', body: '', acceptance: [], dependsOn: [], areas: [] },
+        ],
+        { baseBranch: 'factory/epic', workflowId: (k) => `wf-old-${k}` },
+      );
+      finishedStory = old[0]!.taskId;
+      waitingStory = old[1]!.taskId;
+      await set(finishedStory, 'merged', null);
+      await set(waitingStory, 'failed', null);
+    });
+
+    it('BL1: the live list has the active tasks, all stories of a live epic, and a story that needs a person', async () => {
+      expect(new Set(ids(await db.store.listLiveTasks([A, B])))).toEqual(
+        new Set([running, epic, doneStory, failedStory, waitingStory]),
+      );
+      expect(ids(await db.store.listLiveTasks([B]))).toEqual([waitingStory]);
+    });
+
+    it('BL2: a finished page has the top tasks (done first, newest first), then the stories of its epics', async () => {
+      expect(ids(await db.store.finishedTasks(filter(), page))).toEqual([
+        finishedEpic,
+        merged,
+        cancelled,
+        finishedStory,
+        waitingStory,
+      ]);
+      expect(ids(await db.store.finishedTasks(filter(), { offset: 1, limit: 1 }))).toEqual([merged]);
+      expect(ids(await db.store.finishedTasks(filter(), { offset: 0, limit: 0 }))).toEqual([]);
+      expect(await db.store.countFinished(filter())).toBe(3);
+      expect(await db.store.countTasks([A, B])).toBe(9);
+    });
+
+    it('BL3: filters by the repository and by a text in the title, the repository and the issue number', async () => {
+      expect(ids(await db.store.finishedTasks(filter({ repo: B, states: ['cancelled'] }), page))).toEqual([cancelled]);
+      expect(ids(await db.store.finishedTasks(filter({ text: ' 100% ' }), page))).toEqual([merged]);
+      expect(ids(await db.store.finishedTasks(filter({ text: '100_' }), page))).toEqual([]);
+      expect(await db.store.countFinished(filter({ text: 'BOARD/BETA' }))).toBe(2);
+      expect(await db.store.countFinished(filter({ text: `alpha#${2}` }))).toBe(1);
+    });
+
+    it('BL4: an epic matches by the title of a story in the same states', async () => {
+      expect(ids(await db.store.finishedTasks(filter({ text: 'needle' }), page))).toEqual([
+        finishedEpic,
+        finishedStory,
+        waitingStory,
+      ]);
+      expect(await db.store.countFinished(filter({ text: 'stuck' }))).toBe(0);
+      expect(await db.store.countFinished(filter({ text: 'needle', states: ['cancelled'] }))).toBe(0);
+    });
+
+    it('BL5: a repository that the user cannot see gives nothing', async () => {
+      expect(ids(await db.store.finishedTasks(filter({ repo: 'board/hidden' }), page))).toEqual([]);
+      const all = [A, B, 'board/hidden'];
+      expect(ids(await db.store.finishedTasks(filter({ repos: all, repo: 'board/hidden' }), page))).toEqual([hidden]);
+      expect(await db.store.taskRepos()).toEqual(expect.arrayContaining(all));
     });
   });
 

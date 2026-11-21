@@ -70,6 +70,16 @@ export interface TaskDto {
   prConflictBase: string | null;
 }
 
+/** GET /api/tasks/finished. The counts are top rows (a task or an epic) that match the repository and the text. */
+export interface FinishedTasksDto {
+  /** The top tasks of the page in board order, then all stories of the epics on the page. */
+  tasks: TaskDto[];
+  done: number;
+  cancelled: number;
+  /** All tasks that the user can see, with no filter. */
+  total: number;
+}
+
 export interface WithPrDto {
   repo: string;
   number: number;

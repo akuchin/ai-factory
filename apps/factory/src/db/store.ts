@@ -1,6 +1,8 @@
 import pg from 'pg';
 import {
+  FINISHED_STATES,
   LEGACY_PIPELINE,
+  NEEDS_PERSON_STATES,
   type Finding,
   type Pipeline,
   PR_FOLLOWED_STATES,
@@ -266,9 +268,65 @@ export class Store {
     await this.notify('tasks');
   }
 
-  async listTasks(): Promise<Task[]> {
-    const { rows } = await this.pool.query<TaskRow>(`${TASK_SELECT} order by t.created_at desc`);
+  async taskRepos(): Promise<string[]> {
+    const { rows } = await this.pool.query<{ repo: string }>('select distinct repo from tasks order by repo');
+    return rows.map((r) => r.repo);
+  }
+
+  /**
+   * The tasks whose own state, or the state of their epic, is not finished.
+   * A story that waits for a person is here also under a finished epic, because the board shows it as a card.
+   */
+  async listLiveTasks(repos: string[]): Promise<Task[]> {
+    const { rows } = await this.pool.query<TaskRow>(
+      `${TASK_SELECT}
+       left join tasks e on e.id = t.epic_id
+       where t.repo = any($1)
+         and (coalesce(e.state, t.state) <> all($2::text[]) or t.state = any($3::text[]))
+       order by t.created_at desc`,
+      [repos, FINISHED_STATES, NEEDS_PERSON_STATES],
+    );
     return rows.map(toTask);
+  }
+
+  /** The page of finished top tasks (done before cancelled, the newest first), then all stories of its epics. */
+  async finishedTasks(f: FinishedFilter, page: { offset: number; limit: number }): Promise<Task[]> {
+    if (page.limit === 0) return [];
+    const w = finishedWhere(f);
+    const top = await this.pool.query<{ id: number }>(
+      `select t.id from tasks t where ${w.sql}
+       order by t.state = 'cancelled', t.updated_at desc, t.id desc
+       offset $${w.params.length + 1} limit $${w.params.length + 2}`,
+      [...w.params, page.offset, page.limit],
+    );
+    const ids = top.rows.map((r) => r.id);
+    if (!ids.length) return [];
+    const { rows } = await this.pool.query<TaskRow>(
+      `${TASK_SELECT} where t.id = any($1) or t.epic_id = any($1) order by t.id`,
+      [ids],
+    );
+    const tasks = rows.map(toTask);
+    const rank = new Map(ids.map((id, i) => [id, i]));
+    return [
+      ...tasks.filter((t) => rank.has(t.id)).sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0)),
+      ...tasks.filter((t) => !rank.has(t.id)),
+    ];
+  }
+
+  async countFinished(f: FinishedFilter): Promise<number> {
+    const w = finishedWhere(f);
+    const { rows } = await this.pool.query<{ n: number }>(
+      `select count(*)::int as n from tasks t where ${w.sql}`,
+      w.params,
+    );
+    return rows[0]?.n ?? 0;
+  }
+
+  async countTasks(repos: string[]): Promise<number> {
+    const { rows } = await this.pool.query<{ n: number }>('select count(*)::int as n from tasks where repo = any($1)', [
+      repos,
+    ]);
+    return rows[0]?.n ?? 0;
   }
 
   async getTask(id: number): Promise<Task | null> {
@@ -1344,6 +1402,31 @@ const TASK_SELECT = `
     from task_repos r
     where r.task_id = t.id and r.pr_number is not null
   ) w on true`;
+
+export interface FinishedFilter {
+  /** The repositories that the user can see. */
+  repos: string[];
+  repo: string | null;
+  text: string | null;
+  states: readonly TaskState[];
+}
+
+/**
+ * The same match as `matchesText` of the dashboard. A story has the repository and the issue number of its epic,
+ * so only its title can match when the epic does not. The story must also be in the states, else the board
+ * does not show it under the epic.
+ */
+function finishedWhere(f: FinishedFilter): { sql: string; params: unknown[] } {
+  const text = f.text?.trim() ?? '';
+  const pattern = text ? `%${text.replace(/[\\%_]/g, '\\$&')}%` : null;
+  return {
+    sql: `t.epic_id is null and t.state = any($1::text[]) and t.repo = any($2)
+      and ($3::text is null or t.repo = $3)
+      and ($4::text is null or t.title ilike $4 or (t.repo || '#' || t.issue_number) ilike $4
+        or exists (select 1 from tasks s where s.epic_id = t.id and s.state = any($1::text[]) and s.title ilike $4))`,
+    params: [f.states, f.repos, f.repo, pattern],
+  };
+}
 
 function firstRow<T>(rows: T[], what: string): T {
   const row = rows[0];

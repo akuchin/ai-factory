@@ -22,7 +22,7 @@ describe('401', () => {
       ),
     );
     const { api } = await import('../src/api');
-    await expect(api.tasks()).rejects.toThrow('Log in first');
+    await expect(api.liveTasks()).rejects.toThrow('Log in first');
     expect(assign).toHaveBeenCalledWith('/api/auth/login/kc?returnTo=%2Ftasks%2F1');
   });
 
@@ -30,7 +30,7 @@ describe('401', () => {
     const fetchMock = vi.fn().mockResolvedValue(reply(500, { error: 'boom' }));
     vi.stubGlobal('fetch', fetchMock);
     const { api } = await import('../src/api');
-    await expect(api.tasks()).rejects.toThrow('boom');
+    await expect(api.liveTasks()).rejects.toThrow('boom');
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

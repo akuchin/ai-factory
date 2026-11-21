@@ -34,7 +34,7 @@ function config(over: Partial<Config>): Config {
 const build = (over: Partial<Config>) =>
   buildHttpApp({
     holder: new ConfigHolder(config(over)),
-    store: asStore(fakeStore({ listTasks: async () => [] })),
+    store: asStore(fakeStore({ taskRepos: async () => [], listLiveTasks: async () => [] })),
     temporal: {} as unknown as Client,
     recheckRepositories: async () => undefined,
     settings: {} as SettingsService,
@@ -225,7 +225,7 @@ describe('auth', () => {
     expect((await app.inject({ url: '/api/auth/providers' })).json()).toEqual([]);
     expect((await app.inject({ url: '/api/auth/login/kc' })).statusCode).toBe(404);
     expect((await app.inject({ url: '/api/auth/callback/kc' })).statusCode).toBe(404);
-    expect((await app.inject({ url: '/api/tasks' })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/tasks/live' })).statusCode).toBe(200);
     expect(requestUser({} as never)).toBe(NONE_USER);
   });
 
@@ -275,8 +275,8 @@ describe('auth', () => {
 
   it('checks the Origin and the session (R15 to R18)', async () => {
     const app = await oidcApp();
-    expect((await app.inject({ url: '/api/tasks' })).statusCode).toBe(401);
-    expect((await app.inject({ url: '/api/tasks?x=/api/health' })).statusCode).toBe(401);
+    expect((await app.inject({ url: '/api/tasks/live' })).statusCode).toBe(401);
+    expect((await app.inject({ url: '/api/tasks/live?x=/api/health' })).statusCode).toBe(401);
     expect((await app.inject({ url: '/api/health' })).statusCode).toBe(200);
     expect((await app.inject({ url: '/api/auth/providers' })).statusCode).toBe(200);
     expect((await app.inject({ url: '/tasks/7' })).statusCode).not.toBe(401);

@@ -63,7 +63,11 @@ const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: s
     commentAuthor: async () => undefined,
     removeOpenComment: async () => false,
     resolveComment: async () => false,
-    listTasks: async () => [],
+    taskRepos: async () => ['a/b'],
+    listLiveTasks: async () => [],
+    finishedTasks: async () => [],
+    countFinished: async () => 0,
+    countTasks: async () => 0,
     getRun: async () => null,
     listRunners: async () => [],
     listRepositories: async () => [],
@@ -423,7 +427,7 @@ describe('routes with a correct request', () => {
   it('R13: /api/health, /api/config, and the lists answer 200', async () => {
     const { app, rechecks } = setup({
       store: {
-        listTasks: async () => [taskRow({ id: 1 })],
+        listLiveTasks: async () => [taskRow({ id: 1 })],
         listRunners: async () => [runnerRow({ name: 'r1' })],
         listRepositories: async () => [repositoryRow({ repo: 'a/b' })],
       },
@@ -435,7 +439,7 @@ describe('routes with a correct request', () => {
       temporalUiUrl: 'http://temporal.test',
       temporalNamespace: 'default',
     });
-    expect((await get(a, '/api/tasks')).json()).toMatchObject([{ id: 1 }]);
+    expect((await get(a, '/api/tasks/live')).json()).toMatchObject([{ id: 1 }]);
     expect((await get(a, '/api/runners')).json()).toMatchObject([{ name: 'r1', power: null }]);
     expect((await get(a, '/api/repositories')).json()).toMatchObject([{ repo: 'a/b' }]);
     const re = await post(a, '/api/repositories/recheck');
@@ -444,18 +448,46 @@ describe('routes with a correct request', () => {
     expect(rechecks()).toBe(1);
   });
 
-  it('R4: /api/tasks returns storyPlan for a story and null for a task and an epic', async () => {
+  it('R13: /api/tasks/finished gives a page and the counts with the filters of the query', async () => {
+    const pages: unknown[] = [];
+    const counts: unknown[] = [];
+    const { app } = setup({
+      store: {
+        finishedTasks: async (f, page) => {
+          pages.push({ ...f, ...page });
+          return [taskRow({ id: 5, state: 'merged' })];
+        },
+        countFinished: async (f) => {
+          counts.push(f.states);
+          return f.states.includes('merged') ? 7 : 2;
+        },
+        countTasks: async () => 12,
+      },
+    });
+    const a = await app;
+    const r = await get(a, '/api/tasks/finished?group=done&repo=a/b&q=cart&offset=25&limit=25');
+    expect(r.json()).toMatchObject({ tasks: [{ id: 5 }], done: 7, cancelled: 2, total: 12 });
+    expect(pages).toEqual([
+      { repos: ['a/b'], repo: 'a/b', text: 'cart', states: ['pr_ready', 'pr_closed', 'merged'], offset: 25, limit: 25 },
+    ]);
+    expect(counts).toEqual([['pr_ready', 'pr_closed', 'merged'], ['cancelled']]);
+    for (const bad of ['limit=101', 'limit=-1', 'group=active&limit=1', 'offset=x&limit=1', '']) {
+      expect((await get(a, `/api/tasks/finished?${bad}`)).statusCode).toBe(400);
+    }
+  });
+
+  it('R4: /api/tasks/live returns storyPlan for a story and null for a task and an epic', async () => {
     const plan = { key: 'a', title: 't', body: '', acceptance: [], dependsOn: ['b'], areas: ['x.ts'] };
     const { app } = setup({
       store: {
-        listTasks: async () => [
+        listLiveTasks: async () => [
           taskRow({ id: 1 }),
           taskRow({ id: 2, kind: 'epic' }),
           taskRow({ id: 3, kind: 'story', epicId: 2, storyKey: 'a', story: plan, storySkipped: true }),
         ],
       },
     });
-    const list = (await get(await app, '/api/tasks')).json();
+    const list = (await get(await app, '/api/tasks/live')).json();
     expect(list.map((t: { storyPlan: unknown }) => t.storyPlan)).toEqual([
       null,
       null,
@@ -633,12 +665,12 @@ describe('error answers', () => {
   it('R16: a store method that throws gives 500 with a fixed message (R2)', async () => {
     const a = await setup({
       store: {
-        listTasks: async () => {
+        listLiveTasks: async () => {
           throw new Error('db is down');
         },
       },
     }).app;
-    const r = await get(a, '/api/tasks');
+    const r = await get(a, '/api/tasks/live');
     expect(r.statusCode).toBe(500);
     expect(r.json()).toEqual({ error: 'Internal server error.' });
     expect(r.body).not.toContain('db is down');

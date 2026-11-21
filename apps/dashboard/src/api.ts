@@ -1,5 +1,7 @@
 import type {
   AnswerQuestionsRequest,
+  FinishedGroup,
+  FinishedTasksDto,
   FlowReportDto,
   NewCommentRequest,
   MeDto,
@@ -66,7 +68,18 @@ export const api = {
   me: () => request<MeDto>('GET', '/api/me'),
   logout: () => request<unknown>('POST', '/api/auth/logout'),
   config: () => request<UiConfigDto>('GET', '/api/config'),
-  tasks: () => request<TaskDto[]>('GET', '/api/tasks'),
+  liveTasks: () => request<TaskDto[]>('GET', '/api/tasks/live'),
+  finishedTasks: (q: { group: 'all' | FinishedGroup; repo: string | null; q: string; offset: number; limit: number }) =>
+    request<FinishedTasksDto>(
+      'GET',
+      `/api/tasks/finished?${new URLSearchParams({
+        group: q.group,
+        ...(q.repo ? { repo: q.repo } : {}),
+        ...(q.q.trim() ? { q: q.q.trim() } : {}),
+        offset: String(q.offset),
+        limit: String(q.limit),
+      })}`,
+    ),
   task: (id: number) => request<TaskDetailDto>('GET', `/api/tasks/${id}`),
   stop: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/stop`),
   retry: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/retry`),

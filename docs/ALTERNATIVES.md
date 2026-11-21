@@ -635,3 +635,13 @@ Date: 2026-11-21.
 - The median full lead time as a third line of the trend. Not selected: it is almost the sum of the two parts, and three lines are harder to read.
 - An average time in each stage. Not selected: the page shows no average (see "Process facts and the Reports page"). The bar shows the share and the sum.
 - Buckets by calendar week in the time zone of the browser. Not selected: the server would need the time zone. Buckets from the start of the period need no time zone.
+
+## Board search and pages
+
+Date: 2026-11-21.
+
+- Search and pages in the browser, on the full list from `GET /api/tasks`. Not selected: the list of the finished tasks grows with no limit, and the board loaded all of it again after each change.
+- All rows from the server, with one endpoint for the page, one for the "Needs you" cards, and one for the counts. Not selected: the grouping of the stories under the epics and the order of the rows must then be in SQL too, and a live task can move to another page after each change.
+- A "Load more" button or a list that loads more rows on scroll. Not selected: a page number goes into the URL, so a link opens the same rows.
+- A search filter on the "Needs you" cards. Not selected: the cards are few, and a person must see all of them.
+- A full-text index (`pg_trgm`) for the search. Not selected for now: `ilike` on the finished tasks of the visible repositories is fast enough for the current number of tasks.

@@ -275,6 +275,21 @@ Reason: the "Inbox" view showed large cards, the lanes of "In progress", and a s
 
 Reason: the old board had 8 columns of the same width. Most columns were empty, and the tasks that wait for a person looked the same as the other tasks.
 
+### Board search and pages
+
+Date: 2026-11-21.
+
+- Next to the filter tabs, the board has a search field and a repository menu. The search finds a part of `<repo>#<issue>` or of the title, in any case. An epic matches also when the title of one of its stories matches. The repository menu shows "All repositories" (the default) and only the repositories that the user can see (`GET /api/repositories`).
+- The search and the repository filter only the table. They do not filter the "Needs you" cards. The counts of the tabs use the search and the repository.
+- The table shows 25 top rows on a page. A top row is a task, or an epic with its stories. The pages show as `1 2 … n-1 n` under the table. When all rows fit on one page, the page numbers are not shown.
+- The URL keeps the state of the table: `?tab=`, `?repo=`, `?q=`, and `?page=`. A change of the tab, the repository, or the search goes back to page 1.
+- The data comes in two parts:
+  - `GET /api/tasks/live` gives all tasks that are not finished: the tasks whose own state, or the state of their epic, is not `pr_ready`, `pr_closed`, `merged`, or `cancelled`. It also gives each story that waits for a person under a finished epic, for its card. The dashboard filters these tasks itself. Reason: these tasks are few, they change all the time, and the cards need all of them.
+  - `GET /api/tasks/finished?group=&repo=&q=&offset=&limit=` gives a page of the finished top tasks (done before cancelled, the newest first), with all stories of the epics on the page. It also gives the counts of the done and the cancelled rows, and the count of all visible tasks. Reason: the finished tasks grow with no limit.
+- A page shows the live rows first, then the finished rows. The dashboard calculates the offset of the finished rows from the count of the live rows on the earlier pages.
+- A top task is finished or live by its own state, not by the state of its stories.
+- The server takes only the tasks of the repositories that the user can view, as before. `GET /api/tasks` is removed.
+
 ### Task page layout
 
 Date: 2026-11-21.

@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import type { TableColumn } from '@nuxt/ui';
 import {
+  DONE_STATES,
+  type FinishedTasksDto,
+  matchesText,
   NEEDS_PERSON_STATES,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
   taskStage,
   type TaskDto,
-  type TaskState,
 } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { canApprove } from '../auth';
@@ -15,6 +18,7 @@ import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
 import { readStored, writeStored } from '../storage';
+import { BOARD_PAGE_SIZE, pageCount, pageWindow } from '../board';
 import {
   epicMark,
   epicOpenKey,
@@ -34,19 +38,52 @@ import EpicSummary from '../components/EpicSummary.vue';
 type Group = 'attention' | 'active' | 'done' | 'cancelled';
 type Filter = 'all' | Exclude<Group, 'attention'>;
 
-const tasks = ref<TaskDto[]>([]);
+const FILTER_VALUES: readonly Filter[] = ['all', 'active', 'done', 'cancelled'];
+const ALL_REPOS = 'all';
+
+const route = useRoute();
+const router = useRouter();
+const queryText = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '');
+const filter = computed<Filter>(() => FILTER_VALUES.find((f) => f === queryText('tab')) ?? 'all');
+const repo = computed(() => queryText('repo') || null);
+const search = computed(() => queryText('q'));
+const page = computed(() => Math.max(1, Math.floor(Number(queryText('page'))) || 1));
+function setQuery(patch: Record<string, string | null>) {
+  const next: Record<string, string> = {};
+  for (const [k, v] of Object.entries({ ...route.query, ...patch })) if (typeof v === 'string' && v !== '') next[k] = v;
+  void router.replace({ query: next });
+}
+
+// The URL changes after a pause in the typing, so each key does not make a request.
+const searchInput = ref(search.value);
+watch(search, (v) => (searchInput.value = v));
+let typing: ReturnType<typeof setTimeout> | null = null;
+watch(searchInput, (v) => {
+  if (typing) clearTimeout(typing);
+  typing = setTimeout(() => {
+    if (v.trim() !== search.value.trim()) setQuery({ q: v.trim(), page: null });
+  }, 250);
+});
+
+const repos = ref<string[]>([]);
+void api
+  .repositories()
+  .then((list) => (repos.value = list.map((r) => r.repo)))
+  .catch(() => undefined);
+const repoItems = computed(() => [
+  { label: 'All repositories', value: ALL_REPOS },
+  ...repos.value.map((r) => ({ label: r, value: r })),
+]);
+const repoModel = computed({
+  get: () => repo.value ?? ALL_REPOS,
+  set: (v: string) => setQuery({ repo: v === ALL_REPOS ? null : v, page: null }),
+});
+
+const live = ref<TaskDto[]>([]);
+const finished = ref<FinishedTasksDto>({ tasks: [], done: 0, cancelled: 0, total: 0 });
 const { busy, error, run, load } = useAsyncAction();
 const actingId = ref<number | null>(null);
-const filter = ref<Filter>('all');
 const now = useNow();
-
-useChanges(['tasks'], () =>
-  load(async () => {
-    tasks.value = await api.tasks();
-  }),
-);
-
-const DONE_STATES: readonly TaskState[] = ['pr_ready', 'pr_closed', 'merged'];
 
 const GROUP_ORDER: Record<Group, number> = { attention: 0, active: 1, done: 2, cancelled: 3 };
 
@@ -58,12 +95,10 @@ function group(t: TaskDto): Group {
 }
 
 const byUpdated = (a: TaskDto, b: TaskDto) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
-const ofGroup = (g: Group) => tasks.value.filter((t) => group(t) === g).sort(byUpdated);
+const ofGroup = (g: Group) => live.value.filter((t) => group(t) === g).sort(byUpdated);
 
 const attention = computed(() => ofGroup('attention'));
 const active = computed(() => ofGroup('active'));
-const done = computed(() => ofGroup('done'));
-const cancelled = computed(() => ofGroup('cancelled'));
 const queued = computed(() => active.value.filter((t) => t.state === 'queued').length);
 const running = computed(() => active.value.filter((t) => t.activeRunStartedAt).length);
 
@@ -103,30 +138,95 @@ function lines(rows: BoardRow[]): Line[] {
   });
 }
 
-// The "Needs you" tasks are only in the cards above the table.
+// The "Needs you" tasks are only in the cards above the table. The search and the repository do not filter the cards.
+const shown = (f: Filter) => (t: TaskDto) =>
+  group(t) !== 'attention' &&
+  (f === 'all' || group(t) === f) &&
+  (!repo.value || t.repo === repo.value) &&
+  matchesText(t, search.value);
+const rank = (t: TaskDto) => GROUP_ORDER[group(t)];
+const order = (a: BoardRow, b: BoardRow) => rowGroup(a, rank) - rowGroup(b, rank) || rowUpdated(b) - rowUpdated(a);
+const liveRows = (f: Filter) => groupRows(live.value, shown(f), order);
+const liveRowsShown = computed(() => liveRows(filter.value));
+
+function finishedCount(f: Filter): number {
+  if (f === 'active') return 0;
+  return f === 'all' ? finished.value.done + finished.value.cancelled : finished.value[f];
+}
 const FILTERS = computed(() =>
   [
-    { value: 'all' as const, label: 'All', n: tasks.value.length - attention.value.length },
-    { value: 'active' as const, label: 'In progress', n: active.value.length },
-    { value: 'done' as const, label: 'Done', n: done.value.length },
-    { value: 'cancelled' as const, label: 'Cancelled', n: cancelled.value.length },
-  ].map(({ n, ...f }) => ({ ...f, badge: { label: String(n), color: 'neutral' as const, variant: 'soft' as const } })),
+    { value: 'all' as const, label: 'All' },
+    { value: 'active' as const, label: 'In progress' },
+    { value: 'done' as const, label: 'Done' },
+    { value: 'cancelled' as const, label: 'Cancelled' },
+  ].map((f) => ({
+    ...f,
+    badge: {
+      label: String(liveRows(f.value).length + finishedCount(f.value)),
+      color: 'neutral' as const,
+      variant: 'soft' as const,
+    },
+  })),
 );
 const filterModel = computed({
   get: () => filter.value,
-  set: (v: string | number) => {
-    filter.value = v as Filter;
-  },
+  set: (v: string | number) => setQuery({ tab: v === 'all' ? null : String(v), page: null }),
 });
-const rank = (t: TaskDto) => GROUP_ORDER[group(t)];
+
+const rowCount = computed(() => liveRowsShown.value.length + finishedCount(filter.value));
+const pageModel = computed({
+  get: () => page.value,
+  set: (p: number) => setQuery({ page: p === 1 ? null : String(p) }),
+});
+const pageRows = computed(() => pageWindow(page.value, BOARD_PAGE_SIZE, liveRowsShown.value.length));
+
+// A response that comes after a newer request is old.
+let request = 0;
+async function loadFinished() {
+  const mine = ++request;
+  const f = filter.value;
+  const w = pageRows.value.finished;
+  const answer = await api.finishedTasks({
+    group: f === 'all' || f === 'active' ? 'all' : f,
+    repo: repo.value,
+    q: search.value,
+    offset: w.offset,
+    limit: f === 'active' ? 0 : w.limit,
+  });
+  if (mine === request) finished.value = answer;
+}
+useChanges(['tasks'], () =>
+  load(async () => {
+    live.value = await api.liveTasks();
+    await loadFinished();
+  }),
+);
+watch(
+  () => [filter.value, repo.value, search.value, pageRows.value.finished.offset, pageRows.value.finished.limit],
+  (next, prev) => {
+    if (next.some((v, i) => v !== prev[i])) void load(loadFinished);
+  },
+);
+// After a change of the data, the page can be after the last page.
+watch(rowCount, (n) => {
+  if (page.value > pageCount(n, BOARD_PAGE_SIZE)) pageModel.value = pageCount(n, BOARD_PAGE_SIZE);
+});
+
+// A task can move from the live list to the finished list between the two requests.
+const finishedRows = computed(() => {
+  const liveIds = new Set(live.value.map((t) => t.id));
+  const f = filter.value;
+  return groupRows(
+    finished.value.tasks.filter((t) => !liveIds.has(t.id)),
+    (t) => t.kind !== 'story' || shown(f)(t),
+    () => 0,
+  );
+});
 const tableRows = computed(() =>
-  lines(
-    groupRows(
-      tasks.value,
-      (t) => group(t) !== 'attention' && (filter.value === 'all' || group(t) === filter.value),
-      (a, b) => rowGroup(a, rank) - rowGroup(b, rank) || rowUpdated(b) - rowUpdated(a),
-    ),
-  ),
+  lines([
+    ...liveRowsShown.value.slice(pageRows.value.live.start, pageRows.value.live.end),
+    ...(filter.value === 'active' ? [] : finishedRows.value),
+  ]),
 );
 
 const STAGES = ['Queued', 'Spec', 'Spec review', 'Coding', 'Review & QA', 'PR'];
@@ -208,7 +308,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
     <span class="text-muted">
       <b class="font-semibold text-default tabular-nums">{{ running }}</b> running ·
       <b class="font-semibold text-default tabular-nums">{{ queued }}</b> queued ·
-      <b class="font-semibold text-default tabular-nums">{{ tasks.length }}</b> tasks · updates live
+      <b class="font-semibold text-default tabular-nums">{{ finished.total }}</b> tasks · updates live
     </span>
   </div>
   <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" />
@@ -261,15 +361,45 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
     </div>
   </section>
 
-  <UTabs
-    v-model="filterModel"
-    :items="FILTERS"
-    :content="false"
-    size="sm"
-    aria-label="Filter tasks"
-    class="mb-3"
-    :ui="{ list: 'w-fit max-w-full overflow-x-auto' }"
-  />
+  <div class="mb-3 flex flex-wrap items-center gap-2.5">
+    <UTabs
+      v-model="filterModel"
+      :items="FILTERS"
+      :content="false"
+      size="sm"
+      aria-label="Filter tasks"
+      :ui="{ list: 'w-fit max-w-full overflow-x-auto' }"
+    />
+    <UInput
+      v-model="searchInput"
+      icon="i-lucide-search"
+      placeholder="Repository, #issue or title"
+      size="sm"
+      class="w-64"
+      aria-label="Search tasks"
+      :ui="{ trailing: 'pe-1' }"
+    >
+      <template v-if="searchInput" #trailing>
+        <UButton
+          color="neutral"
+          variant="link"
+          size="xs"
+          icon="i-lucide-x"
+          aria-label="Clear the search"
+          @click="searchInput = ''"
+        />
+      </template>
+    </UInput>
+    <USelectMenu
+      v-model="repoModel"
+      :items="repoItems"
+      value-key="value"
+      size="sm"
+      class="w-56"
+      aria-label="Repository"
+      :search-input="{ placeholder: 'Find a repository' }"
+    />
+  </div>
   <UCard :ui="{ body: 'p-0 sm:p-0' }">
     <UTable
       :data="tableRowLinks"
@@ -412,4 +542,14 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
       </template>
     </UTable>
   </UCard>
+  <div v-if="rowCount > BOARD_PAGE_SIZE" class="mt-3 flex justify-end">
+    <UPagination
+      v-model:page="pageModel"
+      :total="rowCount"
+      :items-per-page="BOARD_PAGE_SIZE"
+      :sibling-count="1"
+      show-edges
+      size="sm"
+    />
+  </div>
 </template>

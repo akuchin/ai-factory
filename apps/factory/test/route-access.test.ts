@@ -114,7 +114,11 @@ describe('route access', () => {
       store: asStore(
         fakeStore({
           getTask: async (id) => tasks.find((t) => t.id === id) ?? null,
-          listTasks: async () => tasks.filter((t) => t.kind !== 'story'),
+          taskRepos: async () => [...new Set(tasks.map((t) => t.repo))],
+          listLiveTasks: async (repos) => tasks.filter((t) => t.kind !== 'story' && repos.includes(t.repo)),
+          finishedTasks: async (f) => tasks.filter((t) => t.kind !== 'story' && f.repos.includes(t.repo)),
+          countFinished: async () => 0,
+          countTasks: async (repos) => tasks.filter((t) => repos.includes(t.repo)).length,
           listStories: async (epicId) => tasks.filter((t) => t.epicId === epicId),
           listRepositories: async () => [repositoryRow({ repo: 'org/a' }), repositoryRow({ repo: 'org/b' })],
           flowFacts: async (repos) => {
@@ -176,13 +180,27 @@ describe('route access', () => {
   it('T1: filters the task list and the repository list', async () => {
     const repos = async (user: UserName, url: string) =>
       ((await as(user, 'GET', url)).json() as { repo: string }[]).map((x) => x.repo);
-    for (const url of ['/api/tasks', '/api/repositories']) {
+    for (const url of ['/api/tasks/live', '/api/repositories']) {
       expect(await repos('nobody', url)).toEqual([]);
       expect(new Set(await repos('viewer', url))).toEqual(new Set(['org/a']));
       expect(new Set(await repos('approver', url))).toEqual(new Set(['org/a']));
       expect(new Set(await repos('admin', url))).toEqual(new Set(['org/a', 'org/b']));
       expect((await app.inject({ url })).statusCode).toBe(401);
     }
+  });
+
+  it('T1: filters the finished tasks by the visible repositories', async () => {
+    const finished = async (user: UserName, query = '') => {
+      const r = (await as(user, 'GET', `/api/tasks/finished?limit=10${query}`)).json() as {
+        tasks: { repo: string }[];
+        total: number;
+      };
+      return { repos: new Set(r.tasks.map((t) => t.repo)), total: r.total };
+    };
+    expect(await finished('nobody')).toEqual({ repos: new Set(), total: 0 });
+    expect((await finished('viewer')).repos).toEqual(new Set(['org/a']));
+    expect((await finished('viewer', '&repo=org/b')).repos).toEqual(new Set(['org/a']));
+    expect((await finished('admin')).repos).toEqual(new Set(['org/a', 'org/b']));
   });
 
   it('T2: gives the visible repositories to the flow report', async () => {

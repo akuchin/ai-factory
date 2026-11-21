@@ -1,9 +1,17 @@
-import type { FastifyInstance } from 'fastify';
-import { TASK_STATE_INFO, type TaskDetailDto, type TaskStateDto } from '@ai-factory/shared';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  FINISHED_GROUP_STATES,
+  FINISHED_STATES,
+  type FinishedTasksDto,
+  TASK_STATE_INFO,
+  type TaskDetailDto,
+  type TaskState,
+  type TaskStateDto,
+} from '@ai-factory/shared';
 import { NONE_USER } from '../access';
 import { toTaskDto } from '../dto';
 import { epicDetail, storyDetail } from '../epic';
-import { ResolveProblemBody } from '../bodies';
+import { FinishedTasksQuery, ResolveProblemBody } from '../bodies';
 import { iso } from '../../util';
 import { requestUser } from '../auth';
 import { type RouteContext, sendResult } from './context';
@@ -11,9 +19,23 @@ import { type RouteContext, sendResult } from './context';
 export function register(app: FastifyInstance, ctx: RouteContext): void {
   const { store, commands, oidc, withTask, badBody, sameUser, visible } = ctx;
 
-  app.get('/api/tasks', async (req) => {
-    const canView = visible(requestUser(req));
-    return (await store.listTasks()).filter((t) => canView(t.repo)).map(toTaskDto);
+  const visibleRepos = async (req: FastifyRequest) => (await store.taskRepos()).filter(visible(requestUser(req)));
+
+  app.get('/api/tasks/live', async (req) => (await store.listLiveTasks(await visibleRepos(req))).map(toTaskDto));
+
+  app.get('/api/tasks/finished', async (req, reply): Promise<FinishedTasksDto | FastifyReply> => {
+    const parsed = FinishedTasksQuery.safeParse(req.query);
+    if (!parsed.success) return badBody(reply, parsed.error);
+    const { group, repo, q, offset, limit } = parsed.data;
+    const repos = await visibleRepos(req);
+    const filter = (states: readonly TaskState[]) => ({ repos, repo: repo || null, text: q || null, states });
+    const [tasks, done, cancelled, total] = await Promise.all([
+      store.finishedTasks(filter(group === 'all' ? FINISHED_STATES : FINISHED_GROUP_STATES[group]), { offset, limit }),
+      store.countFinished(filter(FINISHED_GROUP_STATES.done)),
+      store.countFinished(filter(FINISHED_GROUP_STATES.cancelled)),
+      store.countTasks(repos),
+    ]);
+    return { tasks: tasks.map(toTaskDto), done, cancelled, total };
   });
 
   app.get(
