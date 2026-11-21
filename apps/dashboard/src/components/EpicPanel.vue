@@ -36,6 +36,8 @@ const asking = ref(false);
 const isPending = (action: EpicAction, key?: string) =>
   busy.value && pending.value?.action === action && pending.value.key === key;
 
+const TABLE_UI = { th: 'py-2 text-[13px]', td: 'py-2 text-[13px]' };
+
 const COLUMNS: TableColumn<EpicStoryDto>[] = [
   { accessorKey: 'key', header: 'Story' },
   { accessorKey: 'title', header: 'Title', meta: { class: { td: 'whitespace-normal min-w-48' } } },
@@ -99,10 +101,15 @@ async function send() {
         Solid arrow: the story starts after the merge of the other story. Dashed arrow: the story waits, because a
         running story changes a common area. Hover a story key to see its areas.
       </p>
-      <UTable :data="epic.stories" :columns="storyColumns" class="border border-default github:rounded-md">
+      <UTable
+        :data="epic.stories"
+        :columns="storyColumns"
+        class="border border-default github:rounded-md"
+        :ui="TABLE_UI"
+      >
         <template #key-cell="{ row: { original: s } }">
           <UTooltip>
-            <span class="font-mono">
+            <span class="font-mono text-xs">
               <RouterLink v-if="s.taskId" :to="`/tasks/${s.taskId}`" class="text-primary hover:underline">{{
                 s.key
               }}</RouterLink>
@@ -116,7 +123,7 @@ async function send() {
           </UTooltip>
         </template>
         <template #dependsOn-cell="{ row: { original: s } }">
-          <div v-if="s.dependsOn.length" class="flex flex-col gap-0.5 font-mono">
+          <div v-if="s.dependsOn.length" class="flex flex-col gap-0.5 font-mono text-xs">
             <span
               v-for="d in s.dependsOn"
               :key="d"
@@ -180,9 +187,14 @@ async function send() {
 
     <template v-if="epic.fixStories.length">
       <h3 class="mt-1.5 text-sm font-semibold">Fix and sync stories</h3>
-      <UTable :data="epic.fixStories" :columns="fixColumns" class="border border-default github:rounded-md">
+      <UTable
+        :data="epic.fixStories"
+        :columns="fixColumns"
+        class="border border-default github:rounded-md"
+        :ui="TABLE_UI"
+      >
         <template #key-cell="{ row: { original: s } }">
-          <span class="font-mono">
+          <span class="font-mono text-xs">
             <RouterLink v-if="s.taskId" :to="`/tasks/${s.taskId}`" class="text-primary hover:underline">{{
               s.key
             }}</RouterLink>
