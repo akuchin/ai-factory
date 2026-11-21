@@ -1899,7 +1899,7 @@ Date: 2026-11-17.
 - An epic and a story are rows in `tasks` (migration `0014`). `kind` is `task`, `epic`, or `story`. A story has the issue number of its epic, `epic_id`, `story_key`, the story of the plan (`story`), and `base_branch`. The unique key is `(repo, issue_number, story_key)`. Reason: the runs, the logs, the spec review, Stop, Retry, and Cancel work for the stories and the epics with no new code.
 - The plan is a spec version of the epic. The step `plan` (role `plan`) writes `/work/out/plan.md` and `/work/out/plan.json`. `spec_versions.plan` keeps the stories. The spec review of the dashboard works for the plan. `specApproval` does not apply to the plan: a person always approves it.
 - The container agent refuses a run with no correct `plan.json` (`planProblems()` in `packages/shared/src/epic.ts`). The run fails, and "Retry" starts it again.
-- `epicWorkflow` in `apps/factory/src/temporal/workflows.ts` starts each story as a child workflow of `taskWorkflow` with `story: true`. The parent close policy is `ABANDON`. A cancel of the epic sends `cancel` to each running story. The child result tells the epic about the merge. The poller does not start the stories.
+- `epicWorkflow` in `apps/factory/src/temporal/workflow/epic.ts` starts each story as a child workflow of `taskWorkflow` with `story: true`. The parent close policy is `ABANDON`. A cancel of the epic sends `cancel` to each running story. The child result tells the epic about the merge. The poller does not start the stories.
 - `readyStories()` selects the next stories: all dependencies are merged or skipped, no common area with a running story, and not more than `maxParallelStories`.
 - The workflow ID of a story is `task:<repo>#<issue>/<key>`. The branch of a story is `factory/<issue>-<key>`, not `factory/epic-<issue>/<key>`: Git cannot keep a branch and a folder with the same name.
 - The container sees the epic branch as `origin/<base>`, in the place of the default branch. So `setup.sh`, `finish.sh`, and the prompts need no change for a story. The bundle of a story also has the default branch (`FACTORY_MAIN`): a sync story merges it.
@@ -2118,7 +2118,7 @@ Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE
 - A conflict gives a conflict round, not a push. The next code run gets the merge instruction with the sync note. Then the factory findings, review, QA, and the sync run again. Thus a PR that the factory opens or updates has no conflict with the base branch at the time of the push. The agent merges, not the factory, because only the agent can resolve a conflict.
 - `maxConflictRounds` (top level, default 2 in `factory.defaults.yaml`) limits the conflict rounds. The counter is local to the inner loop of `taskWorkflow()`, so it starts again at each push cycle. A conflict round does not increment `rt.round`: a conflict is not a defect of the code, so it must not use the fix rounds. At the limit the task goes to `failed` (step `sync`), and **Retry** gives one more conflict round, as for a story.
 - A task from before the setting has no value. `resolvePipeline()` then uses `LEGACY_PIPELINE.epic.maxConflictRounds` (2), so `LEGACY_PIPELINE` does not change.
-- One function `mergeBaseText()` in `workflows.ts` gives the merge instruction for a usual task and for a story of an epic. The story keeps `epic.maxConflictRounds` and its own counter.
+- One function `mergeBaseText()` (used in `temporal/workflow/task.ts`) gives the merge instruction for a usual task and for a story of an epic. The story keeps `epic.maxConflictRounds` and its own counter.
 - The Temporal patch `task-push-conflict` guards the conflict round. A history with no marker pushes on a conflict as before.
 - A tip that is already a factory merge commit with the current base as its second parent gives "merged" again. A retry of the activity after the ref moved then does not skip the check.
 - The Temporal patch `task-push-sync` guards the sync. A story (`input.story`) and the epic workflow have no sync.
@@ -2207,3 +2207,16 @@ The problem: the core code called the simulation code, the command module used H
 - Query service: `queries/` has the repository filter of the flow report, the runner match, and the check of the auth environment names. It gets the environment from its constructor, and no route reads `process.env`.
 - `test/domain-imports.test.ts` checks: `commands/` has no `http/` import and only `temporal/signals` from `temporal/`; only simulation files and `main.ts` import simulation files; `reports/` has no `db/` import.
 - `test/sources.test.ts` (T10) allows the type `EpicAction` from `@ai-factory/shared` in `temporal/`. The import is erased at build time.
+
+## Workflow modules (epic #75, part 4)
+
+Date: 2026-11-21. The behavior, the HTTP API, and the workflow history do not change.
+
+The problem: `temporal/workflows.ts` had 1099 lines. `taskWorkflow` had about 320 lines and 19 mutable values in two nested loops.
+
+- `temporal/workflows.ts` is only the bundle entry of the worker. It re-exports `taskWorkflow`, `epicWorkflow`, and `TaskWorkflowInput`. The code is in `temporal/workflow/`: `options.ts` (activity options, patch names), `runtime.ts` (state, signals, step helpers), `spec-stage.ts`, `follow-pr.ts`, `task.ts`, and `epic.ts`. The folder name `workflow/` is not the same as the activity files (`temporal/task.ts`, `temporal/epic.ts`).
+- The runtime functions get the runtime `w` as the first parameter. `createRuntime()` only makes the state and sets the signal handlers.
+- `taskWorkflow` is a loop over steps. Each step function (`spec`, `code`, `publish`, `pr_rounds`) gets a read-only `Cycle` and returns the next step as a `TaskNext` value. The code step keeps its own state for the inner code cycle.
+- `specStage(w, options)` has one options object.
+- `epicWorkflow` starts the story with the workflow type name `'taskWorkflow'` and a type-only import. Reason: `task.ts` imports `epic.ts` for the auto split, and a value import would be a cycle. The type name in the history is the same.
+- `test/workflow-size.test.ts` checks the size limits: a file has at most 600 lines, a workflow less than 150 lines, any other function in `workflow/` at most 120 lines. `test/domain-imports.test.ts` checks that `workflow/` imports no Node module, no `db/`, no `http/`, and no `github/` code.

@@ -112,4 +112,15 @@ describe('domain imports', () => {
       .map((i) => `${rel(i.file)} imports ${rel(i.from)}`);
     expect(bad).toEqual([]);
   });
+
+  it('R10: temporal/workflow/ imports no Node module, no db, no http, and no GitHub code', () => {
+    const bad = srcOf('temporal/workflow')
+      .filter(
+        (i) =>
+          i.from.startsWith('node:') ||
+          [join(root, 'src/db'), join(root, 'src/http'), join(root, 'src/github')].some((d) => i.from.startsWith(d)),
+      )
+      .map((i) => `${rel(i.file)} imports ${rel(i.from)}`);
+    expect(bad).toEqual([]);
+  });
 });

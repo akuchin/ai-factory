@@ -26,5 +26,5 @@ Status: stage 1. The dashboard and the control plane work with a simulated agent
   - A TODO with no issue link and no clear next step.
 - Keep tool directives (`biome-ignore`, `@ts-expect-error`, `#!`, `# syntax=`) and the comments in configuration examples that tell a person how to set a value.
 - When you change code, remove or correct each comment that the change makes false.
-- When you change the pipeline settings, update `docs/PIPELINE.md` in the same commit. The pipeline settings are the schemas in `apps/factory/src/pipeline/schema.ts`, `pipeline` in `apps/factory/factory.defaults.yaml`, and the round and spec change limits in `apps/factory/src/temporal/workflows.ts`.
+- When you change the pipeline settings, update `docs/PIPELINE.md` in the same commit. The pipeline settings are the schemas in `apps/factory/src/pipeline/schema.ts`, `pipeline` in `apps/factory/factory.defaults.yaml`, and the round and spec change limits in `apps/factory/src/temporal/workflow/task.ts` and `apps/factory/src/temporal/workflow/follow-pr.ts`.
 - Do not write a default value of a setting in the code. Write it in `apps/factory/factory.defaults.yaml`. Do not change `LEGACY_PIPELINE` in `packages/shared/src/pipeline.ts`: the replay of old tasks needs these values.

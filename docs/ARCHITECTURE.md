@@ -70,7 +70,7 @@ flowchart TB
         poller["Poller<br/>poller.ts"]
         http["HTTP server<br/>http/server.ts, http/routes/, Fastify"]
         worker["Temporal worker"]
-        wf["taskWorkflow<br/>temporal/workflows.ts"]
+        wf["taskWorkflow<br/>temporal/workflow/task.ts"]
         act["Activities<br/>temporal/activities.ts<br/>agent-step.ts, task.ts, pull-request.ts"]
         pipe["Pipeline loader<br/>pipeline/load.ts"]
         mmd["Mermaid check<br/>pipeline/mermaid.ts"]
@@ -373,7 +373,7 @@ The `factory-data` volume contains the mirrors in `repos/` and the run logs in `
 
 ## Replay test of the workflows
 
-A change of `apps/factory/src/temporal/workflows.ts` can break a task that already runs. Temporal saves each step of a task in a history. After a deploy, the worker replays the history on the new code. If the new code gives other steps, the task stops with a nondeterminism error.
+A change of the code in `apps/factory/src/temporal/workflow/` (the entry is `temporal/workflows.ts`) can break a task that already runs. Temporal saves each step of a task in a history. After a deploy, the worker replays the history on the new code. If the new code gives other steps, the task stops with a nondeterminism error.
 
 The replay test finds this before the merge:
 
