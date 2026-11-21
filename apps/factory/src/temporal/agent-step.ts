@@ -38,7 +38,7 @@ import { taskIssue } from './story';
 import { classifyAbort, makeFinish, type RunControl, startControl } from './run-control';
 import { keepsWork, persistResult, readEvidence, type SavedResult } from './step-result';
 
-export interface RunAttempt {
+interface RunAttempt {
   result: AgentResult | null;
   checkResult: CheckResult | null;
   baseSha: string | null;

@@ -1,7 +1,7 @@
 import type { NewPrRound } from '../domain/pr';
 import { parseSimScript, simOutcome } from '../agent/sim-script';
 
-export const SIMULATED_REVIEW_ID = 1;
+const SIMULATED_REVIEW_ID = 1;
 
 /** A bad script gives `none`: the agent step shows the error. */
 function prKind(issueBody: string) {

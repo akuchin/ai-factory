@@ -9,6 +9,7 @@ import {
   NEEDS_PERSON_STATES,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
+  TASK_STAGES,
   taskStage,
   type TaskDto,
 } from '@ai-factory/shared';
@@ -229,7 +230,6 @@ const tableRows = computed(() =>
   ]),
 );
 
-const STAGES = ['Queued', 'Spec', 'Spec review', 'Coding', 'Review & QA', 'PR'];
 function stage(t: TaskDto): number {
   return taskStage(t.state, t.stepState);
 }
@@ -448,12 +448,14 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
           },
         }"
       >
-        <UTooltip :text="STAGES[stage(t)]">
+        <UTooltip :text="TASK_STAGES[stage(t)]">
           <div class="mb-1 flex w-fit items-center gap-[3px]">
-            <span v-for="(s, i) in STAGES" :key="s" class="h-[7px]" :class="segClass(t, i)"></span>
+            <span v-for="(s, i) in TASK_STAGES" :key="s" class="h-[7px]" :class="segClass(t, i)"></span>
           </div>
         </UTooltip>
-        <div class="text-xs text-muted">{{ stage(t) + 1 }} of {{ STAGES.length }} · {{ STAGES[stage(t)] }}</div>
+        <div class="text-xs text-muted">
+          {{ stage(t) + 1 }} of {{ TASK_STAGES.length }} · {{ TASK_STAGES[stage(t)] }}
+        </div>
       </template>
       <template
         #state-cell="{

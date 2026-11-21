@@ -2,7 +2,7 @@ import type { Emit } from '@ai-factory/shared';
 import { AbortError } from '../util';
 import type { Runner, Workspace } from './types';
 
-export interface ExecWithTimeoutOptions {
+interface ExecWithTimeoutOptions {
   maxSeconds: number;
   signal: AbortSignal;
   emit: Emit;

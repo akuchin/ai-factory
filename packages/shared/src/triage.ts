@@ -9,7 +9,7 @@ export type TriageKind = (typeof TRIAGE_KINDS)[number];
  * What a PR round does after the triage.
  * "spec": a new spec version, then the code. "code": a fix round in the code. "reply": only answers in the PR, no push.
  */
-export const PR_ROUTES = ['spec', 'code', 'reply'] as const;
+const PR_ROUTES = ['spec', 'code', 'reply'] as const;
 export type PrRoute = (typeof PR_ROUTES)[number];
 
 /** The reviewer sets the route with a line "factory: spec" or "factory: code" in the text of the review. */

@@ -1,18 +1,19 @@
-import { spawn } from 'node:child_process';
 import { dirname, posix } from 'node:path';
 import type { Emit } from '@ai-factory/shared';
 import type { ExecOptions, FileBundle, Runner, RunnerHealth, Workspace, WorkspaceSpec } from './types';
 import { packTar, unpackTar } from './tar';
+import { runProcess } from '../process';
 import { AbortError, abortableSleep, errorMessage } from '../util';
 
 const dec = new TextDecoder();
 
 /** All paths of copyIn and copyOut are relative to it. */
-export const WORK_DIR = '/work';
+const WORK_DIR = '/work';
 const LABEL = 'ai-factory.run';
-export const DIND_IMAGE = 'docker:29.9.2-dind';
+const DIND_IMAGE = 'docker:29.9.2-dind';
 const DIND_ALIAS = 'docker';
 const DIND_READY_SECONDS = 60;
+const STDERR_LIMIT = 64_000;
 
 interface DockerCall {
   input?: Uint8Array;
@@ -29,21 +30,6 @@ interface DockerResult {
   stderr: string;
 }
 
-function lineSplitter(onLine: (line: string) => void) {
-  let rest = '';
-  return {
-    push(chunk: Buffer) {
-      const parts = (rest + chunk.toString('utf8')).split('\n');
-      rest = parts.pop() ?? '';
-      for (const p of parts) onLine(p.replace(/\r$/, ''));
-    },
-    end() {
-      if (rest) onLine(rest);
-      rest = '';
-    },
-  };
-}
-
 /**
  * The host is "local" or "ssh://user@host": only DOCKER_HOST changes.
  * Files go in and out as tar streams through "docker cp".
@@ -57,47 +43,24 @@ export class DockerRunner implements Runner {
     readonly slots: number,
     private readonly env: NodeJS.ProcessEnv = process.env,
     // "always" asks the registry at each start, so a new image with the same tag reaches the next run.
-    private readonly pull: 'always' | 'missing' | 'never' = 'missing',
+    private readonly pull: 'always' | 'missing' | 'never',
   ) {}
 
   private call(args: string[], opts: DockerCall = {}): Promise<DockerResult> {
     const env: NodeJS.ProcessEnv = { ...this.env, ...opts.env };
     if (this.host !== 'local') env.DOCKER_HOST = this.host;
-    return new Promise((resolve, reject) => {
-      if (opts.signal?.aborted) return reject(new AbortError());
-      const child = spawn('docker', args, {
-        env,
-        stdio: ['pipe', 'pipe', 'pipe'],
+    return runProcess('docker', args, {
+      env,
+      stdin: opts.input ?? '',
+      signal: opts.signal,
+      onStdout: opts.onStdout,
+      onStderr: opts.onStderr,
+      stderrLimit: STDERR_LIMIT,
+    })
+      .then((r) => ({ exitCode: r.exitCode, stdout: new Uint8Array(r.stdout), stderr: r.stderr }))
+      .catch((err) => {
+        throw err instanceof AbortError ? err : new Error(`Cannot start the docker command: ${err.message}`);
       });
-      const out: Buffer[] = [];
-      let stderr = '';
-      const stdoutLines = opts.onStdout ? lineSplitter(opts.onStdout) : null;
-      const stderrLines = opts.onStderr ? lineSplitter(opts.onStderr) : null;
-      child.stdout.on('data', (c: Buffer) => {
-        if (stdoutLines) stdoutLines.push(c);
-        else out.push(c);
-      });
-      child.stderr.on('data', (c: Buffer) => {
-        if (stderr.length < 64_000) stderr += c.toString('utf8');
-        stderrLines?.push(c);
-      });
-      const onAbort = () => child.kill('SIGTERM');
-      opts.signal?.addEventListener('abort', onAbort, { once: true });
-      child.on('error', (err) => reject(new Error(`Cannot start the docker command: ${err.message}`)));
-      child.on('close', (code) => {
-        opts.signal?.removeEventListener('abort', onAbort);
-        stdoutLines?.end();
-        stderrLines?.end();
-        resolve({
-          exitCode: code ?? 1,
-          stdout: new Uint8Array(Buffer.concat(out)),
-          stderr,
-        });
-      });
-      child.stdin.on('error', () => undefined);
-      if (opts.input) child.stdin.end(opts.input);
-      else child.stdin.end();
-    });
   }
 
   private async must(args: string[], opts: DockerCall = {}): Promise<DockerResult> {

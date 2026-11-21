@@ -1,5 +1,5 @@
 export type SimKey = 'plan' | 'spec' | 'code' | 'review' | 'qa' | 'check' | 'pr' | 'merge';
-export interface SimOutcomes {
+interface SimOutcomes {
   plan: 'task' | 'epic' | 'bigplan';
   spec: 'ok' | 'questions' | 'mermaid' | 'fail';
   code: 'ok' | 'fail' | 'blocked';
@@ -10,7 +10,7 @@ export interface SimOutcomes {
   merge: 'clean' | 'dirty';
 }
 export type SimScript = { [K in SimKey]?: SimOutcomes[K][] };
-export type SimParse = { ok: true; script: SimScript } | { ok: false; error: string };
+type SimParse = { ok: true; script: SimScript } | { ok: false; error: string };
 
 interface KeySpec {
   outcomes: readonly string[];

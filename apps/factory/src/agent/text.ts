@@ -1,6 +1,6 @@
 export const MAX_TEXT = 4000;
 export const MAX_TOOL_OUTPUT = 2000;
-export const MAX_TOOL_INPUT = 1000;
+const MAX_TOOL_INPUT = 1000;
 export const MAX_ERROR_TEXT = 500;
 export const MAX_SUMMARY = 300;
 

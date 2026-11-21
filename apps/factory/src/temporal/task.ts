@@ -13,10 +13,10 @@ import { agentFor, pipelineLayers } from '../config';
 import { agentTraits } from '../agent/types';
 import { branchOf, epicBranchFor } from '../domain/branches';
 import { originRef } from '../git/mirror';
-import { PIPELINE_PATH, specPathFor, tryBuildPipeline } from '../pipeline/load';
+import { PIPELINE_PATH, tryBuildPipeline } from '../pipeline/load';
 import { grantedSecrets } from '../secrets';
 import { log } from '../util';
-import { baseOf, commitsSpec, type Deps, repoOf, requireTask, taskSettings, taskUrl } from './deps';
+import { baseOf, commitsSpec, type Deps, repoOf, requireTask, taskSettings, taskSpecPath, taskUrl } from './deps';
 import { publishStatus } from './status';
 
 export async function recordState(
@@ -72,7 +72,7 @@ export async function commitSpec(
     throw ApplicationFailure.nonRetryable(`Spec v${input.version} is not the last version (v${latest?.version ?? 0}).`);
   }
   const { pipeline } = await store.getTaskExtra(task.id);
-  const path = specPathFor(pipeline?.specPath ?? '', task.issueNumber, task.title, task.kind === 'epic' ? 'epic' : '');
+  const path = taskSpecPath(config, task, pipeline, task.kind === 'epic' ? 'epic' : '');
   const codeAgent = agents[pipeline?.code.agent ?? agentFor(config, repoOf(config, task.repo))];
   if (!codeAgent || !agentTraits(codeAgent).usesRepository) {
     // The simulated agent has no repository. Only record the approval.

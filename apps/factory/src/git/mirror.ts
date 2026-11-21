@@ -1,9 +1,9 @@
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type GitHubAuth, GitHubTokens } from '../github/auth';
+import { type ProcessResult, runProcess } from '../process';
 
 export const originRef = (branch: string) => `refs/remotes/origin/${branch}`;
 
@@ -46,6 +46,15 @@ export class GitError extends Error {
  * - refs/remotes/origin/<default branch>: the last fetched state of GitHub.
  * - refs/heads/factory/<issue>: the task branch. It exists before the first push.
  */
+function authorEnv(author: { name: string; email: string }): NodeJS.ProcessEnv {
+  return {
+    GIT_AUTHOR_NAME: author.name,
+    GIT_AUTHOR_EMAIL: author.email,
+    GIT_COMMITTER_NAME: author.name,
+    GIT_COMMITTER_EMAIL: author.email,
+  };
+}
+
 export class GitMirror {
   private readonly locks = new Map<string, Promise<unknown>>();
 
@@ -84,24 +93,16 @@ export class GitMirror {
     };
   }
 
-  private git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}, stdin?: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const child = spawn('git', args, {
-        cwd,
-        env: { ...this.env, ...env },
-        stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-      });
-      if (stdin !== undefined) child.stdin?.end(stdin);
-      let out = '';
-      let err = '';
-      child.stdout?.on('data', (c: Buffer) => (out += c.toString('utf8')));
-      child.stderr?.on('data', (c: Buffer) => (err += c.toString('utf8')));
-      child.on('error', (e) => reject(new GitError(`Cannot start git: ${e.message}`, args, null)));
-      child.on('close', (code) => {
-        if (code === 0) resolve(out.trim());
-        else reject(new GitError(`git ${args[0]} failed (exit code ${code}): ${err.trim()}`, args, code, out));
-      });
-    });
+  private async git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}, stdin?: string): Promise<string> {
+    let r: ProcessResult;
+    try {
+      r = await runProcess('git', args, { cwd, env: { ...this.env, ...env }, stdin });
+    } catch (e) {
+      throw new GitError(`Cannot start git: ${(e as Error).message}`, args, null);
+    }
+    const out = r.stdout.toString('utf8');
+    if (r.exitCode === 0) return out.trim();
+    throw new GitError(`git ${args[0]} failed (exit code ${r.exitCode}): ${r.stderr.trim()}`, args, r.exitCode, out);
   }
 
   private async ensure(r: MirrorRepo): Promise<string> {
@@ -195,12 +196,7 @@ export class GitMirror {
         }
         throw err;
       }
-      const who = {
-        GIT_AUTHOR_NAME: c.author.name,
-        GIT_AUTHOR_EMAIL: c.author.email,
-        GIT_COMMITTER_NAME: c.author.name,
-        GIT_COMMITTER_EMAIL: c.author.email,
-      };
+      const who = authorEnv(c.author);
       const parents = ['-p', base, ...(kept ? ['-p', kept] : [])];
       const sha = await this.git(dir, ['commit-tree', tree, ...parents, '-F', '-'], who, `${c.message}\n`);
       return { sha };
@@ -242,12 +238,7 @@ export class GitMirror {
           return { result: 'conflict', files: conflictFiles(err.stdout), base };
         throw err;
       }
-      const who = {
-        GIT_AUTHOR_NAME: c.author.name,
-        GIT_AUTHOR_EMAIL: c.author.email,
-        GIT_COMMITTER_NAME: c.author.name,
-        GIT_COMMITTER_EMAIL: c.author.email,
-      };
+      const who = authorEnv(c.author);
       const sha = await this.git(dir, ['commit-tree', tree, '-p', tip, '-p', base, '-F', '-'], who, `${c.message}\n`);
       if (!c.dryRun) await this.git(dir, ['update-ref', ref, sha, tip]);
       return { result: 'merged', sha, base };
@@ -386,12 +377,7 @@ export class GitMirror {
         const tree = await this.git(dir, ['write-tree'], env);
         const parentTree = await this.git(dir, ['rev-parse', `${parent}^{tree}`]);
         if (tree === parentTree && old) return old;
-        const who = {
-          GIT_AUTHOR_NAME: c.author.name,
-          GIT_AUTHOR_EMAIL: c.author.email,
-          GIT_COMMITTER_NAME: c.author.name,
-          GIT_COMMITTER_EMAIL: c.author.email,
-        };
+        const who = authorEnv(c.author);
         const commit = await this.git(dir, ['commit-tree', tree, '-p', parent, '-F', '-'], who, `${c.message}\n`);
         // The old value guards against a parallel change of the branch.
         await this.git(dir, ['update-ref', `refs/heads/${c.branch}`, commit, old || '0'.repeat(40)]);

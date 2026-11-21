@@ -10,7 +10,7 @@ export const THEMES = [
   { id: 'nord', label: 'Nord' },
 ] as const;
 
-export type ThemeId = (typeof THEMES)[number]['id'];
+type ThemeId = (typeof THEMES)[number]['id'];
 
 function readTheme(): ThemeId {
   const v = readStored(THEME_KEY);

@@ -17,7 +17,7 @@ export type ModelTier = (typeof MODEL_TIERS)[number];
  * until questionTimeoutMinutes.
  */
 export const SPEC_APPROVAL_MODES = ['manual', 'auto', 'questions'] as const;
-export type SpecApprovalMode = (typeof SPEC_APPROVAL_MODES)[number];
+type SpecApprovalMode = (typeof SPEC_APPROVAL_MODES)[number];
 
 export interface PipelineStep {
   /** Unique in the pipeline. */
@@ -121,10 +121,10 @@ export interface EpicSettings {
 }
 
 export const PR_CONFLICT_MODES = ['button', 'auto'] as const;
-export type PrConflictMode = (typeof PR_CONFLICT_MODES)[number];
+type PrConflictMode = (typeof PR_CONFLICT_MODES)[number];
 
 export const STORY_PR_MODES = ['on_problem', 'always'] as const;
-export type StoryPrMode = (typeof STORY_PR_MODES)[number];
+type StoryPrMode = (typeof STORY_PR_MODES)[number];
 
 /**
  * The values for a task with a saved pipeline from before a setting. The workflow cannot read the configuration:

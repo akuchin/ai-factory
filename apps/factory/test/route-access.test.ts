@@ -101,6 +101,7 @@ describe('route access', () => {
       holder: new ConfigHolder({
         dashboardDir: '/no/such/dir',
         publicUrl: PUBLIC,
+        reports: { defaultFrom: '-30 days' },
         temporal: { uiUrl: 'http://t', namespace: 'default' },
         runners: [],
         repositories: [

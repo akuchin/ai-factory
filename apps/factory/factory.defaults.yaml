@@ -186,6 +186,17 @@ simulation:
   # The average time of one simulated step, in seconds.
   stepSeconds: 12
 
+epicPlan:
+  # The most stories that a plan of an epic can have.
+  maxStories: 30
+
+# The number of old versions of factory.yaml that the settings page keeps.
+settingsHistory: 20
+
+reports:
+  # The start of the period of the reports page when the URL has no "from". The same text forms as the "from" field.
+  defaultFrom: -30 days
+
 # The translation of specs and replies to Russian. The simulated translator does not use these values.
 translation:
   # The model level of the translator (docs/PIPELINE.md lists the levels).
@@ -226,6 +237,12 @@ defaults:
   # The values of "power" of a runner that has "power".
   power:
     idleMinutes: 15
+    # The time between two reads of the VM state while the VM starts or stops, in seconds.
+    pollSeconds: 2
+    # The time that the VM has to start and run Docker.
+    startMinutes: 5
+    # The time that the VM has to report "stopped". After it, the factory goes on and the next start reads the real state.
+    stopMinutes: 10
 
 # The pipeline of each repository. docs/PIPELINE.md tells about each key. The order of the layers:
 # this file, factory.yaml, "pipeline" of the repository in factory.yaml, .ai-factory/pipeline.yaml.

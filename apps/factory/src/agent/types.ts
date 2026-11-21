@@ -15,12 +15,11 @@ import type { PrReviewInput, PrTestCase, TriageResult } from '../domain/pr';
 import type { FileBundle, Runner, Workspace } from '../runner/types';
 import type { StepSecrets } from '../secrets';
 
-/** A git bundle, so the container needs no GitHub token. */
 /** The step name of the sync with the base branch before a push: the run records and FACTORY_STEP. */
 export const SYNC_STEP = 'sync';
 
 export interface RepositoryInput {
-  /** The full history of the base branch and of the task branch, if it exists. */
+  /** A git bundle, so the container needs no GitHub token. It has the full history of the base branch and of the task branch, if it exists. */
   bundle: Uint8Array;
   defaultBranch: string;
   baseSha: string;

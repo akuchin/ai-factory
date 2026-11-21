@@ -13,7 +13,7 @@ export function settingsStatus(status: number, body: unknown): SettingsWrite<unk
 export const errorLines = (errors: SettingsError[]): string[] =>
   errors.map((e) => `${e.key || '(file)'}: ${e.message}`);
 
-export interface DiffRow {
+interface DiffRow {
   kind: 'add' | 'remove' | 'same';
   text: string;
 }

@@ -1,4 +1,3 @@
-import type { EpicPlan } from '@ai-factory/shared';
 import type { IssueSnapshot } from '../domain/issue';
 import type { RepoConfig } from '../config';
 import { epicBranchFor } from '../domain/branches';
@@ -84,10 +83,4 @@ export function summarySection(markdown: string): string | null {
   const m = /^## Summary[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(markdown);
   const text = m?.[1]?.trim();
   return text || null;
-}
-
-export function planOf(content: unknown): EpicPlan | null {
-  return content && typeof content === 'object' && Array.isArray((content as EpicPlan).stories)
-    ? (content as EpicPlan)
-    : null;
 }

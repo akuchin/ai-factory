@@ -5,7 +5,7 @@ import { type CheckResult, dec, enc } from './deps';
 
 const CHECK_TAIL_LINES = 200;
 
-export type CheckRunOptions = {
+type CheckRunOptions = {
   baseSha: string;
   branch: string;
   round: number;

@@ -29,7 +29,7 @@ export async function publishStatus(
   }
 }
 
-export function statusComment(state: TaskState, error: string | undefined, url: string, epic = false): string | null {
+function statusComment(state: TaskState, error: string | undefined, url: string, epic = false): string | null {
   if (epic && state === 'spec_review')
     return `AI Factory: the plan of the epic waits for a review. Open the task page to comment and approve: ${url}#spec`;
   switch (state) {

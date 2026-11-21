@@ -1,19 +1,16 @@
 import { type Usage, ZERO_USAGE } from '@ai-factory/shared';
-import { ContainerAgent, type ContainerAgentSettings } from './container-agent';
+import { ContainerAgent } from './container-agent';
 import type { AgentStream } from './types';
 import { CopilotStreamParser, nanoAiuToUsd, USD_PER_AI_CREDIT } from './copilot-stream';
 import type { AgentContext, AgentInput } from './types';
 
 const dec = new TextDecoder();
 
-/** The models are full Copilot model IDs, for example "claude-sonnet-5.5". */
-export type CopilotCliSettings = ContainerAgentSettings;
-
 /** Copilot CLI reads the token only from this variable. */
 export const COPILOT_TOKEN_ENV = 'COPILOT_GITHUB_TOKEN';
 
 /** Copilot CLI refuses a session limit below this number of AI credits. */
-export const MIN_AI_CREDITS = 30;
+const MIN_AI_CREDITS = 30;
 
 /** Relative to /work. It is not in /work/out: the agent does not write it. */
 const USAGE_FILE = 'copilot-usage.json';

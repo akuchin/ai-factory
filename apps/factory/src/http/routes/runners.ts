@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { authEnvNames } from '../../github/auth';
+import { RUNNER_OFFLINE_SECONDS } from '../../runner/liveness';
 import { runnerMatches } from '../../runner/labels';
 import { can } from '../access';
 import { requestUser } from '../auth';
@@ -10,7 +11,7 @@ export function register(app: FastifyInstance, ctx: RouteContext): void {
 
   app.get('/api/runners', async () => {
     const configured = holder.current().runners;
-    return (await store.listRunners(30)).map((r) => ({
+    return (await store.listRunners(RUNNER_OFFLINE_SECONDS)).map((r) => ({
       ...r,
       labels: configured.find((c) => c.name === r.name)?.labels ?? [],
     }));

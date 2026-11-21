@@ -13,15 +13,14 @@ import { type GitHubClient, type PullRequestEnd, TRUSTED_ASSOCIATIONS } from './
 import { simulatedMergeState, simulatedReviewIds } from './github/simulated-pr';
 import { publishStatus } from './temporal/status';
 import { type PrEvent, prEventSignal, resolveConflictSignal, taskWorkflow } from './temporal/workflows';
+import { startReloadTimer } from './reload-timer';
 import { errorMessage, log } from './util';
 
-export const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${issue}`;
+const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${issue}`;
 
 /** It is a timer in the factory process, not a workflow. */
 export class Poller {
-  private timer: NodeJS.Timeout | null = null;
-  private unsubscribe: (() => void) | null = null;
-  private intervalSeconds = 0;
+  private stopTimer: (() => void) | null = null;
   private running = false;
   /** The tasks with no running workflow that got a review. The log tells it one time. */
   private readonly noWorkflow = new Set<number>();
@@ -41,21 +40,12 @@ export class Poller {
     const run = () => void this.pollAll().catch((err) => log('poller', errorMessage(err)));
     this.stop();
     run();
-    this.intervalSeconds = this.holder.current().pollIntervalSeconds;
-    this.timer = setInterval(run, this.intervalSeconds * 1000);
-    this.unsubscribe = this.holder.onReplace((next) => {
-      if (next.pollIntervalSeconds === this.intervalSeconds) return;
-      if (this.timer) clearInterval(this.timer);
-      this.intervalSeconds = next.pollIntervalSeconds;
-      this.timer = setInterval(run, this.intervalSeconds * 1000);
-    });
+    this.stopTimer = startReloadTimer(this.holder, (c) => c.pollIntervalSeconds, run);
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-    this.unsubscribe?.();
-    this.unsubscribe = null;
+    this.stopTimer?.();
+    this.stopTimer = null;
   }
 
   async pollAll(): Promise<void> {

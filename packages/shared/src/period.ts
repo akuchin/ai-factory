@@ -1,18 +1,4 @@
-/**
- * The period filter of the reports. One edge of the period is a date, a date and time, or a time before now:
- *
- * - empty or "now": now;
- * - "today": the start of today ("from") or now ("to");
- * - "2026-11-01": the start of the day ("from") or the end of the day ("to"), in the local time zone;
- * - "2026-11-01T14:30": that time;
- * - "-14 days", "-2 months", "-3w", "-1y", "-12h": a time before now. The minus sign is optional.
- *
- * Units: h, hour(s), d, day(s), w, week(s), mo, month(s), y, year(s). "m" is not a unit, because it can mean minutes or
- * months.
- */
-export type PeriodEdge = 'from' | 'to';
-
-export const DEFAULT_REPORT_FROM = '-30 days';
+type PeriodEdge = 'from' | 'to';
 
 const UNITS: Record<string, 'hour' | 'day' | 'week' | 'month' | 'year'> = {
   h: 'hour',
@@ -35,7 +21,20 @@ const UNITS: Record<string, 'hour' | 'day' | 'week' | 'month' | 'year'> = {
 const RELATIVE = /^-?\s*(\d{1,4})\s*([a-z]+)$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** null if the text is not correct. */
+/**
+ * The period filter of the reports. One edge of the period is a date, a date and time, or a time before now:
+ *
+ * - empty or "now": now;
+ * - "today": the start of today ("from") or now ("to");
+ * - "2026-11-01": the start of the day ("from") or the end of the day ("to"), in the local time zone;
+ * - "2026-11-01T14:30": that time;
+ * - "-14 days", "-2 months", "-3w", "-1y", "-12h": a time before now. The minus sign is optional.
+ *
+ * Units: h, hour(s), d, day(s), w, week(s), mo, month(s), y, year(s). "m" is not a unit, because it can mean minutes or
+ * months.
+ *
+ * null if the text is not correct.
+ */
 export function parsePeriodEdge(text: string, edge: PeriodEdge, now: Date = new Date()): Date | null {
   const t = text.trim().toLowerCase();
   if (t === '' || t === 'now') return new Date(now);

@@ -49,7 +49,7 @@ export interface ContainerAgentSettings {
 
 const DECLARED_OUTCOMES = RUN_OUTCOMES.filter((o): o is DeclaredResult['outcome'] => o !== 'cancelled');
 
-export const ResultFile = z.object({
+const ResultFile = z.object({
   outcome: z.enum(DECLARED_OUTCOMES as [DeclaredResult['outcome'], ...DeclaredResult['outcome'][]]),
   summary: z.string().default(''),
   error: z.string().optional(),
@@ -98,7 +98,7 @@ export const TriageFile = z.object({
     .default([]),
 });
 
-export const PlanFile = z.object({
+const PlanFile = z.object({
   stories: z.array(
     z.object({
       key: z.string(),
@@ -114,11 +114,12 @@ export const PlanFile = z.object({
 /** The error text tells the agent of the next run what to fix, so it lists each problem. */
 export function parsePlan(
   raw: Uint8Array | undefined,
+  maxStories: number,
 ): { ok: true; plan: z.infer<typeof PlanFile> } | { ok: false; error: string } {
   if (!raw) return { ok: false, error: 'The agent did not write out/plan.json.' };
   const parsed = PlanFile.safeParse(safeJson(dec.decode(raw)));
   if (!parsed.success) return { ok: false, error: `out/plan.json is not correct: ${z.prettifyError(parsed.error)}` };
-  const problems = planProblems(parsed.data);
+  const problems = planProblems(parsed.data, maxStories);
   if (problems.length) return { ok: false, error: `out/plan.json is not correct: ${problems.join(' ')}` };
   return { ok: true, plan: parsed.data };
 }
@@ -152,7 +153,7 @@ export function secretsRemoveScript(paths: string[]): string {
   return `rm -f ${paths.map(shQuote).join(' ')}\n`;
 }
 
-export function issueMarkdown(issue: IssueSnapshot): string {
+function issueMarkdown(issue: IssueSnapshot): string {
   const comments = issue.comments.map((c) => `### ${c.author} at ${c.createdAt}\n\n${c.body}`).join('\n\n');
   const commentsBlock = comments ? `\n## Comments\n\n${comments}\n` : '';
   return `# ${issue.title}\n\nIssue: ${issue.url}\n\n${issue.body}\n${commentsBlock}`;
@@ -248,6 +249,7 @@ export abstract class ContainerAgent implements Agent {
     // A function: the settings page can change the models and the image while the factory runs.
     private readonly source: ContainerAgentSettings | (() => ContainerAgentSettings),
     private readonly prompts: PromptService,
+    private readonly maxStories: () => number,
     protected readonly env: NodeJS.ProcessEnv = process.env,
   ) {}
 
@@ -510,7 +512,7 @@ export abstract class ContainerAgent implements Agent {
     let plan: AgentResult['plan'];
     if (role === 'plan') {
       if (!out['out/plan.md']) return fail('The agent did not write out/plan.md.');
-      const parsed = parsePlan(out['out/plan.json']);
+      const parsed = parsePlan(out['out/plan.json'], this.maxStories());
       if (!parsed.ok) return fail(parsed.error);
       plan = parsed.plan;
     }

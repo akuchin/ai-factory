@@ -10,7 +10,7 @@ describe('agentTraits', () => {
       usesRepository: false,
       usesWorkspaceInputs: false,
     });
-    const container = new ClaudeCodeAgent({ image: 'x' } as never, {} as never, {});
+    const container = new ClaudeCodeAgent({ image: 'x' } as never, {} as never, () => 30, {});
     expect(agentTraits(container)).toEqual({
       requiredRunnerType: 'docker',
       usesRepository: true,

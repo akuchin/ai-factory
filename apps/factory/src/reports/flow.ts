@@ -11,7 +11,7 @@ import {
 } from '@ai-factory/shared';
 import type { FactTask, StateLogRow } from '../db/store';
 
-export interface FlowInput {
+interface FlowInput {
   repo: string | null;
   from: Date;
   to: Date;
@@ -52,7 +52,7 @@ const STAGE_OF: Record<TaskState, LeadStage> = {
  *   spec_review ("Request changes"), needs_spec_change ("Change the spec"), the triage of a PR review ("PR review"),
  *   or failed in the spec step ("Retry").
  */
-export function buildFlowReport(input: FlowInput): FlowReportDto {
+export function buildFlowReport(input: FlowInput): Omit<FlowReportDto, 'fromText'> {
   const { from, to, now } = input;
   const inPeriod = (d: Date | null): d is Date => d !== null && d >= from && d <= to;
   const logOf = groupLog(input.log);

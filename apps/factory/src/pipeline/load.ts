@@ -9,11 +9,11 @@ export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
 
 export class PipelineError extends Error {}
 
-export function isScriptPath(run: string): boolean {
+function isScriptPath(run: string): boolean {
   return /^\.ai-factory\/[A-Za-z0-9._/-]+$/.test(run) && !run.includes('..');
 }
 
-export interface LoadOptions {
+interface LoadOptions {
   /** The layers under .ai-factory/pipeline.yaml, first the lowest. See pipelineLayers() in config.ts. */
   layers: PipelineLayer[];
   agents: string[];
@@ -45,7 +45,7 @@ export function agentLayer(agent: string): PipelineLayer {
   return { steps: { spec: s, code: s, review: s, qa: s, triage: s, plan: s } };
 }
 
-export function parsePipelineFile(text: string): PipelineLayer {
+function parsePipelineFile(text: string): PipelineLayer {
   let raw: unknown;
   try {
     raw = parse(text);

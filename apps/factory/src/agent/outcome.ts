@@ -16,7 +16,7 @@ export interface OutcomeInput {
   notes: Uint8Array | null;
 }
 
-export interface Outcome {
+interface Outcome {
   outcome: RunOutcome;
   summary: string;
   error: string | undefined;

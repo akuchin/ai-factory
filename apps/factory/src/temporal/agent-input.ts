@@ -27,7 +27,7 @@ export interface RunContext {
   model: string | null;
 }
 
-export interface CollectedInputs {
+interface CollectedInputs {
   checkpoint: { version: number; content: Uint8Array } | null;
   spec: { version: number; content: string } | null;
   comments: { id: number; blockText: string; body: string; author: string }[];

@@ -15,15 +15,13 @@ export interface EpicPlan {
   stories: EpicStory[];
 }
 
-export const STORY_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
-
-export const MAX_STORIES = 30;
+const STORY_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /** Returns the problems. An empty list: the plan is correct. */
-export function planProblems(plan: EpicPlan): string[] {
+export function planProblems(plan: EpicPlan, maxStories: number): string[] {
   const problems: string[] = [];
   if (plan.stories.length === 0) problems.push('The plan has no stories.');
-  if (plan.stories.length > MAX_STORIES) problems.push(`The plan has more than ${MAX_STORIES} stories.`);
+  if (plan.stories.length > maxStories) problems.push(`The plan has more than ${maxStories} stories.`);
   const keys = new Set<string>();
   for (const s of plan.stories) {
     if (!STORY_KEY_PATTERN.test(s.key)) {
@@ -74,7 +72,7 @@ export function areasOverlap(a: string[], b: string[]): boolean {
 }
 
 /** The areas of `a` that overlap an area of `b`. */
-export function commonAreas(a: string[], b: string[]): string[] {
+function commonAreas(a: string[], b: string[]): string[] {
   const norm = (x: string) => x.replace(/^\.?\//, '').replace(/\/+$/, '');
   return a.filter((x) =>
     b.some((y) => {
@@ -140,7 +138,7 @@ const storyDone = (s: StoryView) => !!s.skipped || s.state === 'merged';
 /** A failed or stopped story keeps its workflow, so it still holds its areas. */
 const storyRunning = (s: StoryView) => !s.skipped && !!s.state && !TASK_STATE_INFO[s.state].final;
 
-export type StoryWait =
+type StoryWait =
   | { kind: 'deps'; keys: string[] }
   | { kind: 'areas'; by: { key: string; areas: string[] }[] }
   /**

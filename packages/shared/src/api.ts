@@ -213,7 +213,7 @@ export interface PrRoundDto {
 }
 
 /** null: the triage did not classify the remark, for example with the override "spec". */
-export interface TriageDto {
+interface TriageDto {
   kind: TriageKind | null;
   kindReason: string | null;
 }
@@ -232,7 +232,7 @@ export interface PrReviewDto extends TriageDto {
   comments: PrReviewCommentDto[];
 }
 
-export interface PrReviewCommentDto extends TriageDto {
+interface PrReviewCommentDto extends TriageDto {
   /** The GitHub ID of the first comment of the thread. The reply goes to this thread. */
   id: number;
   path: string | null;
@@ -393,6 +393,8 @@ export interface FlowReportDto {
   repo: string | null;
   from: string;
   to: string;
+  /** The text of the start of the period: the "from" of the request or reports.defaultFrom. */
+  fromText: string;
   /** The first entry of the state log. The spec facts and the stages have no data before this time. */
   stateLogSince: string | null;
   leadTime: {

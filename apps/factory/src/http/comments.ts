@@ -6,7 +6,7 @@ import {
   type SpecVersionDto,
 } from '@ai-factory/shared';
 
-export type NewComment = {
+type NewComment = {
   version: number;
   blockId: string;
   blockText: string;
@@ -14,7 +14,7 @@ export type NewComment = {
   bodyOriginal: string | null;
   translated: boolean;
 };
-export type CommentCheck = { ok: true; comment: NewComment } | { ok: false; status: 400; error: string };
+type CommentCheck = { ok: true; comment: NewComment } | { ok: false; status: 400; error: string };
 
 /** An empty or missing `blockId` is a comment on the whole spec: the block fields stay empty. */
 export async function checkNewComment(
@@ -41,7 +41,7 @@ export async function checkNewComment(
   return { ok: true, comment: { version, blockId, blockText, body: text, bodyOriginal, translated } };
 }
 
-export type AnswersCheck =
+type AnswersCheck =
   | { ok: true; answers: SpecAnswer[]; comments: NewComment[]; allRecommended: boolean }
   | { ok: false; status: 400 | 409; error: string };
 

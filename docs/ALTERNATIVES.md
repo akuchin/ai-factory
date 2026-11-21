@@ -645,3 +645,11 @@ Date: 2026-11-21.
 - A "Load more" button or a list that loads more rows on scroll. Not selected: a page number goes into the URL, so a link opens the same rows.
 - A search filter on the "Needs you" cards. Not selected: the cards are few, and a person must see all of them.
 - A full-text index (`pg_trgm`) for the search. Not selected for now: `ilike` on the finished tasks of the visible repositories is fast enough for the current number of tasks.
+
+## JavaScript build of the factory
+
+Date: 2026-11-21 (epic #75).
+
+- A bundle (esbuild) or the output of `tsc`, so the image runs plain `node` with no `tsx`. Not selected: `config.ts`, `prompts/source.ts`, `db/migrations.ts`, and `agent/container-agent.ts` find files relative to `import.meta.url` of the source file; `@ai-factory/shared` exports `./src/index.ts`; the Temporal worker bundles `temporal/workflows.ts` from the source at start. A build changes all these paths.
+- Node type stripping (`node src/main.ts`). Not selected: the code uses constructor parameter properties, which type stripping does not support.
+- Condition: if the paths above get a build step, the image can drop `tsx` and the source.

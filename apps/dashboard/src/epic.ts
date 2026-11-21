@@ -98,7 +98,7 @@ export const rowGroup = (row: BoardRow, rank: (t: TaskDto) => number) => Math.mi
 /** The most recent update time (ms) of the epic and its shown stories. */
 export const rowUpdated = (row: BoardRow) => Math.max(...rowTasks(row).map((t) => Date.parse(t.updatedAt)));
 
-export const needsPerson = (t: Pick<TaskDto, 'state'>) => NEEDS_PERSON_STATES.includes(t.state);
+const needsPerson = (t: Pick<TaskDto, 'state'>) => NEEDS_PERSON_STATES.includes(t.state);
 
 /** The progress of an epic, from all its story tasks. */
 export function epicSummary(all: TaskDto[]) {

@@ -1,6 +1,6 @@
 import type { MeDto } from '@ai-factory/shared';
 
-export interface LoginProvider {
+interface LoginProvider {
   id: string;
   name: string;
 }
@@ -19,7 +19,7 @@ export function safePath(value: unknown): string {
   return value;
 }
 
-export const currentPath = () => location.pathname + location.search;
+const currentPath = () => location.pathname + location.search;
 
 let redirecting: Promise<void> | null = null;
 

@@ -87,7 +87,19 @@ function makePowered(vm: FakeVm, slots = 2) {
   const changes: PoolPowerState[] = [];
   const store = { setRunnerBusy: async () => undefined } as unknown as Store;
   const pool = new RunnerPool([r], store, {
-    power: new Map([['p1', { provider: vm.provider, idleMinutes: 10, vm: 'vm1' }]]),
+    power: new Map([
+      [
+        'p1',
+        {
+          provider: vm.provider,
+          idleMinutes: 10,
+          vm: 'vm1',
+          pollMs: 2000,
+          startTimeoutMs: 300000,
+          stopTimeoutMs: 600000,
+        },
+      ],
+    ]),
     onPowerChange: (_n, s) => changes.push(s),
   });
   return { pool, changes, r };

@@ -49,7 +49,7 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin',
     TEST_COPILOT_SOURCE: 'fake-copilot-token',
   };
-  const runner = new DockerRunner('test', 'local', 1, env);
+  const runner = new DockerRunner('test', 'local', 1, env, 'missing');
   const repoSettings = { repo: 'owner/demo', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
   let image: string;
   let agent: CopilotCliAgent;
@@ -59,6 +59,7 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     agent = new CopilotCliAgent(
       { models: DEFAULTS.copilot.models, credentialEnv: ['TEST_COPILOT_SOURCE'], image },
       prompts,
+      () => 30,
       env,
     );
     dir = mkdtempSync(join(tmpdir(), 'factory-copilot-test-'));

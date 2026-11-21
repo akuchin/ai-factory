@@ -14,8 +14,9 @@ import type { RunEventLog } from '../events/log';
 import { SecretError } from '../secrets';
 import { errorMessage } from '../util';
 import type { StepResult } from './deps';
+import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 
-export type AbortReason = 'stop' | 'shutdown' | 'time_limit' | 'cost_limit';
+type AbortReason = 'stop' | 'shutdown' | 'time_limit' | 'cost_limit';
 
 export interface RunControl {
   signal: AbortSignal;
@@ -44,7 +45,7 @@ export function startControl(ctx: Context, step: PipelineStep, events: RunEventL
   ctx.cancellationSignal.addEventListener('abort', () =>
     stop(ctx.cancellationDetails?.cancelRequested ? 'stop' : 'shutdown'),
   );
-  const heartbeat = setInterval(() => ctx.heartbeat({ runId }), 2000);
+  const heartbeat = setInterval(() => ctx.heartbeat({ runId }), HEARTBEAT_INTERVAL_MS);
   const timeLimit = setTimeout(() => stop('time_limit'), step.maxSeconds * 1000);
   return {
     signal: abort.signal,
@@ -66,7 +67,7 @@ export function startControl(ctx: Context, step: PipelineStep, events: RunEventL
   };
 }
 
-export type AbortDecision =
+type AbortDecision =
   | { kind: 'cancel' }
   | { kind: 'shutdown' }
   | { kind: 'limit'; error: string }
@@ -91,7 +92,7 @@ export function decideAbort(
   return { kind: 'continue', result };
 }
 
-export type FinishRun = (
+type FinishRun = (
   state: 'succeeded' | 'failed' | 'cancelled' | 'interrupted',
   outcome: RunOutcome | 'interrupted',
   r: { summary?: string; error?: string; findings?: Finding[]; usage?: Usage; evidence?: string },

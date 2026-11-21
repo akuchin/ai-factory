@@ -1,14 +1,11 @@
 import { ClaudeStreamParser } from './claude-stream';
-import { ContainerAgent, type ContainerAgentSettings } from './container-agent';
+import { ContainerAgent } from './container-agent';
 import type { AgentStream } from './types';
 import type { AgentInput } from './types';
 
 export const CLAUDE_TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
 
 export const ANTHROPIC_KEY_ENV = 'ANTHROPIC_API_KEY';
-
-/** The models are model aliases or full model names. */
-export type ClaudeCodeSettings = ContainerAgentSettings;
 
 export class ClaudeCodeAgent extends ContainerAgent {
   readonly id = 'claude-code';

@@ -19,11 +19,11 @@ const enc = new TextEncoder();
 
 describe('plan checks', () => {
   it('EP1: a correct plan has no problems', () => {
-    expect(planProblems(plan(story('a'), story('b', ['a'])))).toEqual([]);
+    expect(planProblems(plan(story('a'), story('b', ['a'])), 30)).toEqual([]);
   });
 
   it('EP2: finds a bad key, a repeated key, an unknown dependency, and a self dependency', () => {
-    const problems = planProblems(plan(story('Bad Key'), story('a'), story('a'), story('b', ['x', 'b'])));
+    const problems = planProblems(plan(story('Bad Key'), story('a'), story('a'), story('b', ['x', 'b'])), 30);
     expect(problems.join('\n')).toMatch(/"Bad Key" is not correct/);
     expect(problems.join('\n')).toMatch(/"a" is two times/);
     expect(problems.join('\n')).toMatch(/depends on "x"/);
@@ -31,13 +31,16 @@ describe('plan checks', () => {
   });
 
   it('EP3: finds a cycle', () => {
-    expect(planProblems(plan(story('a', ['c']), story('b', ['a']), story('c', ['b'])))).toEqual([
+    expect(planProblems(plan(story('a', ['c']), story('b', ['a']), story('c', ['b'])), 30)).toEqual([
       'The dependencies have a cycle: a -> c -> b -> a.',
     ]);
   });
 
   it('EP4: an empty plan is not correct', () => {
-    expect(planProblems(plan())).toEqual(['The plan has no stories.']);
+    expect(planProblems(plan(), 30)).toEqual(['The plan has no stories.']);
+  });
+  it('uses the given story limit', () => {
+    expect(planProblems(plan(story('a'), story('b')), 1)).toEqual(['The plan has more than 1 stories.']);
   });
 });
 
@@ -77,7 +80,7 @@ describe('ready stories', () => {
 
 describe('plan file', () => {
   it('PF1: reads a correct plan.json with defaults', () => {
-    const r = parsePlan(enc.encode(JSON.stringify({ stories: [{ key: 'a', title: 'A' }] })));
+    const r = parsePlan(enc.encode(JSON.stringify({ stories: [{ key: 'a', title: 'A' }] })), 30);
     expect(r).toEqual({
       ok: true,
       plan: { stories: [{ key: 'a', title: 'A', body: '', acceptance: [], dependsOn: [], areas: [] }] },
@@ -85,9 +88,9 @@ describe('plan file', () => {
   });
 
   it('PF2: refuses a missing file, bad JSON, and a plan with a cycle', () => {
-    expect(parsePlan(undefined)).toEqual({ ok: false, error: 'The agent did not write out/plan.json.' });
-    expect(parsePlan(enc.encode('{')).ok).toBe(false);
-    const cycle = parsePlan(enc.encode(JSON.stringify(plan(story('a', ['b']), story('b', ['a'])))));
+    expect(parsePlan(undefined, 30)).toEqual({ ok: false, error: 'The agent did not write out/plan.json.' });
+    expect(parsePlan(enc.encode('{'), 30).ok).toBe(false);
+    const cycle = parsePlan(enc.encode(JSON.stringify(plan(story('a', ['b']), story('b', ['a'])))), 30);
     expect(cycle.ok ? '' : cycle.error).toMatch(/cycle/);
   });
 });

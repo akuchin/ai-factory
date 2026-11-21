@@ -73,7 +73,15 @@ describe('AzureVmProvider', () => {
 });
 
 describe('createPowerProvider', () => {
-  const config = { provider: 'azure-vm', resourceGroup: 'rg', vm: 'vm1', idleMinutes: 15 } as const;
+  const config = {
+    provider: 'azure-vm',
+    resourceGroup: 'rg',
+    vm: 'vm1',
+    idleMinutes: 15,
+    pollSeconds: 2,
+    startMinutes: 5,
+    stopMinutes: 10,
+  } as const;
   const env = {
     AZURE_TENANT_ID: '11111111-1111-1111-1111-111111111111',
     AZURE_CLIENT_ID: '22222222-2222-2222-2222-222222222222',

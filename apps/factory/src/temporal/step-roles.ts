@@ -66,9 +66,9 @@ export type SpecRun = Omit<SpecStepResult, 'specVersion' | 'mermaidErrors' | 'op
   mermaidErrors: number;
   openQuestions: number | null;
 };
-export type PlanRun = SpecRun & { planStories: number };
-export type CodeRun = Omit<CodeStepResult, 'checkFailed'> & { checkFailed: boolean };
-export type TriageRun = Omit<TriageStepResult, 'prRoute'> & { prRoute: PrRoute };
+type PlanRun = SpecRun & { planStories: number };
+type CodeRun = Omit<CodeStepResult, 'checkFailed'> & { checkFailed: boolean };
+type TriageRun = Omit<TriageStepResult, 'prRoute'> & { prRoute: PrRoute };
 
 // An old stored result or a failed run has no role fields. These values are the values that the workflow used before.
 export const readSpec = (r: SpecStepResult): SpecRun => ({

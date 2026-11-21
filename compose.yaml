@@ -89,6 +89,11 @@ services:
     image: ${FACTORY_IMAGE:-ghcr.io/akuchin/ai-factory/factory:latest}
     build: .
     init: true
+    # The image runs as the user "node". This group gives it the Docker socket below.
+    # Set DOCKER_GID in .env to the group of the socket: stat -c %g /var/run/docker.sock
+    # The default 999 is the Docker group of many Linux hosts. A wrong value gives "permission denied" on the socket.
+    group_add:
+      - ${DOCKER_GID:-999}
     depends_on:
       postgres: { condition: service_healthy }
       temporal-namespace: { condition: service_completed_successfully }

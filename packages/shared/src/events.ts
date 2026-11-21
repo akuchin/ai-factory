@@ -16,7 +16,7 @@ export interface Usage {
 export const ZERO_USAGE: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0 };
 
 export const FINDING_SEVERITIES = ['blocking', 'major', 'minor', 'info'] as const;
-export type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
+type FindingSeverity = (typeof FINDING_SEVERITIES)[number];
 
 export interface Finding {
   /** The role that found the problem, for example "review" or "qa". */
@@ -53,8 +53,6 @@ export type EventBody =
   | { type: 'artifact'; name: string; bytes: number }
   | { type: 'finding'; finding: Finding }
   | { type: 'run.finished'; outcome: RunOutcome | 'interrupted'; durationMs: number; usage: Usage; error?: string };
-
-export type EventType = EventBody['type'];
 
 export type RunEvent = EventBody & {
   v: typeof EVENT_FORMAT_VERSION;

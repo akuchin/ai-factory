@@ -9,8 +9,9 @@ import {
   resolvePipeline,
 } from '@ai-factory/shared';
 import type { Agent } from '../agent/types';
-import type { Config } from '../config';
+import { type Config, pipelineLayers } from '../config';
 import type { Store } from '../db/store';
+import { mergePipeline, specPathFor } from '../pipeline/load';
 import type { Task } from '../domain/task';
 import type { Redactor } from '../events/log';
 import type { GitMirror, MirrorRepo } from '../git/mirror';
@@ -49,7 +50,7 @@ export interface TriageStepResult extends StepResultBase {
   prRoute?: PrRoute;
 }
 
-export type CheckStepResult = StepResultBase;
+type CheckStepResult = StepResultBase;
 
 export type StepResult = SpecStepResult | PlanStepResult | CodeStepResult | TriageStepResult | CheckStepResult;
 
@@ -153,4 +154,15 @@ export async function requireTask(store: Store, taskId: number): Promise<Task> {
 /** A task with no saved pipeline commits (the old behaviour). */
 export function commitsSpec(task: Pick<Task, 'kind'>, pipeline: Pipeline | null): boolean {
   return task.kind !== 'story' || !pipeline || resolvePipeline(pipeline).epic.commitStorySpecs;
+}
+
+/** A task with no saved pipeline has no layers from the repository file yet, so the path comes from the config. */
+export function taskSpecPath(
+  config: Config,
+  task: Pick<Task, 'repo' | 'issueNumber' | 'title'>,
+  saved: { specPath: string } | null | undefined,
+  prefix = '',
+): string {
+  const template = saved?.specPath ?? mergePipeline(pipelineLayers(config, repoOf(config, task.repo))).specPath;
+  return specPathFor(template, task.issueNumber, task.title, prefix);
 }

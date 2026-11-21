@@ -28,7 +28,7 @@ import { errorMessage, log } from '../util';
 export { ChangeHub } from './change-hub';
 export type { ChangeHubOptions, ChangeSource, ListenClient } from './change-hub';
 
-export interface ServerDeps {
+interface ServerDeps {
   holder: ConfigHolder;
   store: Store;
   temporal: Client;

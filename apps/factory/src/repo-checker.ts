@@ -1,4 +1,5 @@
 import { pipelineLayers } from './config';
+import { startReloadTimer } from './reload-timer';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
 import type { GitHubClient } from './github/github';
@@ -6,7 +7,7 @@ import { tryBuildPipeline } from './pipeline/load';
 import { grantedSecrets } from './secrets';
 import { errorMessage, log } from './util';
 
-export interface RepoCheckerDeps {
+interface RepoCheckerDeps {
   holder: ConfigHolder;
   store: Pick<Store, 'setRepoChecks'>;
   github: Pick<GitHubClient, 'check'>;
@@ -16,31 +17,23 @@ export interface RepoCheckerDeps {
 /** A call during a running check gets the promise of that check. */
 export class RepoChecker {
   private current: Promise<void> | null = null;
-  private timer: NodeJS.Timeout | null = null;
-  private unsubscribe: (() => void) | null = null;
-  private intervalSeconds = 0;
+  private stopTimer: (() => void) | null = null;
 
   constructor(private readonly deps: RepoCheckerDeps) {}
 
   start(): void {
     this.stop();
     void this.checkAll();
-    const tick = () => void this.checkAll();
-    this.intervalSeconds = this.deps.holder.current().checkIntervalSeconds;
-    this.timer = setInterval(tick, this.intervalSeconds * 1000);
-    this.unsubscribe = this.deps.holder.onReplace((next) => {
-      if (next.checkIntervalSeconds === this.intervalSeconds) return;
-      if (this.timer) clearInterval(this.timer);
-      this.intervalSeconds = next.checkIntervalSeconds;
-      this.timer = setInterval(tick, this.intervalSeconds * 1000);
-    });
+    this.stopTimer = startReloadTimer(
+      this.deps.holder,
+      (c) => c.checkIntervalSeconds,
+      () => void this.checkAll(),
+    );
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
-    this.unsubscribe?.();
-    this.unsubscribe = null;
+    this.stopTimer?.();
+    this.stopTimer = null;
   }
 
   async checkRepos(repos: string[]): Promise<void> {

@@ -51,13 +51,13 @@ const InputsFile = z.strictObject({
 });
 type InputsFile = z.infer<typeof InputsFile>;
 
-export interface RenderedPrompt {
+interface RenderedPrompt {
   text: string;
   /** The ID and the version of each file that the prompt used, for example "contract/code@3f9a01b2c4d5". */
   templates: string[];
 }
 
-export interface PromptSources {
+interface PromptSources {
   /** Keep them in the files of the factory: they change with the code. */
   factory: PromptSource;
   /** A later source, for example LangSmith, can give only these. */

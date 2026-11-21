@@ -8,7 +8,7 @@ import { authEnvNames, type GitHubAuth } from './github/auth';
 import { errorMessage } from './util';
 import { AGENT_CREDENTIAL_VARS } from './agent/credentials';
 import { mergeLayers } from './merge';
-import { PROTECTED_TOP_DIRS, SecretName } from './names';
+import { isReservedTopDir, SecretName } from './names';
 import { agentLayer, mergePipeline, PipelineError } from './pipeline/load';
 import { overLimits, PipelineLayer, PipelineLimits } from './pipeline/schema';
 
@@ -20,8 +20,7 @@ const GitAuthor = z.object({ name: z.string().min(1), email: z.string().email() 
 const WithPath = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'use one folder name')
-  // Stricter than PROTECTED_DIRS: all of .github/ is reserved, not only .github/workflows/.
-  .refine((p) => !['.git', ...PROTECTED_TOP_DIRS].includes(p), 'this folder name is reserved');
+  .refine((p) => p !== '.git' && !isReservedTopDir(p), 'this folder name is reserved');
 const AppName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes');
 /** A second repository of a task: "owner/name", or an object with the folder and the GitHub access. */
 const WithRepo = z.union([
@@ -56,6 +55,9 @@ const AzureVmPower = z
     resourceGroup: z.string().min(1),
     vm: z.string().min(1),
     idleMinutes: z.number().int().min(1),
+    pollSeconds: z.number().positive(),
+    startMinutes: z.number().positive(),
+    stopMinutes: z.number().positive(),
   })
   .strict();
 // A later provider (aws-ec2) is one more member of this array.
@@ -63,12 +65,7 @@ const PowerSchema = z.discriminatedUnion('provider', [AzureVmPower]);
 export type PowerConfig = z.infer<typeof PowerSchema>;
 
 /** The event log hides the values of these variables. */
-export const AZURE_ENV = [
-  'AZURE_TENANT_ID',
-  'AZURE_CLIENT_ID',
-  'AZURE_CLIENT_SECRET',
-  'AZURE_SUBSCRIPTION_ID',
-] as const;
+const AZURE_ENV = ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_SUBSCRIPTION_ID'] as const;
 // The login with no AZURE_CLIENT_SECRET. The values are not secret, and the subject "ai-factory" would hide parts of the log.
 export const AZURE_FEDERATION_ENV = [
   'AZURE_FEDERATION_ISSUER',
@@ -147,6 +144,9 @@ const FileSchema = z.object({
       .strict(),
   ),
   simulation: z.object({ stepSeconds: z.number().min(1) }).strict(),
+  epicPlan: z.object({ maxStories: z.number().int().min(1) }).strict(),
+  settingsHistory: z.number().int().min(0),
+  reports: z.object({ defaultFrom: z.string().min(1) }).strict(),
   translation: z
     .object({
       level: z.enum(MODEL_TIERS),
@@ -219,9 +219,9 @@ const ItemDefaults = z
   })
   .strict();
 
-export type FileConfig = z.infer<typeof FileSchema>;
+type FileConfig = z.infer<typeof FileSchema>;
 
-export interface WithRepoConfig {
+interface WithRepoConfig {
   repo: string;
   /** The folder in /work/repo. Default: the name of the repository. */
   path: string;
@@ -265,7 +265,7 @@ const asList = (v: unknown): unknown[] | null => (Array.isArray(v) ? v : null);
 const asMap = (v: unknown): Record<string, unknown> | null =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
-export interface ConfigError {
+interface ConfigError {
   /** The path of the value in the file, joined with ".". Empty: the whole file or the environment. */
   key: string;
   message: string;
@@ -369,7 +369,7 @@ export function missingEnvNames(config: Config, env: NodeJS.ProcessEnv): string[
   return [...new Set(names)].filter((n) => !env[n]).sort();
 }
 
-export type ParsedConfig = { ok: true; config: Config } | { ok: false; errors: ConfigError[] };
+type ParsedConfig = { ok: true; config: Config } | { ok: false; errors: ConfigError[] };
 
 /** The same steps as the start of the factory. It collects the errors of all the items. */
 export function parseConfigText(text: string, env: NodeJS.ProcessEnv = process.env): ParsedConfig {
@@ -535,7 +535,7 @@ export function parseConfigText(text: string, env: NodeJS.ProcessEnv = process.e
   };
 }
 
-export function formatConfigErrors(path: string, errors: ConfigError[]): string {
+function formatConfigErrors(path: string, errors: ConfigError[]): string {
   const lines = errors.map((e) => (e.key ? `${e.key}: ${e.message}` : e.message));
   return `The configuration file ${path} is not correct:\n${lines.join('\n')}`;
 }

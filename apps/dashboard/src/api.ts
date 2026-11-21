@@ -113,10 +113,10 @@ export const api = {
   settingsHistory: () => request<SettingsHistoryItemDto[]>('GET', '/api/settings/history'),
   settingsHistoryFile: (name: string) =>
     request<SettingsHistoryFileDto>('GET', `/api/settings/history/${encodeURIComponent(name)}`),
-  flowReport: (q: { repo: string | null; from: string; to: string }) =>
+  flowReport: (q: { repo: string | null; from: string | null; to: string }) =>
     request<FlowReportDto>(
       'GET',
-      `/api/reports/flow?${new URLSearchParams({ ...(q.repo ? { repo: q.repo } : {}), from: q.from, to: q.to })}`,
+      `/api/reports/flow?${new URLSearchParams({ ...(q.repo ? { repo: q.repo } : {}), ...(q.from ? { from: q.from } : {}), to: q.to })}`,
     ),
 };
 

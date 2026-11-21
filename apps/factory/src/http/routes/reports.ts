@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { DEFAULT_REPORT_FROM, parsePeriod } from '@ai-factory/shared';
+import { parsePeriod } from '@ai-factory/shared';
 import { can } from '../access';
 import { requestUser } from '../auth';
 import { buildFlowReport } from '../../reports/flow';
@@ -32,9 +32,10 @@ export function register(app: FastifyInstance, ctx: RouteContext): void {
         .repositories.map((r) => r.repo)
         .filter(visible(user));
     const now = new Date();
-    const period = parsePeriod(q.from ?? DEFAULT_REPORT_FROM, q.to ?? '', now);
+    const fromText = q.from ?? holder.current().reports.defaultFrom;
+    const period = parsePeriod(fromText, q.to ?? '', now);
     if (!period.ok) return reply.code(400).send({ error: period.error });
     const facts = await store.flowFacts(repos, period.from, period.to);
-    return buildFlowReport({ repo, from: period.from, to: period.to, now, ...facts });
+    return { ...buildFlowReport({ repo, from: period.from, to: period.to, now, ...facts }), fromText };
   });
 }

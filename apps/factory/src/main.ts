@@ -24,6 +24,7 @@ import { RepoChecker } from './repo-checker';
 import { type PoweredRunner, RunnerPool } from './runner/pool';
 import { createPowerProvider, type PowerState } from './runner/power';
 import { DockerRunner } from './runner/docker';
+import { RUNNER_TOUCH_MS } from './runner/liveness';
 import { SimulatedRunner } from './runner/simulated';
 import type { Runner } from './runner/types';
 import { closeInterruptedLogs, createActivities } from './temporal/activities';
@@ -72,7 +73,14 @@ async function main() {
   const power = new Map<string, PoweredRunner>();
   for (const r of config.runners) {
     if (r.power)
-      power.set(r.name, { provider: createPowerProvider(r.power), idleMinutes: r.power.idleMinutes, vm: r.power.vm });
+      power.set(r.name, {
+        provider: createPowerProvider(r.power),
+        idleMinutes: r.power.idleMinutes,
+        pollMs: r.power.pollSeconds * 1000,
+        startTimeoutMs: r.power.startMinutes * 60000,
+        stopTimeoutMs: r.power.stopMinutes * 60000,
+        vm: r.power.vm,
+      });
   }
   // A VM that does not run would make each SSH call wait for a timeout.
   const vmState = new Map<string, PowerState>();
@@ -122,10 +130,11 @@ async function main() {
   // A template with a variable that the catalog does not know stops the start of the factory.
   const prompts = await PromptService.create();
   const translator = liveTranslator(holder);
+  const maxStories = () => holder.current().epicPlan.maxStories;
   const agents: Record<AgentId, Agent> = {
     simulated: new SimulatedAgent(config.simulation.stepSeconds),
-    'claude-code': new ClaudeCodeAgent(() => holder.current().claude, prompts),
-    'copilot-cli': new CopilotCliAgent(() => holder.current().copilot, prompts),
+    'claude-code': new ClaudeCodeAgent(() => holder.current().claude, prompts, maxStories),
+    'copilot-cli': new CopilotCliAgent(() => holder.current().copilot, prompts, maxStories),
   };
 
   // This process runs no agent now. All "running" runs belong to a stopped process.
@@ -203,7 +212,7 @@ async function main() {
   checker.start();
   const runnerTimer = setInterval(
     () => void store.touchRunners(runners.map((r) => r.name)).catch(() => undefined),
-    10000,
+    RUNNER_TOUCH_MS,
   );
   poller.start();
 

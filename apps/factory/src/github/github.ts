@@ -112,24 +112,24 @@ interface ThreadsAnswer {
   } | null;
 }
 
-/**
- * With write=false the factory sends only GET requests.
- * With write=true it can also send the requests in ALLOWED_WRITES and no others.
- */
-/**
- * GitHub calculates `mergeable` in the background: `null` (or the state `unknown`) means "not known yet".
- * The call of `pulls.get` starts the calculation.
- */
 export interface PullRequestEnd {
   open: boolean;
   mergedAt: Date | null;
   closedAt: Date | null;
+  /**
+   * GitHub calculates `mergeable` in the background: `null` (or the state `unknown`) means "not known yet".
+   * The call of `pulls.get` starts the calculation.
+   */
   mergeable: boolean | null;
   /** For example `clean`, `dirty` (a conflict), `blocked`, `behind`, `unstable`, `unknown`. */
   mergeableState: string | null;
   baseRef: string;
 }
 
+/**
+ * With write=false the factory sends only GET requests.
+ * With write=true it can also send the requests in ALLOWED_WRITES and no others.
+ */
 export class GitHubClient {
   private readonly clients = new Map<string, Octokit>();
 

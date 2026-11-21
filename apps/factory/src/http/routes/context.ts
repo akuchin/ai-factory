@@ -10,7 +10,7 @@ import type { Translator } from '../../translation/types';
 import type { Action, User } from '../access';
 import type { ChangeSource } from '../change-hub';
 
-export type WithTask = (
+type WithTask = (
   action: Action,
   handler: (task: Task, req: FastifyRequest, reply: FastifyReply, user: User) => unknown,
 ) => (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;

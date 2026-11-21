@@ -21,7 +21,7 @@ import {
   stopSignal,
 } from '../temporal/workflows';
 
-export type CommandError = { ok: false; kind: 'conflict' | 'bad_input'; error: string };
+type CommandError = { ok: false; kind: 'conflict' | 'bad_input'; error: string };
 export type CommandResult<T = object> = ({ ok: true } & T) | CommandError;
 
 export interface SignalClient {
@@ -31,15 +31,15 @@ export interface SignalClient {
   };
 }
 
-export type EpicActionInput = {
+type EpicActionInput = {
   action: 'skip' | 'restart' | 'retry_sync' | 'resolve_sync' | 'replan';
   key?: string;
   instruction?: string;
 };
 
-export type ResolveProblemInput = { action: 'change_spec' | 'continue'; instruction?: string | null };
+type ResolveProblemInput = { action: 'change_spec' | 'continue'; instruction?: string | null };
 
-export type PrecheckAction = 'approveSpec' | 'answerQuestions' | 'epicAction' | 'resolveProblem';
+type PrecheckAction = 'approveSpec' | 'answerQuestions' | 'epicAction' | 'resolveProblem';
 
 export interface TaskCommandsDeps {
   store: Pick<Store, 'latestSpec' | 'getSpecVersion' | 'saveAnswers' | 'addComment' | 'openComments' | 'getTaskExtra'>;

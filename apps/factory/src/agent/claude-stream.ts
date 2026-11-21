@@ -3,7 +3,7 @@ import { estimateCost, type TokenCounts } from './prices';
 import { clip, describeToolInput, MAX_TOOL_OUTPUT } from './text';
 import type { AgentStream } from './types';
 
-export interface ClaudeResult {
+interface ClaudeResult {
   isError: boolean;
   subtype: string;
   text: string;

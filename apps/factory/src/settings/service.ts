@@ -26,7 +26,6 @@ const KEPT = [
   'dashboardDir',
 ] as const;
 
-const HISTORY_LIMIT = 20;
 const HISTORY_NAME = /^factory\.(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.yaml$/;
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -146,7 +145,8 @@ export class SettingsService {
       }
     }
     const names = (await readdir(dir)).filter((n) => HISTORY_NAME.test(n)).sort();
-    for (const name of names.slice(0, Math.max(0, names.length - HISTORY_LIMIT))) await unlink(join(dir, name));
+    for (const name of names.slice(0, Math.max(0, names.length - this.holder.current().settingsHistory)))
+      await unlink(join(dir, name));
   }
 
   private async writeAtomic(bytes: Buffer): Promise<void> {

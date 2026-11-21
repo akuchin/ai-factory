@@ -331,7 +331,7 @@ export async function openPullRequest(
   return { note };
 }
 
-export function conflictRoundComment(r: SyncRepo): string {
+function conflictRoundComment(r: SyncRepo): string {
   const files = r.conflictFiles.length
     ? `The factory resolved the conflicts in: ${r.conflictFiles.map((f) => `\`${f}\``).join(', ')}.`
     : 'The merge had no conflicts.';

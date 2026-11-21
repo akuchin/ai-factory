@@ -11,11 +11,14 @@ import {
 import type { PrRoundSync, TriageResult } from '../domain/pr';
 import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
 import { abortableSleep } from '../util';
-import { roundUsd } from './text';
+import { estimateCost } from './prices';
 import { formatSimScript, parseSimScript, type SimScript, simOutcome } from './sim-script';
 
 /** The stored commit ID of a spec approval with no repository. */
 export const SIMULATED_SHA = 'simulated';
+
+/** The prices of the simulated cost come from this model of agent/prices.ts. */
+const SIMULATED_PRICE_MODEL = 'claude-sonnet-4';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -119,7 +122,12 @@ export class SimulatedAgent implements Agent {
       usage.inputTokens += Math.round(2000 + random() * 6000);
       usage.outputTokens += Math.round(200 + random() * 900);
       usage.cacheReadTokens += Math.round(random() * 4000);
-      usage.costUsd = roundUsd((usage.inputTokens * 3 + usage.outputTokens * 15 + usage.cacheReadTokens * 0.3) / 1e6);
+      usage.costUsd = estimateCost(SIMULATED_PRICE_MODEL, {
+        input: usage.inputTokens,
+        output: usage.outputTokens,
+        cacheRead: usage.cacheReadTokens,
+        cacheWrite: 0,
+      });
       emit('agent', { type: 'usage', usage: { ...usage } });
     }
 

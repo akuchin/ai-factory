@@ -1,6 +1,5 @@
 import MarkdownIt from 'markdown-it';
 
-/** The factory and the dashboard use this one function, so the block IDs are the same on both sides. */
 export type SpecBlockKind = 'heading' | 'paragraph' | 'list_item' | 'table' | 'code' | 'mermaid' | 'quote' | 'html';
 
 export interface SpecBlock {
@@ -26,6 +25,7 @@ export function textHash(text: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+/** The factory and the dashboard use this one function, so the block IDs are the same on both sides. */
 export function splitBlocks(markdown: string): SpecBlock[] {
   const lines = markdown.split('\n');
   const tokens = md.parse(markdown, {});
@@ -86,7 +86,7 @@ export function blockAtLine(blocks: SpecBlock[], line: number): SpecBlock | unde
   return blocks.find((b) => line >= b.startLine && line < b.endLine);
 }
 
-export const SPEC_PREVIEW_LINES = 15;
+const SPEC_PREVIEW_LINES = 15;
 
 /** A block is never cut, so the preview can have more than maxLines lines. */
 export function previewBlockCount(blocks: SpecBlock[], maxLines = SPEC_PREVIEW_LINES): number {

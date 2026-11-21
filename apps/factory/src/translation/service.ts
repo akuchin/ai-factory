@@ -5,7 +5,7 @@ import type { TranslationItem, Translator } from './types';
 
 export type TranslationStore = Pick<Store, 'getSpecVersion' | 'listComments' | 'getTranslations' | 'saveTranslations'>;
 
-export interface TranslationDeps {
+interface TranslationDeps {
   store: TranslationStore;
   translator: Translator;
 }

@@ -15,7 +15,7 @@ export function authEnvNames(auth: GitHubAuth): string[] {
 }
 
 /** Has the same "status" field as the errors of Octokit, so one check reads both. */
-export class GitHubAppError extends Error {
+class GitHubAppError extends Error {
   constructor(
     message: string,
     readonly status: number,
@@ -25,11 +25,11 @@ export class GitHubAppError extends Error {
   }
 }
 
-export interface AppInfo {
+interface AppInfo {
   slug: string;
 }
 
-export interface InstallationInfo {
+interface InstallationInfo {
   id: number;
   /** For example { contents: 'write', issues: 'write', metadata: 'read' }. */
   permissions: Record<string, string>;

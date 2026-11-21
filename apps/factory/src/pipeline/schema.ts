@@ -1,6 +1,6 @@
 import { MODEL_TIERS, PR_CONFLICT_MODES, SPEC_APPROVAL_MODES, STORY_PR_MODES } from '@ai-factory/shared';
 import { z } from 'zod';
-import { PROTECTED_TOP_DIRS, SecretName } from '../names';
+import { isReservedTopDir, SecretName } from '../names';
 
 // docs/PIPELINE.md documents these keys. apps/factory/factory.defaults.yaml gives their default values.
 // A layer (factory.yaml, a repository in factory.yaml, .ai-factory/pipeline.yaml) can leave out each key.
@@ -73,8 +73,7 @@ const Settings = z.object({
     .string()
     .min(1)
     .refine((p) => !p.startsWith('/') && !p.split('/').includes('..'), 'use a relative path in the repository')
-    // Stricter than PROTECTED_DIRS: all of .github/ is refused, not only .github/workflows/.
-    .refine((p) => !PROTECTED_TOP_DIRS.some((d) => p.startsWith(`${d}/`)), 'the agents must not change this folder'),
+    .refine((p) => !isReservedTopDir(p), 'the agents must not change this folder'),
   maxFixRounds: z.number().int().min(0).max(10),
   maxSpecChanges: z.number().int().min(0).max(10),
   maxPrRounds: z.number().int().min(0).max(10),

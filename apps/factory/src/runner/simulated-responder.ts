@@ -1,6 +1,6 @@
 import { parseSimScript, simOutcome } from '../agent/sim-script';
 
-export interface SimulatedOutput {
+interface SimulatedOutput {
   stdout: string[];
   exitCode: number;
   durationMs: number;

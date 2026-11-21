@@ -3,9 +3,10 @@ import type { Finding, PipelineCheck, ResolvedStep } from '@ai-factory/shared';
 import { type MirrorRepo, originRef, type SyncResult } from '../git/mirror';
 import { log } from '../util';
 import { runCheckOnly } from './agent-step';
+import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 import { baseOf, type Deps, forTask, repoOf, requireTask, taskSettings } from './deps';
 
-export interface SyncTaskInput {
+interface SyncTaskInput {
   taskId: number;
   /** The code step: its agent and image give the workspace of the check. */
   step: ResolvedStep;
@@ -43,7 +44,7 @@ const describe = (repo: string, multi: boolean, text: string) => (multi ? `${rep
  */
 export async function syncTaskBranch(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult> {
   // The fetch of a large repository can take longer than the heartbeat timeout.
-  const heartbeat = setInterval(() => Context.current().heartbeat(), 2000);
+  const heartbeat = setInterval(() => Context.current().heartbeat(), HEARTBEAT_INTERVAL_MS);
   try {
     return await sync(allDeps, input);
   } finally {

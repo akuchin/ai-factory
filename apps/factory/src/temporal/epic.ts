@@ -14,14 +14,13 @@ import type { Task } from '../domain/task';
 import { SIMULATED_SHA } from '../agent/simulated';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
-import { specPathFor } from '../pipeline/load';
 import { errorMessage, log } from '../util';
-import { type Deps, forTask, repoOf, requireTask, taskSettings, taskUrl } from './deps';
+import { type Deps, forTask, repoOf, requireTask, taskSettings, taskSpecPath, taskUrl } from './deps';
 import { answerReviews } from './pull-request';
 import { publishStatus } from './status';
 import { summarySection } from './story';
 
-export interface EpicStoryRef {
+interface EpicStoryRef {
   key: string;
   taskId: number;
   workflowId: string;
@@ -58,12 +57,12 @@ export async function startEpic(
   const spec = await store.getSpecVersion(task.id, input.version);
   const plan = spec?.plan ?? null;
   if (!spec || !plan) throw ApplicationFailure.nonRetryable(`Plan v${input.version} has no stories.`);
-  const problems = planProblems(plan);
+  const problems = planProblems(plan, config.epicPlan.maxStories);
   if (problems.length) throw ApplicationFailure.nonRetryable(`Plan v${input.version}: ${problems.join(' ')}`);
 
   const branch = epicBranchFor(task.issueNumber);
   const { pipeline } = await store.getTaskExtra(task.id);
-  const path = specPathFor(pipeline?.specPath ?? '', task.issueNumber, task.title, 'epic');
+  const path = taskSpecPath(config, task, pipeline, 'epic');
   if (!usesRepository(deps, task)) {
     await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, 'person', input.user ?? null);
   } else {
@@ -267,7 +266,7 @@ export async function cleanupEpic(allDeps: Deps, input: { taskId: number }): Pro
   }
 }
 
-export interface EpicPrStory {
+interface EpicPrStory {
   key: string;
   title: string;
   prUrl: string | null;
@@ -393,7 +392,7 @@ export async function openEpicPr(
   return { note: `Final PR ${opened.join(', ')}.` };
 }
 
-export const fixKey = (prRound: number) => `fix-${prRound}`;
+const fixKey = (prRound: number) => `fix-${prRound}`;
 
 /** A "Request changes" review of the final PR: one story that fixes all remarks on the epic branch. */
 export async function createFixStory(

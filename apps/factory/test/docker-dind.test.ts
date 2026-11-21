@@ -17,7 +17,7 @@ function docker(...args: string[]): string {
 }
 
 describe.skipIf(!dockerReady())('Docker daemon of a run', () => {
-  const runner = new DockerRunner('test', 'local', 1);
+  const runner = new DockerRunner('test', 'local', 1, process.env, 'missing');
   const events: EventBody[] = [];
   const emit = (_s: unknown, b: EventBody) => void events.push(b);
   const runId = randomUUID();

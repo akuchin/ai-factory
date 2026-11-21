@@ -10,14 +10,14 @@ import {
   type TriageKind,
 } from '@ai-factory/shared';
 
-export interface PrSpecAnswer {
+interface PrSpecAnswer {
   version: number;
   question: string;
   answer: string;
   by: SpecAnswer['by'];
 }
 
-export interface PrBodyInput {
+interface PrBodyInput {
   issueNumber: number;
   /**
    * The issue in the main repository, for example "owner/main#12", for a PR in a "with" repository.

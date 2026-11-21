@@ -6,7 +6,6 @@ import {
   ActivityCancellationType,
   CancellationScope,
   condition,
-  defineQuery,
   defineSignal,
   getExternalWorkflowHandle,
   isCancellation,
@@ -34,6 +33,7 @@ import {
   type TaskState,
 } from '@ai-factory/shared';
 import { errorText } from './error-text';
+import { HEARTBEAT_TIMEOUT } from './heartbeat';
 import type { Activities, SpecMode, StepInput, StepResult } from './activities';
 import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from './deps';
 import type { SyncRepo, SyncTaskResult } from './sync';
@@ -57,7 +57,6 @@ export const approveSpecSignal = defineSignal<[{ version: number; user?: Approva
 export const requestChangesSignal = defineSignal('requestChanges');
 export const resolveProblemSignal =
   defineSignal<[{ action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null }]>('resolveProblem');
-export const stateQuery = defineQuery<{ state: TaskState; step: string | null; round: number }>('state');
 
 /**
  * The decisions of a person about an epic. "skip": the dependent stories can start. "restart": a new workflow of a
@@ -93,7 +92,7 @@ export interface TaskWorkflowInput {
   story?: boolean;
 }
 
-export interface TaskWorkflowResult {
+interface TaskWorkflowResult {
   draft: boolean;
   rounds: number;
   openFindings: number;
@@ -167,7 +166,7 @@ function agentStep(step: ResolvedStep, check: Pipeline['check']) {
     // The agent stops itself at maxSeconds. This timeout is the last guard.
     startToCloseTimeout: `${step.maxSeconds + checkSeconds + 600} seconds`,
     // A lost worker shows as a missing heartbeat. Temporal then starts the step again.
-    heartbeatTimeout: '15 seconds',
+    heartbeatTimeout: HEARTBEAT_TIMEOUT,
     // The workflow waits until the run reports that it stopped. The log then ends correctly.
     cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
     // Retries are only for infrastructure errors. An agent failure is a result, not an error.
@@ -179,7 +178,7 @@ function agentStep(step: ResolvedStep, check: Pipeline['check']) {
 function syncActivity(step: ResolvedStep, check: Pipeline['check']) {
   return proxyActivities<Activities>({
     startToCloseTimeout: `${step.maxSeconds + (check?.maxSeconds ?? 0) + 600} seconds`,
-    heartbeatTimeout: '15 seconds',
+    heartbeatTimeout: HEARTBEAT_TIMEOUT,
     cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
     retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },
   }).syncTaskBranch;
@@ -273,7 +272,6 @@ function createRuntime(taskId: number) {
     // A later poller request must not hide the click of a person.
     if (rt.conflictRequest !== 'person') rt.conflictRequest = source;
   });
-  setHandler(stateQuery, () => rt.current);
 
   async function setState(state: TaskState, step: string | null, extra: { note?: string; error?: string } = {}) {
     rt.current = { state, step, round: rt.round };
@@ -297,6 +295,11 @@ function createRuntime(taskId: number) {
     await waitFor(() => rt.retryRequested);
     rt.retryRequested = false;
     rt.stopRequested = false;
+  }
+
+  async function failUntilRetry(stage: string, error: string): Promise<void> {
+    await setState('failed', stage, { error });
+    await waitRetry();
   }
 
   /** A code run with the outcome "blocked" is a result, not a failure. */
@@ -528,14 +531,14 @@ function createRuntime(taskId: number) {
     }
   }
 
-  /** Returns false at the limit of PR rounds until "Retry". The caller then starts the next round. */
+  /** At the limit of PR rounds it waits for "Retry". Then it starts the next round. */
   async function nextPrRound(pipeline: ResolvedPipeline, reviewIds: number[]): Promise<void> {
     const maxPrRounds = pipeline.maxPrRounds;
     if (rt.prRound >= maxPrRounds) {
-      await setState('failed', 'pr', {
-        error: `A new "Request changes" review came at the limit of PR rounds (${maxPrRounds}). "Retry" gives one more PR round.`,
-      });
-      await waitRetry();
+      await failUntilRetry(
+        'pr',
+        `A new "Request changes" review came at the limit of PR rounds (${maxPrRounds}). "Retry" gives one more PR round.`,
+      );
     }
     rt.prRound++;
     rt.round = 0;
@@ -553,6 +556,7 @@ function createRuntime(taskId: number) {
     setState,
     waitFor,
     waitRetry,
+    failUntilRetry,
     phase,
     runSpec,
     runPlan,
@@ -574,7 +578,7 @@ const joinText = (...parts: (string | null)[]) => parts.filter(Boolean).join('\n
 export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkflowResult> {
   const { taskId } = input;
   const w = createRuntime(taskId);
-  const { rt, setState, waitFor, waitRetry, runPlan, runCode, phase, guarded } = w;
+  const { rt, setState, waitFor, failUntilRetry, runPlan, runCode, phase, guarded } = w;
   let decision: { action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null } | null = null;
   setHandler(resolveProblemSignal, (d) => {
     if (rt.current.state === 'needs_spec_change') decision = d;
@@ -703,10 +707,10 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
                 const what = code.checkFailed
                   ? 'The check of the project still fails'
                   : 'Blocking findings of the factory remain';
-                await setState('failed', 'code', {
-                  error: `${what} at the round limit (${pipeline.maxFixRounds}). "Retry" gives one more fix round.`,
-                });
-                await waitRetry();
+                await failUntilRetry(
+                  'code',
+                  `${what} at the round limit (${pipeline.maxFixRounds}). "Retry" gives one more fix round.`,
+                );
               }
               findings = gate;
               rt.round++;
@@ -745,12 +749,11 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         }
         if (synced.result === 'conflict' && patched(PUSH_CONFLICT_PATCH)) {
           if (syncConflicts >= pipeline.maxConflictRounds) {
-            await setState('failed', 'sync', {
-              error:
-                `The task branch still has a conflict with the base branch after ${syncConflicts} conflict rounds: ` +
+            await failUntilRetry(
+              'sync',
+              `The task branch still has a conflict with the base branch after ${syncConflicts} conflict rounds: ` +
                 `${synced.note}${emptyRoundNote(emptyConflictRound)} "Retry" gives one more conflict round.`,
-            });
-            await waitRetry();
+            );
           }
           syncConflicts++;
           mergeConflict = mergeBaseText(
@@ -762,12 +765,11 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
         }
         if (!synced.check || synced.check.passed) break;
         if (rt.round >= pipeline.maxFixRounds) {
-          await setState('failed', 'sync', {
-            error:
-              `The check of the project still fails at the round limit (${pipeline.maxFixRounds}). ` +
+          await failUntilRetry(
+            'sync',
+            `The check of the project still fails at the round limit (${pipeline.maxFixRounds}). ` +
               '"Retry" gives one more fix round.',
-          });
-          await waitRetry();
+          );
         }
         findings = synced.check.findings.filter((f) => f.severity === 'blocking');
         rt.round++;
@@ -803,12 +805,11 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
           return result(true);
         }
         if (conflictRounds >= maxConflictRounds) {
-          await setState('failed', 'merge', {
-            error:
-              `The factory cannot merge the story PR into the epic branch after ${conflictRounds} conflict rounds: ` +
+          await failUntilRetry(
+            'merge',
+            `The factory cannot merge the story PR into the epic branch after ${conflictRounds} conflict rounds: ` +
               `${withStop(m.conflict)}${emptyRoundNote(emptyConflictRound)} "Retry" gives one more conflict round.`,
-          });
-          await waitRetry();
+          );
         }
         conflictRounds++;
         mergeConflict = mergeBaseText(
@@ -880,7 +881,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
   }
 }
 
-export interface EpicWorkflowResult {
+interface EpicWorkflowResult {
   merged: boolean;
   cancelled?: boolean;
   stories: number;

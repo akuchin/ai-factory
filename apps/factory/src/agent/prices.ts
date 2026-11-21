@@ -4,7 +4,7 @@ import { roundUsd } from './text';
  * Model prices in USD for 1 million tokens. Source: the Anthropic price list, 2026-11-03.
  * Only for an estimate during a run. Claude Code gives the exact cost at the end of the run.
  */
-export interface ModelPrice {
+interface ModelPrice {
   input: number;
   output: number;
   cacheRead: number;
@@ -34,7 +34,7 @@ const PRICES: Record<string, ModelPrice> = {
   'claude-haiku-4': price(1, 5, 0.1),
 };
 
-export function priceFor(model: string | null): ModelPrice | null {
+function priceFor(model: string | null): ModelPrice | null {
   if (!model) return null;
   const key = Object.keys(PRICES)
     .filter((k) => model.startsWith(k))

@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  DEFAULT_REPORT_FROM,
   REWORK_CAUSES,
   REWORK_CAUSE_TITLES,
   SPEC_APPROVAL_KINDS,
@@ -19,7 +18,6 @@ import { useAsyncAction } from '../composables/useAsyncAction';
 import { cost, date, dateTime, duration } from '../format';
 
 /** Times show the median and the maximum, not the average. */
-const PRESETS = ['-7 days', DEFAULT_REPORT_FROM, '-3 months'];
 
 const route = useRoute();
 const router = useRouter();
@@ -29,7 +27,11 @@ const { busy: loading, error, run } = useAsyncAction();
 
 const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '');
 const repo = computed(() => q('repo') || null);
-const fromText = computed(() => (route.query.from === undefined ? DEFAULT_REPORT_FROM : q('from')));
+const defaultFrom = ref('');
+const PRESETS = computed(() => ['-7 days', defaultFrom.value, '-3 months'].filter(Boolean));
+// With no "from" in the URL the factory gives the default period and its text.
+const hasFrom = computed(() => route.query.from !== undefined);
+const fromText = computed(() => (hasFrom.value ? q('from') : (report.value?.fromText ?? '')));
 const toText = computed(() => q('to'));
 
 // They go to the URL on Enter, on a change of focus, or with a preset.
@@ -51,14 +53,21 @@ const preset = (p: string) => setQuery({ from: p, to: null });
 
 async function load() {
   // The period is parsed again on each load: "-14 days" moves with the time.
-  const p = parsePeriod(fromText.value, toText.value);
-  if (!p.ok) return;
+  const sent = hasFrom.value;
+  const p = parsePeriod(sent ? fromText.value : 'now', toText.value);
+  if (sent && !p.ok) return;
   await run(async () => {
-    report.value = await api.flowReport({ repo: repo.value, from: p.from.toISOString(), to: p.to.toISOString() });
+    const r = await api.flowReport({
+      repo: repo.value,
+      from: sent && p.ok ? p.from.toISOString() : null,
+      to: sent && p.ok ? p.to.toISOString() : toText.value,
+    });
+    if (!sent) defaultFrom.value = r.fromText;
+    report.value = r;
   });
 }
 useChanges(['tasks'], load);
-watch(() => [repo.value, fromText.value, toText.value], load);
+watch(() => [repo.value, route.query.from, toText.value], load);
 void api
   .repositories()
   .then((list) => (repos.value = list.map((r) => r.repo)))
