@@ -67,7 +67,7 @@ const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: s
     getRun: async () => null,
     listRunners: async () => [],
     listRepositories: async () => [],
-    flowFacts: async () => ({ tasks: [], log: [], logSince: null, openPrs: 0 }),
+    flowFacts: async () => ({ tasks: [], log: [], logSince: null, openPrs: 0, spendUsd: 0 }),
     ...cache(),
   });
 

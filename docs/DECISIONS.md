@@ -1463,7 +1463,7 @@ Goal: find the bottleneck of the flow, and see if a change makes the flow better
   - `failed` in the spec step: "Retry after failed".
 - The first spec run of a task is not rework. A retry after "Stop" is not rework. The automatic Mermaid fix is not rework.
 - A retry counts a spec run, not a spec version. A failed spec run makes no version.
-- The page shows the specs that wait for a review now, and the PRs that the factory follows now.
+- The page shows the count of the specs that wait for a review now, and the count of the PRs that the factory follows now.
 
 ### Data
 
@@ -1480,7 +1480,7 @@ Goal: find the bottleneck of the flow, and see if a change makes the flow better
 - The period has a start and an end. Each one is a date (`2026-11-01`), a time before now (`-14 days`, `-2 months`, `-3w`), or empty for now. "m" is not a unit, because it can mean minutes or months. The default start is `-30 days`.
 - The dashboard reads the period in the time zone of the browser. The API `GET /api/reports/flow?repo=&from=&to=` also accepts the same text.
 - Times show the median and the maximum. The page shows no average.
-- Not in this version: alerts, trend charts, and cost data.
+- Not in this version: alerts. See "Reports page with no task lists" for the trend and the cost.
 
 ## Dogfooding
 
@@ -1752,7 +1752,7 @@ flowchart LR
 - Migration `0011`: `pr_reviews.kind`, `pr_reviews.kind_reason`, `pr_review_comments.kind`, `pr_review_comments.kind_reason`, and the table `pr_rounds` (the route, the override, and the run of the triage).
 - The task page shows the kind and the reason of each remark, and the route of each round. The comment of the round on the PR tells the counts of the kinds, the route, the override, and the new spec version.
 - The Reports page has the block "Work with no person": the share of the automatic spec approvals and the PR rounds of each task (`tasks.pr_round`), for the tasks that merged in the period. A new spec run after the triage is the rework cause "PR review".
-- The lead time table shows the PR rounds and the spec approval of each task. The approval texts (a long title for the cards, a short text for the table) are in `SPEC_APPROVAL_TITLES` in the shared package. The PR description keeps its own sentences (`APPROVAL_TEXT`).
+- The approval titles of the cards are in `SPEC_APPROVAL_TITLES` in the shared package. The PR description keeps its own sentences (`APPROVAL_TEXT`).
 
 ### Deployment
 
@@ -2157,3 +2157,17 @@ The problem: in `dataz` epic #39, a story failed after 4 conflict rounds. The pr
 - `CodeStepResult.noCommits`: the run kept its work and has no new commit in any repository. Only an agent with a repository sets it, so the simulated agent does not change.
 - A conflict round with `noCommits` cannot remove the conflict. The workflow does not run the factory findings, review, and QA for it, and goes to the sync (a usual task) or to the merge into the epic branch (a story) at once. The next conflict is the next conflict round, or `failed` at the limit. The error of the limit tells that the last conflict round had no commit. A person can fix the branch in the mirror by hand: then the sync or the merge is clean.
 - The Temporal patch `empty-conflict-round` guards the skip. A history with no marker runs review and QA as before. The workflow calls `patched()` only for a conflict round with no commit, so other histories get no marker.
+
+## Reports page with no task lists
+
+Date: 2026-11-21.
+
+The problem: the Reports page showed a table of each merged PR, the closed PRs, the specs that wait now, and the tasks with spec rework. With 83 merged PRs in 30 days, the tables took most of the page. A list of tasks does not show the bottleneck or the change of the flow. The Board already shows the tasks that wait for a person.
+
+- The page shows only numbers and charts. The API sends counts, not lists, for the closed PRs, the specs that wait now, and the spec rework.
+- The one list is "Slowest": the 5 longest lead times of the period, with the two parts of each. Reason: a person needs a link to the task to find the cause of a peak.
+- "Waiting now" of the spec review links to the Board.
+- Trend: the median of "label → PR ready" and of "PR ready → merge" in buckets of the same length from the start of the period. The bucket is 1 day for a period up to 14 days, 7 days up to 183 days, and 30 days for a longer period. The server makes the buckets from the start of the period, so the time zone of the server has no effect. A bucket with no merge breaks the line. The full lead time is not a third line, because it is almost the sum of the two parts.
+- "Where the time goes": the sum of the time in each stage for the merged tasks of the period. The stages come from `task_state_log`: queue (`queued`), spec (`spec_running`), code, review and QA (`coding`, `reviewing`, `stories_running`), spec review (`spec_review`), blocked (`needs_spec_change`, `epic_blocked`, `failed`, `stopped`, `cancelled`), and PR review (`pr_ready`, `pr_closed`). The time from the label to the first log row is queue. Only a task whose log starts with `queued` has stages: a task from before the log has no full history. The bar shows the share and the sum, not an average.
+- Cost: the spend of the period is the cost of all runs that started in the period, also for tasks with no merge. The cost of a merged PR is `tasks.cost_usd` of the task with the cost of the stories of an epic. The page shows the median, the maximum, and the sum.
+- The chart colors are one palette in all themes (`--viz-1` … `--viz-6` in `style.css`), because the theme accents are not checked for color blind readers. The charts are SVG in Vue components with no chart library: two small charts do not need a new dependency.

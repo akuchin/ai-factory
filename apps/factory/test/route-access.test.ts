@@ -119,7 +119,7 @@ describe('route access', () => {
           listRepositories: async () => [repositoryRow({ repo: 'org/a' }), repositoryRow({ repo: 'org/b' })],
           flowFacts: async (repos) => {
             flowRepos.push(repos);
-            return { tasks: [], log: [], logSince: null, openPrs: 0 };
+            return { tasks: [], log: [], logSince: null, openPrs: 0, spendUsd: 0 };
           },
           getRun: async (id) => (id === RUN ? { ...runRow({ id: RUN, taskId: 1 }), logPath: path } : null),
           listTaskRepos: async () => [],

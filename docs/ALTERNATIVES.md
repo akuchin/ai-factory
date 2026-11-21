@@ -625,3 +625,13 @@ Date: 2026-11-21.
 - Nuxt as the framework of the dashboard. Not selected: the dashboard is a single-page application that the factory serves as static files. Nuxt UI works without Nuxt.
 - A move of one page at a time, with the old CSS next to Tailwind. Not selected: the two systems needed work-arounds (no Tailwind preflight, old selectors that skip the Nuxt UI elements), and the dashboard is small enough to move in one change.
 - The theme code of the dashboard (`src/theme.ts`, key `theme`). Rejected: `UColorModeButton` and `@vueuse/core` do the same. A person selects the theme again once, because the key changed.
+
+## Reports page
+
+Date: 2026-11-21.
+
+- A table of each merged PR, closed PR, waiting spec, and task with spec rework. Rejected: with tens of PRs in a period the tables hid the numbers, and a list does not show the bottleneck. The Board shows the tasks that wait now.
+- A chart library (Chart.js, ECharts, Unovis). Not selected: the page has one line chart and one segmented bar. SVG in a Vue component is less code than a new dependency and its theme settings.
+- The median full lead time as a third line of the trend. Not selected: it is almost the sum of the two parts, and three lines are harder to read.
+- An average time in each stage. Not selected: the page shows no average (see "Process facts and the Reports page"). The bar shows the share and the sum.
+- Buckets by calendar week in the time zone of the browser. Not selected: the server would need the time zone. Buckets from the start of the period need no time zone.

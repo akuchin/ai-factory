@@ -74,6 +74,7 @@ function task(id: number, p: Partial<FactTask> = {}): FactTask {
     prClosedAt: null,
     prRound: 0,
     specApprovedBy: null,
+    costUsd: 0,
     ...p,
   };
 }
@@ -83,7 +84,7 @@ function log(taskId: number, rows: [TaskState, string | null, number][]): StateL
 }
 
 const report = (tasks: FactTask[], rows: StateLogRow[], from = at(-48), to = now) =>
-  buildFlowReport({ repo: null, from, to, now, tasks, log: rows, logSince: at(-1000), openPrs: 0 });
+  buildFlowReport({ repo: null, from, to, now, tasks, log: rows, logSince: at(-1000), openPrs: 0, spendUsd: 0 });
 
 describe('buildFlowReport', () => {
   it('measures the lead time from the label to the merge, with the PR wait', () => {
@@ -101,12 +102,80 @@ describe('buildFlowReport', () => {
       ]),
     );
     expect(r.leadTime.stats).toEqual({ count: 2, medianMs: 23.5 * H, maxMs: 28 * H });
-    expect(r.leadTime.rows.map((x) => x.taskId)).toEqual([1, 2]);
-    expect(r.leadTime.rows[0]).toMatchObject({ leadMs: 28 * H, toPrMs: 20 * H, prWaitMs: 8 * H });
+    expect(r.leadTime.slowest.map((x) => x.taskId)).toEqual([1, 2]);
+    expect(r.leadTime.slowest[0]).toMatchObject({ leadMs: 28 * H, toPrMs: 20 * H, prWaitMs: 8 * H });
     // Task 2 has no label time: the creation time is used. It has no log: no split.
-    expect(r.leadTime.rows[1]).toMatchObject({ leadMs: 19 * H, toPrMs: null, prWaitMs: null });
+    expect(r.leadTime.slowest[1]).toMatchObject({ leadMs: 19 * H, toPrMs: null, prWaitMs: null });
     expect(r.leadTime.prWait).toEqual({ count: 1, medianMs: 8 * H, maxMs: 8 * H });
-    expect(r.leadTime.closedUnmerged.map((x) => x.taskId)).toEqual([4]);
+    expect(r.leadTime.closedUnmerged).toBe(1);
+  });
+
+  it('splits the lead time into stages, only for the tasks with a full state log', () => {
+    const r = report(
+      [
+        task(1, { labeledAt: at(-30), prMergedAt: at(-2) }),
+        // The log starts after the start of the task: no stages.
+        task(2, { labeledAt: at(-30), prMergedAt: at(-2) }),
+      ],
+      [
+        ...log(1, [
+          ['queued', null, -29],
+          ['spec_running', 'spec', -28],
+          ['spec_review', 'spec', -26],
+          ['coding', 'code', -20],
+          ['reviewing', 'review', -15],
+          ['failed', 'review', -14],
+          ['reviewing', 'review', -12],
+          ['pr_ready', null, -10],
+          ['merged', null, -2],
+        ]),
+        ...log(2, [['pr_ready', null, -10]]),
+      ],
+    );
+    expect(r.leadTime.stages).toEqual({
+      tasks: 1,
+      totalMs: { queue: 2 * H, spec: 2 * H, spec_review: 6 * H, code: 8 * H, blocked: 2 * H, pr_review: 8 * H },
+    });
+  });
+
+  it('gives the median lead time of each bucket of the period', () => {
+    const r = report(
+      [
+        task(1, { createdAt: at(-30), prMergedAt: at(-40) }),
+        task(2, { createdAt: at(-30), prMergedAt: at(-2) }),
+        task(3, { createdAt: at(-10), prMergedAt: at(-1) }),
+      ],
+      [],
+      at(-72),
+    );
+    expect(r.leadTime.trend.bucketDays).toBe(1);
+    expect(r.leadTime.trend.points.map((p) => [p.count, p.leadMs])).toEqual([
+      [0, null],
+      [1, 0],
+      [2, 18.5 * H],
+    ]);
+    const long = report([], [], at(-24 * 90));
+    expect(long.leadTime.trend).toMatchObject({ bucketDays: 7 });
+    expect(long.leadTime.trend.points).toHaveLength(13);
+  });
+
+  it('gives the cost of the merged tasks and the spend of the period', () => {
+    const r = buildFlowReport({
+      repo: null,
+      from: at(-48),
+      to: now,
+      now,
+      tasks: [
+        task(1, { prMergedAt: at(-2), costUsd: 3 }),
+        task(2, { prMergedAt: at(-2), costUsd: 1 }),
+        task(3, { costUsd: 7 }),
+      ],
+      log: [],
+      logSince: null,
+      openPrs: 0,
+      spendUsd: 12,
+    });
+    expect(r.cost).toEqual({ spendUsd: 12, perMergedPr: { medianUsd: 2, maxUsd: 3, totalUsd: 4 } });
   });
 
   it('counts a new spec version after the triage of a PR review as rework', () => {
@@ -159,7 +228,7 @@ describe('buildFlowReport', () => {
       ],
     );
     expect(r.specReview.stats).toEqual({ count: 2, medianMs: 6 * H, maxMs: 10 * H });
-    expect(r.specReview.waitingNow).toMatchObject([{ taskId: 2, waitMs: 5 * H }]);
+    expect(r.specReview).toMatchObject({ waitingNow: 1, longestWaitMs: 5 * H });
   });
 
   it('counts the spec rework by cause', () => {
@@ -195,8 +264,6 @@ describe('buildFlowReport', () => {
     );
     expect(r.rework.totals).toEqual({ request_changes: 1, spec_change: 1, pr_review: 0, retry_failed: 1 });
     expect(r.rework.tasksWithSpecRuns).toBe(2);
-    expect(r.rework.rows).toMatchObject([
-      { taskId: 1, total: 3, counts: { request_changes: 1, spec_change: 1, retry_failed: 1 } },
-    ]);
+    expect(r.rework.tasksWithRework).toBe(1);
   });
 });

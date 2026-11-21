@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { TableColumn } from '@nuxt/ui';
 import { useRoute, useRouter } from 'vue-router';
 import {
   DEFAULT_REPORT_FROM,
@@ -9,16 +8,15 @@ import {
   SPEC_APPROVAL_KINDS,
   SPEC_APPROVAL_TITLES,
   parsePeriod,
-  type ClosedPrRow,
   type FlowReportDto,
-  type LeadTimeRow,
   type ReportTaskRef,
-  type ReworkRow,
-  type TimeStats,
 } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
+import KpiStrip, { type Kpi } from '../components/KpiStrip.vue';
+import StageBar from '../components/StageBar.vue';
+import TrendChart from '../components/TrendChart.vue';
 import { useAsyncAction } from '../composables/useAsyncAction';
-import { countOrDash, date, dateTime, duration, specApprovalShort } from '../format';
+import { cost, date, dateTime, duration } from '../format';
 
 /** Times show the median and the maximum, not the average. */
 const PRESETS = ['-7 days', DEFAULT_REPORT_FROM, '-3 months'];
@@ -66,96 +64,85 @@ void api
   .then((list) => (repos.value = list.map((r) => r.repo)))
   .catch(() => undefined);
 
-const longestWait = computed(() => report.value?.specReview.waitingNow[0]?.waitMs ?? 0);
-const autoApprovals = computed(() => {
-  const a = report.value?.automation.specApprovals;
-  return a ? a.auto + a.no_questions + a.timeout : 0;
-});
-const autoApprovalShare = computed(() => {
-  const n = report.value?.leadTime.rows.length ?? 0;
-  return n ? `${Math.round((autoApprovals.value / n) * 100)}%` : '—';
-});
+const PERIOD_FIELD = { root: 'flex items-center gap-1.5', label: 'font-normal text-muted' };
 const durationOrDash = (v: number | null) => (v === null ? '—' : duration(v));
+const costOrDash = (v: number | null) => (v === null ? '—' : cost(v));
 const taskName = (t: ReportTaskRef) => (repo.value ? `#${t.issueNumber}` : `${t.repo}#${t.issueNumber}`);
 
 const logStartsLate = computed(() => {
   const r = report.value;
   return r?.stateLogSince ? Date.parse(r.stateLogSince) > Date.parse(r.from) : r !== null;
 });
-const statRows = (s: TimeStats) => [
-  { label: 'Median', value: durationOrDash(s.medianMs) },
-  { label: 'Maximum', value: durationOrDash(s.maxMs) },
-];
 
-type WaitRow = FlowReportDto['specReview']['waitingNow'][number];
-const NUM = { class: { th: 'text-right', td: 'text-right tabular-nums' } };
-const NUM_MUTED = { class: { th: 'text-right', td: 'text-right tabular-nums text-muted' } };
-const DATE = { class: { td: 'whitespace-nowrap text-muted' } };
-const TASK = { class: { td: 'min-w-60 whitespace-normal' } };
-const PERIOD_FIELD = { root: 'flex items-center gap-1.5', label: 'font-normal text-muted' };
-const leadColumns: TableColumn<LeadTimeRow>[] = [
-  { id: 'task', header: 'Task', meta: TASK },
-  { id: 'pr', header: 'PR' },
-  { id: 'labeledAt', header: 'Labeled', cell: ({ row }) => date(row.original.labeledAt), meta: DATE },
-  { id: 'mergedAt', header: 'Merged', cell: ({ row }) => date(row.original.mergedAt), meta: DATE },
-  { id: 'leadMs', header: 'Lead time', cell: ({ row }) => durationOrDash(row.original.leadMs), meta: NUM },
-  { id: 'toPrMs', header: 'Label → PR ready', cell: ({ row }) => durationOrDash(row.original.toPrMs), meta: NUM_MUTED },
-  {
-    id: 'prWaitMs',
-    header: 'PR ready → merge',
-    cell: ({ row }) => durationOrDash(row.original.prWaitMs),
-    meta: NUM_MUTED,
-  },
-  {
-    id: 'prRounds',
-    header: 'PR rounds',
-    cell: ({ row }) => countOrDash(row.original.prRounds),
-    meta: {
-      class: {
-        th: 'text-right',
-        td: (cell) => `text-right tabular-nums${cell.row.original.prRounds ? '' : ' text-muted'}`,
-      },
+function leadTiles(r: FlowReportDto): Kpi[] {
+  const l = r.leadTime;
+  return [
+    { label: 'Merged PRs', value: l.stats.count },
+    { label: 'Median lead time', value: durationOrDash(l.stats.medianMs), sub: `max ${durationOrDash(l.stats.maxMs)}` },
+    { label: 'Label → PR ready', value: durationOrDash(l.toPr.medianMs), sub: `max ${durationOrDash(l.toPr.maxMs)}` },
+    {
+      label: 'PR ready → merge',
+      value: durationOrDash(l.prWait.medianMs),
+      sub: `max ${durationOrDash(l.prWait.maxMs)}`,
     },
-  },
-  {
-    id: 'specApprovedBy',
-    header: 'Spec approval',
-    cell: ({ row }) => specApprovalShort(row.original.specApprovedBy),
-    meta: DATE,
-  },
-];
-const closedColumns: TableColumn<ClosedPrRow>[] = [
-  { id: 'task', header: 'Closed with no merge', meta: TASK },
-  { id: 'pr', header: 'PR' },
-  { id: 'closedAt', header: 'Closed', cell: ({ row }) => date(row.original.closedAt), meta: DATE },
-];
-const waitColumns: TableColumn<WaitRow>[] = [
-  { id: 'task', header: 'Waits now', meta: TASK },
-  { id: 'since', header: 'Since', cell: ({ row }) => dateTime(row.original.since), meta: DATE },
-  { id: 'waitMs', header: 'Wait', cell: ({ row }) => durationOrDash(row.original.waitMs), meta: NUM },
-];
-const reworkColumns: TableColumn<ReworkRow>[] = [
-  { id: 'task', header: 'Task', meta: TASK },
-  ...REWORK_CAUSES.map(
-    (c): TableColumn<ReworkRow> => ({
-      id: c,
-      header: REWORK_CAUSE_TITLES[c],
-      cell: ({ row }) => row.original.counts[c],
-      meta: {
-        class: {
-          th: 'text-right',
-          td: (cell) => `text-right tabular-nums${cell.row.original.counts[c] ? '' : ' text-muted'}`,
-        },
-      },
-    }),
-  ),
-  {
-    id: 'total',
-    header: 'Total',
-    cell: ({ row }) => row.original.total,
-    meta: { class: { th: 'text-right', td: 'text-right tabular-nums font-bold' } },
-  },
-];
+    { label: 'Closed with no merge', value: l.closedUnmerged, warn: l.closedUnmerged > 0, sub: 'not in the lead time' },
+    { label: 'Open PRs now', value: l.openPrs, sub: 'the factory follows them' },
+  ];
+}
+
+function automationTiles(r: FlowReportDto): Kpi[] {
+  const a = r.automation.specApprovals;
+  const n = r.leadTime.stats.count;
+  const auto = a.auto + a.no_questions + a.timeout;
+  return [
+    {
+      label: 'Automatic spec approvals',
+      value: n ? `${Math.round((auto / n) * 100)}%` : '—',
+      sub: `${auto} of ${n}${a.unknown ? ` · ${a.unknown} not known` : ''}`,
+    },
+    ...SPEC_APPROVAL_KINDS.map((k) => ({ label: SPEC_APPROVAL_TITLES[k].title, value: a[k] })),
+    {
+      label: 'PR rounds per task',
+      value: r.automation.prRounds.median ?? '—',
+      sub: `max ${r.automation.prRounds.max ?? '—'}`,
+    },
+    { label: 'Tasks with PR rounds', value: r.automation.prRounds.tasksWithRounds },
+  ];
+}
+
+function specTiles(r: FlowReportDto): Kpi[] {
+  const s = r.specReview;
+  return [
+    { label: 'Spec reviews', value: s.stats.count },
+    { label: 'Median wait', value: durationOrDash(s.stats.medianMs), sub: `max ${durationOrDash(s.stats.maxMs)}` },
+    {
+      label: 'Waiting now',
+      value: s.waitingNow,
+      warn: s.waitingNow > 0,
+      sub: s.waitingNow ? `longest ${durationOrDash(s.longestWaitMs)} · Board` : undefined,
+      to: '/',
+    },
+    {
+      label: 'Tasks with spec runs',
+      value: r.rework.tasksWithSpecRuns,
+      sub: `${r.rework.tasksWithRework} with rework`,
+    },
+    ...REWORK_CAUSES.map((c) => ({ label: `Rework: ${REWORK_CAUSE_TITLES[c]}`, value: r.rework.totals[c] })),
+  ];
+}
+
+function costTiles(r: FlowReportDto): Kpi[] {
+  const c = r.cost;
+  return [
+    { label: 'Spend in the period', value: cost(c.spendUsd), sub: 'all runs, also with no merge' },
+    {
+      label: 'Median cost of a merged PR',
+      value: costOrDash(c.perMergedPr.medianUsd),
+      sub: `max ${costOrDash(c.perMergedPr.maxUsd)}`,
+    },
+    { label: 'Cost of the merged PRs', value: cost(c.perMergedPr.totalUsd) },
+  ];
+}
 </script>
 
 <template>
@@ -215,10 +202,12 @@ const reworkColumns: TableColumn<ReworkRow>[] = [
   <UAlert v-if="report && logStartsLate" color="info" variant="subtle" icon="i-lucide-info" class="mb-4">
     <template #title>
       <template v-if="report.stateLogSince">
-        The state log starts on {{ dateTime(report.stateLogSince) }}. The spec review wait and the spec rework have no
-        data before this time.
+        The state log starts on {{ dateTime(report.stateLogSince) }}. The spec review wait, the spec rework, and the
+        stages of the lead time have no data before this time.
       </template>
-      <template v-else>The state log is empty. The spec review wait and the spec rework have no data yet.</template>
+      <template v-else
+        >The state log is empty. The spec review wait, the spec rework, and the stages have no data yet.</template
+      >
     </template>
   </UAlert>
 
@@ -230,87 +219,43 @@ const reworkColumns: TableColumn<ReworkRow>[] = [
           >From the label <code>factory</code> to the merge of the PR. Only the PRs that merged in the period.</span
         >
       </div>
-      <UCard :ui="{ body: 'p-0 sm:p-0' }">
-        <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-px bg-(--ui-border)">
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">Merged PRs</div>
-            <div class="text-[22px] font-semibold tabular-nums">{{ report.leadTime.stats.count }}</div>
+      <KpiStrip :tiles="leadTiles(report)" />
+      <div class="grid gap-2.5 lg:grid-cols-2">
+        <UCard :ui="{ body: 'flex flex-col gap-2 sm:p-4' }">
+          <div class="text-sm font-semibold">
+            Median by {{ report.leadTime.trend.bucketDays === 1 ? 'day' : `${report.leadTime.trend.bucketDays} days` }}
           </div>
-          <div
-            v-for="s in statRows(report.leadTime.stats)"
-            :key="s.label"
-            class="flex flex-col gap-0.5 bg-default px-3.5 py-3"
+          <TrendChart
+            v-if="report.leadTime.stats.count"
+            :points="report.leadTime.trend.points"
+            :bucket-days="report.leadTime.trend.bucketDays"
+          />
+          <p v-else class="text-sm text-muted">No PR merged in the period.</p>
+        </UCard>
+        <UCard :ui="{ body: 'flex flex-col gap-2 sm:p-4' }">
+          <div class="flex flex-wrap items-baseline gap-x-2">
+            <span class="text-sm font-semibold">Where the time goes</span>
+            <span class="text-xs text-muted"
+              >The sum of the time in each state, {{ report.leadTime.stages.tasks }} of
+              {{ report.leadTime.stats.count }} merged tasks. A task from before the state log is not in it.</span
+            >
+          </div>
+          <StageBar v-if="report.leadTime.stages.tasks" :total-ms="report.leadTime.stages.totalMs" />
+          <p v-else class="text-sm text-muted">No merged task with a full state log.</p>
+        </UCard>
+      </div>
+      <UCard v-if="report.leadTime.slowest.length" :ui="{ body: 'flex flex-col gap-1.5 sm:p-4' }">
+        <div class="text-sm font-semibold">Slowest</div>
+        <div v-for="r in report.leadTime.slowest" :key="r.taskId" class="flex items-baseline gap-2 text-sm">
+          <span class="w-16 shrink-0 text-right font-semibold tabular-nums">{{ duration(r.leadMs) }}</span>
+          <RouterLink :to="`/tasks/${r.taskId}`" class="shrink-0 font-mono text-primary hover:underline">{{
+            taskName(r)
+          }}</RouterLink>
+          <span class="min-w-0 truncate">{{ r.title }}</span>
+          <span class="ml-auto shrink-0 text-xs whitespace-nowrap text-muted tabular-nums"
+            >{{ durationOrDash(r.toPrMs) }} + {{ durationOrDash(r.prWaitMs) }} · {{ date(r.mergedAt) }}</span
           >
-            <div class="text-xs font-semibold text-muted">{{ s.label }} lead time</div>
-            <div class="text-[22px] font-semibold tabular-nums">{{ s.value }}</div>
-          </div>
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">Label → PR ready</div>
-            <div class="text-lg font-semibold tabular-nums">{{ durationOrDash(report.leadTime.toPr.medianMs) }}</div>
-            <div class="text-xs text-muted">max {{ durationOrDash(report.leadTime.toPr.maxMs) }}</div>
-          </div>
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">PR ready → merge</div>
-            <div class="text-lg font-semibold tabular-nums">{{ durationOrDash(report.leadTime.prWait.medianMs) }}</div>
-            <div class="text-xs text-muted">max {{ durationOrDash(report.leadTime.prWait.maxMs) }}</div>
-          </div>
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">Closed with no merge</div>
-            <div
-              class="text-[22px] font-semibold tabular-nums"
-              :class="{ 'text-warning': report.leadTime.closedUnmerged.length }"
-            >
-              {{ report.leadTime.closedUnmerged.length }}
-            </div>
-            <div class="text-xs text-muted">not in the lead time</div>
-          </div>
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">Open PRs now</div>
-            <div class="text-[22px] font-semibold tabular-nums">{{ report.leadTime.openPrs }}</div>
-            <div class="text-xs text-muted">the factory follows them</div>
-          </div>
         </div>
-      </UCard>
-      <UCard v-if="report.leadTime.rows.length" :ui="{ body: 'p-0 sm:p-0' }">
-        <UTable :data="report.leadTime.rows" :columns="leadColumns">
-          <template #task-cell="{ row }">
-            <RouterLink :to="`/tasks/${row.original.taskId}`" class="font-mono text-primary hover:underline">{{
-              taskName(row.original)
-            }}</RouterLink>
-            <span class="ml-1.5">{{ row.original.title }}</span>
-          </template>
-          <template #pr-cell="{ row }">
-            <a
-              v-if="row.original.prUrl"
-              :href="row.original.prUrl"
-              target="_blank"
-              rel="noopener"
-              class="font-mono text-primary hover:underline"
-              >#{{ row.original.prNumber }}</a
-            >
-          </template>
-        </UTable>
-      </UCard>
-      <p v-else class="text-sm text-muted">No PR merged in the period.</p>
-      <UCard v-if="report.leadTime.closedUnmerged.length" :ui="{ body: 'p-0 sm:p-0' }">
-        <UTable :data="report.leadTime.closedUnmerged" :columns="closedColumns">
-          <template #task-cell="{ row }">
-            <RouterLink :to="`/tasks/${row.original.taskId}`" class="font-mono text-primary hover:underline">{{
-              taskName(row.original)
-            }}</RouterLink>
-            <span class="ml-1.5">{{ row.original.title }}</span>
-          </template>
-          <template #pr-cell="{ row }">
-            <a
-              v-if="row.original.prUrl"
-              :href="row.original.prUrl"
-              target="_blank"
-              rel="noopener"
-              class="font-mono text-primary hover:underline"
-              >#{{ row.original.prNumber }}</a
-            >
-          </template>
-        </UTable>
       </UCard>
     </section>
 
@@ -322,113 +267,26 @@ const reworkColumns: TableColumn<ReworkRow>[] = [
           changes".</span
         >
       </div>
-      <UCard :ui="{ body: 'p-0 sm:p-0' }">
-        <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-px bg-(--ui-border)">
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">Automatic spec approvals</div>
-            <div class="text-[22px] font-semibold tabular-nums">{{ autoApprovalShare }}</div>
-            <div class="text-xs text-muted">
-              {{ autoApprovals }} of {{ report.leadTime.rows.length
-              }}<template v-if="report.automation.specApprovals.unknown">
-                · {{ report.automation.specApprovals.unknown }} not known</template
-              >
-            </div>
-          </div>
-          <div v-for="k in SPEC_APPROVAL_KINDS" :key="k" class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">{{ SPEC_APPROVAL_TITLES[k].title }}</div>
-            <div class="text-[22px] font-semibold tabular-nums">{{ report.automation.specApprovals[k] }}</div>
-          </div>
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">PR rounds per task</div>
-            <div class="text-lg font-semibold tabular-nums">{{ report.automation.prRounds.median ?? '—' }}</div>
-            <div class="text-xs text-muted">max {{ report.automation.prRounds.max ?? '—' }}</div>
-          </div>
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">Tasks with PR rounds</div>
-            <div class="text-[22px] font-semibold tabular-nums">{{ report.automation.prRounds.tasksWithRounds }}</div>
-          </div>
-        </div>
-      </UCard>
+      <KpiStrip :tiles="automationTiles(report)" />
     </section>
 
     <section class="mb-7 flex flex-col gap-2.5">
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 class="text-[15px] font-semibold">Spec review wait</h2>
+        <h2 class="text-[15px] font-semibold">Spec</h2>
         <span class="text-xs text-muted"
-          >The time that a spec waits in "Spec review" for a person. Only the waits that ended in the period.</span
+          >The wait in "Spec review" that ended in the period, and the new spec runs by cause. The first spec run of a
+          task is not rework.</span
         >
       </div>
-      <UCard :ui="{ body: 'p-0 sm:p-0' }">
-        <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-px bg-(--ui-border)">
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">Reviews</div>
-            <div class="text-[22px] font-semibold tabular-nums">{{ report.specReview.stats.count }}</div>
-          </div>
-          <div
-            v-for="s in statRows(report.specReview.stats)"
-            :key="s.label"
-            class="flex flex-col gap-0.5 bg-default px-3.5 py-3"
-          >
-            <div class="text-xs font-semibold text-muted">{{ s.label }} wait</div>
-            <div class="text-[22px] font-semibold tabular-nums">{{ s.value }}</div>
-          </div>
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">Waiting now</div>
-            <div
-              class="text-[22px] font-semibold tabular-nums"
-              :class="{ 'text-warning': report.specReview.waitingNow.length }"
-            >
-              {{ report.specReview.waitingNow.length }}
-            </div>
-            <div v-if="report.specReview.waitingNow.length" class="text-xs text-muted">
-              longest {{ durationOrDash(longestWait) }}
-            </div>
-          </div>
-        </div>
-      </UCard>
-      <UCard v-if="report.specReview.waitingNow.length" :ui="{ body: 'p-0 sm:p-0' }">
-        <UTable :data="report.specReview.waitingNow" :columns="waitColumns">
-          <template #task-cell="{ row }">
-            <RouterLink :to="`/tasks/${row.original.taskId}`" class="font-mono text-primary hover:underline">{{
-              taskName(row.original)
-            }}</RouterLink>
-            <span class="ml-1.5">{{ row.original.title }}</span>
-          </template>
-        </UTable>
-      </UCard>
+      <KpiStrip :tiles="specTiles(report)" />
     </section>
 
     <section class="mb-7 flex flex-col gap-2.5">
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 class="text-[15px] font-semibold">Spec rework</h2>
-        <span class="text-xs text-muted"
-          >New spec runs in the period, by cause. The first spec run of a task is not rework.</span
-        >
+        <h2 class="text-[15px] font-semibold">Cost</h2>
+        <span class="text-xs text-muted">The cost of the agent runs. The cost of an epic contains its stories.</span>
       </div>
-      <UCard :ui="{ body: 'p-0 sm:p-0' }">
-        <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-px bg-(--ui-border)">
-          <div class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">Tasks with spec runs</div>
-            <div class="text-[22px] font-semibold tabular-nums">{{ report.rework.tasksWithSpecRuns }}</div>
-            <div class="text-xs text-muted">{{ report.rework.rows.length }} with rework</div>
-          </div>
-          <div v-for="c in REWORK_CAUSES" :key="c" class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
-            <div class="text-xs font-semibold text-muted">{{ REWORK_CAUSE_TITLES[c] }}</div>
-            <div class="text-[22px] font-semibold tabular-nums">{{ report.rework.totals[c] }}</div>
-          </div>
-        </div>
-      </UCard>
-      <UCard v-if="report.rework.rows.length" :ui="{ body: 'p-0 sm:p-0' }">
-        <UTable :data="report.rework.rows" :columns="reworkColumns">
-          <template #task-cell="{ row }">
-            <RouterLink :to="`/tasks/${row.original.taskId}`" class="font-mono text-primary hover:underline">{{
-              taskName(row.original)
-            }}</RouterLink>
-            <span class="ml-1.5">{{ row.original.title }}</span>
-          </template>
-        </UTable>
-      </UCard>
-      <p v-else class="text-sm text-muted">No spec rework in the period.</p>
+      <KpiStrip :tiles="costTiles(report)" />
     </section>
   </template>
   <UCard v-else-if="loading" class="text-muted">Loading…</UCard>

@@ -64,6 +64,8 @@ export interface FactTask {
   prClosedAt: Date | null;
   prRound: number;
   specApprovedBy: SpecApprovalKind | null;
+  /** With the runs of the stories of an epic. */
+  costUsd: number;
 }
 
 export interface StateLogRow {
@@ -1090,7 +1092,7 @@ export class Store {
     repos: string[] | null,
     from: Date,
     to: Date,
-  ): Promise<{ tasks: FactTask[]; log: StateLogRow[]; logSince: Date | null; openPrs: number }> {
+  ): Promise<{ tasks: FactTask[]; log: StateLogRow[]; logSince: Date | null; openPrs: number; spendUsd: number }> {
     const { rows } = await this.pool.query<{
       id: number;
       repo: string;
@@ -1105,9 +1107,11 @@ export class Store {
       pr_closed_at: Date | null;
       pr_round: number;
       approved_spec_by: SpecApprovalKind | null;
+      cost_usd: number;
     }>(
       `select t.id, t.repo, t.issue_number, t.title, t.state, t.created_at, t.labeled_at,
-         t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at, t.pr_round, t.approved_spec_by
+         t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at, t.pr_round, t.approved_spec_by,
+         t.cost_usd + coalesce((select sum(s.cost_usd) from tasks s where s.epic_id = t.id), 0) as cost_usd
        from tasks t
        where ($1::text[] is null or t.repo = any($1)) and t.kind <> 'story'
          and (t.state = 'spec_review'
@@ -1131,6 +1135,7 @@ export class Store {
       prClosedAt: r.pr_closed_at,
       prRound: r.pr_round,
       specApprovedBy: r.approved_spec_by,
+      costUsd: r.cost_usd,
     }));
     const ids = tasks.map((t) => t.id);
     const log = await this.pool.query<{ task_id: number; state: TaskState; step: string | null; at: Date }>(
@@ -1144,11 +1149,17 @@ export class Store {
          and pr_merged_at is null and pr_closed_at is null`,
       [repos],
     );
+    const spend = await this.pool.query<{ usd: number }>(
+      `select coalesce(sum(r.cost_usd), 0)::float8 as usd from runs r join tasks t on t.id = r.task_id
+       where ($1::text[] is null or t.repo = any($1)) and r.started_at between $2 and $3`,
+      [repos, from, to],
+    );
     return {
       tasks,
       log: log.rows.map((r) => ({ taskId: r.task_id, state: r.state, step: r.step, at: r.at })),
       logSince: since.rows[0]?.at ?? null,
       openPrs: firstRow(open.rows, 'Count of open PRs').n,
+      spendUsd: firstRow(spend.rows, 'Spend of the period').usd,
     };
   }
 

@@ -1,10 +1,12 @@
 import {
+  LEAD_STAGES,
   REWORK_CAUSES,
   type FlowReportDto,
+  type LeadStage,
   type LeadTimeRow,
-  type ReportTaskRef,
+  type LeadTrendPoint,
   type ReworkCause,
-  type ReworkRow,
+  type TaskState,
   type TimeStats,
 } from '@ai-factory/shared';
 import type { FactTask, StateLogRow } from '../db/store';
@@ -19,11 +21,32 @@ export interface FlowInput {
   log: StateLogRow[];
   logSince: Date | null;
   openPrs: number;
+  spendUsd: number;
 }
+
+const SLOWEST = 5;
+const DAY = 86_400_000;
+
+const STAGE_OF: Record<TaskState, LeadStage> = {
+  queued: 'queue',
+  spec_running: 'spec',
+  coding: 'code',
+  reviewing: 'code',
+  stories_running: 'code',
+  spec_review: 'spec_review',
+  needs_spec_change: 'blocked',
+  epic_blocked: 'blocked',
+  failed: 'blocked',
+  stopped: 'blocked',
+  cancelled: 'blocked',
+  pr_ready: 'pr_review',
+  pr_closed: 'pr_review',
+  merged: 'pr_review',
+};
 
 /**
  * - Lead time: from the label to the merge of the PR. Only the PRs that merged in the period.
- *   A PR that closed with no merge is a separate list.
+ *   A PR that closed with no merge is a separate count.
  * - Spec review wait: the time in the state spec_review. Only the waits that ended in the period.
  * - Spec rework: each start of a spec run in the period, with the cause from the state before it:
  *   spec_review ("Request changes"), needs_spec_change ("Change the spec"), the triage of a PR review ("PR review"),
@@ -33,45 +56,40 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
   const { from, to, now } = input;
   const inPeriod = (d: Date | null): d is Date => d !== null && d >= from && d <= to;
   const logOf = groupLog(input.log);
-  const ref = (t: FactTask): ReportTaskRef => ({
-    taskId: t.id,
-    repo: t.repo,
-    issueNumber: t.issueNumber,
-    title: t.title,
-  });
-
-  const leadRows: LeadTimeRow[] = [];
-  for (const t of input.tasks) {
-    if (!inPeriod(t.prMergedAt)) continue;
+  const merged = input.tasks.filter((t): t is FactTask & { prMergedAt: Date } => inPeriod(t.prMergedAt));
+  const leadRows: LeadTimeRow[] = merged.map((t) => {
     const labeled = t.labeledAt ?? t.createdAt;
     const prReady = logOf.get(t.id)?.find((r) => r.state === 'pr_ready')?.at ?? null;
-    leadRows.push({
-      ...ref(t),
+    return {
+      taskId: t.id,
+      repo: t.repo,
+      issueNumber: t.issueNumber,
+      title: t.title,
       prNumber: t.prNumber,
       prUrl: t.prUrl,
-      labeledAt: labeled.toISOString(),
-      prReadyAt: prReady?.toISOString() ?? null,
       mergedAt: t.prMergedAt.toISOString(),
       leadMs: ms(labeled, t.prMergedAt),
       toPrMs: prReady ? ms(labeled, prReady) : null,
       prWaitMs: prReady ? ms(prReady, t.prMergedAt) : null,
-      prRounds: t.prRound,
-      specApprovedBy: t.specApprovedBy,
-    });
-  }
+    };
+  });
   leadRows.sort((a, b) => b.leadMs - a.leadMs);
-  const closedUnmerged = input.tasks
-    .flatMap((t) =>
-      !t.prMergedAt && inPeriod(t.prClosedAt)
-        ? [{ ...ref(t), prNumber: t.prNumber, prUrl: t.prUrl, closedAt: t.prClosedAt.toISOString() }]
-        : [],
-    )
-    .sort((a, b) => b.closedAt.localeCompare(a.closedAt));
+  const closedUnmerged = input.tasks.filter((t) => !t.prMergedAt && inPeriod(t.prClosedAt)).length;
+
+  const stageTotals = Object.fromEntries(LEAD_STAGES.map((k) => [k, 0])) as Record<LeadStage, number>;
+  let stageTasks = 0;
+  for (const t of merged) {
+    const parts = stages(logOf.get(t.id) ?? [], t.labeledAt ?? t.createdAt, t.prMergedAt);
+    if (!parts) continue;
+    stageTasks++;
+    for (const k of LEAD_STAGES) stageTotals[k] += parts[k];
+  }
 
   const waits: number[] = [];
-  const waitingNow: FlowReportDto['specReview']['waitingNow'] = [];
+  let waitingNow = 0;
+  let longestWaitMs: number | null = null;
   const totals = zeroCounts();
-  const reworkRows: ReworkRow[] = [];
+  let tasksWithRework = 0;
   let tasksWithSpecRuns = 0;
 
   for (const t of input.tasks) {
@@ -85,7 +103,8 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
         if (next) {
           if (inPeriod(next.at)) waits.push(ms(row.at, next.at));
         } else if (t.state === 'spec_review') {
-          waitingNow.push({ ...ref(t), since: row.at.toISOString(), waitMs: ms(row.at, now) });
+          waitingNow++;
+          longestWaitMs = Math.max(longestWaitMs ?? 0, ms(row.at, now));
         }
       }
       if (row.state === 'spec_running' && inPeriod(row.at)) {
@@ -97,12 +116,11 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
     if (specRuns > 0) tasksWithSpecRuns++;
     const total = REWORK_CAUSES.reduce((n, c) => n + counts[c], 0);
     if (total > 0) {
-      reworkRows.push({ ...ref(t), counts, total });
+      tasksWithRework++;
       for (const c of REWORK_CAUSES) totals[c] += counts[c];
     }
   }
-  reworkRows.sort((a, b) => b.total - a.total || a.taskId - b.taskId);
-  waitingNow.sort((a, b) => b.waitMs - a.waitMs);
+  const costs = timeStats(merged.map((t) => t.costUsd));
 
   return {
     repo: input.repo,
@@ -113,17 +131,67 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
       stats: timeStats(leadRows.map((r) => r.leadMs)),
       toPr: timeStats(leadRows.flatMap((r) => (r.toPrMs === null ? [] : [r.toPrMs]))),
       prWait: timeStats(leadRows.flatMap((r) => (r.prWaitMs === null ? [] : [r.prWaitMs]))),
-      rows: leadRows,
       closedUnmerged,
       openPrs: input.openPrs,
+      slowest: leadRows.slice(0, SLOWEST),
+      trend: trend(leadRows, from, to),
+      stages: { tasks: stageTasks, totalMs: stageTotals },
     },
-    automation: automation(leadRows),
-    specReview: { stats: timeStats(waits), waitingNow },
-    rework: { totals, tasksWithSpecRuns, rows: reworkRows },
+    automation: automation(merged),
+    specReview: { stats: timeStats(waits), waitingNow, longestWaitMs },
+    rework: { totals, tasksWithSpecRuns, tasksWithRework },
+    cost: {
+      spendUsd: input.spendUsd,
+      perMergedPr: {
+        medianUsd: costs.medianMs,
+        maxUsd: costs.maxMs,
+        totalUsd: merged.reduce((n, t) => n + t.costUsd, 0),
+      },
+    },
   };
 }
 
-function automation(rows: LeadTimeRow[]): FlowReportDto['automation'] {
+/**
+ * null: the log of the task does not start with "queued", so the task started before the log. The time from the label
+ * to the first row is the queue: the poll and the wait for a runner.
+ */
+function stages(log: StateLogRow[], labeled: Date, mergedAt: Date): Record<LeadStage, number> | null {
+  if (log[0]?.state !== 'queued') return null;
+  const parts = Object.fromEntries(LEAD_STAGES.map((k) => [k, 0])) as Record<LeadStage, number>;
+  parts.queue += ms(labeled, new Date(Math.min(log[0].at.getTime(), mergedAt.getTime())));
+  log.forEach((row, i) => {
+    const start = Math.max(row.at.getTime(), labeled.getTime());
+    const end = Math.min(log[i + 1]?.at.getTime() ?? mergedAt.getTime(), mergedAt.getTime());
+    if (end > start) parts[STAGE_OF[row.state]] += end - start;
+  });
+  return parts;
+}
+
+/** The bucket length keeps the count of points between 7 and 26 for the presets. */
+function trend(rows: LeadTimeRow[], from: Date, to: Date): FlowReportDto['leadTime']['trend'] {
+  const span = to.getTime() - from.getTime();
+  let bucketDays = 30;
+  if (span <= 14 * DAY) bucketDays = 1;
+  else if (span <= 183 * DAY) bucketDays = 7;
+  const size = bucketDays * DAY;
+  const count = Math.max(1, Math.ceil(span / size));
+  const buckets: LeadTimeRow[][] = Array.from({ length: count }, () => []);
+  for (const r of rows) {
+    const i = Math.min(count - 1, Math.floor((Date.parse(r.mergedAt) - from.getTime()) / size));
+    buckets[i]?.push(r);
+  }
+  const median = (v: (number | null)[]) => timeStats(v.filter((x): x is number => x !== null)).medianMs;
+  const points: LeadTrendPoint[] = buckets.map((b, i) => ({
+    start: new Date(from.getTime() + i * size).toISOString(),
+    count: b.length,
+    leadMs: median(b.map((r) => r.leadMs)),
+    toPrMs: median(b.map((r) => r.toPrMs)),
+    prWaitMs: median(b.map((r) => r.prWaitMs)),
+  }));
+  return { bucketDays, points };
+}
+
+function automation(rows: FactTask[]): FlowReportDto['automation'] {
   const specApprovals: FlowReportDto['automation']['specApprovals'] = {
     person: 0,
     auto: 0,
@@ -133,13 +201,13 @@ function automation(rows: LeadTimeRow[]): FlowReportDto['automation'] {
   };
   for (const r of rows) specApprovals[r.specApprovedBy ?? 'unknown']++;
   // The same median rule as for the times.
-  const rounds = timeStats(rows.map((r) => r.prRounds));
+  const rounds = timeStats(rows.map((r) => r.prRound));
   return {
     specApprovals,
     prRounds: {
       median: rounds.medianMs,
       max: rounds.maxMs,
-      tasksWithRounds: rows.filter((r) => r.prRounds > 0).length,
+      tasksWithRounds: rows.filter((r) => r.prRound > 0).length,
     },
   };
 }

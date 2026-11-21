@@ -321,23 +321,37 @@ export interface ReportTaskRef {
 export interface LeadTimeRow extends ReportTaskRef {
   prNumber: number | null;
   prUrl: string | null;
-  labeledAt: string;
-  prReadyAt: string | null;
   mergedAt: string;
   leadMs: number;
   /** From the label to the state pr_ready. null if the state log has no pr_ready. */
   toPrMs: number | null;
   /** From the state pr_ready to the merge. */
   prWaitMs: number | null;
-  prRounds: number;
-  /** The approval of the last spec version. null: an approval from before this field. */
-  specApprovedBy: SpecApprovalKind | null;
 }
 
-export interface ClosedPrRow extends ReportTaskRef {
-  prNumber: number | null;
-  prUrl: string | null;
-  closedAt: string;
+/**
+ * The parts of the lead time, by the state of the task. The first parts are the work of the factory, the last parts
+ * wait for a person.
+ */
+export const LEAD_STAGES = ['queue', 'spec', 'code', 'spec_review', 'blocked', 'pr_review'] as const;
+export type LeadStage = (typeof LEAD_STAGES)[number];
+
+export const LEAD_STAGE_TITLES: Record<LeadStage, string> = {
+  queue: 'Queue',
+  spec: 'Spec',
+  code: 'Code, review & QA',
+  spec_review: 'Spec review',
+  blocked: 'Blocked',
+  pr_review: 'PR review',
+};
+
+/** The medians of the PRs that merged in one bucket. A bucket with no merge has the count 0 and no times. */
+export interface LeadTrendPoint {
+  start: string;
+  count: number;
+  leadMs: number | null;
+  toPrMs: number | null;
+  prWaitMs: number | null;
 }
 
 export const REWORK_CAUSES = ['request_changes', 'spec_change', 'pr_review', 'retry_failed'] as const;
@@ -357,35 +371,38 @@ export const SPEC_APPROVAL_KINDS = [
   'auto',
 ] as const satisfies readonly SpecApprovalKind[];
 
-export const SPEC_APPROVAL_TITLES: Record<SpecApprovalKind, { title: string; short: string }> = {
-  person: { title: 'Approved by a person', short: 'person' },
-  no_questions: { title: 'No open questions', short: 'no questions' },
-  timeout: { title: 'Questions timeout', short: 'timeout' },
-  auto: { title: 'Mode "auto"', short: 'auto' },
+export const SPEC_APPROVAL_TITLES: Record<SpecApprovalKind, { title: string }> = {
+  person: { title: 'Approved by a person' },
+  no_questions: { title: 'No open questions' },
+  timeout: { title: 'Questions timeout' },
+  auto: { title: 'Mode "auto"' },
 };
-
-export interface ReworkRow extends ReportTaskRef {
-  counts: Record<ReworkCause, number>;
-  total: number;
-}
 
 export interface FlowReportDto {
   /** null: all repositories. */
   repo: string | null;
   from: string;
   to: string;
-  /** The first entry of the state log. The spec facts have no data before this time. */
+  /** The first entry of the state log. The spec facts and the stages have no data before this time. */
   stateLogSince: string | null;
   leadTime: {
     /** The PRs that merged in the period. */
     stats: TimeStats;
     toPr: TimeStats;
     prWait: TimeStats;
-    rows: LeadTimeRow[];
     /** The PRs that closed with no merge in the period. They are not in the lead time. */
-    closedUnmerged: ClosedPrRow[];
+    closedUnmerged: number;
     /** The PRs that the factory follows now: open, not merged, not closed. */
     openPrs: number;
+    /** The longest lead times, to find the cause of a peak. */
+    slowest: LeadTimeRow[];
+    /** Buckets of the same length from the start of the period: 1 day, 7 days, or 30 days. */
+    trend: { bucketDays: number; points: LeadTrendPoint[] };
+    /**
+     * The sum of the time in each stage, for the merged tasks with a full state log. A task from before the log has no
+     * stages.
+     */
+    stages: { tasks: number; totalMs: Record<LeadStage, number> };
   };
   /** The tasks of the lead time: how often a person had to take part. */
   automation: {
@@ -397,14 +414,20 @@ export interface FlowReportDto {
   specReview: {
     /** The waits that ended in the period. */
     stats: TimeStats;
-    waitingNow: (ReportTaskRef & { since: string; waitMs: number })[];
+    waitingNow: number;
+    longestWaitMs: number | null;
   };
   rework: {
     totals: Record<ReworkCause, number>;
     /** The tasks with one or more spec runs in the period. */
     tasksWithSpecRuns: number;
-    /** Most rework first. */
-    rows: ReworkRow[];
+    tasksWithRework: number;
+  };
+  cost: {
+    /** All runs that started in the period, also the runs of tasks with no merge. */
+    spendUsd: number;
+    /** The cost of each merged task, with the runs of its stories. */
+    perMergedPr: { medianUsd: number | null; maxUsd: number | null; totalUsd: number };
   };
 }
 

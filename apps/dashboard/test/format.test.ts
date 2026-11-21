@@ -1,15 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SPEC_APPROVAL_KINDS, SPEC_APPROVAL_TITLES } from '@ai-factory/shared';
-import {
-  countOrDash,
-  powerColor,
-  date,
-  dateTime,
-  errorText,
-  specApprovalShort,
-  stateNote,
-  taskWorkMs,
-} from '../src/format';
+import { powerColor, date, dateTime, errorText, stateNote, taskWorkMs } from '../src/format';
 
 describe('errorText', () => {
   it('gives the message of an Error', () => expect(errorText(new Error('boom'))).toBe('boom'));
@@ -35,24 +26,6 @@ describe('date and dateTime', () => {
     expect(dateTime(iso)).toMatch(/2026/);
     expect(dateTime(iso).length).toBeGreaterThan(date(iso).length);
   });
-});
-
-describe('countOrDash', () => {
-  it('gives a dash for 0', () => expect(countOrDash(0)).toBe('—'));
-  it('gives the number as text', () => {
-    expect(countOrDash(1)).toBe('1');
-    expect(countOrDash(12)).toBe('12');
-  });
-});
-
-describe('specApprovalShort', () => {
-  it('gives the short text of each kind', () => {
-    expect(specApprovalShort('person')).toBe('person');
-    expect(specApprovalShort('auto')).toBe('auto');
-    expect(specApprovalShort('no_questions')).toBe('no questions');
-    expect(specApprovalShort('timeout')).toBe('timeout');
-  });
-  it('gives a dash for null', () => expect(specApprovalShort(null)).toBe('—'));
 });
 
 describe('SPEC_APPROVAL_TITLES', () => {
