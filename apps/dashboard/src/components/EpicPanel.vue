@@ -6,7 +6,7 @@ import { api } from '../api';
 import { canApprove } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
-import { type EpicAction, endedWithoutMerge, epicProgress, syncBlocked, waitText } from '../epic';
+import { type EpicAction, depDone, endedWithoutMerge, epicProgress, syncBlocked, waitText } from '../epic';
 import { cost } from '../format';
 import MarkdownBlock from './MarkdownBlock.vue';
 import StateBadge from './StateBadge.vue';
@@ -39,7 +39,7 @@ const isPending = (action: EpicAction, key?: string) =>
 const COLUMNS: TableColumn<EpicStoryDto>[] = [
   { accessorKey: 'key', header: 'Story' },
   { accessorKey: 'title', header: 'Title', meta: { class: { td: 'whitespace-normal min-w-48' } } },
-  { id: 'dependsOn', header: 'Depends on' },
+  { id: 'dependsOn', header: 'Depends on', meta: { class: { td: 'whitespace-normal min-w-32' } } },
   { id: 'state', header: 'State' },
   { id: 'pr', header: 'Pull request' },
   { id: 'cost', header: 'Cost', meta: { class: { th: 'text-right', td: 'text-right tabular-nums' } } },
@@ -116,14 +116,28 @@ async function send() {
           </UTooltip>
         </template>
         <template #dependsOn-cell="{ row: { original: s } }">
-          <span class="font-mono text-muted">{{ s.dependsOn.join(', ') || '—' }}</span>
+          <div v-if="s.dependsOn.length" class="flex flex-col gap-0.5 font-mono">
+            <span
+              v-for="d in s.dependsOn"
+              :key="d"
+              class="inline-flex items-center gap-1 whitespace-nowrap"
+              :class="depDone(d, epic.stories) ? 'text-muted' : 'text-highlighted'"
+            >
+              <UIcon v-if="depDone(d, epic.stories)" name="i-lucide-check" class="size-3.5 text-success" />
+              <UIcon v-else name="i-lucide-clock" class="size-3.5 text-muted" />
+              {{ d }}
+            </span>
+          </div>
+          <span v-else class="text-muted">—</span>
         </template>
         <template #state-cell="{ row: { original: s } }">
           <UBadge v-if="s.skipped" color="neutral" variant="subtle" label="skipped" />
           <StateBadge v-else-if="s.state" :state="s.state" />
           <template v-else>
             <span class="text-muted">waiting</span>
-            <div class="max-w-64 text-xs whitespace-normal text-muted">{{ waitText(s, epic.stories) }}</div>
+            <div v-if="waitText(s, epic.stories)" class="max-w-56 min-w-36 text-xs whitespace-normal text-muted">
+              {{ waitText(s, epic.stories) }}
+            </div>
           </template>
         </template>
         <template #pr-cell="{ row: { original: s } }">
