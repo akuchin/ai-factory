@@ -606,6 +606,17 @@ Date: 2026-11-21.
 - `lucide-vue-next`. Rejected: the package is deprecated, and `@lucide/vue` replaces it.
 - `@lucide/vue`. Used before Nuxt UI, then removed: the `i-lucide-*` icons of Nuxt UI are the same set, and one icon system is enough.
 
+## Dashboard themes
+
+Date: 2026-11-21.
+
+- The light colors of the Akamai dashboard (Tailwind zinc and blue, the 700 shade) as a fourth theme. Not selected: the GitHub theme has almost the same colors.
+- A selection of the primary color at run time (`useAppConfig().ui.colors.primary`), as on the site of Nuxt UI. Not selected for now: the colors of Nuxt UI come from `vite.config.ts` at build time in a Vue application without Nuxt, and Tailwind 4 removes the variables of the colors that the code does not use. It needs a check first.
+- The GitHub radii with only `--ui-radius`. Not selected: one value gives 6px for a button or 6px for a card, not both, and a badge is not a pill.
+- CSS rules for the GitHub radii on the `data-slot` attributes of Nuxt UI in `style.css`. Not selected: the attributes are internal names of Nuxt UI, and the dashboard has no global CSS for the components.
+- The theme in the user settings on the server. Not selected: the theme is a setting of one browser, as the color mode.
+- Pastel accents of a light theme mixed with the text color to get 4.5:1 contrast. Rejected: the colors became grey (Latte green became `#486b54`). A mix with black keeps more of the hue.
+
 ## Dashboard components
 
 Date: 2026-11-21.

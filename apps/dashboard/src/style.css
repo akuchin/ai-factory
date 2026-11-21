@@ -1,21 +1,45 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
-/* Light: Nuxt UI with zinc, blue, green, orange, red, indigo and violet (see vite.config.ts).
-   The text colors use the 700 shade, because the 500 shade has less than 4.5:1 contrast on white. */
-:root {
-  --ui-radius: 0;
-  --ui-primary: var(--ui-color-primary-700);
-  --ui-secondary: var(--ui-color-secondary-700);
-  --ui-success: var(--ui-color-success-700);
-  --ui-warning: var(--ui-color-warning-700);
-  --ui-error: var(--ui-color-error-700);
-  --ui-info: var(--ui-color-info-700);
-  --ui-bg-muted: var(--ui-color-neutral-100);
-  --ui-text-muted: var(--ui-color-neutral-600);
-  --ui-border: var(--ui-color-neutral-300);
+/* Classes for one theme only, in the ui option of vite.config.ts: "github:rounded-full". */
+@custom-variant github (&:where([data-theme="github"] *));
 
-  /* Catppuccin Mocha, also in the light theme. */
+/* Three themes, each with a light and a dark variant: <html data-theme="catppuccin|nord|github"> and the class "dark".
+   GitHub is also on the bare :root and .dark, so the page has colors before the attribute is set.
+   The rules are not in a layer, so that they override the :root and .dark values of Nuxt UI.
+   A theme block must set all the tokens that the GitHub blocks set, or the GitHub value shows through.
+   In the light variants, the accent colors are darker than the original palettes (mixed with black) to get 4.5:1
+   contrast on --ui-bg and --ui-bg-muted. The log is dark in both variants. */
+:root {
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+
+/* Catppuccin Latte. Original accents: blue #1e66f5, pink #ea76cb, green #40a02b, peach #fe640b, red #d20f39,
+   mauve #8839ef, subtext0 #6c6f85. */
+:root[data-theme="catppuccin"] {
+  --ui-radius: 0;
+  --ui-primary: #1a5ad8;
+  --ui-secondary: #91497e;
+  --ui-success: #2d701e;
+  --ui-warning: #a84207;
+  --ui-error: #c50e36;
+  --ui-info: #7d34dc;
+  --ui-bg: #eff1f5;
+  --ui-bg-muted: #dce0e8;
+  --ui-bg-elevated: #ccd0da;
+  --ui-bg-accented: #bcc0cc;
+  --ui-bg-inverted: #4c4f69;
+  --ui-border: #bcc0cc;
+  --ui-border-muted: #ccd0da;
+  --ui-border-accented: #acb0be;
+  --ui-border-inverted: #4c4f69;
+  --ui-text-dimmed: #8c8fa1;
+  --ui-text-muted: #5f6275;
+  --ui-text-toned: #5c5f77;
+  --ui-text: #4c4f69;
+  --ui-text-highlighted: #11111b;
+  --ui-text-inverted: #eff1f5;
+
   --log-bg: #11111b;
   --log-text: #cdd6f4;
   --log-muted: #6c7086;
@@ -28,11 +52,10 @@
   --log-result: #94e2d5;
   --log-usage: #cba6f7;
   --log-finding: #f9e2af;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 }
 
-/* Dark: Catppuccin Mocha. Not in a layer, so that it overrides the .dark values of Nuxt UI. */
-.dark {
+/* Catppuccin Mocha. */
+:root[data-theme="catppuccin"].dark {
   --ui-primary: #89b4fa;
   --ui-secondary: #f5c2e7;
   --ui-success: #a6e3a1;
@@ -54,6 +77,136 @@
   --ui-text: #cdd6f4;
   --ui-text-highlighted: #ffffff;
   --ui-text-inverted: #1e1e2e;
+}
+
+/* Nord, Snow Storm. Original accents: #5e81ac, #b48ead, #a3be8c, #d08770, #bf616a, #81a1c1. */
+:root[data-theme="nord"] {
+  --ui-radius: 0;
+  --ui-primary: #4d6a8d;
+  --ui-secondary: #7a6176;
+  --ui-success: #5b6a4e;
+  --ui-warning: #8d5c4c;
+  --ui-error: #a05159;
+  --ui-info: #556a7f;
+  --ui-bg: #eceff4;
+  --ui-bg-muted: #e5e9f0;
+  --ui-bg-elevated: #d8dee9;
+  --ui-bg-accented: #c8d0dc;
+  --ui-bg-inverted: #2e3440;
+  --ui-border: #c8d0dc;
+  --ui-border-muted: #d8dee9;
+  --ui-border-accented: #a9b3c4;
+  --ui-border-inverted: #2e3440;
+  --ui-text-dimmed: #7b88a1;
+  --ui-text-muted: #4c566a;
+  --ui-text-toned: #3b4252;
+  --ui-text: #2e3440;
+  --ui-text-highlighted: #242933;
+  --ui-text-inverted: #eceff4;
+
+  /* Aurora red #bf616a is lighter here: on #242933 it has 3.6:1 contrast. */
+  --log-bg: #242933;
+  --log-text: #d8dee9;
+  --log-muted: #616e88;
+  --log-error: #c97a82;
+  --log-warn: #d08770;
+  --log-ok: #a3be8c;
+  --log-strong: #eceff4;
+  --log-system: #a5abb6;
+  --log-tool: #88c0d0;
+  --log-result: #8fbcbb;
+  --log-usage: #b48ead;
+  --log-finding: #ebcb8b;
+}
+
+/* Nord, Polar Night. Purple, orange, red and blue are lighter than the originals to get 4.5:1 contrast. */
+:root[data-theme="nord"].dark {
+  --ui-primary: #88c0d0;
+  --ui-secondary: #c3a5bd;
+  --ui-success: #a3be8c;
+  --ui-warning: #daa18f;
+  --ui-error: #d9a0a6;
+  --ui-info: #98b2cc;
+  --ui-bg: #2e3440;
+  --ui-bg-muted: #242933;
+  --ui-bg-elevated: #3b4252;
+  --ui-bg-accented: #434c5e;
+  --ui-bg-inverted: #eceff4;
+  --ui-border: #434c5e;
+  --ui-border-muted: #3b4252;
+  --ui-border-accented: #4c566a;
+  --ui-border-inverted: #eceff4;
+  --ui-text-dimmed: #7b88a1;
+  --ui-text-muted: #a9aeb9;
+  --ui-text-toned: #c5cbd6;
+  --ui-text: #d8dee9;
+  --ui-text-highlighted: #eceff4;
+  --ui-text-inverted: #2e3440;
+}
+
+/* GitHub Primer, light. The Primer colors already have 4.5:1 contrast.
+   With 4px, rounded-md of Nuxt UI is 6px, the radius of the Primer buttons, inputs and boxes. */
+:root {
+  --ui-radius: 4px;
+  --ui-primary: #0969da;
+  --ui-secondary: #bf3989;
+  --ui-success: #1a7f37;
+  --ui-warning: #bc4c00;
+  --ui-error: #d1242f;
+  --ui-info: #8250df;
+  --ui-bg: #ffffff;
+  --ui-bg-muted: #f6f8fa;
+  --ui-bg-elevated: #eff2f5;
+  --ui-bg-accented: #e6eaef;
+  --ui-bg-inverted: #1f2328;
+  --ui-border: #d1d9e0;
+  --ui-border-muted: #e6eaef;
+  --ui-border-accented: #b7bdc8;
+  --ui-border-inverted: #1f2328;
+  --ui-text-dimmed: #818b98;
+  --ui-text-muted: #59636e;
+  --ui-text-toned: #393f46;
+  --ui-text: #1f2328;
+  --ui-text-highlighted: #010409;
+  --ui-text-inverted: #ffffff;
+
+  --log-bg: #010409;
+  --log-text: #f0f6fc;
+  --log-muted: #656c76;
+  --log-error: #f85149;
+  --log-warn: #db6d28;
+  --log-ok: #3fb950;
+  --log-strong: #ffffff;
+  --log-system: #9198a1;
+  --log-tool: #4493f8;
+  --log-result: #39c5cf;
+  --log-usage: #ab7df8;
+  --log-finding: #d29922;
+}
+
+/* GitHub Primer, dark. */
+.dark {
+  --ui-primary: #4493f8;
+  --ui-secondary: #db61a2;
+  --ui-success: #3fb950;
+  --ui-warning: #db6d28;
+  --ui-error: #f85149;
+  --ui-info: #ab7df8;
+  --ui-bg: #0d1117;
+  --ui-bg-muted: #010409;
+  --ui-bg-elevated: #151b23;
+  --ui-bg-accented: #262c36;
+  --ui-bg-inverted: #f0f6fc;
+  --ui-border: #3d444d;
+  --ui-border-muted: #262c36;
+  --ui-border-accented: #656c76;
+  --ui-border-inverted: #f0f6fc;
+  --ui-text-dimmed: #656c76;
+  --ui-text-muted: #9198a1;
+  --ui-text-toned: #d1d7e0;
+  --ui-text: #f0f6fc;
+  --ui-text-highlighted: #ffffff;
+  --ui-text-inverted: #0d1117;
 }
 
 @layer base {

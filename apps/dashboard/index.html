@@ -6,7 +6,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>AI Factory</title>
     <script>
-      // Before the first paint, so that a dark page does not flash white. The key and the values are those of
+      // Before the first paint, so that a dark page does not flash white and a theme does not flash GitHub. The key and the values are those of
       // useColorMode of @vueuse/core, which Nuxt UI uses.
       (function () {
         var mode = null;
@@ -15,6 +15,13 @@
         } catch (e) {}
         var dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         if (dark) document.documentElement.classList.add('dark');
+        // The key and the values of src/composables/useTheme.ts.
+        var theme = null;
+        try {
+          theme = localStorage.getItem('theme-preset');
+        } catch (e) {}
+        document.documentElement.dataset.theme =
+          theme === 'catppuccin' || theme === 'nord' ? theme : 'github';
       })();
     </script>
   </head>

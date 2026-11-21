@@ -355,7 +355,7 @@ const viewTabs = computed(() => [
         v-for="c in replies"
         :id="`reply-${c.id}`"
         :key="c.id"
-        class="flex flex-col gap-1 border border-default bg-default px-2.5 py-1.5"
+        class="flex flex-col gap-1 border border-default bg-default px-2.5 py-1.5 github:rounded-md"
       >
         <div class="truncate font-mono text-xs text-muted">{{ quoteOf(c.blockText) }}</div>
         <div><b>{{ c.author }}</b> (v{{ c.version }}): {{ c.body }}</div>

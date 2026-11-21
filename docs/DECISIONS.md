@@ -290,16 +290,24 @@ Date: 2026-11-21.
 
 Date: 2026-11-21.
 
-- The colors come from the dashboard of the Akamai project: Tailwind zinc for the neutral colors, blue for the actions and the links, green, red, indigo, and violet for an epic. The corners are square (`--ui-radius: 0`).
-- Orange replaces yellow for "needs a person". Reason: yellow text is not legible on white, and a yellow fill looks like a highlighter.
-- In the light theme, the semantic colors of Nuxt UI (`--ui-primary`, `--ui-success` and the others) use the 700 shade, because the 500 shade has less than 4.5:1 contrast on white.
-- The dark theme and the log use Catppuccin Mocha. `style.css` sets the `--ui-*` tokens of the class `dark` to the Catppuccin colors. The log keeps its own `--log-*` colors.
-- The button `UColorModeButton` in the top bar changes the theme. Before the first click, the theme follows `prefers-color-scheme`. After a click, the browser keeps the selected theme in `localStorage` (key `vueuse-color-scheme`, from `@vueuse/core`).
-- A script in `index.html` sets the class `dark` on `<html>` before the first paint. Reason: the Vue code starts after the first paint, so a dark page flashed white.
-- Mermaid diagrams use the selected theme and render again when the theme changes.
+- The dashboard has three themes: Catppuccin (Latte and Mocha), Nord (Snow Storm and Polar Night) and GitHub (Primer light and dark). Each theme has a light and a dark variant. The theme and the color mode are two separate selections.
+- `style.css` sets the `--ui-*` tokens of Nuxt UI for each theme: `<html data-theme="nord">` for the light variant and `<html data-theme="nord" class="dark">` for the dark variant. The components and the YAML editor use only the tokens, so a theme changes all the page.
+- GitHub is the default theme. Its values are on the bare `:root` and `.dark`, so the page has colors before the attribute is set. Reason: its light colors are almost the same as the earlier light colors of the dashboard.
+- Each theme has its own `--log-*` colors. The log is dark in the light variant too.
+- The text colors (`--ui-primary`, `--ui-success`, `--ui-text-muted` and the others) have a minimum contrast of 4.5:1 on `--ui-bg` and on `--ui-bg-muted`. The accents of Latte and Snow Storm are pastel colors with 1.7:1 to 4.1:1 contrast, so `style.css` mixes them with black until they have 4.5:1. Some accents of Polar Night are mixed with white for the same reason. `style.css` gives the original color in a comment.
+- The user menu has the item Theme with the three themes. The browser keeps the selected theme in `localStorage` (key `theme-preset`).
+- Orange replaces yellow for "needs a person". Reason: yellow text is not legible on a light background, and a yellow fill looks like a highlighter.
+- The corners are square (`--ui-radius: 0`) in the Catppuccin and Nord themes.
+- The GitHub theme has the radii of Primer: 6px for a button, an input, a card and an alert, 12px for a modal, a menu and a popover, and a pill for a badge, as the Primer Label. `--ui-radius: 4px` gives 6px for the `rounded-md` of Nuxt UI. The other radii are classes with the variant `github:` in the option `ui` of `vite.config.ts`. `style.css` defines the variant with `@custom-variant`. Reason: the proportions of the Nuxt UI radii are not those of Primer, and a variant keeps the radii of the other themes.
+- In the GitHub theme, a card, a modal, a menu, a popover and an empty state have a 1px border, not the ring of Nuxt UI (`github:ring-0 github:border`). Reason: the ring is a 1px `box-shadow`. When the box has fractional coordinates and the screen scale is 1.6 or 2, Chrome did not draw the straight edges of a rounded shadow, and only the corners showed. Primer also uses a border.
+- The boxes of the dashboard with a border (the status line, the pipeline, the runs, the spec comments, the questions, the story tables) have `github:rounded-md`.
+- Biome parses the Tailwind directives in CSS (`css.parser.tailwindDirectives` in `biome.json`), because `style.css` has `@custom-variant`.
+- The button `UColorModeButton` in the top bar changes the color mode. Before the first click, the color mode follows `prefers-color-scheme`. After a click, the browser keeps the selected color mode in `localStorage` (key `vueuse-color-scheme`, from `@vueuse/core`).
+- A script in `index.html` sets the class `dark` and the attribute `data-theme` on `<html>` before the first paint. Reason: the Vue code starts after the first paint, so a dark page flashed white.
+- Mermaid diagrams use the light or the dark theme of Mermaid by the color mode, and render again when the color mode changes. They do not use the colors of the dashboard theme.
 - The YAML editor on the Settings page takes its colors from the `--ui-*` tokens. Reason: the default colors of CodeMirror are for a white background, and dark blue keys were not legible in the dark theme.
 - The icons are Lucide, the icon set of Nuxt UI, as `i-lucide-*` names.
-- The top bar has the pages Board, Runners, Repositories and Reports (`UNavigationMenu`). A user menu on the right (`UDropdownMenu`) has the user name, Settings (only for an admin), Temporal and Sign out, as the user menu of the Akamai project. With no login (the mode `none` of `/api/me`), the menu has only Settings and Temporal.
+- The top bar has the pages Board, Runners, Repositories and Reports (`UNavigationMenu`). A user menu on the right (`UDropdownMenu`) has the user name, Settings (only for an admin), Temporal, Theme and Sign out, as the user menu of the Akamai project. With no login (the mode `none` of `/api/me`), the menu has only Settings, Temporal and Theme.
 
 ### Dashboard components
 

@@ -40,7 +40,7 @@ const blocking = (r: RunDto) => r.findings.filter((f) => f.severity === 'blockin
     <div
       v-for="r in active"
       :key="r.id"
-      class="flex flex-col gap-1 border px-2.5 py-2"
+      class="flex flex-col gap-1 border px-2.5 py-2 github:rounded-md"
       :class="r.id === selected ? 'border-primary bg-primary/10' : 'border-info bg-info/10'"
     >
       <div class="flex items-center justify-between gap-2">
@@ -74,7 +74,7 @@ const blocking = (r: RunDto) => r.findings.filter((f) => f.severity === 'blockin
         <UButton
           color="neutral"
           variant="ghost"
-          class="w-full flex-col items-stretch gap-0.5 border px-2 py-1.5 text-left font-normal"
+          class="w-full flex-col items-stretch gap-0.5 border px-2 py-1.5 text-left font-normal github:rounded-md"
           :class="r.id === selected ? 'border-primary bg-primary/10' : 'border-transparent'"
           @click="emit('open', r.id)"
         >

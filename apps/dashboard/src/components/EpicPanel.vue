@@ -99,7 +99,7 @@ async function send() {
         Solid arrow: the story starts after the merge of the other story. Dashed arrow: the story waits, because a
         running story changes a common area. Hover a story key to see its areas.
       </p>
-      <UTable :data="epic.stories" :columns="storyColumns" class="border border-default">
+      <UTable :data="epic.stories" :columns="storyColumns" class="border border-default github:rounded-md">
         <template #key-cell="{ row: { original: s } }">
           <UTooltip>
             <span class="font-mono">
@@ -166,7 +166,7 @@ async function send() {
 
     <template v-if="epic.fixStories.length">
       <h3 class="mt-1.5 text-sm font-semibold">Fix and sync stories</h3>
-      <UTable :data="epic.fixStories" :columns="fixColumns" class="border border-default">
+      <UTable :data="epic.fixStories" :columns="fixColumns" class="border border-default github:rounded-md">
         <template #key-cell="{ row: { original: s } }">
           <span class="font-mono">
             <RouterLink v-if="s.taskId" :to="`/tasks/${s.taskId}`" class="text-primary hover:underline">{{

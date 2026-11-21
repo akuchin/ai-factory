@@ -149,7 +149,9 @@ const wallMs = computed(() => {
     <div class="flex flex-wrap items-start gap-4">
       <div class="flex min-w-0 flex-[999_1_640px] flex-col gap-3.5">
         <UAlert v-if="shownError" color="error" variant="subtle" :title="shownError" />
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border border-default bg-default px-3.5 py-2.5">
+        <div
+          class="flex flex-wrap items-center gap-x-4 gap-y-2 border border-default bg-default px-3.5 py-2.5 github:rounded-md"
+        >
           <StateBadge :state="task.state" />
           <b v-if="task.note" :class="statusTone">{{ task.note }}</b>
           <span v-if="task.branch"
@@ -179,7 +181,7 @@ const wallMs = computed(() => {
         <ProblemPanel :task="task" @changed="refresh" />
         <PrReviewPanel :task="task" />
         <SpecReview v-if="task.specVersions.length || task.state === 'spec_running'" :task="task" @changed="refresh" />
-        <UCollapsible v-if="task.pipeline" class="border border-default bg-default px-4 py-3">
+        <UCollapsible v-if="task.pipeline" class="border border-default bg-default px-4 py-3 github:rounded-md">
           <UButton
             color="neutral"
             variant="link"

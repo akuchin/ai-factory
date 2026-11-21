@@ -25,7 +25,7 @@ const STATE_COLOR: Record<SpecCommentState, 'warning' | 'info' | 'success'> = {
 <template>
   <div
     :id="`comment-${comment.id}`"
-    class="mt-1.5 mb-1 ml-3 flex flex-col gap-1 border border-default bg-default px-2.5 py-1.5"
+    class="mt-1.5 mb-1 ml-3 flex flex-col gap-1 border border-default bg-default px-2.5 py-1.5 github:rounded-md"
   >
     <div><b>{{ comment.author }}</b> · <span class="text-muted">{{ time(comment.createdAt) }}</span></div>
     <div class="whitespace-pre-wrap">{{ commentBody(comment, lang) }}</div>

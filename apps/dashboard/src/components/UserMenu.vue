@@ -5,11 +5,13 @@ import { useToast } from '@nuxt/ui/composables';
 import { computed } from 'vue';
 import { api } from '../api';
 import { isAdmin } from '../auth';
+import { THEMES, useTheme } from '../composables/useTheme';
 import { errorText } from '../format';
 
 const props = defineProps<{ me: MeDto | null; temporalUi: string | null }>();
 
 const toast = useToast();
+const { theme, setTheme } = useTheme();
 const user = computed(() => (props.me?.mode === 'oidc' ? props.me.user : null));
 
 async function logout() {
@@ -40,7 +42,17 @@ const items = computed<DropdownMenuItem[][]>(() => {
       target: '_blank',
     });
   }
-  if (links.length) groups.push(links);
+  links.push({
+    label: 'Theme',
+    icon: 'i-lucide-palette',
+    children: THEMES.map((t) => ({
+      label: t.label,
+      type: 'checkbox' as const,
+      checked: theme.value === t.id,
+      onSelect: () => setTheme(t.id),
+    })),
+  });
+  groups.push(links);
   if (user.value) groups.push([{ label: 'Sign out', icon: 'i-lucide-log-out', onSelect: logout }]);
   return groups;
 });

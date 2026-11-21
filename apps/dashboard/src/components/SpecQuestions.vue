@@ -61,7 +61,10 @@ const answerText = (a: SpecAnswer, options: string[]) =>
 </script>
 
 <template>
-  <div v-if="questions.length" class="flex flex-col gap-2 border border-warning bg-warning/10 px-3 py-2">
+  <div
+    v-if="questions.length"
+    class="flex flex-col gap-2 border border-warning bg-warning/10 px-3 py-2 github:rounded-md"
+  >
     <h3 class="text-[13px] font-semibold text-highlighted">Open questions of v{{ spec.version }}</h3>
     <p v-if="editable" class="text-xs text-muted">
       The spec follows the recommended options (★). Change an option only if it is wrong.
