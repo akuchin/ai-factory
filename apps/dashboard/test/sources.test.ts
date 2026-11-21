@@ -62,7 +62,7 @@ describe('dashboard sources', () => {
 
   it('shows the Settings link only to admins', () => {
     const menu = vue.find((f) => f.name.endsWith('UserMenu.vue'))!;
-    expect(menu.text).toMatch(/<RouterLink v-if="isAdmin\(me\)" to="\/settings"/);
+    expect(menu.text).toMatch(/if \(isAdmin\(props\.me\)\) links\.push\(\{ label: 'Settings'/);
   });
 
   it('loads codemirror with a dynamic import only', () => {

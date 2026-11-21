@@ -2,11 +2,12 @@
 import { ref, watchEffect } from 'vue';
 import { errorText } from '../format';
 import { mermaidSource, renderMarkdown, renderMermaid } from '../markdown';
-import { theme } from '../theme';
+import { useDark } from '@vueuse/core';
 
 /** A Mermaid block shows as a diagram, and also as source if the diagram is not correct. */
 const props = defineProps<{ text: string; mermaid?: boolean }>();
 
+const dark = useDark();
 const html = ref('');
 const error = ref<string | null>(null);
 
@@ -18,7 +19,7 @@ watchEffect(async () => {
   }
   const source = mermaidSource(props.text);
   try {
-    html.value = await renderMermaid(source, theme.value);
+    html.value = await renderMermaid(source, dark.value);
   } catch (e) {
     // Mermaid leaves an error element in the page after a failed render.
     document.querySelectorAll('[id^="dmmd-"]').forEach((el) => {
@@ -31,83 +32,121 @@ watchEffect(async () => {
 </script>
 
 <template>
-  <div v-if="error" class="mermaid-error">
-    <div class="badge bad">The diagram is not correct</div>
-    <pre>{{ mermaidSource(text) }}</pre>
-    <pre class="msg">{{ error }}</pre>
+  <div v-if="error" class="flex flex-col gap-1.5">
+    <UBadge color="error" variant="subtle" label="The diagram is not correct" class="self-start" />
+    <pre class="bg-elevated p-2 font-mono text-[12.5px] whitespace-pre-wrap">{{ mermaidSource(text) }}</pre>
+    <pre class="bg-error/10 p-2 font-mono text-[12.5px] whitespace-pre-wrap text-error">{{ error }}</pre>
   </div>
-  <div v-else class="md" :class="{ diagram: mermaid }" v-html="html"></div>
+  <div v-else-if="mermaid" class="diagram overflow-x-auto text-center" v-html="html"></div>
+  <div v-else class="md min-w-0 wrap-break-word" v-html="html"></div>
 </template>
 
 <style scoped>
-.md :deep(p),
-.md :deep(ul),
-.md :deep(ol),
-.md :deep(table),
-.md :deep(pre),
-.md :deep(blockquote) {
-  margin: 0;
+/* Tailwind preflight removes all default styles of the elements, and the app has no typography plugin. */
+.md :deep(:where(p, ul, ol, pre, table, blockquote, hr, h1, h2, h3, h4, h5, h6)) {
+  margin: 0.5em 0;
+}
+.md > :deep(:first-child) {
+  margin-top: 0;
+}
+.md > :deep(:last-child) {
+  margin-bottom: 0;
+}
+.md :deep(:where(h1, h2, h3, h4, h5, h6)) {
+  color: var(--ui-text-highlighted);
+  font-weight: 600;
+  line-height: 1.3;
 }
 .md :deep(h1) {
   font-size: 20px;
-  margin: 4px 0;
+  margin-top: 0.6em;
 }
 .md :deep(h2) {
   font-size: 16px;
-  margin: 6px 0 2px;
+  margin-top: 0.75em;
 }
 .md :deep(h3) {
   font-size: 14px;
-  margin: 4px 0 2px;
 }
-.md :deep(pre) {
-  background: var(--surface-2);
-  padding: 8px 10px;
-  border-radius: var(--radius);
-  overflow: auto;
-  font-size: 12.5px;
+.md :deep(:where(h4, h5, h6)) {
+  font-size: 13px;
+}
+.md :deep(strong) {
+  color: var(--ui-text-highlighted);
+  font-weight: 600;
+}
+.md :deep(a) {
+  color: var(--ui-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md :deep(ul) {
+  list-style: disc;
+  padding-left: 1.5em;
+}
+.md :deep(ul ul) {
+  list-style: circle;
+}
+.md :deep(ol) {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.md :deep(li) {
+  margin: 0.15em 0;
+}
+.md :deep(li::marker) {
+  color: var(--ui-text-muted);
+}
+.md :deep(li > :where(ul, ol, p)) {
+  margin: 0.15em 0;
 }
 .md :deep(code) {
-  background: var(--surface-2);
-  padding: 0 3px;
-  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--ui-bg-elevated);
+  padding: 0.1em 0.3em;
+}
+.md :deep(pre) {
+  background: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border-muted);
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 .md :deep(pre code) {
   background: none;
   padding: 0;
+  font-size: inherit;
 }
 .md :deep(blockquote) {
-  border-left: 3px solid var(--border);
+  border-left: 3px solid var(--ui-border-accented);
   padding-left: 10px;
-  color: var(--muted);
+  color: var(--ui-text-muted);
 }
-.md :deep(th),
-.md :deep(td) {
-  padding: 4px 8px;
-  border: 1px solid var(--border);
+.md :deep(hr) {
+  border-top: 1px solid var(--ui-border);
 }
-.md :deep(ul),
-.md :deep(ol) {
-  padding-left: 22px;
-}
-.diagram {
+.md :deep(table) {
+  display: block;
+  max-width: 100%;
   overflow-x: auto;
-  text-align: center;
+  border-collapse: collapse;
+}
+.md :deep(:where(th, td)) {
+  padding: 4px 8px;
+  border: 1px solid var(--ui-border);
+  text-align: left;
+  vertical-align: top;
+}
+.md :deep(th) {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
+  font-weight: 600;
 }
 .diagram :deep(svg) {
+  display: inline-block;
   max-width: 100%;
   height: auto;
-}
-.mermaid-error pre {
-  white-space: pre-wrap;
-  font-size: 12.5px;
-  margin: 6px 0 0;
-  background: var(--surface-2);
-  padding: 8px;
-  border-radius: var(--radius);
-}
-.mermaid-error .msg {
-  color: var(--bad);
-  background: var(--bad-soft);
 }
 </style>

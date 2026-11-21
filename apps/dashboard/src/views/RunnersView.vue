@@ -1,14 +1,23 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import type { TableColumn } from '@nuxt/ui';
 import type { RunnerDto } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
-import { ago, powerBadgeClass } from '../format';
+import { ago, powerColor } from '../format';
+
+type ActiveRun = RunnerDto['activeRuns'][number];
 
 const runners = ref<RunnerDto[]>([]);
 const { error, load } = useAsyncAction();
 const now = useNow(10000);
+
+const runColumns: TableColumn<ActiveRun>[] = [
+  { accessorKey: 'taskId', header: 'Task' },
+  { accessorKey: 'step', header: 'Step' },
+  { accessorKey: 'runId', header: 'Run' },
+];
 
 const refresh = () =>
   load(async () => {
@@ -20,81 +29,47 @@ watch(now, () => void refresh());
 </script>
 
 <template>
-  <div class="page-head">
-    <h1>Runners</h1>
-    <span class="sub">A runner executes agent runs. One run uses one slot.</span>
+  <div class="mb-4 flex flex-wrap items-baseline justify-between gap-3">
+    <h1 class="text-xl font-semibold">Runners</h1>
+    <span class="text-muted">A runner executes agent runs. One run uses one slot.</span>
   </div>
-  <p v-if="error" class="error-box">{{ error }}</p>
-  <div class="list">
-    <section v-for="r in runners" :key="r.name" class="card runner">
-      <div class="head">
-        <h2>{{ r.name }}</h2>
-        <span class="badge" :class="r.state === 'online' ? 'ok' : 'bad'"><span class="dot"></span>{{ r.state }}</span>
-        <span v-if="r.power" class="badge" :class="powerBadgeClass(r.power.state)"
-          ><span class="dot"></span>{{ r.power.state }}</span
-        >
+  <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" />
+  <div class="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3">
+    <UCard v-for="r in runners" :key="r.name" :ui="{ body: 'flex flex-col gap-2.5 sm:p-4' }">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-[15px] font-semibold">{{ r.name }}</span>
+        <UBadge :color="r.state === 'online' ? 'success' : 'error'" variant="subtle" :label="r.state" />
+        <UBadge v-if="r.power" :color="powerColor(r.power.state)" variant="subtle" :label="r.power.state" />
       </div>
-      <div v-if="r.power" class="sub">
+      <div v-if="r.power" class="text-muted">
         last start {{ ago(r.power.lastStartedAt, now) }} · last stop {{ ago(r.power.lastStoppedAt, now) }}
       </div>
-      <div class="sub tags">
+      <div class="flex flex-wrap items-center gap-1.5 text-muted">
         labels
-        <span v-for="l in new Set([r.name, ...r.labels])" :key="l" class="badge">{{ l }}</span>
+        <UBadge v-for="l in new Set([r.name, ...r.labels])" :key="l" color="neutral" variant="soft" :label="l" />
       </div>
-      <div class="sub">
+      <div class="text-muted">
         type <code>{{ r.type }}</code> · host <code>{{ r.host }}</code> · last seen {{ ago(r.lastSeenAt, now) }}
       </div>
-      <div class="slots" :aria-label="`${r.busy} of ${r.slots} slots busy`">
-        <span v-for="i in r.slots" :key="i" class="slot" :class="{ busy: i <= r.busy }"></span>
-        <span class="sub">{{ r.busy }} / {{ r.slots }} slots busy</span>
+      <div class="flex items-center gap-3" :aria-label="`${r.busy} of ${r.slots} slots busy`">
+        <UProgress :model-value="r.busy" :max="r.slots" size="sm" class="w-32" />
+        <span class="text-muted">{{ r.busy }} / {{ r.slots }} slots busy</span>
       </div>
-      <table v-if="r.activeRuns.length">
-        <thead>
-          <tr>
-            <th>Task</th>
-            <th>Step</th>
-            <th>Run</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="a in r.activeRuns" :key="a.runId">
-            <td><RouterLink :to="`/tasks/${a.taskId}`">task {{ a.taskId }}</RouterLink></td>
-            <td>{{ a.step }}</td>
-            <td class="mono sub">{{ a.runId.slice(0, 8) }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <div v-else class="sub">No active runs.</div>
-    </section>
-    <div v-if="runners.length === 0" class="empty card">No runners in factory.yaml.</div>
+      <UTable v-if="r.activeRuns.length" :data="r.activeRuns" :columns="runColumns">
+        <template #taskId-cell="{ row }">
+          <RouterLink :to="`/tasks/${row.original.taskId}`">task {{ row.original.taskId }}</RouterLink>
+        </template>
+        <template #runId-cell="{ row }">
+          <span class="font-mono text-muted">{{ row.original.runId.slice(0, 8) }}</span>
+        </template>
+      </UTable>
+      <div v-else class="text-muted">No active runs.</div>
+    </UCard>
   </div>
+  <UEmpty
+    v-if="runners.length === 0"
+    icon="i-lucide-server-off"
+    title="No runners in factory.yaml."
+    variant="outline"
+  />
 </template>
-
-<style scoped>
-.list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 12px;
-}
-.runner {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.slots {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.slot {
-  width: 22px;
-  height: 10px;
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-}
-.slot.busy {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-</style>

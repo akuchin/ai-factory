@@ -8,7 +8,7 @@ const chip = computed(() => epicChip(epicSummary(props.all)));
 </script>
 
 <template>
-  <span class="badge epic-chip"
-    >{{ chip.text }}<template v-if="chip.needYou"> · <b class="warn-text">{{ chip.needYou }}</b></template></span
+  <UBadge color="secondary" variant="subtle" class="whitespace-nowrap"
+    >{{ chip.text }}<template v-if="chip.needYou"> · <b class="text-warning">{{ chip.needYou }}</b></template></UBadge
   >
 </template>

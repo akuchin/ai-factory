@@ -25,15 +25,17 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="card">
-    <h1>Log in to AI Factory</h1>
-    <p v-if="loggedOut" class="sub">You logged out.</p>
-    <p v-if="error" class="error-box">{{ error }}</p>
+  <UCard class="mx-auto mt-12 max-w-md" :ui="{ body: 'flex flex-col gap-3' }">
+    <h1 class="text-xl font-semibold">Log in to AI Factory</h1>
+    <p v-if="loggedOut" class="text-muted">You logged out.</p>
+    <UAlert v-if="error" color="error" variant="subtle" :title="error" />
     <template v-else-if="providers">
-      <p v-if="providers.length === 0">The factory has no login. <RouterLink to="/">Open the board.</RouterLink></p>
-      <div v-else class="actions">
-        <a v-for="p in providers" :key="p.id" :href="href(p.id)" class="button primary">{{ p.name }}</a>
+      <p v-if="providers.length === 0">
+        The factory has no login. <RouterLink to="/" class="text-primary hover:underline">Open the board.</RouterLink>
+      </p>
+      <div v-else class="flex flex-wrap gap-2">
+        <UButton v-for="p in providers" :key="p.id" :href="href(p.id)" :label="p.name" icon="i-lucide-log-in" />
       </div>
     </template>
-  </section>
+  </UCard>
 </template>

@@ -56,13 +56,11 @@ const refresh = () =>
 useChanges(['tasks'], refresh);
 watch(() => props.id, refresh);
 
+const confirmCancel = ref(false);
+
 async function act(action: 'stop' | 'retry' | 'cancel' | 'resolveConflicts') {
   if (!task.value) return;
-  if (
-    action === 'cancel' &&
-    !window.confirm('Cancel the task? The current run stops, and the task cannot continue. The branch stays.')
-  )
-    return;
+  confirmCancel.value = false;
   const id = task.value.id;
   const ok = await run(() => {
     if (action === 'stop') return api.stop(id);
@@ -93,8 +91,8 @@ const statusTone = computed(() => {
   const t = task.value;
   if (!t) return '';
   const label = TASK_STATE_INFO[t.state].label;
-  if (label === 'factory-needs-you') return 'warn';
-  if (label === 'factory-failed') return 'bad';
+  if (label === 'factory-needs-you') return 'text-warning';
+  if (label === 'factory-failed') return 'text-error';
   return '';
 });
 const activeStories = computed(() =>
@@ -122,123 +120,141 @@ const wallMs = computed(() => {
 </script>
 
 <template>
-  <p v-if="error" class="error-box">{{ error }}</p>
+  <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" />
   <template v-if="task">
-    <div class="page-head">
-      <div>
-        <div class="sub mono">
-          <RouterLink to="/">Board</RouterLink> /
-          <a :href="task.issueUrl" target="_blank" rel="noopener"
-            >{{ task.repo }}#{{ task.issueNumber }}<template v-if="task.story"> (epic issue)</template></a
-          >
-          <span v-if="task.kind === 'epic'" class="badge accent">epic</span>
-          <span v-if="task.prConflictBase" class="badge bad">Conflict with {{ task.prConflictBase }}</span>
-        </div>
-        <h1>{{ task.title }}</h1>
-        <p v-if="task.story" class="sub story-of">
-          Story <code>{{ task.story.key }}</code> of epic
-          <RouterLink :to="`/tasks/${task.story.epicTaskId}#epic`">{{
-            task.story.epicTitle || `#${task.issueNumber}`
-          }}</RouterLink>
-          · base branch <code>{{ task.story.baseBranch }}</code>
-        </p>
+    <div class="mb-4">
+      <div class="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted">
+        <RouterLink to="/" class="text-primary hover:underline">Board</RouterLink> /
+        <a :href="task.issueUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
+          >{{ task.repo }}#{{ task.issueNumber }}<template v-if="task.story"> (epic issue)</template></a
+        >
+        <UBadge v-if="task.kind === 'epic'" color="secondary" variant="subtle" label="epic" />
+        <UBadge
+          v-if="task.prConflictBase"
+          color="error"
+          variant="subtle"
+          :label="`Conflict with ${task.prConflictBase}`"
+        />
       </div>
+      <h1 class="text-xl font-semibold text-highlighted">{{ task.title }}</h1>
+      <p v-if="task.story" class="mt-0.5 text-muted">
+        Story <code>{{ task.story.key }}</code> of epic
+        <RouterLink :to="`/tasks/${task.story.epicTaskId}#epic`" class="text-primary hover:underline">{{
+          task.story.epicTitle || `#${task.issueNumber}`
+        }}</RouterLink>
+        · base branch <code>{{ task.story.baseBranch }}</code>
+      </p>
     </div>
 
-    <div class="task-layout">
-      <div class="task-main">
-        <p v-if="shownError" class="error-box">{{ shownError }}</p>
-        <p class="card status-line" :class="statusTone">
+    <div class="flex flex-wrap items-start gap-4">
+      <div class="flex min-w-0 flex-[999_1_640px] flex-col gap-3.5">
+        <UAlert v-if="shownError" color="error" variant="subtle" :title="shownError" />
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border border-default bg-default px-3.5 py-2.5">
           <StateBadge :state="task.state" />
-          <b v-if="task.note" class="status-note">{{ task.note }}</b>
+          <b v-if="task.note" :class="statusTone">{{ task.note }}</b>
           <span v-if="task.branch"
             >Branch <code>{{ task.branch }}</code
             ><template v-if="task.headSha"> at <code>{{ shortSha(task.headSha) }}</code></template></span
           >
-          <a v-if="task.prUrl" :href="task.prUrl" target="_blank" rel="noopener">Pull request #{{ task.prNumber }} ↗</a>
-          <span v-else-if="task.branch && !task.withPrs.length" class="sub small"
+          <a v-if="task.prUrl" :href="task.prUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
+            >Pull request #{{ task.prNumber }} ↗</a
+          >
+          <span v-else-if="task.branch && !task.withPrs.length" class="text-xs text-muted"
             >No PR yet. The branch stays in the factory until the PR step.</span
           >
           <span v-for="w in task.withRepos" :key="w.repo">
             <code>{{ w.repo }}</code> at <code>{{ shortSha(w.headSha) }}</code>
-            <a v-if="w.prUrl" :href="w.prUrl" target="_blank" rel="noopener">PR #{{ w.prNumber }} ↗</a>
+            <a v-if="w.prUrl" :href="w.prUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
+              >PR #{{ w.prNumber }} ↗</a
+            >
           </span>
-          <span v-if="!task.labelPresent" class="badge warn"
-            >The issue no longer has the label. The task continues.</span
-          >
-        </p>
+          <UBadge
+            v-if="!task.labelPresent"
+            color="warning"
+            variant="subtle"
+            label="The issue no longer has the label. The task continues."
+          />
+        </div>
         <EpicPanel v-if="task.epic" :task="task" :epic="task.epic" @changed="refresh" />
         <ProblemPanel :task="task" @changed="refresh" />
         <PrReviewPanel :task="task" />
         <SpecReview v-if="task.specVersions.length || task.state === 'spec_running'" :task="task" @changed="refresh" />
-        <details v-if="task.pipeline" class="card pipeline">
-          <summary>Pipeline <span class="sub small">from {{ task.pipeline.source }}</span></summary>
-          <table>
-            <tbody>
-              <tr>
-                <th>Spec approval</th>
-                <td>{{ task.pipeline.specApproval }}</td>
-              </tr>
-              <tr>
-                <th>Spec path</th>
-                <td><code>{{ task.pipeline.specPath }}</code></td>
-              </tr>
-              <tr>
-                <th>Prepare</th>
-                <td>
-                  {{
-                    task.pipeline.prepare
-                      ? `${task.pipeline.prepare.source}, limit ${task.pipeline.prepare.maxSeconds} s`
-                      : 'none'
-                  }}
-                </td>
-              </tr>
-              <tr>
-                <th>Check</th>
-                <td>
-                  {{
-                    task.pipeline.check
-                      ? `${task.pipeline.check.source}, limit ${task.pipeline.check.maxSeconds} s`
-                      : 'none: the factory uses the result of the agent'
-                  }}
-                </td>
-              </tr>
-              <tr>
-                <th>Limits</th>
-                <td>
-                  {{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes ·
-                  {{ task.pipeline.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds }} PR rounds · a closed PR waits
-                  {{ task.pipeline.prClosedDays ?? LEGACY_PIPELINE.prClosedDays }} days
-                </td>
-              </tr>
-              <tr v-for="s in [task.pipeline.spec, task.pipeline.code, ...task.pipeline.checks]" :key="s.name">
-                <th>Step {{ s.name }}</th>
-                <td>
-                  {{ s.agent }}<template v-if="s.model"> · model {{ s.model }}</template> ·
-                  {{ Math.round(s.maxSeconds / 60) }} min · ${{ s.maxCostUsd }}
-                  <span v-if="s.instructions" class="badge accent">own instructions</span>
-                  <span v-if="s.extraInstructions" class="badge">extra instructions</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </details>
-        <p class="sub small footer">
+        <UCollapsible v-if="task.pipeline" class="border border-default bg-default px-4 py-3">
+          <UButton
+            color="neutral"
+            variant="link"
+            trailing-icon="i-lucide-chevron-down"
+            class="group p-0 font-semibold text-default"
+            :ui="{ trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform' }"
+          >
+            Pipeline <span class="text-xs font-normal text-muted">from {{ task.pipeline.source }}</span>
+          </UButton>
+          <template #content>
+            <dl class="mt-2 grid grid-cols-[160px_1fr] [&>*]:border-b [&>*]:border-default [&>*]:px-2.5 [&>*]:py-2">
+              <dt class="text-xs font-semibold text-muted">Spec approval</dt>
+              <dd>{{ task.pipeline.specApproval }}</dd>
+              <dt class="text-xs font-semibold text-muted">Spec path</dt>
+              <dd><code>{{ task.pipeline.specPath }}</code></dd>
+              <dt class="text-xs font-semibold text-muted">Prepare</dt>
+              <dd>
+                {{
+                  task.pipeline.prepare
+                    ? `${task.pipeline.prepare.source}, limit ${task.pipeline.prepare.maxSeconds} s`
+                    : 'none'
+                }}
+              </dd>
+              <dt class="text-xs font-semibold text-muted">Check</dt>
+              <dd>
+                {{
+                  task.pipeline.check
+                    ? `${task.pipeline.check.source}, limit ${task.pipeline.check.maxSeconds} s`
+                    : 'none: the factory uses the result of the agent'
+                }}
+              </dd>
+              <dt class="text-xs font-semibold text-muted">Limits</dt>
+              <dd>
+                {{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes ·
+                {{ task.pipeline.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds }} PR rounds · a closed PR waits
+                {{ task.pipeline.prClosedDays ?? LEGACY_PIPELINE.prClosedDays }} days
+              </dd>
+              <template v-for="s in [task.pipeline.spec, task.pipeline.code, ...task.pipeline.checks]" :key="s.name">
+                <dt class="text-xs font-semibold text-muted">Step {{ s.name }}</dt>
+                <dd class="flex flex-wrap items-center gap-1.5">
+                  <span
+                    >{{ s.agent }}<template v-if="s.model"> · model {{ s.model }}</template> ·
+                    {{ Math.round(s.maxSeconds / 60) }} min · ${{ s.maxCostUsd }}</span
+                  >
+                  <UBadge v-if="s.instructions" color="primary" variant="subtle" label="own instructions" />
+                  <UBadge v-if="s.extraInstructions" color="neutral" variant="subtle" label="extra instructions" />
+                </dd>
+              </template>
+            </dl>
+          </template>
+        </UCollapsible>
+        <p class="text-xs text-muted">
           Workflow <code>{{ task.workflowId }}</code>
           <template v-if="temporalLink">
-            · <a :href="temporalLink" target="_blank" rel="noopener">open in Temporal UI ↗</a></template
+            ·
+            <a :href="temporalLink" target="_blank" rel="noopener" class="text-primary hover:underline"
+              >open in Temporal UI ↗</a
+            ></template
           >
         </p>
       </div>
 
-      <aside class="task-side" aria-label="Status and runs">
-        <section class="card status">
-          <div class="status-top">
+      <aside
+        class="flex flex-[1_1_300px] flex-col gap-3.5 max-[960px]:order-first min-[960px]:sticky min-[960px]:top-4 min-[960px]:max-h-[calc(100vh-32px)] min-[960px]:max-w-[360px] min-[960px]:overflow-auto"
+        aria-label="Status and runs"
+      >
+        <UCard :ui="{ body: 'flex flex-col gap-2.5 p-4 sm:p-4' }">
+          <div class="flex items-center justify-between gap-2">
             <StateBadge :state="task.state" />
-            <code class="sub small">{{ TASK_STATE_INFO[task.state].label }}</code>
+            <code class="text-xs text-muted">{{ TASK_STATE_INFO[task.state].label }}</code>
           </div>
-          <p v-if="activeRun?.waitingFor" class="small status-waiting">{{ activeRun.waitingFor }}</p>
-          <dl>
+          <p v-if="activeRun?.waitingFor" class="text-xs">{{ activeRun.waitingFor }}</p>
+          <dl
+            class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px] [&_dd]:text-right [&_dd]:tabular-nums [&_dt]:text-muted"
+          >
             <dt>Step</dt>
             <dd>
               {{ task.step ?? '—' }} · <template v-if="task.prRound">PR round {{ task.prRound }} · </template>fix round
@@ -252,164 +268,86 @@ const wallMs = computed(() => {
             </dd>
             <dt>Tokens</dt>
             <dd>{{ tokens(task.inputTokens) }} in · {{ tokens(task.outputTokens) }} out</dd>
-            <dt title="The sum of the runs / the time from the start of the task">Agent / wall</dt>
+            <UTooltip text="The sum of the runs / the time from the start of the task">
+              <dt class="cursor-help underline decoration-dotted">Agent / wall</dt>
+            </UTooltip>
             <dd>{{ duration(workMs) }} / {{ duration(wallMs) }}</dd>
           </dl>
-          <div v-if="approver && (canStop || canRetry || canCancel || canResolveConflicts)" class="status-actions">
-            <button v-if="canStop" class="danger" :disabled="busy" @click="act('stop')">Stop</button>
-            <button v-if="canRetry" class="primary" :disabled="busy" @click="act('retry')">Retry</button>
-            <button v-if="canResolveConflicts" class="primary" :disabled="busy" @click="act('resolveConflicts')">
-              Resolve conflicts
-            </button>
-            <button v-if="canCancel" class="danger" :disabled="busy" @click="act('cancel')">Cancel</button>
+          <div
+            v-if="approver && (canStop || canRetry || canCancel || canResolveConflicts)"
+            class="flex flex-wrap gap-1.5"
+          >
+            <UButton
+              v-if="canStop"
+              color="error"
+              variant="outline"
+              icon="i-lucide-square"
+              label="Stop"
+              class="flex-1 justify-center"
+              :disabled="busy"
+              @click="act('stop')"
+            />
+            <UButton
+              v-if="canRetry"
+              icon="i-lucide-rotate-ccw"
+              label="Retry"
+              class="flex-1 justify-center"
+              :disabled="busy"
+              @click="act('retry')"
+            />
+            <UButton
+              v-if="canResolveConflicts"
+              icon="i-lucide-git-merge"
+              label="Resolve conflicts"
+              class="flex-1 justify-center"
+              :disabled="busy"
+              @click="act('resolveConflicts')"
+            />
+            <UButton
+              v-if="canCancel"
+              color="error"
+              variant="outline"
+              icon="i-lucide-x"
+              label="Cancel"
+              class="flex-1 justify-center"
+              :disabled="busy"
+              @click="confirmCancel = true"
+            />
           </div>
-        </section>
+        </UCard>
 
-        <section v-if="activeStories.length" class="card stories">
-          <h2>Stories at work</h2>
+        <UCard v-if="activeStories.length" :ui="{ body: 'flex flex-col gap-1.5 p-4 sm:p-4' }">
+          <h2 class="text-[15px] font-semibold text-highlighted">Stories at work</h2>
           <RouterLink
             v-for="s in activeStories"
             :key="s.key"
             :to="s.taskId ? `/tasks/${s.taskId}` : '#epic'"
-            class="story"
+            class="flex flex-col gap-0.5 px-2 py-1.5 hover:bg-elevated"
           >
-            <span class="story-top"><code>{{ s.key }}</code> <StateBadge v-if="s.state" :state="s.state" /></span>
-            <span class="sub small">{{ s.title }} · {{ cost(s.costUsd) }}</span>
+            <span class="flex items-center justify-between gap-2"
+              ><code>{{ s.key }}</code> <StateBadge v-if="s.state" :state="s.state" /></span
+            >
+            <span class="text-xs text-muted">{{ s.title }} · {{ cost(s.costUsd) }}</span>
           </RouterLink>
-        </section>
+        </UCard>
 
         <RunList :runs="task.runs" :selected="selectedRun" @open="openLog" />
       </aside>
     </div>
 
-    <LogDrawer v-if="openRun" :run="openRun" @close="closeLog" @usage="(u) => (liveUsage = u)" />
+    <UModal
+      v-model:open="confirmCancel"
+      title="Cancel the task?"
+      description="The current run stops, and the task cannot continue. The branch stays."
+    >
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="outline" label="Keep the task" @click="confirmCancel = false" />
+          <UButton color="error" label="Cancel the task" :disabled="busy" @click="act('cancel')" />
+        </div>
+      </template>
+    </UModal>
+
+    <LogDrawer :run="openRun" @close="closeLog" @usage="(u) => (liveUsage = u)" />
   </template>
 </template>
-
-<style scoped>
-.story-of {
-  margin: 2px 0 0;
-}
-.task-layout {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  align-items: flex-start;
-}
-.task-main {
-  flex: 999 1 640px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.task-main > * {
-  margin: 0;
-}
-.task-side {
-  flex: 1 1 300px;
-  max-width: 360px;
-  position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px);
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.status-line {
-  display: flex;
-  gap: 8px 16px;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-}
-.status-line.warn .status-note {
-  color: var(--warn);
-}
-.status-line.bad .status-note {
-  color: var(--bad);
-}
-.status {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.status-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.status-waiting {
-  margin: 0;
-}
-.status dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 12px;
-  margin: 0;
-  font-size: 13px;
-}
-.status dt {
-  color: var(--muted);
-}
-.status dd {
-  margin: 0;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.status-actions {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.status-actions button {
-  flex: 1;
-}
-.stories {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.stories h2 {
-  margin: 0;
-  font-size: 15px;
-}
-.story {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px;
-  border-radius: var(--radius);
-  color: inherit;
-}
-.story:hover {
-  background: var(--surface-2);
-  text-decoration: none;
-}
-.story-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.pipeline summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-.pipeline table {
-  margin-top: 8px;
-}
-.pipeline th {
-  width: 160px;
-}
-@media (max-width: 960px) {
-  .task-side {
-    order: -1;
-    max-width: none;
-    position: static;
-    max-height: none;
-  }
-}
-</style>

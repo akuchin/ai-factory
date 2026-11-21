@@ -30,7 +30,12 @@ watch(
 const answerOf = (id: string): SpecAnswer | undefined => props.spec.answers.find((a) => a.questionId === id);
 const questions = computed(() => props.spec.questions ?? []);
 const rows = computed(() =>
-  questions.value.map((q) => ({ q, f: form[q.id] ?? { choice: q.recommended, text: '' }, a: answerOf(q.id) })),
+  questions.value.map((q) => ({
+    q,
+    f: form[q.id] ?? { choice: q.recommended, text: '' },
+    a: answerOf(q.id),
+    items: [...q.options.map((o, i) => ({ label: tr(o), value: i })), { label: 'My own answer', value: -1 }],
+  })),
 );
 
 const missingOwn = computed(() => questions.value.some((q) => form[q.id]?.choice === -1 && !form[q.id]?.text.trim()));
@@ -56,45 +61,48 @@ const answerText = (a: SpecAnswer, options: string[]) =>
 </script>
 
 <template>
-  <div v-if="questions.length" class="questions">
-    <h3>Open questions of v{{ spec.version }}</h3>
-    <p v-if="editable" class="sub small">
+  <div v-if="questions.length" class="flex flex-col gap-2 border border-warning bg-warning/10 px-3 py-2">
+    <h3 class="text-[13px] font-semibold text-highlighted">Open questions of v{{ spec.version }}</h3>
+    <p v-if="editable" class="text-xs text-muted">
       The spec follows the recommended options (★). Change an option only if it is wrong.
     </p>
-    <div v-for="{ q, f, a } in rows" :key="q.id" class="question">
-      <div class="q-text">{{ tr(q.question) }}</div>
+    <div v-for="{ q, f, a, items } in rows" :key="q.id" class="flex flex-col gap-1">
+      <div class="font-semibold">{{ tr(q.question) }}</div>
       <template v-if="editable">
-        <label v-for="(o, i) in q.options" :key="i" class="option">
-          <input v-model="f.choice" type="radio" :name="`q-${q.id}`" :value="i" :disabled="busy">
-          <span>{{ tr(o) }}</span><span v-if="i === q.recommended" class="star" title="Recommended"> ★</span>
-        </label>
-        <label class="option">
-          <input v-model="f.choice" type="radio" :name="`q-${q.id}`" :value="-1" :disabled="busy">
-          <span>My own answer</span>
-        </label>
-        <textarea
+        <URadioGroup v-model="f.choice" :items="items" :disabled="busy" :name="`q-${q.id}`" size="sm">
+          <template #label="{ item }">
+            {{ item.label }}
+            <UTooltip v-if="item.value === q.recommended" text="Recommended">
+              <span class="text-warning">★</span>
+            </UTooltip>
+          </template>
+        </URadioGroup>
+        <UTextarea
           v-if="f.choice === -1"
           v-model="f.text"
-          rows="2"
+          :rows="2"
           placeholder="Your answer"
           :disabled="busy"
-        ></textarea>
+          class="w-full"
+        />
       </template>
-      <div v-else class="answer">
+      <div v-else class="text-muted">
         <template v-if="a">
           ↳ <b>{{ answerText(a, q.options) }}</b>
-          <span class="sub small">
+          <span class="ml-1 text-xs">
             {{ a.by === 'default' ? '(no answer in time: the recommended option)' : '(a person)' }}
           </span>
         </template>
-        <span v-else class="sub small">No answer. Recommended: {{ tr(q.options[q.recommended] ?? '') }}</span>
+        <span v-else class="text-xs">No answer. Recommended: {{ tr(q.options[q.recommended] ?? '') }}</span>
       </div>
     </div>
-    <div v-if="editable" class="row">
-      <button class="primary" :disabled="busy || missingOwn" @click="send">
-        {{ allRecommended ? `Accept the answers and approve v${spec.version}` : 'Send the answers' }}
-      </button>
-      <span class="sub small">
+    <div v-if="editable" class="flex flex-wrap items-center gap-2">
+      <UButton
+        :disabled="busy || missingOwn"
+        :label="allRecommended ? `Accept the answers and approve v${spec.version}` : 'Send the answers'"
+        @click="send"
+      />
+      <span class="text-xs text-muted">
         {{
           allRecommended
             ? 'The spec already follows these answers. Open comments start a revision instead.'
@@ -104,40 +112,3 @@ const answerText = (a: SpecAnswer, options: string[]) =>
     </div>
   </div>
 </template>
-
-<style scoped>
-.questions {
-  border: 1px solid var(--warn);
-  background: var(--warn-soft);
-  border-radius: var(--radius);
-  padding: 8px 12px;
-  margin: 0 0 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.questions h3 {
-  font-size: 13px;
-  margin: 0;
-}
-.question {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.q-text {
-  font-weight: 600;
-}
-.option {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  cursor: pointer;
-}
-.star {
-  color: var(--warn);
-}
-.answer {
-  color: var(--muted);
-}
-</style>

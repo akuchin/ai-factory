@@ -23,87 +23,84 @@ async function recheck() {
   if (await run(() => api.recheck())) await refresh();
 }
 
-const ICON: Record<CheckStatus, string> = { ok: '✓', fail: '✗', note: 'i', unknown: '?' };
-const TONE: Record<CheckStatus, string> = { ok: 'ok', fail: 'bad', note: 'info', unknown: '' };
+const ICON: Record<CheckStatus, string> = {
+  ok: 'i-lucide-check',
+  fail: 'i-lucide-x',
+  note: 'i-lucide-info',
+  unknown: 'i-lucide-circle-help',
+};
+const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
+  ok: 'success',
+  fail: 'error',
+  note: 'info',
+  unknown: 'neutral',
+};
 </script>
 
 <template>
-  <div class="page-head">
-    <h1>Repositories</h1>
-    <button v-if="isAdmin(me)" :disabled="checking" @click="recheck">
-      {{ checking ? 'Checking…' : 'Check again' }}
-    </button>
+  <div class="mb-4 flex flex-wrap items-baseline justify-between gap-3">
+    <h1 class="text-xl font-semibold">Repositories</h1>
+    <UButton
+      v-if="isAdmin(me)"
+      color="neutral"
+      variant="outline"
+      icon="i-lucide-refresh-cw"
+      :loading="checking"
+      :label="checking ? 'Checking…' : 'Check again'"
+      @click="recheck"
+    />
   </div>
-  <p class="sub">The list comes from <code>factory.yaml</code>. Tokens and App keys stay in environment variables.</p>
-  <p v-if="error" class="error-box">{{ error }}</p>
-  <section v-for="r in repos" :key="r.repo" class="card repo">
-    <div class="head">
-      <h2><a :href="`https://github.com/${r.repo}`" target="_blank" rel="noopener">{{ r.repo }}</a></h2>
-      <span class="sub">
+  <p class="mb-4 text-muted">
+    The list comes from <code>factory.yaml</code>. Tokens and App keys stay in environment variables.
+  </p>
+  <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" />
+  <UCard v-for="r in repos" :key="r.repo" class="mb-3" :ui="{ body: 'flex flex-col gap-2.5 sm:p-4' }">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 class="text-[15px] font-semibold">
+        <a :href="`https://github.com/${r.repo}`" target="_blank" rel="noopener" class="text-primary hover:underline">{{
+          r.repo
+        }}</a>
+      </h2>
+      <span class="flex flex-wrap items-center gap-1.5 text-muted">
         label <code>{{ r.label }}</code> · <code>{{ r.auth }}</code>
-        <span class="badge" :class="r.authPresent ? 'ok' : 'bad'">{{ r.authPresent ? 'set' : 'not set' }}</span>
+        <UBadge
+          :color="r.authPresent ? 'success' : 'error'"
+          variant="subtle"
+          :label="r.authPresent ? 'set' : 'not set'"
+        />
       </span>
     </div>
-    <div class="sub tags">
+    <div class="flex flex-wrap items-center gap-1.5 text-muted">
       runs on
-      <template v-if="r.runsOn.length"><span v-for="l in r.runsOn" :key="l" class="badge">{{ l }}</span></template>
-      <span v-else class="badge bad">none</span>
+      <template v-if="r.runsOn.length">
+        <UBadge v-for="l in r.runsOn" :key="l" color="neutral" variant="soft" :label="l" />
+      </template>
+      <UBadge v-else color="error" variant="subtle" label="none" />
     </div>
-    <div class="sub">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted">
       <template v-if="matching(r).length">
         runners
-        <span v-for="x in matching(r)" :key="x.name" class="runner-ref">
+        <span v-for="x in matching(r)" :key="x.name" class="inline-flex items-center gap-1.5">
           <code>{{ x.name }}</code> {{ x.busy }}/{{ x.slots }}
-          <span class="badge" :class="x.state === 'online' ? 'ok' : 'bad'">{{ x.state }}</span>
-          <span v-if="x.power" class="badge">{{ x.power.state }}</span>
+          <UBadge :color="x.state === 'online' ? 'success' : 'error'" variant="subtle" :label="x.state" />
+          <UBadge v-if="x.power" color="neutral" variant="soft" :label="x.power.state" />
         </span>
       </template>
-      <span v-else class="bad">No runners</span>
+      <span v-else class="text-error">No runners</span>
     </div>
-    <ul class="checks">
-      <li v-for="c in r.checks" :key="c.id">
-        <span class="icon badge" :class="TONE[c.status]">{{ ICON[c.status] }}</span>
+    <ul class="grid gap-2">
+      <li v-for="c in r.checks" :key="c.id" class="flex items-start gap-2.5">
+        <UBadge :color="COLOR[c.status]" variant="subtle" :icon="ICON[c.status]" square class="shrink-0" />
         <div>
           <div>{{ c.title }}</div>
-          <div class="sub small">{{ c.detail }}</div>
+          <div class="text-xs text-muted">{{ c.detail }}</div>
         </div>
       </li>
-      <li v-if="r.checks.length === 0" class="sub">No check results yet.</li>
+      <li v-if="r.checks.length === 0" class="text-muted">No check results yet.</li>
     </ul>
-    <div class="sub small">
+    <div class="text-xs text-muted">
       Checked {{ ago(r.checkedAt) }} · polled {{ ago(r.lastPollAt) }}
-      <span v-if="r.lastPollError" class="bad"> · poll error: {{ r.lastPollError }}</span>
+      <span v-if="r.lastPollError" class="text-error"> · poll error: {{ r.lastPollError }}</span>
     </div>
-  </section>
+  </UCard>
 </template>
-
-<style scoped>
-.runner-ref {
-  margin-right: 8px;
-}
-.repo {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.checks {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.checks li {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-}
-.icon {
-  width: 22px;
-  height: 22px;
-  justify-content: center;
-  padding: 0;
-  font-weight: 700;
-}
-</style>

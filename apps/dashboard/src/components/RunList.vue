@@ -30,112 +30,72 @@ const blocking = (r: RunDto) => r.findings.filter((f) => f.severity === 'blockin
 </script>
 
 <template>
-  <section class="card runs">
-    <div class="runs-head">
-      <h2>Runs</h2>
-      <span class="sub small">{{ runs.length }}</span>
+  <UCard :ui="{ body: 'flex flex-col gap-2 p-4 sm:p-4' }">
+    <div class="flex items-baseline justify-between">
+      <h2 class="text-[15px] font-semibold text-highlighted">Runs</h2>
+      <span class="text-xs text-muted">{{ runs.length }}</span>
     </div>
-    <div v-if="runs.length === 0" class="sub small">No runs yet.</div>
+    <div v-if="runs.length === 0" class="text-xs text-muted">No runs yet.</div>
 
-    <div v-for="r in active" :key="r.id" class="live" :class="{ selected: r.id === selected }">
-      <div class="run-top">
+    <div
+      v-for="r in active"
+      :key="r.id"
+      class="flex flex-col gap-1 border px-2.5 py-2"
+      :class="r.id === selected ? 'border-primary bg-primary/10' : 'border-info bg-info/10'"
+    >
+      <div class="flex items-center justify-between gap-2">
         <b>{{ r.step }}</b>
         <StateBadge :state="r.state" />
       </div>
-      <span class="sub small">{{ r.runner ?? 'waiting' }} · {{ duration(runMs(r)) }} · {{ r.model ?? r.agent }}</span>
-      <span v-if="r.waitingFor" class="small">{{ r.waitingFor }}</span>
-      <button class="small-btn see-log" @click="emit('open', r.id)">See log</button>
+      <span class="text-xs text-muted"
+        >{{ r.runner ?? 'waiting' }} · {{ duration(runMs(r)) }} · {{ r.model ?? r.agent }}</span
+      >
+      <span v-if="r.waitingFor" class="text-xs">{{ r.waitingFor }}</span>
+      <UButton
+        color="neutral"
+        variant="outline"
+        size="xs"
+        icon="i-lucide-scroll-text"
+        label="See log"
+        class="self-start"
+        @click="emit('open', r.id)"
+      />
     </div>
 
-    <div v-for="g in groups" :key="g.key" class="group">
-      <div class="group-head sub small">{{ g.label }}</div>
-      <button
+    <div v-for="g in groups" :key="g.key" class="flex flex-col gap-0.5">
+      <div class="px-0.5 pt-1 pb-0.5 text-xs font-semibold text-muted">{{ g.label }}</div>
+      <UTooltip
         v-for="r in g.runs"
         :key="r.id"
-        class="run"
-        :class="{ selected: r.id === selected }"
-        :title="r.summary ?? undefined"
-        @click="emit('open', r.id)"
+        :text="r.summary ?? undefined"
+        :disabled="!r.summary"
+        :ui="{ content: 'h-auto max-w-sm', text: 'whitespace-normal' }"
       >
-        <span class="run-top">
-          <span><b>{{ r.step }}</b><span v-if="r.attempt > 1" class="sub small"> · attempt {{ r.attempt }}</span></span>
-          <StateBadge :state="r.state" />
-        </span>
-        <span class="sub small"
-          >{{ time(r.startedAt) }} · {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd)
-          }}<template v-if="r.model"> · {{ r.model }}</template></span
+        <UButton
+          color="neutral"
+          variant="ghost"
+          class="w-full flex-col items-stretch gap-0.5 border px-2 py-1.5 text-left font-normal"
+          :class="r.id === selected ? 'border-primary bg-primary/10' : 'border-transparent'"
+          @click="emit('open', r.id)"
         >
-        <span v-if="r.error" class="small bad clamp">{{ r.error }}</span>
-        <span v-else-if="r.summary" class="small clamp">{{ r.summary }}</span>
-        <span v-if="r.findings.length" class="small" :class="{ bad: blocking(r) }"
-          >{{ r.findings.length }} findings<template v-if="blocking(r)">, {{ blocking(r) }} blocking</template></span
-        >
-      </button>
+          <span class="flex items-center justify-between gap-2">
+            <span
+              ><b>{{ r.step }}</b
+              ><span v-if="r.attempt > 1" class="text-xs text-muted"> · attempt {{ r.attempt }}</span></span
+            >
+            <StateBadge :state="r.state" />
+          </span>
+          <span class="text-xs text-muted"
+            >{{ time(r.startedAt) }} · {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd)
+            }}<template v-if="r.model"> · {{ r.model }}</template></span
+          >
+          <span v-if="r.error" class="line-clamp-2 text-xs text-error">{{ r.error }}</span>
+          <span v-else-if="r.summary" class="line-clamp-2 text-xs">{{ r.summary }}</span>
+          <span v-if="r.findings.length" class="text-xs" :class="{ 'text-error': blocking(r) }"
+            >{{ r.findings.length }} findings<template v-if="blocking(r)">, {{ blocking(r) }} blocking</template></span
+          >
+        </UButton>
+      </UTooltip>
     </div>
-  </section>
+  </UCard>
 </template>
-
-<style scoped>
-.runs {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.runs-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-}
-.runs-head h2 {
-  margin: 0;
-  font-size: 15px;
-}
-.live {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border: 1px solid var(--info);
-  background: var(--info-soft);
-  border-radius: var(--radius);
-  padding: 8px 10px;
-}
-.see-log {
-  align-self: flex-start;
-}
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.group-head {
-  font-weight: 600;
-  padding: 4px 2px 2px;
-}
-.run {
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border: 1px solid transparent;
-  background: none;
-  border-radius: var(--radius);
-  padding: 6px 8px;
-}
-.run.selected,
-.live.selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-.run-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.clamp {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-</style>

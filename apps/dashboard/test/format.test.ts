@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SPEC_APPROVAL_KINDS, SPEC_APPROVAL_TITLES } from '@ai-factory/shared';
 import {
   countOrDash,
-  powerBadgeClass,
+  powerColor,
   date,
   dateTime,
   errorText,
@@ -90,11 +90,11 @@ describe('stateNote', () => {
   });
 });
 
-describe('powerBadgeClass', () => {
-  it('maps each power state to a badge class', () => {
-    expect(powerBadgeClass('ready')).toBe('ok');
-    expect(powerBadgeClass('starting')).toBe('warn');
-    expect(powerBadgeClass('stopping')).toBe('warn');
-    expect(powerBadgeClass('stopped')).toBe('info');
+describe('powerColor', () => {
+  it('maps each power state to a badge color', () => {
+    expect(powerColor('ready')).toBe('success');
+    expect(powerColor('starting')).toBe('warning');
+    expect(powerColor('stopping')).toBe('warning');
+    expect(powerColor('stopped')).toBe('info');
   });
 });

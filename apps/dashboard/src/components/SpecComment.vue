@@ -15,41 +15,44 @@ defineProps<{
 }>();
 defineEmits<{ remove: []; resolve: [] }>();
 
-const stateTone: Record<SpecCommentState, string> = { open: 'warn', answered: 'info', resolved: 'ok' };
+const STATE_COLOR: Record<SpecCommentState, 'warning' | 'info' | 'success'> = {
+  open: 'warning',
+  answered: 'info',
+  resolved: 'success',
+};
 </script>
 
 <template>
-  <div :id="`comment-${comment.id}`" class="comment">
-    <div><b>{{ comment.author }}</b> · <span class="sub">{{ time(comment.createdAt) }}</span></div>
-    <div class="body">{{ commentBody(comment, lang) }}</div>
-    <div v-if="comment.reply" class="agent-reply">
+  <div
+    :id="`comment-${comment.id}`"
+    class="mt-1.5 mb-1 ml-3 flex flex-col gap-1 border border-default bg-default px-2.5 py-1.5"
+  >
+    <div><b>{{ comment.author }}</b> · <span class="text-muted">{{ time(comment.createdAt) }}</span></div>
+    <div class="whitespace-pre-wrap">{{ commentBody(comment, lang) }}</div>
+    <div v-if="comment.reply" class="whitespace-pre-wrap text-muted">
       ↳ <b>agent</b> (v{{ comment.replyVersion }}): {{ translated(comment.reply, translations ?? null) }}
     </div>
-    <div class="row">
-      <span class="badge" :class="stateTone[comment.state]">{{ comment.state }}</span>
-      <span v-if="!comment.translated" class="badge warn">not translated</span>
-      <button v-if="canRemove" class="small-btn" :disabled="busy" @click="$emit('remove')">Remove</button>
-      <button v-if="canResolve" class="small-btn" :disabled="busy" @click="$emit('resolve')">Resolve</button>
+    <div class="flex flex-wrap items-center gap-1.5">
+      <UBadge :color="STATE_COLOR[comment.state]" variant="subtle" :label="comment.state" />
+      <UBadge v-if="!comment.translated" color="warning" variant="subtle" label="not translated" />
+      <UButton
+        v-if="canRemove"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        label="Remove"
+        :disabled="busy"
+        @click="$emit('remove')"
+      />
+      <UButton
+        v-if="canResolve"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        label="Resolve"
+        :disabled="busy"
+        @click="$emit('resolve')"
+      />
     </div>
   </div>
 </template>
-
-<style scoped>
-.comment {
-  margin: 6px 0 4px 12px;
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.body {
-  white-space: pre-wrap;
-}
-.agent-reply {
-  white-space: pre-wrap;
-  color: var(--muted);
-}
-</style>

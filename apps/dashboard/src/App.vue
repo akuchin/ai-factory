@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import type { NavigationMenuItem } from '@nuxt/ui';
 import { uiConfig } from './api';
-import { ChartColumn, GitBranch, LayoutDashboard, Moon, Server, Sun } from '@lucide/vue';
 import UserMenu from './components/UserMenu.vue';
 import { currentMe as me, useMe } from './composables/useMe';
-import { theme, toggleTheme } from './theme';
 
 const route = useRoute();
 const temporalUi = ref<string | null>(null);
+
+const nav: NavigationMenuItem[] = [
+  { label: 'Board', icon: 'i-lucide-layout-dashboard', to: '/', exact: true },
+  { label: 'Runners', icon: 'i-lucide-server', to: '/runners' },
+  { label: 'Repositories', icon: 'i-lucide-git-branch', to: '/repositories' },
+  { label: 'Reports', icon: 'i-lucide-chart-column', to: '/reports' },
+];
 
 // main.ts mounts the app after the first navigation, so meta is set here. The login page must not call the API.
 watch(
@@ -23,60 +29,22 @@ watch(
 </script>
 
 <template>
-  <header class="topbar">
-    <RouterLink to="/" class="brand">
-      <img class="brand-mark" src="/favicon.svg" alt="">
-      AI Factory
-    </RouterLink>
-    <nav v-if="!route.meta.public">
-      <RouterLink to="/" exact-active-class="active"><LayoutDashboard :size="16" />Board</RouterLink>
-      <RouterLink to="/runners" active-class="active"><Server :size="16" />Runners</RouterLink>
-      <RouterLink to="/repositories" active-class="active"><GitBranch :size="16" />Repositories</RouterLink>
-      <RouterLink to="/reports" active-class="active"><ChartColumn :size="16" />Reports</RouterLink>
-    </nav>
-    <div class="topbar-end">
-      <UserMenu v-if="!route.meta.public" :me="me" :temporal-ui="temporalUi" />
-      <button
-        class="theme-btn"
-        type="button"
-        :title="theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'"
-        :aria-label="theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'"
-        @click="toggleTheme"
-      >
-        <Moon v-if="theme === 'dark'" :size="20" />
-        <Sun v-else :size="20" />
-      </button>
-    </div>
-  </header>
-  <main class="page">
-    <RouterView />
-  </main>
+  <UApp>
+    <header
+      class="sticky top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-default bg-default px-4 py-2 sm:px-5"
+    >
+      <RouterLink to="/" class="flex items-center gap-2.5 font-semibold text-highlighted">
+        <img class="size-7.5" src="/favicon.svg" alt="">
+        AI Factory
+      </RouterLink>
+      <UNavigationMenu v-if="!route.meta.public" :items="nav" class="min-w-0" />
+      <div class="ml-auto flex items-center gap-1">
+        <UserMenu v-if="!route.meta.public" :me="me" :temporal-ui="temporalUi" />
+        <UColorModeButton />
+      </div>
+    </header>
+    <main class="mx-auto max-w-[1600px] px-4 py-3 sm:p-5">
+      <RouterView />
+    </main>
+  </UApp>
 </template>
-
-<style scoped>
-.topbar-end {
-  margin-left: auto;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.topbar nav a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.theme-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-}
-.theme-btn:hover {
-  background: var(--surface-2);
-}
-</style>

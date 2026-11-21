@@ -146,12 +146,20 @@ const changes = computed(() =>
 );
 
 function partClass(part: { added?: boolean; removed?: boolean }) {
-  if (part.added) return 'add';
-  if (part.removed) return 'del';
-  return 'same';
+  if (part.added) return 'bg-success/10 text-success';
+  if (part.removed) return 'bg-error/10 text-error line-through';
+  return 'text-muted';
 }
 
 const approved = computed(() => props.task.approvedSpec);
+
+function blockClass(blockId: string, index: number) {
+  const fade = collapsible.value && !expanded.value && index === shownBlocks.value.length - 1;
+  let tone = 'border-transparent hover:bg-elevated';
+  if (composer.value === blockId) tone = 'border-primary bg-primary/10';
+  else if (commentsOf(blockId).length) tone = 'border-warning hover:bg-elevated';
+  return [tone, { 'mask-[linear-gradient(to_bottom,black_40%,transparent)]': fade }];
+}
 
 async function run(fn: () => Promise<unknown>) {
   if (await runAction(fn)) emit('changed');
@@ -233,72 +241,105 @@ const APPROVED_BY: Record<SpecApprovalKind, string> = {
 const quoteOf = (text: string) =>
   !text ? 'General comment' : (text.split('\n').find((l) => l.trim() && !/^\s*```/.test(l)) ?? text);
 
-const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info', resolved: 'ok' };
+const STATE_COLOR: Record<SpecCommentState, 'warning' | 'info' | 'success'> = {
+  open: 'warning',
+  answered: 'info',
+  resolved: 'success',
+};
+
+const versionTabs = computed(() =>
+  versions.value.map((v) => ({
+    label: `v${v.version}`,
+    value: v.version,
+    approved: approved.value?.version === v.version,
+  })),
+);
+const langTabs = LANGS.map((l) => ({ label: l.toUpperCase(), value: l }));
+const viewTabs = computed(() => [
+  { label: 'Document', value: 'document' },
+  { label: `Changes from v${previous.value?.version}`, value: 'changes' },
+]);
 </script>
 
 <template>
-  <section id="spec" class="card spec">
-    <div class="spec-head">
-      <h2>{{ task.kind === 'epic' ? 'Plan' : 'Spec' }}</h2>
-      <div class="versions">
-        <button
-          v-for="v in versions"
-          :key="v.version"
-          class="ver"
-          :class="{ active: v.version === selected }"
-          @click="selected = v.version"
-        >
-          v{{ v.version }}<span v-if="approved?.version === v.version" title="Approved"> ✓</span>
-        </button>
-      </div>
-      <div class="views">
-        <button v-for="l in LANGS" :key="l" :class="{ active: lang === l }" @click="setLang(l)">
-          {{ l.toUpperCase() }}
-        </button>
-      </div>
-      <span v-if="translating" class="sub small">Translating…</span>
-      <span v-if="translationError" class="sub small error-line">{{ translationError }}</span>
-      <div class="views" v-if="previous">
-        <button :class="{ active: view === 'document' }" @click="view = 'document'">Document</button>
-        <button :class="{ active: view === 'changes' }" @click="view = 'changes'">
-          Changes from v{{ previous.version }}
-        </button>
-      </div>
-      <div class="grow"></div>
-      <template v-if="reviewing">
-        <button v-if="approver" :disabled="busy || openCount === 0" @click="requestChanges">
-          Request changes<span v-if="openCount"> ({{ openCount }})</span>
-        </button>
-        <button v-if="approver" class="primary" :disabled="busy" @click="approve">
-          Approve v{{ current?.version }}
-        </button>
+  <UCard id="spec" class="mb-3.5" :ui="{ body: 'flex flex-col gap-2.5' }">
+    <div class="flex flex-wrap items-center gap-2.5">
+      <h2 class="text-[15px] font-semibold text-highlighted">{{ task.kind === 'epic' ? 'Plan' : 'Spec' }}</h2>
+      <UTabs
+        :model-value="selected ?? undefined"
+        :items="versionTabs"
+        :content="false"
+        size="xs"
+        aria-label="Spec version"
+        @update:model-value="selected = Number($event)"
+      >
+        <template #trailing="{ item }">
+          <UIcon v-if="item.approved" name="i-lucide-check" class="size-3.5 text-success" aria-label="Approved" />
+        </template>
+      </UTabs>
+      <UTabs
+        :model-value="lang"
+        :items="langTabs"
+        :content="false"
+        size="xs"
+        aria-label="Language"
+        @update:model-value="setLang($event as SpecLang)"
+      />
+      <span v-if="translating" class="text-xs text-muted">Translating…</span>
+      <span v-if="translationError" class="text-xs text-error">{{ translationError }}</span>
+      <UTabs v-if="previous" v-model="view" :items="viewTabs" :content="false" size="xs" aria-label="View" />
+      <div class="flex-1"></div>
+      <UPopover v-if="reviewing" mode="hover" :content="{ align: 'end' }">
+        <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-info" aria-label="How to review" />
+        <template #content>
+          <div class="flex max-w-80 flex-col gap-2 p-3 text-sm">
+            <p class="font-semibold text-highlighted">How to review</p>
+            <p>
+              Click <UIcon name="i-lucide-message-square" class="size-4 text-muted" /> next to a block to comment on it,
+              or write a comment on the whole {{ task.kind === 'epic' ? 'plan' : 'spec' }}.
+            </p>
+            <p>"Request changes" sends all open comments to the agent in one run.</p>
+          </div>
+        </template>
+      </UPopover>
+      <template v-if="reviewing && approver">
+        <UButton
+          color="neutral"
+          variant="outline"
+          :disabled="busy || openCount === 0"
+          :label="openCount ? `Request changes (${openCount})` : 'Request changes'"
+          @click="requestChanges"
+        />
+        <UButton :disabled="busy" :label="`Approve v${current?.version}`" @click="approve" />
       </template>
     </div>
 
-    <p v-if="error" class="error-box">{{ error }}</p>
-    <p v-if="reviewing" class="review-hint">
-      The {{ task.kind === 'epic' ? 'plan' : 'spec' }} waits for your review. Use 💬 next to a block to comment, or
-      write a comment on the whole spec. "Request changes" sends all open comments to the agent in one run.
-    </p>
-    <p v-if="approved" class="sub small">
+    <UAlert v-if="error" color="error" variant="subtle" :title="error" />
+    <p v-if="approved" class="text-xs text-muted">
       Approved v{{ approved.version
       }}<template v-if="approved.by === 'person' && approved.userName"> by {{ approved.userName }}</template
       ><template v-else-if="approved.by"> {{ APPROVED_BY[approved.by] }}</template>, committed to the task branch as
       <code>{{ approved.path }}</code>
       <template v-if="approved.sha !== 'simulated'"> at <code>{{ shortSha(approved.sha) }}</code></template>.
     </p>
-    <p v-if="current?.mermaidErrors.length" class="badge bad wrap">
-      The factory found {{ current.mermaidErrors.length }} Mermaid diagrams that are not correct in v{{
-        current.version
-      }}.
-    </p>
-    <p v-if="current?.baseSha" class="sub small">
+    <UAlert
+      v-if="current?.mermaidErrors.length"
+      color="error"
+      variant="subtle"
+      icon="i-lucide-circle-alert"
+      :title="`The factory found ${current.mermaidErrors.length} Mermaid diagrams that are not correct in v${current.version}.`"
+    />
+    <p v-if="current?.baseSha" class="text-xs text-muted">
       Written on the base commit <code>{{ shortSha(current.baseSha) }}</code> · {{ time(current.createdAt) }}
     </p>
 
-    <p v-if="reviewing && current && current.questions === null" class="badge warn wrap">
-      The agent wrote no correct list of open questions for v{{ current.version }}. Review the spec.
-    </p>
+    <UAlert
+      v-if="reviewing && current && current.questions === null"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-triangle-alert"
+      :title="`The agent wrote no correct list of open questions for v${current.version}. Review the spec.`"
+    />
     <SpecQuestions
       v-if="current"
       :spec="current"
@@ -308,39 +349,59 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
       @send="sendAnswers"
     />
 
-    <div v-if="replies.length" class="replies">
-      <h3>Replies of the agent in v{{ current?.version }}</h3>
-      <div v-for="c in replies" :id="`reply-${c.id}`" :key="c.id" class="reply-card">
-        <div class="quote">{{ quoteOf(c.blockText) }}</div>
+    <div v-if="replies.length" class="flex flex-col gap-1.5">
+      <h3 class="text-[13px] font-semibold text-highlighted">Replies of the agent in v{{ current?.version }}</h3>
+      <div
+        v-for="c in replies"
+        :id="`reply-${c.id}`"
+        :key="c.id"
+        class="flex flex-col gap-1 border border-default bg-default px-2.5 py-1.5"
+      >
+        <div class="truncate font-mono text-xs text-muted">{{ quoteOf(c.blockText) }}</div>
         <div><b>{{ c.author }}</b> (v{{ c.version }}): {{ c.body }}</div>
-        <div class="reply-line">↳ <b>agent</b>: {{ translated(c.reply ?? '', translations) }}</div>
-        <div class="row">
-          <span class="badge" :class="TONE[c.state]">{{ c.state }}</span>
-          <button
+        <div class="whitespace-pre-wrap text-muted">↳ <b>agent</b>: {{ translated(c.reply ?? '', translations) }}</div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <UBadge :color="STATE_COLOR[c.state]" variant="subtle" :label="c.state" />
+          <UButton
             v-if="c.state === 'answered' && inReview"
-            class="small-btn"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            label="Resolve"
             :disabled="busy"
             @click="resolveComment(c)"
-          >
-            Resolve
-          </button>
+          />
         </div>
       </div>
     </div>
 
-    <div v-if="reviewing && openOld.length" class="badge warn wrap">
-      {{ openOld.length }} open comments on earlier versions also go to the next run.
+    <UAlert
+      v-if="reviewing && openOld.length"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-triangle-alert"
+      :title="`${openOld.length} open comments on earlier versions also go to the next run.`"
+    />
+
+    <UEmpty
+      v-if="!current"
+      variant="naked"
+      icon="i-lucide-file-text"
+      title="The spec comes after the first spec run."
+    />
+
+    <div v-else-if="view === 'changes' && previous" class="font-mono text-[12.5px]">
+      <pre
+        v-for="(part, i) in changes"
+        :key="i"
+        class="px-2 whitespace-pre-wrap wrap-anywhere"
+        :class="partClass(part)"
+      >{{ part.value }}</pre>
     </div>
 
-    <div v-if="!current" class="empty">The spec comes after the first spec run.</div>
-
-    <div v-else-if="view === 'changes' && previous" class="diff">
-      <pre v-for="(part, i) in changes" :key="i" :class="partClass(part)">{{ part.value }}</pre>
-    </div>
-
-    <div v-else class="blocks">
-      <div v-if="generalComments.length || reviewing" class="general">
-        <h3 v-if="generalComments.length">General comments</h3>
+    <div v-else class="flex flex-col">
+      <div v-if="generalComments.length || reviewing" class="mb-2.5">
+        <h3 v-if="generalComments.length" class="mb-1 text-[13px] font-semibold text-highlighted">General comments</h3>
         <SpecComment
           v-for="c in generalComments"
           :key="c.id"
@@ -353,42 +414,40 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
           @remove="removeComment(c)"
           @resolve="resolveComment(c)"
         />
-        <div v-if="reviewing" class="composer general-composer">
-          <textarea
+        <div v-if="reviewing" class="mt-1.5 mb-1 flex flex-col gap-1.5">
+          <UTextarea
             v-model="generalDraft"
-            rows="3"
+            :rows="3"
             :readonly="!!stagedFor('')"
             placeholder="Comment on the whole spec"
+            class="w-full"
             @keydown.meta.enter="commentOnSpec()"
-          ></textarea>
-          <div v-if="stagedFor('')" class="staged">
+          />
+          <div v-if="stagedFor('')" class="flex flex-col gap-1.5">
             <template v-if="stagedFor('')?.english !== null">
-              <div class="sub small">English text for the agent. Check it and correct it.</div>
-              <textarea v-model="englishText" rows="3"></textarea>
+              <div class="text-xs text-muted">English text for the agent. Check it and correct it.</div>
+              <UTextarea v-model="englishText" :rows="3" class="w-full" />
             </template>
-            <div v-else class="error-box">{{ stagedFor('')?.error }}</div>
-            <div class="row">
-              <button
+            <UAlert v-else color="error" variant="subtle" :title="stagedFor('')?.error ?? ''" />
+            <div class="flex flex-wrap items-center gap-2">
+              <UButton
                 v-if="stagedFor('')?.english !== null"
-                class="primary"
+                label="Save"
                 :disabled="busy || !englishText.trim()"
                 @click="saveEnglishOnSpec()"
-              >
-                Save
-              </button>
-              <button v-else class="primary" :disabled="busy" @click="saveRussianOnSpec()">Save in Russian</button>
-              <button @click="staged = null">Back</button>
+              />
+              <UButton v-else label="Save in Russian" :disabled="busy" @click="saveRussianOnSpec()" />
+              <UButton color="neutral" variant="outline" label="Back" @click="staged = null" />
             </div>
           </div>
-          <div v-if="!stagedFor('')" class="row">
-            <button
-              class="primary"
+          <div v-if="!stagedFor('')" class="flex flex-wrap items-center gap-2">
+            <UButton
+              label="Add comment"
               :disabled="busy || translatingComment || !generalDraft.trim()"
+              :loading="translatingComment && staged === null"
               @click="commentOnSpec()"
-            >
-              Add comment
-            </button>
-            <span class="sub small">⌘ Enter</span>
+            />
+            <span class="flex items-center gap-0.5"><UKbd value="⌘" /><UKbd value="Enter" /></span>
           </div>
         </div>
       </div>
@@ -396,26 +455,32 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
         v-for="(b, i) in shownBlocks"
         :id="`block-${b.id}`"
         :key="b.id"
-        class="spec-block"
-        :class="{
-          commented: commentsOf(b.id).length,
-          active: composer === b.id,
-          fade: collapsible && !expanded && i === shownBlocks.length - 1,
-        }"
+        class="border-l-3 px-2 py-1"
+        :class="blockClass(b.id, i)"
       >
-        <div class="block-main">
-          <MarkdownBlock :text="blockView(b, translations).text" :mermaid="b.kind === 'mermaid'" />
-          <div class="block-side">
-            <span v-if="blockView(b, translations).untranslated" class="badge" title="No translation">EN</span>
-            <span
-              v-if="previous && !previousHashes.has(b.hash)"
-              class="badge info"
-              title="New or changed after the last version"
-              >changed</span
-            >
-            <button v-if="reviewing" class="small-btn" title="Comment on this block" @click="openComposer(b.id)">
-              💬
-            </button>
+        <div class="flex items-start gap-2.5">
+          <MarkdownBlock
+            class="min-w-0 flex-1"
+            :text="blockView(b, translations).text"
+            :mermaid="b.kind === 'mermaid'"
+          />
+          <div class="flex items-center gap-1.5">
+            <UTooltip v-if="blockView(b, translations).untranslated" text="No translation">
+              <UBadge color="neutral" variant="subtle" label="EN" />
+            </UTooltip>
+            <UTooltip v-if="previous && !previousHashes.has(b.hash)" text="New or changed after the last version">
+              <UBadge color="info" variant="subtle" label="changed" />
+            </UTooltip>
+            <UTooltip v-if="reviewing" text="Comment on this block">
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-message-square"
+                aria-label="Comment on this block"
+                @click="openComposer(b.id)"
+              />
+            </UTooltip>
           </div>
         </div>
         <SpecComment
@@ -430,222 +495,67 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
           @remove="removeComment(c)"
           @resolve="resolveComment(c)"
         />
-        <div v-if="composer === b.id" class="composer">
-          <textarea
+        <div v-if="composer === b.id" class="mt-1.5 mb-1 ml-3 flex flex-col gap-1.5">
+          <UTextarea
             v-model="draft"
-            rows="3"
+            :rows="3"
             :readonly="!!stagedFor(b.id)"
             placeholder="What must change in this block?"
+            class="w-full"
             @keydown.meta.enter="commentOnBlock(b.id)"
-          ></textarea>
-          <div v-if="stagedFor(b.id)" class="staged">
+          />
+          <div v-if="stagedFor(b.id)" class="flex flex-col gap-1.5">
             <template v-if="stagedFor(b.id)?.english !== null">
-              <div class="sub small">English text for the agent. Check it and correct it.</div>
-              <textarea v-model="englishText" rows="3"></textarea>
+              <div class="text-xs text-muted">English text for the agent. Check it and correct it.</div>
+              <UTextarea v-model="englishText" :rows="3" class="w-full" />
             </template>
-            <div v-else class="error-box">{{ stagedFor(b.id)?.error }}</div>
-            <div class="row">
-              <button
+            <UAlert v-else color="error" variant="subtle" :title="stagedFor(b.id)?.error ?? ''" />
+            <div class="flex flex-wrap items-center gap-2">
+              <UButton
                 v-if="stagedFor(b.id)?.english !== null"
-                class="primary"
+                label="Save"
                 :disabled="busy || !englishText.trim()"
                 @click="saveEnglishOnBlock(b.id)"
-              >
-                Save
-              </button>
-              <button v-else class="primary" :disabled="busy" @click="saveRussianOnBlock(b.id)">Save in Russian</button>
-              <button @click="staged = null">Back</button>
+              />
+              <UButton v-else label="Save in Russian" :disabled="busy" @click="saveRussianOnBlock(b.id)" />
+              <UButton color="neutral" variant="outline" label="Back" @click="staged = null" />
             </div>
           </div>
-          <div v-if="!stagedFor(b.id)" class="row">
-            <button
-              class="primary"
+          <div v-if="!stagedFor(b.id)" class="flex flex-wrap items-center gap-2">
+            <UButton
+              label="Add comment"
               :disabled="busy || translatingComment || !draft.trim()"
+              :loading="translatingComment && staged === null"
               @click="commentOnBlock(b.id)"
-            >
-              Add comment
-            </button>
-            <button
+            />
+            <UButton
+              color="neutral"
+              variant="outline"
+              label="Cancel"
               @click="
                 composer = null;
                 staged = null;
               "
-            >
-              Cancel
-            </button>
-            <span class="sub small">⌘ Enter</span>
+            />
+            <span class="flex items-center gap-0.5"><UKbd value="⌘" /><UKbd value="Enter" /></span>
           </div>
         </div>
       </div>
-      <button v-if="collapsible" class="more-blocks" :aria-expanded="expanded" @click="expanded = !expanded">
-        {{
+      <UButton
+        v-if="collapsible"
+        block
+        color="neutral"
+        variant="soft"
+        class="mt-1 font-semibold"
+        :aria-expanded="expanded"
+        :trailing-icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+        :label="
           expanded
-            ? 'Show less ▴'
-            : `Show the full ${task.kind === 'epic' ? 'plan' : 'spec'} ▾ (${blocks.length - previewCount} more blocks)`
-        }}
-      </button>
+            ? 'Show less'
+            : `Show the full ${task.kind === 'epic' ? 'plan' : 'spec'} (${blocks.length - previewCount} more blocks)`
+        "
+        @click="expanded = !expanded"
+      />
     </div>
-  </section>
+  </UCard>
 </template>
-
-<style scoped>
-.spec {
-  margin: 0 0 14px;
-}
-.spec-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-.spec-head h2 {
-  margin: 0;
-}
-.grow {
-  flex: 1;
-}
-.versions,
-.views {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.ver,
-.views button {
-  padding: 2px 10px;
-  font-size: 12.5px;
-}
-.ver.active,
-.views button.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.error-line {
-  color: var(--bad);
-}
-.review-hint {
-  color: var(--warn);
-  margin: 0 0 10px;
-}
-.wrap {
-  white-space: normal;
-  margin: 0 0 10px;
-}
-.general {
-  margin-bottom: 10px;
-}
-.general h3 {
-  font-size: 13px;
-  margin: 0 0 4px;
-}
-.general-composer {
-  margin-left: 0;
-}
-.spec-blocks {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.spec-block {
-  border-left: 3px solid transparent;
-  padding: 4px 8px;
-  border-radius: var(--radius);
-}
-.spec-block:hover {
-  background: var(--surface-2);
-}
-.spec-block.fade {
-  -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent);
-  mask-image: linear-gradient(to bottom, #000 40%, transparent);
-}
-.more-blocks {
-  display: block;
-  width: 100%;
-  margin-top: 4px;
-  padding: 8px 14px;
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 600;
-}
-.more-blocks:hover:not(:disabled) {
-  border-color: var(--muted);
-}
-.spec-block.commented {
-  border-left-color: var(--warn);
-}
-.spec-block.active {
-  border-left-color: var(--accent);
-  background: var(--accent-soft);
-}
-.block-main {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-}
-.block-main > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-.block-side {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  opacity: 0.85;
-}
-.reply-card {
-  margin: 6px 0 4px;
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.reply-line {
-  white-space: pre-wrap;
-  color: var(--muted);
-}
-.quote {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.composer {
-  margin: 6px 0 4px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.replies {
-  margin-bottom: 12px;
-}
-.replies h3 {
-  font-size: 13px;
-  margin: 0 0 4px;
-}
-.diff pre {
-  margin: 0;
-  padding: 0 8px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 12.5px;
-}
-.diff .add {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-.diff .del {
-  background: var(--bad-soft);
-  color: var(--bad);
-  text-decoration: line-through;
-}
-.diff .same {
-  color: var(--muted);
-}
-</style>

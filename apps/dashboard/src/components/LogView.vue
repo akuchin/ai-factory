@@ -10,7 +10,9 @@ const emit = defineEmits<{ usage: [Usage] }>();
 
 const events = shallowRef<RunEvent[]>([]);
 const hidden = ref(0);
-const status = ref<'connecting' | 'live' | 'ended' | 'reconnecting'>('connecting');
+type Status = 'connecting' | 'live' | 'ended' | 'reconnecting';
+const STATUS_COLOR = { connecting: 'neutral', live: 'info', reconnecting: 'warning', ended: 'success' } as const;
+const status = ref<Status>('connecting');
 const follow = ref(true);
 const box = ref<HTMLElement | null>(null);
 let source: EventSource | null = null;
@@ -124,15 +126,21 @@ function kind(e: RunEvent): string {
 </script>
 
 <template>
-  <div class="log-wrap" :class="{ fill }">
-    <div class="log-head">
-      <span class="badge" :class="{ info: status === 'live', warn: status === 'reconnecting', ok: status === 'ended' }">
-        <span class="dot" :class="{ live: status === 'live' }"></span>{{ status }}
-      </span>
-      <span class="sub">{{ events.length + hidden }} events</span>
-      <label class="sub follow"><input v-model="follow" type="checkbox"> follow</label>
+  <div class="flex flex-col gap-2" :class="{ 'min-h-0 flex-1': fill }">
+    <div class="flex items-center gap-3">
+      <UBadge :color="STATUS_COLOR[status]" variant="subtle">
+        <span class="size-1.5 rounded-full bg-current" :class="{ 'animate-pulse': status === 'live' }"></span>
+        {{ status }}
+      </UBadge>
+      <span class="text-muted">{{ events.length + hidden }} events</span>
+      <UCheckbox v-model="follow" label="follow" class="ml-auto" :ui="{ label: 'text-muted font-normal' }" />
     </div>
-    <div ref="box" class="logbox" @scroll="onScroll">
+    <div
+      ref="box"
+      class="logbox overflow-auto py-2.5 font-mono text-[12.5px]"
+      :class="fill ? 'min-h-0 flex-1' : 'h-[460px]'"
+      @scroll="onScroll"
+    >
       <div v-if="hidden" class="line line-muted">{{ hidden }} earlier events are hidden.</div>
       <div v-if="events.length === 0" class="line line-muted">Waiting for events…</div>
       <div v-for="e in events" :key="e.seq" v-memo="[e.seq]" class="line" :class="kind(e)">
@@ -146,40 +154,9 @@ function kind(e: RunEvent): string {
 </template>
 
 <style scoped>
-.log-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.log-wrap.fill {
-  flex: 1;
-  min-height: 0;
-}
-.log-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.follow {
-  margin-left: auto;
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
 .logbox {
   background: var(--log-bg);
   color: var(--log-text);
-  font-family: var(--mono);
-  font-size: 12.5px;
-  border-radius: var(--radius);
-  padding: 10px 0;
-  height: 460px;
-  overflow: auto;
-}
-.log-wrap.fill .logbox {
-  height: auto;
-  flex: 1;
-  min-height: 0;
 }
 .line {
   display: grid;

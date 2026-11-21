@@ -1,93 +1,74 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue';
+import { shallowRef, watch } from 'vue';
 import type { RunDto, Usage } from '@ai-factory/shared';
 import { cost } from '../format';
 import StateBadge from './StateBadge.vue';
 import LogView from './LogView.vue';
 import MarkdownBlock from './MarkdownBlock.vue';
 
-defineProps<{ run: RunDto }>();
+const props = defineProps<{ run: RunDto | null }>();
 const emit = defineEmits<{ close: []; usage: [Usage] }>();
 
-const onKey = (e: KeyboardEvent) => {
-  if (e.key === 'Escape') emit('close');
-};
-onMounted(() => window.addEventListener('keydown', onKey));
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+// The slideover still shows the run during the close animation, after the parent has set run to null.
+const shown = shallowRef(props.run);
+watch(
+  () => props.run,
+  (r) => {
+    if (r) shown.value = r;
+  },
+);
 </script>
 
 <template>
-  <button class="scrim" aria-label="Close the log" tabindex="-1" @click="emit('close')"></button>
-  <aside class="drawer" role="dialog" :aria-label="`Log of the run ${run.step}`">
-    <header class="drawer-head">
-      <div class="drawer-title">
-        <b>{{ run.step }}</b>
-        <StateBadge :state="run.state" />
-        <span class="sub small"
-          ><template v-if="run.prRound">PR round {{ run.prRound }} · </template>round {{ run.round }} · attempt
-          {{ run.attempt }} · {{ run.runner ?? 'waiting' }} · {{ cost(run.usage.costUsd)
-          }}<template v-if="run.model"> · {{ run.model }}</template></span
-        >
-      </div>
-      <button aria-label="Close the log" @click="emit('close')">Close</button>
-    </header>
-    <p v-if="run.summary" class="small drawer-summary">{{ run.summary }}</p>
-    <details v-if="run.evidence" class="evidence">
-      <summary>Evidence of this run</summary>
-      <MarkdownBlock :text="run.evidence" />
-    </details>
-    <LogView :key="run.id" fill :run-id="run.id" @usage="(u) => emit('usage', u)" />
-  </aside>
+  <USlideover
+    :open="!!run"
+    side="right"
+    :ui="{
+      content: 'sm:max-w-[820px]',
+      wrapper: 'min-w-0 flex-1 pe-8',
+      body: 'flex min-h-0 flex-col gap-2.5 overflow-hidden p-4 sm:p-4',
+    }"
+    @update:open="(open) => !open && emit('close')"
+  >
+    <template #close>
+      <UButton
+        icon="i-lucide-x"
+        color="neutral"
+        variant="ghost"
+        aria-label="Close the log"
+        class="absolute end-4 top-4"
+      />
+    </template>
+    <template #title>
+      <span v-if="shown" class="flex flex-wrap items-center gap-2"
+        >{{ shown.step }} <StateBadge :state="shown.state" /></span
+      >
+    </template>
+    <template #description>
+      <template v-if="shown"
+        ><template v-if="shown.prRound">PR round {{ shown.prRound }} · </template>round {{ shown.round }} · attempt
+        {{ shown.attempt }} · {{ shown.runner ?? 'waiting' }} · {{ cost(shown.usage.costUsd)
+        }}<template v-if="shown.model"> · {{ shown.model }}</template></template
+      >
+    </template>
+    <template #body>
+      <template v-if="shown">
+        <p v-if="shown.summary" class="text-xs">{{ shown.summary }}</p>
+        <UCollapsible v-if="shown.evidence" class="max-h-[40vh] shrink-0 overflow-auto">
+          <UButton
+            color="neutral"
+            variant="link"
+            trailing-icon="i-lucide-chevron-down"
+            label="Evidence of this run"
+            class="group p-0 font-semibold text-default"
+            :ui="{ trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform' }"
+          />
+          <template #content>
+            <MarkdownBlock :text="shown.evidence" />
+          </template>
+        </UCollapsible>
+        <LogView :key="shown.id" fill :run-id="shown.id" @usage="(u) => emit('usage', u)" />
+      </template>
+    </template>
+  </USlideover>
 </template>
-
-<style scoped>
-.scrim {
-  position: fixed;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  cursor: default;
-  inset: 0;
-  background: rgba(15, 20, 25, 0.35);
-  z-index: 20;
-}
-.drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(820px, 100vw);
-  z-index: 21;
-  background: var(--surface);
-  border-left: 1px solid var(--border);
-  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.2);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
-  box-sizing: border-box;
-}
-.drawer-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-}
-.drawer-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.drawer-summary {
-  margin: 0;
-}
-.evidence summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-.evidence {
-  max-height: 40vh;
-  overflow: auto;
-}
-</style>

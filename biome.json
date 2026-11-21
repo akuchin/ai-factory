@@ -8,7 +8,9 @@
       "!.github",
       "!**/node_modules",
       "!**/dist",
-      "!pnpm-lock.yaml"
+      "!pnpm-lock.yaml",
+      "!apps/dashboard/auto-imports.d.ts",
+      "!apps/dashboard/components.d.ts"
     ]
   },
   "html": { "experimentalFullSupportEnabled": true, "formatter": { "enabled": true } },

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
+import type { TableColumn } from '@nuxt/ui';
 import {
   NEEDS_PERSON_STATES,
   RETRYABLE_STATES,
@@ -84,7 +85,8 @@ function toggleEpic(epic: TaskDto, all: TaskDto[]) {
   writeStored(epicOpenKey(epic.id), next ? 'open' : 'closed');
 }
 
-/** One line of a table: a task, an epic with its summary, or a story of an open epic. */
+// The stories are flat lines, not getSubRows of UTable: an expanded UTable row adds an empty <tr> after it,
+// and the open state comes from localStorage and the clicks, not from the table state.
 interface Line {
   t: TaskDto;
   epic?: { all: TaskDto[]; open: boolean };
@@ -102,12 +104,20 @@ function lines(rows: BoardRow[]): Line[] {
 }
 
 // The "Needs you" tasks are only in the cards above the table.
-const FILTERS = computed(() => [
-  { id: 'all' as const, title: 'All', n: tasks.value.length - attention.value.length },
-  { id: 'active' as const, title: 'In progress', n: active.value.length },
-  { id: 'done' as const, title: 'Done', n: done.value.length },
-  { id: 'cancelled' as const, title: 'Cancelled', n: cancelled.value.length },
-]);
+const FILTERS = computed(() =>
+  [
+    { value: 'all' as const, label: 'All', n: tasks.value.length - attention.value.length },
+    { value: 'active' as const, label: 'In progress', n: active.value.length },
+    { value: 'done' as const, label: 'Done', n: done.value.length },
+    { value: 'cancelled' as const, label: 'Cancelled', n: cancelled.value.length },
+  ].map(({ n, ...f }) => ({ ...f, badge: { label: String(n), color: 'neutral' as const, variant: 'soft' as const } })),
+);
+const filterModel = computed({
+  get: () => filter.value,
+  set: (v: string | number) => {
+    filter.value = v as Filter;
+  },
+});
 const rank = (t: TaskDto) => GROUP_ORDER[group(t)];
 const tableRows = computed(() =>
   lines(
@@ -124,11 +134,16 @@ function stage(t: TaskDto): number {
   return taskStage(t.state, t.stepState);
 }
 function stageTone(t: TaskDto): string {
-  if (DONE_STATES.includes(t.state)) return 'ok';
-  if (t.state === 'failed') return 'bad';
-  if (NEEDS_PERSON_STATES.includes(t.state)) return 'warn';
-  if (t.state === 'cancelled') return 'muted';
-  return 'info';
+  if (DONE_STATES.includes(t.state)) return 'bg-success';
+  if (t.state === 'failed') return 'bg-error';
+  if (NEEDS_PERSON_STATES.includes(t.state)) return 'bg-warning';
+  if (t.state === 'cancelled') return 'bg-(--ui-text-muted)';
+  return 'bg-info';
+}
+function segClass(t: TaskDto, i: number): string {
+  if (DONE_STATES.includes(t.state)) return `w-3.5 ${stageTone(t)}`;
+  if (i === stage(t)) return `w-[26px] ${stageTone(t)}`;
+  return i < stage(t) ? 'w-3.5 bg-success' : 'w-3.5 bg-(--ui-border)';
 }
 
 function waitingMs(t: TaskDto): number {
@@ -157,6 +172,25 @@ function reviewLink(t: TaskDto): { to: string; title: string } | null {
 }
 const attentionRows = computed(() => attention.value.map((t) => ({ t, link: reviewLink(t) })));
 const tableRowLinks = computed(() => tableRows.value.map((line) => ({ ...line, link: reviewLink(line.t) })));
+type TableLine = (typeof tableRowLinks.value)[number];
+
+// The default tooltip is one line with an ellipsis; a long text must show in full.
+const right = { th: 'text-right', td: 'text-right tabular-nums whitespace-nowrap' };
+// The line of a story touches the top and the bottom of the cell, so the lines of adjacent stories join.
+const storyLine = 'relative before:absolute before:inset-y-0 before:left-[39px] before:w-0.5 before:bg-primary';
+const columns: TableColumn<TableLine>[] = [
+  {
+    id: 'task',
+    header: 'Task',
+    meta: { class: { td: (cell) => `max-w-[380px] whitespace-normal ${cell.row.original.story ? storyLine : ''}` } },
+  },
+  { id: 'pipeline', header: 'Pipeline' },
+  { id: 'state', header: 'State' },
+  { id: 'runTime', header: 'Run time', meta: { class: right } },
+  { id: 'cost', header: 'Cost', meta: { class: right } },
+  { id: 'updated', header: 'Updated', meta: { class: { ...right, td: `${right.td} text-muted` } } },
+  { id: 'act', header: '', meta: { class: right } },
+];
 const me = useMe();
 const canRetry = (t: TaskDto) => canApprove(me.value, t.repo) && RETRYABLE_STATES.includes(t.state);
 const canStop = (t: TaskDto) => canApprove(me.value, t.repo) && STOPPABLE_STATES.includes(t.state);
@@ -169,350 +203,213 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
 </script>
 
 <template>
-  <div class="page-head">
-    <div class="head-left">
-      <h1>Board</h1>
-      <span class="sub summary">
-        <b>{{ running }}</b> running · <b>{{ queued }}</b> queued · <b>{{ tasks.length }}</b> tasks · updates live
-      </span>
-    </div>
+  <div class="mb-4 flex flex-wrap items-baseline gap-3.5">
+    <h1 class="text-xl font-semibold text-highlighted">Board</h1>
+    <span class="text-muted">
+      <b class="font-semibold text-default tabular-nums">{{ running }}</b> running ·
+      <b class="font-semibold text-default tabular-nums">{{ queued }}</b> queued ·
+      <b class="font-semibold text-default tabular-nums">{{ tasks.length }}</b> tasks · updates live
+    </span>
   </div>
-  <p v-if="error" class="error-box">{{ error }}</p>
+  <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-4" />
 
-  <section v-if="attention.length" class="needs" aria-label="Needs you">
-    <div class="block-head">
-      <h2>Needs you</h2>
-      <span class="badge warn">{{ attention.length }}</span>
+  <section v-if="attention.length" class="mb-3.5" aria-label="Needs you">
+    <div class="mb-2.5 flex items-center gap-2.5">
+      <h2 class="text-base font-semibold text-highlighted">Needs you</h2>
+      <UBadge color="warning" variant="subtle" :label="String(attention.length)" />
     </div>
-    <div class="need-grid">
-      <article v-for="{ t, link } in attentionRows" :key="t.id" class="card need">
-        <div class="spread">
-          <span class="need-ref">
-            <span class="mono sub need-repo">{{ t.repo }}</span
-            ><span class="mono sub need-num">#{{ t.issueNumber }}</span>
-            <span v-if="epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-2">
+      <UCard
+        v-for="{ t, link } in attentionRows"
+        :key="t.id"
+        :ui="{ root: 'min-w-0', body: 'flex flex-col gap-1 p-3 sm:p-3' }"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="flex min-w-0 items-center gap-1.5">
+            <span class="flex min-w-0 font-mono text-xs text-muted">
+              <span class="truncate">{{ t.repo }}</span><span class="shrink-0">#{{ t.issueNumber }}</span>
+            </span>
+            <UBadge v-if="epicMark(t)" color="secondary" variant="subtle" class="shrink-0 font-mono" size="sm">
+              {{ epicMark(t) }}
+            </UBadge>
           </span>
           <StateBadge :state="t.state" />
         </div>
-        <RouterLink :to="`/tasks/${t.id}`" class="need-title" :title="t.title">{{ t.title }}</RouterLink>
-        <div class="need-detail" :class="{ 'need-failed': t.state === 'failed' }" :title="attentionText(t)">
-          {{ attentionText(t) }}
-        </div>
-        <div class="spread">
-          <span class="sub small">waits {{ duration(waitingMs(t)) }}</span>
-          <span class="row">
-            <RouterLink :to="`/tasks/${t.id}`" class="button small-btn">Log</RouterLink>
-            <RouterLink v-if="link" :to="link.to" class="button primary small-btn">{{ link.title }}</RouterLink>
-            <button
+        <UTooltip :text="t.title">
+          <RouterLink :to="`/tasks/${t.id}`" class="truncate font-semibold text-default">{{ t.title }}</RouterLink>
+        </UTooltip>
+        <UTooltip :text="attentionText(t)" :disabled="!attentionText(t)">
+          <div class="truncate text-xs" :class="t.state === 'failed' ? 'text-error' : 'text-muted'">
+            {{ attentionText(t) }}
+          </div>
+        </UTooltip>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs text-muted">waits {{ duration(waitingMs(t)) }}</span>
+          <span class="flex gap-1.5">
+            <UButton :to="`/tasks/${t.id}`" color="neutral" variant="outline" size="xs" label="Log" />
+            <UButton v-if="link" :to="link.to" size="xs" :label="link.title" />
+            <UButton
               v-else-if="canRetry(t)"
-              class="primary small-btn"
-              :disabled="busy && actingId === t.id"
+              size="xs"
+              label="Retry"
+              :loading="busy && actingId === t.id"
               @click="act(t, 'retry')"
-            >
-              Retry
-            </button>
+            />
           </span>
         </div>
-      </article>
+      </UCard>
     </div>
   </section>
-  <div class="segmented filters" role="group" aria-label="Filter tasks">
-    <button
-      v-for="f in FILTERS"
-      :key="f.id"
-      :class="{ on: filter === f.id }"
-      :aria-pressed="filter === f.id"
-      @click="filter = f.id"
+
+  <UTabs
+    v-model="filterModel"
+    :items="FILTERS"
+    :content="false"
+    size="sm"
+    aria-label="Filter tasks"
+    class="mb-3"
+    :ui="{ list: 'w-fit max-w-full overflow-x-auto' }"
+  />
+  <UCard :ui="{ body: 'p-0 sm:p-0' }">
+    <UTable
+      :data="tableRowLinks"
+      :columns="columns"
+      :get-row-id="(r) => String(r.t.id)"
+      empty="No tasks."
+      :ui="{
+        base: 'w-full min-w-[1000px]',
+        th: 'px-3.5 py-2.5 text-xs text-muted whitespace-nowrap',
+        td: 'px-3.5 py-2.5 align-middle text-default',
+      }"
     >
-      {{ f.title }} <span class="n">{{ f.n }}</span>
-    </button>
-  </div>
-  <div class="card table-box">
-    <table class="tasks">
-      <thead>
-        <tr>
-          <th>Task</th>
-          <th>Pipeline</th>
-          <th>State</th>
-          <th class="num">Run time</th>
-          <th class="num">Cost</th>
-          <th class="num">Updated</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="{ t, link, epic, story } in tableRowLinks" :key="t.id" :class="{ 'story-row': story }">
-          <td :class="['task-cell', { 'story-cell': story }]">
-            <div class="tree">
-              <span class="gutter"><EpicToggle v-if="epic" :open="epic.open" @toggle="toggleEpic(t, epic.all)" /></span>
-              <div class="tree-body">
-                <RouterLink :to="`/tasks/${t.id}`" class="cell-title">
-                  <span class="mono sub">{{ story ? storyLabel(t) : `${t.repo}#${t.issueNumber}` }}</span>
-                  <span>{{ t.title }}</span>
-                </RouterLink>
-                <span v-if="!epic && !story && epicMark(t)" class="badge epic-mark">{{ epicMark(t) }}</span>
-                <EpicSummary v-if="epic" :all="epic.all" />
-              </div>
-            </div>
-          </td>
-          <td>
-            <div class="stages" :class="`stages-${stageTone(t)}`" :title="STAGES[stage(t)]">
-              <span
-                v-for="(s, i) in STAGES"
-                :key="s"
-                class="seg"
-                :class="{ 'seg-past': i < stage(t), cur: i === stage(t), all: DONE_STATES.includes(t.state) }"
-              ></span>
-            </div>
-            <div class="sub small">{{ stage(t) + 1 }} of {{ STAGES.length }} · {{ STAGES[stage(t)] }}</div>
-          </td>
-          <td>
-            <span class="state-cell" :title="stateNote(t.state, t.note) ?? undefined">
-              <StateBadge :state="t.state" />
-              <span
-                v-if="stateNote(t.state, t.note)"
-                class="info-mark"
-                :aria-label="stateNote(t.state, t.note) ?? undefined"
-                >ⓘ</span
-              >
-            </span>
-            <div v-if="t.state === 'failed' && t.error" class="small bad clip" :title="t.error">{{ t.error }}</div>
-            <div v-else-if="t.round > 0" class="sub small">fix round {{ t.round }}</div>
-            <div v-if="!t.labelPresent" class="small warn-text">label removed</div>
-          </td>
-          <td class="num">
-            <span v-if="t.activeRunStartedAt" class="live-meta"
-              ><span class="dot live"></span>{{ duration(taskWorkMs(t, now)) }}</span
+      <template
+        #task-cell="{
+          row: {
+            original: { t, epic, story },
+          },
+        }"
+      >
+        <div class="grid grid-cols-[20px_1fr] items-start">
+          <span><EpicToggle v-if="epic" :open="epic.open" @toggle="toggleEpic(t, epic.all)" /></span>
+          <div :class="{ 'ml-5': story }">
+            <RouterLink :to="`/tasks/${t.id}`" class="mr-1.5 flex flex-col font-medium text-default">
+              <span class="font-mono text-xs text-muted">{{
+                story ? storyLabel(t) : `${t.repo}#${t.issueNumber}`
+              }}</span>
+              <span>{{ t.title }}</span>
+            </RouterLink>
+            <UBadge
+              v-if="!epic && !story && epicMark(t)"
+              color="secondary"
+              variant="subtle"
+              size="sm"
+              class="font-mono"
             >
-            <template v-else>{{ t.runMs ? duration(t.runMs) : '—' }}</template>
-          </td>
-          <td class="num">{{ t.costUsd ? cost(t.costUsd) : '—' }}</td>
-          <td class="num sub" :title="t.updatedAt">{{ ago(t.updatedAt, now) }}</td>
-          <td class="act">
-            <RouterLink v-if="link" :to="link.to" class="button primary small-btn">{{ link.title }}</RouterLink>
-            <button
-              v-else-if="canRetry(t)"
-              class="primary small-btn"
-              :disabled="busy && actingId === t.id"
-              @click="act(t, 'retry')"
-            >
-              Retry
-            </button>
-            <button
-              v-else-if="canStop(t)"
-              class="danger small-btn"
-              :disabled="busy && actingId === t.id"
-              @click="act(t, 'stop')"
-            >
-              Stop
-            </button>
-            <PrLinks v-else-if="t.prUrl || t.withPrs.length" :task="t" buttons />
-          </td>
-        </tr>
-        <tr v-if="tableRows.length === 0">
-          <td colspan="7" class="empty">No tasks.</td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
+              {{ epicMark(t) }}
+            </UBadge>
+            <EpicSummary v-if="epic" :all="epic.all" />
+          </div>
+        </div>
+      </template>
+      <template
+        #pipeline-cell="{
+          row: {
+            original: { t },
+          },
+        }"
+      >
+        <UTooltip :text="STAGES[stage(t)]">
+          <div class="mb-1 flex w-fit items-center gap-[3px]">
+            <span v-for="(s, i) in STAGES" :key="s" class="h-[7px]" :class="segClass(t, i)"></span>
+          </div>
+        </UTooltip>
+        <div class="text-xs text-muted">{{ stage(t) + 1 }} of {{ STAGES.length }} · {{ STAGES[stage(t)] }}</div>
+      </template>
+      <template
+        #state-cell="{
+          row: {
+            original: { t },
+          },
+        }"
+      >
+        <span class="inline-flex items-center gap-1.5">
+          <StateBadge :state="t.state" />
+          <UTooltip v-if="stateNote(t.state, t.note)" :text="stateNote(t.state, t.note) ?? undefined">
+            <UButton
+              icon="i-lucide-info"
+              color="neutral"
+              variant="link"
+              size="xs"
+              square
+              class="cursor-help p-0 text-muted"
+              :aria-label="stateNote(t.state, t.note) ?? undefined"
+            />
+          </UTooltip>
+        </span>
+        <UTooltip v-if="t.state === 'failed' && t.error" :text="t.error">
+          <div class="max-w-[260px] truncate text-xs text-error">{{ t.error }}</div>
+        </UTooltip>
+        <div v-else-if="t.round > 0" class="text-xs text-muted">fix round {{ t.round }}</div>
+        <div v-if="!t.labelPresent" class="text-xs text-warning">label removed</div>
+      </template>
+      <template
+        #runTime-cell="{
+          row: {
+            original: { t },
+          },
+        }"
+      >
+        <span v-if="t.activeRunStartedAt" class="inline-flex items-center gap-1.5 text-xs text-info"
+          ><span class="size-1.5 animate-pulse rounded-full bg-current"></span>{{ duration(taskWorkMs(t, now)) }}</span
+        >
+        <template v-else>{{ t.runMs ? duration(t.runMs) : '—' }}</template>
+      </template>
+      <template
+        #cost-cell="{
+          row: {
+            original: { t },
+          },
+        }"
+        >{{
+          t.costUsd ? cost(t.costUsd) : '—'
+        }}</template
+      >
+      <template
+        #updated-cell="{
+          row: {
+            original: { t },
+          },
+        }"
+      >
+        <UTooltip :text="t.updatedAt">
+          <span>{{ ago(t.updatedAt, now) }}</span>
+        </UTooltip>
+      </template>
+      <template
+        #act-cell="{
+          row: {
+            original: { t, link },
+          },
+        }"
+      >
+        <UButton v-if="link" :to="link.to" size="xs" :label="link.title" />
+        <UButton
+          v-else-if="canRetry(t)"
+          size="xs"
+          label="Retry"
+          :loading="busy && actingId === t.id"
+          @click="act(t, 'retry')"
+        />
+        <UButton
+          v-else-if="canStop(t)"
+          size="xs"
+          color="error"
+          label="Stop"
+          :loading="busy && actingId === t.id"
+          @click="act(t, 'stop')"
+        />
+        <PrLinks v-else-if="t.prUrl || t.withPrs.length" :task="t" buttons />
+      </template>
+    </UTable>
+  </UCard>
 </template>
-
-<style scoped>
-.summary b {
-  color: var(--text);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.needs {
-  margin-bottom: 14px;
-}
-.need-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 8px;
-}
-.need {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  min-width: 0;
-}
-.need-num {
-  margin-left: -6px;
-  flex: none;
-}
-.need-ref {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  min-width: 0;
-}
-.need-repo,
-.need-title,
-.need-detail {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.need-title {
-  font-weight: 600;
-  color: var(--text);
-}
-.need-detail {
-  font-size: 12px;
-  color: var(--muted);
-}
-.need-detail.need-failed {
-  color: var(--bad);
-}
-.info-mark {
-  margin-left: 6px;
-  color: var(--muted);
-  cursor: help;
-}
-.filters {
-  margin-bottom: 12px;
-}
-.n {
-  color: var(--muted);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  margin-left: 4px;
-}
-
-.spread {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.epic-mark {
-  align-self: flex-start;
-  font-family: var(--mono);
-  font-size: 11px;
-}
-.warn-text {
-  color: var(--warn);
-}
-
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 14px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  white-space: nowrap;
-}
-.button:hover {
-  text-decoration: none;
-  background: var(--surface-2);
-}
-.button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
-.button.primary:hover {
-  filter: brightness(1.1);
-  background: var(--accent);
-}
-.live-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--info);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.cell-title {
-  color: var(--text);
-  font-weight: 500;
-  margin-right: 6px;
-}
-
-table.tasks {
-  min-width: 1000px;
-}
-.task-cell {
-  max-width: 380px;
-}
-.task-cell .cell-title {
-  display: flex;
-  flex-direction: column;
-}
-.tree {
-  display: grid;
-  grid-template-columns: 20px 1fr;
-  align-items: start;
-}
-.story-cell {
-  position: relative;
-}
-.story-cell .tree-body {
-  margin-left: 20px;
-}
-/* Touches the top and the bottom of the cell, so the lines of adjacent stories join. */
-.story-cell::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 39px;
-  width: 2px;
-  background: var(--accent);
-}
-.clip {
-  max-width: 260px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.act {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.stages {
-  display: flex;
-  gap: 3px;
-  align-items: center;
-  margin-bottom: 4px;
-  --c: var(--info);
-}
-.stages-ok {
-  --c: var(--ok);
-}
-.stages-bad {
-  --c: var(--bad);
-}
-.stages-warn {
-  --c: var(--warn);
-}
-.stages-muted {
-  --c: var(--muted);
-}
-.seg {
-  width: 14px;
-  height: 7px;
-  border-radius: var(--radius);
-  background: var(--border);
-}
-.seg-past {
-  background: var(--ok);
-}
-.seg.cur {
-  width: 26px;
-  background: var(--c);
-}
-.seg.all {
-  width: 14px;
-  background: var(--c);
-}
-</style>

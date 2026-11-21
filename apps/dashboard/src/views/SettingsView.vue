@@ -27,6 +27,11 @@ const conflict = ref(false);
 
 const dirty = computed(() => text.value !== loadedText.value);
 const rows = computed(() => (confirm.value ? diffRows(loadedText.value, text.value) : []));
+const ROW = {
+  add: { sign: '+ ', class: 'bg-success/10 text-success' },
+  remove: { sign: '- ', class: 'bg-error/10 text-error' },
+  same: { sign: '  ', class: 'text-muted' },
+};
 
 async function loadFile() {
   const [file, list] = await Promise.all([api.settings(), api.settingsHistory()]);
@@ -126,39 +131,51 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload));
 </script>
 
 <template>
-  <div class="page-head">
-    <h1>Settings</h1>
-  </div>
-  <p v-if="me === null" class="sub">Loading…</p>
-  <p v-else-if="!isAdmin(me)" class="empty">Only an admin can change the settings.</p>
+  <h1 class="mb-4 text-xl font-semibold">Settings</h1>
+  <p v-if="me === null" class="text-muted">Loading…</p>
+  <UEmpty
+    v-else-if="!isAdmin(me)"
+    icon="i-lucide-lock"
+    title="Only an admin can change the settings."
+    variant="outline"
+  />
   <template v-else>
-    <p class="sub">
+    <p class="mb-3 text-muted">
       The text of <code>factory.yaml</code>. A check changes nothing. A save applies the change with no restart, except
       the keys that need one.
     </p>
-    <p v-if="error" class="error-box">{{ error }}</p>
-    <div v-if="conflict" class="error-box">
-      <p>The file changed after you loaded it.</p>
-      <button :disabled="busy" @click="loadNewFile">Load the new file</button>
-    </div>
+    <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-3" />
+    <UAlert
+      v-if="conflict"
+      color="error"
+      variant="subtle"
+      title="The file changed after you loaded it."
+      class="mb-3"
+      :actions="[
+        { label: 'Load the new file', color: 'error', variant: 'outline', disabled: busy, onClick: loadNewFile },
+      ]"
+    />
     <YamlEditor v-model="text" />
-    <div class="actions st-actions">
-      <button :disabled="busy" @click="check">Check</button>
-      <button :disabled="busy" @click="save">Save and apply</button>
-      <button :disabled="busy" @click="reload">Reload from file</button>
-      <span v-if="dirty" class="sub">Not saved</span>
+    <div class="my-2.5 flex flex-wrap items-center gap-2">
+      <UButton color="neutral" variant="outline" :disabled="busy" label="Check" @click="check" />
+      <UButton :disabled="busy" label="Save and apply" @click="save" />
+      <UButton color="neutral" variant="outline" :disabled="busy" label="Reload from file" @click="reload" />
+      <UBadge v-if="dirty" color="warning" variant="subtle" label="Not saved" />
     </div>
-    <p v-if="notice" class="sub">{{ notice }}</p>
+    <p v-if="notice" class="text-muted">{{ notice }}</p>
 
-    <section v-if="report" class="card st-block">
-      <h2>
+    <UCard v-if="report" class="mt-3" :ui="{ body: 'flex flex-col gap-2 sm:p-4' }">
+      <h2 class="flex items-center gap-2 text-[15px] font-semibold">
         {{ report.title }}
-        <span v-if="report.applied !== undefined" class="badge" :class="report.applied ? 'ok' : 'bad'">
-          {{ report.applied ? 'applied' : 'not applied' }}
-        </span>
+        <UBadge
+          v-if="report.applied !== undefined"
+          :color="report.applied ? 'success' : 'error'"
+          variant="subtle"
+          :label="report.applied ? 'applied' : 'not applied'"
+        />
       </h2>
-      <p v-if="report.check.errors.length === 0" class="sub">No errors</p>
-      <ul v-else class="bad">
+      <p v-if="report.check.errors.length === 0" class="text-muted">No errors</p>
+      <ul v-else class="list-disc pl-5 text-error">
         <li v-for="l in errorLines(report.check.errors)" :key="l">{{ l }}</li>
       </ul>
       <p v-if="report.check.changed.length">
@@ -170,85 +187,71 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload));
       <p v-if="report.check.missingEnv.length">
         Variables not set: <code v-for="k in report.check.missingEnv" :key="k">{{ k }} </code>
       </p>
-    </section>
+    </UCard>
 
-    <section v-if="confirm" class="card st-block">
-      <h2>Confirm the save</h2>
-      <ul v-if="confirm.errors.length" class="bad">
-        <li v-for="l in errorLines(confirm.errors)" :key="l">{{ l }}</li>
-      </ul>
-      <p v-if="confirm.restart.length">Needs a restart: <code v-for="k in confirm.restart" :key="k">{{ k }} </code></p>
-      <div class="st-diff">
-        <pre
-          v-for="(r, i) in rows"
-          :key="i"
-          :class="`st-${r.kind}`"
-        >{{ r.kind === 'add' ? '+ ' : r.kind === 'remove' ? '- ' : '  ' }}{{ r.text }}</pre>
-      </div>
-      <div class="actions st-actions">
-        <button :disabled="busy || confirm.errors.length > 0" @click="confirmSave">Confirm and save</button>
-        <button :disabled="busy" @click="confirm = null">Cancel</button>
-      </div>
-    </section>
+    <UModal
+      :open="confirm !== null"
+      title="Confirm the save"
+      :dismissible="!busy"
+      :ui="{ content: 'sm:max-w-3xl', footer: 'justify-end' }"
+      @update:open="(open: boolean) => !open && (confirm = null)"
+    >
+      <template #body>
+        <template v-if="confirm">
+          <ul v-if="confirm.errors.length" class="mb-3 list-disc pl-5 text-error">
+            <li v-for="l in errorLines(confirm.errors)" :key="l">{{ l }}</li>
+          </ul>
+          <p v-if="confirm.restart.length" class="mb-3">
+            Needs a restart: <code v-for="k in confirm.restart" :key="k">{{ k }} </code>
+          </p>
+          <div class="font-mono text-[12.5px]">
+            <pre
+              v-for="(r, i) in rows"
+              :key="i"
+              class="px-2 break-all whitespace-pre-wrap"
+              :class="ROW[r.kind].class"
+            >{{ ROW[r.kind].sign }}{{ r.text }}</pre>
+          </div>
+        </template>
+      </template>
+      <template #footer>
+        <UButton
+          :disabled="busy || (confirm?.errors.length ?? 0) > 0"
+          :loading="busy"
+          label="Confirm and save"
+          @click="confirmSave"
+        />
+        <UButton color="neutral" variant="outline" :disabled="busy" label="Cancel" @click="confirm = null" />
+      </template>
+    </UModal>
 
-    <section class="card st-block">
-      <h2>Saved copies</h2>
-      <p v-if="history.length === 0" class="sub">No copies yet.</p>
-      <ul v-else class="st-history">
-        <li v-for="h in history" :key="h.name">
-          <span :title="h.time">{{ ago(h.time) }}</span>
-          <span class="sub">{{ h.size }} bytes</span>
-          <button class="small-btn" :disabled="busy" @click="openHistory(h.name)">Open</button>
+    <UCard class="mt-3" :ui="{ body: 'flex flex-col gap-2 sm:p-4' }">
+      <h2 class="text-[15px] font-semibold">Saved copies</h2>
+      <p v-if="history.length === 0" class="text-muted">No copies yet.</p>
+      <ul v-else class="grid gap-1.5">
+        <li v-for="h in history" :key="h.name" class="flex items-center gap-3">
+          <UTooltip :text="h.time">
+            <span>{{ ago(h.time) }}</span>
+          </UTooltip>
+          <span class="text-muted">{{ h.size }} bytes</span>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :disabled="busy"
+            label="Open"
+            @click="openHistory(h.name)"
+          />
         </li>
       </ul>
       <template v-if="openCopy">
-        <h3>{{ openCopy.name }}</h3>
+        <h3 class="mt-2 font-semibold">{{ openCopy.name }}</h3>
         <YamlEditor :key="openCopy.name" :model-value="openCopy.text" read-only />
-        <div class="actions st-actions">
-          <button :disabled="busy" @click="copyToEditor">Load into editor</button>
-          <button :disabled="busy" @click="openCopy = null">Close</button>
+        <div class="flex flex-wrap items-center gap-2">
+          <UButton color="neutral" variant="outline" :disabled="busy" label="Load into editor" @click="copyToEditor" />
+          <UButton color="neutral" variant="ghost" :disabled="busy" label="Close" @click="openCopy = null" />
         </div>
       </template>
-    </section>
+    </UCard>
   </template>
 </template>
-
-<style scoped>
-.st-actions {
-  margin: 10px 0;
-  align-items: center;
-}
-.st-block {
-  margin-top: 12px;
-}
-.st-history {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-}
-.st-history li {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-.st-diff pre {
-  margin: 0;
-  padding: 0 8px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 12.5px;
-}
-.st-add {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-.st-remove {
-  background: var(--bad-soft);
-  color: var(--bad);
-}
-.st-same {
-  color: var(--muted);
-}
-</style>

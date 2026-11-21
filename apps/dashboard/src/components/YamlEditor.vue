@@ -48,16 +48,5 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="host" class="yaml-editor"></div>
+  <div ref="host"></div>
 </template>
-
-<style scoped>
-.yaml-editor :deep(.cm-editor) {
-  border: 1px solid var(--border, #ccc);
-  border-radius: var(--radius);
-  max-height: 70vh;
-}
-.yaml-editor :deep(.cm-scroller) {
-  overflow: auto;
-}
-</style>

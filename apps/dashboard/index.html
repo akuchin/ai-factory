@@ -6,19 +6,21 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>AI Factory</title>
     <script>
-      // Before the first paint, so that a dark page does not flash white. src/theme.ts uses the same key and values.
+      // Before the first paint, so that a dark page does not flash white. The key and the values are those of
+      // useColorMode of @vueuse/core, which Nuxt UI uses.
       (function () {
-        var choice = null;
+        var mode = null;
         try {
-          choice = localStorage.getItem('theme');
+          mode = localStorage.getItem('vueuse-color-scheme');
         } catch (e) {}
-        var dark = choice === 'dark' || (choice !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        var dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) document.documentElement.classList.add('dark');
       })();
     </script>
   </head>
   <body>
-    <div id="app"></div>
+    <!-- The class "isolate" keeps the z-index of the sticky header under the Nuxt UI overlays, which are in body. -->
+    <div id="app" class="isolate"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

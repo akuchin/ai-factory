@@ -15,6 +15,7 @@ const emit = defineEmits<{ changed: [] }>();
 
 const instruction = ref('');
 const { busy, error, run } = useAsyncAction();
+const pending = ref<ResolveAction | null>(null);
 
 const waiting = computed(() => props.task.state === 'needs_spec_change');
 const open = computed(() => (waiting.value ? (props.task.problems.at(-1) ?? null) : null));
@@ -29,6 +30,7 @@ const ACTION: Record<SpecProblemAction, string> = {
 };
 
 async function resolve(action: ResolveAction) {
+  pending.value = action;
   const ok = await run(() =>
     api.resolveProblem(props.task.id, action, action === 'continue' ? instruction.value.trim() : undefined),
   );
@@ -39,19 +41,32 @@ async function resolve(action: ResolveAction) {
 </script>
 
 <template>
-  <section v-if="open || past.length" id="problem" class="card problem" :class="{ waiting: !!open }">
-    <h2>{{ open ? 'The agent found a blocking problem in the spec' : 'Problems in the spec' }}</h2>
-    <p v-if="error" class="error-box">{{ error }}</p>
+  <UCard
+    v-if="open || past.length"
+    id="problem"
+    class="mb-3.5"
+    :class="{ 'ring-warning': !!open }"
+    :ui="{ body: 'flex flex-col gap-2.5 sm:p-4' }"
+  >
+    <h2 class="text-[15px] font-semibold">
+      {{ open ? 'The agent found a blocking problem in the spec' : 'Problems in the spec' }}
+    </h2>
+    <UAlert v-if="error" color="error" variant="subtle" :title="error" />
 
     <template v-if="open">
-      <MarkdownBlock class="report" :text="open.content" />
-      <p class="sub small">
+      <MarkdownBlock class="bg-warning/10 px-3 py-2.5" :text="open.content" />
+      <p class="text-xs text-muted">
         The commits of the agent stay on the branch. Spec changes: {{ task.specChanges }} of {{ limit }}.
       </p>
-      <div v-if="approver" class="problem-actions">
-        <div class="action">
-          <button class="primary" :disabled="busy || atLimit" @click="resolve('change_spec')">Change the spec</button>
-          <span class="sub small">
+      <div v-if="approver" class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <UButton
+            label="Change the spec"
+            :disabled="busy || atLimit"
+            :loading="busy && pending === 'change_spec'"
+            @click="resolve('change_spec')"
+          />
+          <span class="text-xs text-muted">
             {{
               atLimit
                 ? 'The limit of spec changes is reached.'
@@ -59,83 +74,49 @@ async function resolve(action: ResolveAction) {
             }}
           </span>
         </div>
-        <div class="action col">
-          <textarea
+        <div class="flex flex-col gap-2">
+          <UTextarea
             v-model="instruction"
-            rows="3"
+            :rows="3"
+            autoresize
+            class="w-full"
             placeholder="An instruction that solves the problem, for example: Keep R2 and ignore the position field."
-          ></textarea>
-          <div class="row">
-            <button :disabled="busy || !instruction.trim()" @click="resolve('continue')">
-              Continue with this instruction
-            </button>
-            <span class="sub small">The PR shows the instruction in "Differences from the spec".</span>
+          />
+          <div class="flex flex-wrap items-center gap-2.5">
+            <UButton
+              color="neutral"
+              variant="outline"
+              label="Continue with this instruction"
+              :disabled="busy || !instruction.trim()"
+              :loading="busy && pending === 'continue'"
+              @click="resolve('continue')"
+            />
+            <span class="text-xs text-muted">The PR shows the instruction in "Differences from the spec".</span>
           </div>
         </div>
-        <p class="sub small">To stop the task, use <b>Cancel</b> at the top of the page.</p>
+        <p class="text-xs text-muted">To stop the task, use <b>Cancel</b> at the top of the page.</p>
       </div>
     </template>
 
-    <details v-if="past.length" class="past">
-      <summary>{{ past.length }} earlier problem reports</summary>
-      <div v-for="p in past" :key="p.id" class="item">
-        <div class="sub small">{{ time(p.createdAt) }} · {{ p.action ? ACTION[p.action] : '' }}</div>
-        <MarkdownBlock :text="p.content" />
-        <div v-if="p.instruction" class="instr">Instruction: {{ p.instruction }}</div>
-      </div>
-    </details>
-  </section>
+    <UCollapsible v-if="past.length">
+      <UButton
+        color="neutral"
+        variant="ghost"
+        block
+        trailing-icon="i-lucide-chevron-down"
+        class="justify-start px-0"
+        :ui="{ trailingIcon: 'ms-auto transition-transform group-data-[state=open]:rotate-180' }"
+        :label="`${past.length} earlier problem reports`"
+      />
+      <template #content>
+        <div class="divide-y divide-default border-t border-default">
+          <div v-for="p in past" :key="p.id" class="py-2">
+            <div class="text-xs text-muted">{{ time(p.createdAt) }} · {{ p.action ? ACTION[p.action] : '' }}</div>
+            <MarkdownBlock :text="p.content" />
+            <div v-if="p.instruction" class="whitespace-pre-wrap italic">Instruction: {{ p.instruction }}</div>
+          </div>
+        </div>
+      </template>
+    </UCollapsible>
+  </UCard>
 </template>
-
-<style scoped>
-.problem {
-  margin: 0 0 14px;
-}
-.problem.waiting {
-  border-color: var(--warn);
-}
-.report {
-  background: var(--warn-soft);
-  border-radius: var(--radius);
-  padding: 10px 12px;
-}
-.problem-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 8px;
-}
-.action {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.action.col {
-  flex-direction: column;
-  align-items: stretch;
-}
-textarea {
-  font: inherit;
-  padding: 6px 8px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  resize: vertical;
-}
-.past {
-  margin-top: 10px;
-}
-.past summary {
-  cursor: pointer;
-}
-.item {
-  border-top: 1px solid var(--border);
-  padding: 8px 0;
-}
-.instr {
-  white-space: pre-wrap;
-  font-style: italic;
-}
-</style>

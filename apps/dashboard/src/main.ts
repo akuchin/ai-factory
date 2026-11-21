@@ -1,13 +1,11 @@
 import { createApp } from 'vue';
+import ui from '@nuxt/ui/vue-plugin';
 import App from './App.vue';
 import { createAppRouter } from './router';
 import './style.css';
-import { initTheme } from './theme';
-
-initTheme();
 
 const router = createAppRouter();
-const app = createApp(App).use(router);
+const app = createApp(App).use(router).use(ui);
 router.afterEach((to) => {
   document.title = `${String(to.meta.title ?? '')} · AI Factory`;
 });

@@ -604,3 +604,13 @@ Date: 2026-11-21.
 
 - SVG markup of the icons written by hand in the code. Rejected: nothing checks that the markup is the same as the original icon, and each new icon needs the markup again.
 - `lucide-vue-next`. Rejected: the package is deprecated, and `@lucide/vue` replaces it.
+- `@lucide/vue`. Used before Nuxt UI, then removed: the `i-lucide-*` icons of Nuxt UI are the same set, and one icon system is enough.
+
+## Dashboard components
+
+Date: 2026-11-21.
+
+- Hand-made components and CSS. Rejected: the dashboard copied the look of Nuxt UI by hand, and each new element (a modal, a menu, a tooltip) needed new code for the keyboard and the focus.
+- Nuxt as the framework of the dashboard. Not selected: the dashboard is a single-page application that the factory serves as static files. Nuxt UI works without Nuxt.
+- A move of one page at a time, with the old CSS next to Tailwind. Not selected: the two systems needed work-arounds (no Tailwind preflight, old selectors that skip the Nuxt UI elements), and the dashboard is small enough to move in one change.
+- The theme code of the dashboard (`src/theme.ts`, key `theme`). Rejected: `UColorModeButton` and `@vueuse/core` do the same. A person selects the theme again once, because the key changed.

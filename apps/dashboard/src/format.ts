@@ -29,14 +29,14 @@ export function ago(iso: string | null, now = Date.now()): string {
   return new Date(iso).toLocaleDateString();
 }
 
-const POWER_BADGE: Record<RunnerPowerState, 'ok' | 'warn' | 'info'> = {
-  ready: 'ok',
-  starting: 'warn',
-  stopping: 'warn',
+const POWER_COLOR: Record<RunnerPowerState, 'success' | 'warning' | 'info'> = {
+  ready: 'success',
+  starting: 'warning',
+  stopping: 'warning',
   stopped: 'info',
 };
 
-export const powerBadgeClass = (state: RunnerPowerState) => POWER_BADGE[state];
+export const powerColor = (state: RunnerPowerState) => POWER_COLOR[state];
 
 export const time = (iso: string) =>
   new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });

@@ -1,25 +1,20 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+/* Light: Nuxt UI with zinc, blue, green, orange, red, indigo and violet (see vite.config.ts).
+   The text colors use the 700 shade, because the 500 shade has less than 4.5:1 contrast on white. */
 :root {
-  /* Tailwind zinc, blue, green, orange, red and indigo: the palette of Nuxt UI in akamai-dashboard,
-     with orange in place of yellow, because yellow text is not legible on white.
-     Text colors use the 700 or 800 shade, because the 500 shade has less than 4.5:1 contrast on white. */
-  --bg: #f4f4f5;
-  --surface: #ffffff;
-  --surface-2: #e4e4e7;
-  --border: #d4d4d8;
-  --text: #18181b;
-  --muted: #52525b;
-  --accent: #1d4ed8;
-  --accent-soft: #dbeafe;
-  --on-accent: #ffffff;
-  --epic: #6d28d9;
-  --ok: #15803d;
-  --ok-soft: #dcfce7;
-  --warn: #c2410c;
-  --warn-soft: #fff7ed;
-  --bad: #b91c1c;
-  --bad-soft: #fee2e2;
-  --info: #4338ca;
-  --info-soft: #e0e7ff;
+  --ui-radius: 0;
+  --ui-primary: var(--ui-color-primary-700);
+  --ui-secondary: var(--ui-color-secondary-700);
+  --ui-success: var(--ui-color-success-700);
+  --ui-warning: var(--ui-color-warning-700);
+  --ui-error: var(--ui-color-error-700);
+  --ui-info: var(--ui-color-info-700);
+  --ui-bg-muted: var(--ui-color-neutral-100);
+  --ui-text-muted: var(--ui-color-neutral-600);
+  --ui-border: var(--ui-color-neutral-300);
+
   /* Catppuccin Mocha, also in the light theme. */
   --log-bg: #11111b;
   --log-text: #cdd6f4;
@@ -33,407 +28,53 @@
   --log-result: #94e2d5;
   --log-usage: #cba6f7;
   --log-finding: #f9e2af;
-  --radius: 0;
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-  color-scheme: light;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 }
 
-/* Catppuccin Mocha. A soft color is 22% of its color on Base.
-   src/theme.ts and the script in index.html set data-theme also for the system theme. */
-:root[data-theme="dark"] {
-  --bg: #11111b;
-  --surface: #1e1e2e;
-  --surface-2: #313244;
-  --border: #45475a;
-  --text: #cdd6f4;
-  --muted: #a6adc8;
-  --accent: #89b4fa;
-  --accent-soft: #363f5b;
-  --on-accent: #1e1e2e;
-  --epic: #f5c2e7;
-  --ok: #a6e3a1;
-  --ok-soft: #3c4947;
-  --warn: #fab387;
-  --warn-soft: #4e3f42;
-  --bad: #f38ba8;
-  --bad-soft: #4d3649;
-  --info: #cba6f7;
-  --info-soft: #443c5a;
-  color-scheme: dark;
+/* Dark: Catppuccin Mocha. Not in a layer, so that it overrides the .dark values of Nuxt UI. */
+.dark {
+  --ui-primary: #89b4fa;
+  --ui-secondary: #f5c2e7;
+  --ui-success: #a6e3a1;
+  --ui-warning: #fab387;
+  --ui-error: #f38ba8;
+  --ui-info: #cba6f7;
+  --ui-bg: #1e1e2e;
+  --ui-bg-muted: #11111b;
+  --ui-bg-elevated: #313244;
+  --ui-bg-accented: #45475a;
+  --ui-bg-inverted: #cdd6f4;
+  --ui-border: #45475a;
+  --ui-border-muted: #313244;
+  --ui-border-accented: #585b70;
+  --ui-border-inverted: #cdd6f4;
+  --ui-text-dimmed: #7f849c;
+  --ui-text-muted: #a6adc8;
+  --ui-text-toned: #bac2de;
+  --ui-text: #cdd6f4;
+  --ui-text-highlighted: #ffffff;
+  --ui-text-inverted: #1e1e2e;
 }
 
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font:
-    14px / 1.45 system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
-}
-
-a {
-  color: var(--accent);
-  text-decoration: none;
-}
-a:hover {
-  text-decoration: underline;
-}
-h1 {
-  font-size: 20px;
-  margin: 0;
-}
-h2 {
-  font-size: 15px;
-  margin: 0 0 10px;
-}
-code,
-.mono {
-  font-family: var(--mono);
-  font-size: 12.5px;
-}
-
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  padding: 10px 20px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 650;
-  color: var(--text);
-}
-.brand:hover {
-  text-decoration: none;
-}
-.brand-mark {
-  width: 30px;
-  height: 30px;
-}
-.topbar nav {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.topbar nav a {
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  color: var(--muted);
-}
-.topbar nav a:hover {
-  background: var(--surface-2);
-  text-decoration: none;
-  color: var(--text);
-}
-.topbar nav a.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.page {
-  padding: 20px;
-  max-width: 1600px;
-  margin: 0 auto;
-}
-.page-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-.sub {
-  color: var(--muted);
-}
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 14px 16px;
-}
-
-button {
-  font: inherit;
-  padding: 6px 14px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-}
-button:hover:not(:disabled) {
-  background: var(--surface-2);
-}
-button:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-button.danger {
-  border-color: var(--bad);
-  color: var(--bad);
-}
-button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
-button.primary:hover:not(:disabled) {
-  filter: brightness(1.1);
-  background: var(--accent);
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 8px;
-  border-radius: var(--radius);
-  font-size: 12px;
-  font-weight: 550;
-  white-space: nowrap;
-  background: var(--surface-2);
-  color: var(--muted);
-}
-.badge.ok {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-.badge.warn {
-  background: var(--warn-soft);
-  color: var(--warn);
-}
-.badge.bad {
-  background: var(--bad-soft);
-  color: var(--bad);
-}
-.badge.info {
-  background: var(--info-soft);
-  color: var(--info);
-}
-.badge.accent {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-}
-.dot.live {
-  animation: pulse 1.4s ease-in-out infinite;
-}
-@keyframes pulse {
-  50% {
-    opacity: 0.3;
+@layer base {
+  body {
+    background: var(--ui-bg-muted);
+    color: var(--ui-text);
+    font-size: 14px;
+    line-height: 1.45;
   }
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-th,
-td {
-  text-align: left;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: top;
-}
-th {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.empty {
-  color: var(--muted);
-  padding: 24px;
-  text-align: center;
-}
-.error-box {
-  background: var(--bad-soft);
-  color: var(--bad);
-  border-radius: var(--radius);
-  padding: 8px 12px;
-}
-
-@media (max-width: 640px) {
-  .page {
-    padding: 12px 16px;
+  a:where(:not([data-slot])) {
+    color: var(--ui-primary);
   }
-  .topbar {
-    padding: 10px 16px;
-    gap: 12px;
-    flex-wrap: wrap;
+  a:where(:not([data-slot])):hover {
+    text-decoration: underline;
   }
-}
-
-textarea {
-  font: inherit;
-  padding: 6px 8px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  resize: vertical;
-}
-
-.small {
-  font-size: 12.5px;
-}
-.bad {
-  color: var(--bad);
-}
-.hint {
-  font-size: 13px;
-}
-.quiet {
-  color: var(--muted);
-  padding: 12px 16px;
-}
-.num {
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.head h2 {
-  margin: 0;
-}
-.head-left {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 14px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  white-space: nowrap;
-}
-.button:hover {
-  text-decoration: none;
-  background: var(--surface-2);
-}
-.button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
-.button.primary:hover {
-  filter: brightness(1.1);
-  background: var(--accent);
-}
-.small-btn {
-  padding: 3px 10px;
-  font-size: 12.5px;
-}
-
-.segmented {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--surface-2);
-  border-radius: var(--radius);
-  flex-wrap: wrap;
-}
-.segmented button {
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--muted);
-  padding: 5px 12px;
-  font-weight: 500;
-}
-.segmented button:hover:not(:disabled) {
-  background: transparent;
-  color: var(--text);
-}
-.segmented button.on {
-  background: var(--surface);
-  border-color: var(--border);
-  color: var(--text);
-}
-
-.block {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 28px;
-}
-.block-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.block-head h2 {
-  margin: 0;
-  font-size: 16px;
-}
-
-.table-box {
-  padding: 0;
-  overflow-x: auto;
-}
-.table-box table {
-  min-width: 640px;
-}
-.table-box th,
-.table-box td {
-  padding: 10px 14px;
-  vertical-align: middle;
-}
-.table-box th {
-  white-space: nowrap;
-}
-tr:last-child td {
-  border-bottom: 0;
+  code {
+    font-size: 0.9em;
+  }
+  /* Preflight makes each svg a block. An icon in a line of text must stay in the line. */
+  svg.iconify {
+    display: inline-block;
+    vertical-align: -0.125em;
+  }
 }

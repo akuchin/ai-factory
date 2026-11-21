@@ -29,80 +29,79 @@ const limit = computed(() => props.task.pipeline?.maxPrRounds ?? LEGACY_PIPELINE
 </script>
 
 <template>
-  <section v-if="rounds.length" id="pr-reviews" class="card pr-reviews">
-    <h2>
+  <UCard v-if="rounds.length" id="pr-reviews" class="mb-3.5" :ui="{ body: 'flex flex-col gap-2 sm:p-4' }">
+    <h2 class="flex flex-wrap items-baseline gap-2 text-[15px] font-semibold">
       PR reviews
-      <span class="sub small">PR rounds: {{ task.prRound }} of {{ limit }}</span>
+      <span class="text-xs font-normal text-muted">PR rounds: {{ task.prRound }} of {{ limit }}</span>
     </h2>
-    <details v-for="(r, i) in rounds" :key="r.prRound" class="round" :open="i === 0">
-      <summary>
-        <b>PR round {{ r.prRound }}</b>
-        <span class="sub small">
-          "Request changes" of {{ [...new Set(r.reviews.map((x) => x.author))].join(', ') }} ·
-          {{ r.comments.length }} threads
-        </span>
-        <span v-if="r.info?.route" class="badge">
-          Triage: {{ ROUTE_TEXT[r.info.route]
-          }}<template v-if="r.info.override"> (factory: {{ r.info.override }})</template>
-        </span>
-        <span v-else-if="r.info" class="sub small">Triage runs…</span>
-      </summary>
-      <div v-for="rv in r.reviews" :key="rv.id" class="review">
-        <div class="sub small">
-          {{ rv.author }}<template v-if="rv.submittedAt"> · {{ time(rv.submittedAt) }}</template>
-          <a v-if="rv.url" :href="rv.url" target="_blank" rel="noopener"> · review ↗</a>
-          <span v-if="rv.kind" class="badge" :class="{ warn: rv.kind === 'spec' }" :title="rv.kindReason ?? ''">
-            {{ KIND_TEXT[rv.kind] }}
+    <UCollapsible v-for="(r, i) in rounds" :key="r.prRound" :default-open="i === 0">
+      <UButton
+        color="neutral"
+        variant="ghost"
+        block
+        trailing-icon="i-lucide-chevron-down"
+        class="justify-start px-0"
+        :ui="{ trailingIcon: 'ms-auto transition-transform group-data-[state=open]:rotate-180' }"
+      >
+        <span class="flex flex-wrap items-baseline gap-2.5 text-left">
+          <b>PR round {{ r.prRound }}</b>
+          <span class="text-xs font-normal text-muted">
+            "Request changes" of {{ [...new Set(r.reviews.map((x) => x.author))].join(', ') }} ·
+            {{ r.comments.length }} threads
           </span>
+          <UBadge v-if="r.info?.route" color="neutral" variant="subtle">
+            Triage: {{ ROUTE_TEXT[r.info.route]
+            }}<template v-if="r.info.override"> (factory: {{ r.info.override }})</template>
+          </UBadge>
+          <span v-else-if="r.info" class="text-xs font-normal text-muted">Triage runs…</span>
+        </span>
+      </UButton>
+      <template #content>
+        <div class="divide-y divide-default border-t border-default">
+          <div v-for="rv in r.reviews" :key="rv.id" class="py-2">
+            <div class="flex flex-wrap items-center gap-1 text-xs text-muted">
+              {{ rv.author }}<template v-if="rv.submittedAt"> · {{ time(rv.submittedAt) }}</template>
+              <a v-if="rv.url" :href="rv.url" target="_blank" rel="noopener" class="text-primary hover:underline">
+                · review ↗</a
+              >
+              <UTooltip v-if="rv.kind" :text="rv.kindReason ?? ''" :disabled="!rv.kindReason">
+                <UBadge
+                  :color="rv.kind === 'spec' ? 'warning' : 'neutral'"
+                  variant="subtle"
+                  :label="KIND_TEXT[rv.kind]"
+                />
+              </UTooltip>
+            </div>
+            <div v-if="rv.kindReason" class="text-xs text-muted">{{ rv.kindReason }}</div>
+            <MarkdownBlock v-if="rv.body.trim()" :text="rv.body" />
+            <div v-if="rv.reply" class="mt-1.5 bg-primary/10 px-2.5 py-1.5">
+              <span class="text-xs text-muted">Answer in the comment of the round:</span>
+              <MarkdownBlock :text="rv.reply" />
+            </div>
+          </div>
+          <div v-for="c in r.comments" :key="c.id" class="py-2">
+            <div class="flex flex-wrap items-center gap-1 text-xs text-muted">
+              <code v-if="c.path">{{ c.path }}<template v-if="c.line">:{{ c.line }}</template></code>
+              · {{ c.author }}
+              <UBadge v-if="c.earlier" color="neutral" variant="subtle" label="earlier review" />
+              <UTooltip v-if="c.kind" :text="c.kindReason ?? ''" :disabled="!c.kindReason">
+                <UBadge
+                  :color="c.kind === 'spec' ? 'warning' : 'neutral'"
+                  variant="subtle"
+                  :label="KIND_TEXT[c.kind]"
+                />
+              </UTooltip>
+            </div>
+            <MarkdownBlock :text="c.body" />
+            <div v-if="c.kindReason" class="text-xs text-muted">Triage: {{ c.kindReason }}</div>
+            <div v-if="c.reply" class="mt-1.5 bg-primary/10 px-2.5 py-1.5">
+              <span class="text-xs text-muted">Reply{{ c.repliedAt ? ' · posted on GitHub' : '' }}:</span>
+              <MarkdownBlock :text="c.reply" />
+            </div>
+            <div v-else class="text-xs text-muted">No reply yet.</div>
+          </div>
         </div>
-        <div v-if="rv.kindReason" class="sub small">{{ rv.kindReason }}</div>
-        <MarkdownBlock v-if="rv.body.trim()" :text="rv.body" />
-        <div v-if="rv.reply" class="reply">
-          <span class="sub small">Answer in the comment of the round:</span>
-          <MarkdownBlock :text="rv.reply" />
-        </div>
-      </div>
-      <div v-for="c in r.comments" :key="c.id" class="thread">
-        <div class="sub small">
-          <code v-if="c.path">{{ c.path }}<template v-if="c.line">:{{ c.line }}</template></code>
-          · {{ c.author }}
-          <span v-if="c.earlier" class="badge">earlier review</span>
-          <span v-if="c.kind" class="badge" :class="{ warn: c.kind === 'spec' }" :title="c.kindReason ?? ''">
-            {{ KIND_TEXT[c.kind] }}
-          </span>
-        </div>
-        <MarkdownBlock :text="c.body" />
-        <div v-if="c.kindReason" class="sub small">Triage: {{ c.kindReason }}</div>
-        <div v-if="c.reply" class="reply">
-          <span class="sub small">Reply{{ c.repliedAt ? ' · posted on GitHub' : '' }}:</span>
-          <MarkdownBlock :text="c.reply" />
-        </div>
-        <div v-else class="sub small">No reply yet.</div>
-      </div>
-    </details>
-  </section>
+      </template>
+    </UCollapsible>
+  </UCard>
 </template>
-
-<style scoped>
-.pr-reviews {
-  margin: 0 0 14px;
-}
-.round summary {
-  cursor: pointer;
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  flex-wrap: wrap;
-}
-.review,
-.thread {
-  border-top: 1px solid var(--border);
-  padding: 8px 0;
-}
-.reply {
-  background: var(--accent-soft);
-  border-radius: var(--radius);
-  padding: 6px 10px;
-  margin-top: 6px;
-}
-</style>

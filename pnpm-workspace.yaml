@@ -7,3 +7,4 @@ allowBuilds:
   protobufjs: true
   ssh2: false
   cpu-features: false
+  vue-demi: false

@@ -290,16 +290,33 @@ Date: 2026-11-21.
 
 Date: 2026-11-21.
 
-- The colors come from the dashboard of the Akamai project: Tailwind zinc for the neutral colors, blue for the actions and the links, green, red and indigo. The corners are square (`--radius: 0`).
+- The colors come from the dashboard of the Akamai project: Tailwind zinc for the neutral colors, blue for the actions and the links, green, red, indigo, and violet for an epic. The corners are square (`--ui-radius: 0`).
 - Orange replaces yellow for "needs a person". Reason: yellow text is not legible on white, and a yellow fill looks like a highlighter.
-- A text color uses the 700 or 800 shade, because the 500 shade has less than 4.5:1 contrast on white.
-- The dark theme and the log use Catppuccin Mocha.
-- One button in the top bar changes the theme, as `UColorModeButton` of Nuxt UI in the Akamai project. It shows a moon in the dark theme and a sun in the light theme. Before the first click, the theme follows `prefers-color-scheme` and changes when the system theme changes. After a click, the browser keeps the selected theme in `localStorage` (key `theme`).
-- A script in `index.html` sets `data-theme` on `<html>` before the first paint. Reason: the Vue code starts after the first paint, so a dark page flashed white.
+- In the light theme, the semantic colors of Nuxt UI (`--ui-primary`, `--ui-success` and the others) use the 700 shade, because the 500 shade has less than 4.5:1 contrast on white.
+- The dark theme and the log use Catppuccin Mocha. `style.css` sets the `--ui-*` tokens of the class `dark` to the Catppuccin colors. The log keeps its own `--log-*` colors.
+- The button `UColorModeButton` in the top bar changes the theme. Before the first click, the theme follows `prefers-color-scheme`. After a click, the browser keeps the selected theme in `localStorage` (key `vueuse-color-scheme`, from `@vueuse/core`).
+- A script in `index.html` sets the class `dark` on `<html>` before the first paint. Reason: the Vue code starts after the first paint, so a dark page flashed white.
 - Mermaid diagrams use the selected theme and render again when the theme changes.
-- The YAML editor on the Settings page takes its colors from the CSS variables of the theme. Reason: the default colors of CodeMirror are for a white background, and dark blue keys were not legible in the dark theme.
-- The icons come from the package `@lucide/vue`: Lucide is the icon set of Nuxt UI in the Akamai project. The package has no dependencies, and the build includes only the imported icons.
-- The top bar has the pages Board, Runners, Repositories and Reports with Lucide icons. A user menu on the right has the user name, Settings (only for an admin), Temporal and Sign out, as the user menu of the Akamai project. With no login (the mode `none` of `/api/me`), the menu has only Settings and Temporal.
+- The YAML editor on the Settings page takes its colors from the `--ui-*` tokens. Reason: the default colors of CodeMirror are for a white background, and dark blue keys were not legible in the dark theme.
+- The icons are Lucide, the icon set of Nuxt UI, as `i-lucide-*` names.
+- The top bar has the pages Board, Runners, Repositories and Reports (`UNavigationMenu`). A user menu on the right (`UDropdownMenu`) has the user name, Settings (only for an admin), Temporal and Sign out, as the user menu of the Akamai project. With no login (the mode `none` of `/api/me`), the menu has only Settings and Temporal.
+
+### Dashboard components
+
+Date: 2026-11-21.
+
+- The dashboard uses only the components of Nuxt UI 4 (`@nuxt/ui`) and the classes of Tailwind CSS 4. It has no hand-made buttons, badges, tables, menus, drawers, dialogs or tooltips, and no global CSS classes. Nuxt UI works in a Vue and Vite application without Nuxt: `vite.config.ts` adds the plugin `@nuxt/ui/vite`, and `main.ts` adds `@nuxt/ui/vue-plugin`.
+- Reason: the dashboard copied the look of Nuxt UI by hand (the colors, the theme button, the icons, the user menu). Nuxt UI gives the table, the badge, the card, the modal, the drawer, the menu and the tooltip with keyboard access, and the dashboard does not keep a copy of them.
+- A tooltip (`UTooltip`) is dark (`bg-inverted`) and has rounded corners of 4px. A long text wraps. The theme of the tooltip is in `vite.config.ts`, so all tooltips are the same.
+- A long help text with more than one sentence is a `UPopover` that opens on hover (`mode="hover"`), not a paragraph on the page. Example: "How to review" next to "Request changes" in the spec. Reason: the paragraph repeated the status line, which already says that the spec waits for a review.
+- A component has a scoped `<style>` only for what the classes cannot do: the rendered Markdown of a spec, the log, CodeMirror.
+- The icons of Nuxt UI come from `@iconify-json/lucide` into the bundle (`icon.clientBundle.scan`). Reason: with no local collection, Iconify loads the icons from its API at run time.
+- `experimental.componentDetection` is on: Tailwind generates the classes only for the Nuxt UI components that the code uses. Without it the CSS was 229 KB, with it 90 KB.
+- Only the Nuxt UI components are global (`components: { dirs: [] }`). The components of `src/components/` stay explicit imports.
+- The plugin writes `components.d.ts` and `auto-imports.d.ts` at a build or a dev start. They are in Git, so `vue-tsc` knows the Nuxt UI components without a build. Biome does not check them.
+- Each page loads as a separate chunk (`import()` in `src/router.ts`). The main JavaScript file is 227 KB (313 KB before Nuxt UI), and the CSS is 126 KB. Reason: with all pages in one file, the main file was 929 KB.
+- The root element `#app` has the class `isolate`. Reason: the overlays of Nuxt UI (drawer, modal, menu) are in `body`, and without it the sticky top bar showed over them.
+- The confirmations (Cancel of a task, Skip and Replan of an epic story, the save of the settings) are `UModal` dialogs, not `window.confirm`.
 
 ### User login
 
@@ -323,7 +340,7 @@ Date: 2026-11-21.
 - Database migrations: the library `node-pg-migrate`. Each migration is a plain SQL file in `apps/factory/migrations/`, for example `0007_some_change.sql`. The file starts with `-- Up Migration`. The factory runs the new files at the start. The table `pgmigrations` keeps the names of the applied files. The author made this decision on 2026-11-16.
   - Reason: SQL in strings in the TypeScript code had no syntax highlight and no SQL check in the editor. The library also gives the lock, a transaction for each file, and the order check.
   - Do not change an applied file. Add a new file with the next number.
-- Dashboard: Vue.
+- Dashboard: Vue with the Nuxt UI components. See "Dashboard components".
 - Target projects use Java, Kotlin, and Rust.
 
 ### Repositories
