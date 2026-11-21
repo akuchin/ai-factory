@@ -6,10 +6,11 @@ import { api } from '../api';
 import { canApprove } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
-import { type EpicAction, endedWithoutMerge, epicProgress, syncBlocked, waitText } from '../epic';
+import { type EpicAction, depDone, endedWithoutMerge, epicProgress, syncBlocked, waitText } from '../epic';
 import { cost } from '../format';
 import MarkdownBlock from './MarkdownBlock.vue';
 import StateBadge from './StateBadge.vue';
+import StoryLink from './StoryLink.vue';
 
 const props = defineProps<{ task: TaskDetailDto; epic: EpicDto }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -36,12 +37,14 @@ const asking = ref(false);
 const isPending = (action: EpicAction, key?: string) =>
   busy.value && pending.value?.action === action && pending.value.key === key;
 
+const TABLE_UI = { th: 'py-2 text-[13px]', td: 'py-2 text-[13px]' };
+
 const COLUMNS: TableColumn<EpicStoryDto>[] = [
   { accessorKey: 'key', header: 'Story' },
   { accessorKey: 'title', header: 'Title', meta: { class: { td: 'whitespace-normal min-w-48' } } },
-  { id: 'dependsOn', header: 'Depends on' },
+  { id: 'dependsOn', header: 'Depends on', meta: { class: { td: 'whitespace-normal min-w-32' } } },
   { id: 'state', header: 'State' },
-  { id: 'pr', header: 'Pull request' },
+  { id: 'pr', header: '', meta: { class: { th: 'w-px', td: 'w-px px-1 text-center' } } },
   { id: 'cost', header: 'Cost', meta: { class: { th: 'text-right', td: 'text-right tabular-nums' } } },
 ];
 const storyColumns = computed<TableColumn<EpicStoryDto>[]>(() =>
@@ -99,10 +102,15 @@ async function send() {
         Solid arrow: the story starts after the merge of the other story. Dashed arrow: the story waits, because a
         running story changes a common area. Hover a story key to see its areas.
       </p>
-      <UTable :data="epic.stories" :columns="storyColumns" class="border border-default github:rounded-md">
+      <UTable
+        :data="epic.stories"
+        :columns="storyColumns"
+        class="border border-default github:rounded-md"
+        :ui="TABLE_UI"
+      >
         <template #key-cell="{ row: { original: s } }">
           <UTooltip>
-            <span class="font-mono">
+            <span class="font-mono text-xs">
               <RouterLink v-if="s.taskId" :to="`/tasks/${s.taskId}`" class="text-primary hover:underline">{{
                 s.key
               }}</RouterLink>
@@ -116,30 +124,31 @@ async function send() {
           </UTooltip>
         </template>
         <template #dependsOn-cell="{ row: { original: s } }">
-          <span class="font-mono text-muted">{{ s.dependsOn.join(', ') || '—' }}</span>
+          <div v-if="s.dependsOn.length" class="flex flex-col gap-0.5 font-mono text-xs">
+            <span
+              v-for="d in s.dependsOn"
+              :key="d"
+              class="inline-flex items-center gap-1 whitespace-nowrap"
+              :class="depDone(d, epic.stories) ? 'text-muted' : 'text-highlighted'"
+            >
+              <UIcon v-if="depDone(d, epic.stories)" name="i-lucide-check" class="size-3.5 text-success" />
+              <UIcon v-else name="i-lucide-clock" class="size-3.5 text-muted" />
+              {{ d }}
+            </span>
+          </div>
+          <span v-else class="text-muted">—</span>
         </template>
         <template #state-cell="{ row: { original: s } }">
           <UBadge v-if="s.skipped" color="neutral" variant="subtle" label="skipped" />
           <StateBadge v-else-if="s.state" :state="s.state" />
           <template v-else>
             <span class="text-muted">waiting</span>
-            <div class="max-w-64 text-xs whitespace-normal text-muted">{{ waitText(s, epic.stories) }}</div>
+            <div v-if="waitText(s, epic.stories)" class="max-w-56 min-w-36 text-xs whitespace-normal text-muted">
+              {{ waitText(s, epic.stories) }}
+            </div>
           </template>
         </template>
-        <template #pr-cell="{ row: { original: s } }">
-          <a v-if="s.prUrl" :href="s.prUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
-            >#{{ s.prNumber }} ↗</a
-          >
-          <a
-            v-else-if="s.mergedSha"
-            :href="`https://github.com/${task.repo}/commit/${s.mergedSha}`"
-            target="_blank"
-            rel="noopener"
-            class="text-primary hover:underline"
-            ><code>{{ s.mergedSha.slice(0, 7) }}</code> ↗</a
-          >
-          <span v-else class="text-muted">—</span>
-        </template>
+        <template #pr-cell="{ row: { original: s } }"><StoryLink :story="s" :repo="task.repo" /></template>
         <template #cost-cell="{ row: { original: s } }">{{ s.costUsd ? cost(s.costUsd) : '—' }}</template>
         <template #actions-cell="{ row: { original: s } }">
           <div v-if="decides(s)" class="inline-flex gap-1.5">
@@ -166,9 +175,14 @@ async function send() {
 
     <template v-if="epic.fixStories.length">
       <h3 class="mt-1.5 text-sm font-semibold">Fix and sync stories</h3>
-      <UTable :data="epic.fixStories" :columns="fixColumns" class="border border-default github:rounded-md">
+      <UTable
+        :data="epic.fixStories"
+        :columns="fixColumns"
+        class="border border-default github:rounded-md"
+        :ui="TABLE_UI"
+      >
         <template #key-cell="{ row: { original: s } }">
-          <span class="font-mono">
+          <span class="font-mono text-xs">
             <RouterLink v-if="s.taskId" :to="`/tasks/${s.taskId}`" class="text-primary hover:underline">{{
               s.key
             }}</RouterLink>
@@ -179,20 +193,7 @@ async function send() {
           <StateBadge v-if="s.state" :state="s.state" />
           <span v-else class="text-muted">waiting</span>
         </template>
-        <template #pr-cell="{ row: { original: s } }">
-          <a v-if="s.prUrl" :href="s.prUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
-            >#{{ s.prNumber }} ↗</a
-          >
-          <a
-            v-else-if="s.mergedSha"
-            :href="`https://github.com/${task.repo}/commit/${s.mergedSha}`"
-            target="_blank"
-            rel="noopener"
-            class="text-primary hover:underline"
-            ><code>{{ s.mergedSha.slice(0, 7) }}</code> ↗</a
-          >
-          <span v-else class="text-muted">—</span>
-        </template>
+        <template #pr-cell="{ row: { original: s } }"><StoryLink :story="s" :repo="task.repo" /></template>
         <template #cost-cell="{ row: { original: s } }">{{ s.costUsd ? cost(s.costUsd) : '—' }}</template>
       </UTable>
     </template>

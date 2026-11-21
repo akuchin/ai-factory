@@ -37,7 +37,7 @@ watch(now, () => void refresh());
   <div class="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-3">
     <UCard v-for="r in runners" :key="r.name" :ui="{ body: 'flex flex-col gap-2.5 sm:p-4' }">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="text-[15px] font-semibold">{{ r.name }}</span>
+        <span class="mr-auto text-[15px] font-semibold">{{ r.name }}</span>
         <UBadge :color="r.state === 'online' ? 'success' : 'error'" variant="subtle" :label="r.state" />
         <UBadge v-if="r.power" :color="powerColor(r.power.state)" variant="subtle" :label="r.power.state" />
       </div>

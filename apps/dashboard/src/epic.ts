@@ -20,12 +20,17 @@ export const endedWithoutMerge = (s: EpicStoryDto) =>
 
 type WaitView = Pick<EpicStoryDto, keyof EpicStory | 'state' | 'skipped'>;
 
+/** No text for a wait on dependencies: the "Depends on" column marks the open ones. */
 export function waitText(story: WaitView, stories: WaitView[]): string | null {
   const wait = storyWait(story, stories);
-  if (!wait) return null;
-  if (wait.kind === 'deps') return `after ${wait.keys.join(', ')}`;
+  if (!wait || wait.kind === 'deps') return null;
   if (wait.kind === 'areas') return `area busy: ${wait.by.map((b) => `${shortAreas(b.areas)} (${b.key})`).join('; ')}`;
   return `story limit: ${wait.running} running`;
+}
+
+export function depDone(key: string, stories: WaitView[]): boolean {
+  const dep = stories.find((s) => s.key === key);
+  return !!dep && (dep.skipped || dep.state === 'merged');
 }
 
 export function epicProgress(epic: EpicDto) {

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { EpicDto, EpicStoryDto } from '@ai-factory/shared';
-import { endedWithoutMerge, epicChip, epicMark, storyLabel, epicProgress, syncBlocked, waitText } from '../src/epic';
+import {
+  depDone,
+  endedWithoutMerge,
+  epicChip,
+  epicMark,
+  storyLabel,
+  epicProgress,
+  syncBlocked,
+  waitText,
+} from '../src/epic';
 
 const story = (key: string, o: Partial<EpicStoryDto> = {}): EpicStoryDto => ({
   key,
@@ -91,8 +100,18 @@ describe('waitText', () => {
     const free = story('free', { areas: ['crates/ui/src/notify'] });
     const all = [tab, story('item', { state: 'merged' }), status, quick, free];
     expect(waitText(status, all)).toBe('area busy: contrib.rs (tab)');
-    expect(waitText(quick, all)).toBe('after tab');
+    expect(waitText(quick, all)).toBeNull();
     expect(waitText(free, all)).toBe('story limit: 1 running');
     expect(waitText(tab, all)).toBeNull();
+  });
+});
+
+describe('depDone', () => {
+  it('is true for a merged or skipped story only', () => {
+    const all = [story('a', { state: 'merged' }), story('b', { skipped: true }), story('c', { state: 'coding' })];
+    expect(depDone('a', all)).toBe(true);
+    expect(depDone('b', all)).toBe(true);
+    expect(depDone('c', all)).toBe(false);
+    expect(depDone('x', all)).toBe(false);
   });
 });
