@@ -263,17 +263,43 @@ The dashboard is necessary for the demo. Development starts with the dashboard. 
 
 ### Board layout
 
-Date: 2026-11-13.
+Date: 2026-11-21. It replaces the layout of 2026-11-13 with two views, "Inbox" and "Table".
 
-The board has two views. A switch at the top of the board selects the view. The URL keeps the view (`?view=inbox` or `?view=table`). The browser keeps the last view.
+The board has one view:
 
-- "Inbox" is the default view. It has three sections:
-  1. "Needs you": the tasks in `spec_review`, `needs_spec_change`, `failed` and `stopped`. Each card shows the reason and the next action ("Review spec", "Decide", "Retry").
-  2. "In progress": four columns, "Queued", "Spec", "Coding" and "Review & QA". The cards are small. A live task shows its run time and cost. A switch "Group by epic | Flat" selects the layout. The browser keeps the choice (`board.inbox.group`). "Group by epic" is the default: each unfinished epic has a horizontal lane, and a gray "Tasks" lane follows with the usual tasks. A story card shows the story key as its main label. The epic has a card only when it does its own work (the plan), not in the phase of its stories. A story that waits for a person also shows in its lane, with a colored border, and stays in "Needs you" with its actions. A lane opens on load when the epic or a story runs or needs a person. A queued story card in a lane shows the wait text of the epic page (for example "after config-holder"). The lane header shows the progress (`merged / total`), one colored segment for each story, the cost of the epic and its stories, the branch, and the start time. A collapsed lane shows the number of stories in each column, or the epic state when no story is in a column. A column with more than 3 cards shows 2 cards (cards that need a person or run now first) and a button `+ N more`. "Flat" is the old board.
-  3. "Done": a table of the tasks in `pr_ready`, `pr_closed` and `merged`. The table shows a State column with the state badge. When the note has more data than the state, an info mark shows the note as a tooltip. The table shows 5 rows first. The cancelled tasks are hidden. A check box shows them.
-- "Table" shows all tasks in one list. Filter tabs select a group: "All", "Needs you", "In progress", "Done", "Cancelled". Each row shows the pipeline stage as a bar with 6 parts and one action button. The tasks that wait for a person are at the top.
+- "Needs you" is at the top. It shows the tasks in `spec_review`, `needs_spec_change`, `epic_blocked`, `failed` and `stopped` as small cards. A card has 4 lines: the repository, the issue number and the state; the title; the reason; the wait time and the buttons "Log" and the next action ("Review plan", "Review spec", "Decide", "Retry"). A long text gets an ellipsis and shows in full as a tooltip. When no task waits for a person, the section is not on the page.
+- A table of all other tasks follows. Filter tabs select a group: "All", "In progress", "Done", "Cancelled". Each row shows the pipeline stage as a bar with 6 parts and one action button. The State cell shows an info mark when the note has more data than the state.
+- A task that waits for a person is only in the cards, not in the table.
+
+Reason: the "Inbox" view showed large cards, the lanes of "In progress", and a second table for the finished tasks. It had too much visual noise. The table shows the same data in less space.
 
 Reason: the old board had 8 columns of the same width. Most columns were empty, and the tasks that wait for a person looked the same as the other tasks.
+
+### Task page layout
+
+Date: 2026-11-21.
+
+- The task page has two columns. The main column shows the status line, the epic, the problems, the PR reviews, the spec or the plan, and the pipeline. A sidebar on the right shows the status and the runs. The sidebar stays on the screen when the page scrolls. On a screen narrower than 960px, the sidebar goes above the main column.
+- The status line is one white line: the state badge, the note, the branch, the PR, and the branches of the `with` repositories. The note is orange when the task waits for a person and red when the task failed.
+- The status block of the sidebar shows the state, the label, the step, the rounds, the checkpoint, the cost, the tokens, and the agent time and the wall time. It shows only the actions that the state permits (Stop, Retry, Resolve conflicts, Cancel).
+- An epic shows its stories that work now in the sidebar, with links to their pages. Reason: the runs of a story are in the story task, not in the epic.
+- The runs are in groups by PR round and fix round, the newest first. A running run is at the top.
+- The log opens in a drawer on the right when a person clicks a run. The URL keeps the open run (`?log=<run ID>`), so a link can open the log. Esc closes the drawer. Reason: the log took half of the page also when nobody read it.
+
+### Dashboard colors
+
+Date: 2026-11-21.
+
+- The colors come from the dashboard of the Akamai project: Tailwind zinc for the neutral colors, blue for the actions and the links, green, red and indigo. The corners are square (`--radius: 0`).
+- Orange replaces yellow for "needs a person". Reason: yellow text is not legible on white, and a yellow fill looks like a highlighter.
+- A text color uses the 700 or 800 shade, because the 500 shade has less than 4.5:1 contrast on white.
+- The dark theme and the log use Catppuccin Mocha.
+- One button in the top bar changes the theme, as `UColorModeButton` of Nuxt UI in the Akamai project. It shows a moon in the dark theme and a sun in the light theme. Before the first click, the theme follows `prefers-color-scheme` and changes when the system theme changes. After a click, the browser keeps the selected theme in `localStorage` (key `theme`).
+- A script in `index.html` sets `data-theme` on `<html>` before the first paint. Reason: the Vue code starts after the first paint, so a dark page flashed white.
+- Mermaid diagrams use the selected theme and render again when the theme changes.
+- The YAML editor on the Settings page takes its colors from the CSS variables of the theme. Reason: the default colors of CodeMirror are for a white background, and dark blue keys were not legible in the dark theme.
+- The icons come from the package `@lucide/vue`: Lucide is the icon set of Nuxt UI in the Akamai project. The package has no dependencies, and the build includes only the imported icons.
+- The top bar has the pages Board, Runners, Repositories and Reports with Lucide icons. A user menu on the right has the user name, Settings (only for an admin), Temporal and Sign out, as the user menu of the Akamai project. With no login (the mode `none` of `/api/me`), the menu has only Settings and Temporal.
 
 ### User login
 
@@ -1809,11 +1835,11 @@ Decision: `epic.commitStorySpecs`, default `false`. A person approves the plan, 
 
 - The epic page shows the plan, the graph with the state of each story, the progress (`5/9 merged`), the cost, and the time.
 - A story that did not start shows why it waits: `after <keys>` (dependencies that are not merged), `area busy: contrib.rs (table-tab)` (a running story has a common area), or `story limit: 2 running` (`maxParallelStories` or a blocked epic; the text does not say "slot", because a runner also has slots). The graph shows an area wait as a dashed arrow from the running story, with the common areas as the label. The story key has a tooltip with its areas. Reason: the graph had only the dependencies, so a story that waited for an area looked free to start.
-- The cards of "Needs you" and the lanes of "In progress" show each story as a separate card with the mark `epic #N · <key>`. Each card is one action for a person.
-- The "Table" view and the "Done" table group the stories under the row of their epic. The first cell has a gutter of 20px for the chevron, so the titles of all top rows align. A story is one level deeper, with a tree line, and shows its key and no mark. The stories follow the plan order (the task ID order, because the factory creates the story tasks in plan order).
+- The cards of "Needs you" show each story as a separate card with the mark `epic #N · <key>`. Each card is one action for a person.
+- The table of the board groups the stories under the row of their epic. The first cell has a gutter of 20px for the chevron, so the titles of all top rows align. A story is one level deeper, with a tree line, and shows its key and no mark. The stories follow the plan order (the task ID order, because the factory creates the story tasks in plan order).
 - The epic row has a button (chevron, `aria-expanded`) that hides and shows its stories. The epic row shows one chip, `epic · 5/9 merged · 2 need you`, on an open and on a closed epic. The counts use all stories of the epic.
-- A filter of the "Table" view shows the epic row when the epic or one of its stories matches. Under it, only the matching stories show. In the "Done" table, an epic that is not done shows as context.
-- A top row is a usual task or an epic group. The group takes the most urgent state group and the newest `updatedAt` of the epic and its shown stories. The "Done" preview of 5 rows counts a group as one row.
+- A filter of the table shows the epic row when the epic or one of its stories matches. Under it, only the matching stories show.
+- A top row is a usual task or an epic group. The group takes the most urgent state group and the newest `updatedAt` of the epic and its shown stories.
 - Default: an epic is open, except an epic in `merged` or `cancelled`. The browser keeps the choice in `localStorage`, key `board.epic.<task ID>`.
 - On page load, an epic with a story that needs a person is open, also when the stored choice is `closed`. This does not change the stored value. A click in the page session decides after that.
 

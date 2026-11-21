@@ -477,8 +477,12 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
           </div>
         </div>
       </div>
-      <button v-if="collapsible" class="small-btn more-blocks" @click="expanded = !expanded">
-        {{ expanded ? 'Less' : 'More...' }}
+      <button v-if="collapsible" class="more-blocks" :aria-expanded="expanded" @click="expanded = !expanded">
+        {{
+          expanded
+            ? 'Show less ▴'
+            : `Show the full ${task.kind === 'epic' ? 'plan' : 'spec'} ▾ (${blocks.length - previewCount} more blocks)`
+        }}
       </button>
     </div>
   </section>
@@ -522,10 +526,7 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
   color: var(--bad);
 }
 .review-hint {
-  background: var(--warn-soft);
   color: var(--warn);
-  border-radius: 6px;
-  padding: 8px 12px;
   margin: 0 0 10px;
 }
 .wrap {
@@ -550,7 +551,7 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
 .spec-block {
   border-left: 3px solid transparent;
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius);
 }
 .spec-block:hover {
   background: var(--surface-2);
@@ -560,8 +561,16 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
   mask-image: linear-gradient(to bottom, #000 40%, transparent);
 }
 .more-blocks {
-  align-self: flex-start;
+  display: block;
+  width: 100%;
   margin-top: 4px;
+  padding: 8px 14px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+.more-blocks:hover:not(:disabled) {
+  border-color: var(--muted);
 }
 .spec-block.commented {
   border-left-color: var(--warn);
@@ -588,7 +597,7 @@ const TONE: Record<SpecCommentState, string> = { open: 'warn', answered: 'info',
 .reply-card {
   margin: 6px 0 4px;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid var(--border);
   display: flex;

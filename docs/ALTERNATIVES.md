@@ -212,6 +212,9 @@ Date: 2026-11-13.
 
 The author compared four layouts as mock-ups and selected "Inbox" with a switch to "Table".
 
+- "Inbox" as the default view, with large cards, the lanes of "In progress", and a "Done" table. Not selected on 2026-11-21: too much visual noise. The board now has one table with small "Needs you" cards above it.
+- "Needs you" as a list of rows over the table, as the first group of one table, or as one line of chips. Not selected on 2026-11-21: the author selected small cards over the table.
+
 - A kanban with groups of phases and narrow empty columns. Not selected: the tasks that wait for a person are still one column among many.
 - A split view: a task list on the left and the selected task on the right. Not selected for the board: the task page already shows the details. It can come back as the task page layout.
 
@@ -584,3 +587,20 @@ Date: 2026-11-20. The selected design is in "Runners" in `docs/DECISIONS.md`.
 Date: 2026-11-20. The selected design is in "Story size for an agent" in `docs/DECISIONS.md`.
 
 - A setting `epic.maxStories` that fails a plan with more stories. Not selected: a fixed number does not fit epics of different sizes, and a failed plan run costs money. The prompt rule decides the size of each story.
+
+## Task page layout
+
+Date: 2026-11-21.
+
+The author compared layouts as mock-ups and selected the sidebar with the status and the runs, and the log in a drawer.
+
+- Tabs (Plan, Stories, Runs, Log, Pipeline) under a stage bar. Not selected: the person must change tabs to see the runs.
+- A timeline of all events with a reply field at the end. Not selected: it is long for a task with many rounds.
+- The log in a panel at the bottom of the page, or in the right half of the page next to the plan. Not selected: the drawer keeps the layout of the page.
+
+## Dashboard icons
+
+Date: 2026-11-21.
+
+- SVG markup of the icons written by hand in the code. Rejected: nothing checks that the markup is the same as the original icon, and each new icon needs the markup again.
+- `lucide-vue-next`. Rejected: the package is deprecated, and `@lucide/vue` replaces it.

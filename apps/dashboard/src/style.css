@@ -1,60 +1,65 @@
 :root {
-  --bg: #f6f7f9;
+  /* Tailwind zinc, blue, green, orange, red and indigo: the palette of Nuxt UI in akamai-dashboard,
+     with orange in place of yellow, because yellow text is not legible on white.
+     Text colors use the 700 or 800 shade, because the 500 shade has less than 4.5:1 contrast on white. */
+  --bg: #f4f4f5;
   --surface: #ffffff;
-  --surface-2: #f0f2f5;
-  --border: #dfe3e8;
-  --text: #1b1f24;
-  --muted: #5f6b7a;
-  --accent: #3b5bdb;
-  --accent-soft: #e7ecff;
-  --epic: #7048e8;
-  --ok: #2b8a3e;
-  --ok-soft: #e6f4ea;
-  --warn: #b35c00;
-  --warn-soft: #fff1de;
-  --bad: #c92a2a;
-  --bad-soft: #ffe9e9;
-  --info: #1c7ed6;
-  --info-soft: #e5f1fc;
-  --log-bg: #0f1419;
-  --log-text: #d6dde6;
-  --log-muted: #6c7a8b;
-  --log-error: #ff8787;
-  --log-warn: #ffc078;
-  --log-ok: #69db7c;
-  --log-strong: #e9eef5;
-  --log-system: #9fb3c8;
-  --log-tool: #8fb8ff;
-  --log-result: #9fd7a5;
-  --log-usage: #b197fc;
-  --log-finding: #ffd43b;
-  --radius: 8px;
+  --surface-2: #e4e4e7;
+  --border: #d4d4d8;
+  --text: #18181b;
+  --muted: #52525b;
+  --accent: #1d4ed8;
+  --accent-soft: #dbeafe;
+  --on-accent: #ffffff;
+  --epic: #6d28d9;
+  --ok: #15803d;
+  --ok-soft: #dcfce7;
+  --warn: #c2410c;
+  --warn-soft: #fff7ed;
+  --bad: #b91c1c;
+  --bad-soft: #fee2e2;
+  --info: #4338ca;
+  --info-soft: #e0e7ff;
+  /* Catppuccin Mocha, also in the light theme. */
+  --log-bg: #11111b;
+  --log-text: #cdd6f4;
+  --log-muted: #6c7086;
+  --log-error: #f38ba8;
+  --log-warn: #fab387;
+  --log-ok: #a6e3a1;
+  --log-strong: #ffffff;
+  --log-system: #a6adc8;
+  --log-tool: #89b4fa;
+  --log-result: #94e2d5;
+  --log-usage: #cba6f7;
+  --log-finding: #f9e2af;
+  --radius: 0;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0e1116;
-    --surface: #161b22;
-    --surface-2: #1d232c;
-    --border: #2b333e;
-    --text: #e3e8ee;
-    --muted: #8b96a5;
-    --accent: #7b93ff;
-    --accent-soft: #1f2747;
-    --epic: #b197fc;
-    --ok: #57c26b;
-    --ok-soft: #14301c;
-    --warn: #f0a24b;
-    --warn-soft: #3a2810;
-    --bad: #ff6b6b;
-    --bad-soft: #3d1717;
-    --info: #5aaeff;
-    --info-soft: #11283f;
-    --log-bg: #0a0d11;
-    color-scheme: dark;
-  }
+/* Catppuccin Mocha. A soft color is 22% of its color on Base.
+   src/theme.ts and the script in index.html set data-theme also for the system theme. */
+:root[data-theme="dark"] {
+  --bg: #11111b;
+  --surface: #1e1e2e;
+  --surface-2: #313244;
+  --border: #45475a;
+  --text: #cdd6f4;
+  --muted: #a6adc8;
+  --accent: #89b4fa;
+  --accent-soft: #363f5b;
+  --on-accent: #1e1e2e;
+  --epic: #f5c2e7;
+  --ok: #a6e3a1;
+  --ok-soft: #3c4947;
+  --warn: #fab387;
+  --warn-soft: #4e3f42;
+  --bad: #f38ba8;
+  --bad-soft: #4d3649;
+  --info: #cba6f7;
+  --info-soft: #443c5a;
+  color-scheme: dark;
 }
 
 * {
@@ -125,7 +130,7 @@ code,
 }
 .topbar nav a {
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   color: var(--muted);
 }
 .topbar nav a:hover {
@@ -136,9 +141,6 @@ code,
 .topbar nav a.active {
   background: var(--accent-soft);
   color: var(--accent);
-}
-.topbar nav a.external {
-  margin-left: 8px;
 }
 
 .page {
@@ -168,7 +170,7 @@ code,
 button {
   font: inherit;
   padding: 6px 14px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -188,7 +190,7 @@ button.danger {
 button.primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 button.primary:hover:not(:disabled) {
   filter: brightness(1.1);
@@ -200,7 +202,7 @@ button.primary:hover:not(:disabled) {
   align-items: center;
   gap: 5px;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   font-size: 12px;
   font-weight: 550;
   white-space: nowrap;
@@ -275,7 +277,7 @@ th {
 .error-box {
   background: var(--bad-soft);
   color: var(--bad);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 8px 12px;
 }
 
@@ -293,7 +295,7 @@ th {
 textarea {
   font: inherit;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -351,7 +353,7 @@ textarea {
   align-items: center;
   justify-content: center;
   padding: 6px 14px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -364,7 +366,7 @@ textarea {
 .button.primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .button.primary:hover {
   filter: brightness(1.1);
@@ -380,7 +382,7 @@ textarea {
   gap: 2px;
   padding: 3px;
   background: var(--surface-2);
-  border-radius: 8px;
+  border-radius: var(--radius);
   flex-wrap: wrap;
 }
 .segmented button {

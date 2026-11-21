@@ -386,7 +386,7 @@ const statRows = (s: TimeStats) => [
   font: inherit;
   width: 190px;
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -394,7 +394,7 @@ const statRows = (s: TimeStats) => [
 .note {
   background: var(--info-soft);
   color: var(--info);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 8px 12px;
   margin: 0 0 16px;
 }

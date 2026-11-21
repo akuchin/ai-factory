@@ -2,6 +2,7 @@
 import { ref, watchEffect } from 'vue';
 import { errorText } from '../format';
 import { mermaidSource, renderMarkdown, renderMermaid } from '../markdown';
+import { theme } from '../theme';
 
 /** A Mermaid block shows as a diagram, and also as source if the diagram is not correct. */
 const props = defineProps<{ text: string; mermaid?: boolean }>();
@@ -17,7 +18,7 @@ watchEffect(async () => {
   }
   const source = mermaidSource(props.text);
   try {
-    html.value = await renderMermaid(source);
+    html.value = await renderMermaid(source, theme.value);
   } catch (e) {
     // Mermaid leaves an error element in the page after a failed render.
     document.querySelectorAll('[id^="dmmd-"]').forEach((el) => {
@@ -62,14 +63,14 @@ watchEffect(async () => {
 .md :deep(pre) {
   background: var(--surface-2);
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   overflow: auto;
   font-size: 12.5px;
 }
 .md :deep(code) {
   background: var(--surface-2);
   padding: 0 3px;
-  border-radius: 3px;
+  border-radius: var(--radius);
 }
 .md :deep(pre code) {
   background: none;
@@ -103,7 +104,7 @@ watchEffect(async () => {
   margin: 6px 0 0;
   background: var(--surface-2);
   padding: 8px;
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 .mermaid-error .msg {
   color: var(--bad);

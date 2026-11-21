@@ -109,7 +109,7 @@ const answerText = (a: SpecAnswer, options: string[]) =>
 .questions {
   border: 1px solid var(--warn);
   background: var(--warn-soft);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 8px 12px;
   margin: 0 0 12px;
   display: flex;

@@ -38,7 +38,7 @@ const stateTone: Record<SpecCommentState, string> = { open: 'warn', answered: 'i
 .comment {
   margin: 6px 0 4px 12px;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid var(--border);
   display: flex;

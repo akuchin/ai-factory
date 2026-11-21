@@ -240,7 +240,7 @@ async function act(action: EpicAction, key?: string) {
 }
 .epic-reason {
   background: var(--warn-soft);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 10px 12px;
   margin: 0;
   white-space: pre-wrap;

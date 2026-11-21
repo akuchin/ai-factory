@@ -5,7 +5,7 @@ import { cost, duration, time, tokens } from '../format';
 import { appendEvent } from '../log';
 import { checkSession } from '../api';
 
-const props = defineProps<{ runId: string }>();
+const props = defineProps<{ runId: string; fill?: boolean }>();
 const emit = defineEmits<{ usage: [Usage] }>();
 
 const events = shallowRef<RunEvent[]>([]);
@@ -124,7 +124,7 @@ function kind(e: RunEvent): string {
 </script>
 
 <template>
-  <div class="log-wrap">
+  <div class="log-wrap" :class="{ fill }">
     <div class="log-head">
       <span class="badge" :class="{ info: status === 'live', warn: status === 'reconnecting', ok: status === 'ended' }">
         <span class="dot" :class="{ live: status === 'live' }"></span>{{ status }}
@@ -151,6 +151,10 @@ function kind(e: RunEvent): string {
   flex-direction: column;
   gap: 8px;
 }
+.log-wrap.fill {
+  flex: 1;
+  min-height: 0;
+}
 .log-head {
   display: flex;
   align-items: center;
@@ -171,6 +175,11 @@ function kind(e: RunEvent): string {
   padding: 10px 0;
   height: 460px;
   overflow: auto;
+}
+.log-wrap.fill .logbox {
+  height: auto;
+  flex: 1;
+  min-height: 0;
 }
 .line {
   display: grid;

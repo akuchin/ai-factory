@@ -101,7 +101,7 @@ const limit = computed(() => props.task.pipeline?.maxPrRounds ?? LEGACY_PIPELINE
 }
 .reply {
   background: var(--accent-soft);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 6px 10px;
   margin-top: 6px;
 }

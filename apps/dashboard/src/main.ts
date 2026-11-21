@@ -2,6 +2,9 @@ import { createApp } from 'vue';
 import App from './App.vue';
 import { createAppRouter } from './router';
 import './style.css';
+import { initTheme } from './theme';
+
+initTheme();
 
 const router = createAppRouter();
 const app = createApp(App).use(router);

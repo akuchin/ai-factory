@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { api, uiConfig } from './api';
+import { uiConfig } from './api';
+import { ChartColumn, GitBranch, LayoutDashboard, Moon, Server, Sun } from '@lucide/vue';
+import UserMenu from './components/UserMenu.vue';
 import { currentMe as me, useMe } from './composables/useMe';
-import { isAdmin } from './auth';
-import { errorText } from './format';
+import { theme, toggleTheme } from './theme';
 
 const route = useRoute();
 const temporalUi = ref<string | null>(null);
-const logoutError = ref<string | null>(null);
 
 // main.ts mounts the app after the first navigation, so meta is set here. The login page must not call the API.
 watch(
@@ -20,15 +20,6 @@ watch(
   },
   { immediate: true },
 );
-
-async function logout() {
-  try {
-    await api.logout();
-    location.assign('/login?loggedOut=1');
-  } catch (e) {
-    logoutError.value = errorText(e);
-  }
-}
 </script>
 
 <template>
@@ -38,16 +29,23 @@ async function logout() {
       AI Factory
     </RouterLink>
     <nav v-if="!route.meta.public">
-      <RouterLink to="/" exact-active-class="active">Board</RouterLink>
-      <RouterLink to="/runners" active-class="active">Runners</RouterLink>
-      <RouterLink to="/repositories" active-class="active">Repositories</RouterLink>
-      <RouterLink to="/reports" active-class="active">Reports</RouterLink>
-      <RouterLink v-if="isAdmin(me)" to="/settings" active-class="active">Settings</RouterLink>
-      <a v-if="temporalUi" :href="temporalUi" target="_blank" rel="noopener" class="external">Temporal ↗</a>
+      <RouterLink to="/" exact-active-class="active"><LayoutDashboard :size="16" />Board</RouterLink>
+      <RouterLink to="/runners" active-class="active"><Server :size="16" />Runners</RouterLink>
+      <RouterLink to="/repositories" active-class="active"><GitBranch :size="16" />Repositories</RouterLink>
+      <RouterLink to="/reports" active-class="active"><ChartColumn :size="16" />Reports</RouterLink>
     </nav>
-    <div v-if="!route.meta.public && me?.mode === 'oidc' && me.user" class="user">
-      <span :title="me.user.email ?? undefined">{{ me.user.name }}</span>
-      <button class="small-btn" :title="logoutError ?? undefined" @click="logout">Log out</button>
+    <div class="topbar-end">
+      <UserMenu v-if="!route.meta.public" :me="me" :temporal-ui="temporalUi" />
+      <button
+        class="theme-btn"
+        type="button"
+        :title="theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'"
+        :aria-label="theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'"
+        @click="toggleTheme"
+      >
+        <Moon v-if="theme === 'dark'" :size="20" />
+        <Sun v-else :size="20" />
+      </button>
     </div>
   </header>
   <main class="page">
@@ -56,10 +54,29 @@ async function logout() {
 </template>
 
 <style scoped>
-.user {
+.topbar-end {
   margin-left: auto;
   display: flex;
   gap: 8px;
   align-items: center;
+}
+.topbar nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+.theme-btn:hover {
+  background: var(--surface-2);
 }
 </style>

@@ -96,7 +96,7 @@ async function resolve(action: ResolveAction) {
 }
 .report {
   background: var(--warn-soft);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 10px 12px;
 }
 .problem-actions {
@@ -118,7 +118,7 @@ async function resolve(action: ResolveAction) {
 textarea {
   font: inherit;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);

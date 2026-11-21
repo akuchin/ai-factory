@@ -89,7 +89,7 @@ watch(now, () => void refresh());
 .slot {
   width: 22px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius);
   background: var(--surface-2);
   border: 1px solid var(--border);
 }
