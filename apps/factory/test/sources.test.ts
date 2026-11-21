@@ -21,6 +21,21 @@ describe('source rules', () => {
     expect(bad).toEqual([]);
   });
 
+  it('T7b: only db/changes.ts contains pg_notify', () => {
+    const bad = files(SRC).filter(
+      (f) =>
+        relative(SRC, f) !== join('db', 'changes.ts') && /pg_notify|'factory_changes'/.test(readFileSync(f, 'utf8')),
+    );
+    expect(bad).toEqual([]);
+  });
+
+  it('T7c: no file in src/db has more than 600 lines', () => {
+    const big = files(join(SRC, 'db'))
+      .map((f) => `${relative(SRC, f)}: ${readFileSync(f, 'utf8').split('\n').length} lines`)
+      .filter((l) => Number(/: (\d+) lines/.exec(l)![1]) > 600);
+    expect(big).toEqual([]);
+  });
+
   it('T8: no iso(...)! remains', () => {
     const bad = files(SRC).filter((f) => /iso\([^)]*\)!/.test(readFileSync(f, 'utf8')));
     expect(bad).toEqual([]);

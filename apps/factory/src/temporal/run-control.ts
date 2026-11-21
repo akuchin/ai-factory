@@ -9,7 +9,8 @@ import {
   ZERO_USAGE,
 } from '@ai-factory/shared';
 import type { AgentResult } from '../agent/types';
-import { STOPPED_RUN_ERROR, type Store } from '../db/store';
+import { STOPPED_RUN_ERROR } from '../db/runs';
+import type { Store } from '../db/store';
 import type { RunEventLog } from '../events/log';
 import { SecretError } from '../secrets';
 import { errorMessage } from '../util';

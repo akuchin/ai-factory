@@ -1568,16 +1568,22 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 ### Store changes of many rows
 
 - A `Store` method that changes more than one row uses one statement or one transaction. An error then leaves the old data.
-- The private helper `Store.transaction` does `begin`, `commit`, and `rollback`. `withClient()` in `db/client.ts` gets and releases the client for all users of `pool.connect()`. After an error it destroys the client. `finishRun`, `syncRepositories`, and `syncRunners` use it. A notification goes out after the commit.
+- The helper `transaction(pool, fn)` in `db/sql.ts` does `begin`, `commit`, and `rollback`. `withClient()` in `db/client.ts` gets and releases the client for all users of `pool.connect()`. After an error it destroys the client. `finishRun`, `syncRepositories`, and `syncRunners` use it, each in its repository. A notification goes out after the commit.
 - `applyReplies` is one `update` with two array parameters (`unnest`).
 - A read of one row asks the database for one row.
 - The Store has row types for the database rows. The row mappers do not use `any`.
 - `apps/factory/test/store.test.ts` checks the SQL calls with a fake `pg.Pool`.
 
+### Store split into repositories
+
+- `db/store.ts` was one class of about 100 methods. Now one repository class for each aggregate holds the SQL and the row mappers: tasks, stories, runs, spec, comments, PRs, runners, repositories, and reports. No file in `db/` has more than 600 lines. The stories go with the tasks, the translations with the spec.
+- `Store` stays as a facade with the same flat method names. Reason: the gate harness (`.ai-factory/gates/harness.ts`, only a person can change it) gives the workflow code a fake with these names. The forward methods are arrow fields with the type of the repository method, so `Pick<Store, K>` and the test fakes keep their types.
+- `db/changes.ts` is the only code that calls `pg_notify`. Each repository gets the `Changes` object.
+
 ### Store notifications
 
 - Each `Store` method that changes data calls `notify` after the change. If the method uses a transaction, it calls `notify` after the commit. A method that changed no row does not call `notify`.
-- No code outside `db/store.ts` calls `store.notify`. The poller and the activities cannot forget the message.
+- No code outside `db/store.ts` calls `store.notify`; `db/changes.ts` is the only code that calls `pg_notify`. The poller and the activities cannot forget the message.
 - Reason: most setters already sent the message, and a rule in the callers spreads the calls over the poller and many activities. `setRunRunner` had no message for this reason.
 - `touchRunners` runs each 10 seconds, so the dashboard gets a `runners` message each 10 seconds. The dashboard then also sees when a runner goes offline. Each message only makes the dashboard read the list again.
 - The Store returns its own `Task` type with `Date` values for the workflow code. The HTTP layer maps it to `TaskDto` (`http/dto.ts`). A change of the browser format does not reach the workflow code.

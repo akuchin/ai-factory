@@ -4,7 +4,7 @@ import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
 import { type PipelineCheck, type PipelineStep, type ResolvedStep, resolveStep, ZERO_USAGE } from '@ai-factory/shared';
 import { type Agent, type AgentInput, type AgentResult, agentTraits, SYNC_STEP } from '../agent/types';
-import { STOPPED_RUN_ERROR } from '../db/store';
+import { STOPPED_RUN_ERROR } from '../db/runs';
 import { branchOf } from '../domain/branches';
 import { type Redactor, RunEventLog, runLogPath } from '../events/log';
 import type { Runner, WorkspaceSpec } from '../runner/types';

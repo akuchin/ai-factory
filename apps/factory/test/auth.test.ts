@@ -7,7 +7,7 @@ import { NONE_USER } from '../src/http/access';
 import { requestUser } from '../src/http/auth';
 import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';
-import type { StoredComment } from '../src/db/store';
+import type { StoredComment } from '../src/db/comments';
 import { cookieOf, login, provide, provider, startLogin, startServer } from './helpers/oidc';
 import { asStore, commentRow, fakeStore, specVersionRow, taskRow } from './helpers/typed-fakes';
 

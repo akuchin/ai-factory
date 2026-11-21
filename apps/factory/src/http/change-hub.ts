@@ -1,6 +1,6 @@
 import pg from 'pg';
 import type { StreamMessage } from '@ai-factory/shared';
-import { CHANGES_CHANNEL } from '../db/store';
+import { CHANGES_CHANNEL } from '../db/changes';
 import { errorMessage, log } from '../util';
 
 export interface ChangeSource {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FINISHED_STATES } from '@ai-factory/shared';
-import type { FinishedFilter } from '../src/db/store';
+import type { FinishedFilter } from '../src/db/tasks';
 import { NO_POSTGRES, usePostgres } from './helpers/postgres';
 
 const db = usePostgres();

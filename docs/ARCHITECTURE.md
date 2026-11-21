@@ -121,7 +121,10 @@ flowchart TB
 | `Runner` | Starts, uses, and removes workspaces. |
 | `RunnerPool` | Gives each run a free slot on a runner. The slot count stays in memory. |
 | `GitMirror` | Keeps the mirrors. It fetches, makes bundles, imports bundles, and pushes. |
-| `Store` | Keeps the tasks, the runs, the spec versions, the comments, and the runners in PostgreSQL. |
+| `Store` | A facade (`db/store.ts`). It forwards each method to one repository. |
+| Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `reports.ts`. Each has its SQL and its row mappers. |
+| `Changes` | `db/changes.ts`. The only code that calls `pg_notify`. It owns `CHANGES_CHANNEL`. |
+| `db/sql.ts` | The `transaction` helper, `firstRow`, and the `bigint` parser. |
 | `RunEventLog` | Writes the events of a run to a JSON Lines file. `Redactor` replaces the secret values with `***`. |
 
 The dashboard (`apps/dashboard`) is a Vue application. The factory serves its built files. `packages/shared` contains the types that the factory and the dashboard both use: the task states, the event format, the API types, and the pipeline.
@@ -131,7 +134,7 @@ The dashboard (`apps/dashboard`) is a Vue application. The factory serves its bu
 `apps/factory/src/domain/` has the business types and the branch names: `task.ts` (`Task`, `IssueRef`, `FollowedPr`), `pr.ts` (the PR review and triage types), `issue.ts` (`IssueSnapshot`), and `branches.ts` (`branchFor`, `branchOf`, `epicBranchFor`).
 
 - `domain/` imports only `@ai-factory/shared` and other files of `domain/`. It has no index file: each user imports the file that it needs.
-- Code outside `db/` imports `db/store` only for `Store`, `STOPPED_RUN_ERROR`, `CHANGES_CHANNEL`, or a type that only the database code makes (`FactTask`, `StateLogRow`, `NewRun`, `StoredComment`).
+- Code outside `db/` imports `db/store` for `Store`. It imports `STOPPED_RUN_ERROR` and `NewRun` from `db/runs`, `CHANGES_CHANNEL` from `db/changes`, `StoredComment` from `db/comments`, and `FinishedFilter` from `db/tasks`. These are the only names that it takes from the repositories.
 - `test/domain-imports.test.ts` checks these rules.
 
 ## Life of a task
