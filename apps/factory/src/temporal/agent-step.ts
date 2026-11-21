@@ -3,7 +3,14 @@ import { basename, dirname } from 'node:path';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
 import { type PipelineCheck, type PipelineStep, type ResolvedStep, resolveStep, ZERO_USAGE } from '@ai-factory/shared';
-import { type Agent, type AgentInput, type AgentResult, agentTraits, SYNC_STEP } from '../agent/types';
+import {
+  type Agent,
+  type AgentContext,
+  type AgentInput,
+  type AgentResult,
+  agentTraits,
+  SYNC_STEP,
+} from '../agent/types';
 import { STOPPED_RUN_ERROR } from '../db/runs';
 import { branchOf } from '../domain/branches';
 import { type Redactor, RunEventLog, runLogPath } from '../events/log';
@@ -115,20 +122,20 @@ async function executeInWorkspace(o: {
   runner: Runner;
   spec: WorkspaceSpec;
   agentInput: AgentInput;
-  agent: Agent;
+  invoke: (input: AgentInput, ctx: AgentContext) => Promise<AgentResult>;
   check: PipelineCheck | null;
   control: RunControl;
   baseSha: string | null;
   branch: string;
 }): Promise<Omit<RunAttempt, 'baseSha'>> {
-  const { runner, agentInput, agent, check, control } = o;
+  const { runner, agentInput, invoke, check, control } = o;
   const { emit, signal } = control;
   let result: AgentResult | null = null;
   let checkResult: CheckResult | null = null;
   try {
     const workspace = await runner.start(o.spec, emit, signal);
     try {
-      result = await agent.run(agentInput, { runner, workspace, emit, signal });
+      result = await invoke(agentInput, { runner, workspace, emit, signal });
       if (check && result.outcome === 'succeeded' && !signal.aborted) {
         checkResult = await runCheck(runner, workspace, check, {
           baseSha: o.baseSha ?? '',
@@ -192,7 +199,7 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
         runner,
         spec,
         agentInput: buildAgentInput(run, inputs, secrets, repository),
-        agent,
+        invoke: (i, c) => agent.run(i, c),
         check: inputs.check,
         control,
         baseSha,
@@ -351,7 +358,7 @@ export async function runCheckOnly(
   deps: Deps,
   input: { taskId: number; step: ResolvedStep; check: PipelineCheck; round: number; prRound: number },
 ): Promise<CheckResult> {
-  const { config, store, agents, redactor } = deps;
+  const { config, store, agents } = deps;
   const ctx = Context.current();
   const { taskId, round } = input;
   const step: ResolvedStep = { ...input.step, name: SYNC_STEP };
@@ -364,26 +371,13 @@ export async function runCheckOnly(
     return { passed: true, findings: [] };
   }
 
-  closeInterruptedLogs(await store.markInterrupted(taskId, SYNC_STEP), redactor);
-  const previousOutcomes = await store.previousOutcomes(taskId, SYNC_STEP);
-  const issue = await taskIssue(deps, repo, task);
-  const runId = randomUUID();
-  const logPath = runLogPath(config.dataDir, taskId, runId);
-  const events = new RunEventLog(logPath, taskId, runId, redactor);
-  const attemptNumber = previousOutcomes.length + 1;
-  await store.startRun({
-    id: runId,
-    taskId,
-    step: SYNC_STEP,
-    role: step.role,
+  const { runId, attemptNumber, previousOutcomes, issue, events } = await startCheckRun(deps, {
+    task,
+    repo,
+    agent,
+    step,
     round,
     prRound: input.prRound,
-    attempt: attemptNumber,
-    agent: agent.id,
-    modelTier: step.model,
-    model: null,
-    issueSnapshot: issue,
-    logPath,
   });
 
   const started = Date.now();
@@ -419,22 +413,8 @@ export async function runCheckOnly(
             volumes: environment?.volumes ?? [],
             docker: environment?.docker ?? false,
           },
-          agentInput: {
-            ...base,
-            checkpoint: null,
-            findings: [],
-            spec: null,
-            comments: [],
-            problem: null,
-            specBase: null,
-            instruction: null,
-            check: { script: input.check.script },
-            prepare,
-            secrets,
-            repository,
-            checkOnly: true,
-          },
-          agent,
+          agentInput: checkInput(base, { check: input.check, prepare, secrets, repository }),
+          invoke: checkInvoker(agent),
           check: input.check,
           control,
           baseSha: repository.baseSha,
@@ -472,4 +452,75 @@ export async function runCheckOnly(
   } finally {
     control.dispose();
   }
+}
+
+async function startCheckRun(
+  deps: Deps,
+  o: {
+    task: Awaited<ReturnType<typeof requireTask>>;
+    repo: ReturnType<typeof repoOf>;
+    agent: Agent;
+    step: ResolvedStep;
+    round: number;
+    prRound: number;
+  },
+) {
+  const { config, store, redactor } = deps;
+  const { task, repo, agent, step, round } = o;
+  const taskId = task.id;
+  closeInterruptedLogs(await store.markInterrupted(taskId, SYNC_STEP), redactor);
+  const previousOutcomes = await store.previousOutcomes(taskId, SYNC_STEP);
+  const issue = await taskIssue(deps, repo, task);
+  const runId = randomUUID();
+  const logPath = runLogPath(config.dataDir, taskId, runId);
+  const events = new RunEventLog(logPath, taskId, runId, redactor);
+  const attemptNumber = previousOutcomes.length + 1;
+  await store.startRun({
+    id: runId,
+    taskId,
+    step: SYNC_STEP,
+    role: step.role,
+    round,
+    prRound: o.prRound,
+    attempt: attemptNumber,
+    agent: agent.id,
+    modelTier: step.model,
+    model: null,
+    issueSnapshot: issue,
+    logPath,
+  });
+
+  return { runId, attemptNumber, previousOutcomes, issue, events };
+}
+
+type CheckBase = Pick<AgentInput, 'taskId' | 'runId' | 'step' | 'round' | 'attempt' | 'previousOutcomes' | 'issue'>;
+
+function checkInput(
+  base: CheckBase,
+  o: {
+    check: PipelineCheck;
+    prepare: AgentInput['prepare'];
+    secrets: AgentInput['secrets'];
+    repository: AgentInput['repository'];
+  },
+): AgentInput {
+  return {
+    ...base,
+    checkpoint: null,
+    findings: [],
+    spec: null,
+    comments: [],
+    problem: null,
+    specBase: null,
+    instruction: null,
+    check: { script: o.check.script },
+    prepare: o.prepare,
+    secrets: o.secrets,
+    repository: o.repository,
+  };
+}
+
+function checkInvoker(agent: Agent): (input: AgentInput, ctx: AgentContext) => Promise<AgentResult> {
+  const prepareForCheck = agent.prepareForCheck;
+  return prepareForCheck ? (i, c) => prepareForCheck.call(agent, i, c) : (i, c) => agent.run(i, c);
 }

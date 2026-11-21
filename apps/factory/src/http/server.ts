@@ -103,7 +103,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   const ctx: RouteContext = {
     store,
-    temporal,
     commands: createTaskCommands({ store, temporal }),
     comments: createCommentCommands({ store }),
     queries: {

@@ -85,11 +85,6 @@ export interface AgentInput {
   epic?: unknown;
   /** Code step: the check of the project. The agent can run it. The factory runs its own copy after the run. */
   check: { script: string } | null;
-  /**
-   * The check of a merge commit of the sync before a push: the setup and the prepare script run, then the run ends.
-   * No agent process, no finish.sh. The prepare script gets FACTORY_STEP=sync.
-   */
-  checkOnly?: boolean;
   /** It runs after the repository setup, before the agent. */
   prepare: { script: string; source: string; maxSeconds: number } | null;
   /** The prepare script and the agent get them. Empty for the spec step. */
@@ -163,6 +158,12 @@ export interface Agent {
   /** null: the agent uses its default model. */
   modelFor(tier: ModelTier): string | null;
   run(input: AgentInput, ctx: AgentContext): Promise<AgentResult>;
+  /**
+   * The check of a merge commit of the sync before a push: the setup and the prepare script run, then it ends.
+   * No agent process, no finish.sh. The prepare script gets FACTORY_STEP=sync.
+   * An agent without it gets run().
+   */
+  prepareForCheck?(input: AgentInput, ctx: AgentContext): Promise<AgentResult>;
 }
 
 export function agentTraits(agent: Partial<Agent>): {

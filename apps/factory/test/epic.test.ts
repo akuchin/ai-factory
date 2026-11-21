@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { areasOverlap, type EpicPlan, planGraph, planProblems, readyStories, storyWait } from '@ai-factory/shared';
-import { parsePlan } from '../src/agent/container-agent';
+import { parsePlan } from '../src/agent/contract';
 import { epicPrBody } from '../src/temporal/epic';
 import { summarySection } from '../src/temporal/story';
 import { specPathFor } from '../src/pipeline/load';

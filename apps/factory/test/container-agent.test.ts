@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ClaudeCodeAgent } from '../src/agent/claude-code';
 import { ZERO_USAGE } from '@ai-factory/shared';
-import {
-  type ContainerAgentSettings,
-  FindingsFile,
-  secretsInstallScript,
-  secretsRemoveScript,
-} from '../src/agent/container-agent';
+import type { ContainerAgentSettings } from '../src/agent/container-agent';
+import { FindingsFile } from '../src/agent/contract';
+import { secretsInstallScript, secretsRemoveScript } from '../src/agent/inputs';
 import { AgentRunSession, makeLog } from '../src/agent/run-session';
 import { shQuote } from '../src/agent/shell';
 import { type AgentContext, type RepositoryInput, failedResult } from '../src/agent/types';
@@ -185,7 +182,6 @@ describe('the no-agent mode of a container agent', () => {
     };
     const input = agentInput({
       repository,
-      checkOnly: true,
       prepare: { script: 'echo ok', source: '.ai-factory/prepare.sh', maxSeconds: 60 },
     });
     const ctx = {
@@ -194,7 +190,7 @@ describe('the no-agent mode of a container agent', () => {
       emit: () => {},
       signal: new AbortController().signal,
     } as unknown as AgentContext;
-    const r = await agent.run(input, ctx);
+    const r = await agent.prepareForCheck(input, ctx);
     expect(r.outcome).toBe('succeeded');
     const joined = commands.map((c) => c.join(' '));
     expect(joined.some((c) => c.includes('/work/in/setup.sh'))).toBe(true);

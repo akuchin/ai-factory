@@ -58,7 +58,7 @@ export class SimulatedAgent implements Agent {
   }
 
   async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
-    const { emit, runner, workspace, signal } = ctx;
+    const { emit, runner, workspace } = ctx;
     const random = rng(input.runId);
     const usage: Usage = { ...ZERO_USAGE };
     const parsed = parseSimScript(input.issue.body);
@@ -82,6 +82,58 @@ export class SimulatedAgent implements Agent {
 
     const actions = this.script(input, script);
     const pause = (this.stepSeconds * 1000) / (actions.length + 1);
+    await this.perform(actions, pause, ctx, random, usage);
+
+    if (input.step.role === 'code' && this.blocked(input, script)) {
+      const problem =
+        '# Problem in the spec\n\n' +
+        'Requirement: R2 says that the parser keeps the old error format.\n\n' +
+        'Reason: R3 needs a new field in the same error object. The two requirements conflict.\n\n' +
+        'Related code: src/main/kotlin/ParseError.kt:12\n\n' +
+        'Proposed spec change: add R5 "The error object has the field \'position\'", ' +
+        'and change R2 to keep only the message text.\n';
+      emit('agent', {
+        type: 'message',
+        role: 'assistant',
+        text: 'R2 and R3 conflict. I stop and write a problem report.',
+      });
+      return {
+        outcome: 'blocked',
+        summary: 'R2 and R3 of the spec conflict.',
+        error: 'The spec cannot be done as written (sim:blocked).',
+        checkpoint: enc.encode(`${notesIn}${notesIn ? '\n' : ''}- code: blocked by a conflict of R2 and R3.`),
+        outputs: {},
+        findings: [],
+        usage,
+        problem,
+      };
+    }
+
+    const attempt = attemptIndex(input);
+    const failNow =
+      (input.step.role === 'code' && simOutcome(script, 'code', attempt) === 'fail') ||
+      (input.step.role === 'spec' && simOutcome(script, 'spec', attempt) === 'fail');
+    if (failNow) {
+      const isCode = input.step.role === 'code';
+      return failedResult(
+        isCode
+          ? 'Simulated failure (sim:fail): 2 tests failed in ParserTest.'
+          : 'Simulated failure (sim:specfail): the agent lost the connection to the model.',
+        { summary: isCode ? 'The tests failed.' : 'The spec run failed.', usage },
+      );
+    }
+
+    return this.succeeded(input, ctx, script, notesIn, usage);
+  }
+
+  private async perform(
+    actions: Action[],
+    pause: number,
+    ctx: AgentContext,
+    random: () => number,
+    usage: Usage,
+  ): Promise<void> {
+    const { emit, runner, workspace, signal } = ctx;
     let callId = 0;
 
     for (const a of actions) {
@@ -127,46 +179,16 @@ export class SimulatedAgent implements Agent {
       });
       emit('agent', { type: 'usage', usage: { ...usage } });
     }
+  }
 
-    if (input.step.role === 'code' && this.blocked(input, script)) {
-      const problem =
-        '# Problem in the spec\n\n' +
-        'Requirement: R2 says that the parser keeps the old error format.\n\n' +
-        'Reason: R3 needs a new field in the same error object. The two requirements conflict.\n\n' +
-        'Related code: src/main/kotlin/ParseError.kt:12\n\n' +
-        'Proposed spec change: add R5 "The error object has the field \'position\'", ' +
-        'and change R2 to keep only the message text.\n';
-      emit('agent', {
-        type: 'message',
-        role: 'assistant',
-        text: 'R2 and R3 conflict. I stop and write a problem report.',
-      });
-      return {
-        outcome: 'blocked',
-        summary: 'R2 and R3 of the spec conflict.',
-        error: 'The spec cannot be done as written (sim:blocked).',
-        checkpoint: enc.encode(`${notesIn}${notesIn ? '\n' : ''}- code: blocked by a conflict of R2 and R3.`),
-        outputs: {},
-        findings: [],
-        usage,
-        problem,
-      };
-    }
-
-    const attempt = attemptIndex(input);
-    const failNow =
-      (input.step.role === 'code' && simOutcome(script, 'code', attempt) === 'fail') ||
-      (input.step.role === 'spec' && simOutcome(script, 'spec', attempt) === 'fail');
-    if (failNow) {
-      const isCode = input.step.role === 'code';
-      return failedResult(
-        isCode
-          ? 'Simulated failure (sim:fail): 2 tests failed in ParserTest.'
-          : 'Simulated failure (sim:specfail): the agent lost the connection to the model.',
-        { summary: isCode ? 'The tests failed.' : 'The spec run failed.', usage },
-      );
-    }
-
+  private async succeeded(
+    input: AgentInput,
+    ctx: AgentContext,
+    script: SimScript,
+    notesIn: string,
+    usage: Usage,
+  ): Promise<AgentResult> {
+    const { emit, runner, workspace } = ctx;
     const findings = this.findings(input, script);
     for (const f of findings) emit('agent', { type: 'finding', finding: f });
 

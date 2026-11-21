@@ -8,7 +8,13 @@ import { parseId } from '../params';
 import { errorMessage, log } from '../../util';
 import type { RouteContext } from './context';
 
-export function register(app: FastifyInstance, ctx: RouteContext): void {
+export function register(
+  app: FastifyInstance,
+  ctx: Pick<
+    RouteContext,
+    'holder' | 'translator' | 'oidc' | 'comments' | 'withTask' | 'badBody' | 'authorOf' | 'sameUser'
+  >,
+): void {
   const { holder, translator, oidc, comments, withTask, badBody, authorOf, sameUser } = ctx;
   const reviewGuard = (task: Task, reply: FastifyReply) => {
     const wrong = comments.reviewError(task);

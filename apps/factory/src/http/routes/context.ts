@@ -1,5 +1,4 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { Client } from '@temporalio/client';
 import type { z } from 'zod';
 import type { ApprovalUser } from '@ai-factory/shared';
 import type { ConfigHolder } from '../../config-holder';
@@ -20,7 +19,6 @@ type WithTask = (
 
 export interface RouteContext {
   store: Store;
-  temporal: Client;
   commands: TaskCommands;
   comments: CommentCommands;
   queries: { reports: ReportQueries; repositories: RepositoryQueries };

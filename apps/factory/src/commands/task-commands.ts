@@ -50,43 +50,38 @@ export interface TaskCommandsDeps {
 const conflict = (error: string): CommandError => ({ ok: false, kind: 'conflict', error });
 const badInput = (error: string): CommandError => ({ ok: false, kind: 'bad_input', error });
 
-/*
- * The signal handlers of the workflow check the state again, because a signal can arrive after the state changed.
- * The checks here only give a fast and clear reply to the user.
- */
-export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
-  const signal = (task: Task) => temporal.workflow.getHandle(task.workflowId);
+const specReviewError = (task: Task): CommandError | null =>
+  task.state === 'spec_review' ? null : conflict('The spec does not wait for a review.');
 
-  const specReviewError = (task: Task): CommandError | null =>
-    task.state === 'spec_review' ? null : conflict('The spec does not wait for a review.');
+const epicError = (task: Task): CommandError | null => {
+  if (task.kind !== 'epic') return conflict('The task is not an epic.');
+  if (task.state !== 'epic_blocked' && task.state !== 'stories_running') {
+    return conflict(`An epic in the state "${task.state}" takes no decision.`);
+  }
+  return null;
+};
 
-  const epicError = (task: Task): CommandError | null => {
-    if (task.kind !== 'epic') return conflict('The task is not an epic.');
-    if (task.state !== 'epic_blocked' && task.state !== 'stories_running') {
-      return conflict(`An epic in the state "${task.state}" takes no decision.`);
-    }
-    return null;
-  };
+const problemError = (task: Task): CommandError | null =>
+  task.state === 'needs_spec_change' ? null : conflict('The task does not wait for a decision.');
 
-  const problemError = (task: Task): CommandError | null =>
-    task.state === 'needs_spec_change' ? null : conflict('The task does not wait for a decision.');
+// The route calls this before it reads the body: a wrong state with a wrong body gives the state error.
+const precheck = (action: PrecheckAction, task: Task): CommandError | null => {
+  switch (action) {
+    case 'approveSpec':
+    case 'answerQuestions':
+      return specReviewError(task);
+    case 'epicAction':
+      return epicError(task);
+    case 'resolveProblem':
+      return problemError(task);
+  }
+};
 
-  // The route calls this before it reads the body: a wrong state with a wrong body gives the state error.
-  const precheck = (action: PrecheckAction, task: Task): CommandError | null => {
-    switch (action) {
-      case 'approveSpec':
-      case 'answerQuestions':
-        return specReviewError(task);
-      case 'epicAction':
-        return epicError(task);
-      case 'resolveProblem':
-        return problemError(task);
-    }
-  };
+const signalOf = (temporal: SignalClient) => (task: Task) => temporal.workflow.getHandle(task.workflowId);
 
+function runControlCommands(temporal: SignalClient) {
+  const signal = signalOf(temporal);
   return {
-    precheck,
-
     async stop(task: Task): Promise<CommandResult> {
       if (!STOPPABLE_STATES.includes(task.state)) {
         return conflict(`A task in the state "${task.state}" cannot stop.`);
@@ -118,7 +113,12 @@ export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
       await signal(task).signal(cancelSignal);
       return { ok: true };
     },
+  };
+}
 
+function specCommands({ store, temporal }: TaskCommandsDeps) {
+  const signal = signalOf(temporal);
+  return {
     async approveSpec(
       task: Task,
       input: { version: number },
@@ -169,7 +169,12 @@ export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
       await signal(task).signal(requestChangesSignal);
       return { ok: true };
     },
+  };
+}
 
+function epicCommands({ store, temporal }: TaskCommandsDeps) {
+  const signal = signalOf(temporal);
+  return {
     async epicAction(task: Task, a: EpicActionInput): Promise<CommandResult> {
       const wrong = epicError(task);
       if (wrong) return wrong;
@@ -199,6 +204,14 @@ export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
       return { ok: true };
     },
   };
+}
+
+/*
+ * The signal handlers of the workflow check the state again, because a signal can arrive after the state changed.
+ * The checks here only give a fast and clear reply to the user.
+ */
+export function createTaskCommands(deps: TaskCommandsDeps) {
+  return { precheck, ...runControlCommands(deps.temporal), ...specCommands(deps), ...epicCommands(deps) };
 }
 
 export type TaskCommands = ReturnType<typeof createTaskCommands>;

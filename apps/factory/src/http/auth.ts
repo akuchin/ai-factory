@@ -32,27 +32,10 @@ export function requestUser(req: FastifyRequest): User {
   return user;
 }
 
-export async function setupAuth(app: FastifyInstance, config: Config): Promise<void> {
-  // Some test configs have no authProviders.
-  const providers = config.authProviders ?? [];
-  const mode = authMode({ authProviders: providers });
-  const publicUrl = config.publicUrl.replace(/\/+$/, '');
+type Providers = Config['authProviders'];
+type Clients = Map<string, oidc.Configuration>;
 
-  app.get('/api/auth/providers', async () => providers.map((p) => ({ id: p.id, name: p.name })));
-
-  if (mode === 'none') {
-    app.get(
-      '/api/me',
-      async (): Promise<MeDto> => ({
-        mode,
-        user: null,
-        admin: true,
-        repos: Object.fromEntries(config.repositories.map((r) => [r.repo, 'approver' as const])),
-      }),
-    );
-    return;
-  }
-
+async function discoverClients(providers: Providers): Promise<Clients> {
   const clients = new Map<string, oidc.Configuration>();
   for (const p of providers) {
     try {
@@ -73,7 +56,10 @@ export async function setupAuth(app: FastifyInstance, config: Config): Promise<v
       );
     }
   }
+  return clients;
+}
 
+async function registerSession(app: FastifyInstance, config: Config, publicUrl: string): Promise<void> {
   await app.register(fastifySecureSession, {
     key: Buffer.from(config.sessionKey ?? '', 'hex'),
     cookieName: 'factory_session',
@@ -86,7 +72,9 @@ export async function setupAuth(app: FastifyInstance, config: Config): Promise<v
       maxAge: SESSION_SECONDS,
     },
   });
+}
 
+function registerOriginHook(app: FastifyInstance, publicUrl: string): void {
   const origin = new URL(publicUrl).origin;
   app.addHook('onRequest', async (req, reply) => {
     const path = req.url.split('?')[0] ?? '';
@@ -97,7 +85,9 @@ export async function setupAuth(app: FastifyInstance, config: Config): Promise<v
     if (path === '/api/health' || path.startsWith('/api/auth/')) return;
     if (!req.session.get('user')) return reply.code(401).send({ error: 'Log in first.' });
   });
+}
 
+function registerLogin(app: FastifyInstance, clients: Clients, publicUrl: string): void {
   app.get('/api/auth/login/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const client = clients.get(id);
@@ -118,7 +108,9 @@ export async function setupAuth(app: FastifyInstance, config: Config): Promise<v
     });
     return reply.redirect(url.href);
   });
+}
 
+function registerCallback(app: FastifyInstance, clients: Clients, providers: Providers, publicUrl: string): void {
   app.get('/api/auth/callback/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const client = clients.get(id);
@@ -176,12 +168,16 @@ export async function setupAuth(app: FastifyInstance, config: Config): Promise<v
     }
     return reply.redirect(login.returnTo);
   });
+}
 
+function registerLogout(app: FastifyInstance): void {
   app.post('/api/auth/logout', async (req, reply) => {
     req.session.delete();
     return reply.code(204).send();
   });
+}
 
+function registerMe(app: FastifyInstance, config: Config, mode: 'oidc'): void {
   app.get('/api/me', async (req): Promise<MeDto> => {
     const user = requestUser(req);
     const repos: MeDto['repos'] = {};
@@ -196,4 +192,34 @@ export async function setupAuth(app: FastifyInstance, config: Config): Promise<v
       repos,
     };
   });
+}
+
+export async function setupAuth(app: FastifyInstance, config: Config): Promise<void> {
+  // Some test configs have no authProviders.
+  const providers = config.authProviders ?? [];
+  const mode = authMode({ authProviders: providers });
+  const publicUrl = config.publicUrl.replace(/\/+$/, '');
+
+  app.get('/api/auth/providers', async () => providers.map((p) => ({ id: p.id, name: p.name })));
+
+  if (mode === 'none') {
+    app.get(
+      '/api/me',
+      async (): Promise<MeDto> => ({
+        mode,
+        user: null,
+        admin: true,
+        repos: Object.fromEntries(config.repositories.map((r) => [r.repo, 'approver' as const])),
+      }),
+    );
+    return;
+  }
+
+  const clients = await discoverClients(providers);
+  await registerSession(app, config, publicUrl);
+  registerOriginHook(app, publicUrl);
+  registerLogin(app, clients, publicUrl);
+  registerCallback(app, clients, providers, publicUrl);
+  registerLogout(app);
+  registerMe(app, config, mode);
 }

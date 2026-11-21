@@ -97,11 +97,16 @@ describe('domain imports', () => {
     expect(bad).toEqual([]);
   });
 
-  it('R16: only simulation code and main.ts import simulation code', () => {
+  it('R16: only simulation code, main.ts, and startup/ import simulation code', () => {
     const simulated = /\/src\/(agent|github|runner)\/simulated[^/]*$/;
     const bad = all
       .filter((i) => i.file.includes(`${root}/src/`) && simulated.test(i.from))
-      .filter((i) => !simulated.test(i.file) && i.file !== join(root, 'src/main.ts'))
+      .filter(
+        (i) =>
+          !simulated.test(i.file) &&
+          i.file !== join(root, 'src/main.ts') &&
+          !i.file.startsWith(join(root, 'src/startup/')),
+      )
       .map((i) => `${rel(i.file)} imports ${rel(i.from)}`);
     expect(bad).toEqual([]);
   });

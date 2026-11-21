@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { prRoute, routeOverride } from '@ai-factory/shared';
-import { TriageFile } from '../src/agent/container-agent';
+import { TriageFile } from '../src/agent/contract';
 import { prRoundComment } from '../src/github/pr';
 import { SimulatedPullRequestSource, simulatedPrRound } from '../src/github/simulated-pr';
 import { prRoundSync, prTestCases, savePrRoundSync, startPrRound } from '../src/temporal/pr-review';

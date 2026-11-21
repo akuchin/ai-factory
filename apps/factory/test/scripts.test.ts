@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { agentInputs, inputBundle } from '../src/agent/container-agent';
+import { agentInputs, inputBundle } from '../src/agent/inputs';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 
 /**

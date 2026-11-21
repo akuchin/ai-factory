@@ -1606,7 +1606,7 @@ The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the auth
 ## Container scripts are files
 
 - The shell scripts that run in the agent container are files in `apps/factory/scripts/`: `setup.sh`, `prepare-run.sh`, `finish.sh`, and `lib.sh`. Date: 2026-11-16.
-  - `container-agent.ts` reads them once when the module loads, and `inputBundle()` sends them to `/work/in`. A missing file stops the start of the factory. The run in the container does not change.
+  - `agent/inputs.ts` reads them once when the module loads, and `inputBundle()` sends them to `/work/in`. A missing file stops the start of the factory. The run in the container does not change.
   - `lib.sh` has the only loop over `/work/in/with.tsv`: `each_with <function>`. The three scripts load it with `. /work/in/lib.sh`. `lib.sh` is in `SCRIPT_INPUTS`, so the prompt does not show it.
   - The scripts stay POSIX `sh`, because the container runs them with dash.
   - The test `apps/factory/test/scripts.test.ts` runs `shellcheck --shell=sh --external-sources` on the four files. It skips when shellcheck is not on the PATH. The image `agent-node:1` has shellcheck, so the check of the factory runs it. `.ai-factory/check.sh` does not change.
@@ -2095,7 +2095,7 @@ Date: 2026-11-20.
 Date: 2026-11-20.
 
 - The HTTP routes are in `apps/factory/src/http/routes/`: `tasks.ts`, `spec.ts`, `comments.ts`, `epic.ts`, `runs.ts`, `reports.ts`, and `runners.ts`. Each module exports `register(app, ctx)`. The settings routes stay in `http/settings.ts`.
-- `RouteContext` (`routes/context.ts`) holds the shared parts: `store`, `temporal`, `holder`, `translator`, `oidc`, `changes`, `recheckRepositories`, `withTask`, `badBody`, `authorOf`, `approvalOf`, `sameUser`, and `visible`.
+- `RouteContext` (`routes/context.ts`) holds the shared parts: `store`, `holder`, `translator`, `oidc`, `changes`, `recheckRepositories`, `withTask`, `badBody`, `authorOf`, `approvalOf`, `sameUser`, and `visible`. Each `register` declares its parameter as `Pick<RouteContext, ...>` with only the fields that the module uses. `http/server.ts` builds one context object for all modules. No route uses `temporal`, so it is not a field.
 - `http/server.ts` keeps Fastify, the login hooks, `withTask`, `/api/health`, `/api/config`, and the calls of `register`. `ChangeHub` is in `http/change-hub.ts` and `sse()` is in `http/sse.ts`. `server.ts` exports `ChangeHub`, `ChangeSource`, and `ListenClient` again.
 - A module is a plain function, not a Fastify plugin. A plugin makes a new encapsulation context. A plain call keeps the routes in the root context, so the login hooks and the error handler apply as before.
 - The route `POST /api/tasks/:id/problem/resolve` is in `tasks.ts`: there is no module for problems.
@@ -2118,7 +2118,7 @@ Date: 2026-11-20.
 Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`. This is part A of epic #58.
 
 - A usual task merges `origin/<base>` into its task branch before each push, with `git merge-tree --write-tree` and `git commit-tree` in the mirror (`GitMirror.syncWithBase()`). The merge commit has the old task tip as the first parent and the base tip as the second parent. The ref moves with a compare-and-swap on the old tip.
-- A clean merge needs no agent run. The factory runs `pipeline.check` on the merge commit in a check-only run: the agent of the code step in its no-agent mode (`AgentInput.checkOnly`) runs the setup and the prepare script, and the factory runs the check as after a code run.
+- A clean merge needs no agent run. The factory runs `pipeline.check` on the merge commit in a check-only run: the agent of the code step runs the setup and the prepare script with its optional method `prepareForCheck(input, ctx)` (the prepare script gets `FACTORY_STEP=sync`), and the factory runs the check as after a code run. The method starts no agent process and runs no `finish.sh`. An agent without the method gets `run()` with the same input. Reason: the agents of the gate tests implement `Agent` and cannot change, and a hidden flag in the input switched the mode of `run()`.
 - The sync runs in the inner loop of `taskWorkflow()` when review and QA have no blocking finding. So it runs for the first PR and for each PR round. A failed check is a fix round as a failed check after a code run, with `maxFixRounds`.
 - First a pass with no ref change checks each repository. A conflict in one repository merges no repository, so the PRs of the task stay consistent.
 - A conflict gives a conflict round, not a push. The next code run gets the merge instruction with the sync note. Then the factory findings, review, QA, and the sync run again. Thus a PR that the factory opens or updates has no conflict with the base branch at the time of the push. The agent merges, not the factory, because only the agent can resolve a conflict.
@@ -2211,8 +2211,17 @@ The problem: the core code called the simulation code, the command module used H
 - The repository diagnostics (titles, details, status) are in `repo-checker.ts`. The client has only `probe*` calls that return data, or the HTTP status and the message.
 - Domain rules: `domain/status-labels.ts`, `domain/branches.ts` (the prefix `factory/`), `domain/story.ts` (story keys, texts of the fix story and the sync story, `mergeBaseText`, `emptyRoundNote`), `domain/simulation.ts` (`SIMULATED_SHA`), and `domain/report-facts.ts` (`FactTask`, `StateLogRow`).
 - Query service: `queries/` has the repository filter of the flow report, the runner match, and the check of the auth environment names. It gets the environment from its constructor, and no route reads `process.env`.
-- `test/domain-imports.test.ts` checks: `commands/` has no `http/` import and only `temporal/signals` from `temporal/`; only simulation files and `main.ts` import simulation files; `reports/` has no `db/` import.
+- `test/domain-imports.test.ts` checks: `commands/` has no `http/` import and only `temporal/signals` from `temporal/`; only simulation files, `main.ts`, and `startup/` import simulation files; `reports/` has no `db/` import.
 - `test/sources.test.ts` (T10) allows the type `EpicAction` from `@ai-factory/shared` in `temporal/`. The import is erased at build time.
+
+Date: 2026-11-21. Part 4 of epic #75 (`split-others`). The behavior, the HTTP API, the config file format, and the workflow history do not change.
+
+The problem: some files and functions of the factory server were too large to change safely.
+
+- Agent files: `agent/contract.ts` has `ROLE_CONTRACTS` (the output files and the read of the role files for each role), `AGENT_OUTPUTS`, `SCRIPT_OUTPUTS`, and the readers of `result.json`, `replies.json`, and the bundles. `agent/inputs.ts` has the input files, the scripts, and the secret scripts. `buildResult()` has no `role ===` check for the role files.
+- Config: `config-rules.ts` has the rule checks and the process variables. `parseConfigText()` calls them in the same sequence as before. The schemas and the types stay in `config.ts`.
+- Start: `main.ts` calls the functions in `startup/` (`runners.ts`, `cleanup.ts`, `worker.ts`, `listeners.ts`) in the same sequence as before. `startListeners()` returns one function that removes the listeners and the runner touch timer.
+- Size limits: no function above 120 lines and no file above 600 lines in `apps/factory/src`, outside `temporal/workflows*` and `db/`. TypeScript 7 has no JavaScript API for a size test, so this is checked by hand in the review.
 
 ## Workflow modules (epic #75, part 4)
 

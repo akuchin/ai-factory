@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { EpicActionBody } from '../bodies';
 import { type RouteContext, sendResult } from './context';
 
-export function register(app: FastifyInstance, ctx: RouteContext): void {
+export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'commands' | 'withTask' | 'badBody'>): void {
   const { commands, withTask, badBody } = ctx;
 
   app.post(

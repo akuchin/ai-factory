@@ -16,8 +16,19 @@ import { iso } from '../../util';
 import { requestUser } from '../auth';
 import { type RouteContext, sendResult } from './context';
 
-export function register(app: FastifyInstance, ctx: RouteContext): void {
-  const { store, commands, oidc, withTask, badBody, sameUser, visible } = ctx;
+export function register(
+  app: FastifyInstance,
+  ctx: Pick<RouteContext, 'store' | 'commands' | 'oidc' | 'withTask' | 'badBody' | 'sameUser' | 'visible'>,
+): void {
+  registerReads(app, ctx);
+  registerActions(app, ctx);
+}
+
+function registerReads(
+  app: FastifyInstance,
+  ctx: Pick<RouteContext, 'store' | 'oidc' | 'withTask' | 'badBody' | 'sameUser' | 'visible'>,
+): void {
+  const { store, oidc, withTask, badBody, sameUser, visible } = ctx;
 
   const visibleRepos = async (req: FastifyRequest) => (await store.taskRepos()).filter(visible(requestUser(req)));
 
@@ -106,6 +117,10 @@ export function register(app: FastifyInstance, ctx: RouteContext): void {
       return dto;
     }),
   );
+}
+
+function registerActions(app: FastifyInstance, ctx: Pick<RouteContext, 'commands' | 'withTask' | 'badBody'>): void {
+  const { commands, withTask, badBody } = ctx;
 
   app.post(
     '/api/tasks/:id/stop',

@@ -41,3 +41,15 @@ export function httpStatus(err: unknown): number | undefined {
     ? Number((err as { status: unknown }).status)
     : undefined;
 }
+
+export async function retry<T>(what: string, fn: () => Promise<T>, attempts = 60): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (i >= attempts) throw err;
+      log('main', `${what} is not available (${errorMessage(err)}). Attempt ${i}/${attempts}.`);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+}

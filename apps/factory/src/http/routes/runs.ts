@@ -8,7 +8,7 @@ import { LogTail } from '../../events/log';
 import { errorMessage, log } from '../../util';
 import type { RouteContext } from './context';
 
-export function register(app: FastifyInstance, ctx: RouteContext): void {
+export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'store' | 'holder' | 'changes'>): void {
   const { store, holder, changes } = ctx;
 
   /** Reconnects send Last-Event-ID, and the stream continues after that event. */

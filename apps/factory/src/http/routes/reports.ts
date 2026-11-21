@@ -3,7 +3,7 @@ import { can } from '../access';
 import { requestUser } from '../auth';
 import type { RouteContext } from './context';
 
-export function register(app: FastifyInstance, ctx: RouteContext): void {
+export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'holder' | 'queries' | 'visible'>): void {
   const { holder, queries, visible } = ctx;
 
   app.get('/api/reports/flow', async (req, reply) => {

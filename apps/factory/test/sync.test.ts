@@ -15,20 +15,32 @@ const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, 
 const author = { name: 'Test', email: 'test@example.com' };
 const CHECK: PipelineCheck = { script: 'true', source: '.ai-factory/check.sh', maxSeconds: 60 };
 
-/** It respects the no-agent mode: a real container agent runs only the setup and the prepare script. */
-class CheckOnlyAgent implements Agent {
-  readonly id = 'check-only';
+/** An agent without prepareForCheck, like the agents of the gate tests. */
+class PlainAgent implements Agent {
+  readonly id: string = 'check-only';
   readonly requiredRunnerType = 'docker' as const;
   readonly usesRepository = true;
   readonly usesWorkspaceInputs = true;
   readonly defaultImage = 'test/check-only';
   readonly inputs: AgentInput[] = [];
+  runs = 0;
   modelFor(): string | null {
     return null;
   }
-  async run(input: AgentInput): Promise<AgentResult> {
-    this.inputs.push(input);
+  async run(): Promise<AgentResult> {
+    this.runs++;
+    return this.ok();
+  }
+  protected ok(): AgentResult {
     return { outcome: 'succeeded', summary: 'ok', checkpoint: null, outputs: {}, findings: [], usage: ZERO_USAGE };
+  }
+}
+
+/** A real container agent runs only the setup and the prepare script in prepareForCheck. */
+class CheckOnlyAgent extends PlainAgent {
+  async prepareForCheck(input: AgentInput): Promise<AgentResult> {
+    this.inputs.push(input);
+    return this.ok();
   }
 }
 
@@ -55,8 +67,8 @@ describe('syncTaskBranch', () => {
     work = null;
   });
 
-  async function setup(o: { withRepos?: string[]; exitCode?: number } = {}) {
-    const agent = new CheckOnlyAgent();
+  async function setup(o: { withRepos?: string[]; exitCode?: number; plain?: boolean } = {}) {
+    const agent = o.plain ? new PlainAgent() : new CheckOnlyAgent();
     const { runner, checks } = checkRunner(o.exitCode ?? 0);
     const { github } = recordingGitHub();
     const pipeline = { ...defaultPipeline('check-only') };
@@ -109,10 +121,20 @@ describe('syncTaskBranch', () => {
     const merged = git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1');
     expect(git(e.mirrorPath, 'rev-list', '--parents', '-n', '1', merged).split(' ').slice(1)).toEqual([tip, base]);
     expect(checks).toHaveLength(1);
+    expect(agent.runs).toBe(0);
     expect(agent.inputs).toHaveLength(1);
-    expect(agent.inputs[0]?.checkOnly).toBe(true);
     expect(agent.inputs[0]?.repository?.branchTip).toBe(merged);
     expect(e.runs.map((x) => [x.step, x.state])).toEqual([['sync', 'succeeded']]);
+  });
+
+  it('R6: an agent without prepareForCheck gets run() once', async () => {
+    const { e, agent, checks, step } = await setup({ plain: true });
+    await taskCommit(e, 'test/demo', 'task.txt', 't');
+    baseCommit(e.origin, 'base.txt', 'b');
+    const r = await sync(e, step, CHECK);
+    expect(r.check).toEqual({ passed: true, findings: [] });
+    expect(checks).toHaveLength(1);
+    expect(agent.runs).toBe(1);
   });
 
   it('R8: a failed check gives its blocking findings', async () => {

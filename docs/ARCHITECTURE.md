@@ -110,7 +110,7 @@ flowchart TB
 
 | Part | Job |
 |---|---|
-| `main.ts` | Reads `factory.yaml`, runs the database migrations, and marks old runs as interrupted. It removes orphan containers and starts the other parts. |
+| `main.ts` | Reads `factory.yaml`, runs the database migrations, and starts the other parts in order. The files in `startup/` do the steps: `runners.ts` (runners, power providers, VM state, `RunnerPool`), `cleanup.ts` (marks old runs as interrupted, removes orphan containers), `worker.ts` (Temporal connections and the worker), and `listeners.ts` (config reload listeners and the runner touch timer). |
 | `Poller` | Reads the labeled issues each 30 seconds. It creates a task and starts one workflow for each new issue. |
 | `RepoChecker` | Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A call during a running check gets that check. |
 | HTTP server | `http/server.ts` sets up Fastify and the login hooks. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |

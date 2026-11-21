@@ -650,7 +650,7 @@ Date: 2026-11-21.
 
 Date: 2026-11-21 (epic #75).
 
-- A bundle (esbuild) or the output of `tsc`, so the image runs plain `node` with no `tsx`. Not selected: `config.ts`, `prompts/source.ts`, `db/migrations.ts`, and `agent/container-agent.ts` find files relative to `import.meta.url` of the source file; `@ai-factory/shared` exports `./src/index.ts`; the Temporal worker bundles `temporal/workflows.ts` from the source at start. A build changes all these paths.
+- A bundle (esbuild) or the output of `tsc`, so the image runs plain `node` with no `tsx`. Not selected: `config.ts`, `prompts/source.ts`, `db/migrations.ts`, and `agent/inputs.ts` find files relative to `import.meta.url` of the source file; `@ai-factory/shared` exports `./src/index.ts`; the Temporal worker bundles `temporal/workflows.ts` from the source at start. A build changes all these paths.
 - Node type stripping (`node src/main.ts`). Not selected: the code uses constructor parameter properties, which type stripping does not support.
 - Condition: if the paths above get a build step, the image can drop `tsx` and the source.
 
