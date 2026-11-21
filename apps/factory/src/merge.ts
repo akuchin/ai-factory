@@ -1,9 +1,5 @@
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/**
- * The merge of configuration layers, as values.yaml in Helm: an object merges key by key, and a list,
- * a scalar, or null replaces the value below it. undefined keeps the value below it.
- */
 export function mergeLayers(...layers: unknown[]): unknown {
   return layers.reduce(mergeTwo, undefined);
 }

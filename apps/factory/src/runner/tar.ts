@@ -1,8 +1,3 @@
-/**
- * "docker cp" sends and receives tar streams.
- * The writer makes ustar archives with regular files only.
- * The reader also understands PAX headers, because Docker uses them for long names.
- */
 import type { FileBundle } from './types';
 
 const BLOCK = 512;
@@ -43,7 +38,6 @@ function header(path: string, size: number, mode: number, type: '0' | '5'): Uint
 
 const padding = (size: number) => (BLOCK - (size % BLOCK)) % BLOCK;
 
-/** The archive has an entry for each folder, so the folders get the same owner as the files (uid 1000). */
 export function packTar(files: FileBundle, mode = 0o644): Uint8Array {
   const parts: Uint8Array[] = [];
   const folders = new Set<string>();
@@ -92,7 +86,6 @@ function parsePax(data: Uint8Array): Record<string, string> {
   return out;
 }
 
-/** Folders and links are skipped. */
 export function unpackTar(data: Uint8Array): FileBundle {
   const files: FileBundle = {};
   let offset = 0;

@@ -35,7 +35,6 @@ export const FindingsFile = z.array(
   }),
 );
 
-/** A kind that is not known becomes "code": a fix round is the route of the PR rounds before the triage. */
 const TriageKindField = z.enum(TRIAGE_KINDS).catch('code');
 export const TriageFile = z.object({
   reviews: z
@@ -79,7 +78,6 @@ const PlanFile = z.object({
   ),
 });
 
-/** The error text tells the agent of the next run what to fix, so it lists each problem. */
 export function parsePlan(
   raw: Uint8Array | undefined,
   maxStories: number,
@@ -115,11 +113,6 @@ function findingsContract(role: StepRole, outputs: string[]): RoleContract {
   };
 }
 
-/**
- * The files in /work/out that the agent writes and the factory reads, for each role.
- * The prompt of the role must name each file. test/prompts.test.ts checks it,
- * and it checks that each read of a file in /work/out in the code is in this table.
- */
 export const ROLE_CONTRACTS: Record<StepRole, RoleContract> = {
   spec: {
     outputs: ['result.json', 'spec.md', 'questions.json', 'replies.json', 'notes.md'],
@@ -152,10 +145,6 @@ export const AGENT_OUTPUTS = Object.fromEntries(
   Object.entries(ROLE_CONTRACTS).map(([role, c]) => [role, c.outputs]),
 ) as Record<StepRole, string[]>;
 
-/**
- * The files in /work/out that a script writes, not the agent. The prompt does not name them.
- * branch.bundle: finish.sh. check.json: the check of the project, in a separate container after the run.
- */
 export const SCRIPT_OUTPUTS = ['branch.bundle', 'check.json'];
 
 export function readDeclared(out: FileBundle, emit: Emit): DeclaredResult | null {
@@ -195,8 +184,6 @@ export function collectBundles(out: FileBundle, repo: RepositoryInput) {
     const b = out[`out/with/${w.path}.bundle`];
     if (b) withBundles[w.repo] = b;
   }
-  // True if this run made new commits, or if the task branch of a repository had commits before the run.
-  // So a code run with no new commits still succeeds when the branch existed before.
   const branchHasCommits =
     !!branchBundle || !!repo.branchTip || Object.keys(withBundles).length > 0 || repo.with.some((w) => w.branchTip);
   return { branchBundle, withBundles, branchHasCommits };

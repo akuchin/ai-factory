@@ -26,7 +26,6 @@ import { specStage } from './spec-stage';
 
 export interface TaskWorkflowInput {
   taskId: number;
-  /** A story of an epic: the spec approval of the epic settings, and the merge into the epic branch. */
   story?: boolean;
 }
 
@@ -39,21 +38,13 @@ export interface TaskWorkflowResult {
   prRounds?: number;
 }
 
-/** The values that cross a step. A step gives a new object. */
 interface Cycle {
   readonly specChanges: number;
   readonly instruction: string | null;
-  /** The first code run of a PR round gets the review. It keeps it after "Continue" on a blocked run. */
   readonly reviewPending: boolean;
-  /**
-   * A story PR that GitHub cannot merge into the epic branch, or a sync conflict of a usual task: the next code run
-   * merges the base branch.
-   */
   readonly mergeConflict: string | null;
   readonly conflictRounds: number;
-  /** A conflict round of a waiting PR: the cycle starts with the sync and runs no code before it. */
   readonly syncFirst: boolean;
-  /** A "reply" round after a clean sync before the triage: the push of the PR round posts the replies. */
   readonly pushReplies: boolean;
 }
 
@@ -63,7 +54,6 @@ interface Push {
   syncNote: string | null;
   noPush: boolean;
   emptyConflictRound: boolean;
-  /** Per repository: the base of the last sync and the conflict files of all syncs of the cycle. */
   conflictCycle: Map<string, SyncRepo> | null;
 }
 
@@ -93,7 +83,6 @@ interface Ctx {
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-/** The state of the inner code cycle. It starts again at each push cycle. */
 interface Loop {
   c: Mutable<Cycle>;
   findings: Finding[];
@@ -147,7 +136,6 @@ async function specStep(ctx: Ctx, mode: SpecMode, cycle: Cycle): Promise<TaskNex
 
 type Pass = 'continue' | 'break' | 'next';
 
-/** The code run, the factory findings, and the review and QA. */
 async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
   const { w, input, pipeline } = ctx;
   const { rt, taskId } = w;
@@ -185,12 +173,11 @@ async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
   }
   c.reviewPending = false;
   c.mergeConflict = null;
-  // The conflict is still there: the merge or the sync finds it again with no cost of review and QA.
+  // why: The conflict is still there: the merge or the sync finds it again with no cost of review and QA.
   // A person can also fix the branch by hand. Then the merge or the sync is clean.
   s.emptyConflictRound = merging && code.noCommits === true && patched(EMPTY_CONFLICT_ROUND_PATCH);
 
   if (!s.emptyConflictRound) {
-    // The factory findings (the check and protected files) come before review and QA.
     const gate = code.findings.filter((f) => f.severity === 'blocking');
     if (gate.length > 0) {
       if (rt.round >= pipeline.maxFixRounds) {
@@ -214,7 +201,6 @@ async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
     if (blocking.length > 0) {
       if (rt.round >= pipeline.maxFixRounds) {
         s.draft = true;
-        // A draft PR has no sync. The note of an earlier sync in this loop is old.
         s.syncNote = null;
         return 'break';
       }
@@ -226,7 +212,6 @@ async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
   return input.story || !patched(PUSH_SYNC_PATCH) ? 'break' : 'next';
 }
 
-/** The sync with the base branch and its check. */
 async function syncPass(ctx: Ctx, s: Loop, firstSync: boolean): Promise<Pass> {
   const { w, pipeline } = ctx;
   const { rt } = w;
@@ -311,7 +296,6 @@ async function publishStep(ctx: Ctx, cycle: Cycle, push: Push): Promise<TaskNext
   const { taskId } = w;
   const { draft, noPush } = push;
   const openFindings = draft ? push.findings.filter((f) => f.severity === 'blocking').length : 0;
-  // A story with no PR: the factory merges its branch. A draft story gets a PR and waits for a person.
   const noPr = input.story && !draft && pipeline.epic.storyPr === 'on_problem';
   const pr =
     noPr || noPush
@@ -394,7 +378,7 @@ async function prRoundsStep(ctx: Ctx, cycle: Cycle, pr: PrState): Promise<TaskNe
     const next = { ...cycle, reviewPending: false, mergeConflict: null, syncFirst: true };
     return { step: 'code', cycle: { ...next, pushReplies: route === 'push_replies' } };
   }
-  // The sync before the triage does not count against maxConflictRounds: the round counts against maxPrRounds.
+  // why: The sync before the triage does not count against maxConflictRounds: the round counts against maxPrRounds.
   const mergeConflict =
     roundSync?.result === 'conflict'
       ? mergeBaseText(`The task branch has a conflict with the base branch: ${roundSync.note}`, 'the base branch')
@@ -428,7 +412,6 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
   setHandler(resolveProblemSignal, (d) => {
     if (w.rt.current.state === 'needs_spec_change') decision = d;
   });
-  // TypeScript narrows `decision` to null in the workflow body: the signal handler sets it.
   const peek = () => decision;
   const clear = () => {
     decision = null;

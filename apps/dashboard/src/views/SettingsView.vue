@@ -19,7 +19,6 @@ const text = ref('');
 const history = ref<SettingsHistoryItemDto[]>([]);
 const openCopy = ref<{ name: string; text: string } | null>(null);
 
-// `title` names the action that gave the result.
 const report = ref<{ title: string; applied?: boolean; check: SettingsCheckDto } | null>(null);
 const confirm = ref<SettingsCheckDto | null>(null);
 const notice = ref<string | null>(null);

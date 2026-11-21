@@ -28,12 +28,9 @@ export interface Scenario {
   workflow: 'taskWorkflow' | 'epicWorkflow';
   input: TaskWorkflowInput;
   activities: (states: StateEntry[]) => Record<string, (...args: never[]) => unknown>;
-  /** Story keys of an epic. The harness also saves the history of each story workflow. */
   children?: string[];
   drive: (driver: Driver, states: StateEntry[]) => Promise<void>;
-  /** Patch IDs that the history must contain as markers. A scenario that left the patched path fails the recording. */
   patches?: string[];
-  /** Throws when the scenario did not run as planned. It runs before the history is returned. */
   verify?: (states: StateEntry[], result: unknown) => void;
 }
 
@@ -45,7 +42,6 @@ export interface FakeTaskOptions {
   activities?: Record<string, (...args: never[]) => unknown>;
 }
 
-/** A step that runs until the activity is cancelled by a stop or a cancel. */
 export async function untilCancelled(): Promise<StepResult> {
   const ctx = Context.current();
   for (;;) {
@@ -62,7 +58,6 @@ export function fakeTaskActivities(opts: FakeTaskOptions = {}): Scenario['activi
   return (states) => {
     const counts: Record<string, number> = {};
     let specVersion = 0;
-    // The split check has its own tests in epic-workflow.test.ts. Scenarios start with the spec step.
     const pipeline: Pipeline = {
       ...defaultPipeline('simulated'),
       epic: { ...DEFAULT_EPIC, autoSplit: false },

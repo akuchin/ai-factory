@@ -1,9 +1,5 @@
 export const BOARD_PAGE_SIZE = 25;
 
-/**
- * A page of the table has the live rows first, then the finished rows from the server.
- * The live rows are all in the browser, so the offset of the finished rows depends on their count.
- */
 export function pageWindow(page: number, size: number, liveRows: number) {
   const start = (page - 1) * size;
   const end = start + size;

@@ -7,7 +7,6 @@ export function runLogPath(dataDir: string, taskId: number, runId: string): stri
   return join(dataDir, 'runs', String(taskId), `${runId}.jsonl`);
 }
 
-/** Short values stay, because they give false matches. */
 export class Redactor {
   private secrets: string[] = [];
 
@@ -27,7 +26,6 @@ export class Redactor {
   }
 }
 
-/** The writer sets the common fields: v, seq, ts, taskId, runId, source. */
 export class RunEventLog {
   private seq: number;
 
@@ -51,8 +49,6 @@ export class RunEventLog {
       source,
       ...body,
     } as RunEvent;
-    // Redact each string before JSON escapes it: the search then sees the original characters.
-    // Synchronous append keeps the order of events and loses nothing at a crash after the call.
     appendFileSync(
       this.path,
       `${JSON.stringify(event, (_k, v: unknown) => (typeof v === 'string' ? this.redactor.redact(v) : v))}\n`,
@@ -79,7 +75,6 @@ export class LogTail {
 
   constructor(private readonly path: string) {}
 
-  /** Calls at the same time run one after the other, so no byte is read two times. */
   read(): Promise<RunEvent[]> {
     const next = this.pending.then(() => this.readOnce());
     this.pending = next.catch(() => undefined);
@@ -103,9 +98,7 @@ export class LogTail {
         if (!line.trim()) continue;
         try {
           events.push(JSON.parse(line) as RunEvent);
-        } catch {
-          // Skip a damaged line. The next lines can be correct.
-        }
+        } catch {}
       }
       return events;
     } finally {

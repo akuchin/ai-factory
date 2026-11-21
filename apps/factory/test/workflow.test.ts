@@ -59,9 +59,7 @@ type Signal =
 
 interface Driver {
   signal: (s: Signal) => Promise<void>;
-  /** Waits until the state comes the n-th time. */
   waitState: (s: TaskState, n?: number) => Promise<void>;
-  /** The calls of acceptRecommended up to now. */
   accepts: () => number;
 }
 
@@ -74,20 +72,13 @@ async function runWorkflow(
     prErrors?: number;
     slowState?: TaskState;
     acceptRecommended?: boolean;
-    /** Default true: the harness merges the PR at the end, so the workflow ends. */
     autoMerge?: boolean;
-    /** The PR step finds a push of a person this number of times. */
     prConflicts?: number;
-    /** The PR step of a PR round finds the PR in this state. */
     prEnded?: 'merged' | 'closed';
-    /** The route that the reviewer sets with "factory: spec" or "factory: code". */
     override?: 'spec' | 'code';
-    /** The translateSpec activity throws (it should catch its own errors, so this is the worst case). */
     translateThrows?: boolean;
-    /** The result of each call of syncTaskBranch. Default: the base branch has no new commits. */
     sync?: (call: number) => SyncTaskResult;
     story?: boolean;
-    /** startPrRound finds the conflict mark of the poller on the task. */
     conflictMark?: boolean;
     onFailed?: (error: string) => void;
   } = {},
@@ -115,7 +106,6 @@ async function runWorkflow(
   const finishes: unknown[] = [];
   const roundSyncs: { prRound: number; result: string }[] = [];
   let slowPending = opts.slowState !== undefined;
-  // The split check has its own tests in epic-workflow.test.ts. Here the task flow starts with the spec step.
   const pipeline: Pipeline = {
     ...defaultPipeline('simulated'),
     specApproval: 'auto',
@@ -263,7 +253,6 @@ async function runWorkflow(
         },
       });
     }
-    // Do not wait for the result before the merge: with no timer, the test server skips time to the timeout.
     if (opts.autoMerge ?? true) {
       for (let i = 0; i < 400; i++) {
         const last = states.at(-1)?.state;
@@ -278,9 +267,7 @@ async function runWorkflow(
     }
     return handle.result();
   });
-  // The sync before the push has its own tests. The other cases read the states with no sync step.
   const seen = states.filter((s) => s.step !== 'sync').map((s) => s.state);
-  // The merge of the harness is not a part of the case.
   if (autoMerged && seen.at(-1) === 'merged') seen.pop();
   return {
     result,
@@ -305,7 +292,6 @@ async function runWorkflow(
   };
 }
 
-// The gate cases (spec approval, round limit, protected files, blocked run, old approval) are in .ai-factory/gates/.
 describe('taskWorkflow', () => {
   it('goes spec → code → review and QA → PR with automatic approval', async () => {
     const { result, states, counts, commits } = await runWorkflow({});
@@ -346,7 +332,6 @@ describe('taskWorkflow', () => {
       {
         code: async (_i, n) => {
           if (n > 1) return ok('code');
-          // The first run waits until "Stop". The heartbeat delivers the cancellation.
           const ctx = Context.current();
           for (;;) {
             ctx.heartbeat();
@@ -502,7 +487,6 @@ describe('spec review', () => {
 
   it('starts one automatic run for a Mermaid error', async () => {
     const { calls, states } = await runWorkflow(
-      // Each version has an error. The factory starts only one automatic run, then the person decides.
       { spec: () => ok('spec', [], { mermaidErrors: 1 }) },
       async ({ signal, waitState }) => {
         await waitState('spec_review');
@@ -561,7 +545,6 @@ describe('spec approval with open questions', () => {
       { spec: withQuestions(1) },
       async ({ signal, waitState, accepts }) => {
         await waitState('spec_review');
-        // The driver waits in real time, so the test moves the workflow clock past the timeout.
         await env.sleep('31 minutes');
         for (let i = 0; i < 400 && accepts() === 0; i++) await new Promise((r) => setTimeout(r, 25));
         await signal({ approve: 1 });
@@ -718,13 +701,11 @@ describe('taskWorkflow after the PR', () => {
     );
     expect(states.slice(-6)).toEqual(['pr_ready', 'coding', 'coding', 'reviewing', 'pr_ready', 'merged']);
     expect(prRounds).toEqual([{ prRound: 1, reviewIds: [7] }]);
-    // The triage runs first and gives no route: a fix round in the code.
     expect(calls.filter((c) => c.step.role === 'triage').map((c) => [c.prRound, c.round])).toEqual([[1, 0]]);
     const codes = calls.filter((c) => c.step.role === 'code');
     expect(codes).toHaveLength(2);
     expect(codes[1]).toMatchObject({ prRound: 1, prReview: true, round: 0, findings: [] });
     expect(codes[0]!.prReview).toBeUndefined();
-    // The spec does not run again.
     expect(calls.filter((c) => c.step.role === 'spec')).toHaveLength(1);
     expect(calls.filter((c) => c.step.role === 'review').at(-1)!.prRound).toBe(1);
     expect(prCalls.map((c) => c.prRound)).toEqual([0, 1]);
@@ -910,7 +891,6 @@ describe('taskWorkflow after the PR', () => {
       await waitState('pr_ready');
       await signal({ pr: { kind: 'closed' } });
       await waitState('pr_closed');
-      // A review of a closed PR does not start a round.
       await signal(review(4));
       await signal({ pr: { kind: 'reopened' } });
       await waitState('pr_ready', 2);
@@ -1052,7 +1032,6 @@ describe('sync with the base branch before the push', () => {
     expect(codes[1]?.instruction).toContain('Keep the behavior of the spec and of the base branch.');
     expect(codes[1]).toMatchObject({ round: 0, findings: [] });
     const after = events.slice(events.lastIndexOf('code'));
-    // Review and QA run in parallel: their order is not fixed.
     expect([after[0], ...after.slice(1, 3).sort(), ...after.slice(3)]).toEqual(['code', 'qa', 'review', 'sync', 'pr']);
     expect(events.filter((e) => e === 'pr')).toHaveLength(1);
     expect(result.rounds).toBe(0);
@@ -1204,7 +1183,6 @@ describe('conflict round of a waiting PR', () => {
     repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: 'e'.repeat(40), conflictFiles: ['a.txt'] }],
   };
   const pause = () => new Promise((r) => setTimeout(r, 300));
-  /** The first sync is the push of the task. The round starts at the second sync. */
   const round = (results: SyncTaskResult[]) => (n: number) => (n === 1 ? upToDate : (results[n - 2] ?? clean));
 
   it('R5/R7/R8: button mode ignores the poller; a person starts a clean merge with no code run, then push and comment', async () => {

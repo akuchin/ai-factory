@@ -20,7 +20,6 @@ export const DEFAULTS = parse(readFileSync(DEFAULTS_PATH, 'utf8')) as {
 
 export const AGENT_BASE_IMAGE = DEFAULTS.claude.image;
 
-/** The pipeline of a repository with no pipeline.yaml and no pipeline in factory.yaml. */
 export function defaultPipeline(agent: string): ResolvedPipeline {
   return resolvePipeline(
     toPipeline(mergePipeline([agentLayer(agent), DEFAULTS.pipeline]), 'default', { check: null, prepare: null }),

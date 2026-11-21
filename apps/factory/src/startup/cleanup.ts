@@ -5,7 +5,6 @@ import { closeInterruptedLogs } from '../temporal/activities';
 import { errorMessage, log } from '../util';
 
 export async function markInterruptedRuns(o: { store: Store; redactor: Redactor }): Promise<void> {
-  // This process runs no agent now. All "running" runs belong to a stopped process.
   const interrupted = await o.store.markAllInterrupted();
   if (interrupted.length) log('main', `Marked ${interrupted.length} runs as interrupted.`);
   closeInterruptedLogs(interrupted, o.redactor);

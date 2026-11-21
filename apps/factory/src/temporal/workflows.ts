@@ -1,5 +1,5 @@
 /**
- * The bundle entry of the worker. The code is in ./workflow/.
+ * why: The bundle entry of the worker. The code is in ./workflow/.
  * Rule for that code: no files, no network, no clock. All work with the outside world is in activities.
  * Temporal runs it again from the history after a restart, so it must be deterministic.
  */

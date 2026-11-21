@@ -3,10 +3,6 @@ import { computed } from 'vue';
 import type { DropdownMenuItem } from '@nuxt/ui';
 import type { TaskDto } from '@ai-factory/shared';
 
-/**
- * All PRs of a task: the PR of the main repository first, then the PRs of the "with" repositories.
- * "buttons": one button. With more than one PR, the button opens a list.
- */
 const props = defineProps<{ task: TaskDto; buttons?: boolean }>();
 
 const shortName = (repo: string) => repo.split('/')[1] ?? repo;

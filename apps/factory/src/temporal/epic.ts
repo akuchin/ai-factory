@@ -22,7 +22,6 @@ interface EpicStoryRef {
 
 export const storyWorkflowId = (epicWorkflowId: string, key: string) => `${epicWorkflowId}/${key}`;
 
-/** The simulated agent has no repository. The epic then only records the stories. */
 function usesRepository(deps: Deps, task: Task): boolean {
   const agent = deps.agents[agentFor(deps.config, repoOf(deps.config, task.repo))];
   return !!agent && agentTraits(agent).usesRepository;
@@ -36,11 +35,6 @@ function targets(deps: Deps, task: Task): { settings: RepoSettings; key: string 
   ];
 }
 
-/**
- * After the approval of a plan version: the plan file goes to the epic branch, and the stories of the plan get
- * tasks. A story that started keeps its text. A story that did not start and is not in the new version goes away.
- * A repeated call does the same work again with no change.
- */
 export async function startEpic(
   allDeps: Deps,
   input: { taskId: number; version: number; user?: ApprovalUser | null },
@@ -106,7 +100,6 @@ export async function startEpic(
   return { plan, stories };
 }
 
-/** Before a new wave of stories: the epic branch takes the new commits of the default branch. */
 export async function syncEpic(allDeps: Deps, input: { taskId: number }): Promise<{ conflict: string | null }> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
@@ -129,10 +122,6 @@ export async function syncEpic(allDeps: Deps, input: { taskId: number }): Promis
   return { conflict: conflicts.length ? `${conflicts.join('; ')}.` : null };
 }
 
-/**
- * The factory merges the PR of a story into the epic branch. The "with" PRs go first, so the main PR is the last
- * one: a retry after a partial merge only merges the rest.
- */
 export async function mergeStory(
   allDeps: Deps,
   input: { taskId: number },
@@ -171,7 +160,6 @@ export async function mergeStory(
   return { merged: true, note: `The factory merged the PR into ${task.baseBranch}.` };
 }
 
-/** A GitHub squash merge loses the default branch that the story merged. See GitMirror.keptParent(). */
 async function keepsDefaultBranch(deps: Deps, task: Task, settings: RepoSettings): Promise<boolean> {
   if (!task.baseBranch) return false;
   const { mirror } = deps;
@@ -186,11 +174,6 @@ async function keepsDefaultBranch(deps: Deps, task: Task, settings: RepoSettings
   return kept !== null;
 }
 
-/**
- * epic.storyPr "on_problem": the story has no PR. The factory merges its branch of the mirror into the epic branch
- * with one squash commit and pushes the epic branch. A push of another story between the read and the push fails the
- * lease, and the next attempt reads the epic branch again.
- */
 export async function mergeStoryBranch(
   allDeps: Deps,
   input: { taskId: number },
@@ -243,7 +226,6 @@ async function deleteQuietly(deps: Deps, task: Task, settings: RepoSettings, bra
   }
 }
 
-/** After the merge of the final PR: the epic branch and each story branch that the factory pushed. */
 export async function cleanupEpic(allDeps: Deps, input: { taskId: number }): Promise<void> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
@@ -264,7 +246,6 @@ interface EpicPrStory {
   key: string;
   title: string;
   prUrl: string | null;
-  /** The squash commit of a story with no PR. */
   commitUrl: string | null;
   taskUrl: string;
   skipped: boolean;
@@ -293,7 +274,6 @@ export function epicPrBody(p: {
   ].join('\n\n');
 }
 
-/** The PR from the epic branch to the default branch, in each repository with new commits. */
 export async function openEpicPr(
   allDeps: Deps,
   input: { taskId: number; prRound: number },
@@ -413,7 +393,6 @@ export async function createFixStory(
   return ref;
 }
 
-/** "Resolve by an agent" of a sync conflict: one story that merges the default branch into the epic branch. */
 export async function createSyncStory(deps: Deps, input: { taskId: number; n: number }): Promise<EpicStoryRef> {
   const { store, mirror } = deps;
   const task = await requireTask(store, input.taskId);

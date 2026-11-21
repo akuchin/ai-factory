@@ -121,7 +121,6 @@ export class SpecRepository {
     return rows[0] ? toSpecVersion(rows[0]) : null;
   }
 
-  /** A new answer to a question replaces the old one. */
   async saveAnswers(taskId: number, version: number, answers: SpecAnswer[]): Promise<void> {
     const spec = await this.getSpecVersion(taskId, version);
     if (!spec) throw new Error(`Spec v${version} of task ${taskId} does not exist.`);

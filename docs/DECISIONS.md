@@ -2235,3 +2235,16 @@ The problem: `temporal/workflows.ts` had 1099 lines. `taskWorkflow` had about 32
 - `specStage(w, options)` has one options object.
 - `epicWorkflow` starts the story with the workflow type name `'taskWorkflow'` and a type-only import. Reason: `task.ts` imports `epic.ts` for the auto split, and a value import would be a cycle. The type name in the history is the same.
 - `test/workflow-size.test.ts` checks the size limits: a file has at most 600 lines, a workflow less than 150 lines, any other function in `workflow/` at most 120 lines. `test/domain-imports.test.ts` checks that `workflow/` imports no Node module, no `db/`, no `http/`, and no `github/` code.
+
+## Comments in the code
+
+Date: 2026-11-21 (epic #75, part 5). The behavior, the HTTP API, and the workflow history do not change.
+
+The problem: the code had about 670 comments. Most of them repeated the code, some were false, and nothing stopped a new one.
+
+- The code of `apps/*/src`, `apps/*/test`, and `packages/*/src` has no comments. A name, a type, or a test tells the rest.
+- Exceptions: a tool directive (`biome-ignore`, `@ts-expect-error`, `#!`), and a comment that starts with `why:`. A `why:` comment tells only a constraint of an external system, a Temporal replay rule, a race, or a non-obvious limit. A `//` line directly after a `why:` line continues it. In a `.vue` template, a `<!-- -->` is permitted only if it starts with `why:`.
+- `test/no-comments.test.ts` finds the comments with the scanner of the TypeScript compiler (`createScanner`, with trivia), not with a regular expression: a `//` in a string, a template literal, or a regular expression is not a comment. The scan re-scans a `/` that cannot be a division, and a `}` that ends a template substitution. For a `.vue` file it scans each `<script>` block and the `<!-- -->` in the template. It fails with `path:line` for each comment that is not permitted.
+- The test also fails when the code has 300 or more `why:` comments. A `why:` group counts as one.
+- The cleanup removed the comments that repeated the code. The `why:` comments kept the replay rules of the workflow modules (patch names) and a few limits of external systems. Other knowledge is in this file.
+- `AgentInput` is a union by role, with the same pattern as `StepInput`: `BaseAgentInput`, `SpecAgentInput` (`comments`, `problem`, `specBase`), `CodeAgentInput` (`instruction`, `mergeBase`), and `QaAgentInput` (`prTests`). A read of a role field from the common type is a type error. The readers that write the input files for each role use `withRoleFields()`, because they cover all roles. `buildAgentInput()` writes all fields, so the input files do not change.

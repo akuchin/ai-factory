@@ -11,7 +11,6 @@ const scenario: Scenario = {
   }),
   async drive({ signal, waitState }) {
     await waitState('coding');
-    // The activity must have started, or the cancel finds no running step.
     await new Promise((r) => setTimeout(r, 300));
     await signal(cancelSignal);
   },

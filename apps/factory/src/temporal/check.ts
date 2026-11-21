@@ -38,7 +38,6 @@ export function parseCheckFindings(raw: Uint8Array, emit: Emit): Finding[] {
   return findings;
 }
 
-/** A time limit gives the exit code -1. */
 function execCheck(
   runner: Runner,
   workspace: Workspace,
@@ -60,7 +59,6 @@ function execCheck(
   );
 }
 
-/** The script comes from the default branch. The factory does not run a file of the task branch. */
 export async function runCheck(
   runner: Runner,
   workspace: Workspace,
@@ -73,7 +71,7 @@ export async function runCheck(
     level: 'info',
     text: `Running the check of the project (${check.source}, limit ${check.maxSeconds} s).`,
   });
-  // Executable: the "#!" line of the script selects the interpreter, for example bash.
+  // why: Executable: the "#!" line of the script selects the interpreter, for example bash.
   await runner.copyIn(workspace, { 'check/check.sh': enc.encode(check.script) }, 0o755);
   const { exitCode, timedOut, tail, seconds } = await execCheck(runner, workspace, check, o);
   if (exitCode === 0) {

@@ -49,7 +49,6 @@ const start = async (taskId: number, model: string | null = null) => {
   return id;
 };
 
-// The message of a skipped file is the name of the suite.
 describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRES, () => {
   describe('setTaskState', () => {
     it('R19: two calls with the same state and step add one log row, a new step adds a second row', async () => {
@@ -531,7 +530,6 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await db.store.setPrEnd(old.id, { mergedAt: null, closedAt: new Date(Date.now() - 20 * 86400_000) });
       await db.store.setPrEnd(merged.id, { mergedAt: new Date(), closedAt: new Date() });
       const ids = (await db.store.listFollowedPrs(REPO)).map((p) => p.taskId);
-      // A task in pr_ready with a saved merge did not get the merge event.
       expect(ids).toEqual(expect.arrayContaining([ready.id, closed.id, lost.id]));
       expect(ids).not.toContain(old.id);
       expect(ids).not.toContain(merged.id);
@@ -603,7 +601,6 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         ['b', 'Story b', 'story', epic.number, o.baseBranch],
       ]);
       expect(stories[0]?.workflowId).toBe(`wf-${epic.number}/a`);
-      // The epic row stays the task of the issue.
       const same = await db.store.ensureTask(REPO, { number: epic.number, title: 'Epic', url: '' }, 'x');
       expect(same.id).toBe(epic.id);
     });

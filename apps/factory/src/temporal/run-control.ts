@@ -21,15 +21,11 @@ type AbortReason = 'stop' | 'shutdown' | 'time_limit' | 'cost_limit';
 
 export interface RunControl {
   signal: AbortSignal;
-  /** The first reason wins. */
   stop(r: AbortReason): void;
   reason(): AbortReason | null;
   usage(): Usage;
-  /** Also stops the run above the cost limit. */
   emit: Emit;
-  /** Safe to call more than one time. */
   stopTimeLimit(): void;
-  /** Clears the heartbeat and the time limit. The owner calls it one time, when the activity ends. */
   dispose(): void;
 }
 
@@ -140,14 +136,11 @@ export async function classifyAbort(
     case 'shutdown':
       await finish('interrupted', 'interrupted', { error: STOPPED_RUN_ERROR });
       throw ApplicationFailure.retryable('The worker stopped during the run.', 'WorkerShutdown');
-    // The factory saves nothing from a run above a limit.
     case 'limit':
-    // A problem of factory.yaml or of a secret file. A repeat gives the same error: a person fixes it and uses Retry.
     case 'secret':
       await finish('failed', 'failed', { error: d.error });
       return failed(d.error);
     case 'infra':
-      // Temporal starts the step again.
       await finish('failed', 'failed', { error: d.error });
       throw thrown;
     case 'continue':

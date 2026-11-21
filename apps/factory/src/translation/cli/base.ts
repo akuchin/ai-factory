@@ -15,7 +15,6 @@ const NOT_A_LIST = 'The translator answer is not a JSON list.';
 const FENCED = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n?```$/;
 const COMMENT_HASH = 'comment';
 
-/** Null: the text is not a JSON array, or it has other text around the array. */
 function parseList(text: string): unknown[] | null {
   const t = text.trim();
   const body = FENCED.exec(t)?.[1] ?? t;
@@ -27,7 +26,6 @@ function parseList(text: string): unknown[] | null {
   }
 }
 
-/** An element needs a string text and a hash that the factory sent. A second element with the same hash is ignored. */
 function validElements(list: unknown[], sent: ReadonlySet<string>): { hash: string; text: string }[] {
   const seen = new Set<string>();
   const out: { hash: string; text: string }[] = [];
@@ -44,7 +42,6 @@ function validElements(list: unknown[], sent: ReadonlySet<string>): { hash: stri
 export abstract class CliTranslator implements Translator {
   protected abstract readonly id: 'claude-code' | 'copilot-cli';
   protected abstract readonly label: string;
-  /** The name of the variable in the container. Null: the name of the variable that is set. */
   protected abstract readonly credentialName: string | null;
 
   constructor(

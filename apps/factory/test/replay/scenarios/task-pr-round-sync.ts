@@ -15,7 +15,6 @@ const syncs: SyncTaskResult[] = [
 let sync = 0;
 let saved = 0;
 
-/** Round 1: a conflict before the triage and the route "code". Round 2: a clean merge and the route "reply". */
 const scenario: Scenario = {
   name: 'task-pr-round-sync',
   workflow: 'taskWorkflow',

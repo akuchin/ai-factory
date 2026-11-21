@@ -16,6 +16,7 @@ import {
   type Agent,
   type AgentContext,
   type AgentInput,
+  withRoleFields,
   type AgentResult,
   type AgentStream,
   type RepositoryInput,
@@ -27,12 +28,10 @@ const enc = new TextEncoder();
 
 export interface ContainerAgentSettings {
   models: Record<ModelTier, string>;
-  /** The first variable that is set is used. */
   credentialEnv: string[];
   image: string;
 }
 
-/** It runs as the user "agent". The container has the repository as a bundle and no GitHub token. */
 export abstract class ContainerAgent implements Agent {
   abstract readonly id: string;
   protected abstract readonly label: string;
@@ -41,7 +40,6 @@ export abstract class ContainerAgent implements Agent {
   readonly usesWorkspaceInputs = true;
 
   constructor(
-    // A function: the settings page can change the models and the image while the factory runs.
     private readonly source: ContainerAgentSettings | (() => ContainerAgentSettings),
     private readonly prompts: PromptService,
     private readonly maxStories: () => number,
@@ -68,7 +66,6 @@ export abstract class ContainerAgent implements Agent {
     return Object.fromEntries([this.firstCredential()]);
   }
 
-  /** It runs in /work/repo and reads the prompt from stdin. */
   protected abstract command(input: AgentInput, model: string | null): string[];
 
   protected abstract stream(): AgentStream;
@@ -166,17 +163,17 @@ export abstract class ContainerAgent implements Agent {
       defaultBranch: repo.defaultBranch,
       round: input.round,
       inputs: agentInputs(files),
-      specBase: input.specBase,
+      specBase: withRoleFields(input).specBase ?? null,
       secrets: [...secretPaths, ...Object.keys(secretEnv).map((n) => `$${n}`)],
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
-      splitCheck: input.splitCheck ?? false,
-      mergeBase: input.mergeBase ?? false,
+      splitCheck: withRoleFields(input).splitCheck ?? false,
+      mergeBase: withRoleFields(input).mergeBase ?? false,
       with: repo.with.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
     });
     emit('factory', { type: 'log', level: 'info', text: `Prompt (${templates.join(', ')}):\n${prompt}` });
     files['in/prompt.md'] = enc.encode(prompt);
-    // The project scripts are executable, so their "#!" line selects the interpreter (for example bash).
+    // why: The project scripts are executable, so their "#!" line selects the interpreter (for example bash).
     const scripts: FileBundle = {};
     for (const k of EXECUTABLE_INPUTS)
       if (files[k]) {
@@ -234,7 +231,6 @@ export abstract class ContainerAgent implements Agent {
         prefix: 'prepare',
         tailLines: 20,
         skipBlankLines: true,
-        // No GitHub token and no model token. The project secrets of the step and the facts of the run.
         env: {
           ...secretEnv,
           FACTORY_BASE_SHA: repo.baseSha,
@@ -269,7 +265,6 @@ export abstract class ContainerAgent implements Agent {
       role: 'system',
       text: `${this.label}, role ${input.step.role}, round ${input.round}, attempt ${input.attempt}.`,
     });
-    // The prompt goes through stdin, so its size has no limit of the command line.
     const agentRun = await runner.exec(
       workspace,
       ['sh', '-c', `cd /work/repo && exec ${quoted} < /work/in/prompt.md`],
@@ -319,7 +314,8 @@ export abstract class ContainerAgent implements Agent {
     if (!read.ok) return fail(read.error);
     const { findings = [] as Finding[], plan, triage } = read;
     const replies =
-      (writesSpec(role) && input.comments.length) || (role === 'code' && input.prReview?.comments.length)
+      (writesSpec(role) && withRoleFields(input).comments?.length) ||
+      (role === 'code' && withRoleFields(input).prReview?.comments.length)
         ? readReplies(out, emit)
         : undefined;
     const { branchBundle, withBundles, branchHasCommits } = collectBundles(out, session.repo);

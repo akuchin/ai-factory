@@ -55,7 +55,6 @@ function setQuery(patch: Record<string, string | null>) {
   void router.replace({ query: next });
 }
 
-// The URL changes after a pause in the typing, so each key does not make a request.
 const searchInput = ref(search.value);
 watch(search, (v) => (searchInput.value = v));
 let typing: ReturnType<typeof setTimeout> | null = null;
@@ -103,7 +102,6 @@ const active = computed(() => ofGroup('active'));
 const queued = computed(() => active.value.filter((t) => t.state === 'queued').length);
 const running = computed(() => active.value.filter((t) => t.activeRunStartedAt).length);
 
-// The open state of the epics. A click decides for the rest of the page session.
 const clicked = reactive(new Map<number, boolean>());
 const loaded = new Map<number, boolean>();
 function isOpen(epic: TaskDto, all: TaskDto[]): boolean {
@@ -121,8 +119,6 @@ function toggleEpic(epic: TaskDto, all: TaskDto[]) {
   writeStored(epicOpenKey(epic.id), next ? 'open' : 'closed');
 }
 
-// The stories are flat lines, not getSubRows of UTable: an expanded UTable row adds an empty <tr> after it,
-// and the open state comes from localStorage and the clicks, not from the table state.
 interface Line {
   t: TaskDto;
   epic?: { all: TaskDto[]; open: boolean };
@@ -139,7 +135,6 @@ function lines(rows: BoardRow[]): Line[] {
   });
 }
 
-// The "Needs you" tasks are only in the cards above the table. The search and the repository do not filter the cards.
 const shown = (f: Filter) => (t: TaskDto) =>
   group(t) !== 'attention' &&
   (f === 'all' || group(t) === f) &&
@@ -181,7 +176,6 @@ const pageModel = computed({
 });
 const pageRows = computed(() => pageWindow(page.value, BOARD_PAGE_SIZE, liveRowsShown.value.length));
 
-// A response that comes after a newer request is old.
 let request = 0;
 async function loadFinished() {
   const mine = ++request;
@@ -208,12 +202,10 @@ watch(
     if (next.some((v, i) => v !== prev[i])) void load(loadFinished);
   },
 );
-// After a change of the data, the page can be after the last page.
 watch(rowCount, (n) => {
   if (page.value > pageCount(n, BOARD_PAGE_SIZE)) pageModel.value = pageCount(n, BOARD_PAGE_SIZE);
 });
 
-// A task can move from the live list to the finished list between the two requests.
 const finishedRows = computed(() => {
   const liveIds = new Set(live.value.map((t) => t.id));
   const f = filter.value;
@@ -274,9 +266,7 @@ const attentionRows = computed(() => attention.value.map((t) => ({ t, link: revi
 const tableRowLinks = computed(() => tableRows.value.map((line) => ({ ...line, link: reviewLink(line.t) })));
 type TableLine = (typeof tableRowLinks.value)[number];
 
-// The default tooltip is one line with an ellipsis; a long text must show in full.
 const right = { th: 'text-right', td: 'text-right tabular-nums whitespace-nowrap' };
-// The line of a story touches the top and the bottom of the cell, so the lines of adjacent stories join.
 const storyLine = 'relative before:absolute before:inset-y-0 before:left-[39px] before:w-0.5 before:bg-primary';
 const columns: TableColumn<TableLine>[] = [
   {

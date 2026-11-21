@@ -4,16 +4,12 @@ import { AbortError } from './util';
 interface ProcessOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
-  /** Undefined: the process gets no input and its stdin is closed. */
   stdin?: string | Uint8Array;
   signal?: AbortSignal;
   timeoutMs?: number;
-  /** Runs on a timeout or an abort, before the process gets SIGTERM. */
   onStop?: () => void;
-  /** With a line callback the output is not collected. */
   onStdout?: (line: string) => void;
   onStderr?: (line: string) => void;
-  /** The collected stderr stops at this size. */
   stderrLimit?: number;
 }
 
@@ -40,7 +36,6 @@ function lineSplitter(onLine: (line: string) => void) {
   };
 }
 
-/** A process that cannot start rejects with the error of Node. A pre-aborted signal rejects with AbortError. */
 export function runProcess(command: string, args: string[], o: ProcessOptions = {}): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
     if (o.signal?.aborted) return reject(new AbortError());

@@ -98,7 +98,6 @@ services:
       postgres: { condition: service_healthy }
       temporal-namespace: { condition: service_completed_successfully }
     environment:
-      # AUTH0_CLIENT_SECRET: ${AUTH0_CLIENT_SECRET:-}
       FACTORY_DATABASE_URL: postgres://factory:${POSTGRES_PASSWORD:-factory-local}@postgres:5432/factory
       TEMPORAL_ADDRESS: temporal:7233
       # The port binding below keeps the dashboard on 127.0.0.1 of the host.

@@ -4,7 +4,6 @@ import type { EventBody } from '@ai-factory/shared';
 import { aiCreditsFor, usageFromFile } from '../src/agent/copilot-cli';
 import { CopilotStreamParser, nanoAiuToUsd } from '../src/agent/copilot-stream';
 
-/** The output of a real run of Copilot CLI 1.0.112 (2026-11-16), with the long fields removed. */
 const FIXTURE = readFileSync(new URL('./fixtures/copilot-stream.jsonl', import.meta.url), 'utf8').split('\n');
 
 function parse(lines: string[]) {
@@ -37,14 +36,12 @@ describe('CopilotStreamParser', () => {
       output: expect.stringContaining('world'),
     });
 
-    // The ephemeral delta lines give no events. The complete message gives one.
     expect(events.filter((e) => e.type === 'message' && e.role === 'assistant')).toHaveLength(1);
     expect(events[0]).toMatchObject({
       type: 'message',
       role: 'system',
       text: 'Copilot CLI 1.0.112 started. Model: claude-sonnet-5.5.',
     });
-    // 7380300000 nano AI credits = 7.38 credits = 0.0738 USD.
     expect(parser.usage().costUsd).toBe(0.0738);
     expect(events.at(-1)).toEqual({ type: 'usage', usage: parser.usage() });
   });

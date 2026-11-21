@@ -7,10 +7,6 @@ import { describe, expect, it } from 'vitest';
 import { agentInputs, inputBundle } from '../src/agent/inputs';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 
-/**
- * The shellcheck test skips when shellcheck is not on the PATH (for example on a laptop).
- * The image agent-node:1 has shellcheck, so the check of the factory runs it.
- */
 const dir = fileURLToPath(new URL('../scripts/', import.meta.url));
 const files = ['setup.sh', 'prepare-run.sh', 'finish.sh', 'lib.sh'];
 const hasShellcheck = spawnSync('shellcheck', ['--version']).status === 0;
@@ -73,8 +69,6 @@ describe('finish.sh', () => {
     return git(cwd, 'rev-parse', 'HEAD');
   };
 
-  // GitHub puts "Co-authored-by" in a squash merge. A rewrite of such a commit of the base branch
-  // gives a copy with a new SHA, and the PR then still conflicts with the base branch.
   it('removes co-author lines from the agent commits but keeps the merged base commits', () => {
     const root = mkdtempSync(join(tmpdir(), 'finish-'));
     const repo = join(root, 'work/repo');

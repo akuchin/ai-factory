@@ -4,7 +4,6 @@ import type { PrEvent } from '../signals';
 import { act, PR_CONFLICT_ROUND_PATCH, TRIAGE_PATCH } from './options';
 import { failUntilRetry, guarded, type Runtime, runTriage, setState, takePrEvent, waitFor, waitRetry } from './runtime';
 
-/** The override "spec" needs no triage: the spec agent reads all remarks. */
 export async function triagePrRound(
   w: Runtime,
   pipeline: ResolvedPipeline,
@@ -15,7 +14,6 @@ export async function triagePrRound(
   return (await runTriage(w, pipeline.triage)).prRoute;
 }
 
-/** A push over the commits of a person waits for "Retry" (overwrite) or "Cancel". */
 export async function publishPr(w: Runtime, draft: boolean, findings: Finding[], syncNote: string | null = null) {
   const { taskId } = w;
   let overwrite = false;
@@ -30,12 +28,6 @@ export async function publishPr(w: Runtime, draft: boolean, findings: Finding[],
   }
 }
 
-/**
- * The task waits for the merge, the close, or a "Request changes" review of the PR.
- * After a close with no merge, it waits prClosedDays for a reopen.
- * `first`: the PR step found the PR merged or closed during a PR round.
- * `conflictRound`: a usual task also returns for an accepted conflict request (see "prConflict" in docs/PIPELINE.md).
- */
 export async function followPr(
   w: Runtime,
   pipeline: ResolvedPipeline,
@@ -58,7 +50,7 @@ export async function followPr(
       rt.prEvent = null;
       if (!e) {
         rt.conflictRequest = null;
-        // patched() must not run in the wait condition.
+        // why: patched() must not run in the wait condition.
         if (patched(PR_CONFLICT_ROUND_PATCH)) return { conflict: true };
       }
       continue;
@@ -85,7 +77,6 @@ export async function followPr(
   }
 }
 
-/** At the limit of PR rounds it waits for "Retry". Then it starts the next round. */
 export async function nextPrRound(w: Runtime, pipeline: ResolvedPipeline, reviewIds: number[]): Promise<void> {
   const { rt } = w;
   const maxPrRounds = pipeline.maxPrRounds;

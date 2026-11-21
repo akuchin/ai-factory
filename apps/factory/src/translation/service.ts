@@ -10,10 +10,8 @@ interface TranslationDeps {
   translator: Translator;
 }
 
-/** Code and Mermaid blocks are not text for a person: they never go to a translator. */
 const NOT_TRANSLATED = new Set(['code', 'mermaid']);
 
-/** Null: the version does not exist. The items have unique hashes. */
 export async function versionItems(
   store: Pick<TranslationStore, 'getSpecVersion' | 'listComments'>,
   taskId: number,
@@ -36,7 +34,6 @@ export async function versionItems(
   return [...items.values()];
 }
 
-/** Translates the hashes that the cache does not have. A translator error leaves the cache as it was. */
 export async function translateVersion(
   { store, translator }: TranslationDeps,
   taskId: number,

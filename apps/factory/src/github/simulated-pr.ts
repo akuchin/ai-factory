@@ -8,31 +8,20 @@ import { parseSimScript, simOutcome } from '../agent/sim-script';
 
 const SIMULATED_REVIEW_ID = 1;
 
-/** A bad script gives `none`: the agent step shows the error. */
 function prKind(issueBody: string) {
   const parsed = parseSimScript(issueBody);
   return parsed.ok ? simOutcome(parsed.script, 'pr', 0) : 'none';
 }
 
-/**
- * sim:prreview, sim:prspec, sim:prreply: a task with a simulated PR gets one "Request changes" review.
- * The factory then does one PR round, as for a real review.
- */
 export function simulatedReviewIds(issueBody: string, prReviewId: number | null): number[] {
   return prKind(issueBody) !== 'none' && prReviewId === null ? [SIMULATED_REVIEW_ID] : [];
 }
 
-/** sim:conflict: the simulated PR has a conflict with its base branch. A bad script gives `clean`. */
 export function simulatedMergeState(issueBody: string): 'clean' | 'dirty' {
   const parsed = parseSimScript(issueBody);
   return parsed.ok ? simOutcome(parsed.script, 'merge', 0) : 'clean';
 }
 
-/**
- * sim:prreview: a rename, a test, and a question. The triage gives the route "code".
- * sim:prspec: a remark about the approach. The triage gives the route "spec".
- * sim:prreply: only a question. The triage gives the route "reply".
- */
 export function simulatedPrRound(issueBody: string): NewPrRound {
   const found = prKind(issueBody);
   const kind = found === 'none' ? 'prreview' : found;
@@ -74,7 +63,6 @@ export class SimulatedPullRequestSource implements PullRequestSource {
     const body = (await this.store.lastIssueBody(pr.taskId)) ?? '';
     const mergeableState = simulatedMergeState(body);
     return {
-      // A simulated PR has no GitHub data. The poller does not read the default branch, so `main` stands for it.
       end: {
         open: true,
         mergedAt: null,

@@ -3,7 +3,6 @@ import { diffLines } from 'diff';
 
 export type SettingsWrite<T> = { kind: 'done'; result: T } | { kind: 'conflict'; hash: string };
 
-/** Null for any other status: the caller throws the error text. */
 export function settingsStatus(status: number, body: unknown): SettingsWrite<unknown> | null {
   if (status === 200 || status === 422) return { kind: 'done', result: body };
   if (status === 409) return { kind: 'conflict', hash: String((body as { hash?: unknown }).hash ?? '') };

@@ -2,14 +2,9 @@ import { MODEL_TIERS, PR_CONFLICT_MODES, SPEC_APPROVAL_MODES, STORY_PR_MODES } f
 import { z } from 'zod';
 import { isReservedTopDir, SecretName } from '../names';
 
-// docs/PIPELINE.md documents these keys. apps/factory/factory.defaults.yaml gives their default values.
-// A layer (factory.yaml, a repository in factory.yaml, .ai-factory/pipeline.yaml) can leave out each key.
-// The merge of all layers must have each key that is not optional below.
-
 const Step = z
   .object({
     agent: z.string().min(1),
-    /** factory.yaml gives the model of the level for the agent. */
     model: z.enum(MODEL_TIERS),
     maxMinutes: z
       .number()
@@ -25,11 +20,9 @@ const Step = z
   })
   .strict();
 
-/** No "run": no script. A layer can give maxMinutes for the "run" of a later layer. */
 const script = (maxMinutes: number) =>
   z
     .object({
-      /** A script in .ai-factory/ or one shell command. */
       run: z.string().min(1).optional(),
       maxMinutes: z.number().positive().max(maxMinutes),
     })
@@ -37,10 +30,6 @@ const script = (maxMinutes: number) =>
 const Check = script(4 * 60);
 const Prepare = script(60);
 
-/**
- * The script of .ai-factory/pipeline.yaml: "run" is necessary. "maxSeconds" is the old name of the time limit.
- * The repositories change their files later than the factory, so the old name stays valid.
- */
 const fileScript = (s: typeof Check) =>
   s
     .partial()
@@ -95,7 +84,6 @@ export const PipelineLayer = Settings.partial()
   .strict();
 export type PipelineLayer = z.infer<typeof PipelineLayer>;
 
-/** .ai-factory/pipeline.yaml. Here a check or a preparation must have "run". */
 export const PipelineFile = PipelineLayer.extend({
   version: z.literal(1),
   check: fileScript(Check).optional(),
@@ -110,10 +98,6 @@ export const MergedPipeline = Settings.extend({
 }).strict();
 export type MergedPipeline = z.infer<typeof MergedPipeline>;
 
-/**
- * The highest values of the merged pipeline of a repository. null: only the limits of the schema.
- * The keys are the same as in the pipeline, so overLimits() compares them by path.
- */
 const cap = z.number().positive().nullable();
 const roundCap = z.number().int().min(0).nullable();
 const StepLimits = z.object({ maxMinutes: cap, maxCostUsd: cap }).strict();
@@ -131,7 +115,6 @@ export const PipelineLimits = z
   .strict();
 export type PipelineLimits = z.infer<typeof PipelineLimits>;
 
-/** The texts of the values that are above their limits, for example "steps.code.maxCostUsd is 50 (limit 20)". */
 export function overLimits(value: unknown, limit: unknown, path: string[] = []): string[] {
   if (typeof limit === 'number') {
     return typeof value === 'number' && value > limit ? [`${path.join('.')} is ${value} (limit ${limit})`] : [];

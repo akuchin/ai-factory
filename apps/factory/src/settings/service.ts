@@ -14,7 +14,6 @@ import { agentErrors, type Config, missingEnvNames, parseConfigText, RESTART_KEY
 import type { ConfigHolder } from '../config-holder';
 import { errorMessage, log } from '../util';
 
-// Made one time at the start, or read from the environment of the process. A reload cannot change them.
 const KEPT = [
   ...RESTART_KEYS,
   'sessionKey',
@@ -30,7 +29,6 @@ const HISTORY_NAME = /^factory\.(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.ya
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-// Seconds are the finest part of the name, so a clash moves the time forward and the name order stays the save order.
 function historyName(date: Date): string {
   return `factory.${date
     .toISOString()
@@ -42,7 +40,6 @@ interface Checked extends SettingsCheckDto {
   next: Config | null;
 }
 
-/** The pool reads the labels at each try to get a slot, so only a change of labels applies with no restart. */
 function onlyLabelsChanged(before: Config['runners'], after: Config['runners']): boolean {
   const bare = (list: Config['runners']) => list.map(({ labels: _, ...r }) => r);
   return !isDeepStrictEqual(before, after) && isDeepStrictEqual(bare(before), bare(after));
@@ -161,7 +158,6 @@ export class SettingsService {
       } finally {
         await file.close();
       }
-      // Not root: the owner stays the process user. The save goes on.
       await chown(tmp, old.uid, old.gid).catch(() => undefined);
       await chmod(tmp, old.mode & 0o7777);
       await rename(tmp, this.path);
@@ -234,7 +230,6 @@ export class SettingsService {
     };
     const errors = agentErrors(next);
     if (errors.length > 0) return { errors, ...none };
-    // Compared with `fresh`, not `next`: a kept key must show as changed, so that it shows as a restart key.
     const changed = SETTING_KEYS.flatMap((key) => {
       if (key !== 'repositories') return isDeepStrictEqual(fresh[key], current[key]) ? [] : [key];
       const before = new Map(current.repositories.map((r) => [r.repo, r]));

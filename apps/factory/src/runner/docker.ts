@@ -7,7 +7,6 @@ import { AbortError, abortableSleep, errorMessage } from '../util';
 
 const dec = new TextDecoder();
 
-/** All paths of copyIn and copyOut are relative to it. */
 const WORK_DIR = '/work';
 const LABEL = 'ai-factory.run';
 const DIND_IMAGE = 'docker:29.9.2-dind';
@@ -17,7 +16,6 @@ const STDERR_LIMIT = 64_000;
 
 interface DockerCall {
   input?: Uint8Array;
-  /** Values for "-e NAME" options. The values go only to the environment of the docker client, not to the arguments. */
   env?: Record<string, string>;
   signal?: AbortSignal;
   onStdout?: (line: string) => void;
@@ -30,10 +28,6 @@ interface DockerResult {
   stderr: string;
 }
 
-/**
- * The host is "local" or "ssh://user@host": only DOCKER_HOST changes.
- * Files go in and out as tar streams through "docker cp".
- */
 export class DockerRunner implements Runner {
   readonly type = 'docker';
 
@@ -42,7 +36,6 @@ export class DockerRunner implements Runner {
     readonly host: string,
     readonly slots: number,
     private readonly env: NodeJS.ProcessEnv = process.env,
-    // "always" asks the registry at each start, so a new image with the same tag reaches the next run.
     private readonly pull: 'always' | 'missing' | 'never',
   ) {}
 
@@ -74,7 +67,6 @@ export class DockerRunner implements Runner {
     try {
       return await this.startRun(spec, emit, signal);
     } catch (err) {
-      // No signal: the cleanup also runs after a cancel. A cleanup error must not hide the first error.
       try {
         await this.removeRun(spec.runId);
       } catch (cleanupErr) {
@@ -93,11 +85,9 @@ export class DockerRunner implements Runner {
     const labels = ['--label', `${LABEL}=${spec.runId}`, '--label', `ai-factory.task=${spec.taskId}`];
     const args = ['run', `--pull=${this.pull}`, '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
     for (const v of spec.volumes ?? []) args.push('--volume', `${v.name}:${v.path}`);
-    // "-e NAME" takes the value from the environment of the docker client. The value is not in the arguments.
     for (const key of Object.keys(spec.env)) args.push('--env', key);
     if (spec.docker) {
       await this.startDind(name, labels, emit, signal);
-      // Literal values: they are not secrets, and DOCKER_HOST must not go to the environment of the docker client.
       args.push(
         '--network',
         name,
@@ -131,10 +121,6 @@ export class DockerRunner implements Runner {
     return { id, runner: this.name, runId: spec.runId };
   }
 
-  /**
-   * The daemon listens on tcp://docker:2375 with no TLS. Only the containers of this network can connect.
-   * The images that the tests pull stay in the anonymous volume of the sidecar. "remove" deletes it.
-   */
   private async startDind(name: string, labels: string[], emit: Emit, signal?: AbortSignal): Promise<void> {
     emit('runner', {
       type: 'log',
@@ -175,7 +161,6 @@ export class DockerRunner implements Runner {
         });
         return;
       }
-      // A stopped sidecar never gets ready: do not wait for the limit.
       let detail = '';
       try {
         const s = await this.call(['inspect', '-f', '{{.State.Running}}', `${name}-docker`], { signal });
@@ -211,7 +196,6 @@ export class DockerRunner implements Runner {
       if (r.exitCode !== 0 && !/No such container/i.test(r.stderr))
         throw new Error(`docker rm failed: ${r.stderr.trim()}`);
     }
-    // A run with no Docker daemon is only on the network "bridge". Look for the run network only if it can exist.
     const onOwnNetwork = rows.some(([, nets]) =>
       (nets ?? '').split(',').some((n) => n.trim() !== '' && n.trim() !== 'bridge'),
     );
@@ -229,7 +213,6 @@ export class DockerRunner implements Runner {
 
   async copyIn(ws: Workspace, files: FileBundle, mode?: number): Promise<void> {
     if (Object.keys(files).length === 0) return;
-    // "-a" keeps the owner from the tar headers (uid 1000, the user "agent" of the agent images).
     await this.must(['cp', '-a', '-', `${ws.id}:${WORK_DIR}`], {
       input: packTar(files, mode),
     });
@@ -241,7 +224,6 @@ export class DockerRunner implements Runner {
     for (const key of Object.keys(opts.env ?? {})) args.push('--env', key);
     args.push(ws.id, ...cmd);
     const onAbort = () => {
-      // Killing the docker client does not stop the process in the container. Stop the container.
       void this.call(['kill', ws.id]).catch(() => undefined);
     };
     opts.signal.addEventListener('abort', onAbort, { once: true });
@@ -266,7 +248,6 @@ export class DockerRunner implements Runner {
         if (/Could not find|No such/i.test(r.stderr)) continue;
         throw new Error(`docker cp failed: ${r.stderr.trim()}`);
       }
-      // The tar entries start with the last part of the path: "spec.md" or "out/spec.md".
       const base = dirname(path) === '.' ? '' : dirname(path);
       for (const [entry, content] of Object.entries(unpackTar(r.stdout))) {
         out[base ? posix.join(base, entry) : entry] = content;
@@ -275,7 +256,6 @@ export class DockerRunner implements Runner {
     return out;
   }
 
-  /** It also removes the Docker sidecar and the network of the run. */
   async remove(ws: Workspace): Promise<void> {
     await this.removeRun(ws.runId);
   }
@@ -295,8 +275,6 @@ export class DockerRunner implements Runner {
       '--format',
       `{{.ID}}\t{{.Label "${LABEL}"}}`,
     ]);
-    // A network of a run with no container: the run stopped between "network create" and the start of the sidecar.
-    // "remove" of a workspace also removes the network of its run.
     const networks = await rows([
       'network',
       'ls',

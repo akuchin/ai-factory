@@ -64,7 +64,6 @@ const epicError = (task: Task): CommandError | null => {
 const problemError = (task: Task): CommandError | null =>
   task.state === 'needs_spec_change' ? null : conflict('The task does not wait for a decision.');
 
-// The route calls this before it reads the body: a wrong state with a wrong body gives the state error.
 const precheck = (action: PrecheckAction, task: Task): CommandError | null => {
   switch (action) {
     case 'approveSpec':
@@ -153,7 +152,6 @@ function specCommands({ store, temporal }: TaskCommandsDeps) {
       await store.saveAnswers(task.id, spec.version, checked.answers);
       for (const c of checked.comments) await store.addComment({ taskId: task.id, ...c, ...author });
       const handle = signal(task);
-      // Open comments of the person also go to the revision. With them, the recommended answers are not enough.
       if (checked.allRecommended && (await store.openComments(task.id)).length === 0) {
         await handle.signal(approveSpecSignal, { version: spec.version, ...approval });
         return { ok: true, approved: true };
@@ -206,10 +204,6 @@ function epicCommands({ store, temporal }: TaskCommandsDeps) {
   };
 }
 
-/*
- * The signal handlers of the workflow check the state again, because a signal can arrive after the state changed.
- * The checks here only give a fast and clear reply to the user.
- */
 export function createTaskCommands(deps: TaskCommandsDeps) {
   return { precheck, ...runControlCommands(deps.temporal), ...specCommands(deps), ...epicCommands(deps) };
 }

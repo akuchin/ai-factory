@@ -36,7 +36,6 @@ const liveUsage = ref<Usage | null>(null);
 const temporalLink = ref<string | null>(null);
 const now = useNow();
 
-// The open log is in the URL, so a link can point to the log of one run.
 const selectedRun = computed(() => (typeof route.query.log === 'string' ? route.query.log : null));
 const openRun = computed(() => task.value?.runs.find((r) => r.id === selectedRun.value) ?? null);
 watch(selectedRun, () => (liveUsage.value = null));
@@ -84,7 +83,6 @@ const canCancel = computed(() => !!task.value && CANCELLABLE_STATES.includes(tas
 const shownError = computed(() => {
   const t = task.value;
   if (!t?.error || !ERROR_SHOWN_STATES.includes(t.state)) return null;
-  // The epic panel shows the reason next to the actions.
   return t.epic && t.state === 'epic_blocked' ? null : t.error;
 });
 const statusTone = computed(() => {
@@ -102,10 +100,6 @@ const activeStories = computed(() =>
 );
 const activeRun = computed(() => task.value?.runs.find((r) => r.state === 'running') ?? null);
 const workMs = computed(() => (task.value ? taskWorkMs(task.value, now.value) : 0));
-/**
- * The task cost plus the cost of the active run, which the database adds only at the end of the run.
- * The live part is known only while the log of the active run is open.
- */
 const totalCost = computed(() => {
   const t = task.value;
   if (!t) return 0;

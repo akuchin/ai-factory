@@ -57,7 +57,6 @@ export const errorText = (e: unknown): string => (e instanceof Error ? e.message
 export const taskWorkMs = (t: { runMs: number; activeRunStartedAt: string | null }, now: number): number =>
   t.runMs + (t.activeRunStartedAt ? now - Date.parse(t.activeRunStartedAt) : 0);
 
-// Copies of the notes in apps/factory/src/temporal/workflows.ts that only repeat the state.
 const STANDARD_NOTES: Partial<Record<TaskState, string>> = {
   merged: 'The PR is merged.',
   pr_ready: 'The PR is open again.',

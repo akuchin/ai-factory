@@ -26,13 +26,11 @@ export const DEFAULTS_PATH = fileURLToPath(new URL('../factory.defaults.yaml', i
 const RepoName = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
 const EnvName = z.string().regex(/^[A-Z_][A-Z0-9_]*$/, 'use the name of an environment variable');
 const GitAuthor = z.object({ name: z.string().min(1), email: z.string().email() });
-/** A folder name in /work/repo. Not ".", "..", ".git", or a folder that the agents must not change. */
 export const WithPath = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'use one folder name')
   .refine((p) => p !== '.git' && !isReservedTopDir(p), 'this folder name is reserved');
 const AppName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes');
-/** A second repository of a task: "owner/name", or an object with the folder and the GitHub access. */
 const WithRepo = z.union([
   RepoName.transform((repo) => ({ repo, path: undefined, tokenEnv: undefined, app: undefined })),
   z
@@ -40,10 +38,6 @@ const WithRepo = z.union([
     .strict(),
 ]);
 
-/**
- * The user "agent" must be able to write the folder.
- * Not in /work: the files must not go into the repository, the input, or the output.
- */
 const SecretPath = z
   .string()
   .regex(/^\/[A-Za-z0-9._/-]+$/, 'use an absolute path with letters, digits, ".", "_", "-", and "/"')
@@ -70,18 +64,15 @@ const AzureVmPower = z
     stopMinutes: z.number().positive(),
   })
   .strict();
-// A later provider (aws-ec2) is one more member of this array.
 const PowerSchema = z.discriminatedUnion('provider', [AzureVmPower]);
 export type PowerConfig = z.infer<typeof PowerSchema>;
 
-/** The event log hides the values of these variables. */
 export const AZURE_ENV = [
   'AZURE_TENANT_ID',
   'AZURE_CLIENT_ID',
   'AZURE_CLIENT_SECRET',
   'AZURE_SUBSCRIPTION_ID',
 ] as const;
-// The login with no AZURE_CLIENT_SECRET. The values are not secret, and the subject "ai-factory" would hide parts of the log.
 export const AZURE_FEDERATION_ENV = [
   'AZURE_FEDERATION_ISSUER',
   'AZURE_FEDERATION_SUBJECT',
@@ -90,11 +81,9 @@ export const AZURE_FEDERATION_ENV = [
 
 const RoleName = z.string().min(1);
 const Roles = z.union([RoleName.transform((r) => [r]), z.array(RoleName)]);
-// A string is one top-level claim name (it can contain dots). A list is a path through nested objects.
 const ClaimPlace = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
 const AuthProvider = z
   .object({
-    // The id goes into a URL path. "none" is the id of the user of the mode with no login.
     id: z
       .string()
       .regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes')
@@ -107,23 +96,17 @@ const AuthProvider = z
   })
   .strict();
 
-// apps/factory/factory.defaults.yaml gives the default values and tells about each key.
 const AgentSettings = z
   .object({
     models: ModelMap,
-    /** The first variable that is set goes to the container. */
     credentialEnv: z.array(EnvName).min(1),
-    /** The image when the repository has no environment. */
     image: z.string().min(1),
   })
-  // strict: the old key "model" gives a clear error, not a silent change of the model.
   .strict();
 
 const FileSchema = z.object({
   publicUrl: z.string().url(),
-  /** No provider: the mode "none", one user with all rights. */
   authProviders: z.array(AuthProvider),
-  /** Roles with all rights on all repositories. */
   admins: Roles,
   gitAuthor: GitAuthor,
   pollIntervalSeconds: z.number().int().min(5),
@@ -149,11 +132,8 @@ const FileSchema = z.object({
         volumes: z.array(
           z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') }),
         ),
-        /** Secret files: the factory copies them to these paths in the container (permissions 600, user "agent"). */
         files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()),
-        /** Environment variables of the container: the name of the variable and the name of the secret. */
         env: z.record(EnvName, SecretName),
-        /** The sidecar is privileged. See "Docker in a run" in docs/DECISIONS.md. */
         docker: z.boolean(),
       })
       .strict(),
@@ -177,34 +157,18 @@ const FileSchema = z.object({
       z
         .object({
           repo: RepoName,
-          /** Set one of the two: a variable with a fine-grained token, or the name of an App in github.apps. */
           tokenEnv: EnvName.optional(),
           app: AppName.optional(),
           label: z.string().min(1),
-          /** The runner labels of the repository. A run uses only a runner that has all of them (docs/DECISIONS.md, "Runners"). */
           runsOn: z.array(z.string().min(1)),
-          /** The name of an environment template. Empty: the image of the agent. */
           environment: z.string().optional(),
-          /** The Git author of the commits in this repository. Empty: gitAuthor of the factory. */
           gitAuthor: GitAuthor.optional(),
-          /**
-           * The agent of the steps of this repository. Empty: "agent" of the factory.
-           * A step in pipeline.yaml can set its own agent.
-           */
           agent: AgentIdSchema.optional(),
-          /**
-           * More repositories of the task. Each one is a checkout in /work/repo/<path>, on the same task branch.
-           * The agent can change them. The factory opens a PR in each repository that has new commits.
-           */
           with: z.array(WithRepo),
-          /** Role names. An approver is also a viewer. */
           access: z.object({ viewers: Roles, approvers: Roles }).strict(),
-          /** A layer over "pipeline" of the factory and under .ai-factory/pipeline.yaml. */
           pipeline: PipelineLayer.optional(),
-          /** pipelineLimits of the factory with the values of the repository over it. */
           pipelineLimits: PipelineLimits,
         })
-        // strict: an old key such as epicLabel must fail with a message, not vanish.
         .strict(),
     )
     .min(1, 'add at least one repository'),
@@ -224,7 +188,6 @@ const FileSchema = z.object({
   temporal: z.object({ namespace: z.string(), taskQueue: z.string(), uiUrl: z.string().url() }).strict(),
 });
 
-/** The values of each item of a list or a map. Each value is a layer under the item. */
 const ItemDefaults = z
   .object({
     repository: z.record(z.string(), z.unknown()),
@@ -238,9 +201,7 @@ export type FileConfig = z.infer<typeof FileSchema>;
 
 export interface WithRepoConfig {
   repo: string;
-  /** The folder in /work/repo. Default: the name of the repository. */
   path: string;
-  /** Default: the access of the main repository. */
   auth: GitHubAuth;
 }
 
@@ -257,13 +218,10 @@ export interface Config extends Omit<FileConfig, 'repositories'> {
   listenPort: number;
   dataDir: string;
   dashboardDir: string;
-  /** The 64 hexadecimal characters of the key of the session cookie. Only the mode "oidc" has it. */
   sessionKey: string | null;
-  /** The event log hides their values. The values of secret files are added at each run. */
   secretEnvNames: string[];
 }
 
-/** The agent of the steps of a repository that pipeline.yaml does not change. */
 export function agentFor(config: Pick<Config, 'agent'>, repo: Pick<RepoConfig, 'agent'>): string {
   return repo.agent ?? config.agent;
 }
@@ -281,7 +239,6 @@ const asMap = (v: unknown): Record<string, unknown> | null =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
 export interface ConfigError {
-  /** The path of the value in the file, joined with ".". Empty: the whole file or the environment. */
   key: string;
   message: string;
 }
@@ -293,7 +250,6 @@ const REMOVED_KEYS: Record<string, string> = {
 
 const NOT_SET = (iss: { code: string; input?: unknown; keys?: string[] }) => {
   if (iss.code === 'invalid_type' && iss.input == null) return 'set this value in factory.yaml';
-  // A strict schema says only "unrecognized key". The operator needs to know what replaces the setting.
   if (iss.code === 'unrecognized_keys') {
     const key = iss.keys?.find((k) => k in REMOVED_KEYS);
     if (key) return REMOVED_KEYS[key];
@@ -301,7 +257,6 @@ const NOT_SET = (iss: { code: string; input?: unknown; keys?: string[] }) => {
   return undefined;
 };
 
-/** A list or a map that is not correct stays as it is: the schema then tells about it. */
 function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigError[] } {
   const all = asMap(raw);
   if (!all) return { value: raw };
@@ -336,10 +291,6 @@ function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigEr
   };
 }
 
-/**
- * The pipeline layers of a repository under .ai-factory/pipeline.yaml. The agent of a step: the step in a later
- * layer, else "agent" of the repository, else the step in "pipeline" of the factory, else "agent" of the factory.
- */
 export function pipelineLayers(
   config: Pick<Config, 'agent' | 'pipeline'>,
   repo: Pick<RepoConfig, 'agent' | 'pipeline'>,
@@ -352,15 +303,12 @@ export function pipelineLayers(
   ];
 }
 
-/** These parts of the factory are made one time at the start. A change of the file reaches them at the next start. */
 export const RESTART_KEYS = ['runners', 'authProviders', 'temporal', 'publicUrl', 'simulation'] as const;
 
-/** The keys of the file that Config has, in the sequence of the schema. */
 export const SETTING_KEYS = Object.keys(FileSchema.shape) as (keyof FileConfig)[];
 
 export { agentErrors } from './config-rules';
 
-/** Names only, never values. */
 export function missingEnvNames(config: Config, env: NodeJS.ProcessEnv): string[] {
   const names = [
     ...config.repositories.flatMap((r) => [r.auth, ...r.with.map((w) => w.auth)]).flatMap((a) => authEnvNames(a)),
@@ -389,7 +337,6 @@ function parseLayers(text: string): { data: FileConfig } | { errors: ConfigError
   return { data: parsed.data };
 }
 
-/** The same steps as the start of the factory. It collects the errors of all the items. */
 export function parseConfigText(text: string, env: NodeJS.ProcessEnv = process.env): ParsedConfig {
   const layers = parseLayers(text);
   if ('errors' in layers) return { ok: false, errors: layers.errors };
@@ -422,7 +369,6 @@ function formatConfigErrors(path: string, errors: ConfigError[]): string {
   return `The configuration file ${path} is not correct:\n${lines.join('\n')}`;
 }
 
-/** Reads factory.defaults.yaml, factory.yaml over it, and the environment. Token values stay in the environment. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const path = resolve(env.FACTORY_CONFIG ?? 'factory.yaml');
   let text: string;

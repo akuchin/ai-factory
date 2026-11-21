@@ -138,18 +138,12 @@ export function toTask(r: TaskRow): Task {
 }
 
 export interface FinishedFilter {
-  /** The repositories that the user can see. */
   repos: string[];
   repo: string | null;
   text: string | null;
   states: readonly TaskState[];
 }
 
-/**
- * The same match as `matchesText` of the dashboard. A story has the repository and the issue number of its epic,
- * so only its title can match when the epic does not. The story must also be in the states, else the board
- * does not show it under the epic.
- */
 export function finishedWhere(f: FinishedFilter): { sql: string; params: unknown[] } {
   const text = f.text?.trim() ?? '';
   const pattern = text ? `%${text.replace(/[\\%_]/g, '\\$&')}%` : null;
@@ -168,7 +162,6 @@ export class TaskRepository {
     private readonly changes: Changes,
   ) {}
 
-  /** The label time is null if the factory did not read it from GitHub yet. */
   async ensureTask(
     repo: string,
     issue: IssueRef,
@@ -182,8 +175,6 @@ export class TaskRepository {
       createdAt: r.created_at,
       labeledAt: r.labeled_at,
     });
-    // Update the title first. Send the insert only if no row exists:
-    // an insert with "on conflict" uses a sequence value on each poll.
     const existing = await this.pool.query<EnsuredTaskRow & { title_changed: boolean }>(
       `update tasks t set title = $3
        from (select id, title from tasks where repo = $1 and issue_number = $2 and story_key = '') old
@@ -211,7 +202,6 @@ export class TaskRepository {
     if ((rowCount ?? 0) > 0) await this.changes.notify('tasks');
   }
 
-  /** The first saved value stays: a second start after an error keeps the values of the first one. */
   async saveTaskSettings(taskId: number, s: { githubWrite: boolean; gitAuthor: GitAuthor }): Promise<void> {
     await this.pool.query(
       `update tasks set github_write = coalesce(github_write, $2), git_author = coalesce(git_author, $3::jsonb)
@@ -234,10 +224,6 @@ export class TaskRepository {
     if ((rowCount ?? 0) > 0) await this.changes.notify('tasks');
   }
 
-  /**
-   * The state log gets no row if the state and the step are the same as in the last row,
-   * for example when Temporal repeats the activity.
-   */
   async setTaskState(
     taskId: number,
     s: {
@@ -271,10 +257,6 @@ export class TaskRepository {
     return rows.map((r) => r.repo);
   }
 
-  /**
-   * The tasks whose own state, or the state of their epic, is not finished.
-   * A story that waits for a person is here also under a finished epic, because the board shows it as a card.
-   */
   async listLiveTasks(repos: string[]): Promise<Task[]> {
     const { rows } = await this.pool.query<TaskRow>(
       `${TASK_SELECT}
@@ -287,7 +269,6 @@ export class TaskRepository {
     return rows.map(toTask);
   }
 
-  /** The page of finished top tasks (done before cancelled, the newest first), then all stories of its epics. */
   async finishedTasks(f: FinishedFilter, page: { offset: number; limit: number }): Promise<Task[]> {
     if (page.limit === 0) return [];
     const w = finishedWhere(f);
@@ -382,7 +363,6 @@ export class TaskRepository {
     };
   }
 
-  /** The issue text that the last run read. The simulated PR reads its markers. */
   async lastIssueBody(taskId: number): Promise<string | null> {
     const { rows } = await this.pool.query<{ body: string | null }>(
       `select issue_snapshot->>'body' as body from runs

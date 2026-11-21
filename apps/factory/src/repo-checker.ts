@@ -15,11 +15,9 @@ interface RepoCheckerDeps {
   store: Pick<Store, 'setRepoChecks'>;
   github: GitHubClient;
   agentNames: string[];
-  /** The tests replace the diagnostics. */
   diagnose?: typeof diagnoseRepository;
 }
 
-/** A call during a running check gets the promise of that check. */
 export class RepoChecker {
   private current: Promise<void> | null = null;
   private stopTimer: (() => void) | null = null;
@@ -42,12 +40,10 @@ export class RepoChecker {
   }
 
   async checkRepos(repos: string[]): Promise<void> {
-    // A running check can use the old config, so it ends first.
     await this.current?.catch(() => undefined);
     return this.checkAll(repos);
   }
 
-  // Not async: the caller gets the same promise object as the running call.
   checkAll(only?: string[]): Promise<void> {
     if (this.current) return this.current;
     const p: Promise<void> = this.run(only).finally(() => {
@@ -95,10 +91,6 @@ type RepoTarget = RepoRef & { label: string };
 const failText = (p: Extract<Probe<unknown>, { ok: false }>, notFound: string): string =>
   p.status === 404 ? notFound : p.message;
 
-/**
- * With GitHub writes on, the PR step needs the permission "Pull requests" of the token.
- * A read of the PR list is the only check without a write.
- */
 async function prAccessProblem(github: GitHubClient, r: RepoRef): Promise<string | null> {
   if (!github.write) return null;
   const list = await github.probePullRequestList(r);
@@ -108,7 +100,6 @@ async function prAccessProblem(github: GitHubClient, r: RepoRef): Promise<string
     : `Cannot read pull requests: ${list.message}`;
 }
 
-/** With GitHub writes off, the factory only reads, and read access is enough. */
 function appPermissionProblem(write: boolean, permissions: Record<string, string>): string | null {
   const need = write ? ['write'] : ['read', 'write'];
   const names: Record<string, string> = { contents: 'Contents', issues: 'Issues', pull_requests: 'Pull requests' };
@@ -118,7 +109,6 @@ function appPermissionProblem(write: boolean, permissions: Record<string, string
   return missing.length ? `The App needs the permissions ${missing.join(', ')}.` : null;
 }
 
-/** Returns false when the next checks cannot run. */
 async function checkApp(
   github: GitHubClient,
   repo: string,
@@ -177,8 +167,6 @@ async function checkWith(github: GitHubClient, withRepos: RepoRef[]): Promise<Re
       lines.push(`${w.repo}: ${failText(repo, notFound)}.`);
       continue;
     }
-    // An installation token has no user, so "permissions" of the repository are all false. The permissions
-    // of the App are in its installation.
     let push = repo.value.push;
     if (w.auth.kind === 'app') {
       const inst = await github.probeInstallation(w.repo, w.auth);
@@ -198,7 +186,6 @@ async function checkWith(github: GitHubClient, withRepos: RepoRef[]): Promise<Re
   return check;
 }
 
-/** validatePipeline returns an error text, or null when pipeline.yaml is correct. */
 export async function diagnoseRepository(
   github: GitHubClient,
   r: RepoTarget,
@@ -238,7 +225,6 @@ export async function diagnoseRepository(
       valid.detail = 'GitHub refused the token (401).';
       return checks;
     } else {
-      // Some tokens cannot read /user. The next check shows if the token works.
       valid.status = user.status === 403 ? 'ok' : 'fail';
       valid.detail = user.status === 403 ? 'The token works, but it cannot read the user.' : user.message;
     }
@@ -250,7 +236,6 @@ export async function diagnoseRepository(
     access.detail = failText(repo, 'The repository is not found or the token has no access.');
     return checks;
   }
-  // checkApp can find a missing permission before this check.
   const appProblem = access.status === 'fail' ? ` ${access.detail}` : '';
   access.status = appProblem ? 'fail' : 'ok';
   access.detail = `Access to ${repo.value.fullName} (${repo.value.isPrivate ? 'private' : 'public'}). Issues can be read.${appProblem}`;

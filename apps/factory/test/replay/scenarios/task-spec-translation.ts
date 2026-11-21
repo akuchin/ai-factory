@@ -15,7 +15,6 @@ const scenario: Scenario = {
       activities: {
         async translateSpec(i: { version: number }) {
           translated.push(i.version);
-          // The workflow ignores this error: the review continues.
           if (i.version === 2) throw new Error('translation failed');
           return { ok: true };
         },

@@ -17,7 +17,6 @@ const scenario: Scenario = {
     await waitState('failed');
     await signal(retrySignal);
     await waitState('reviewing');
-    // The activity must have started, or the stop finds no running step.
     await new Promise((r) => setTimeout(r, 300));
     await signal(stopSignal);
     await waitState('stopped');

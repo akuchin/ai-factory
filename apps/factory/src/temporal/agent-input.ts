@@ -40,7 +40,6 @@ interface CollectedInputs {
   epic: EpicContext | null;
 }
 
-/** "main at abc1234, branch factory/5 (new). Bundle: 1.2 MB." */
 function describeCheckout(
   f: { defaultBranch: string; baseSha: string; tip: string | null; bundle: Uint8Array },
   branch: string,
@@ -50,7 +49,6 @@ function describeCheckout(
   return `${f.defaultBranch} at ${shortSha(f.baseSha)}, branch ${branch} ${tip}. Bundle: ${mb} MB.`;
 }
 
-/** The container gets only a bundle and no GitHub token. */
 export async function prepareRepository(
   deps: Deps,
   repo: RepoConfig,
@@ -59,12 +57,10 @@ export async function prepareRepository(
 ): Promise<RepositoryInput> {
   const { mirror } = deps;
   const branch = branchOf(task);
-  // defaultBranch of the input is the base branch: the epic branch for a story.
   const bundleFor = async (m: MirrorRepo) => {
     const base = await baseOf(mirror, m, task);
     const { baseBranch: defaultBranch, baseSha } = base;
     const tip = await mirror.tip(m.repo, branch);
-    // A story also gets the default branch: a sync story merges it into the epic branch.
     const extra = defaultBranch !== base.defaultBranch ? [originRef(base.defaultBranch)] : [];
     const bundle = await mirror.bundle(m.repo, [
       originRef(defaultBranch),
@@ -104,7 +100,6 @@ export async function prepareRepository(
   };
 }
 
-/** The factory reads the secrets in each run, so a new file works with no restart. */
 export function loadSecrets(
   { config, redactor }: Deps,
   repo: RepoConfig,
@@ -121,7 +116,6 @@ export function loadSecrets(
   return secrets;
 }
 
-/** It marks the comments as sent. */
 export async function collectInputs(
   deps: Deps,
   run: RunContext,
@@ -133,7 +127,6 @@ export async function collectInputs(
   const { taskId, step } = base;
   const checkpoint = await store.latestCheckpoint(taskId);
   const lastSpec = (await store.listSpecVersions(taskId)).at(-1) ?? null;
-  // A new spec run gets no spec. A revision gets the last version. Other steps get the approved spec.
   const spec = writesSpec(step.role) && (specModeOf(input) ?? 'new') === 'new' ? null : lastSpec;
   const readsComments = writesSpec(step.role) && (specModeOf(input) === 'revise' || specModeOf(input) === 'replan');
   if (readsComments) await retryCommentTranslations(store, deps.translator, taskId, emit);
@@ -151,7 +144,6 @@ export async function collectInputs(
       ? { old: lastSpec.baseSha, current: baseSha }
       : null;
   const check = step.role === 'code' ? ((isCodeInput(input) ? input.check : null) ?? null) : null;
-  // A task from before the prepare setting has no value.
   const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
   const prRound = input.prRound ?? 0;
   const wantsReview =
@@ -160,7 +152,6 @@ export async function collectInputs(
     (step.role === 'spec' && specModeOf(input) === 'pr_feedback');
   const prReview = wantsReview && prRound ? await store.prReviewInput(taskId, prRound) : null;
   const prTests = step.role === 'qa' && prRound ? prTestCases(await store.prReviewInput(taskId, prRound)) : [];
-  // The plan step gets the states only after the start of the epic: for a new plan version.
   const epic = step.role === 'triage' ? null : await epicContext(deps, run.task);
   return { checkpoint, spec, comments, problem, specBase, check, prepare, prReview, prTests, epic };
 }

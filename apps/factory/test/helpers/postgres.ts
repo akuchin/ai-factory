@@ -5,7 +5,6 @@ import { afterAll, beforeAll } from 'vitest';
 import { migrate } from '../../src/db/migrations';
 import { Store } from '../../src/db/store';
 
-/** The same version as in compose.yaml. */
 const POSTGRES_IMAGE = 'postgres:17.6';
 const URL_VARIABLE = 'FACTORY_TEST_DATABASE_URL';
 
@@ -21,20 +20,11 @@ function dockerAvailable(): boolean {
 }
 
 export interface TestPostgres {
-  /** false: the test file must skip. Use describe.skipIf(!pg.available). */
   available: boolean;
-  /** Use it only inside a test or a hook. */
   store: Store;
-  /** A second pool on the same database, to read the rows that the Store wrote. */
   pool: pg.Pool;
 }
 
-/**
- * Call it at the top level of the test file.
- * With FACTORY_TEST_DATABASE_URL, it creates a database with a random name on this server.
- * Else, with Docker, it starts a postgres container. Else, `available` is false.
- * The hooks drop the database and stop the container after the file.
- */
 export function usePostgres(): TestPostgres {
   const serverUrl = process.env[URL_VARIABLE];
   const state = {
@@ -60,8 +50,6 @@ export function usePostgres(): TestPostgres {
       url.pathname = `/${name}`;
       const storePool = new pg.Pool({ connectionString: url.toString() });
       const readPool = new pg.Pool({ connectionString: url.toString(), max: 2 });
-      // "drop database ... with (force)" can end a connection that the pool still closes. PostgreSQL then sends
-      // the error 57P01, and a pool with no "error" listener throws it outside of the tests.
       for (const p of [storePool, readPool, admin]) p.on('error', () => undefined);
       cleanups.push(async () => {
         await storePool.end();

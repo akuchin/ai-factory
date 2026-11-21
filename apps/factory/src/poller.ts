@@ -20,15 +20,11 @@ import { errorMessage, log } from './util';
 
 const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${issue}`;
 
-/** It is a timer in the factory process, not a workflow. */
 export class Poller {
   private stopTimer: (() => void) | null = null;
   private running = false;
-  /** The tasks with no running workflow that got a review. The log tells it one time. */
   private readonly noWorkflow = new Set<number>();
-  /** The untrusted reviews that the log told about. */
   private readonly untrusted = new Set<number>();
-  /** The tasks that got the conflict signal for their current mark. A new poller sends it again for a saved mark. */
   private readonly conflictSignaled = new Set<number>();
 
   constructor(
@@ -66,7 +62,6 @@ export class Poller {
             .setRepoPoll(repo.repo, errorMessage(err))
             .catch((e) => log('poller', `${repo.repo}: cannot save the poll result: ${errorMessage(e)}`));
         }
-        // A problem with one PR does not stop the poll of the issues.
         await this.followPrs(repo).catch((err) => log('poller', `${repo.repo}: PR follow-up: ${errorMessage(err)}`));
       }
     } finally {
@@ -82,7 +77,6 @@ export class Poller {
     );
     for (const issue of issues) {
       const workflowId = workflowIdFor(repo.repo, issue.number);
-      // The database decides if a task exists. Temporal removes closed workflows after the retention period.
       const task = await this.store.ensureTask(repo.repo, issue, workflowId, 'task');
       if (!task.labeledAt) await this.readLabelTime(repo, issue.number, task);
       if (task.workflowStarted) continue;
@@ -94,9 +88,7 @@ export class Poller {
         await this.temporal.workflow.start(taskWorkflow, {
           taskQueue: config.temporal.taskQueue,
           workflowId,
-          // The database keeps one task for each issue. A closed workflow of a removed task can start again.
           workflowIdReusePolicy: WorkflowIdReusePolicy.ALLOW_DUPLICATE,
-          // The workflow reads the pipeline of the repository in its first activity.
           args: [{ taskId: task.id }],
         });
         log('poller', `Started task ${task.id} for ${repo.repo}#${issue.number}`);
@@ -107,11 +99,6 @@ export class Poller {
     }
   }
 
-  /**
-   * The lead time starts when a person adds the label, not when the poller sees it.
-   * The factory reads the time one time for each task. Without a "labeled" event, the task creation time is used.
-   * After an error, the next poll tries again.
-   */
   private async readLabelTime(
     repo: Config['repositories'][number],
     issue: number,
@@ -125,12 +112,6 @@ export class Poller {
     }
   }
 
-  /**
-   * The lead time ends at the merge. The workflow gets the merge, the close, the reopen, and the new
-   * "Request changes" reviews. It ignores an event that it does not wait for.
-   * The PR end is saved only after the event arrives: the task leaves the list at the save, and a lost
-   * signal must come again on the next poll.
-   */
   private async followPrs(repo: Config['repositories'][number]): Promise<void> {
     for (const pr of await this.store.listFollowedPrs(repo.repo)) {
       try {
@@ -171,7 +152,6 @@ export class Poller {
     return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
   }
 
-  /** A failed write does not stop the review check of the same PR. */
   private async markConflict(pr: FollowedPr, merge: MergeState): Promise<string | null> {
     const next = nextConflictBase(pr.prConflictBase, merge);
     if (next === pr.prConflictBase) return next;
@@ -186,10 +166,6 @@ export class Poller {
     return next;
   }
 
-  /**
-   * The poller does not know the pipeline of the task: the workflow decides with `prConflict` and drops the request
-   * in the "button" mode. A failed signal does not stop the review check of the same PR.
-   */
   private async requestConflictRound(pr: FollowedPr, mark: string | null): Promise<void> {
     if (mark === null) {
       this.conflictSignaled.delete(pr.taskId);
@@ -208,10 +184,6 @@ export class Poller {
     }
   }
 
-  /**
-   * A task with no running workflow (for example, a task from before the PR rounds) gets the state from the
-   * poller. A review cannot start a PR round without a workflow.
-   */
   private async deliver(pr: FollowedPr, event: PrEvent): Promise<void> {
     try {
       await this.temporal.workflow.getHandle(pr.workflowId).signal(prEventSignal, event);
@@ -242,7 +214,6 @@ type FoundPrEvent = { event: PrEvent; end?: { mergedAt: Date | null; closedAt: D
 
 type MergeState = Pick<PullRequestEnd, 'mergeable' | 'mergeableState' | 'baseRef'>;
 
-/** GitHub gives `mergeable: null` or `unknown` while it calculates. The mark stays, so the badge does not flicker. */
 export function nextConflictBase(current: string | null, merge: MergeState): string | null {
   if (merge.mergeableState === 'dirty') return merge.baseRef;
   if (merge.mergeable === null || merge.mergeableState === 'unknown' || merge.mergeableState === null) return current;

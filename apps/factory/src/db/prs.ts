@@ -74,11 +74,6 @@ export class PrRepository {
     await this.changes.notify('tasks');
   }
 
-  /**
-   * A task in pr_closed stays in the list for prClosedDays: the poller sees a reopen.
-   * After that time the workflow is closed.
-   * A task with pr_merged_at stays in the list until its state changes: the merge event did not arrive.
-   */
   async listFollowedPrs(repo: string): Promise<FollowedPr[]> {
     const { rows } = await this.pool.query<{
       id: number;
@@ -117,7 +112,6 @@ export class PrRepository {
     if ((rowCount ?? 0) > 0) await this.changes.notify('tasks');
   }
 
-  /** repo null: the main repository of the task. */
   async pushedSha(taskId: number, repo: string | null): Promise<string | null> {
     const { rows } =
       repo === null
@@ -139,10 +133,6 @@ export class PrRepository {
       ]);
   }
 
-  /**
-   * It saves the reviews and the threads of a new PR round in one transaction.
-   * With the override "spec" the route is known now: the round has no triage.
-   */
   async startPrRound(
     taskId: number,
     prRound: number,
@@ -221,10 +211,6 @@ export class PrRepository {
     return rows[0] ?? { override: null, route: null };
   }
 
-  /**
-   * A "no_change" thread gets the reply of the triage. A later code run of the round can replace it.
-   * A kind for an unknown ID is ignored.
-   */
   async saveTriage(taskId: number, prRound: number, runId: string, t: TriageResult, route: PrRoute): Promise<void> {
     await transaction(this.pool, async (client) => {
       for (const r of t.reviews) {
@@ -261,7 +247,6 @@ export class PrRepository {
     return rows.map((r) => ({ prRound: r.pr_round, route: r.route, override: r.override }));
   }
 
-  /** A reply for an unknown ID is ignored. */
   async savePrReplies(taskId: number, prRound: number, runId: string, replies: Map<number, string>): Promise<void> {
     for (const [id, reply] of replies) {
       await this.pool.query(
@@ -273,7 +258,6 @@ export class PrRepository {
     if (replies.size) await this.changes.notify('tasks');
   }
 
-  /** The threads that have no reply in GitHub yet. A repeated PR step does not post a reply two times. */
   async unpostedPrReplies(taskId: number, prRound: number): Promise<{ id: number; reply: string | null }[]> {
     const { rows } = await this.pool.query<{ id: number; reply: string | null }>(
       `select id, reply from pr_review_comments
@@ -324,7 +308,6 @@ export class PrRepository {
        where task_id = $1 order by pr_round, earlier, id`,
       [taskId],
     );
-    // The threads of a round go to the first review of the round.
     const firstOfRound = new Map<number, number>();
     for (const r of reviews.rows) if (!firstOfRound.has(r.pr_round)) firstOfRound.set(r.pr_round, r.id);
     return reviews.rows.map((r) => ({

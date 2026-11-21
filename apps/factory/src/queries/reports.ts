@@ -15,15 +15,9 @@ export interface ViewerRights {
 
 export function createReportQueries({ store, holder }: ReportQueriesDeps) {
   return {
-    /**
-     * No repo: all repositories.
-     * from and to: a date, an ISO time, or a time before now, for example "-14 days".
-     * The default period is the last 30 days.
-     */
     async flowReport(rights: ViewerRights, query: { repo?: string; from?: string; to?: string }) {
       const repo = query.repo ? query.repo : null;
       const config = holder.current();
-      // A hidden repository gives the same error as an unknown one.
       if (repo && (!config.repositories.some((r) => r.repo === repo) || !rights.canView(repo))) {
         return { ok: false as const, error: `The repository ${repo} is not in factory.yaml.` };
       }

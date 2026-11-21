@@ -49,7 +49,6 @@ interface RunAttempt {
   result: AgentResult | null;
   checkResult: CheckResult | null;
   baseSha: string | null;
-  /** null: no error. */
   error: unknown;
 }
 
@@ -67,7 +66,6 @@ export function closeInterruptedLogs(paths: string[], redactor: Redactor): void 
   }
 }
 
-/** The caller owns the timers. */
 async function withRunnerSlot<T>(
   deps: Deps,
   ctx: Context,
@@ -77,10 +75,8 @@ async function withRunnerSlot<T>(
 ): Promise<T> {
   const { pool, store } = deps;
   let lease: Lease | null = null;
-  // The labels come from the current configuration at each call: a reload can add the missing label.
   const repoLabels = () => deps.config.repositories.find((r) => r.repo === run.task.repo)?.runsOn ?? [];
   let shown: string | null = null;
-  // One write at a time keeps the order of the writes: the last text must win.
   let writes: Promise<void> = Promise.resolve();
   const show = (text: string | null) => {
     if (text === shown) return;
@@ -96,7 +92,6 @@ async function withRunnerSlot<T>(
       control.signal,
       () => {
         ctx.heartbeat({ runId: run.base.runId });
-        // The text follows the labels while no runner matches: a reload can change them.
         if (shown !== null) show(noRunnersText(repoLabels()));
       },
       (r) => {
@@ -161,7 +156,6 @@ async function executeInWorkspace(o: {
   return { result, checkResult, error: null };
 }
 
-/** It does not throw: the caller needs the parts that were ready before an error. */
 async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: RunControl): Promise<RunAttempt> {
   const { input, task, repo, agent, base } = run;
   const { emit } = control;
@@ -265,7 +259,6 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
   const { config, store, agents, redactor } = deps;
   const ctx = Context.current();
   const { taskId, round } = input;
-  // A retry of an activity that an old workflow scheduled reads the old input, which can have a step with no model.
   const step = resolveStep(input.step);
 
   const task = await requireTask(store, taskId);
@@ -276,7 +269,6 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
   closeInterruptedLogs(await store.markInterrupted(taskId, step.name), redactor);
   const previousOutcomes = await store.previousOutcomes(taskId, step.name);
 
-  // Each run reads the current issue text. The factory saves the text that the run used.
   const issue = await taskIssue(deps, repo, task);
 
   const runId = randomUUID();
@@ -349,11 +341,6 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
   }
 }
 
-/**
- * The check of the merge commits of the sync before a push: setup, prepare, and the check in one workspace, with the
- * agent of the code step in its no-agent mode. The run shows on the task page as the step "sync". It does not throw
- * for a failed prepare or check: they are blocking findings of the result.
- */
 export async function runCheckOnly(
   deps: Deps,
   input: { taskId: number; step: ResolvedStep; check: PipelineCheck; round: number; prRound: number },
@@ -432,7 +419,6 @@ export async function runCheckOnly(
       passed: false,
       findings: [{ source: 'check', severity: 'blocking', title, detail }],
     });
-    // classifyAbort already wrote the end of the run.
     if ('done' in verdict)
       return blocking('The check of the merge did not finish', verdict.done.error ?? verdict.done.summary);
     const { result } = verdict;

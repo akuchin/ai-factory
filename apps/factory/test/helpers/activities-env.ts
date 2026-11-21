@@ -132,12 +132,10 @@ export class GitEditAgent implements Agent {
   }
 }
 
-/** The factory gives agents with a repository only to Docker runners. */
 export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
   return Object.defineProperty(new SimulatedRunner(name, 'local', 2), 'type', { value: 'docker' });
 }
 
-/** A method that the in-memory Store does not have stops the test with its name. */
 function memoryStore(
   issue: IssueSnapshot,
   save: { delayMs?: number; fails?: boolean } = {},
@@ -321,22 +319,15 @@ function memoryStore(
 }
 
 export interface ActivityEnvOptions {
-  /** Put the "sim:" markers here. */
   issueBody?: string;
-  /** "simulated" is always there. */
   agents?: Record<string, Agent>;
   docker?: boolean;
   runner?: Runner;
-  /** The labels of the repository. Default: the name of the runner. */
   repoLabels?: string[];
-  /** The labels of the runner. Default: none, so the name is the only label. */
   runnerLabels?: string[];
-  /** A spec save (`Store.saveSpec`) that waits this time. It makes `persistResult` slow. */
   saveDelayMs?: number;
   saveFails?: boolean;
-  /** Replaces fields of the fake GitHub client. */
   github?: Partial<Pick<GitHubClient, GitHubFake>>;
-  /** More repositories of the task (`with:` in factory.yaml). Each one gets its own origin. */
   withRepos?: string[];
   pipeline?: Pipeline;
 }
@@ -361,7 +352,6 @@ export interface GitHubCalls {
   upsertPullRequest: { repo: string; head: string; base: string; title: string; body: string; draft: boolean }[];
 }
 
-/** `created` is the value that `upsertPullRequest` gives back. The PR numbers are 7, 8, ... */
 export function recordingGitHub(o: { created?: boolean } = {}) {
   const calls: GitHubCalls = {
     setStatusLabel: [],
@@ -398,7 +388,6 @@ export function recordingGitHub(o: { created?: boolean } = {}) {
   return { github: make(true), calls };
 }
 
-/** Only GitHub and PostgreSQL are fakes. */
 export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-activities-'));
   const origin = join(dir, 'origin.git');
@@ -484,7 +473,6 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   });
   const env = new MockActivityEnvironment();
 
-  /** `step` changes the fields of the code step. */
   const stepInput = (
     role: 'spec' | 'code',
     step: Partial<ResolvedStep> = {},

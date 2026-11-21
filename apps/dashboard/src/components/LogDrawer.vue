@@ -9,7 +9,6 @@ import MarkdownBlock from './MarkdownBlock.vue';
 const props = defineProps<{ run: RunDto | null }>();
 const emit = defineEmits<{ close: []; usage: [Usage] }>();
 
-// The slideover still shows the run during the close animation, after the parent has set run to null.
 const shown = shallowRef(props.run);
 watch(
   () => props.run,

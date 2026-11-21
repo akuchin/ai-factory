@@ -31,11 +31,9 @@ export async function recordState(
   },
 ): Promise<void> {
   await deps.store.setTaskState(input.taskId, { ...input, final: TASK_STATE_INFO[input.state].final });
-  // The PR activity publishes "pr_ready" with the PR link.
   if (input.state !== 'pr_ready') await publishStatus(deps, input.taskId, input.state, input.error);
 }
 
-/** A file that is not correct is a result, not an error: the workflow shows it and waits for "Retry". */
 export async function loadPipeline(
   { config, store, github, agents }: Deps,
   input: { taskId: number },
@@ -58,7 +56,6 @@ export async function loadPipeline(
   return built;
 }
 
-/** The agent does not commit the spec. */
 export async function commitSpec(
   deps: Deps,
   input: { taskId: number; version: number; by?: SpecApprovalKind; user?: ApprovalUser | null },
@@ -75,16 +72,13 @@ export async function commitSpec(
   const path = taskSpecPath(config, task, pipeline, task.kind === 'epic' ? 'epic' : '');
   const codeAgent = agents[pipeline?.code.agent ?? agentFor(config, repoOf(config, task.repo))];
   if (!codeAgent || !agentTraits(codeAgent).usesRepository) {
-    // The simulated agent has no repository. Only record the approval.
     await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, by, user);
     return { path, sha: SIMULATED_SHA };
   }
   const repo = repoOf(config, task.repo);
   const { baseBranch } = await baseOf(mirror, repo, task);
-  // The plan of an epic is the first commit of the epic branch. The final PR shows it.
   const branch = task.kind === 'epic' ? epicBranchFor(task.issueNumber) : branchOf(task);
   const what = task.kind === 'epic' ? 'plan' : 'spec';
-  // With no spec commit the path is only a label: no file exists at it, but getTaskExtra() needs a path.
   const sha = commitsSpec(task, pipeline)
     ? await mirror.commitFile(repo.repo, {
         branch,
@@ -109,10 +103,6 @@ export async function recordDecision(
   await store.setSpecChanges(input.taskId, input.specChanges);
 }
 
-/**
- * The timeout of the open questions. An open comment means that a person works on the review,
- * so the factory does not approve the spec in place of this person.
- */
 export async function acceptRecommended(
   { store }: Deps,
   input: { taskId: number; version: number },

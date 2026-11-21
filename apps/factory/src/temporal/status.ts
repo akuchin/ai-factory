@@ -2,7 +2,6 @@ import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import { errorMessage, log } from '../util';
 import { type Deps, repoOf, taskSettings, taskUrl } from './deps';
 
-/** A GitHub error does not stop the task. */
 export async function publishStatus(
   deps: Pick<Deps, 'config' | 'store' | 'github'>,
   taskId: number,
@@ -11,7 +10,6 @@ export async function publishStatus(
 ): Promise<void> {
   const { config, store } = deps;
   const task = await store.getTask(taskId);
-  // A story has no issue. The epic page shows its state.
   if (!task || task.kind === 'story') return;
   const { github } = taskSettings(deps, task);
   if (!github.write) return;

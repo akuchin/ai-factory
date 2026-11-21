@@ -260,7 +260,6 @@ describe('auth', () => {
   });
 
   it('refuses a cookie that is too large (R14)', async () => {
-    // The mock server copies ID token claims into the access token, which would be too large for the userinfo request.
     kc.service.on('beforeUserinfo', (response) => {
       const roles = Array.from({ length: 1000 }, (_, i) => `role-${i}-${'x'.repeat(30)}`);
       response.body = { sub: 'johndoe', roles };

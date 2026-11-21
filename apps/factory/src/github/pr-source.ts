@@ -10,7 +10,6 @@ import {
 } from './github';
 
 export interface PullRequestSource {
-  // null: the poller looks at nothing in this poll (a simulated PR that is not in pr_ready)
   watch(
     repo: RepoSettings,
     pr: FollowedPr,
@@ -20,10 +19,6 @@ export interface PullRequestSource {
 
 const FACTORY_PREFIX = 'AI Factory:';
 
-/**
- * The input of a PR round: the "Request changes" reviews, their threads, and the open threads of earlier reviews.
- * The factory takes only the comments of trusted people and its own replies.
- */
 export function roundFromThreads(reviews: NewPrRound['reviews'], threads: ReviewThread[]): NewPrRound['comments'] {
   const ids = new Set(reviews.map((r) => r.id));
   const trusted = (c: ReviewThread['comments'][number]) => TRUSTED_ASSOCIATIONS.includes(c.association);
@@ -62,7 +57,6 @@ export class GitHubPullRequestSource implements PullRequestSource {
   async watch(repo: RepoSettings, pr: FollowedPr) {
     const number = numberOf(pr);
     const end = await this.github.pullRequestEnd(repo, number);
-    // The poller asks for the reviews only for an open PR: this keeps the number of GitHub calls.
     return { end, reviews: () => this.github.listReviews(repo, number) };
   }
 
@@ -77,7 +71,6 @@ export class GitHubPullRequestSource implements PullRequestSource {
   }
 }
 
-/** A task with no PR number has a simulated PR. */
 export function selectPullRequestSource(simulated: PullRequestSource, github: PullRequestSource): PullRequestSource {
   return {
     watch: (repo, pr) => (pr.prNumber === null ? simulated : github).watch(repo, pr),

@@ -269,7 +269,6 @@ describe('SettingsService save', () => {
         .sort();
       expect(names).toHaveLength(20);
       expect(existsSync(join(histDir(dir), 'notes.txt'))).toBe(true);
-      // All saves ran in one fake second: the names move one second each.
       expect(names[0]).toBe('factory.20261119T101501Z.yaml');
       expect(names.at(-1)).toBe('factory.20261119T101520Z.yaml');
       expect(readFileSync(join(histDir(dir), names[0] as string), 'utf8')).toBe(texts[1]);

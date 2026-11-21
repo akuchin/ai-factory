@@ -73,11 +73,8 @@ describe('ClaudeStreamParser', () => {
     expect(events.find((e) => e.type === 'tool.result')).toMatchObject({ name: 'Bash', ok: true, output: 'ok' });
     expect(p.model).toBe('claude-sonnet-5-5');
     expect(p.result).toMatchObject({ isError: false, costUsd: 0.42, text: 'All done.' });
-    // The blocks of one message share the usage: count the message one time, with its last values.
     expect(p.usage()).toEqual({ inputTokens: 18, outputTokens: 32, cacheReadTokens: 100, costUsd: 0.42 });
-    // Before the result line, the cost is an estimate from the Sonnet 5.5 prices.
     const live = events.filter((e) => e.type === 'usage');
-    // m1: 10 in, 5 cache write, 100 cache read, 25 out. Cost: (10*2 + 5*2.5 + 100*0.1 + 25*10) / 1e6.
     expect(live[1]).toMatchObject({ usage: { costUsd: 0.0003 } });
     expect(live.at(-1)).toMatchObject({ usage: { costUsd: 0.42 } });
   });

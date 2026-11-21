@@ -14,7 +14,6 @@ export function authEnvNames(auth: GitHubAuth): string[] {
   return auth.kind === 'token' ? [auth.tokenEnv] : [auth.appIdEnv, auth.privateKeyEnv];
 }
 
-/** Has the same "status" field as the errors of Octokit, so one check reads both. */
 class GitHubAppError extends Error {
   constructor(
     message: string,
@@ -31,20 +30,11 @@ interface AppInfo {
 
 interface InstallationInfo {
   id: number;
-  /** For example { contents: 'write', issues: 'write', metadata: 'read' }. */
   permissions: Record<string, string>;
 }
 
-/**
- * GitHub gives an installation token for 1 hour. A fetch or a push must not start with a token that expires
- * during the transfer, so the factory gets a new token when less than this time is left.
- */
 export const TOKEN_REFRESH_MARGIN_MS = 10 * 60_000;
 
-/**
- * Gives the token of a repository: the value of a variable, or an installation token of a GitHub App.
- * An installation token can see only the repository that it is for, as a fine-grained token of one repository.
- */
 export class GitHubTokens {
   private readonly installations = new Map<string, InstallationInfo>();
   private readonly tokens = new Map<string, Promise<{ token: string; expiresAt: number }>>();
@@ -57,7 +47,6 @@ export class GitHubTokens {
     private readonly apiUrl = 'https://api.github.com',
   ) {}
 
-  /** The first variable that is not set, or null. */
   missingEnv(auth: GitHubAuth): string | null {
     return authEnvNames(auth).find((name) => !this.env[name]) ?? null;
   }
@@ -109,7 +98,6 @@ export class GitHubTokens {
       );
       return { token: data.token, expiresAt: Date.parse(data.expires_at) };
     } catch (err) {
-      // The person can remove the installation or the repository from it. The next call looks for it again.
       this.installations.delete(`${auth.app} ${repo}`);
       throw err;
     }
@@ -146,10 +134,6 @@ export class GitHubTokens {
     return JSON.parse(text) as T;
   }
 
-  /**
-   * GitHub accepts a JWT for at most 10 minutes. "iat" is 60 s in the past because the clock of GitHub
-   * can be behind the clock of the factory.
-   */
   private jwt(auth: Extract<GitHubAuth, { kind: 'app' }>): string {
     const appId = requireEnv(this.env, auth.appIdEnv);
     const now = Math.floor(this.now() / 1000);
@@ -158,7 +142,6 @@ export class GitHubTokens {
     return `${data}.${sign('RSA-SHA256', Buffer.from(data), this.privateKey(auth)).toString('base64url')}`;
   }
 
-  /** The variable has the PEM file, or the PEM file in base64 on one line. */
   private privateKey(auth: Extract<GitHubAuth, { kind: 'app' }>): KeyObject {
     const source = requireEnv(this.env, auth.privateKeyEnv);
     const cached = this.keys.get(auth.privateKeyEnv);

@@ -14,16 +14,11 @@ function isScriptPath(run: string): boolean {
 }
 
 interface LoadOptions {
-  /** The layers under .ai-factory/pipeline.yaml, first the lowest. See pipelineLayers() in config.ts. */
   layers: PipelineLayer[];
   agents: string[];
-  /** A file of the default branch at the same commit. null: the file does not exist. */
   readFile: (path: string) => Promise<string | null>;
-  /** The source of a pipeline from a file. With no file, the source is "default". */
   source: string;
-  /** A step cannot ask for other secrets. */
   grantedSecrets: string[];
-  /** pipelineLimits of the repository in factory.yaml. */
   limits: PipelineLimits;
 }
 
@@ -39,7 +34,6 @@ export async function tryBuildPipeline(
   }
 }
 
-/** A layer that gives the agent to all steps. */
 export function agentLayer(agent: string): PipelineLayer {
   const s = { agent };
   return { steps: { spec: s, code: s, review: s, qa: s, triage: s, plan: s } };
@@ -73,7 +67,6 @@ const STEP_STATE: Record<StepRole, TaskState> = {
   plan: 'spec_running',
 };
 
-/** check and prepare are the scripts after a read of their files. */
 export function toPipeline(
   m: MergedPipeline,
   source: string,
@@ -142,7 +135,6 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     }
   }
 
-  // The factory keeps the text of the script from the default branch. A change in the task branch has no effect.
   const script = async (kind: 'check' | 'prepare', s: { run?: string; maxMinutes: number }) => {
     if (!s.run) return null;
     const maxSeconds = Math.round(s.maxMinutes * 60);
@@ -164,13 +156,11 @@ export function slugify(title: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   if (slug.length <= 40) return slug || 'task';
-  // Cut at the last full word.
   const cut = slug.slice(0, 41);
   const end = cut.lastIndexOf('-');
   return (end > 0 ? cut.slice(0, end) : slug.slice(0, 40)) || 'task';
 }
 
-/** A story has the issue of its epic, so its slug keeps two stories apart. An epic plan gets the prefix "epic". */
 export function specPathFor(template: string, issueNumber: number, title: string, prefix = ''): string {
   const slug = prefix ? `${prefix}-${slugify(title)}` : slugify(title);
   return template.replaceAll('{issue}', String(issueNumber)).replaceAll('{slug}', slug);

@@ -16,10 +16,6 @@ export interface RepoSettings {
   label: string;
 }
 
-/**
- * The only write requests that the factory can send. The branch push goes through Git, not through this client.
- * The keys are the URL templates of Octokit.
- */
 const ALLOWED_WRITES = new Set([
   'POST /repos/{owner}/{repo}/labels',
   'POST /repos/{owner}/{repo}/issues/{issue_number}/labels',
@@ -29,30 +25,19 @@ const ALLOWED_WRITES = new Set([
   'PATCH /repos/{owner}/{repo}/pulls/{pull_number}',
   'POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies',
   'POST /repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers',
-  // Epics: the merge of a story PR into the epic branch, and the merge of the default branch into the epic branch.
   'PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge',
   'POST /repos/{owner}/{repo}/merges',
-  // After the merge of the final PR: the epic branch and the story branches. Only branches that start with "factory/".
   'DELETE /repos/{owner}/{repo}/git/refs/{ref}',
 ]);
 
-/**
- * GraphQL sends each request as a POST, also a read. The factory sends only queries.
- * The REST API has no "resolved" state of a review thread, so the factory reads the threads with GraphQL.
- */
 export function isGraphqlQuery(query: unknown): boolean {
   return typeof query === 'string' && /^\s*(query\b|\{)/.test(query.replace(/^\s*#.*$/gm, ''));
 }
 
-/**
- * The factory gives the text of a review to an agent. In a public repository anybody can write a review,
- * so the factory takes only the reviews of these people (prompt injection).
- */
 export const TRUSTED_ASSOCIATIONS: readonly string[] = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
 export interface PrReview {
   id: number;
-  /** For example CHANGES_REQUESTED, APPROVED, COMMENTED. */
   state: string;
   author: string;
   association: string;
@@ -114,20 +99,11 @@ export interface PullRequestEnd {
   open: boolean;
   mergedAt: Date | null;
   closedAt: Date | null;
-  /**
-   * GitHub calculates `mergeable` in the background: `null` (or the state `unknown`) means "not known yet".
-   * The call of `pulls.get` starts the calculation.
-   */
   mergeable: boolean | null;
-  /** For example `clean`, `dirty` (a conflict), `blocked`, `behind`, `unstable`, `unknown`. */
   mergeableState: string | null;
   baseRef: string;
 }
 
-/**
- * With write=false the factory sends only GET requests.
- * With write=true it can also send the requests in ALLOWED_WRITES and no others.
- */
 export class OctokitGitHubClient implements GitHubClient {
   private readonly clients = new Map<string, Octokit>();
 
@@ -140,7 +116,6 @@ export class OctokitGitHubClient implements GitHubClient {
     this.writeSetting = typeof write === 'function' ? write : () => write;
   }
 
-  /** A view for one task: its own octokit cache, the same tokens, and a write value that does not change. */
   withWrite(write: boolean): GitHubClient {
     return new OctokitGitHubClient(write, this.tokens);
   }
@@ -154,10 +129,7 @@ export class OctokitGitHubClient implements GitHubClient {
     if (cached) return cached;
     const octokit = new Octokit({
       userAgent: 'ai-factory',
-      // @octokit/request 10 uses fetch and ignores "timeout". Without a limit, a lost connection hangs the poller for
-      // hours.
       request: { fetch: fetchWithTimeout },
-      // A 404 is a normal answer for the checks. Do not write each request to the log.
       log: { debug: () => {}, info: () => {}, warn: console.warn, error: console.error },
     });
     octokit.hook.before('request', (options) => {
@@ -170,7 +142,6 @@ export class OctokitGitHubClient implements GitHubClient {
       if (!this.write) throw new Error(`GitHub writes are off (github.write: false). The factory refused ${route}.`);
       if (!ALLOWED_WRITES.has(route)) throw new Error(`The factory does not send this request: ${route}.`);
     });
-    // An installation token lives 1 hour, so the client asks for the token before each request.
     octokit.hook.before('request', async (options) => {
       options.headers.authorization = `token ${await this.tokens.token(r.repo, r.auth)}`;
     });
@@ -203,7 +174,6 @@ export class OctokitGitHubClient implements GitHubClient {
     return lastLabeledAt(events, r.label, notAfter);
   }
 
-  /** Both dates are null for an open PR. */
   async pullRequestEnd(r: RepoSettings, number: number): Promise<PullRequestEnd> {
     const { data } = await this.client(r).pulls.get({ ...this.split(r.repo), pull_number: number });
     const open = data.state === 'open';
@@ -235,7 +205,6 @@ export class OctokitGitHubClient implements GitHubClient {
     }));
   }
 
-  /** The first 100 threads with the first 50 comments of each. */
   async reviewThreads(r: RepoSettings, number: number): Promise<ReviewThread[]> {
     const { owner, repo } = this.split(r.repo);
     const data = await this.client(r).graphql<ThreadsAnswer>(THREADS_QUERY, { owner, name: repo, number });
@@ -277,10 +246,6 @@ export class OctokitGitHubClient implements GitHubClient {
     };
   }
 
-  /**
-   * All files come from the same commit of the default branch.
-   * The reader returns null for a file that does not exist.
-   */
   async defaultBranchReader(r: RepoSettings): Promise<{ sha: string; read: (path: string) => Promise<string | null> }> {
     const gh = this.client(r);
     const where = this.split(r.repo);
@@ -301,8 +266,6 @@ export class OctokitGitHubClient implements GitHubClient {
       },
     };
   }
-
-  // Writes. Each one needs github.write: true.
 
   async setStatusLabel(r: RepoSettings, issueNumber: number, label: string): Promise<void> {
     const gh = this.client(r);
@@ -346,7 +309,6 @@ export class OctokitGitHubClient implements GitHubClient {
     });
   }
 
-  /** A request to a person who already reviewed the PR is a "re-request" in GitHub. */
   async requestReviewers(r: RepoSettings, number: number, logins: string[]): Promise<void> {
     if (!logins.length) return;
     await this.client(r).pulls.requestReviewers({ ...this.split(r.repo), pull_number: number, reviewers: logins });
@@ -374,7 +336,6 @@ export class OctokitGitHubClient implements GitHubClient {
     return { number: data.number, url: data.html_url, created: true };
   }
 
-  /** 405 and 409 mean that GitHub cannot merge, for example a conflict with the base branch. */
   async mergePullRequest(
     r: RepoSettings,
     number: number,
@@ -396,7 +357,6 @@ export class OctokitGitHubClient implements GitHubClient {
     }
   }
 
-  /** A branch that does not exist is not an error. */
   async deleteBranch(r: RepoSettings, branch: string): Promise<void> {
     if (!isFactoryBranch(branch)) throw new Error(`The factory deletes only its own branches, not ${branch}.`);
     try {
@@ -406,7 +366,6 @@ export class OctokitGitHubClient implements GitHubClient {
     }
   }
 
-  /** A merge commit on GitHub. "nothing": the base branch already has the head. */
   async mergeBranch(
     r: RepoSettings,
     o: { base: string; head: string; message: string },
@@ -418,7 +377,6 @@ export class OctokitGitHubClient implements GitHubClient {
         head: o.head,
         commit_message: o.message,
       });
-      // Octokit types only 201. GitHub answers 204 with no body when the base already has the head.
       if ((res.status as number) === 204) return { result: 'nothing', sha: null };
       return { result: 'merged', sha: res.data?.sha ?? null };
     } catch (err) {
@@ -484,7 +442,6 @@ export class OctokitGitHubClient implements GitHubClient {
   }
 }
 
-/** Exported for the tests. */
 export function lastLabeledAt(
   events: { event?: string | null; created_at?: string | null; label?: { name?: string | null } | null }[],
   label: string,

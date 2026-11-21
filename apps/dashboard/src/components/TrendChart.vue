@@ -37,7 +37,6 @@ const x = (i: number) =>
   PAD.left + (props.points.length === 1 ? plotW.value / 2 : (i / (props.points.length - 1)) * plotW.value);
 const y = (v: number) => PAD.top + plotH - (v / yMax.value) * plotH;
 
-/** A bucket with no merge breaks the line: it has no median. */
 function segments(key: (typeof SERIES)[number]['key']): string[] {
   const out: string[] = [];
   let cur: string[] = [];

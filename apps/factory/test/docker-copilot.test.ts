@@ -1,4 +1,3 @@
-/** The tests skip if Docker or the agent base image is not available ("pnpm images" builds it). */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -107,7 +106,6 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     expect(result.outcome).toBe('succeeded');
     expect(result.summary).toBe('Added hello.txt.');
     expect(result.model).toBe('claude-sonnet-5.5');
-    // The usage file replaces the live cost of the output.
     expect(result.usage).toEqual({ inputTokens: 20, outputTokens: 7, cacheReadTokens: 100, costUsd: 0.03 });
     const args = new TextDecoder().decode(result.outputs['out/args.txt']!);
     expect(args).toContain('--model claude-sonnet-5.5');

@@ -97,7 +97,6 @@ async function main() {
   );
   const mirror = new LocalGitMirror(config.dataDir, process.env, undefined, tokens);
   const { runners, pool, stoppedAtStart } = await startRunners({ config, holder, store });
-  // A template with a variable that the catalog does not know stops the start of the factory.
   const prompts = await PromptService.create();
   const translator = liveTranslator(holder);
   const agents = createAgents(config, holder, prompts);
@@ -128,7 +127,6 @@ async function main() {
   log('main', 'The factory is ready.');
   await worker.run();
 
-  // The worker stops after SIGINT or SIGTERM.
   log('main', 'Stopping.');
   stopListeners();
   poller.stop();

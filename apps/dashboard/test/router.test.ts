@@ -2,7 +2,6 @@ import { createMemoryHistory } from 'vue-router';
 import { describe, expect, it, vi } from 'vitest';
 import { createAppRouter } from '../src/router';
 
-// Vitest has no Vue plugin here: the views are stubs.
 vi.mock('../src/views/BoardView.vue', () => ({ default: {} }));
 vi.mock('../src/views/TaskView.vue', () => ({ default: {} }));
 vi.mock('../src/views/RunnersView.vue', () => ({ default: {} }));

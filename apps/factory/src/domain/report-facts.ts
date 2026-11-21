@@ -14,7 +14,6 @@ export interface FactTask {
   prClosedAt: Date | null;
   prRound: number;
   specApprovedBy: SpecApprovalKind | null;
-  /** With the runs of the stories of an epic. */
   costUsd: number;
 }
 

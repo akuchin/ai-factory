@@ -659,3 +659,10 @@ Date: 2026-11-21 (epic #75).
 
 - The classic TypeScript compiler API (`ts.createSourceFile`) in `workflow-size.test.ts`. Not selected: TypeScript 7 has no such API. A second TypeScript 5 package needs a new dependency.
 - Counting braces with a regular expression. Not selected: strings and comments break it. The test uses the unstable API of TypeScript 7 (`typescript/unstable/sync`) instead. Condition: if this API changes, the test needs an update.
+
+## Comment check
+Date: 2026-11-21 (epic #75, part 5).
+
+- A regular expression scan for `//` and `/*`. Not selected: a `//` in a string, a template literal, or a regular expression (`/\/\//g`) gives a false comment.
+- A second TypeScript 5 package for `ts.createScanner`. Not selected: a new dependency. TypeScript 7 gives the scanner in `typescript/unstable/ast/scanner`. Condition: if this API changes, the test needs an update.
+- A review by hand only. Not selected: it does not stop a new comment.

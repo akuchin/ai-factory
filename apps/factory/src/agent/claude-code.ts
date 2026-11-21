@@ -13,7 +13,6 @@ export class ClaudeCodeAgent extends ContainerAgent {
 
   protected command(input: AgentInput, model: string | null): string[] {
     const args = ['claude', '-p', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions'];
-    // No co-author line or other attribution in commits and PRs.
     args.push('--settings', JSON.stringify({ attribution: { commit: '', pr: '', sessionUrl: false } }));
     args.push('--max-budget-usd', String(input.step.maxCostUsd));
     if (model) args.push('--model', model);

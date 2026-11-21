@@ -4,7 +4,7 @@ import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { DefaultLogger, Runtime, Worker } from '@temporalio/worker';
 import { prRoute, type TriageKind } from '@ai-factory/shared';
 import { SimulatedAgent } from '../src/agent/simulated';
-import type { AgentInput, AgentResult } from '../src/agent/types';
+import type { AgentInput, AgentResult, CodeAgentInput } from '../src/agent/types';
 import { simulatedReviewIds, simulatedPrRound } from '../src/github/simulated-pr';
 import { checkMermaid } from '../src/pipeline/mermaid';
 import { SimulatedRunner } from '../src/runner/simulated';
@@ -26,7 +26,7 @@ interface Opts {
   spec?: string | null;
   instruction?: string | null;
   splitCheck?: boolean;
-  prReview?: AgentInput['prReview'];
+  prReview?: CodeAgentInput['prReview'];
 }
 
 const stepOf = (role: Role) => {
@@ -163,7 +163,7 @@ describe('pr outcomes', () => {
     const prReview = {
       reviews: round.reviews.map((r) => ({ ...r, kind: null, kindReason: null, reply: null })),
       comments: round.comments.map((c) => ({ ...c, reply: null, repliedAt: null, kind: null, kindReason: null })),
-    } as unknown as AgentInput['prReview'];
+    } as unknown as CodeAgentInput['prReview'];
     const r = await run('triage', body, { prReview });
     expect(r.outcome).toBe('succeeded');
     const kinds: TriageKind[] = [...r.triage!.reviews, ...r.triage!.threads].map((x) => x.kind);
@@ -252,7 +252,6 @@ describe('the task workflow with a sim block', () => {
         async answerPrRound() {
           return { note: 'replies' };
         },
-        // The same attempt count and previous outcomes as the step activity in agent-step.ts.
         async runAgentStep(input: AnyStepInput): Promise<StepResult> {
           calls.push({ step: input.step.name, round: input.round });
           const prev = earlier[input.step.name] ?? [];
@@ -300,7 +299,6 @@ describe('the task workflow with a sim block', () => {
         workflowId: `wf-${taskQueue}`,
         args: [{ taskId: 1 }],
       });
-      // With no timer, the test server skips time to the timeout: merge when the PR is ready.
       for (let i = 0; i < 400 && states.at(-1) !== 'pr_ready'; i++) await new Promise((r) => setTimeout(r, 25));
       await handle.signal(prEventSignal, { kind: 'merged' });
       return handle.result();

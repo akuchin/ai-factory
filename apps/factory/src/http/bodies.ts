@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { EPIC_ACTIONS, FINISHED_PAGE_MAX } from '@ai-factory/shared';
 
-/** In characters. */
 export const MAX_TEXT = 10_000;
 
 const Version = z.number().int().positive();

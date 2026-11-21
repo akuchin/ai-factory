@@ -3,13 +3,12 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { FileBundle } from '../runner/types';
 import { shQuote } from './shell';
-import type { AgentInput, RepositoryInput } from './types';
+import { type AgentInput, type RepositoryInput, withRoleFields } from './types';
 
 const enc = new TextEncoder();
 
 const SCRIPTS_DIR = new URL('../../scripts/', import.meta.url);
 
-/** A missing file stops the start of the factory. */
 function readScript(name: string): string {
   try {
     return readFileSync(new URL(name, SCRIPTS_DIR), 'utf8');
@@ -18,7 +17,6 @@ function readScript(name: string): string {
   }
 }
 
-/** shellcheck checks the files in apps/factory/scripts/. */
 const SETUP_SCRIPT = readScript('setup.sh');
 const PREPARE_SCRIPT = readScript('prepare-run.sh');
 const FINISH_SCRIPT = readScript('finish.sh');
@@ -31,7 +29,6 @@ export function secretsInstallScript(paths: string[]): string {
   return `set -eu\n${lines.join('\n')}\nrm -rf /work/in/secrets\n`;
 }
 
-/** The check of the factory must not get the secret files. */
 export function secretsRemoveScript(paths: string[]): string {
   return `rm -f ${paths.map(shQuote).join(' ')}\n`;
 }
@@ -42,8 +39,8 @@ export function issueMarkdown(issue: IssueSnapshot): string {
   return `# ${issue.title}\n\nIssue: ${issue.url}\n\n${issue.body}\n${commentsBlock}`;
 }
 
-/** The prompt goes in later as prompt.md. */
-export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundle {
+export function inputBundle(agentInput: AgentInput, repo: RepositoryInput): FileBundle {
+  const input = withRoleFields(agentInput);
   const files: FileBundle = {
     'in/issue.md': enc.encode(issueMarkdown(input.issue)),
     'in/setup.sh': enc.encode(SETUP_SCRIPT),
@@ -54,16 +51,16 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
   if (input.spec !== null) files['in/spec.md'] = enc.encode(input.spec);
   if (input.checkpoint) files['in/notes.md'] = input.checkpoint;
   if (input.findings.length) files['in/findings.json'] = enc.encode(JSON.stringify(input.findings, null, 2));
-  if (input.comments.length) {
+  if (input.comments?.length) {
     const list = input.comments.map((c) => ({ id: c.id, author: c.author, block: c.blockText, comment: c.body }));
     files['in/comments.json'] = enc.encode(JSON.stringify(list, null, 2));
   }
-  if (input.problem !== null) files['in/problem.md'] = enc.encode(input.problem);
+  if (input.problem != null) files['in/problem.md'] = enc.encode(input.problem);
   if (input.specBase)
     files['in/spec-base.txt'] = enc.encode(
       `last spec version: ${input.specBase.old}\ncurrent base: ${input.specBase.current}\n`,
     );
-  if (input.instruction !== null) files['in/instruction.md'] = enc.encode(input.instruction);
+  if (input.instruction != null) files['in/instruction.md'] = enc.encode(input.instruction);
   if (input.prReview) files['in/pr-review.json'] = enc.encode(JSON.stringify(input.prReview, null, 2));
   if (input.prTests?.length) files['in/pr-tests.json'] = enc.encode(JSON.stringify(input.prTests, null, 2));
   if (input.epic) files['in/epic.json'] = enc.encode(JSON.stringify(input.epic, null, 2));
@@ -82,7 +79,6 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
   return files;
 }
 
-/** The files in /work/in that only the scripts of the factory use. The prompt does not list them. */
 const SCRIPT_INPUTS = new Set([
   'prompt.md',
   'setup.sh',

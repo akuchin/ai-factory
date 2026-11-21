@@ -30,10 +30,8 @@ export async function createWorker(
       },
       ...deps,
     }),
-    // Runs wait for a runner slot inside the activity, so this limit can be above the slot count.
     maxConcurrentActivityTaskExecutions: 50,
     shutdownGraceTime: '3 seconds',
-    // "Stop" reaches a run with the next heartbeat. Send heartbeats each second, not each 12 seconds.
     maxHeartbeatThrottleInterval: '1 second',
     defaultHeartbeatThrottleInterval: '1 second',
   });

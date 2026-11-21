@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DockerRunner } from '../src/runner/docker';
 
-// Behavior files in the folder: <cmd>.code (exit code), <cmd>.err (stderr), <cmd>.out (stdout).
 const SCRIPT = `#!/bin/sh
 d="$(dirname "$0")"
 echo "$*" >> "$d/log"

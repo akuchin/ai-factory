@@ -14,7 +14,6 @@ declare module '@fastify/secure-session' {
 }
 
 const SESSION_SECONDS = 12 * 60 * 60;
-// Browsers drop a cookie larger than about 4096 bytes.
 const MAX_COOKIE_BYTES = 4000;
 const RELOGIN = 'The login failed. Log in again.';
 
@@ -25,7 +24,6 @@ export function safeReturnTo(value: unknown): string {
 }
 
 export function requestUser(req: FastifyRequest): User {
-  // Only the mode "oidc" registers the session plugin.
   if (!req.session) return NONE_USER;
   const user = req.session.get('user');
   if (!user) throw Object.assign(new Error('Log in first.'), { statusCode: 401 });
@@ -124,7 +122,6 @@ function registerCallback(app: FastifyInstance, clients: Clients, providers: Pro
     let tokens: oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers;
     let idClaims: oidc.IDToken | undefined;
     try {
-      // The factory can stand behind a proxy, so the URL comes from publicUrl and not from the Host header.
       const current = new URL(
         `${publicUrl}/api/auth/callback/${id}${req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''}`,
       );
@@ -195,7 +192,6 @@ function registerMe(app: FastifyInstance, config: Config, mode: 'oidc'): void {
 }
 
 export async function setupAuth(app: FastifyInstance, config: Config): Promise<void> {
-  // Some test configs have no authProviders.
   const providers = config.authProviders ?? [];
   const mode = authMode({ authProviders: providers });
   const publicUrl = config.publicUrl.replace(/\/+$/, '');

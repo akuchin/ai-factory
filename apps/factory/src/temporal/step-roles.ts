@@ -12,8 +12,6 @@ import type {
   TriageStepResult,
 } from './deps';
 
-// Only types: the workflow bundle imports this file and must not load activity code.
-
 interface Common {
   taskId: number;
   step: ResolvedStep;
@@ -21,7 +19,6 @@ interface Common {
   prRound: number;
 }
 
-// The key sequence and the missing keys are the same as in the Temporal history of running tasks.
 const head = (c: Common, findings: Finding[]): BaseStepInput => ({
   taskId: c.taskId,
   step: c.step,
@@ -70,7 +67,6 @@ type PlanRun = SpecRun & { planStories: number };
 type CodeRun = Omit<CodeStepResult, 'checkFailed'> & { checkFailed: boolean };
 type TriageRun = Omit<TriageStepResult, 'prRoute'> & { prRoute: PrRoute };
 
-// An old stored result or a failed run has no role fields. These values are the values that the workflow used before.
 export const readSpec = (r: SpecStepResult): SpecRun => ({
   ...r,
   specVersion: r.specVersion ?? 0,

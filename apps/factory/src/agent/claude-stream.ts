@@ -21,10 +21,8 @@ function toText(content: unknown): string {
   return content == null ? '' : JSON.stringify(content);
 }
 
-/** "claude -p --output-format stream-json --verbose" writes one JSON object on each line. */
 export class ClaudeStreamParser implements AgentStream {
   private readonly toolNames = new Map<string, string>();
-  /** Claude Code sends one line for each content block. The blocks of one message share the usage. */
   private readonly messageUsage = new Map<string, TokenCounts>();
   result: ClaudeResult | null = null;
   model: string | null = null;
@@ -40,7 +38,6 @@ export class ClaudeStreamParser implements AgentStream {
     return t;
   }
 
-  /** Before the result line, the cost is an estimate from the tokens. The result line gives the exact cost. */
   usage(): Usage {
     const t = this.totals();
     return {

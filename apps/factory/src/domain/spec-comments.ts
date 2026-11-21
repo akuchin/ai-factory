@@ -16,7 +16,6 @@ export type NewComment = {
 };
 type CommentCheck = { ok: true; comment: NewComment } | { ok: false; kind: 'bad_input'; error: string };
 
-/** An empty or missing `blockId` is a comment on the whole spec: the block fields stay empty. */
 export async function checkNewComment(
   b: { version: number; body: string; blockId?: string; bodyOriginal?: string; translated?: boolean },
   getSpec: (version: number) => Promise<Pick<SpecVersionDto, 'content'> | null>,
@@ -45,10 +44,6 @@ type AnswersCheck =
   | { ok: true; answers: SpecAnswer[]; comments: NewComment[]; allRecommended: boolean }
   | { ok: false; kind: 'bad_input' | 'conflict'; error: string };
 
-/**
- * Each question needs one answer. If all answers are the recommended options, the spec text is already correct,
- * so the caller approves it. Other answers become general comments for a revision run.
- */
 export function checkAnswers(
   b: AnswerQuestionsRequest,
   spec: Pick<SpecVersionDto, 'version' | 'questions'>,

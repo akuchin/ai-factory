@@ -8,7 +8,6 @@ describe('fetchWithTimeout', () => {
   let url: string;
 
   beforeAll(async () => {
-    // /slow never answers. /fast answers at once.
     server = createServer((req, res) => {
       if (req.url === '/fast') res.end('ok');
     });

@@ -39,19 +39,13 @@ const story = (key: string, dependsOn: string[] = [], areas: string[] = [key]) =
 
 interface Opts {
   plan?: EpicPlan;
-  /** The plan of the second plan version, after "replan". */
   replan?: EpicPlan;
   pipeline?: Partial<Pipeline>;
-  /** mergeStory finds a conflict this number of times for the story. */
   mergeConflicts?: Record<string, number>;
-  /** The code run of a conflict round makes no commit. */
   emptyConflictRounds?: boolean;
-  /** The code step of the story fails for good: the harness cancels the story. */
   cancelStory?: string;
-  /** Start taskWorkflow, as the label "factory" does. With epic.autoSplit the plan run decides. */
   asTask?: boolean;
   syncConflicts?: number;
-  /** The numbers (from 1) of the syncEpic calls that find a conflict, after syncConflicts. */
   syncConflictCalls?: number[];
 }
 
@@ -115,7 +109,6 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
           planVersion++;
           plans[planVersion] = planVersion > 1 && opts.replan ? opts.replan : (opts.plan ?? { stories: [] });
           const stories = plans[planVersion]?.stories.length ?? 0;
-          // A split check with one story saves no plan version.
           if (input.specMode === 'split' && stories <= 1) {
             planVersion--;
             return { ...ok, planStories: stories };
@@ -278,12 +271,10 @@ describe('epic workflow', () => {
     expect(r.order[0]).toBe('schema');
     expect(r.order.at(-1)).toBe('docs');
     expect(new Set(r.order.slice(1, 3))).toEqual(new Set(['api', 'cli']));
-    // A sync before each wave after the first one (api+cli, then docs), and one before the final PR.
     expect(r.syncs.length).toBe(3);
     expect(r.epicPrs).toEqual([0]);
     const planRun = r.calls.find((c) => c.step.role === 'plan');
     expect(planRun?.specMode).toBe('new');
-    // The stories use the automatic spec approval of the epic settings.
     expect(r.states.filter((s) => s.taskId !== EPIC_ID && s.state === 'spec_review')).toEqual([]);
   }, 60_000);
 

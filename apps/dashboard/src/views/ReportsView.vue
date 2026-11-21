@@ -17,8 +17,6 @@ import TrendChart from '../components/TrendChart.vue';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { cost, date, dateTime, duration } from '../format';
 
-/** Times show the median and the maximum, not the average. */
-
 const route = useRoute();
 const router = useRouter();
 const repos = ref<string[]>([]);
@@ -29,12 +27,10 @@ const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] a
 const repo = computed(() => q('repo') || null);
 const defaultFrom = ref('');
 const PRESETS = computed(() => ['-7 days', defaultFrom.value, '-3 months'].filter(Boolean));
-// With no "from" in the URL the factory gives the default period and its text.
 const hasFrom = computed(() => route.query.from !== undefined);
 const fromText = computed(() => (hasFrom.value ? q('from') : (report.value?.fromText ?? '')));
 const toText = computed(() => q('to'));
 
-// They go to the URL on Enter, on a change of focus, or with a preset.
 const fromInput = ref(fromText.value);
 const toInput = ref(toText.value);
 watch(fromText, (v) => (fromInput.value = v));
@@ -52,7 +48,6 @@ const applyPeriod = () => setQuery({ from: fromInput.value.trim(), to: toInput.v
 const preset = (p: string) => setQuery({ from: p, to: null });
 
 async function load() {
-  // The period is parsed again on each load: "-14 days" moves with the time.
   const sent = hasFrom.value;
   const p = parsePeriod(sent ? fromText.value : 'now', toText.value);
   if (sent && !p.ok) return;

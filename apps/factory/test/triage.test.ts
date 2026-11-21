@@ -47,7 +47,6 @@ describe('the triage step', () => {
   let env: Env | null = null;
   afterEach(() => env?.cleanup());
 
-  /** The PR round 1 of a simulated PR, as startPrRound saves it. */
   const open = async (marker: string, override: 'spec' | 'code' | null = null) => {
     const e = await activityEnv({ issueBody: `Do it. ${marker}` });
     env = e;

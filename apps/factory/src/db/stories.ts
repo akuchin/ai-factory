@@ -11,10 +11,6 @@ export class StoryRepository {
     private readonly changes: Changes,
   ) {}
 
-  /**
-   * It creates the missing stories and updates the stories that did not start. A story that started keeps its text:
-   * its spec is from that text. The workflow of a new story starts from the epic, not from the poller.
-   */
   async upsertStories(
     epicId: number,
     stories: EpicStory[],
@@ -77,7 +73,6 @@ export class StoryRepository {
     await this.changes.notify('tasks');
   }
 
-  /** A story that a new plan version removed. It did not start, so it has no runs. */
   async removeStory(taskId: number): Promise<void> {
     await this.pool.query(
       `delete from tasks where id = $1 and kind = 'story' and not exists (select 1 from runs r where r.task_id = $1)`,
@@ -91,7 +86,6 @@ export class StoryRepository {
     await this.changes.notify('tasks');
   }
 
-  /** epic.autoSplit: the plan step of a task found more than one story. */
   async makeEpic(taskId: number): Promise<void> {
     await this.pool.query(`update tasks set kind = 'epic', updated_at = now() where id = $1 and kind = 'task'`, [
       taskId,

@@ -65,7 +65,6 @@ describe('commitSpec and openPullRequest', () => {
       if (commitStorySpecs === undefined) return { ...p, epic: undefined };
       return { ...p, epic: { ...p.epic, commitStorySpecs } };
     };
-    /** A story task on an epic branch that is one commit ahead of the default branch. */
     const storyEnv = async (commitStorySpecs?: boolean, kind: 'story' | 'task' = 'story') => {
       const e = await activityEnv({ agents: gitAgents(), pipeline: storyPipeline(commitStorySpecs) as Pipeline });
       env = e;
@@ -262,7 +261,6 @@ describe('PRs in more than one repository', () => {
     label: 'factory',
   });
 
-  /** A branch of a "with" repository: with a commit, or at the tip of the default branch. */
   const withBranch = async (e: Env, repo: string, changed: boolean) => {
     await e.mirror.fetch(settings(repo));
     const head = changed
@@ -362,7 +360,6 @@ describe('openPullRequest after a push of a person and in a PR round', () => {
     return env;
   };
 
-  /** A person pushes one commit to the task branch on GitHub. */
   const foreignPush = (e: Env): string => {
     const clone = `${e.origin}-clone`;
     execFileSync('git', ['clone', '-q', '-b', 'factory/1', e.origin, clone]);

@@ -41,7 +41,6 @@ interface ServerDeps {
   env?: NodeJS.ProcessEnv;
 }
 
-/** It does not listen, so tests can call the routes with no network. */
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
   const { holder, store, temporal } = deps;
   const startConfig = holder.current();
@@ -65,10 +64,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   const visible = (user: User) => (repo: string) => can(user, 'view', repo, holder.current());
 
-  /**
-   * 400: bad ID. 404: no task, or no right to view it: the reply is the same, so nobody learns that the task exists.
-   * 403: the user can view the task but cannot do the action.
-   */
   const withTask =
     (action: Action, handler: (task: Task, req: FastifyRequest, reply: FastifyReply, user: User) => unknown) =>
     async (req: FastifyRequest, reply: FastifyReply) => {
@@ -95,7 +90,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     }),
   );
 
-  // The login mode "none" has one user: "you".
   const badBody = (reply: FastifyReply, error: z.ZodError) => {
     const issues = error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
     return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
@@ -133,7 +127,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   if (existsSync(startConfig.dashboardDir)) {
     await app.register(fastifyStatic, { root: startConfig.dashboardDir, wildcard: false });
-    // The dashboard is a single-page application. Unknown paths get index.html.
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'Not found.' });
       return reply.sendFile('index.html');

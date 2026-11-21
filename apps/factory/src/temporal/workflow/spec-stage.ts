@@ -10,7 +10,6 @@ export interface SpecStageOptions {
   mode: SpecMode;
   step?: ResolvedStep;
   instruction?: string | null;
-  /** The split check of a task already wrote the first plan version. */
   first?: SpecRun | null;
 }
 
@@ -18,7 +17,6 @@ export function formatMinutes(m: number): string {
   return m % 60 === 0 ? `${m / 60} h` : `${m} min`;
 }
 
-/** The plan of an epic uses the same review: the plan step writes a spec version. */
 export async function specStage(
   w: Runtime,
   options: SpecStageOptions,
@@ -35,7 +33,7 @@ export async function specStage(
     const r = given ?? (await runSpec(w, step, mode, instruction));
     given = null;
     const version = r.specVersion;
-    // A Mermaid error starts one more run automatically, one time for each version that a person did not see.
+    // why: A Mermaid error starts one more run automatically, one time for each version that a person did not see.
     if (r.mermaidErrors > 0 && !autoFix) {
       autoFix = true;
       mode = 'revise';
@@ -44,7 +42,7 @@ export async function specStage(
     autoFix = false;
     if (pipeline.specApproval === 'auto') return { version, by: 'auto', user: null };
     const questionsMode = pipeline.specApproval === 'questions';
-    // A version with a Mermaid error after the automatic run waits for a person.
+    // why: A version with a Mermaid error after the automatic run waits for a person.
     const clean = r.mermaidErrors === 0;
     if (questionsMode && clean && r.openQuestions === 0) return { version, by: 'no_questions', user: null };
 
@@ -65,9 +63,7 @@ export async function specStage(
     if (patched(SPEC_TRANSLATION_PATCH)) {
       try {
         await translateSpec({ taskId, version });
-      } catch {
-        // The activity writes the error in the log. The dashboard shows English.
-      }
+      } catch {}
     }
     const reviewed = () => rt.approved !== null || rt.changesRequested;
     if (timed && !(await waitFor(w, reviewed, timeoutMinutes * 60_000))) {

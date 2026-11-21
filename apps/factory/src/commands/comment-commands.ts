@@ -10,7 +10,6 @@ export interface CommentCommandsDeps {
 type NewCommentInput = Parameters<typeof checkNewComment>[0];
 type Author = { author: string; authorProvider?: string; authorSub?: string };
 
-/** The route computes these from the request: the service does not know HTTP, users, or rights. */
 export interface DeleteActor {
   loginOn: boolean;
   isAuthor: (author: { providerId: string; sub: string }) => boolean;

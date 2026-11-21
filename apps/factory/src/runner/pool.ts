@@ -12,7 +12,6 @@ export interface PoweredRunner {
   pollMs: number;
   startTimeoutMs: number;
   stopTimeoutMs: number;
-  /** The VM name for the eviction text. The default is the runner name. */
   vm?: string;
 }
 
@@ -26,7 +25,6 @@ interface PoolOptions {
 export interface Lease {
   runner: Runner;
   release(): Promise<void>;
-  /** Returns the eviction text when the VM of a powered runner does not run. Else null. */
   checkPower(): Promise<string | null>;
 }
 
@@ -48,7 +46,6 @@ interface Failure {
 
 const TIMEOUT = Symbol('timeout');
 
-/** A call to a booting VM can hang until the SSH timeout, so each call has the deadline of the bring-up. */
 function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(TIMEOUT), ms);
@@ -65,7 +62,6 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-/** Stage 1 has one factory process, so the slot count and the power state stay in memory. */
 export class RunnerPool {
   private readonly busy = new Map<string, number>();
   private readonly power = new Map<string, PowerEntry>();
@@ -125,7 +121,6 @@ export class RunnerPool {
     return this.powerState(r.name) === 'ready';
   }
 
-  /** Start or clear the idle timers so that each is set exactly when its runner is ready and unused. */
   private refreshIdle(): void {
     for (const r of this.runners) {
       const p = this.power.get(r.name);
@@ -183,9 +178,7 @@ export class RunnerPool {
   private async startVm(runner: Runner, p: PowerEntry): Promise<void> {
     const name = runner.name;
     try {
-      // Always await: the caller assigns p.bringUp after this call returns, so `finally` must not clear it synchronously.
       await p.stopFlow;
-      // A failed stop leaves the VM running and ready.
       if (p.state === 'ready') return;
       this.setState(name, p, 'starting');
       const deadline = Date.now() + p.startTimeoutMs;
@@ -231,10 +224,6 @@ export class RunnerPool {
     }
   }
 
-  /**
-   * onWait runs while the run waits, for example to send a heartbeat.
-   * With no accepted runner the call waits and does not throw: a reload can change the labels. onNoMatch tells when this state begins or ends.
-   */
   async acquire(
     signal: AbortSignal,
     onWait: () => void,
@@ -307,7 +296,6 @@ export class RunnerPool {
     try {
       await this.store.setRunnerBusy(runner.name, n);
     } catch (err) {
-      // Subtract from the current value: another acquire or release can run while the store call waits.
       this.busy.set(runner.name, this.count(runner.name) - 1);
       this.refreshIdle();
       throw err;

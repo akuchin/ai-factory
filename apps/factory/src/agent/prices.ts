@@ -1,9 +1,5 @@
 import { roundUsd } from './text';
 
-/**
- * Model prices in USD for 1 million tokens. Source: the Anthropic price list, 2026-11-03.
- * Only for an estimate during a run. Claude Code gives the exact cost at the end of the run.
- */
 interface ModelPrice {
   input: number;
   output: number;
@@ -15,11 +11,9 @@ const price = (input: number, output: number, cacheRead: number): ModelPrice => 
   input,
   output,
   cacheRead,
-  // A 5-minute cache write costs 1.25 times the input price.
   cacheWrite: input * 1.25,
 });
 
-/** The keys are model ID prefixes. The longest match wins. */
 const PRICES: Record<string, ModelPrice> = {
   'claude-fable-5-2': price(8, 40, 0.2),
   'claude-mythos-5-2': price(8, 40, 0.2),
@@ -49,7 +43,6 @@ export interface TokenCounts {
   cacheWrite: number;
 }
 
-/** 0 for an unknown model. */
 export function estimateCost(model: string | null, t: TokenCounts): number {
   const p = priceFor(model);
   if (!p) return 0;

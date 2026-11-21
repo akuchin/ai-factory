@@ -16,7 +16,6 @@ export interface NewRun {
   attempt: number;
   agent: string;
   modelTier: string;
-  /** The model name from factory.yaml. null: the default model of the agent. */
   model: string | null;
   issueSnapshot: unknown;
   logPath: string;
@@ -95,7 +94,6 @@ export class RunRepository {
     return rows.map((r) => r.log_path);
   }
 
-  /** At the start, the process runs no agent. Each "running" run belongs to a stopped process. */
   async markAllInterrupted(): Promise<string[]> {
     const { rows } = await this.pool.query<{ log_path: string }>(
       `update runs set state = 'interrupted', finished_at = now(), error = $1
@@ -158,7 +156,6 @@ export class RunRepository {
       usage: Usage;
       durationMs: number;
       evidence?: string;
-      /** Empty: the model of the start stays. */
       model?: string;
     },
   ): Promise<void> {

@@ -15,7 +15,6 @@ const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, 
 const author = { name: 'Test', email: 'test@example.com' };
 const CHECK: PipelineCheck = { script: 'true', source: '.ai-factory/check.sh', maxSeconds: 60 };
 
-/** An agent without prepareForCheck, like the agents of the gate tests. */
 class PlainAgent implements Agent {
   readonly id: string = 'check-only';
   readonly requiredRunnerType = 'docker' as const;
@@ -36,7 +35,6 @@ class PlainAgent implements Agent {
   }
 }
 
-/** A real container agent runs only the setup and the prepare script in prepareForCheck. */
 class CheckOnlyAgent extends PlainAgent {
   async prepareForCheck(input: AgentInput): Promise<AgentResult> {
     this.inputs.push(input);
@@ -78,7 +76,6 @@ describe('syncTaskBranch', () => {
     return { e, agent, checks, step: pipeline.code };
   }
 
-  /** A commit on the task branch in the mirror, from the base of the mirror. */
   async function taskCommit(e: Env, repo: string, path: string, content: string) {
     await e.mirror.fetch({ repo, auth: { kind: 'token', tokenEnv: 'TEST_GITHUB_TOKEN' } });
     return e.mirror.commitFile(repo, {
@@ -91,7 +88,6 @@ describe('syncTaskBranch', () => {
     });
   }
 
-  /** A new commit of the default branch on GitHub (the origin). */
   function baseCommit(origin: string, path: string, content: string) {
     work = work ?? mkdtempSync(join(tmpdir(), 'sync-work-'));
     const dir = join(work, String(Math.random()).slice(2));

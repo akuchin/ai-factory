@@ -47,18 +47,17 @@ export type StepExtras = {
 export function agentStep(step: ResolvedStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
   return proxyActivities<Activities>({
-    // The agent stops itself at maxSeconds. This timeout is the last guard.
+    // why: The agent stops itself at maxSeconds. This timeout is the last guard.
     startToCloseTimeout: `${step.maxSeconds + checkSeconds + 600} seconds`,
-    // A lost worker shows as a missing heartbeat. Temporal then starts the step again.
+    // why: A lost worker shows as a missing heartbeat. Temporal then starts the step again.
     heartbeatTimeout: HEARTBEAT_TIMEOUT,
-    // The workflow waits until the run reports that it stopped. The log then ends correctly.
+    // why: The workflow waits until the run reports that it stopped. The log then ends correctly.
     cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
-    // Retries are only for infrastructure errors. An agent failure is a result, not an error.
+    // why: Retries are only for infrastructure errors. An agent failure is a result, not an error.
     retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },
   }).runAgentStep;
 }
 
-/** The sync can run the check-only run: the same timeouts as a code step with a check. */
 export function syncActivity(step: ResolvedStep, check: Pipeline['check']) {
   return proxyActivities<Activities>({
     startToCloseTimeout: `${step.maxSeconds + (check?.maxSeconds ?? 0) + 600} seconds`,
@@ -87,7 +86,6 @@ export function inputFor(c: Parameters<typeof baseInput>[0], extras: StepExtras)
   }
 }
 
-/** The signals and the state that a task and an epic share. */
 export function createRuntime(taskId: number) {
   const rt = {
     stopRequested: false,
@@ -118,7 +116,7 @@ export function createRuntime(taskId: number) {
     rt.running?.cancel();
   });
   setHandler(approveSpecSignal, ({ version, user }) => {
-    // The workflow ignores an approval of another version, for example from a page that was open during a revision.
+    // why: The workflow ignores an approval of another version, for example from a page that was open during a revision.
     if (rt.current.state === 'spec_review' && version === rt.reviewVersion) {
       rt.approved = version;
       rt.approvedUser = user ?? null;
@@ -133,7 +131,7 @@ export function createRuntime(taskId: number) {
       rt.prEvent = e;
       return;
     }
-    // A merge or a close that came first wins. Two reviews before the next poll go to one PR round.
+    // why: A merge or a close that came first wins. Two reviews before the next poll go to one PR round.
     const fresh = e.reviewIds.filter((id) => id > rt.lastReviewId);
     const pending = rt.prEvent?.kind === 'review' ? rt.prEvent.reviewIds : [];
     if (fresh.length && (rt.prEvent === null || rt.prEvent.kind === 'review')) {
@@ -142,7 +140,7 @@ export function createRuntime(taskId: number) {
   });
   setHandler(resolveConflictSignal, ({ source }) => {
     if (rt.current.state !== 'pr_ready') return;
-    // A later poller request must not hide the click of a person.
+    // why: A later poller request must not hide the click of a person.
     if (rt.conflictRequest !== 'person') rt.conflictRequest = source;
   });
 
@@ -162,7 +160,6 @@ export async function setState(
   await act.recordState({ taskId, state, step, round: rt.round, ...extra });
 }
 
-/** Returns false after the timeout. */
 export async function waitFor(w: Runtime, fn: () => boolean, timeoutMs?: number): Promise<boolean> {
   const { rt } = w;
   const done =
@@ -173,7 +170,6 @@ export async function waitFor(w: Runtime, fn: () => boolean, timeoutMs?: number)
   return done;
 }
 
-// TypeScript narrows the field to null in the callers: the signal handler sets it.
 export const takePrEvent = (w: Runtime) => w.rt.prEvent;
 
 export async function waitRetry(w: Runtime): Promise<void> {
@@ -187,7 +183,6 @@ export async function failUntilRetry(w: Runtime, stage: string, error: string): 
   await waitRetry(w);
 }
 
-/** A code run with the outcome "blocked" is a result, not a failure. */
 export async function phase(w: Runtime, steps: ResolvedStep[], extras: StepExtras = {}): Promise<StepResult[]> {
   const { rt, taskId } = w;
   const first = steps[0];
@@ -199,7 +194,7 @@ export async function phase(w: Runtime, steps: ResolvedStep[], extras: StepExtra
       await setState(w, 'stopped', stepName, { error: 'Stopped by a person.' });
     } else {
       await setState(w, first.state, stepName);
-      // A signal during setState finds no running scope. Check the flags before the agent starts.
+      // why: A signal during setState finds no running scope. Check the flags before the agent starts.
       if (rt.cancelRequested) throw new TaskCancelled();
       if (rt.stopRequested) continue;
       const scope = new CancellationScope();
@@ -240,7 +235,6 @@ export async function phase(w: Runtime, steps: ResolvedStep[], extras: StepExtra
   }
 }
 
-/** The stored result has no role field. The typed run functions below cast it: the step that they start has the role. */
 async function runOne(w: Runtime, step: ResolvedStep, extras: StepExtras = {}): Promise<StepResult> {
   const [r] = await phase(w, [step], extras);
   if (!r) throw new Error(`The step ${step.name} returned no result.`);

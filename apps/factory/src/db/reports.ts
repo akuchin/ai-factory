@@ -10,7 +10,6 @@ export class ReportRepository {
     readonly _changes: Changes,
   ) {}
 
-  /** An event is a state change, a merge, or a close of the PR. A spec that waits now is also an event. */
   async flowFacts(
     repos: string[] | null,
     from: Date,

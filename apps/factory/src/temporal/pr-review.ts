@@ -4,7 +4,6 @@ import { log } from '../util';
 import { type Deps, repoOf, requireTask } from './deps';
 import type { SyncTaskResult } from './sync';
 
-/** A review that the poller found and GitHub does not show now. */
 export const UNKNOWN_AUTHOR = 'unknown';
 
 export function prTestCases(input: PrReviewInput): PrTestCase[] {
@@ -19,7 +18,6 @@ export async function startPrRound(
 ): Promise<{ reviewers: string[]; comments: number; override: PrRouteOverride | null; conflictMark: boolean }> {
   const task = await requireTask(store, input.taskId);
   const round = await pullRequests.round(repoOf(config, task.repo), task, input.reviewIds);
-  // The poller found the reviews. If GitHub does not show them now, the IDs still mark them as taken.
   const known = new Set(round.reviews.map((r) => r.id));
   for (const id of input.reviewIds) {
     if (!known.has(id)) round.reviews.push({ id, author: UNKNOWN_AUTHOR, body: '', url: null, submittedAt: null });

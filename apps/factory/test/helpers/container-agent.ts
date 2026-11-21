@@ -15,7 +15,6 @@ export function dockerReady(): boolean {
   }
 }
 
-/** The script goes in as base64, so no quote or newline in it can break the Dockerfile line. */
 export function buildFakeCliImage(name: string, script: string): string {
   const tag = `factory/agent-test-${name}:1`;
   const b64 = Buffer.from(script).toString('base64');
@@ -26,7 +25,6 @@ export function buildFakeCliImage(name: string, script: string): string {
   return tag;
 }
 
-/** `dir` is the folder of the new repository. */
 export function makeOrigin(dir: string, files: Record<string, string>, branch = 'main'): string {
   const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
   execFileSync('git', ['init', '-q', '-b', branch, dir]);

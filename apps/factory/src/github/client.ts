@@ -3,7 +3,6 @@ import type { IssueSnapshot } from '../domain/issue';
 import type { IssueRef } from '../domain/task';
 import type { PrReview, PullRequestEnd, RepoSettings, ReviewThread } from './github';
 
-/** The result of a diagnostic call: the data, or the HTTP status and the message of the failure. */
 export type Probe<T> = { ok: true; value: T } | { ok: false; status: number | undefined; message: string };
 
 type RepoRef = { repo: string; auth: GitHubAuth };
@@ -39,7 +38,6 @@ export interface GitHubClient {
     o: { base: string; head: string; message: string },
   ): Promise<{ result: 'merged' | 'nothing'; sha: string | null } | { result: 'conflict'; reason: string }>;
 
-  // The calls of the repository diagnostics (repo-checker.ts). They return data, not UI texts.
   missingEnv(auth: GitHubAuth): string | null;
   probeUser(r: RepoRef): Promise<Probe<{ login: string }>>;
   probeApp(auth: Extract<GitHubAuth, { kind: 'app' }>): Promise<Probe<{ slug: string }>>;
@@ -47,7 +45,6 @@ export interface GitHubClient {
     repo: string,
     auth: Extract<GitHubAuth, { kind: 'app' }>,
   ): Promise<Probe<{ permissions: Record<string, string> }>>;
-  /** `push` is undefined when GitHub gives no permissions of the repository. */
   probeRepository(
     r: RepoRef,
     o?: { readIssues?: boolean },

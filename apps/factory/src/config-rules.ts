@@ -33,7 +33,6 @@ export function agentErrors(config: {
 export function environmentErrors(data: FileConfig): ConfigError[] {
   const errors: ConfigError[] = [];
   const fail = (key: string, message: string) => void errors.push({ key, message });
-  // The variables of the factory itself must not change in the container.
   const reserved = new Set([
     'HOME',
     'PATH',
@@ -146,8 +145,6 @@ export function resolveRepositories(data: FileConfig): {
 
 export function placeErrors(repositories: { index: number; repo: RepoConfig }[]): ConfigError[] {
   const errors: ConfigError[] = [];
-  // The task branch is factory/<issue> in each repository of the task. Two places of one repository give
-  // two tasks with the same branch, for example issue 5 of the main repository and issue 5 of the other one.
   const places = new Map<string, string>();
   for (const { index, repo: r } of repositories) {
     for (const [name, where] of [
@@ -198,7 +195,6 @@ export function processSettings(
 export function secretEnvNames(data: FileConfig, repositories: RepoConfig[], sessionKey: string | null): string[] {
   return [
     ...new Set([
-      // The App ID is not a secret. A short number in the hidden list would hide parts of the log.
       ...repositories
         .flatMap((r) => [r.auth, ...r.with.map((w) => w.auth)])
         .map((a) => (a.kind === 'token' ? a.tokenEnv : a.privateKeyEnv)),

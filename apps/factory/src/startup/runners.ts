@@ -34,7 +34,6 @@ function createPowered(config: Config): Map<string, PoweredRunner> {
   return power;
 }
 
-// A VM that does not run would make each SSH call wait for a timeout.
 async function readVmStates(power: Map<string, PoweredRunner>): Promise<Map<string, PowerState>> {
   const vmState = new Map<string, PowerState>();
   for (const [name, p] of power) {
@@ -74,7 +73,6 @@ export async function startRunners(o: { config: Config; holder: ConfigHolder; st
   await store.syncRunners(
     runners.map((r) => ({ name: r.name, type: r.type, host: r.host, slots: r.slots, power: startPower(r.name) })),
   );
-  // pg.Pool runs two queries on two connections, so unchained writes could commit in the wrong order.
   let powerWrites: Promise<void> = Promise.resolve();
   const pool = new RunnerPool(runners, store, {
     labels: labelsOf(config),

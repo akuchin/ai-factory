@@ -21,7 +21,6 @@ export interface ChangeHubOptions {
   maxDelayMs?: number;
 }
 
-/** One Postgres LISTEN connection for all board streams. */
 export class ChangeHub {
   private readonly clients = new Set<(m: StreamMessage) => void>();
   private conn: ListenClient | null = null;

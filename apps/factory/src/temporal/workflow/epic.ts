@@ -55,13 +55,8 @@ interface EpicState {
   lastNote: string;
 }
 
-// TypeScript narrows the field to null in the callers: the signal handler sets it.
 const takeAction = (st: EpicState) => st.action;
 
-/**
- * An epic: the plan step and its review, then the stories as child workflows on the epic branch, then one PR from
- * the epic branch to the default branch. See "Epics" in docs/DECISIONS.md.
- */
 export async function epicWorkflow(input: TaskWorkflowInput): Promise<EpicWorkflowResult> {
   const w = createRuntime(input.taskId);
   try {
@@ -79,13 +74,11 @@ async function launch(st: EpicState, key: string): Promise<void> {
   const ref = st.refs.get(key);
   if (!ref) throw new Error(`The story ${key} has no task.`);
   st.running.add(key);
-  // The name, not the function: task.ts imports this file for the auto split.
+  // why: The name, not the function: task.ts imports this file for the auto split.
   const child = await startChild<typeof taskWorkflow>('taskWorkflow', {
     workflowId: ref.workflowId,
     args: [{ taskId: ref.taskId, story: true }],
-    // A person can cancel the epic and keep the stories, or the other way round. The epic signals a cancel itself.
     parentClosePolicy: ParentClosePolicy.ABANDON,
-    // "restart" starts a new workflow of a story that ended.
     workflowIdReusePolicy: WorkflowIdReusePolicy.ALLOW_DUPLICATE,
   });
   child.result().then(
@@ -94,7 +87,6 @@ async function launch(st: EpicState, key: string): Promise<void> {
   );
 }
 
-/** Until the story merges. A story that ends with no merge waits for "restart" or "skip". */
 async function runStory(st: EpicState, key: string, note: string): Promise<'merged' | 'skipped'> {
   const { w } = st;
   await launch(st, key);
@@ -124,7 +116,6 @@ async function applyPlan(st: EpicState, version: number, user: ApprovalUser | nu
   for (const s of started.stories) st.refs.set(s.key, s);
 }
 
-/** The action of a person on a story, on the sync, or on the plan. */
 async function applyAction(st: EpicState, a: EpicActionMessage | null): Promise<void> {
   const { w, taskId, blocked, running, done, startedKeys, refs } = st;
   if (a?.action === 'skip' && refs.has(a.key) && !running.has(a.key) && !done.has(a.key)) {
@@ -167,11 +158,9 @@ async function syncEpicBranch(st: EpicState): Promise<void> {
   }
 }
 
-/** One pass of the story loop after the action. */
 async function scheduleStories(st: EpicState): Promise<'break' | 'continue' | 'wait'> {
   const { w, plan, done, running, blocked } = st;
   const total = plan.stories.length;
-  // The final PR goes to the default branch: the epic branch takes its new commits first.
   if (plan.stories.every((s) => done.has(s.key)) && running.size === 0 && !blocked.has('sync')) {
     if (!st.syncNeeded || !patched(EPIC_FINAL_SYNC_PATCH)) return 'break';
     st.syncNeeded = false;
@@ -206,7 +195,7 @@ async function scheduleStories(st: EpicState): Promise<'break' | 'continue' | 'w
       await setState(w, 'epic_blocked', [...blocked.keys()][0] ?? null, { error });
     }
   } else if (running.size === 0) {
-    // Each story that did not start waits for a story that is not done. This happens only after a "replan"
+    // why: Each story that did not start waits for a story that is not done. This happens only after a "replan"
     // that removed a dependency of a running story.
     blocked.set('plan', 'No story can start: each remaining story depends on a story that is not in the plan.');
     return 'continue';
@@ -244,7 +233,6 @@ async function runStories(st: EpicState): Promise<void> {
   }
 }
 
-/** The final PR of the epic and its PR rounds. A review of the PR starts a fix story. */
 async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
   const { w, taskId, pipeline } = st;
   const { rt } = w;
@@ -255,7 +243,6 @@ async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
       if (next.end === 'merged') await act.cleanupEpic({ taskId });
       return { merged: next.end === 'merged', stories: st.plan.stories.length };
     }
-    // An epic waits with no conflict round, so this does not occur.
     if ('conflict' in next) continue;
     await nextPrRound(w, pipeline, next.reviewIds);
     const prRound = rt.prRound;
@@ -268,7 +255,6 @@ async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
   }
 }
 
-/** `first`: the plan run of the split check of a task. null: the epic starts with a new plan run. */
 export async function runEpic(
   w: Runtime,
   taskId: number,

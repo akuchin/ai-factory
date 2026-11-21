@@ -1,4 +1,3 @@
-/** The tests skip if Docker or the agent base image is not available ("pnpm images" builds it). */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -171,7 +170,6 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       { source: 'review', severity: 'info', title: 'Odd' },
     ]);
     expect(result.checkpoint).toBeNull();
-    // The diff on stderr shows that the container has the task branch with the commits of the code step.
     expect(events.some((e) => e.type === 'log' && e.text.includes('hello.txt'))).toBe(true);
   }, 120_000);
 
@@ -182,7 +180,6 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(result.outcome).toBe('succeeded');
     expect(events.some((e) => e.type === 'log' && e.text.includes('Repository ready in /work/repo/tools'))).toBe(true);
 
-    // The main repository does not take the files of the checkout.
     const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
     const mainFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/main...${head}`], {
       cwd: mirror.path(repoSettings.repo),

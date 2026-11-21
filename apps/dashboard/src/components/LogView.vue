@@ -16,8 +16,6 @@ const status = ref<Status>('connecting');
 const follow = ref(true);
 const box = ref<HTMLElement | null>(null);
 let source: EventSource | null = null;
-// The server sends the full log at the connect and then bursts of events. Each SSE message is a separate task,
-// so a render for each message renders all lines again for each event of a burst.
 let queue: RunEvent[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -52,7 +50,6 @@ function connect(runId: string) {
   events.value = [];
   hidden.value = 0;
   status.value = 'connecting';
-  // EventSource sends Last-Event-ID after a lost connection. The server continues from there.
   source = new EventSource(`/api/runs/${runId}/events`);
   source.onopen = () => (status.value = 'live');
   source.onmessage = (e) => {

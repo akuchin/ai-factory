@@ -4,7 +4,6 @@ import { iso } from '../util';
 import { firstRow } from './sql';
 import type { Changes } from './changes';
 
-/** A comment with its login identity. The identity stays on the server. */
 export type StoredComment = SpecCommentDto & { identity: { providerId: string; sub: string } | null };
 
 export interface SpecCommentRow {
@@ -92,7 +91,6 @@ export class CommentRepository {
     return dto;
   }
 
-  /** The condition makes a repeat of the update harmless: an activity can run again. */
   async setCommentTranslation(taskId: number, id: number, body: string): Promise<boolean> {
     const { rowCount } = await this.pool.query(
       `update spec_comments set body = $3, translated = true, updated_at = now()
@@ -103,7 +101,6 @@ export class CommentRepository {
     return !!rowCount;
   }
 
-  /** `undefined`: no such comment. `null`: an old or automatic comment with no identity. */
   async commentAuthor(taskId: number, id: number): Promise<{ providerId: string; sub: string } | null | undefined> {
     const { rows } = await this.pool.query<{ author_provider: string | null; author_sub: string | null }>(
       'select author_provider, author_sub from spec_comments where task_id = $1 and id = $2',
@@ -152,7 +149,6 @@ export class CommentRepository {
   }
 
   async applyReplies(runId: string, version: number, replies: Map<number, string>): Promise<void> {
-    // One statement: PostgreSQL applies it fully or not at all.
     await this.pool.query(
       `update spec_comments c
        set state = 'answered',

@@ -24,19 +24,16 @@ import { checkMermaid } from '../pipeline/mermaid';
 import { errorMessage } from '../util';
 import { baseOf, type CheckResult, dec, type Deps, enc } from './deps';
 
-/** In characters. A GitHub PR body has a limit of 65536 characters. */
 const EVIDENCE_MAX = 20_000;
 
 export interface SavedResult {
   findings: Finding[];
   specVersion: number | undefined;
   mermaidErrors: MermaidError[];
-  /** null: the questions file is missing or not correct. */
   questions: SpecQuestion[] | null;
   prRoute?: PrRoute;
 }
 
-/** A blocked code run keeps its commits: the person decides about the spec later. */
 export const keepsWork = (result: AgentResult) => result.outcome === 'succeeded' || result.outcome === 'blocked';
 
 function protectedFinding(bad: string[]): Finding {
@@ -68,10 +65,8 @@ export async function persistResult(
     result: AgentResult;
     checkResult: CheckResult | null;
     baseSha: string | null;
-    /** The PR round of a code run with the PR review. */
     prReviewRound?: number | null;
     prRound?: number;
-    /** The plan of a split check with one story is not saved: the task stays a task and writes its spec. */
     splitCheck?: boolean;
     emit: Emit;
   },
@@ -92,7 +87,6 @@ export async function persistResult(
   const oneStory = p.splitCheck && (result.plan?.stories.length ?? 0) <= 1;
   if (oneStory) emit('factory', { type: 'log', level: 'info', text: 'The plan has one story. The task stays a task.' });
   if (result.outcome === 'succeeded' && writesSpec(step.role) && specFile && !oneStory) {
-    // The plan has no open questions: a person always reviews it.
     const questionsFile = step.role === 'plan' ? enc.encode('[]') : result.outputs['out/questions.json'];
     saved = await saveSpecOutput(deps, {
       taskId: task.id,
@@ -124,7 +118,6 @@ export async function persistResult(
   return { findings, ...saved };
 }
 
-/** A remark that the triage did not classify gets the kind "code": a fix round is the route of the rounds before the triage. */
 async function saveTriage(
   { store }: Deps,
   taskId: number,
@@ -175,7 +168,6 @@ async function saveTriage(
   return route;
 }
 
-/** Returns the changed protected files. */
 async function importBranches(
   { mirror, store }: Deps,
   task: Task,
@@ -260,7 +252,6 @@ async function saveSpecOutput(
   return { specVersion, mermaidErrors, questions };
 }
 
-/** The evidence goes to the PR, so the log rules for secrets apply to it too. */
 export function readEvidence({ redactor }: Deps, result: AgentResult, role: PipelineStep['role']): string | undefined {
   const file = role === 'code' || role === 'qa' ? result.outputs['out/evidence.md'] : undefined;
   if (!file) return undefined;

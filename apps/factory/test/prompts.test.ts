@@ -2,15 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AGENT_OUTPUTS, SCRIPT_OUTPUTS } from '../src/agent/contract';
 import { agentInputs, inputBundle } from '../src/agent/inputs';
-import type { AgentInput, RepositoryInput } from '../src/agent/types';
+import type { AgentInput, RepositoryInput, SpecAgentInput } from '../src/agent/types';
 import { checkTemplate, parseTemplate, PromptService } from '../src/prompts/service';
 import { FilePromptSource, promptFile, type PromptSource } from '../src/prompts/source';
 import { type PromptContext, varsTable } from '../src/prompts/vars';
 
-/**
- * A change of a prompt file changes a snapshot.
- * Examine the snapshot diff, then update the snapshots with "vitest run -u".
- */
 const prompts = await PromptService.create();
 const render = (c: PromptContext): string => prompts.render(c).text;
 
@@ -255,7 +251,7 @@ describe('prompt templates', () => {
     const inputs = agentInputs(inputBundle(input, repo));
     expect(inputs).toHaveLength(10);
     for (const role of ['spec', 'code', 'review', 'qa', 'triage'] as const) {
-      expect(() => render({ ...base, role, inputs, specBase: input.specBase })).not.toThrow();
+      expect(() => render({ ...base, role, inputs, specBase: (input as SpecAgentInput).specBase })).not.toThrow();
     }
   });
 

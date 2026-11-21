@@ -17,7 +17,6 @@ interface Fn {
   lines: number;
 }
 
-// TypeScript 7 has no JavaScript compiler API. This is its unstable API: it starts the native compiler.
 const api = new API({ cwd: resolve(__dirname, '..') });
 afterAll(() => api.close());
 
