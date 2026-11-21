@@ -7,13 +7,16 @@ export interface Kpi {
   to?: string;
 }
 
-defineProps<{ tiles: Kpi[] }>();
+defineProps<{ tiles: Kpi[]; columns?: 4 }>();
 </script>
 
 <template>
-  <UCard :ui="{ body: 'p-0 sm:p-0' }">
-    <div class="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-px bg-(--ui-border)">
-      <div v-for="t in tiles" :key="t.label" class="flex flex-col gap-0.5 bg-default px-3.5 py-3">
+  <UCard :ui="{ root: 'overflow-hidden', body: 'p-0 sm:p-0' }">
+    <div
+      class="-me-px -mb-px grid"
+      :class="columns === 4 ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-[repeat(auto-fit,minmax(150px,1fr))]'"
+    >
+      <div v-for="t in tiles" :key="t.label" class="flex flex-col gap-0.5 border-e border-b border-default px-3.5 py-3">
         <div class="text-xs font-semibold text-muted">{{ t.label }}</div>
         <div class="text-[22px] font-semibold tabular-nums" :class="{ 'text-warning': t.warn }">{{ t.value }}</div>
         <RouterLink v-if="t.sub && t.to" :to="t.to" class="text-xs text-primary hover:underline">{{

@@ -267,7 +267,7 @@ function costTiles(r: FlowReportDto): Kpi[] {
           changes".</span
         >
       </div>
-      <KpiStrip :tiles="automationTiles(report)" />
+      <KpiStrip :tiles="automationTiles(report)" :columns="4" />
     </section>
 
     <section class="mb-7 flex flex-col gap-2.5">
@@ -278,7 +278,7 @@ function costTiles(r: FlowReportDto): Kpi[] {
           task is not rework.</span
         >
       </div>
-      <KpiStrip :tiles="specTiles(report)" />
+      <KpiStrip :tiles="specTiles(report)" :columns="4" />
     </section>
 
     <section class="mb-7 flex flex-col gap-2.5">
