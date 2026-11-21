@@ -24,9 +24,10 @@ export default defineConfig({
           error: 'red',
           info: 'indigo',
         },
-        // Dark short tooltips. A long text wraps, so the Board shows a full title or error in it.
         // The tabs start at the left edge, as the rest of the page. The default centres them.
         tabs: { slots: { root: 'items-start' } },
+        // The default cells (16px padding) made a table with 6 columns wider than the main column of the task page.
+        table: { slots: { th: 'px-3 py-2.5 whitespace-nowrap', td: 'px-3 py-2.5' } },
         // The GitHub theme (github: variant in style.css) has the radii of Primer: 6px for a box, 12px for an
         // overlay, a pill for a label. A box has a border, not the ring of Nuxt UI: Chrome loses the straight edges of
         // a 1px box-shadow with rounded corners when the box has fractional coordinates and the screen has a scale
@@ -38,6 +39,7 @@ export default defineConfig({
         modal: { slots: { content: `github:rounded-xl ${GITHUB_BORDER}` } },
         dropdownMenu: { slots: { content: `github:rounded-xl ${GITHUB_BORDER}` } },
         popover: { slots: { content: `github:rounded-xl ${GITHUB_BORDER}` } },
+        // Dark short tooltips. A long text wraps, so the Board shows a full title or error in it.
         tooltip: {
           slots: {
             content:

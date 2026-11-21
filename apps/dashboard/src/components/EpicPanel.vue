@@ -38,7 +38,7 @@ const isPending = (action: EpicAction, key?: string) =>
 
 const COLUMNS: TableColumn<EpicStoryDto>[] = [
   { accessorKey: 'key', header: 'Story' },
-  { accessorKey: 'title', header: 'Title' },
+  { accessorKey: 'title', header: 'Title', meta: { class: { td: 'whitespace-normal min-w-48' } } },
   { id: 'dependsOn', header: 'Depends on' },
   { id: 'state', header: 'State' },
   { id: 'pr', header: 'Pull request' },
