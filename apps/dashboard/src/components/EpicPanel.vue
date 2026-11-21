@@ -10,6 +10,7 @@ import { type EpicAction, depDone, endedWithoutMerge, epicProgress, syncBlocked,
 import { cost } from '../format';
 import MarkdownBlock from './MarkdownBlock.vue';
 import StateBadge from './StateBadge.vue';
+import StoryLink from './StoryLink.vue';
 
 const props = defineProps<{ task: TaskDetailDto; epic: EpicDto }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -43,7 +44,7 @@ const COLUMNS: TableColumn<EpicStoryDto>[] = [
   { accessorKey: 'title', header: 'Title', meta: { class: { td: 'whitespace-normal min-w-48' } } },
   { id: 'dependsOn', header: 'Depends on', meta: { class: { td: 'whitespace-normal min-w-32' } } },
   { id: 'state', header: 'State' },
-  { id: 'pr', header: 'Pull request' },
+  { id: 'pr', header: '', meta: { class: { th: 'w-px', td: 'w-px px-1 text-center' } } },
   { id: 'cost', header: 'Cost', meta: { class: { th: 'text-right', td: 'text-right tabular-nums' } } },
 ];
 const storyColumns = computed<TableColumn<EpicStoryDto>[]>(() =>
@@ -147,20 +148,7 @@ async function send() {
             </div>
           </template>
         </template>
-        <template #pr-cell="{ row: { original: s } }">
-          <a v-if="s.prUrl" :href="s.prUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
-            >#{{ s.prNumber }} ↗</a
-          >
-          <a
-            v-else-if="s.mergedSha"
-            :href="`https://github.com/${task.repo}/commit/${s.mergedSha}`"
-            target="_blank"
-            rel="noopener"
-            class="text-primary hover:underline"
-            ><code>{{ s.mergedSha.slice(0, 7) }}</code> ↗</a
-          >
-          <span v-else class="text-muted">—</span>
-        </template>
+        <template #pr-cell="{ row: { original: s } }"><StoryLink :story="s" :repo="task.repo" /></template>
         <template #cost-cell="{ row: { original: s } }">{{ s.costUsd ? cost(s.costUsd) : '—' }}</template>
         <template #actions-cell="{ row: { original: s } }">
           <div v-if="decides(s)" class="inline-flex gap-1.5">
@@ -205,20 +193,7 @@ async function send() {
           <StateBadge v-if="s.state" :state="s.state" />
           <span v-else class="text-muted">waiting</span>
         </template>
-        <template #pr-cell="{ row: { original: s } }">
-          <a v-if="s.prUrl" :href="s.prUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
-            >#{{ s.prNumber }} ↗</a
-          >
-          <a
-            v-else-if="s.mergedSha"
-            :href="`https://github.com/${task.repo}/commit/${s.mergedSha}`"
-            target="_blank"
-            rel="noopener"
-            class="text-primary hover:underline"
-            ><code>{{ s.mergedSha.slice(0, 7) }}</code> ↗</a
-          >
-          <span v-else class="text-muted">—</span>
-        </template>
+        <template #pr-cell="{ row: { original: s } }"><StoryLink :story="s" :repo="task.repo" /></template>
         <template #cost-cell="{ row: { original: s } }">{{ s.costUsd ? cost(s.costUsd) : '—' }}</template>
       </UTable>
     </template>
