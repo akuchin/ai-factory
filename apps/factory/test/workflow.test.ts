@@ -20,8 +20,8 @@ import {
   resolveProblemSignal,
   retrySignal,
   stopSignal,
-  taskWorkflow,
-} from '../src/temporal/workflows';
+} from '../src/temporal/signals';
+import { taskWorkflow } from '../src/temporal/workflows';
 import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
 
 type Behavior = (input: StepInput, call: number) => Promise<StepResult> | StepResult;

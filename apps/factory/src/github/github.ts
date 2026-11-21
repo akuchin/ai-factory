@@ -1,22 +1,20 @@
 import { Octokit } from '@octokit/rest';
-import { type RepoCheck, TASK_STATE_INFO } from '@ai-factory/shared';
 import type { IssueSnapshot } from '../domain/issue';
 import type { IssueRef } from '../domain/task';
-import { envNotSetMessage } from '../env';
-import { errorMessage } from '../util';
+import { isFactoryBranch } from '../domain/branches';
+import { staleStatusLabels, statusLabelColor } from '../domain/status-labels';
+import { errorMessage, httpStatus } from '../util';
 import { type GitHubAuth, GitHubTokens } from './auth';
+import type { GitHubClient, Probe } from './client';
 import { fetchWithTimeout } from './fetch';
 
-const DEFAULT_LABEL_COLOR = 'c5def5';
+type RepoRef = { repo: string; auth: GitHubAuth };
 
 export interface RepoSettings {
   repo: string;
   auth: GitHubAuth;
   label: string;
 }
-
-/** The label "factory" that starts a task is not in this list. */
-export const STATUS_LABELS = [...new Set(Object.values(TASK_STATE_INFO).map((s) => s.label))];
 
 /**
  * The only write requests that the factory can send. The branch push goes through Git, not through this client.
@@ -130,7 +128,7 @@ export interface PullRequestEnd {
  * With write=false the factory sends only GET requests.
  * With write=true it can also send the requests in ALLOWED_WRITES and no others.
  */
-export class GitHubClient {
+export class OctokitGitHubClient implements GitHubClient {
   private readonly clients = new Map<string, Octokit>();
 
   private readonly writeSetting: () => boolean;
@@ -144,7 +142,7 @@ export class GitHubClient {
 
   /** A view for one task: its own octokit cache, the same tokens, and a write value that does not change. */
   withWrite(write: boolean): GitHubClient {
-    return new GitHubClient(write, this.tokens);
+    return new OctokitGitHubClient(write, this.tokens);
   }
 
   get write(): boolean {
@@ -311,7 +309,7 @@ export class GitHubClient {
     const where = { ...this.split(r.repo), issue_number: issueNumber };
     const { data: current } = await gh.issues.get(where);
     const names = current.labels.map((l) => (typeof l === 'string' ? l : (l.name ?? '')));
-    for (const old of names.filter((n) => n !== label && STATUS_LABELS.includes(n))) {
+    for (const old of staleStatusLabels(names, label)) {
       await gh.issues.removeLabel({ ...where, name: old }).catch((err) => {
         if (httpStatus(err) !== 404) throw err;
       });
@@ -327,7 +325,7 @@ export class GitHubClient {
   }
 
   private async ensureLabel(r: RepoSettings, name: string): Promise<void> {
-    const color = Object.values(TASK_STATE_INFO).find((i) => i.label === name)?.color ?? DEFAULT_LABEL_COLOR;
+    const color = statusLabelColor(name);
     await this.client(r)
       .issues.createLabel({ ...this.split(r.repo), name, color, description: 'Status of the AI Factory task' })
       .catch((err) => {
@@ -400,7 +398,7 @@ export class GitHubClient {
 
   /** A branch that does not exist is not an error. */
   async deleteBranch(r: RepoSettings, branch: string): Promise<void> {
-    if (!branch.startsWith('factory/')) throw new Error(`The factory deletes only its own branches, not ${branch}.`);
+    if (!isFactoryBranch(branch)) throw new Error(`The factory deletes only its own branches, not ${branch}.`);
     try {
       await this.client(r).git.deleteRef({ ...this.split(r.repo), ref: `heads/${branch}` });
     } catch (err) {
@@ -429,215 +427,60 @@ export class GitHubClient {
     }
   }
 
-  /** validatePipeline returns an error text, or null when pipeline.yaml is correct. */
-  async check(
-    r: RepoSettings,
-    validatePipeline?: (text: string, read: (path: string) => Promise<string | null>) => Promise<string | null>,
-    withRepos: { repo: string; auth: GitHubAuth }[] = [],
-  ): Promise<RepoCheck[]> {
-    const app = r.auth.kind === 'app';
-    const checks: RepoCheck[] = [
-      { id: 'token_valid', title: app ? 'The App key is valid' : 'The token is valid', status: 'unknown', detail: '' },
-      {
-        id: 'token_access',
-        title: app ? 'The App is installed on the repository' : 'The token has access to the repository',
-        status: 'unknown',
-        detail: '',
-      },
-      { id: 'label_exists', title: `The label "${r.label}" exists`, status: 'unknown', detail: '' },
-      { id: 'config_folder', title: 'The .ai-factory/ folder and pipeline.yaml', status: 'unknown', detail: '' },
-    ];
-    const [valid, access, label, folder] = checks as [RepoCheck, RepoCheck, RepoCheck, RepoCheck];
-
-    const missing = this.tokens.missingEnv(r.auth);
-    if (missing) {
-      valid.status = 'fail';
-      valid.detail = envNotSetMessage(missing);
-      return checks;
-    }
-    const gh = this.client(r);
-    const { owner, repo } = this.split(r.repo);
-
-    if (r.auth.kind === 'app') {
-      if (!(await this.checkApp(r.repo, r.auth, valid, access))) return checks;
-    } else {
-      try {
-        const res = await gh.users.getAuthenticated();
-        valid.status = 'ok';
-        valid.detail = `Token of ${res.data.login}.`;
-      } catch (err) {
-        const status = httpStatus(err);
-        if (status === 401) {
-          valid.status = 'fail';
-          valid.detail = 'GitHub refused the token (401).';
-          return checks;
-        }
-        // Some tokens cannot read /user. The next check shows if the token works.
-        valid.status = status === 403 ? 'ok' : 'fail';
-        valid.detail = status === 403 ? 'The token works, but it cannot read the user.' : errorMessage(err);
-      }
-    }
-
-    try {
-      const { data } = await gh.repos.get({ owner, repo });
-      await gh.issues.listForRepo({ owner, repo, per_page: 1 });
-      // checkApp can find a missing permission before this check.
-      const appProblem = access.status === 'fail' ? ` ${access.detail}` : '';
-      access.status = appProblem ? 'fail' : 'ok';
-      access.detail = `Access to ${data.full_name} (${data.private ? 'private' : 'public'}). Issues can be read.${appProblem}`;
-      const prs = await this.prAccessProblem(gh, r.repo);
-      if (prs) {
-        access.status = 'fail';
-        access.detail += ` ${prs}`;
-      }
-    } catch (err) {
-      access.status = 'fail';
-      access.detail =
-        httpStatus(err) === 404 ? 'The repository is not found or the token has no access.' : errorMessage(err);
-      return checks;
-    }
-
-    try {
-      await gh.issues.getLabel({ owner, repo, name: r.label });
-      label.status = 'ok';
-      label.detail = 'Found.';
-    } catch (err) {
-      label.status = 'fail';
-      label.detail = httpStatus(err) === 404 ? `Create the label "${r.label}" in the repository.` : errorMessage(err);
-    }
-
-    try {
-      const { data } = await gh.repos.getContent({ owner, repo, path: '.ai-factory' });
-      folder.status = 'ok';
-      folder.detail = Array.isArray(data) ? `${data.length} entries on the default branch.` : 'Found.';
-      const reader = await this.defaultBranchReader(r);
-      const text = await reader.read('.ai-factory/pipeline.yaml');
-      if (text === null) {
-        folder.status = 'note';
-        folder.detail += ' No pipeline.yaml: the repository uses the default pipeline.';
-      } else if (validatePipeline) {
-        const error = await validatePipeline(text, reader.read);
-        if (error) {
-          folder.status = 'fail';
-          folder.detail = error;
-        } else {
-          folder.detail += ' pipeline.yaml is correct.';
-        }
-      }
-    } catch (err) {
-      if (httpStatus(err) === 404) {
-        folder.status = 'note';
-        folder.detail = 'Not found. The repository uses the default pipeline.';
-      } else {
-        folder.status = 'fail';
-        folder.detail = errorMessage(err);
-      }
-    }
-    if (withRepos.length) checks.push(await this.checkWith(withRepos));
-    return checks;
+  missingEnv(auth: GitHubAuth): string | null {
+    return this.tokens.missingEnv(auth);
   }
 
-  /**
-   * With GitHub writes on, the PR step needs the permission "Pull requests" of the token.
-   * A read of the PR list is the only check without a write.
-   */
-  private async prAccessProblem(gh: Octokit, fullName: string): Promise<string | null> {
-    if (!this.write) return null;
+  private async probe<T>(run: () => Promise<T>): Promise<Probe<T>> {
     try {
-      await gh.pulls.list({ ...this.split(fullName), state: 'open', per_page: 1 });
+      return { ok: true, value: await run() };
+    } catch (err) {
+      return { ok: false, status: httpStatus(err), message: errorMessage(err) };
+    }
+  }
+
+  probeUser(r: RepoRef) {
+    return this.probe(async () => ({ login: (await this.client(r).users.getAuthenticated()).data.login }));
+  }
+
+  probeApp(auth: Extract<GitHubAuth, { kind: 'app' }>) {
+    return this.probe(async () => ({ slug: (await this.tokens.app(auth)).slug }));
+  }
+
+  probeInstallation(repo: string, auth: Extract<GitHubAuth, { kind: 'app' }>) {
+    return this.probe(async () => ({ permissions: (await this.tokens.installation(repo, auth)).permissions }));
+  }
+
+  probeRepository(r: RepoRef, o: { readIssues?: boolean } = {}) {
+    return this.probe(async () => {
+      const gh = this.client(r);
+      const where = this.split(r.repo);
+      const { data } = await gh.repos.get(where);
+      if (o.readIssues) await gh.issues.listForRepo({ ...where, per_page: 1 });
+      return { fullName: data.full_name, isPrivate: data.private, push: data.permissions?.push };
+    });
+  }
+
+  probePullRequestList(r: RepoRef) {
+    return this.probe(async () => {
+      await this.client(r).pulls.list({ ...this.split(r.repo), state: 'open', per_page: 1 });
       return null;
-    } catch (err) {
-      return httpStatus(err) === 403
-        ? 'The token cannot read pull requests. Give it the permission "Pull requests: Read and write".'
-        : `Cannot read pull requests: ${errorMessage(err)}`;
-    }
+    });
   }
 
-  /** Returns false when the next checks cannot run. */
-  private async checkApp(
-    repo: string,
-    auth: Extract<GitHubAuth, { kind: 'app' }>,
-    valid: RepoCheck,
-    access: RepoCheck,
-  ): Promise<boolean> {
-    let slug: string;
-    try {
-      slug = (await this.tokens.app(auth)).slug;
-      valid.status = 'ok';
-      valid.detail = `App ${slug}.`;
-    } catch (err) {
-      valid.status = 'fail';
-      valid.detail =
-        httpStatus(err) === 401
-          ? `GitHub refused the App key (401). Check ${auth.appIdEnv} and ${auth.privateKeyEnv}.`
-          : errorMessage(err);
-      return false;
-    }
-    try {
-      const inst = await this.tokens.installation(repo, auth);
-      const problem = this.appPermissionProblem(inst.permissions);
-      if (problem) {
-        access.status = 'fail';
-        access.detail = `${problem} Change the permissions of the App ${slug}, then accept them in the installation.`;
-      }
-      return true;
-    } catch (err) {
-      access.status = 'fail';
-      access.detail =
-        httpStatus(err) === 404
-          ? `The App ${slug} is not installed on ${repo}. Install it: https://github.com/apps/${slug}/installations/new`
-          : errorMessage(err);
-      return false;
-    }
+  probeLabel(r: RepoSettings) {
+    return this.probe(async () => {
+      await this.client(r).issues.getLabel({ ...this.split(r.repo), name: r.label });
+      return null;
+    });
   }
 
-  /** With GitHub writes off, the factory only reads, and read access is enough. */
-  private appPermissionProblem(permissions: Record<string, string>): string | null {
-    const need = this.write ? ['write'] : ['read', 'write'];
-    const names: Record<string, string> = { contents: 'Contents', issues: 'Issues', pull_requests: 'Pull requests' };
-    const missing = Object.entries(names)
-      .filter(([key]) => !need.includes(permissions[key] ?? ''))
-      .map(([, name]) => `${name}: ${this.write ? 'Read and write' : 'Read'}`);
-    return missing.length ? `The App needs the permissions ${missing.join(', ')}.` : null;
-  }
-
-  private async checkWith(withRepos: { repo: string; auth: GitHubAuth }[]): Promise<RepoCheck> {
-    const check: RepoCheck = {
-      id: 'with_access',
-      title: 'GitHub access to the "with" repositories',
-      status: 'ok',
-      detail: '',
-    };
-    const lines: string[] = [];
-    for (const w of withRepos) {
-      const missing = this.tokens.missingEnv(w.auth);
-      if (missing) {
-        check.status = 'fail';
-        lines.push(`${w.repo}: ${envNotSetMessage(missing).replace(/^T/, 't')}`);
-        continue;
-      }
-      try {
-        const gh = this.client(w);
-        const { data } = await gh.repos.get(this.split(w.repo));
-        // An installation token has no user, so "permissions" of the repository are all false. The permissions
-        // of the App are in its installation.
-        const push =
-          w.auth.kind === 'app'
-            ? (await this.tokens.installation(w.repo, w.auth)).permissions.contents === 'write'
-            : data.permissions?.push;
-        if (this.write && push === false) check.status = 'fail';
-        const prs = await this.prAccessProblem(gh, w.repo);
-        if (prs) check.status = 'fail';
-        lines.push(`${w.repo}: ${push === false ? 'read only' : 'access'}.${prs ? ` ${prs}` : ''}`);
-      } catch (err) {
-        check.status = 'fail';
-        lines.push(
-          `${w.repo}: ${httpStatus(err) === 404 ? 'not found, or the token has no access' : errorMessage(err)}.`,
-        );
-      }
-    }
-    check.detail = lines.join(' ');
-    return check;
+  probeConfigFolder(r: RepoSettings) {
+    return this.probe(async () => {
+      const { data } = await this.client(r).repos.getContent({ ...this.split(r.repo), path: '.ai-factory' });
+      const { read } = await this.defaultBranchReader(r);
+      return { entries: Array.isArray(data) ? data.length : null, read };
+    });
   }
 }
 
@@ -654,10 +497,4 @@ export function lastLabeledAt(
     if (at <= notAfter && (!last || at > last)) last = at;
   }
   return last;
-}
-
-function httpStatus(err: unknown): number | undefined {
-  return typeof err === 'object' && err !== null && 'status' in err
-    ? Number((err as { status: unknown }).status)
-    : undefined;
 }

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { prRoute, routeOverride } from '@ai-factory/shared';
 import { TriageFile } from '../src/agent/container-agent';
 import { prRoundComment } from '../src/github/pr';
-import { simulatedPrRound } from '../src/github/simulated-pr';
+import { SimulatedPullRequestSource, simulatedPrRound } from '../src/github/simulated-pr';
 import { prRoundSync, prTestCases, savePrRoundSync, startPrRound } from '../src/temporal/pr-review';
 import type { Deps } from '../src/temporal/deps';
 import { SimulatedAgent } from '../src/agent/simulated';
@@ -158,11 +158,16 @@ describe('the triage step', () => {
   it('R3: startPrRound returns the conflict mark of the task', async () => {
     const mark = async (prConflictBase: string | null) => {
       const store = {
-        getTask: async () => ({ id: 1, prNumber: null, prConflictBase }),
+        getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prConflictBase }),
         lastIssueBody: async () => 'sim:prreply',
         startPrRound: async () => undefined,
       };
-      const deps = { store, config: {}, github: {} } as unknown as Deps;
+      const deps = {
+        store,
+        config: { repositories: [{ repo: 'o/a' }] },
+        github: {},
+        pullRequests: new SimulatedPullRequestSource(store),
+      } as unknown as Deps;
       return (await startPrRound(deps, { taskId: 1, prRound: 1, reviewIds: [] })).conflictMark;
     };
     expect(await mark(null)).toBe(false);

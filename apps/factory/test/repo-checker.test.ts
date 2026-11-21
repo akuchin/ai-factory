@@ -9,13 +9,16 @@ const config = {
 } as unknown as Config;
 
 function setup(opts: { check?: (repo: string) => Promise<unknown>; set?: () => Promise<void> } = {}) {
-  const check = vi.fn((r: { repo: string }) => (opts.check ? opts.check(r.repo) : Promise.resolve({ repo: r.repo })));
+  const check = vi.fn((_github: unknown, r: { repo: string }) =>
+    opts.check ? opts.check(r.repo) : Promise.resolve({ repo: r.repo }),
+  );
   const setRepoChecks = vi.fn((_repo: string, _res: unknown) => (opts.set ? opts.set() : Promise.resolve()));
   const holder = new ConfigHolder(config);
   const checker = new RepoChecker({
     holder,
     store: { setRepoChecks } as never,
-    github: { check } as never,
+    github: {} as never,
+    diagnose: check as never,
     agentNames: ['simulated'],
   });
   return { checker, check, setRepoChecks, holder };
@@ -101,6 +104,6 @@ describe('RepoChecker', () => {
   it('R8: checkRepos checks only the named repositories', async () => {
     const { checker, check } = setup();
     await checker.checkRepos(['o/a']);
-    expect(check.mock.calls.map((c) => c[0].repo)).toEqual(['o/a']);
+    expect(check.mock.calls.map((c) => c[1].repo)).toEqual(['o/a']);
   });
 });

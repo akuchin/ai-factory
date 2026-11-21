@@ -1,4 +1,4 @@
-import { prEventSignal } from '../../../src/temporal/workflows';
+import { prEventSignal } from '../../../src/temporal/signals';
 import type { SyncTaskResult } from '../../../src/temporal/sync';
 import { fakeTaskActivities, type Scenario } from '../harness';
 

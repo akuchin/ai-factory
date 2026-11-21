@@ -8,7 +8,7 @@ import {
   TASK_STATE_INFO,
   type TaskState,
 } from '@ai-factory/shared';
-import { SIMULATED_SHA } from '../agent/simulated';
+import { SIMULATED_SHA } from '../domain/simulation';
 import { agentFor, pipelineLayers } from '../config';
 import { agentTraits } from '../agent/types';
 import { branchOf, epicBranchFor } from '../domain/branches';

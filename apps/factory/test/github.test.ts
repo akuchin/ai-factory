@@ -39,7 +39,7 @@ describe('fetchWithTimeout', () => {
 
 describe('GitHubClient write setting', () => {
   it('R9: reads the setting at each request', async () => {
-    const { GitHubClient } = await import('../src/github/github');
+    const { OctokitGitHubClient: GitHubClient } = await import('../src/github/github');
     const { GitHubTokens } = await import('../src/github/auth');
     const { ConfigHolder } = await import('../src/config-holder');
     const holder = new ConfigHolder({ github: { write: true } } as never);
@@ -53,7 +53,7 @@ describe('GitHubClient write setting', () => {
   });
 
   it('R5: withWrite gives a view with a fixed value', async () => {
-    const { GitHubClient } = await import('../src/github/github');
+    const { OctokitGitHubClient: GitHubClient } = await import('../src/github/github');
     const { GitHubTokens } = await import('../src/github/auth');
     const { ConfigHolder } = await import('../src/config-holder');
     const holder = new ConfigHolder({ github: { write: false } } as never);
@@ -71,7 +71,7 @@ describe('GitHubClient write setting', () => {
 
 describe('GitHubClient.pullRequestEnd', () => {
   it('maps mergeable, mergeable_state, and base.ref', async () => {
-    const { GitHubClient } = await import('../src/github/github');
+    const { OctokitGitHubClient: GitHubClient } = await import('../src/github/github');
     const { GitHubTokens } = await import('../src/github/auth');
     const gh = new GitHubClient(true, new GitHubTokens({}));
     const answer = (data: Record<string, unknown>) => {

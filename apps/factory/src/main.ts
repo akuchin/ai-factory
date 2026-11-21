@@ -12,9 +12,11 @@ import { ConfigHolder, onRepositoriesReplaced, repositoryRows } from './config-h
 import { migrate } from './db/migrations';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
-import { GitMirror } from './git/mirror';
+import { LocalGitMirror } from './git/mirror';
 import { GitHubTokens } from './github/auth';
-import { GitHubClient } from './github/github';
+import { GitHubPullRequestSource, selectPullRequestSource } from './github/pr-source';
+import { OctokitGitHubClient } from './github/github';
+import { SimulatedPullRequestSource } from './github/simulated-pr';
 import { liveTranslator } from './translation/select';
 import { startHttpServer } from './http/server';
 import { SettingsService } from './settings/service';
@@ -57,14 +59,18 @@ async function main() {
   await store.syncRepositories(repositoryRows(config));
 
   const redactor = new Redactor(config.secretEnvNames);
-  const github = new GitHubClient(() => holder.current().github.write, tokens);
+  const github = new OctokitGitHubClient(() => holder.current().github.write, tokens);
   const repoAgents = config.repositories.filter((r) => r.agent).map((r) => `${r.repo}: ${r.agent}`);
   log(
     'main',
     `Agent: ${config.agent}${repoAgents.length ? ` (${repoAgents.join(', ')})` : ''}. ` +
       `GitHub writes: ${config.github.write ? 'on' : 'off'}.`,
   );
-  const mirror = new GitMirror(config.dataDir, process.env, undefined, tokens);
+  const pullRequests = selectPullRequestSource(
+    new SimulatedPullRequestSource(store),
+    new GitHubPullRequestSource(github),
+  );
+  const mirror = new LocalGitMirror(config.dataDir, process.env, undefined, tokens);
   const runners: Runner[] = config.runners.map((r) =>
     r.type === 'docker'
       ? new DockerRunner(r.name, r.host, r.slots, process.env, r.pull)
@@ -167,6 +173,7 @@ async function main() {
       },
       store,
       github,
+      pullRequests,
       mirror,
       pool,
       agents,
@@ -181,7 +188,7 @@ async function main() {
     defaultHeartbeatThrottleInterval: '1 second',
   });
 
-  const poller = new Poller(holder, store, github, temporal);
+  const poller = new Poller(holder, store, github, pullRequests, temporal);
   const checker = new RepoChecker({ holder, store, github, agentNames: Object.keys(agents) });
   const settings = new SettingsService({ holder, path: resolve(process.env.FACTORY_CONFIG ?? 'factory.yaml') });
   const http = await startHttpServer({
@@ -191,6 +198,7 @@ async function main() {
     translator,
     recheckRepositories: () => checker.checkAll(),
     settings,
+    env: process.env,
   });
 
   const removeRepoListener = holder.onReplace((next, prev) =>

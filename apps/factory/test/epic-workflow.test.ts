@@ -8,12 +8,11 @@ import type { AnyStepInput } from './helpers/step-types';
 import {
   approveSpecSignal,
   cancelSignal,
-  type EpicAction,
+  type EpicActionMessage as EpicAction,
   epicActionSignal,
-  epicWorkflow,
   prEventSignal,
-  taskWorkflow,
-} from '../src/temporal/workflows';
+} from '../src/temporal/signals';
+import { epicWorkflow, taskWorkflow } from '../src/temporal/workflows';
 import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
 
 let env: TestWorkflowEnvironment;

@@ -42,6 +42,7 @@ import type {
 } from '@ai-factory/shared';
 import type { FollowedPr, GitAuthor, IssueRef, Task } from '../domain/task';
 import type { NewPrRound, PrReviewInput, PrRoundSync, TriageResult } from '../domain/pr';
+import type { FactTask, StateLogRow } from '../domain/report-facts';
 import { iso } from '../util';
 import { withClient } from './client';
 
@@ -51,31 +52,6 @@ export const CHANGES_CHANNEL = 'factory_changes';
 
 /** Postgres returns bigint as text. The values here stay far below 2^53. */
 pg.types.setTypeParser(20, (v) => Number(v));
-
-export interface FactTask {
-  id: number;
-  repo: string;
-  issueNumber: number;
-  title: string;
-  state: TaskState;
-  createdAt: Date;
-  labeledAt: Date | null;
-  prNumber: number | null;
-  prUrl: string | null;
-  prMergedAt: Date | null;
-  prClosedAt: Date | null;
-  prRound: number;
-  specApprovedBy: SpecApprovalKind | null;
-  /** With the runs of the stories of an epic. */
-  costUsd: number;
-}
-
-export interface StateLogRow {
-  taskId: number;
-  state: TaskState;
-  step: string | null;
-  at: Date;
-}
 
 export interface NewRun {
   id: string;

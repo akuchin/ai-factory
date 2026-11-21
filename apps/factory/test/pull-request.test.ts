@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { ApplicationFailure } from '@temporalio/common';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Finding, type Pipeline, TASK_STATE_INFO } from '@ai-factory/shared';
-import { SIMULATED_SHA } from '../src/agent/simulated';
+import { SIMULATED_SHA } from '../src/domain/simulation';
 import { specPathFor } from '../src/pipeline/load';
 import { activityEnv, GitEditAgent, recordingGitHub } from './helpers/activities-env';
 import { defaultPipeline } from './helpers/defaults';

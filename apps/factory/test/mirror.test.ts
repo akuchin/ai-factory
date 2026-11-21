@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { GitError, GitMirror } from '../src/git/mirror';
+import { GitError, LocalGitMirror } from '../src/git/mirror';
 
 const R = { repo: 'o/r', auth: { kind: 'token' as const, tokenEnv: 'X' } };
 const author = { name: 'T', email: 't@example.com' };
 let data: string;
-let mirror: GitMirror;
+let mirror: LocalGitMirror;
 let base: string;
 
 const g = (cwd: string, ...a: string[]) =>
@@ -16,7 +16,7 @@ const g = (cwd: string, ...a: string[]) =>
 
 beforeAll(() => {
   data = mkdtempSync(join(tmpdir(), 'mirror-'));
-  mirror = new GitMirror(data, { ...process.env });
+  mirror = new LocalGitMirror(data, { ...process.env });
   const dir = mirror.path(R.repo);
   mkdirSync(dir, { recursive: true });
   g(dir, 'init', '--bare', '-q');
@@ -49,14 +49,14 @@ describe('GitMirror', () => {
   });
 
   it('T3: a folder that is not a repository rejects with another code', async () => {
-    const empty = new GitMirror(mkdtempSync(join(tmpdir(), 'mirror-empty-')), { ...process.env });
+    const empty = new LocalGitMirror(mkdtempSync(join(tmpdir(), 'mirror-empty-')), { ...process.env });
     mkdirSync(empty.path('o/bad'), { recursive: true });
     const err = await empty.tip('o/bad', 'main').catch((e) => e);
     expect(err).toBeInstanceOf(GitError);
     expect(err.exitCode).not.toBe(1);
   });
 
-  const commit = (m: GitMirror, branch: string) =>
+  const commit = (m: LocalGitMirror, branch: string) =>
     m.commitFile('o/r', {
       branch,
       baseRef: 'refs/remotes/origin/main',
@@ -73,7 +73,7 @@ describe('GitMirror', () => {
   });
 
   it('T5: commitFile on a corrupt mirror rejects and changes no ref', async () => {
-    const m = new GitMirror(mkdtempSync(join(tmpdir(), 'mirror-corrupt-')), { ...process.env });
+    const m = new LocalGitMirror(mkdtempSync(join(tmpdir(), 'mirror-corrupt-')), { ...process.env });
     mkdirSync(m.path('o/r'), { recursive: true });
     await expect(commit(m, 'factory/2')).rejects.toBeInstanceOf(GitError);
     rmSync(m.path('o/r'), { recursive: true });

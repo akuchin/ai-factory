@@ -9,7 +9,7 @@ import {
   type TaskState,
   type TimeStats,
 } from '@ai-factory/shared';
-import type { FactTask, StateLogRow } from '../db/store';
+import type { FactTask, StateLogRow } from '../domain/report-facts';
 
 interface FlowInput {
   repo: string | null;

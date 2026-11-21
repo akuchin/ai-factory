@@ -14,8 +14,10 @@ import type { Store } from '../db/store';
 import { mergePipeline, specPathFor } from '../pipeline/load';
 import type { Task } from '../domain/task';
 import type { Redactor } from '../events/log';
-import type { GitMirror, MirrorRepo } from '../git/mirror';
-import type { GitHubClient } from '../github/github';
+import type { GitMirror } from '../git/git-mirror';
+import type { MirrorRepo } from '../git/mirror';
+import type { GitHubClient } from '../github/client';
+import type { PullRequestSource } from '../github/pr-source';
 import type { RunnerPool } from '../runner/pool';
 import type { Translator } from '../translation/types';
 
@@ -95,6 +97,7 @@ export interface Deps {
   config: Config;
   store: Store;
   github: GitHubClient;
+  pullRequests: PullRequestSource;
   mirror: GitMirror;
   pool: RunnerPool;
   agents: Record<string, Agent>;

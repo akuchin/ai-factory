@@ -10,7 +10,7 @@ import { PromptService } from '../src/prompts/service';
 
 import type { RepositoryInput } from '../src/agent/types';
 import type { StepSecrets } from '../src/secrets';
-import { GitMirror } from '../src/git/mirror';
+import { LocalGitMirror } from '../src/git/mirror';
 import { DockerRunner } from '../src/runner/docker';
 import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
 import { DEFAULTS, defaultPipeline } from './helpers/defaults';
@@ -53,7 +53,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   let origin: string;
   const env = { ...process.env, TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin', TEST_CLAUDE_TOKEN: 'fake-token' };
   const runner = new DockerRunner('test', 'local', 1, env, 'missing');
-  let mirror: GitMirror;
+  let mirror: LocalGitMirror;
   const repoSettings = { repo: 'owner/demo', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
   const toolsSettings = { repo: 'owner/tools', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
   let toolsOrigin: string;
@@ -71,7 +71,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
     origin = makeOrigin(join(dir, 'origin'), { 'README.md': '# Demo\n' });
     toolsOrigin = makeOrigin(join(dir, 'tools-origin'), { 'README.md': '# Tools\n' }, 'trunk');
-    mirror = new GitMirror(join(dir, 'data'), env, (repo) => (repo === 'owner/tools' ? toolsOrigin : origin));
+    mirror = new LocalGitMirror(join(dir, 'data'), env, (repo) => (repo === 'owner/tools' ? toolsOrigin : origin));
   }, 120_000);
 
   afterAll(() => {

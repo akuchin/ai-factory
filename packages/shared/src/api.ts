@@ -472,3 +472,11 @@ export interface SpecTranslationDto {
   /** The hash of the English text (`textHash()`) to the translated text. */
   translations: Record<string, string>;
 }
+
+/**
+ * The decisions of a person about an epic. "skip": the dependent stories can start. "restart": a new workflow of a
+ * story that ended with no merge. "retry_sync": a person fixed the conflict of the sync. "resolve_sync": a sync story
+ * merges the default branch. "replan": a new plan version for the stories that did not start.
+ */
+export const EPIC_ACTIONS = ['skip', 'restart', 'retry_sync', 'resolve_sync', 'replan'] as const;
+export type EpicAction = (typeof EPIC_ACTIONS)[number];

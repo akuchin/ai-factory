@@ -1,4 +1,4 @@
-import { prEventSignal } from '../../../src/temporal/workflows';
+import { prEventSignal } from '../../../src/temporal/signals';
 import { fakeTaskActivities, type Scenario } from '../harness';
 
 const specModes: unknown[] = [];

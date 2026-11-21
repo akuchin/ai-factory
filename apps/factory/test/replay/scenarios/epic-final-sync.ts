@@ -1,4 +1,4 @@
-import { approveSpecSignal, epicActionSignal, prEventSignal } from '../../../src/temporal/workflows';
+import { approveSpecSignal, epicActionSignal, prEventSignal } from '../../../src/temporal/signals';
 import { type EpicLog, fakeEpicActivities } from '../epic-harness';
 import type { Scenario } from '../harness';
 

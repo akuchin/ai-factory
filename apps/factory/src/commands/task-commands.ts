@@ -3,25 +3,26 @@ import {
   type AnswerQuestionsRequest,
   type ApprovalUser,
   CANCELLABLE_STATES,
+  type EpicAction,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
 } from '@ai-factory/shared';
 import type { Store } from '../db/store';
 import type { Task } from '../domain/task';
-import { checkAnswers } from '../http/comments';
+import { checkAnswers } from '../domain/spec-comments';
 import {
   approveSpecSignal,
   cancelSignal,
-  type EpicAction,
+  type EpicActionMessage,
   epicActionSignal,
   requestChangesSignal,
   resolveConflictSignal,
   resolveProblemSignal,
   retrySignal,
   stopSignal,
-} from '../temporal/workflows';
+} from '../temporal/signals';
 
-type CommandError = { ok: false; kind: 'conflict' | 'bad_input'; error: string };
+export type CommandError = { ok: false; kind: 'conflict' | 'bad_input' | 'forbidden'; error: string };
 export type CommandResult<T = object> = ({ ok: true } & T) | CommandError;
 
 export interface SignalClient {
@@ -32,7 +33,7 @@ export interface SignalClient {
 }
 
 type EpicActionInput = {
-  action: 'skip' | 'restart' | 'retry_sync' | 'resolve_sync' | 'replan';
+  action: EpicAction;
   key?: string;
   instruction?: string;
 };
@@ -148,7 +149,7 @@ export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
       const spec = await store.getSpecVersion(task.id, latest.version);
       if (!spec) return conflict('The spec version does not exist.');
       const checked = checkAnswers(input, spec);
-      if (!checked.ok) return checked.status === 409 ? conflict(checked.error) : badInput(checked.error);
+      if (!checked.ok) return checked;
       await store.saveAnswers(task.id, spec.version, checked.answers);
       for (const c of checked.comments) await store.addComment({ taskId: task.id, ...c, ...author });
       const handle = signal(task);
@@ -173,7 +174,7 @@ export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
       const wrong = epicError(task);
       if (wrong) return wrong;
       if ((a.action === 'skip' || a.action === 'restart') && !a.key) return badInput('Give the key of the story.');
-      let message: EpicAction;
+      let message: EpicActionMessage;
       if (a.action === 'skip' || a.action === 'restart') message = { action: a.action, key: a.key ?? '' };
       else if (a.action === 'replan') message = { action: a.action, instruction: (a.instruction ?? '').trim() };
       else message = { action: a.action };

@@ -9,10 +9,12 @@ import type { Config } from './config';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
 import type { FollowedPr } from './domain/task';
-import { type GitHubClient, type PullRequestEnd, TRUSTED_ASSOCIATIONS } from './github/github';
-import { simulatedMergeState, simulatedReviewIds } from './github/simulated-pr';
+import type { GitHubClient } from './github/client';
+import { type PullRequestEnd, TRUSTED_ASSOCIATIONS } from './github/github';
+import type { PullRequestSource } from './github/pr-source';
 import { publishStatus } from './temporal/status';
-import { type PrEvent, prEventSignal, resolveConflictSignal, taskWorkflow } from './temporal/workflows';
+import { type PrEvent, prEventSignal, resolveConflictSignal } from './temporal/signals';
+import { taskWorkflow } from './temporal/workflows';
 import { startReloadTimer } from './reload-timer';
 import { errorMessage, log } from './util';
 
@@ -33,6 +35,7 @@ export class Poller {
     private readonly holder: ConfigHolder,
     private readonly store: Store,
     private readonly github: GitHubClient,
+    private readonly pullRequests: PullRequestSource,
     private readonly temporal: Client,
   ) {}
 
@@ -145,26 +148,14 @@ export class Poller {
   }
 
   private async prEvent(repo: Config['repositories'][number], pr: FollowedPr): Promise<FoundPrEvent | null> {
-    if (pr.prNumber === null) {
-      if (pr.state !== 'pr_ready') return null;
-      const body = (await this.store.lastIssueBody(pr.taskId)) ?? '';
-      // A simulated PR has no GitHub data. The poller does not read the default branch, so `main` stands for it.
-      const mergeableState = simulatedMergeState(body);
-      const mark = await this.markConflict(pr, {
-        mergeable: mergeableState === 'clean',
-        mergeableState,
-        baseRef: pr.baseBranch ?? 'main',
-      });
-      await this.requestConflictRound(pr, mark);
-      const reviewIds = simulatedReviewIds(body, pr.prReviewId);
-      return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
-    }
-    const end = await this.github.pullRequestEnd(repo, pr.prNumber);
+    const watched = await this.pullRequests.watch(repo, pr);
+    if (!watched) return null;
+    const { end } = watched;
     if (end.mergedAt) return { event: { kind: 'merged' }, end };
     if (!end.open) return pr.state === 'pr_ready' ? { event: { kind: 'closed' }, end } : null;
     if (pr.state === 'pr_closed') return { event: { kind: 'reopened' }, end: { mergedAt: null, closedAt: null } };
     if (pr.state === 'pr_ready') await this.requestConflictRound(pr, await this.markConflict(pr, end));
-    const fresh = (await this.github.listReviews(repo, pr.prNumber)).filter(
+    const fresh = (await watched.reviews()).filter(
       (r) => r.state === 'CHANGES_REQUESTED' && r.id > (pr.prReviewId ?? 0),
     );
     for (const r of fresh) {

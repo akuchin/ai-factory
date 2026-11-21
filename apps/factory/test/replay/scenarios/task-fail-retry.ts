@@ -1,4 +1,4 @@
-import { prEventSignal, retrySignal, stopSignal } from '../../../src/temporal/workflows';
+import { prEventSignal, retrySignal, stopSignal } from '../../../src/temporal/signals';
 import { fakeTaskActivities, type Scenario, untilCancelled } from '../harness';
 
 const scenario: Scenario = {

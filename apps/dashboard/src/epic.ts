@@ -1,4 +1,5 @@
 import {
+  type EpicAction,
   NEEDS_PERSON_STATES,
   shortAreas,
   storyWait,
@@ -9,8 +10,7 @@ import {
   type TaskState,
 } from '@ai-factory/shared';
 
-/** The body of POST /api/tasks/:id/epic/action. The factory has no shared type for it. */
-export type EpicAction = 'skip' | 'restart' | 'retry_sync' | 'resolve_sync' | 'replan';
+export type { EpicAction };
 
 const ENDED_NO_MERGE: readonly TaskState[] = ['cancelled', 'pr_closed'];
 

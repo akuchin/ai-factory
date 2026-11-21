@@ -2062,7 +2062,7 @@ Date: 2026-11-19.
 
 - The business types (`Task`, `IssueRef`, `FollowedPr`, the PR review and triage types, `IssueSnapshot`) and the branch functions are in `apps/factory/src/domain/`. Reason: the GitHub client, the agents, and the HTTP code imported the database file only for types.
 - `domain/` imports only `@ai-factory/shared` and its own files. There is no index file. `db/store.ts`, `agent/types.ts`, and `temporal/deps.ts` do not export these names again.
-- The types that only the database code makes (`FactTask`, `StateLogRow`, `NewRun`, `StoredComment`, the row types) stay in `db/`.
+- The types that only the database code makes (`NewRun`, `StoredComment`, the row types) stay in `db/`. `FactTask` and `StateLogRow` moved to `domain/report-facts.ts` (see "Layers of the factory code"), because `reports/` must not import `db/`.
 - `test/domain-imports.test.ts` reads the import lines and checks these rules.
 - The move changes no type, no field, and no function body.
 
@@ -2189,3 +2189,21 @@ The problem: the Reports page showed a table of each merged PR, the closed PRs, 
 - "Where the time goes": the sum of the time in each stage for the merged tasks of the period. The stages come from `task_state_log`: queue (`queued`), spec (`spec_running`), code, review and QA (`coding`, `reviewing`, `stories_running`), spec review (`spec_review`), blocked (`needs_spec_change`, `epic_blocked`, `failed`, `stopped`, `cancelled`), and PR review (`pr_ready`, `pr_closed`). The time from the label to the first log row is queue. Only a task whose log starts with `queued` has stages: a task from before the log has no full history. The bar shows the share and the sum, not an average.
 - Cost: the spend of the period is the cost of all runs that started in the period, also for tasks with no merge. The cost of a merged PR is `tasks.cost_usd` of the task with the cost of the stories of an epic. The page shows the median, the maximum, and the sum.
 - The chart colors are one palette in all themes (`--viz-1` … `--viz-6` in `style.css`), because the theme accents are not checked for color blind readers. The charts are SVG in Vue components with no chart library: two small charts do not need a new dependency.
+
+## Layers of the factory code
+
+Date: 2026-11-21. Part 2 of epic #75. The behavior, the HTTP API, and the workflow history do not change.
+
+The problem: the core code called the simulation code, the command module used HTTP code and HTTP status codes, and the HTTP routes and the GitHub client had business rules.
+
+- Signals file: `temporal/signals.ts` has all `defineSignal` calls, `EpicActionMessage` (the payload of the epic signal), and `PrEvent`. It imports only `@temporalio/workflow`, `@ai-factory/shared`, and `domain/`. `commands/` imports only this file from `temporal/`. Reason: a command must not load the workflow code.
+- `EPIC_ACTIONS`: the list of the epic actions is in `packages/shared/src/api.ts`. The type `EpicAction`, the zod enum, the dashboard, and the commands use it. `EpicActionMessage` is typed from it, and a type check fails when an action has no message variant. The payload type got a new name, because the old `EpicAction` of the workflow had another meaning.
+- Spec comment checks: `domain/spec-comments.ts` has `checkNewComment` and `checkAnswers`. A failure has `kind: 'bad_input' | 'conflict'`, not an HTTP status.
+- Comment command service: `commands/comment-commands.ts` has the rules of the comments (the `spec_review` check, who can delete, resolve). The route gives it the facts about the user (`loginOn`, `isAuthor`, `canApprove`), because `domain/` and `commands/` do not know HTTP rights. `CommandError.kind` has a new value `forbidden`; `sendResult` sends 409, 400, or 403.
+- `PullRequestSource` (`github/pr-source.ts`): `watch()` and `round()`. There is a GitHub implementation and a simulated implementation (`github/simulated-pr.ts`). A selector gives the simulated source to a PR with no number. `main.ts` makes both and the selector, and gives it to the poller and to the activity deps. The poller and `temporal/pr-review.ts` do not import the simulation code. `reviews()` of `watch()` is lazy, so the calls to GitHub stay the same. `startPrRound` now reads the repository settings also for a simulated PR.
+- `GitHubClient` (`github/client.ts`) and `GitMirror` (`git/git-mirror.ts`) are interfaces. The classes are `OctokitGitHubClient` and `LocalGitMirror`. Only `main.ts` and the tests make them. Reason: a test or a new implementation needs no private members.
+- The repository diagnostics (titles, details, status) are in `repo-checker.ts`. The client has only `probe*` calls that return data, or the HTTP status and the message.
+- Domain rules: `domain/status-labels.ts`, `domain/branches.ts` (the prefix `factory/`), `domain/story.ts` (story keys, texts of the fix story and the sync story, `mergeBaseText`, `emptyRoundNote`), `domain/simulation.ts` (`SIMULATED_SHA`), and `domain/report-facts.ts` (`FactTask`, `StateLogRow`).
+- Query service: `queries/` has the repository filter of the flow report, the runner match, and the check of the auth environment names. It gets the environment from its constructor, and no route reads `process.env`.
+- `test/domain-imports.test.ts` checks: `commands/` has no `http/` import and only `temporal/signals` from `temporal/`; only simulation files and `main.ts` import simulation files; `reports/` has no `db/` import.
+- `test/sources.test.ts` (T10) allows the type `EpicAction` from `@ai-factory/shared` in `temporal/`. The import is erased at build time.

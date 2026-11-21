@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EventBody } from '@ai-factory/shared';
 import { CopilotCliAgent } from '../src/agent/copilot-cli';
 
-import { GitMirror } from '../src/git/mirror';
+import { LocalGitMirror } from '../src/git/mirror';
 import { PromptService } from '../src/prompts/service';
 import { DockerRunner } from '../src/runner/docker';
 import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
@@ -43,7 +43,7 @@ const prompts = await PromptService.create();
 describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
   let dir: string;
   let origin: string;
-  let mirror: GitMirror;
+  let mirror: LocalGitMirror;
   const env = {
     ...process.env,
     TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin',
@@ -64,7 +64,7 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     );
     dir = mkdtempSync(join(tmpdir(), 'factory-copilot-test-'));
     origin = makeOrigin(join(dir, 'origin'), { 'README.md': '# Demo\n' });
-    mirror = new GitMirror(join(dir, 'data'), env, () => origin);
+    mirror = new LocalGitMirror(join(dir, 'data'), env, () => origin);
   }, 120_000);
 
   afterAll(() => {

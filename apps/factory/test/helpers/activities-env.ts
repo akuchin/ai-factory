@@ -23,11 +23,13 @@ import type { PrRoundSync, TriageResult } from '../../src/domain/pr';
 import type { Agent, AgentContext, AgentInput, AgentResult } from '../../src/agent/types';
 import { loadConfig } from '../../src/config';
 import { Redactor, runLogPath } from '../../src/events/log';
-import { GitMirror } from '../../src/git/mirror';
+import { GitHubPullRequestSource, selectPullRequestSource } from '../../src/github/pr-source';
+import { SimulatedPullRequestSource } from '../../src/github/simulated-pr';
+import { LocalGitMirror } from '../../src/git/mirror';
 import { RunnerPool } from '../../src/runner/pool';
 import { SimulatedRunner } from '../../src/runner/simulated';
 import type { Runner } from '../../src/runner/types';
-import type { GitHubClient } from '../../src/github/github';
+import type { GitHubClient } from '../../src/github/client';
 import { createActivities, type StepInput } from '../../src/temporal/activities';
 import type { AnyStepResult } from './step-types';
 import { asGitHub, asStore, commentRow, fakeGitHub, fakeStore, specVersionRow, taskRow } from './typed-fakes';
@@ -464,12 +466,16 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     { pipeline: opts.pipeline ?? null, approvedSpec: null },
   );
   const agents: Record<string, Agent> = { simulated: new SimulatedAgent(0), ...opts.agents };
-  const mirror = new GitMirror(config.dataDir, processEnv, (repo) => origins.get(repo) ?? origin);
+  const mirror = new LocalGitMirror(config.dataDir, processEnv, (repo) => origins.get(repo) ?? origin);
   const pool = new RunnerPool([runner], mem.store, { labels: new Map([[runner.name, opts.runnerLabels ?? []]]) });
   const activities = createActivities({
     config,
     store: mem.store,
     github,
+    pullRequests: selectPullRequestSource(
+      new SimulatedPullRequestSource(mem.store),
+      new GitHubPullRequestSource(github),
+    ),
     mirror,
     pool,
     agents,

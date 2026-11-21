@@ -10,7 +10,8 @@ import { checkMermaid } from '../src/pipeline/mermaid';
 import { SimulatedRunner } from '../src/runner/simulated';
 import { simulatedCheck } from '../src/runner/simulated-responder';
 import type { StepResult } from '../src/temporal/activities';
-import { prEventSignal, taskWorkflow } from '../src/temporal/workflows';
+import { prEventSignal } from '../src/temporal/signals';
+import { taskWorkflow } from '../src/temporal/workflows';
 import type { AnyStepInput } from './helpers/step-types';
 import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
 

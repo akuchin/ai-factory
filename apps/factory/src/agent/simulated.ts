@@ -14,9 +14,6 @@ import { abortableSleep } from '../util';
 import { estimateCost } from './prices';
 import { formatSimScript, parseSimScript, type SimScript, simOutcome } from './sim-script';
 
-/** The stored commit ID of a spec approval with no repository. */
-export const SIMULATED_SHA = 'simulated';
-
 /** The prices of the simulated cost come from this model of agent/prices.ts. */
 const SIMULATED_PRICE_MODEL = 'claude-sonnet-4';
 

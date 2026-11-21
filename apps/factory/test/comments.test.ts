@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isGeneralComment, splitBlocks } from '@ai-factory/shared';
-import { checkAnswers, checkNewComment } from '../src/http/comments';
+import { checkAnswers, checkNewComment } from '../src/domain/spec-comments';
 import { PromptService } from '../src/prompts/service';
 import type { PromptContext } from '../src/prompts/vars';
 
@@ -39,18 +39,18 @@ describe('checkNewComment', () => {
     });
     expect(
       await checkNewComment({ version: 1, body: 'x', translated: false, bodyOriginal: ' ' }, getSpec),
-    ).toMatchObject({ ok: false, status: 400 });
+    ).toMatchObject({ ok: false, kind: 'bad_input' });
   });
 
   it('refuses an empty text (R2)', async () => {
     const r = await checkNewComment({ version: 1, body: '   ' }, getSpec);
-    expect(r).toMatchObject({ ok: false, status: 400 });
+    expect(r).toMatchObject({ ok: false, kind: 'bad_input' });
   });
 
   it('refuses an unknown block and keeps the block text of a known block (R3)', async () => {
     expect(await checkNewComment({ version: 1, blockId: 'nope', body: 'x' }, getSpec)).toMatchObject({
       ok: false,
-      status: 400,
+      kind: 'bad_input',
     });
     const block = splitBlocks(content)[0]!;
     const r = await checkNewComment({ version: 1, blockId: block.id, body: 'x' }, getSpec);
@@ -58,7 +58,7 @@ describe('checkNewComment', () => {
   });
 
   it('refuses a missing version and does not cut the text (R4)', async () => {
-    expect(await checkNewComment({ version: 9, body: 'x' }, getSpec)).toMatchObject({ ok: false, status: 400 });
+    expect(await checkNewComment({ version: 9, body: 'x' }, getSpec)).toMatchObject({ ok: false, kind: 'bad_input' });
     const r = await checkNewComment({ version: 1, body: 'a'.repeat(10010) }, getSpec);
     expect(r.ok && r.comment.body.length).toBe(10010);
   });
@@ -138,7 +138,7 @@ describe('checkAnswers', () => {
 
   it('refuses a missing, unknown, repeated, or empty answer', () => {
     const one = [{ questionId: 'q1', choice: 0 }];
-    expect(checkAnswers({ version: 3, answers: one }, spec)).toMatchObject({ ok: false, status: 400 });
+    expect(checkAnswers({ version: 3, answers: one }, spec)).toMatchObject({ ok: false, kind: 'bad_input' });
     expect(checkAnswers({ version: 3, answers: [...one, { questionId: 'q9', choice: 0 }] }, spec)).toMatchObject({
       ok: false,
       error: expect.stringContaining('q9'),
@@ -157,7 +157,7 @@ describe('checkAnswers', () => {
   it('refuses answers for a version with no questions', () => {
     expect(checkAnswers({ version: 3, answers: [] }, { version: 3, questions: null })).toMatchObject({
       ok: false,
-      status: 409,
+      kind: 'conflict',
     });
   });
 });

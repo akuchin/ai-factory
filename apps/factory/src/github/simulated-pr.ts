@@ -1,4 +1,9 @@
 import type { NewPrRound } from '../domain/pr';
+import type { FollowedPr, Task } from '../domain/task';
+import type { Store } from '../db/store';
+import type { RepoSettings } from './github';
+import { TRUSTED_ASSOCIATIONS } from './github';
+import type { PullRequestSource } from './pr-source';
 import { parseSimScript, simOutcome } from '../agent/sim-script';
 
 const SIMULATED_REVIEW_ID = 1;
@@ -59,4 +64,39 @@ export function simulatedPrRound(issueBody: string): NewPrRound {
     reviews: [review('rename the helper and add a test for an empty input.')],
     comments: [thread(101, 12, 'Rename `helper` to `parseInput`.'), question],
   };
+}
+
+export class SimulatedPullRequestSource implements PullRequestSource {
+  constructor(private readonly store: Pick<Store, 'lastIssueBody'>) {}
+
+  async watch(_repo: RepoSettings, pr: FollowedPr) {
+    if (pr.state !== 'pr_ready') return null;
+    const body = (await this.store.lastIssueBody(pr.taskId)) ?? '';
+    const mergeableState = simulatedMergeState(body);
+    return {
+      // A simulated PR has no GitHub data. The poller does not read the default branch, so `main` stands for it.
+      end: {
+        open: true,
+        mergedAt: null,
+        closedAt: null,
+        mergeable: mergeableState === 'clean',
+        mergeableState,
+        baseRef: pr.baseBranch ?? 'main',
+      },
+      reviews: async () =>
+        simulatedReviewIds(body, pr.prReviewId).map((id) => ({
+          id,
+          state: 'CHANGES_REQUESTED',
+          author: 'reviewer',
+          association: TRUSTED_ASSOCIATIONS[0] ?? 'OWNER',
+          body: '',
+          url: null,
+          submittedAt: null,
+        })),
+    };
+  }
+
+  async round(_repo: RepoSettings, task: Task): Promise<NewPrRound> {
+    return simulatedPrRound((await this.store.lastIssueBody(task.id)) ?? '');
+  }
 }

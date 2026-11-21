@@ -1,4 +1,4 @@
-import { approveSpecSignal, prEventSignal, requestChangesSignal } from '../../../src/temporal/workflows';
+import { approveSpecSignal, prEventSignal, requestChangesSignal } from '../../../src/temporal/signals';
 import { fakeTaskActivities, type Scenario } from '../harness';
 
 const scenario: Scenario = {

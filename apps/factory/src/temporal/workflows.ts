@@ -6,7 +6,6 @@ import {
   ActivityCancellationType,
   CancellationScope,
   condition,
-  defineSignal,
   getExternalWorkflowHandle,
   isCancellation,
   ParentClosePolicy,
@@ -32,6 +31,20 @@ import {
   type SpecProblemAction,
   type TaskState,
 } from '@ai-factory/shared';
+import {
+  type EpicActionMessage,
+  type PrEvent,
+  approveSpecSignal,
+  cancelSignal,
+  epicActionSignal,
+  prEventSignal,
+  requestChangesSignal,
+  resolveConflictSignal,
+  resolveProblemSignal,
+  retrySignal,
+  stopSignal,
+} from './signals';
+import { emptyRoundNote, mergeBaseText } from '../domain/story';
 import { errorText } from './error-text';
 import { HEARTBEAT_TIMEOUT } from './heartbeat';
 import type { Activities, SpecMode, StepInput, StepResult } from './activities';
@@ -48,38 +61,6 @@ import {
   type SpecRun,
   specInput,
 } from './step-roles';
-
-export const stopSignal = defineSignal('stop');
-export const retrySignal = defineSignal('retry');
-export const cancelSignal = defineSignal('cancel');
-/** The version is the one that the person saw. The factory refuses an old version. */
-export const approveSpecSignal = defineSignal<[{ version: number; user?: ApprovalUser }]>('approveSpec');
-export const requestChangesSignal = defineSignal('requestChanges');
-export const resolveProblemSignal =
-  defineSignal<[{ action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null }]>('resolveProblem');
-
-/**
- * The decisions of a person about an epic. "skip": the dependent stories can start. "restart": a new workflow of a
- * story that ended with no merge. "retry_sync": a person fixed the conflict of the sync. "resolve_sync": a sync story
- * merges the default branch. "replan": a new plan version for the stories that did not start.
- */
-export type EpicAction =
-  | { action: 'skip'; key: string }
-  | { action: 'restart'; key: string }
-  | { action: 'retry_sync' }
-  | { action: 'resolve_sync' }
-  | { action: 'replan'; instruction: string };
-export const epicActionSignal = defineSignal<[EpicAction]>('epicAction');
-
-/** The poller sends what it sees on GitHub. The workflow takes only the events that it waits for. */
-export type PrEvent =
-  | { kind: 'merged' }
-  | { kind: 'closed' }
-  | { kind: 'reopened' }
-  | { kind: 'review'; reviewIds: number[] };
-export const prEventSignal = defineSignal<[PrEvent]>('prEvent');
-/** The poller sends it for each new conflict mark. The workflow decides with `prConflict` of the task pipeline. */
-export const resolveConflictSignal = defineSignal<[{ source: 'person' | 'poller' }]>('resolveConflict');
 
 const WAITED_PR_EVENTS: Partial<Record<TaskState, PrEvent['kind'][]>> = {
   pr_ready: ['merged', 'closed', 'review'],
@@ -151,14 +132,7 @@ const PR_ROUND_SYNC_PATCH = 'pr-round-sync';
 /** A history from before it runs review and QA after a conflict round with no new commit. */
 const EMPTY_CONFLICT_ROUND_PATCH = 'empty-conflict-round';
 
-const emptyRoundNote = (empty: boolean) =>
-  empty ? ' The agent made no commit in the last conflict round: read the log of its run.' : '';
 const withStop = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
-
-/** The merge command with the name of the base branch is in the code contract (the flag mergeBase). */
-function mergeBaseText(reason: string, keep: string): string {
-  return `${reason} Merge the base branch first, as the conflict round rule tells. Keep the behavior of the spec and of ${keep}.`;
-}
 
 function agentStep(step: ResolvedStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
@@ -920,7 +894,7 @@ async function runEpic(
   first: SpecRun | null,
 ): Promise<EpicWorkflowResult> {
   const { rt, setState, waitFor, guarded } = w;
-  let action: EpicAction | null = null;
+  let action: EpicActionMessage | null = null;
   setHandler(epicActionSignal, (a) => {
     if (rt.current.state === 'epic_blocked' || rt.current.state === 'stories_running') action = a;
   });

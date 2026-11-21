@@ -4,9 +4,12 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { Client } from '@temporalio/client';
 import type { ApprovalUser, UiConfigDto } from '@ai-factory/shared';
+import { createCommentCommands } from '../commands/comment-commands';
 import { createTaskCommands } from '../commands/task-commands';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
+import { createReportQueries } from '../queries/reports';
+import { createRepositoryQueries } from '../queries/repositories';
 import type { Task } from '../domain/task';
 import { type Action, type User, NONE_USER, authMode, can } from './access';
 import type { SettingsService } from '../settings/service';
@@ -35,6 +38,7 @@ interface ServerDeps {
   translator?: Translator | null;
   recheckRepositories: () => Promise<void>;
   settings: SettingsService;
+  env?: NodeJS.ProcessEnv;
 }
 
 /** It does not listen, so tests can call the routes with no network. */
@@ -101,6 +105,11 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     store,
     temporal,
     commands: createTaskCommands({ store, temporal }),
+    comments: createCommentCommands({ store }),
+    queries: {
+      reports: createReportQueries({ store, holder }),
+      repositories: createRepositoryQueries({ store, holder, env: deps.env ?? process.env }),
+    },
     holder,
     translator,
     oidc,

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { FINISHED_PAGE_MAX } from '@ai-factory/shared';
+import { EPIC_ACTIONS, FINISHED_PAGE_MAX } from '@ai-factory/shared';
 
 /** In characters. */
 export const MAX_TEXT = 10_000;
@@ -32,7 +32,7 @@ export const AnswerQuestionsBody = z.object({
 });
 
 export const EpicActionBody = z.object({
-  action: z.enum(['skip', 'restart', 'retry_sync', 'resolve_sync', 'replan']),
+  action: z.enum(EPIC_ACTIONS),
   key: z.string().max(40).optional(),
   instruction: z.string().max(MAX_TEXT).optional(),
 });

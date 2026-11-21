@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parsePeriod, parsePeriodEdge, type TaskState } from '@ai-factory/shared';
-import type { FactTask, StateLogRow } from '../src/db/store';
+import type { FactTask, StateLogRow } from '../src/domain/report-facts';
 import { lastLabeledAt } from '../src/github/github';
 import { buildFlowReport, timeStats } from '../src/reports/flow';
 

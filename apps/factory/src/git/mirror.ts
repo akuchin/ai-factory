@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type GitHubAuth, GitHubTokens } from '../github/auth';
+import type { GitMirror as GitMirrorApi } from './git-mirror';
 import { type ProcessResult, runProcess } from '../process';
 
 export const originRef = (branch: string) => `refs/remotes/origin/${branch}`;
@@ -55,7 +56,7 @@ function authorEnv(author: { name: string; email: string }): NodeJS.ProcessEnv {
   };
 }
 
-export class GitMirror {
+export class LocalGitMirror implements GitMirrorApi {
   private readonly locks = new Map<string, Promise<unknown>>();
 
   constructor(
@@ -421,3 +422,6 @@ export class GitMirror {
     });
   }
 }
+
+/** The gate harness of a person (`.ai-factory/gates/harness.ts`) still makes the mirror with this old name. */
+export const GitMirror = LocalGitMirror;

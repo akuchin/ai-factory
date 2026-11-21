@@ -6,6 +6,8 @@ import { ConfigHolder } from '../src/config-holder';
 import type { FollowedPr } from '../src/domain/task';
 import type { PrReview, PullRequestEnd } from '../src/github/github';
 import { nextConflictBase, Poller } from '../src/poller';
+import { GitHubPullRequestSource, selectPullRequestSource } from '../src/github/pr-source';
+import { SimulatedPullRequestSource } from '../src/github/simulated-pr';
 import { taskWorkflow } from '../src/temporal/workflows';
 
 const config = {
@@ -101,7 +103,16 @@ function setup(
     },
   };
   const holder = new ConfigHolder(config);
-  const poller = new Poller(holder, store as never, github as never, temporal as never);
+  const poller = new Poller(
+    holder,
+    store as never,
+    github as never,
+    selectPullRequestSource(
+      new SimulatedPullRequestSource(store as never),
+      new GitHubPullRequestSource(github as never),
+    ),
+    temporal as never,
+  );
   return { poller, store, github, signals, holder };
 }
 
