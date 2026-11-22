@@ -15,7 +15,6 @@ const vue = files.filter((f) => f.name.endsWith('.vue'));
 
 const styleOf = (text: string) => [...text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
 
-/** The class names in the selectors, not in the declarations or in the comments. */
 function classesOf(css: string): Set<string> {
   const names = new Set<string>();
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g);

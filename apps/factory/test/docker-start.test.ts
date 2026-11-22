@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DockerRunner } from '../src/runner/docker';
 
-// Behavior files in the folder: <cmd>.code (exit code), <cmd>.err (stderr), <cmd>.out (stdout).
 const SCRIPT = `#!/bin/sh
 d="$(dirname "$0")"
 echo "$*" >> "$d/log"
@@ -21,7 +20,7 @@ function setup(files: Record<string, string>) {
   writeFileSync(join(dir, 'docker'), SCRIPT);
   chmodSync(join(dir, 'docker'), 0o755);
   for (const [k, v] of Object.entries(files)) writeFileSync(join(dir, k), v);
-  return new DockerRunner('test', 'local', 1, { ...process.env, PATH: `${dir}:${process.env.PATH}` });
+  return new DockerRunner('test', 'local', 1, { ...process.env, PATH: `${dir}:${process.env.PATH}` }, 'missing');
 }
 const log = () => (existsSync(join(dir, 'log')) ? readFileSync(join(dir, 'log'), 'utf8').trim().split('\n') : []);
 const spec = (docker = false) => ({ taskId: 1, runId: 'run-1', image: 'img', env: {}, docker });

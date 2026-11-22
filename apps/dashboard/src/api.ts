@@ -46,7 +46,6 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return answer as T;
 }
 
-// 200 and 422 carry a result body, and 409 carries the new hash. The page needs these as data.
 async function settingsWrite<T>(method: string, path: string, body?: unknown): Promise<SettingsWrite<T>> {
   const res = await fetch(path, {
     method,
@@ -113,26 +112,23 @@ export const api = {
   settingsHistory: () => request<SettingsHistoryItemDto[]>('GET', '/api/settings/history'),
   settingsHistoryFile: (name: string) =>
     request<SettingsHistoryFileDto>('GET', `/api/settings/history/${encodeURIComponent(name)}`),
-  flowReport: (q: { repo: string | null; from: string; to: string }) =>
+  flowReport: (q: { repo: string | null; from: string | null; to: string }) =>
     request<FlowReportDto>(
       'GET',
-      `/api/reports/flow?${new URLSearchParams({ ...(q.repo ? { repo: q.repo } : {}), from: q.from, to: q.to })}`,
+      `/api/reports/flow?${new URLSearchParams({ ...(q.repo ? { repo: q.repo } : {}), ...(q.from ? { from: q.from } : {}), to: q.to })}`,
     ),
 };
 
-// EventSource does not show the status of the reply. A closed stream may be a 401.
 export const checkSession = () =>
   api.me().then(
     () => {},
     () => {},
   );
 
-/** The browser reconnects the stream automatically. The callback then also runs. */
 export function useChanges(types: StreamMessage['type'][], onChange: () => void) {
   let source: EventSource | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let opened = false;
-  // Many changes come in a burst. One reload for each burst is enough.
   const schedule = () => {
     if (timer) return;
     timer = setTimeout(() => {

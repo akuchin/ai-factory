@@ -9,18 +9,24 @@ import {
   ZERO_USAGE,
 } from '@ai-factory/shared';
 import type { PrRoundSync, TriageResult } from '../domain/pr';
-import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
+import {
+  type Agent,
+  type AgentContext,
+  type AgentInput,
+  type AgentResult,
+  type SpecAgentInput,
+  failedResult,
+  withRoleFields,
+} from './types';
 import { abortableSleep } from '../util';
-import { roundUsd } from './text';
+import { estimateCost } from './prices';
 import { formatSimScript, parseSimScript, type SimScript, simOutcome } from './sim-script';
 
-/** The stored commit ID of a spec approval with no repository. */
-export const SIMULATED_SHA = 'simulated';
+const SIMULATED_PRICE_MODEL = 'claude-sonnet-4';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-/** Seeded, so one run gives the same values each time. */
 function rng(seed: string): () => number {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
@@ -37,12 +43,10 @@ type Action =
   | { kind: 'tool'; name: string; input: string; output: string; ok?: boolean }
   | { kind: 'exec'; cmd: string[]; stdout: string[]; exitCode?: number };
 
-/** The count of the earlier runs of the step. `previousOutcomes` also counts, for an input with a low `attempt`. */
 function attemptIndex(input: AgentInput): number {
   return Math.max(input.attempt - 1, input.previousOutcomes.filter((o) => o === 'failed').length);
 }
 
-/** The `sim` script in the issue text changes its behavior. See "Simulation triggers" in docs/DECISIONS.md. */
 export class SimulatedAgent implements Agent {
   readonly id = 'simulated';
   readonly requiredRunnerType = null;
@@ -52,20 +56,18 @@ export class SimulatedAgent implements Agent {
 
   constructor(private readonly stepSeconds: number) {}
 
-  /** A test name, so the dashboard shows the level of the step. */
   modelFor(tier: ModelTier): string {
     return `simulated-${tier}`;
   }
 
   async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
-    const { emit, runner, workspace, signal } = ctx;
+    const { emit, runner, workspace } = ctx;
     const random = rng(input.runId);
     const usage: Usage = { ...ZERO_USAGE };
     const parsed = parseSimScript(input.issue.body);
     if (!parsed.ok) return failedResult(parsed.error, { summary: 'The sim script is not valid.', usage });
     const script = parsed.script;
 
-    // The copy rule: the agent sees only the files in the workspace.
     await runner.copyIn(workspace, {
       'input/issue.md': enc.encode(`# ${input.issue.title}\n\n${input.issue.body}\n`),
       ...(input.checkpoint ? { 'input/notes.md': input.checkpoint } : {}),
@@ -82,46 +84,7 @@ export class SimulatedAgent implements Agent {
 
     const actions = this.script(input, script);
     const pause = (this.stepSeconds * 1000) / (actions.length + 1);
-    let callId = 0;
-
-    for (const a of actions) {
-      await abortableSleep(pause * (0.6 + random() * 0.8), signal);
-      if (a.kind === 'think') {
-        emit('agent', { type: 'message', role: 'assistant', text: a.text });
-      } else if (a.kind === 'tool') {
-        const id = `call-${++callId}`;
-        emit('agent', { type: 'tool.call', callId: id, name: a.name, input: a.input });
-        await abortableSleep(pause * 0.3, signal);
-        emit('agent', { type: 'tool.result', callId: id, name: a.name, ok: a.ok ?? true, output: a.output });
-      } else {
-        const id = `call-${++callId}`;
-        emit('agent', { type: 'tool.call', callId: id, name: 'Bash', input: a.cmd.join(' ') });
-        const out: string[] = [];
-        const simPath = `sim/exec/${callId}.json`;
-        await runner.copyIn(workspace, {
-          [simPath]: enc.encode(JSON.stringify({ stdout: a.stdout, exitCode: a.exitCode ?? 0, durationMs: pause })),
-        });
-        const { exitCode } = await runner.exec(workspace, ['sim-exec', simPath], {
-          signal,
-          onStdout: (line) => {
-            out.push(line);
-            emit('runner', { type: 'log', level: 'info', text: line });
-          },
-        });
-        emit('agent', {
-          type: 'tool.result',
-          callId: id,
-          name: 'Bash',
-          ok: exitCode === 0,
-          output: `exit code ${exitCode}\n${out.slice(-3).join('\n')}`,
-        });
-      }
-      usage.inputTokens += Math.round(2000 + random() * 6000);
-      usage.outputTokens += Math.round(200 + random() * 900);
-      usage.cacheReadTokens += Math.round(random() * 4000);
-      usage.costUsd = roundUsd((usage.inputTokens * 3 + usage.outputTokens * 15 + usage.cacheReadTokens * 0.3) / 1e6);
-      emit('agent', { type: 'usage', usage: { ...usage } });
-    }
+    await this.perform(actions, pause, ctx, random, usage);
 
     if (input.step.role === 'code' && this.blocked(input, script)) {
       const problem =
@@ -162,6 +125,72 @@ export class SimulatedAgent implements Agent {
       );
     }
 
+    return this.succeeded(input, ctx, script, notesIn, usage);
+  }
+
+  private async perform(
+    actions: Action[],
+    pause: number,
+    ctx: AgentContext,
+    random: () => number,
+    usage: Usage,
+  ): Promise<void> {
+    const { emit, runner, workspace, signal } = ctx;
+    let callId = 0;
+
+    for (const a of actions) {
+      await abortableSleep(pause * (0.6 + random() * 0.8), signal);
+      if (a.kind === 'think') {
+        emit('agent', { type: 'message', role: 'assistant', text: a.text });
+      } else if (a.kind === 'tool') {
+        const id = `call-${++callId}`;
+        emit('agent', { type: 'tool.call', callId: id, name: a.name, input: a.input });
+        await abortableSleep(pause * 0.3, signal);
+        emit('agent', { type: 'tool.result', callId: id, name: a.name, ok: a.ok ?? true, output: a.output });
+      } else {
+        const id = `call-${++callId}`;
+        emit('agent', { type: 'tool.call', callId: id, name: 'Bash', input: a.cmd.join(' ') });
+        const out: string[] = [];
+        const simPath = `sim/exec/${callId}.json`;
+        await runner.copyIn(workspace, {
+          [simPath]: enc.encode(JSON.stringify({ stdout: a.stdout, exitCode: a.exitCode ?? 0, durationMs: pause })),
+        });
+        const { exitCode } = await runner.exec(workspace, ['sim-exec', simPath], {
+          signal,
+          onStdout: (line) => {
+            out.push(line);
+            emit('runner', { type: 'log', level: 'info', text: line });
+          },
+        });
+        emit('agent', {
+          type: 'tool.result',
+          callId: id,
+          name: 'Bash',
+          ok: exitCode === 0,
+          output: `exit code ${exitCode}\n${out.slice(-3).join('\n')}`,
+        });
+      }
+      usage.inputTokens += Math.round(2000 + random() * 6000);
+      usage.outputTokens += Math.round(200 + random() * 900);
+      usage.cacheReadTokens += Math.round(random() * 4000);
+      usage.costUsd = estimateCost(SIMULATED_PRICE_MODEL, {
+        input: usage.inputTokens,
+        output: usage.outputTokens,
+        cacheRead: usage.cacheReadTokens,
+        cacheWrite: 0,
+      });
+      emit('agent', { type: 'usage', usage: { ...usage } });
+    }
+  }
+
+  private async succeeded(
+    input: AgentInput,
+    ctx: AgentContext,
+    script: SimScript,
+    notesIn: string,
+    usage: Usage,
+  ): Promise<AgentResult> {
+    const { emit, runner, workspace } = ctx;
     const findings = this.findings(input, script);
     for (const f of findings) emit('agent', { type: 'finding', finding: f });
 
@@ -170,7 +199,7 @@ export class SimulatedAgent implements Agent {
     const triage = input.step.role === 'triage' ? simulatedTriage(input) : undefined;
     let resultPath = `out/${input.step.name}.md`;
     let resultText = `# ${input.step.name}\n\nSimulated result.\n`;
-    const plan = input.step.role === 'plan' ? simulatedPlan(input, script) : undefined;
+    const plan = input.step.role === 'plan' ? simulatedPlan(input as SpecAgentInput, script) : undefined;
     if (plan) {
       resultPath = 'out/plan.md';
       resultText = simulatedPlanText(input, plan);
@@ -207,9 +236,10 @@ export class SimulatedAgent implements Agent {
     };
   }
 
-  private replies(input: AgentInput): AgentResult['replies'] {
+  private replies(agentInput: AgentInput): AgentResult['replies'] {
+    const input = withRoleFields(agentInput);
     if (input.step.role === 'spec' || input.step.role === 'plan') {
-      return input.comments.map((c) => ({
+      return (input.comments ?? []).map((c) => ({
         id: c.id,
         reply: `Changed the spec: "${c.body.slice(0, 60)}". See the section "Changes".`,
       }));
@@ -224,22 +254,23 @@ export class SimulatedAgent implements Agent {
     return undefined;
   }
 
-  /** sim:blocked: the code step stops until the spec has R5 or a person gives an instruction. */
-  private blocked(input: AgentInput, script: SimScript): boolean {
+  private blocked(agentInput: AgentInput, script: SimScript): boolean {
+    const input = withRoleFields(agentInput);
     return (
       simOutcome(script, 'code', attemptIndex(input)) === 'blocked' &&
-      input.instruction === null &&
+      (input.instruction ?? null) === null &&
       !(input.spec ?? '').includes('**R5**')
     );
   }
 
-  private summary(input: AgentInput, findings: Finding[]): string {
+  private summary(agentInput: AgentInput, findings: Finding[]): string {
+    const input = withRoleFields(agentInput);
     const blocking = findings.filter((f) => f.severity === 'blocking').length;
     switch (input.step.role) {
       case 'spec':
         if (input.problem) return 'Changed the spec for the problem report: added R5.';
         if (input.prReview) return 'Changed the spec for the PR review: the parser reads the file as a stream.';
-        if (input.comments.length) return `Changed the spec for ${input.comments.length} comments.`;
+        if (input.comments?.length) return `Changed the spec for ${input.comments.length} comments.`;
         return 'Wrote the first spec version with 2 diagrams.';
       case 'code':
         if (input.prReview) return `Changed the code for the PR review: ${input.prReview.comments.length} threads.`;
@@ -253,7 +284,7 @@ export class SimulatedAgent implements Agent {
       case 'qa':
         return blocking ? `Found ${blocking} requirements with no test.` : 'All requirements have tests.';
       case 'plan':
-        return input.comments.length
+        return input.comments?.length
           ? `Changed the plan for ${input.comments.length} comments.`
           : 'Split the epic into 3 stories: the schema first, then the API and the CLI at the same time.';
       case 'triage':
@@ -381,8 +412,7 @@ export class SimulatedAgent implements Agent {
   }
 }
 
-/** sim:bigplan gives 5 stories. A comment that contains "split" adds one more story. */
-function simulatedPlan(input: AgentInput, script: SimScript): EpicPlan {
+function simulatedPlan(input: SpecAgentInput, script: SimScript): EpicPlan {
   const { plan: _plan, ...storyScript } = script;
   const simBlock = formatSimScript(storyScript);
   const story = (key: string, title: string, dependsOn: string[], areas: string[]) => ({
@@ -398,7 +428,6 @@ function simulatedPlan(input: AgentInput, script: SimScript): EpicPlan {
     story('api', 'Add the API for the records', ['schema'], ['src/http']),
     story('cli', 'Add the CLI command for the records', ['schema'], ['src/cli']),
   ];
-  // A split check gives one story unless the issue asks for an epic.
   const kind = simOutcome(script, 'plan', attemptIndex(input));
   if (input.splitCheck && kind === 'task') return { stories: stories.slice(0, 1) };
   if (kind === 'bigplan') {
@@ -428,10 +457,6 @@ ${plan.stories.map((s) => `### ${s.key}: ${s.title}\n\n${s.body.split('\n')[0]}\
 `;
 }
 
-/**
- * A question gets "no_change", the approach gets "spec", a test gets "test". Other remarks get "code".
- * A conflict remark follows the sync before the triage, as the contract tells.
- */
 function simulatedKind(text: string, sync: PrRoundSync | undefined): TriageKind {
   if (sync && /conflict/i.test(text)) return sync.result === 'conflict' ? 'code' : 'no_change';
   if (/\?\s*$|question/i.test(text)) return 'no_change';
@@ -442,7 +467,8 @@ function simulatedKind(text: string, sync: PrRoundSync | undefined): TriageKind 
 
 const SIMULATED_ANSWER = 'No change: the check stops a parse of an empty file.';
 
-function simulatedTriage(input: AgentInput): TriageResult {
+function simulatedTriage(agentInput: AgentInput): TriageResult {
+  const input = withRoleFields(agentInput);
   const review = input.prReview ?? { reviews: [], comments: [] };
   return {
     reviews: review.reviews
@@ -463,7 +489,6 @@ function simulatedTriage(input: AgentInput): TriageResult {
   };
 }
 
-/** sim:questions: the first spec version has two questions. A revision with answers has none. */
 function simulatedQuestions(input: AgentInput, script: SimScript): SpecQuestion[] {
   if (simOutcome(script, 'spec', attemptIndex(input)) !== 'questions') return [];
   return [
@@ -482,13 +507,14 @@ function simulatedQuestions(input: AgentInput, script: SimScript): SpecQuestion[
   ];
 }
 
-function simulatedSpec(input: AgentInput, script: SimScript): string {
+function simulatedSpec(agentInput: AgentInput, script: SimScript): string {
+  const input = withRoleFields(agentInput);
   const brokenDiagram = simOutcome(script, 'spec', attemptIndex(input)) === 'mermaid';
   const diagram = brokenDiagram
     ? 'sequenceDiagram\n  CLI->>Parser parse(text)'
     : 'sequenceDiagram\n  CLI->>Parser: parse(text)\n  Parser-->>CLI: list of records';
   const changes: string[] = [];
-  for (const c of input.comments) changes.push(`- Comment ${c.id}: ${c.body.replace(/\s+/g, ' ').slice(0, 80)}`);
+  for (const c of input.comments ?? []) changes.push(`- Comment ${c.id}: ${c.body.replace(/\s+/g, ' ').slice(0, 80)}`);
   if (input.problem) changes.push('- The problem report of the code step: added R5, changed R2.');
   if (input.prReview) changes.push('- The PR review: the parser reads the file as a stream.');
   const r5 = input.problem || (input.spec ?? '').includes('**R5**');

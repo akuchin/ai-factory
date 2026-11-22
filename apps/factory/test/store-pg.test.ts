@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FINISHED_STATES } from '@ai-factory/shared';
-import type { FinishedFilter } from '../src/db/store';
+import type { FinishedFilter } from '../src/db/tasks';
 import { NO_POSTGRES, usePostgres } from './helpers/postgres';
 
 const db = usePostgres();
@@ -49,7 +49,6 @@ const start = async (taskId: number, model: string | null = null) => {
   return id;
 };
 
-// The message of a skipped file is the name of the suite.
 describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRES, () => {
   describe('setTaskState', () => {
     it('R19: two calls with the same state and step add one log row, a new step adds a second row', async () => {
@@ -184,7 +183,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
 
     it('T6: notifies on insert and on a new title, not on the same title', async () => {
-      const spy = vi.spyOn(db.store, 'notify');
+      const spy = vi.spyOn(db.store.changes, 'notify');
       try {
         const number = nextIssue++;
         const issue = { number, title: 'T', url: `https://github.com/${REPO}/issues/${number}` };
@@ -531,7 +530,6 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await db.store.setPrEnd(old.id, { mergedAt: null, closedAt: new Date(Date.now() - 20 * 86400_000) });
       await db.store.setPrEnd(merged.id, { mergedAt: new Date(), closedAt: new Date() });
       const ids = (await db.store.listFollowedPrs(REPO)).map((p) => p.taskId);
-      // A task in pr_ready with a saved merge did not get the merge event.
       expect(ids).toEqual(expect.arrayContaining([ready.id, closed.id, lost.id]));
       expect(ids).not.toContain(old.id);
       expect(ids).not.toContain(merged.id);
@@ -540,7 +538,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('keeps the conflict mark, notifies only on a change, and a merge clears it', async () => {
       const t = await newTask();
       await set(t.id, 'pr_ready', null);
-      const spy = vi.spyOn(db.store, 'notify');
+      const spy = vi.spyOn(db.store.changes, 'notify');
       await db.store.setPrConflict(t.id, 'main');
       await db.store.setPrConflict(t.id, 'main');
       expect(spy.mock.calls.filter((c) => c[0] === 'tasks')).toHaveLength(1);
@@ -603,7 +601,6 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         ['b', 'Story b', 'story', epic.number, o.baseBranch],
       ]);
       expect(stories[0]?.workflowId).toBe(`wf-${epic.number}/a`);
-      // The epic row stays the task of the issue.
       const same = await db.store.ensureTask(REPO, { number: epic.number, title: 'Epic', url: '' }, 'x');
       expect(same.id).toBe(epic.id);
     });

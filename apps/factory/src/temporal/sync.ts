@@ -3,11 +3,11 @@ import type { Finding, PipelineCheck, ResolvedStep } from '@ai-factory/shared';
 import { type MirrorRepo, originRef, type SyncResult } from '../git/mirror';
 import { log } from '../util';
 import { runCheckOnly } from './agent-step';
+import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 import { baseOf, type Deps, forTask, repoOf, requireTask, taskSettings } from './deps';
 
-export interface SyncTaskInput {
+interface SyncTaskInput {
   taskId: number;
-  /** The code step: its agent and image give the workspace of the check. */
   step: ResolvedStep;
   check: PipelineCheck | null;
   round: number;
@@ -17,9 +17,7 @@ export interface SyncTaskInput {
 export interface SyncTaskResult {
   result: 'up_to_date' | 'merged' | 'conflict';
   note: string;
-  /** null: no check ran. */
   check: { passed: boolean; findings: Finding[] } | null;
-  /** Empty when no sync ran. `conflictFiles` comes from the pass with no ref change. */
   repos: SyncRepo[];
 }
 
@@ -37,13 +35,8 @@ interface Target {
 
 const describe = (repo: string, multi: boolean, text: string) => (multi ? `${repo}: ${text}` : text);
 
-/**
- * Merges the base branch into the task branch of each repository of the task before a push.
- * See "Sync with the base branch" in docs/PIPELINE.md.
- */
 export async function syncTaskBranch(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult> {
-  // The fetch of a large repository can take longer than the heartbeat timeout.
-  const heartbeat = setInterval(() => Context.current().heartbeat(), 2000);
+  const heartbeat = setInterval(() => Context.current().heartbeat(), HEARTBEAT_INTERVAL_MS);
   try {
     return await sync(allDeps, input);
   } finally {
@@ -87,7 +80,6 @@ async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult
       })),
     );
 
-  // First a pass with no ref change: a conflict in one repository merges no repository.
   const dry = await syncAll(true);
   const repos: SyncRepo[] = dry.map(({ t, r }) => ({
     repo: t.settings.repo,

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { parsePeriod, parsePeriodEdge, type TaskState } from '@ai-factory/shared';
-import type { FactTask, StateLogRow } from '../src/db/store';
+import type { FactTask, StateLogRow } from '../src/domain/report-facts';
 import { lastLabeledAt } from '../src/github/github';
 import { buildFlowReport, timeStats } from '../src/reports/flow';
 
-const now = new Date(2026, 10, 15, 12, 0, 0); // 2026-11-15 12:00 local time
+const now = new Date(2026, 10, 15, 12, 0, 0);
 const H = 3_600_000;
 const at = (hours: number) => new Date(now.getTime() + hours * H);
 
@@ -92,7 +92,6 @@ describe('buildFlowReport', () => {
       [
         task(1, { labeledAt: at(-30), prMergedAt: at(-2), prNumber: 7 }),
         task(2, { createdAt: at(-20), prMergedAt: at(-1) }),
-        // Merged before the period.
         task(3, { labeledAt: at(-90), prMergedAt: at(-60) }),
         task(4, { prClosedAt: at(-5) }),
       ],
@@ -104,7 +103,6 @@ describe('buildFlowReport', () => {
     expect(r.leadTime.stats).toEqual({ count: 2, medianMs: 23.5 * H, maxMs: 28 * H });
     expect(r.leadTime.slowest.map((x) => x.taskId)).toEqual([1, 2]);
     expect(r.leadTime.slowest[0]).toMatchObject({ leadMs: 28 * H, toPrMs: 20 * H, prWaitMs: 8 * H });
-    // Task 2 has no label time: the creation time is used. It has no log: no split.
     expect(r.leadTime.slowest[1]).toMatchObject({ leadMs: 19 * H, toPrMs: null, prWaitMs: null });
     expect(r.leadTime.prWait).toEqual({ count: 1, medianMs: 8 * H, maxMs: 8 * H });
     expect(r.leadTime.closedUnmerged).toBe(1);
@@ -112,11 +110,7 @@ describe('buildFlowReport', () => {
 
   it('splits the lead time into stages, only for the tasks with a full state log', () => {
     const r = report(
-      [
-        task(1, { labeledAt: at(-30), prMergedAt: at(-2) }),
-        // The log starts after the start of the task: no stages.
-        task(2, { labeledAt: at(-30), prMergedAt: at(-2) }),
-      ],
+      [task(1, { labeledAt: at(-30), prMergedAt: at(-2) }), task(2, { labeledAt: at(-30), prMergedAt: at(-2) })],
       [
         ...log(1, [
           ['queued', null, -29],
@@ -199,7 +193,6 @@ describe('buildFlowReport', () => {
         task(2, { ...merged, prRound: 2, specApprovedBy: 'person' }),
         task(3, { ...merged, prRound: 1, specApprovedBy: 'timeout' }),
         task(4, { ...merged, prRound: 3, specApprovedBy: null }),
-        // Not merged: not counted.
         task(5, { prRound: 5, specApprovedBy: 'auto' }),
       ],
       [],
@@ -215,11 +208,11 @@ describe('buildFlowReport', () => {
         ...log(1, [
           ['spec_running', 'spec', -60],
           ['spec_review', 'spec', -55],
-          ['spec_running', 'spec', -50], // This wait ended before the period.
+          ['spec_running', 'spec', -50],
           ['spec_review', 'spec', -40],
-          ['spec_running', 'spec', -30], // 10 h
+          ['spec_running', 'spec', -30],
           ['spec_review', 'spec', -29],
-          ['coding', 'code', -27], // 2 h
+          ['coding', 'code', -27],
         ]),
         ...log(2, [
           ['spec_running', 'spec', -6],
@@ -237,24 +230,22 @@ describe('buildFlowReport', () => {
       [
         ...log(1, [
           ['queued', null, -40],
-          ['spec_running', 'spec', -39], // the first run: not rework
+          ['spec_running', 'spec', -39],
           ['spec_review', 'spec', -38],
-          ['spec_running', 'spec', -37], // request changes
+          ['spec_running', 'spec', -37],
           ['failed', 'spec', -36],
-          ['spec_running', 'spec', -35], // retry after failed
+          ['spec_running', 'spec', -35],
           ['spec_review', 'spec', -34],
           ['coding', 'code', -33],
           ['needs_spec_change', 'code', -32],
-          ['spec_running', 'spec', -31], // change the spec
+          ['spec_running', 'spec', -31],
           ['stopped', 'spec', -30],
-          ['spec_running', 'spec', -29], // retry after "Stop": not counted
+          ['spec_running', 'spec', -29],
         ]),
-        // A failed pipeline read and a retry: the first spec run, not rework.
         ...log(2, [
           ['failed', 'pipeline', -20],
           ['spec_running', 'spec', -19],
         ]),
-        // Rework before the period.
         ...log(3, [
           ['spec_review', 'spec', -80],
           ['spec_running', 'spec', -70],

@@ -29,19 +29,16 @@ export class AzureVmProvider implements PowerProvider {
   async state(): Promise<PowerState> {
     const view = await this.call('read the state of', () => this.client.instanceView(this.resourceGroup, this.vm));
     const code = view.statuses?.find((s) => s.code?.startsWith('PowerState/'))?.code;
-    // During a start or a deallocate, the instance view can have only ProvisioningState/updating.
     if (!code) return 'unknown';
     const state = STATES[code];
     if (!state) throw new Error(`The Azure VM ${this.vm} has an unknown power state: ${code}.`);
     return state;
   }
 
-  // The begin* call returns when Azure accepts the request. The pool controls the wait and reads state().
   async start(): Promise<void> {
     await this.call('start', () => this.client.beginStart(this.resourceGroup, this.vm));
   }
 
-  // Only deallocate ends the CPU cost. A VM that is only powered off still costs the full price.
   async stop(): Promise<void> {
     await this.call('deallocate', () => this.client.beginDeallocate(this.resourceGroup, this.vm));
   }
@@ -63,8 +60,6 @@ export function azureVmProvider(
   return new AzureVmProvider(config.resourceGroup, config.vm, client.virtualMachines);
 }
 
-// A company tenant often does not let a user make a service principal with a secret.
-// Then the factory logs in as a managed identity with a federated credential.
 function azureCredential(env: NodeJS.ProcessEnv): TokenCredential {
   const login = env.AZURE_CLIENT_SECRET ? [] : AZURE_FEDERATION_ENV;
   const missing = ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_SUBSCRIPTION_ID', ...login].filter((n) => !env[n]);

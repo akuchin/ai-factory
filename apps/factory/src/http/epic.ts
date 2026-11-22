@@ -7,7 +7,6 @@ function storyDto(s: EpicStory, t: Task | undefined): EpicStoryDto {
   return {
     ...s,
     taskId: t?.id ?? null,
-    // A story task exists from the approval. It is "queued" until its workflow starts.
     state: t && (t.state !== 'queued' || t.activeRunId) ? t.state : null,
     skipped: t?.storySkipped ?? false,
     prNumber: t?.prNumber ?? null,

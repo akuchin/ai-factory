@@ -42,8 +42,6 @@ const setLang = (l: SpecLang) => {
 const composer = ref<string | null>(null);
 const draft = ref('');
 const generalDraft = ref('');
-// In the RU mode a comment is saved in two steps: the translation, then the check by the person. `key` is the
-// block ID of the form, empty for the general form.
 const staged = ref<{ key: string; english: string | null; error: string | null } | null>(null);
 const englishText = ref('');
 const translatingComment = ref(false);
@@ -53,7 +51,6 @@ const me = useMe();
 const approver = computed(() => canApprove(me.value, props.task.repo));
 const versions = computed(() => props.task.specVersions);
 const latest = computed(() => versions.value.at(-1) ?? null);
-// Follow the newest version, unless the person selected an older one.
 watch(
   () => latest.value?.version,
   (v, old) => {
@@ -106,7 +103,6 @@ const generalComments = computed(() =>
 );
 const replies = computed(() => props.task.comments.filter((c) => c.replyVersion === current.value?.version));
 
-// The map depends on the reply count: a new agent reply adds texts to translate.
 const maps = ref(new Map<string, Translations>());
 const translating = ref(false);
 const translationError = ref<string | null>(null);
@@ -209,7 +205,6 @@ const saveEnglish = (blockId: string, text: Ref<string>) =>
 const saveRussian = (blockId: string, text: Ref<string>) =>
   saveComment(blockId, text, text.value, { bodyOriginal: text.value.trim(), translated: false });
 const stagedFor = (key: string) => (staged.value?.key === key ? staged.value : null);
-// A template unwraps a ref, so it cannot pass the draft ref itself.
 const commentOnSpec = () => addComment('', generalDraft);
 const commentOnBlock = (blockId: string) => addComment(blockId, draft);
 const saveEnglishOnSpec = () => saveEnglish('', generalDraft);
@@ -237,7 +232,6 @@ const APPROVED_BY: Record<SpecApprovalKind, string> = {
   timeout: 'automatically: no answer before the timeout, so the factory took the recommended options',
 };
 
-/** The first line of a block that says something: a diagram shows its first line after the fence. */
 const quoteOf = (text: string) =>
   !text ? 'General comment' : (text.split('\n').find((l) => l.trim() && !/^\s*```/.test(l)) ?? text);
 

@@ -107,6 +107,7 @@ function setup(
     holder: new ConfigHolder({
       dashboardDir: opts.dashboardDir ?? '/no/such/dir',
       publicUrl: 'http://factory.test',
+      reports: { defaultFrom: '-30 days' },
       temporal: { uiUrl: 'http://temporal.test', namespace: 'default' },
       runners: [
         { name: 'r1', labels: ['java'] },
@@ -559,8 +560,11 @@ describe('routes with a correct request', () => {
     const a = await setup().app;
     const all = await get(a, '/api/reports/flow');
     expect(all.statusCode).toBe(200);
-    expect(all.json()).toMatchObject({ repo: null });
-    expect((await get(a, '/api/reports/flow?repo=a/b&from=-7 days')).json()).toMatchObject({ repo: 'a/b' });
+    expect(all.json()).toMatchObject({ repo: null, fromText: '-30 days' });
+    expect((await get(a, '/api/reports/flow?repo=a/b&from=-7 days')).json()).toMatchObject({
+      repo: 'a/b',
+      fromText: '-7 days',
+    });
   });
 
   it('R13: the comment routes and the spec routes answer 200 with the right state', async () => {

@@ -6,21 +6,12 @@ export interface PromptContext {
   branch: string;
   defaultBranch: string;
   round: number;
-  /** Names in /work/in, for example "spec.md". prompts/inputs.yaml must have a text for each one. */
   inputs: string[];
-  /** Spec step: the default branch moved after the last spec version. */
   specBase: { old: string; current: string } | null;
-  /**
-   * The project secrets of the step: the paths of the files and the names of the variables, for example "$API_TOKEN".
-   */
   secrets?: string[];
-  /** It replaces the role file. It is not a template. */
   instructions?: string;
-  /** It is not a template. */
   extraInstructions?: string;
-  /** In /work/repo/<path>. */
   with?: { repo: string; path: string; defaultBranch: string }[];
-  /** Plan step of a task with epic.autoSplit. */
   splitCheck?: boolean;
   mergeBase?: boolean;
 }
@@ -31,11 +22,6 @@ const WithRepo = z.object({
   defaultBranch: z.string().describe('The base branch of this repository, without "origin/".'),
 });
 
-/**
- * The catalog of the template variables. A template can use only these names.
- * Each description goes to docs/PROMPTS.md. A test makes sure that the document has the same table.
- * Keep the logic in toVars(): a template only inserts values and shows or hides one line.
- */
 export const PromptVars = z.strictObject({
   branch: z.string().describe('The task branch, for example factory/7-add-login.'),
   defaultBranch: z.string().describe('The base branch of the main repository, without "origin/".'),
@@ -72,7 +58,6 @@ export type PromptVars = z.infer<typeof PromptVars>;
 
 export type VarName = keyof PromptVars;
 
-/** The names that a section over a list item can use, for each list variable. */
 export const LIST_ITEM_VARS: Partial<Record<VarName, string[]>> = { with: Object.keys(WithRepo.shape) };
 
 export function toVars(c: PromptContext): PromptVars {
@@ -97,7 +82,6 @@ export function toVars(c: PromptContext): PromptVars {
   });
 }
 
-/** For docs/PROMPTS.md. */
 export function varsTable(): string {
   const rows = Object.entries(PromptVars.shape).map(([name, s]) => `| \`${name}\` | ${s.description ?? ''} |`);
   return ['| Variable | Description |', '| --- | --- |', ...rows].join('\n');

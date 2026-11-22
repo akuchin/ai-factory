@@ -24,7 +24,6 @@ const refresh = () =>
     runners.value = await api.runners();
   });
 useChanges(['runners', 'tasks'], refresh);
-// The online state depends on the time of the last heartbeat, so reload it regularly.
 watch(now, () => void refresh());
 </script>
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isGraphqlQuery, type ReviewThread } from '../src/github/github';
 import { prRoundComment } from '../src/github/pr';
-import { roundFromThreads } from '../src/temporal/pr-review';
+import { roundFromThreads } from '../src/github/pr-source';
 
 const c = (id: number, o: Partial<ReviewThread['comments'][number]> = {}) => ({
   id,

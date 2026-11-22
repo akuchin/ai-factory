@@ -1,0 +1,3 @@
+export const RUNNER_TOUCH_MS = 10000;
+
+export const RUNNER_OFFLINE_SECONDS = (RUNNER_TOUCH_MS * 3) / 1000;

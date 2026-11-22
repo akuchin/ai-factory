@@ -23,7 +23,6 @@ async function logout() {
   }
 }
 
-// Only an admin gets the Settings item.
 const items = computed<DropdownMenuItem[][]>(() => {
   const groups: DropdownMenuItem[][] = [];
   if (user.value) {

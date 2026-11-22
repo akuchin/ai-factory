@@ -1,13 +1,11 @@
 import { TASK_STATE_INFO, type TaskState } from './states';
 
 export interface EpicStory {
-  /** Unique in the plan. It is a part of the story branch: factory/<issue>-<key>. */
   key: string;
   title: string;
   body: string;
   acceptance: string[];
   dependsOn: string[];
-  /** Folders or files. Two stories with a common area do not run at the same time. */
   areas: string[];
 }
 
@@ -15,15 +13,12 @@ export interface EpicPlan {
   stories: EpicStory[];
 }
 
-export const STORY_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const STORY_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
-export const MAX_STORIES = 30;
-
-/** Returns the problems. An empty list: the plan is correct. */
-export function planProblems(plan: EpicPlan): string[] {
+export function planProblems(plan: EpicPlan, maxStories: number): string[] {
   const problems: string[] = [];
   if (plan.stories.length === 0) problems.push('The plan has no stories.');
-  if (plan.stories.length > MAX_STORIES) problems.push(`The plan has more than ${MAX_STORIES} stories.`);
+  if (plan.stories.length > maxStories) problems.push(`The plan has more than ${maxStories} stories.`);
   const keys = new Set<string>();
   for (const s of plan.stories) {
     if (!STORY_KEY_PATTERN.test(s.key)) {
@@ -68,13 +63,11 @@ function findCycle(plan: EpicPlan): string[] | null {
   return null;
 }
 
-/** "src/db/" and "src/db/store.ts" overlap. */
 export function areasOverlap(a: string[], b: string[]): boolean {
   return commonAreas(a, b).length > 0;
 }
 
-/** The areas of `a` that overlap an area of `b`. */
-export function commonAreas(a: string[], b: string[]): string[] {
+function commonAreas(a: string[], b: string[]): string[] {
   const norm = (x: string) => x.replace(/^\.?\//, '').replace(/\/+$/, '');
   return a.filter((x) =>
     b.some((y) => {
@@ -85,10 +78,6 @@ export function commonAreas(a: string[], b: string[]): string[] {
   );
 }
 
-/**
- * The stories that can start now, in the order of the plan. A done story is merged or skipped.
- * A story waits while a running story has a common area.
- */
 export function readyStories(
   plan: EpicPlan,
   o: { done: ReadonlySet<string>; started: ReadonlySet<string>; running: ReadonlySet<string>; max: number },
@@ -106,24 +95,20 @@ export function readyStories(
 }
 
 export interface EpicStoryDto extends EpicStory {
-  /** null: the factory did not create the task yet. */
   taskId: number | null;
   state: TaskState | null;
   skipped: boolean;
   prNumber: number | null;
   prUrl: string | null;
-  /** A story that the factory merged with no PR: its commit on the epic branch. */
   mergedSha: string | null;
   costUsd: number;
 }
 
 export interface EpicDto {
-  /** The plan of the approved version. null before the approval. */
   plan: EpicPlan | null;
   planVersion: number | null;
   branch: string | null;
   stories: EpicStoryDto[];
-  /** The stories that a PR round of the final PR added. They are not in the plan. */
   fixStories: EpicStoryDto[];
 }
 
@@ -137,23 +122,13 @@ export interface StoryRefDto {
 type StoryView = EpicStory & { state?: TaskState | null; skipped?: boolean };
 
 const storyDone = (s: StoryView) => !!s.skipped || s.state === 'merged';
-/** A failed or stopped story keeps its workflow, so it still holds its areas. */
 const storyRunning = (s: StoryView) => !s.skipped && !!s.state && !TASK_STATE_INFO[s.state].final;
 
-export type StoryWait =
+type StoryWait =
   | { kind: 'deps'; keys: string[] }
   | { kind: 'areas'; by: { key: string; areas: string[] }[] }
-  /**
-   * Nothing in the plan holds the story: `epic.maxParallelStories`, or a blocked epic.
-   * Not the slots of a runner. `running` counts the stories that hold the limit.
-   */
   | { kind: 'limit'; running: number };
 
-/**
- * Why a story that did not start waits. null: the story started or is done.
- * The rules of readyStories, but only against the running stories: a story that can start
- * before this one is not known here.
- */
 export function storyWait(story: StoryView, stories: StoryView[]): StoryWait | null {
   if (story.state || story.skipped) return null;
   const byKey = new Map(stories.map((s) => [s.key, s]));
@@ -170,17 +145,12 @@ export function storyWait(story: StoryView, stories: StoryView[]): StoryWait | n
   return { kind: 'limit', running: stories.filter(storyRunning).length };
 }
 
-/** "crates/ui/src/contrib.rs" -> "contrib.rs". Two names at most, then "+N". */
 export function shortAreas(areas: string[]): string {
   const names = areas.map((a) => a.replace(/\/+$/, '').split('/').pop() || a);
   const shown = [...new Set(names)];
   return shown.length > 2 ? `${shown.slice(0, 2).join(', ')} +${shown.length - 2}` : shown.join(', ');
 }
 
-/**
- * A Mermaid graph of the stories. The class of each node is the state group.
- * A dashed arrow goes from a running story to a story that waits for its common area.
- */
 export function planGraph(stories: StoryView[]): string {
   const id = (k: string) => `s_${k.replace(/-/g, '_')}`;
   const text = (t: string) => t.replace(/["[\]{}()<>|]/g, ' ').trim();

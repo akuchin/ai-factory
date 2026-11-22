@@ -1,4 +1,3 @@
-/** The Temporal workflow owns the state. The database keeps a copy. */
 export const TASK_STATES = [
   'queued',
   'spec_running',
@@ -18,15 +17,10 @@ export const TASK_STATES = [
 
 export type TaskState = (typeof TASK_STATES)[number];
 
-export interface TaskStateInfo {
+interface TaskStateInfo {
   label: string;
   title: string;
-  /**
-   * True if the workflow does no more work in this state. A task in pr_closed still comes back to pr_ready
-   * when a person reopens the PR in time.
-   */
   final: boolean;
-  /** The color of the GitHub label, 6 hex digits. */
   color: string;
 }
 
@@ -52,6 +46,8 @@ export const TASK_STATE_INFO: Record<TaskState, TaskStateInfo> = {
   cancelled: { label: 'factory-done', title: 'Cancelled', final: true, color: '6f42c1' },
 };
 
+export const TASK_STAGES = ['Queued', 'Spec', 'Spec review', 'Coding', 'Review & QA', 'PR'] as const;
+
 export const STAGE_OF: Partial<Record<TaskState, number>> = {
   queued: 0,
   spec_running: 1,
@@ -73,10 +69,6 @@ export function taskStage(state: TaskState, stepState: TaskState | null): number
 }
 
 export const STOPPABLE_STATES: readonly TaskState[] = ['queued', 'spec_running', 'coding', 'reviewing'];
-/**
- * Not a filter of `final`: pr_ready is not final, but a merged PR closes the issue and the poller
- * reads only open issues, so the mark must not change after the PR is ready.
- */
 export const LABEL_TRACKED_STATES: readonly TaskState[] = [
   'queued',
   'spec_running',
@@ -91,10 +83,9 @@ export const LABEL_TRACKED_STATES: readonly TaskState[] = [
 ];
 export const RETRYABLE_STATES: readonly TaskState[] = ['stopped', 'failed'];
 export const CANCELLABLE_STATES: readonly TaskState[] = TASK_STATES.filter((s) => !TASK_STATE_INFO[s].final);
-/** The poller follows the PR of a task in these states. */
 export const PR_FOLLOWED_STATES: readonly TaskState[] = ['pr_ready', 'pr_closed'];
 
-export const RUN_STATES = ['running', 'succeeded', 'failed', 'cancelled', 'interrupted'] as const;
+const RUN_STATES = ['running', 'succeeded', 'failed', 'cancelled', 'interrupted'] as const;
 export type RunState = (typeof RUN_STATES)[number];
 
 export const NEEDS_PERSON_STATES: readonly TaskState[] = [

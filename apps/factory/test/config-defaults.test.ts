@@ -20,10 +20,6 @@ repositories:
   - { repo: org/one, tokenEnv: ONE_TOKEN }
 `;
 
-/**
- * The commented examples of factory.defaults.yaml: a line "# <key>:" and the next lines with a deeper indent.
- * "apps" is an example inside "github".
- */
 function commentedExamples(): Record<string, unknown> {
   const lines = readFileSync(DEFAULTS_PATH, 'utf8').split('\n');
   const out: Record<string, unknown> = {};

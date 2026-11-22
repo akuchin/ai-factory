@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 import { readStored, writeStored } from '../storage';
 
-// index.html reads the same key and the same values before the first paint. Change them together.
+// why: index.html reads the same key and the same values before the first paint. Change them together.
 const THEME_KEY = 'theme-preset';
 
 export const THEMES = [
@@ -10,7 +10,7 @@ export const THEMES = [
   { id: 'nord', label: 'Nord' },
 ] as const;
 
-export type ThemeId = (typeof THEMES)[number]['id'];
+type ThemeId = (typeof THEMES)[number]['id'];
 
 function readTheme(): ThemeId {
   const v = readStored(THEME_KEY);

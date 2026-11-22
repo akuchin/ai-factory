@@ -12,7 +12,6 @@ const props = defineProps<{
 const tr = (text: string) => translated(text, props.translations ?? null);
 const emit = defineEmits<{ send: [answers: { questionId: string; choice: number | null; text?: string }[]] }>();
 
-/** choice -1 is "my own answer". */
 const form = reactive<Record<string, { choice: number; text: string }>>({});
 
 watch(

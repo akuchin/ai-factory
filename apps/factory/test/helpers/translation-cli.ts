@@ -22,13 +22,11 @@ export function cliConfig(agent: Config['agent']): Pick<Config, 'agent' | 'claud
 
 export interface FakeDocker {
   dir: string;
-  /** The arguments of each docker call, one call per item. */
   calls(): string[][];
   stdin(): string;
   env(): string;
 }
 
-/** A fake `docker` at the start of PATH. `run` prints `stdout` and exits with `exit`; `rm` is logged. */
 export function fakeDocker(opts: { stdout?: string; exit?: number; stderr?: string; sleep?: number }): FakeDocker {
   const dir = mkdtempSync(join(tmpdir(), 'fake-docker-'));
   writeFileSync(join(dir, 'stdout.txt'), opts.stdout ?? '');

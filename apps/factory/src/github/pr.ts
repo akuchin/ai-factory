@@ -10,46 +10,33 @@ import {
   type TriageKind,
 } from '@ai-factory/shared';
 
-export interface PrSpecAnswer {
+interface PrSpecAnswer {
   version: number;
   question: string;
   answer: string;
   by: SpecAnswer['by'];
 }
 
-export interface PrBodyInput {
+interface PrBodyInput {
   issueNumber: number;
-  /**
-   * The issue in the main repository, for example "owner/main#12", for a PR in a "with" repository.
-   * This PR does not close the issue. The PR of the main repository closes it.
-   */
   partOf?: string;
-  /** A story PR goes to the epic branch. The final PR of the epic closes the issue. */
   story?: { key: string; epicUrl: string };
   related?: { repo: string; number: number; url: string }[];
   taskUrl: string;
   draft: boolean;
-  /**
-   * The summaries of the successful code runs, oldest first. The first one describes the change and lists
-   * the differences from the spec. The next ones are the fix rounds and the PR rounds.
-   */
   codeSummaries: { round: number; prRound?: number; summary: string }[];
   findings: Finding[];
   spec: {
     version: number;
-    /** null: the spec is not a file in the branch. */
     path: string | null;
     url: string | null;
     historyUrl: string;
     by?: SpecApprovalKind | null;
     userName?: string | null;
   } | null;
-  /** The answers to the open questions of all spec versions. */
   answers?: PrSpecAnswer[];
-  /** The instructions of a person after "Continue". They are differences from the spec. */
   instructions: string[];
   commits: { sha: string; subject: string }[];
-  /** The last code run and the QA run of its round, for example a table of sandbox checks. */
   evidence?: { title: string; text: string }[];
 }
 
@@ -85,7 +72,6 @@ function roundName(r: { round: number; prRound?: number }): string {
   return r.prRound ? `PR round ${r.prRound}, round ${r.round}` : `round ${r.round}`;
 }
 
-/** The comment on the PR after the push of a PR round. */
 export function prRoundComment(p: {
   prRound: number;
   reviewers: string[];
@@ -93,11 +79,8 @@ export function prRoundComment(p: {
   replies: number;
   draft: boolean;
   taskUrl: string;
-  /** null: a round with no triage, for example from before the triage. */
   triage?: { route: PrRoute; override: PrRouteOverride | null; counts: Record<TriageKind, number> } | null;
-  /** The route "spec": the new spec version of the round. */
   specVersion?: number | null;
-  /** The review texts that the triage answered. A review text has no thread, so the answer goes here. */
   answers?: { question: string; answer: string }[];
 }): string {
   const who = p.reviewers.map((r) => `@${r}`).join(', ');
@@ -122,7 +105,6 @@ export function prRoundComment(p: {
   return parts.join('\n\n');
 }
 
-/** The override line is for the factory, not a part of the question. */
 function quote(text: string): string {
   const clean = text
     .split('\n')

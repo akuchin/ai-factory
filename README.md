@@ -279,6 +279,9 @@ runners:
 | `power.resourceGroup` | The Azure resource group of the VM. |
 | `power.vm` | The name of the VM. |
 | `power.idleMinutes` | The minutes with no run before the factory deallocates the VM. The default is 15. |
+| `power.pollSeconds` | The seconds between two reads of the VM state during a start or a stop. The default is 2. |
+| `power.startMinutes` | The minutes that the VM has to start and run Docker. The default is 5. |
+| `power.stopMinutes` | The minutes that the VM has to report `stopped`. After this time the factory logs it, marks the VM as stopped, and the next start reads the real state. The default is 10. |
 
 Steps:
 
@@ -326,6 +329,12 @@ Other commands:
 - `pnpm down`: stop all services. The data stays in Docker volumes.
 
 Caution: `pnpm up` is the pnpm command `update`. Use `pnpm run up`.
+
+The factory container runs as the user `node`, not as root. Three things follow from this:
+
+- `DOCKER_GID` in `.env` gives the container the Docker socket. The default 999 fits many Linux hosts. Use the group of the Docker socket: `echo "DOCKER_GID=$(stat -c %g /var/run/docker.sock)" >> .env`. Compose adds this group to the container.
+- An existing `factory-data` volume belongs to root. Change the owner one time, before the first start of the new image: `docker run --rm -v ai-factory_factory-data:/data busybox chown -R 1000:1000 /data` (use the name of your volume: `docker volume ls`).
+- The folders that compose mounts (`./config`, the secrets, SSH, and Azure folders) must be readable by the user with ID 1000. `./config` must also be writable: the settings page saves `factory.yaml` there.
 
 ### Login with OIDC providers
 

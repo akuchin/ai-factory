@@ -4,7 +4,8 @@ import { clip, describeToolInput, roundUsd } from '../src/agent/text';
 import { envNotSetMessage, requireEnv } from '../src/env';
 import { originRef } from '../src/git/mirror';
 import { GitHubTokens } from '../src/github/auth';
-import { GitHubClient, STATUS_LABELS } from '../src/github/github';
+import { OctokitGitHubClient as GitHubClient } from '../src/github/github';
+import { STATUS_LABELS } from '../src/domain/status-labels';
 
 describe('agent text helpers', () => {
   it('keeps a short text and cuts a long text with a note', () => {

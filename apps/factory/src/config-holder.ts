@@ -21,7 +21,6 @@ export class ConfigHolder {
   async replace(next: Config): Promise<void> {
     const prev = this.value;
     this.value = next;
-    // A copy: a listener can remove itself or add another one during the loop.
     for (const listener of [...this.listeners]) {
       try {
         await listener(next, prev);

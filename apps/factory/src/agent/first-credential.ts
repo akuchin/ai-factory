@@ -1,4 +1,3 @@
-/** It is not in credentials.ts: that file imports the agent classes, and container-agent.ts imports this one (an import cycle). */
 export function firstCredential(
   credentialEnv: readonly string[],
   env: NodeJS.ProcessEnv,

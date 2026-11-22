@@ -4,7 +4,6 @@ import { errorText } from '../format';
 import { mermaidSource, renderMarkdown, renderMermaid } from '../markdown';
 import { useDark } from '@vueuse/core';
 
-/** A Mermaid block shows as a diagram, and also as source if the diagram is not correct. */
 const props = defineProps<{ text: string; mermaid?: boolean }>();
 
 const dark = useDark();
@@ -21,7 +20,6 @@ watchEffect(async () => {
   try {
     html.value = await renderMermaid(source, dark.value);
   } catch (e) {
-    // Mermaid leaves an error element in the page after a failed render.
     document.querySelectorAll('[id^="dmmd-"]').forEach((el) => {
       el.remove();
     });

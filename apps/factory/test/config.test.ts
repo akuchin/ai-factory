@@ -337,7 +337,15 @@ repositories:
         resourceGroup: 'rg',
         vm: 'vm1',
         idleMinutes: 15,
+        pollSeconds: 2,
+        startMinutes: 5,
+        stopMinutes: 10,
       });
+    });
+
+    it('lets a runner override stopMinutes', () => {
+      expect(load(runner(power('      stopMinutes: 3\n'))).runners[0]?.power).toMatchObject({ stopMinutes: 3 });
+      expect(() => load(runner(power('      stopMinutes: 0\n')))).toThrow();
     });
 
     it('refuses another provider, an unknown key, and idleMinutes 0', () => {

@@ -6,7 +6,6 @@ import { FilePromptSource, fileOf, PromptError, type PromptFile, type PromptSour
 import { errorMessage } from '../util';
 import { LIST_ITEM_VARS, type PromptContext, PromptVars, toVars, type VarName } from './vars';
 
-/** A project cannot change these texts. */
 const FACTORY_IDS = [
   'common',
   'inputs',
@@ -18,7 +17,6 @@ const FACTORY_IDS = [
   'contract/triage',
   'contract/plan',
 ] as const;
-/** The role files. `instructions` of a project replaces the role file of its step. */
 const ROLE_IDS = ['role/spec', 'role/code', 'role/review', 'role/qa', 'role/triage', 'role/plan'] as const;
 
 const CONTRACT_OF: Record<StepRole, string> = {
@@ -32,7 +30,6 @@ const CONTRACT_OF: Record<StepRole, string> = {
 
 const WRITES_NOTES: ReadonlySet<StepRole> = new Set(['spec', 'code', 'plan']);
 
-/** No HTML escape: a prompt is plain text, and "/" or '"' must stay as they are. */
 const RENDER_OPTIONS = { escape: (s: string) => s };
 
 const RoleTexts = z.strictObject({
@@ -51,20 +48,16 @@ const InputsFile = z.strictObject({
 });
 type InputsFile = z.infer<typeof InputsFile>;
 
-export interface RenderedPrompt {
+interface RenderedPrompt {
   text: string;
-  /** The ID and the version of each file that the prompt used, for example "contract/code@3f9a01b2c4d5". */
   templates: string[];
 }
 
-export interface PromptSources {
-  /** Keep them in the files of the factory: they change with the code. */
+interface PromptSources {
   factory: PromptSource;
-  /** A later source, for example LangSmith, can give only these. */
   roles: PromptSource;
 }
 
-/** The order of the parts is here, in the code. The files contain only the text. */
 export class PromptService {
   private constructor(
     private readonly templates: Map<string, Template>,
@@ -106,7 +99,6 @@ export class PromptService {
     return { text: parts.filter(Boolean).join('\n\n'), templates: [...used].map((f) => `${f.id}@${f.version}`) };
   }
 
-  /** In the order of inputs.yaml, not of c.inputs. */
   private inputList(c: PromptContext, vars: PromptVars, used: Set<PromptFile>): string {
     used.add(this.inputs.file);
     const unknown = c.inputs.filter((name) => !(name in this.inputs.files));
@@ -139,11 +131,9 @@ function parseInputs(f: PromptFile): InputsFile & { file: PromptFile } {
   return { ...r.data, file: f };
 }
 
-/** A template file: a YAML front matter between two "---" lines, then the Mustache text. */
 interface Template {
   file: PromptFile;
   description: string;
-  /** The variables that the text uses. The front matter lists them, so a person sees them at the top of the file. */
   vars: string[];
   body: string;
 }
@@ -181,13 +171,6 @@ export function parseTemplate(f: PromptFile): Template {
 
 type Token = [type: string, value: string, start: number, end: number, children?: Token[]];
 
-/**
- * Makes sure that a template is flat text: it inserts values from the catalog and shows or hides lines.
- * - A section is a flag or a list. A section in a section is not permitted.
- * - No inverted section ({{^x}}), no partial ({{> x}}), and no change of the tag delimiters.
- * A wrong template stops the start of the factory, so a prompt never gets an empty place.
- * Gives the names of the catalog that the text uses. The fields of a list item are not in the result.
- */
 export function checkTemplate(id: string, text: string): string[] {
   const fail = (msg: string): never => {
     throw new PromptError(`The prompt "${id}": ${msg}`);

@@ -3,7 +3,6 @@ import type { SpecLang } from './storage';
 
 export type Translations = Record<string, string>;
 
-// Must match NOT_TRANSLATED in apps/factory/src/translation/service.ts.
 const NOT_TRANSLATED = new Set(['code', 'mermaid']);
 
 export function blockView(
@@ -15,7 +14,6 @@ export function blockView(
   return text === undefined ? { text: block.text, untranslated: true } : { text, untranslated: false };
 }
 
-// The factory hashes the full untrimmed text of a reply or a question.
 export function translated(text: string, translations: Translations | null): string {
   return translations?.[textHash(text)] ?? text;
 }

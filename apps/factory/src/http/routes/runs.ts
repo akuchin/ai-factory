@@ -8,10 +8,9 @@ import { LogTail } from '../../events/log';
 import { errorMessage, log } from '../../util';
 import type { RouteContext } from './context';
 
-export function register(app: FastifyInstance, ctx: RouteContext): void {
+export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'store' | 'holder' | 'changes'>): void {
   const { store, holder, changes } = ctx;
 
-  /** Reconnects send Last-Event-ID, and the stream continues after that event. */
   app.get('/api/runs/:runId/events', async (req, reply) => {
     const runId = parseUuid((req.params as { runId?: string }).runId);
     if (runId === null) return reply.code(400).send({ error: 'The run ID must be a UUID.' });
@@ -67,7 +66,6 @@ export function register(app: FastifyInstance, ctx: RouteContext): void {
     stream.onClose(() => clearInterval(timer));
   });
 
-  /** The dashboard reloads the lists after each message. */
   app.get('/api/stream', async (req, reply) => {
     const stream = sse(reply, req);
     stream.send({ type: 'tasks' });

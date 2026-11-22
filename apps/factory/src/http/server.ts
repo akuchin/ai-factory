@@ -4,9 +4,12 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { Client } from '@temporalio/client';
 import type { ApprovalUser, UiConfigDto } from '@ai-factory/shared';
+import { createCommentCommands } from '../commands/comment-commands';
 import { createTaskCommands } from '../commands/task-commands';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
+import { createReportQueries } from '../queries/reports';
+import { createRepositoryQueries } from '../queries/repositories';
 import type { Task } from '../domain/task';
 import { type Action, type User, NONE_USER, authMode, can } from './access';
 import type { SettingsService } from '../settings/service';
@@ -28,16 +31,16 @@ import { errorMessage, log } from '../util';
 export { ChangeHub } from './change-hub';
 export type { ChangeHubOptions, ChangeSource, ListenClient } from './change-hub';
 
-export interface ServerDeps {
+interface ServerDeps {
   holder: ConfigHolder;
   store: Store;
   temporal: Client;
   translator?: Translator | null;
   recheckRepositories: () => Promise<void>;
   settings: SettingsService;
+  env?: NodeJS.ProcessEnv;
 }
 
-/** It does not listen, so tests can call the routes with no network. */
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
   const { holder, store, temporal } = deps;
   const startConfig = holder.current();
@@ -61,10 +64,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   const visible = (user: User) => (repo: string) => can(user, 'view', repo, holder.current());
 
-  /**
-   * 400: bad ID. 404: no task, or no right to view it: the reply is the same, so nobody learns that the task exists.
-   * 403: the user can view the task but cannot do the action.
-   */
   const withTask =
     (action: Action, handler: (task: Task, req: FastifyRequest, reply: FastifyReply, user: User) => unknown) =>
     async (req: FastifyRequest, reply: FastifyReply) => {
@@ -91,7 +90,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     }),
   );
 
-  // The login mode "none" has one user: "you".
   const badBody = (reply: FastifyReply, error: z.ZodError) => {
     const issues = error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
     return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
@@ -99,8 +97,12 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   const ctx: RouteContext = {
     store,
-    temporal,
     commands: createTaskCommands({ store, temporal }),
+    comments: createCommentCommands({ store }),
+    queries: {
+      reports: createReportQueries({ store, holder }),
+      repositories: createRepositoryQueries({ store, holder, env: deps.env ?? process.env }),
+    },
     holder,
     translator,
     oidc,
@@ -125,7 +127,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   if (existsSync(startConfig.dashboardDir)) {
     await app.register(fastifyStatic, { root: startConfig.dashboardDir, wildcard: false });
-    // The dashboard is a single-page application. Unknown paths get index.html.
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'Not found.' });
       return reply.sendFile('index.html');

@@ -1,6 +1,6 @@
 import { parseSimScript, simOutcome } from '../agent/sim-script';
 
-export interface SimulatedOutput {
+interface SimulatedOutput {
   stdout: string[];
   exitCode: number;
   durationMs: number;
@@ -14,7 +14,6 @@ export type SimulatedResponder = (
 const dec = new TextDecoder();
 
 export function simulatedCheck(issueBody: string, round: number): { exitCode: number; stdout: string[] } {
-  // A bad script gives the default: the agent step shows the error.
   const parsed = parseSimScript(issueBody);
   if (parsed.ok && simOutcome(parsed.script, 'check', round) === 'fail') {
     return {
@@ -31,10 +30,6 @@ export function simulatedCheck(issueBody: string, round: number): { exitCode: nu
   return { exitCode: 0, stdout: ['> Task :test', '15 tests completed', 'BUILD SUCCESSFUL in 6s'] };
 }
 
-/**
- * `['sim-exec', path]` is the way of the simulated agent to give the output of a command:
- * path is a JSON file in the workspace with the fields of SimulatedOutput.
- */
 export const defaultResponder: SimulatedResponder = (cmd, ws) => {
   if (cmd.join(' ').includes('/work/check/check.sh') && ws.files.has('check/check.sh')) {
     const issue = ws.files.get('input/issue.md');

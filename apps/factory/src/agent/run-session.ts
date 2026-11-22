@@ -2,7 +2,7 @@ import type { Emit } from '@ai-factory/shared';
 import { AbortError } from '../util';
 import type { AgentContext, RepositoryInput } from './types';
 
-export interface RunLog {
+interface RunLog {
   runnerLog: (level: 'info' | 'warn') => (line: string) => void;
   tail: () => string;
 }

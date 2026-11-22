@@ -1,6 +1,6 @@
 import type { MeDto } from '@ai-factory/shared';
 
-export interface LoginProvider {
+interface LoginProvider {
   id: string;
   name: string;
 }
@@ -13,13 +13,12 @@ export function loginTarget(providers: LoginProvider[], returnTo: string): strin
   return `/login?returnTo=${q}`;
 }
 
-// Same rule as safeReturnTo() of the backend: the server refuses anything else.
 export function safePath(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
   return value;
 }
 
-export const currentPath = () => location.pathname + location.search;
+const currentPath = () => location.pathname + location.search;
 
 let redirecting: Promise<void> | null = null;
 
@@ -28,7 +27,7 @@ export function goToLogin(): Promise<void> {
   if (redirecting) return redirecting.catch(() => {});
   const run = (async () => {
     try {
-      // Plain fetch, not request(): a 401 here must not start another redirect.
+      // why: Plain fetch, not request(): a 401 here must not start another redirect.
       const res = await fetch('/api/auth/providers');
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       const target = loginTarget((await res.json()) as LoginProvider[], currentPath());

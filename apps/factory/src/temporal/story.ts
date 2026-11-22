@@ -1,14 +1,9 @@
-import type { EpicPlan } from '@ai-factory/shared';
 import type { IssueSnapshot } from '../domain/issue';
 import type { RepoConfig } from '../config';
 import { epicBranchFor } from '../domain/branches';
 import type { Task } from '../domain/task';
 import { type Deps, taskUrl } from './deps';
 
-/**
- * A story has no issue. The agent gets the story of the plan as the issue, and the epic issue below it.
- * The comments of the epic are not in it: the approved plan already took them.
- */
 export async function taskIssue(deps: Deps, repo: RepoConfig, task: Task): Promise<IssueSnapshot> {
   const epic = await deps.github.issueSnapshot(repo, task.issueNumber);
   if (task.kind !== 'story' || !task.story) return epic;
@@ -28,7 +23,6 @@ export async function taskIssue(deps: Deps, repo: RepoConfig, task: Task): Promi
 
 export interface EpicContext {
   epic: { issue: number; title: string; url: string; branch: string };
-  /** The story of this run. null for the plan step. */
   story: string | null;
   stories: {
     key: string;
@@ -37,12 +31,10 @@ export interface EpicContext {
     areas: string[];
     state: string;
     pr: string | null;
-    /** The "Summary" of the approved spec of the story. */
     specSummary: string | null;
   }[];
 }
 
-/** The input /work/in/epic.json of a story run and of a plan run after the start of the epic. */
 export async function epicContext(deps: Deps, task: Task): Promise<EpicContext | null> {
   const { store } = deps;
   let epicId: number | null = null;
@@ -79,15 +71,8 @@ export async function epicContext(deps: Deps, task: Task): Promise<EpicContext |
   };
 }
 
-/** The text of "## Summary" up to the next heading of the same level. */
 export function summarySection(markdown: string): string | null {
   const m = /^## Summary[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(markdown);
   const text = m?.[1]?.trim();
   return text || null;
-}
-
-export function planOf(content: unknown): EpicPlan | null {
-  return content && typeof content === 'object' && Array.isArray((content as EpicPlan).stories)
-    ? (content as EpicPlan)
-    : null;
 }

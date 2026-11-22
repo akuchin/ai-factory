@@ -3,7 +3,6 @@ import type { Store } from '../db/store';
 import { errorMessage } from '../util';
 import type { Translator } from './types';
 
-/** One comment at a time: a bad comment does not block the others. A failure never throws. */
 export async function retryCommentTranslations(
   store: Pick<Store, 'openComments' | 'setCommentTranslation'>,
   translator: Translator | null,

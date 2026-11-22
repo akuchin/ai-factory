@@ -6,7 +6,6 @@ import type { Translator } from './types';
 
 type Source = { current(): Pick<Config, 'agent' | 'claude' | 'copilot' | 'translation'> };
 
-/** The translator follows the main agent of the factory, not the agent of a repository. */
 export function translatorFor(
   config: Pick<Config, 'agent' | 'claude' | 'copilot' | 'translation'>,
   env: NodeJS.ProcessEnv = process.env,
@@ -16,7 +15,6 @@ export function translatorFor(
   return new SimTranslator();
 }
 
-/** The CLI translators keep no state, so a new one for each call is cheap. */
 export function liveTranslator(holder: Source, env: NodeJS.ProcessEnv = process.env): Translator {
   return {
     get model() {

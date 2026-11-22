@@ -4,16 +4,10 @@ import type { AgentStream, AgentStreamResult } from './types';
 
 export const USD_PER_AI_CREDIT = 0.01;
 
-/** Copilot CLI reports the cost in nano AI credits. */
 export function nanoAiuToUsd(nanoAiu: number): number {
   return roundUsd((nanoAiu / 1e9) * USD_PER_AI_CREDIT);
 }
 
-/**
- * "copilot --output-format json" writes one JSON object on each line with "type" and "data". The parser ignores the "ephemeral" lines:
- * they are deltas and progress, and the complete lines repeat their content.
- * The live cost comes from "session.usage_checkpoint". The token counts come only from the usage file at the end.
- */
 export class CopilotStreamParser implements AgentStream {
   private readonly toolNames = new Map<string, string>();
   private lastText = '';

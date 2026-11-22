@@ -10,7 +10,6 @@ export class CopilotCliTranslator extends CliTranslator {
   protected command(model: string | null): string[] {
     const args = ['copilot', '--output-format', 'json', '--no-ask-user', '--no-auto-update'];
     args.push('--disable-builtin-mcps', '--disable-client-telemetry', '--secret-env-vars', COPILOT_TOKEN_ENV);
-    // A soft limit: one model call can go above it.
     args.push('--max-ai-credits', String(aiCreditsFor(this.translation.maxCostUsd)));
     if (model) args.push('--model', model);
     return args;

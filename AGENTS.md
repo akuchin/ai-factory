@@ -16,15 +16,14 @@ Status: stage 1. The dashboard and the control plane work with a simulated agent
 - Write documents in Simplified Technical English.
 - Record each new decision in `docs/DECISIONS.md`.
 - Record each tool or approach that was examined and not selected in `docs/ALTERNATIVES.md`. Do not add it to `docs/DECISIONS.md`.
-- Do not write comments that only repeat the code. A comment must tell what the code cannot tell: the reason for a decision, a limit, a constraint of an external system, a non-obvious side effect, or an example of a data format. Do not write these comments:
-  - A comment that repeats the name of a function, a type, a field, or a variable in words (`/** The task branch of an issue. */` on `taskBranch()`).
-  - A comment that tells what the next line does when the line is clear (`// Start the server`).
-  - A summary of a function, a class, or a type that the name and the body already show (`/** Writes the end of the run in the database and in the log. */` on `finishRun()`, `/** One agent run in one workspace. */`).
-  - A comment on a field or a parameter that only adds an obvious detail to the name (`/** The spec save throws, after the delay. */` on `saveFails`).
-- No comment is the default. Write one only when a new reader would make an error without it.
-  - Section dividers, commented-out code, and a history of changes ("now uses X", "fixed Y", "added for Z").
-  - A TODO with no issue link and no clear next step.
-- Keep tool directives (`biome-ignore`, `@ts-expect-error`, `#!`, `# syntax=`) and the comments in configuration examples that tell a person how to set a value.
-- When you change code, remove or correct each comment that the change makes false.
-- When you change the pipeline settings, update `docs/PIPELINE.md` in the same commit. The pipeline settings are the schemas in `apps/factory/src/pipeline/schema.ts`, `pipeline` in `apps/factory/factory.defaults.yaml`, and the round and spec change limits in `apps/factory/src/temporal/workflows.ts`.
+- Do not write comments in the code of `apps/*/src`, `packages/*/src`, and `apps/*/test`. Use a name, a type, or a test in place of a comment. `apps/factory/test/no-comments.test.ts` fails for each comment that is not permitted.
+  - Permitted: a tool directive (`biome-ignore`, `@ts-expect-error`, `#!`) and a comment that starts with `why:`.
+  - A `why:` comment tells only a constraint of an external system, a Temporal replay rule, a race, or a non-obvious limit. Example: `// why: GitHub gives 404, not 403, for a private repository with no access.`
+  - A `//` line directly after a `why:` line is part of it.
+  - If a comment records a design decision, write it in `docs/DECISIONS.md`.
+  - Do not write a section divider, commented-out code, or a history of changes ("now uses X").
+- In YAML, shell, Dockerfile, and CSS files, and in configuration examples, keep the comments that tell a person how to set a value. Do not write other comments there too.
+- Keep tool directives (`biome-ignore`, `@ts-expect-error`, `#!`, `# syntax=`).
+- When you change code, remove or correct each `why:` comment that the change makes false.
+- When you change the pipeline settings, update `docs/PIPELINE.md` in the same commit. The pipeline settings are the schemas in `apps/factory/src/pipeline/schema.ts`, `pipeline` in `apps/factory/factory.defaults.yaml`, and the round and spec change limits in `apps/factory/src/temporal/workflow/task.ts` and `apps/factory/src/temporal/workflow/follow-pr.ts`.
 - Do not write a default value of a setting in the code. Write it in `apps/factory/factory.defaults.yaml`. Do not change `LEGACY_PIPELINE` in `packages/shared/src/pipeline.ts`: the replay of old tasks needs these values.

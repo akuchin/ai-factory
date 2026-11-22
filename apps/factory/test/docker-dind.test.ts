@@ -1,7 +1,3 @@
-/**
- * The tests skip if Docker or the agent base image is not available.
- * The first run pulls the docker:dind image and the busybox image in the sidecar.
- */
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -17,7 +13,7 @@ function docker(...args: string[]): string {
 }
 
 describe.skipIf(!dockerReady())('Docker daemon of a run', () => {
-  const runner = new DockerRunner('test', 'local', 1);
+  const runner = new DockerRunner('test', 'local', 1, process.env, 'missing');
   const events: EventBody[] = [];
   const emit = (_s: unknown, b: EventBody) => void events.push(b);
   const runId = randomUUID();
@@ -45,7 +41,6 @@ describe.skipIf(!dockerReady())('Docker daemon of a run', () => {
     );
     expect(env.out).toEqual(['tcp://docker:2375 docker']);
 
-    // The daemon answers, and a container of the daemon is reachable on the host name "docker".
     const ping = await sh('curl -fsS http://docker:2375/_ping');
     expect(ping.out).toEqual(['OK']);
     const run = await sh(
@@ -58,7 +53,6 @@ describe.skipIf(!dockerReady())('Docker daemon of a run', () => {
     );
     expect(run.out).toContain('hi');
 
-    // The daemon of the run is not the host daemon: the host does not see the busybox container.
     expect(docker('ps', '--filter', 'ancestor=busybox:1.37', '--quiet')).toBe('');
   }, 180_000);
 

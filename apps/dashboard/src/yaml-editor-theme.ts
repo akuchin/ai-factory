@@ -2,8 +2,6 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import type { EditorView } from 'codemirror';
 
-// The colors are the Nuxt UI tokens (--ui-*), so the editor follows the page theme with no reconfiguration.
-// The default style of basicSetup has fixed colors for a white background.
 export function yamlEditorTheme(view: typeof EditorView) {
   return [
     view.theme({

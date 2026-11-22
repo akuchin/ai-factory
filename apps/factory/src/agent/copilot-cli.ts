@@ -1,21 +1,16 @@
 import { type Usage, ZERO_USAGE } from '@ai-factory/shared';
-import { ContainerAgent, type ContainerAgentSettings } from './container-agent';
+import { ContainerAgent } from './container-agent';
 import type { AgentStream } from './types';
 import { CopilotStreamParser, nanoAiuToUsd, USD_PER_AI_CREDIT } from './copilot-stream';
 import type { AgentContext, AgentInput } from './types';
 
 const dec = new TextDecoder();
 
-/** The models are full Copilot model IDs, for example "claude-sonnet-5.5". */
-export type CopilotCliSettings = ContainerAgentSettings;
-
-/** Copilot CLI reads the token only from this variable. */
+/** why: Copilot CLI reads the token only from this variable. */
 export const COPILOT_TOKEN_ENV = 'COPILOT_GITHUB_TOKEN';
 
-/** Copilot CLI refuses a session limit below this number of AI credits. */
-export const MIN_AI_CREDITS = 30;
+const MIN_AI_CREDITS = 30;
 
-/** Relative to /work. It is not in /work/out: the agent does not write it. */
 const USAGE_FILE = 'copilot-usage.json';
 
 export function aiCreditsFor(maxCostUsd: number): number {
@@ -27,7 +22,6 @@ interface UsageFile {
   modelMetrics?: Record<string, { usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number } }>;
 }
 
-/** The input tokens of the file include the cache reads. */
 export function usageFromFile(file: UsageFile): Usage {
   let input = 0;
   let output = 0;
@@ -46,10 +40,6 @@ export function usageFromFile(file: UsageFile): Usage {
   };
 }
 
-/**
- * The token is a fine-grained personal access token with only the account permission "Copilot Requests".
- * The cost limit is in AI credits. It is a soft limit: one model call can go above it.
- */
 export class CopilotCliAgent extends ContainerAgent {
   readonly id = 'copilot-cli';
   protected readonly label = 'Copilot CLI';
@@ -61,13 +51,9 @@ export class CopilotCliAgent extends ContainerAgent {
 
   protected command(input: AgentInput, model: string | null): string[] {
     const args = ['copilot', '--output-format', 'json'];
-    // No questions and no confirmations: the run has no person at the terminal.
     args.push('--yolo', '--no-ask-user');
-    // The version of the image, no update during a run.
     args.push('--no-auto-update');
-    // No GitHub MCP server with the token of the agent: the container has no GitHub access.
     args.push('--disable-builtin-mcps', '--disable-client-telemetry');
-    // The shell commands of the agent do not see the token.
     args.push('--secret-env-vars', COPILOT_TOKEN_ENV);
     args.push('--max-ai-credits', String(aiCreditsFor(input.step.maxCostUsd)));
     args.push('--usage-output-file', `/work/${USAGE_FILE}`);

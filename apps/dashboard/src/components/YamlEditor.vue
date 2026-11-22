@@ -9,7 +9,6 @@ let view: InstanceType<typeof import('codemirror').EditorView> | null = null;
 let gone = false;
 
 onMounted(async () => {
-  // Dynamic import: CodeMirror stays out of the main bundle and loads only on the settings page.
   const [{ EditorView, basicSetup }, { yaml }, { EditorState }, { yamlEditorTheme }] = await Promise.all([
     import('codemirror'),
     import('@codemirror/lang-yaml'),

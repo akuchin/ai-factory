@@ -2,7 +2,6 @@ import type { Config } from '../config';
 
 export type User = { providerId: string; sub: string; name: string; email: string | null; roles: string[] };
 
-// The config refuses the provider id "none", so a real user cannot have this providerId.
 export const NONE_USER: User = { providerId: 'none', sub: 'none', name: 'you', email: null, roles: [] };
 
 export type Action = 'view' | 'approve' | 'admin';
@@ -14,7 +13,6 @@ export function authMode(config: Pick<Config, 'authProviders'>): 'none' | 'oidc'
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function rolesAt(claims: unknown, place: string | string[]): string[] {
-  // A string place is one key, never split at dots: "https://ai-factory/roles".
   let value: unknown = claims;
   for (const key of typeof place === 'string' ? [place] : place) {
     if (!isObject(value) || !Object.hasOwn(value, key)) return [];

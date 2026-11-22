@@ -1,4 +1,4 @@
-import { prEventSignal, retrySignal, stopSignal } from '../../../src/temporal/workflows';
+import { prEventSignal, retrySignal, stopSignal } from '../../../src/temporal/signals';
 import { fakeTaskActivities, type Scenario, untilCancelled } from '../harness';
 
 const scenario: Scenario = {
@@ -17,7 +17,6 @@ const scenario: Scenario = {
     await waitState('failed');
     await signal(retrySignal);
     await waitState('reviewing');
-    // The activity must have started, or the stop finds no running step.
     await new Promise((r) => setTimeout(r, 300));
     await signal(stopSignal);
     await waitState('stopped');

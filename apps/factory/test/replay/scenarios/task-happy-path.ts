@@ -1,4 +1,4 @@
-import { approveSpecSignal, prEventSignal, requestChangesSignal } from '../../../src/temporal/workflows';
+import { approveSpecSignal, prEventSignal, requestChangesSignal } from '../../../src/temporal/signals';
 import { fakeTaskActivities, type Scenario } from '../harness';
 
 const scenario: Scenario = {
@@ -11,7 +11,6 @@ const scenario: Scenario = {
     await signal(requestChangesSignal);
     await waitState('spec_review', 2);
     await signal(approveSpecSignal, { version: 2 });
-    // Do not wait for the result first: with no timer, the time-skipping server skips to the timeout.
     await waitState('pr_ready');
     await signal(prEventSignal, { kind: 'merged' });
   },

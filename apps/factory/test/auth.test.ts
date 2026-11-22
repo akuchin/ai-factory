@@ -7,7 +7,7 @@ import { NONE_USER } from '../src/http/access';
 import { requestUser } from '../src/http/auth';
 import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';
-import type { StoredComment } from '../src/db/store';
+import type { StoredComment } from '../src/db/comments';
 import { cookieOf, login, provide, provider, startLogin, startServer } from './helpers/oidc';
 import { asStore, commentRow, fakeStore, specVersionRow, taskRow } from './helpers/typed-fakes';
 
@@ -260,7 +260,6 @@ describe('auth', () => {
   });
 
   it('refuses a cookie that is too large (R14)', async () => {
-    // The mock server copies ID token claims into the access token, which would be too large for the userinfo request.
     kc.service.on('beforeUserinfo', (response) => {
       const roles = Array.from({ length: 1000 }, (_, i) => `role-${i}-${'x'.repeat(30)}`);
       response.body = { sub: 'johndoe', roles };

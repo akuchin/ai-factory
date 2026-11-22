@@ -3,9 +3,8 @@ import { translateVersion } from '../translation/service';
 import { errorMessage, log } from '../util';
 import type { Deps } from './deps';
 
-export type TranslateResult = { ok: true; skipped?: true } | { ok: false; error: string };
+type TranslateResult = { ok: true; skipped?: true } | { ok: false; error: string };
 
-/** A translation never fails the task: the dashboard then shows English and the endpoint translates on request. */
 export async function translateSpec(deps: Deps, input: { taskId: number; version: number }): Promise<TranslateResult> {
   const { translator, store } = deps;
   if (!translator) return { ok: true, skipped: true };

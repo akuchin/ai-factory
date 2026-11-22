@@ -16,10 +16,6 @@ const QuestionsFile = z
   .max(10)
   .refine((qs) => new Set(qs.map((q) => q.id)).size === qs.length, 'two questions have the same id');
 
-/**
- * A missing file is an error, not "no questions": in the "questions" mode a lost file must not approve the spec.
- * An empty list is the only way to say "no questions".
- */
 export function parseQuestions(
   text: string | null,
 ): { ok: true; questions: SpecQuestion[] } | { ok: false; error: string } {

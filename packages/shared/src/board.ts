@@ -9,12 +9,10 @@ export const FINISHED_GROUP_STATES: Record<FinishedGroup, readonly TaskState[]> 
   cancelled: ['cancelled'],
 };
 
-/** The server gives these tasks in pages. A story goes with its epic. */
 export const FINISHED_STATES: readonly TaskState[] = [...DONE_STATES, 'cancelled'];
 
 export const FINISHED_PAGE_MAX = 100;
 
-/** The server does the same match in SQL (`Store.finishedTasks`). Keep the two the same. */
 export function matchesText(t: { repo: string; issueNumber: number; title: string }, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;

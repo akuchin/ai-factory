@@ -7,7 +7,6 @@ export class ClaudeCliTranslator extends CliTranslator {
 
   protected command(model: string | null): string[] {
     const args = ['claude', '-p', '--output-format', 'json'];
-    // No co-author line or other attribution in the text.
     args.push('--settings', JSON.stringify({ attribution: { commit: '', pr: '', sessionUrl: false } }));
     args.push('--max-budget-usd', String(this.translation.maxCostUsd));
     if (model) args.push('--model', model);

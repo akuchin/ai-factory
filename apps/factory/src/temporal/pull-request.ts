@@ -29,20 +29,14 @@ async function approvedSpecLink(deps: Deps, task: Task) {
 
 interface PushTarget {
   settings: RepoSettings;
-  /** null: the main repository. */
   key: string | null;
   defaultBranch: string;
   commits: { sha: string; subject: string }[];
-  /** The remote branch must be at this commit before the push. undefined: overwrite. */
   lease?: string;
 }
 
 type Prepared = PushTarget & { conflict: string | null };
 
-/**
- * The remote branch must be at the commit of the last push of the factory. Another commit is a push of a person,
- * and the force push of the mirror would remove it. A branch that the factory did not push yet has no check.
- */
 async function preparePush(
   { mirror, store }: Deps,
   task: Task,
@@ -52,7 +46,6 @@ async function preparePush(
   overwrite: boolean,
 ): Promise<Prepared> {
   const taskId = task.id;
-  // The PR of a story goes to the epic branch.
   const { baseBranch: defaultBranch } = await baseOf(mirror, settings, task);
   const commits = await mirror.log(settings.repo, originRef(defaultBranch), branch);
   const base = { settings, key, defaultBranch, commits };
@@ -65,7 +58,6 @@ async function preparePush(
       conflict: `${settings.repo}: ${branch} is at ${shortSha(remote)}, the last push of the factory is ${shortSha(pushed)}`,
     };
   }
-  // The lease closes the gap between the check and the push.
   return { ...base, lease: remote ?? '', conflict: null };
 }
 
@@ -87,7 +79,6 @@ async function pushAndUpsert(
   });
 }
 
-/** A GitHub error does not stop the task. A repeated PR step does not reply to a thread two times. */
 export async function answerReviews(
   allDeps: Deps,
   task: Task,
@@ -139,17 +130,12 @@ export async function answerReviews(
     log('github', `task ${task.id}: cannot comment on PR #${pr}: ${errorMessage(err)}`);
   }
   try {
-    // In GitHub the PR then waits for the reviewer.
     await github.requestReviewers(repo, pr, reviewers);
   } catch (err) {
     log('github', `task ${task.id}: cannot request a review from ${reviewers.join(', ')}: ${errorMessage(err)}`);
   }
 }
 
-/**
- * The route "reply" of a PR round: the triage found only questions and remarks with no change.
- * The factory posts the replies of the triage and requests the review again. It does not push.
- */
 export async function answerPrRound(
   allDeps: Deps,
   input: { taskId: number; prRound: number },
@@ -180,7 +166,6 @@ export async function answerPrRound(
   return { note };
 }
 
-/** A GitHub error does not stop the task. */
 async function announcePullRequests(
   allDeps: Deps,
   task: Task,
@@ -188,7 +173,6 @@ async function announcePullRequests(
   draft: boolean,
 ): Promise<void> {
   const { config, store, github } = forTask(allDeps, task);
-  // A story has no issue. The epic page shows its PR.
   if (task.kind === 'story') return;
   try {
     const repo = repoOf(config, task.repo);
@@ -212,7 +196,6 @@ async function announcePullRequests(
   }
 }
 
-/** With github.write: false, or with no branch (the simulated agent), it only records what a real run would do. */
 export async function openPullRequest(
   allDeps: Deps,
   input: { taskId: number; draft: boolean; findings: Finding[]; prRound?: number; overwrite?: boolean },
@@ -232,14 +215,12 @@ export async function openPullRequest(
       ? `Simulated draft PR (${why}). Open findings: ${blocking}. Review notes: ${notes}.`
       : `Simulated PR (${why}). Review notes: ${notes}.`;
     log('pr', `task ${input.taskId}: ${note}`);
-    // No PR, but the issue still gets the final status label.
     await publishStatus(deps, input.taskId, 'pr_ready');
     return { note };
   }
 
   const repo = repoOf(config, task.repo);
   if (prRound > 0 && task.prNumber !== null) {
-    // A person can merge or close the PR during a PR round. A push then opens no new PR.
     const end = await github.pullRequestEnd(repo, task.prNumber);
     if (!end.open) {
       await store.setPrEnd(task.id, end);
@@ -286,7 +267,6 @@ export async function openPullRequest(
   }
 
   const opened: { repo: string; number: number; url: string; created: boolean }[] = [];
-  // The PR of the main repository lists the PRs of the "with" repositories, so they come first.
   for (const t of withTargets) {
     if (!t.commits.length || t.key === null) continue;
     const pr = await pushAndUpsert(deps, task.id, t, branch, {
@@ -331,7 +311,7 @@ export async function openPullRequest(
   return { note };
 }
 
-export function conflictRoundComment(r: SyncRepo): string {
+function conflictRoundComment(r: SyncRepo): string {
   const files = r.conflictFiles.length
     ? `The factory resolved the conflicts in: ${r.conflictFiles.map((f) => `\`${f}\``).join(', ')}.`
     : 'The merge had no conflicts.';
@@ -341,10 +321,6 @@ export function conflictRoundComment(r: SyncRepo): string {
   );
 }
 
-/**
- * After the push of the conflict round of a waiting PR. The poller sets the mark again on the next poll if GitHub
- * still reports a conflict. A failed comment does not fail the task.
- */
 export async function finishConflictRound(allDeps: Deps, input: { taskId: number; repos: SyncRepo[] }): Promise<void> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);

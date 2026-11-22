@@ -2,7 +2,7 @@ import type { Emit } from '@ai-factory/shared';
 import { AbortError } from '../util';
 import type { Runner, Workspace } from './types';
 
-export interface ExecWithTimeoutOptions {
+interface ExecWithTimeoutOptions {
   maxSeconds: number;
   signal: AbortSignal;
   emit: Emit;
@@ -19,10 +19,6 @@ export interface ExecWithTimeoutResult {
   seconds: number;
 }
 
-/**
- * A time limit gives the exit code -1 (the Docker runner can resolve with the code of the killed process).
- * When the parent signal aborts, it throws.
- */
 export async function execWithTimeout(
   runner: Runner,
   workspace: Workspace,

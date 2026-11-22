@@ -1,6 +1,6 @@
 import pg from 'pg';
 import type { StreamMessage } from '@ai-factory/shared';
-import { CHANGES_CHANNEL } from '../db/store';
+import { CHANGES_CHANNEL } from '../db/changes';
 import { errorMessage, log } from '../util';
 
 export interface ChangeSource {
@@ -21,7 +21,6 @@ export interface ChangeHubOptions {
   maxDelayMs?: number;
 }
 
-/** One Postgres LISTEN connection for all board streams. */
 export class ChangeHub {
   private readonly clients = new Set<(m: StreamMessage) => void>();
   private conn: ListenClient | null = null;

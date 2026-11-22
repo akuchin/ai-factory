@@ -4,7 +4,7 @@ import { SimTranslator } from '../src/translation/sim';
 import type { TranslationItem, Translator } from '../src/translation/types';
 import { commentRow, specVersionRow } from './helpers/typed-fakes';
 import type { SpecVersionDto } from '@ai-factory/shared';
-import type { StoredComment } from '../src/db/store';
+import type { StoredComment } from '../src/db/comments';
 
 function memory(versions: Record<number, Partial<SpecVersionDto>>, comments: StoredComment[] = []) {
   const cache = new Map<string, string>();

@@ -1,24 +1,27 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { Client } from '@temporalio/client';
 import type { z } from 'zod';
 import type { ApprovalUser } from '@ai-factory/shared';
 import type { ConfigHolder } from '../../config-holder';
+import type { CommentCommands } from '../../commands/comment-commands';
 import type { CommandResult, TaskCommands } from '../../commands/task-commands';
+import type { ReportQueries } from '../../queries/reports';
+import type { RepositoryQueries } from '../../queries/repositories';
 import type { Store } from '../../db/store';
 import type { Task } from '../../domain/task';
 import type { Translator } from '../../translation/types';
 import type { Action, User } from '../access';
 import type { ChangeSource } from '../change-hub';
 
-export type WithTask = (
+type WithTask = (
   action: Action,
   handler: (task: Task, req: FastifyRequest, reply: FastifyReply, user: User) => unknown,
 ) => (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
 export interface RouteContext {
   store: Store;
-  temporal: Client;
   commands: TaskCommands;
+  comments: CommentCommands;
+  queries: { reports: ReportQueries; repositories: RepositoryQueries };
   holder: ConfigHolder;
   translator: Translator | null;
   oidc: boolean;
@@ -34,5 +37,6 @@ export interface RouteContext {
 
 export function sendResult<T extends object>(reply: FastifyReply, result: CommandResult<T>) {
   if (result.ok) return result;
-  return reply.code(result.kind === 'conflict' ? 409 : 400).send({ error: result.error });
+  const status = { conflict: 409, bad_input: 400, forbidden: 403 }[result.kind];
+  return reply.code(status).send({ error: result.error });
 }

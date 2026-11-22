@@ -160,6 +160,7 @@ A runner is a machine that executes agent tasks.
 - At each try to get a slot, the run reads the labels from the current configuration. A reload that changes only `runners[].labels` or `repositories[].runsOn` applies at once with no restart. All other changes of `runners` (a new runner, `type`, `host`, `slots`, `pull`, `power`) still need a restart. A run that has a slot keeps it after a change of the labels.
 - Decision: the repository key of the runner labels is `runsOn`, not `labels` (2026-11-20). Reason: `labels` was near the key `label` (the GitHub issue label) and operators confused the two. `runsOn` has the same meaning as `runs-on` in GitHub Actions. The runner key stays `labels`: it is the labels of the runner. Consequence: an old `factory.yaml` with `labels` on a repository fails with a clear error (the schema is strict).
 - A VM of a runner with `power` starts only for a run that the runner matches.
+- Stop limit (2026-11-21, epic #75): the pool waits for the state `stopped` at most `power.stopMinutes` (default 10), like the start waits `power.startMinutes` (default 5). A VM that never reports `stopped` blocked each later start of its runner. After the limit the pool writes a log line with the last state, sets the power state `stopped`, and goes on. The next start reads the real state: it starts the VM if it is `stopped`, waits while it is `stopping`, and fails at the start limit. Each state call has the time that is left, so a call that never returns also ends at the limit. `power.pollSeconds` (default 2) is the poll interval. The three values are in `defaults.power` and a runner can override them.
 
 ### Scale
 
@@ -365,6 +366,8 @@ Date: 2026-11-21.
   - Do not change an applied file. Add a new file with the next number.
 - Dashboard: Vue with the Nuxt UI components. See "Dashboard components".
 - Target projects use Java, Kotlin, and Rust.
+- Settings out of the code (2026-11-21, epic #75): each named default is only in `apps/factory/factory.defaults.yaml`. New top-level settings: `epicPlan.maxStories` (30, the most stories of a plan), `settingsHistory` (20, the kept versions of `factory.yaml`), and `reports.defaultFrom` (`-30 days`). `GET /api/reports/flow` uses `reports.defaultFrom` when `from` is absent and adds `fromText`, the period text that it used. The dashboard sends no `from` when the URL has none and shows `fromText`. A task with no saved pipeline takes `specPath` from the pipeline layers of the repository in the current config. A value that two parts must keep in agreement has one constant: `runner/liveness.ts` (the touch interval of the runners and the offline limit, 3 times the interval) and `temporal/heartbeat.ts` (the heartbeat interval and timeout of the activities; the workflow sandbox can import it).
+- The image of the factory (2026-11-21, epic #75): `Dockerfile` has a build stage (all dependencies, the dashboard build) and a run stage (production dependencies with the frozen lock file, the source, the dashboard build). The run stage runs as the user `node` and owns `/data`. The container gets the group of the Docker socket with `group_add: ${DOCKER_GID:-999}` in `compose.yaml`. The factory still runs the TypeScript source with `node --import tsx`, so `tsx` is a production dependency. An existing `factory-data` volume needs one change of the owner (see the README).
 
 ### Repositories
 
@@ -1565,16 +1568,22 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 ### Store changes of many rows
 
 - A `Store` method that changes more than one row uses one statement or one transaction. An error then leaves the old data.
-- The private helper `Store.transaction` does `begin`, `commit`, and `rollback`. `withClient()` in `db/client.ts` gets and releases the client for all users of `pool.connect()`. After an error it destroys the client. `finishRun`, `syncRepositories`, and `syncRunners` use it. A notification goes out after the commit.
+- The helper `transaction(pool, fn)` in `db/sql.ts` does `begin`, `commit`, and `rollback`. `withClient()` in `db/client.ts` gets and releases the client for all users of `pool.connect()`. After an error it destroys the client. `finishRun`, `syncRepositories`, and `syncRunners` use it, each in its repository. A notification goes out after the commit.
 - `applyReplies` is one `update` with two array parameters (`unnest`).
 - A read of one row asks the database for one row.
 - The Store has row types for the database rows. The row mappers do not use `any`.
 - `apps/factory/test/store.test.ts` checks the SQL calls with a fake `pg.Pool`.
 
+### Store split into repositories
+
+- `db/store.ts` was one class of about 100 methods. Now one repository class for each aggregate holds the SQL and the row mappers: tasks, stories, runs, spec, comments, PRs, runners, repositories, and reports. No file in `db/` has more than 600 lines. The stories go with the tasks, the translations with the spec.
+- `Store` stays as a facade with the same flat method names. Reason: the gate harness (`.ai-factory/gates/harness.ts`, only a person can change it) gives the workflow code a fake with these names. The forward methods are arrow fields with the type of the repository method, so `Pick<Store, K>` and the test fakes keep their types.
+- `db/changes.ts` is the only code that calls `pg_notify`. Each repository gets the `Changes` object.
+
 ### Store notifications
 
 - Each `Store` method that changes data calls `notify` after the change. If the method uses a transaction, it calls `notify` after the commit. A method that changed no row does not call `notify`.
-- No code outside `db/store.ts` calls `store.notify`. The poller and the activities cannot forget the message.
+- No code outside `db/store.ts` calls `store.notify`; `db/changes.ts` is the only code that calls `pg_notify`. The poller and the activities cannot forget the message.
 - Reason: most setters already sent the message, and a rule in the callers spreads the calls over the poller and many activities. `setRunRunner` had no message for this reason.
 - `touchRunners` runs each 10 seconds, so the dashboard gets a `runners` message each 10 seconds. The dashboard then also sees when a runner goes offline. Each message only makes the dashboard read the list again.
 - The Store returns its own `Task` type with `Date` values for the workflow code. The HTTP layer maps it to `TaskDto` (`http/dto.ts`). A change of the browser format does not reach the workflow code.
@@ -1597,7 +1606,7 @@ The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the auth
 ## Container scripts are files
 
 - The shell scripts that run in the agent container are files in `apps/factory/scripts/`: `setup.sh`, `prepare-run.sh`, `finish.sh`, and `lib.sh`. Date: 2026-11-16.
-  - `container-agent.ts` reads them once when the module loads, and `inputBundle()` sends them to `/work/in`. A missing file stops the start of the factory. The run in the container does not change.
+  - `agent/inputs.ts` reads them once when the module loads, and `inputBundle()` sends them to `/work/in`. A missing file stops the start of the factory. The run in the container does not change.
   - `lib.sh` has the only loop over `/work/in/with.tsv`: `each_with <function>`. The three scripts load it with `. /work/in/lib.sh`. `lib.sh` is in `SCRIPT_INPUTS`, so the prompt does not show it.
   - The scripts stay POSIX `sh`, because the container runs them with dash.
   - The test `apps/factory/test/scripts.test.ts` runs `shellcheck --shell=sh --external-sources` on the four files. It skips when shellcheck is not on the PATH. The image `agent-node:1` has shellcheck, so the check of the factory runs it. `.ai-factory/check.sh` does not change.
@@ -1896,7 +1905,7 @@ Date: 2026-11-17.
 - An epic and a story are rows in `tasks` (migration `0014`). `kind` is `task`, `epic`, or `story`. A story has the issue number of its epic, `epic_id`, `story_key`, the story of the plan (`story`), and `base_branch`. The unique key is `(repo, issue_number, story_key)`. Reason: the runs, the logs, the spec review, Stop, Retry, and Cancel work for the stories and the epics with no new code.
 - The plan is a spec version of the epic. The step `plan` (role `plan`) writes `/work/out/plan.md` and `/work/out/plan.json`. `spec_versions.plan` keeps the stories. The spec review of the dashboard works for the plan. `specApproval` does not apply to the plan: a person always approves it.
 - The container agent refuses a run with no correct `plan.json` (`planProblems()` in `packages/shared/src/epic.ts`). The run fails, and "Retry" starts it again.
-- `epicWorkflow` in `apps/factory/src/temporal/workflows.ts` starts each story as a child workflow of `taskWorkflow` with `story: true`. The parent close policy is `ABANDON`. A cancel of the epic sends `cancel` to each running story. The child result tells the epic about the merge. The poller does not start the stories.
+- `epicWorkflow` in `apps/factory/src/temporal/workflow/epic.ts` starts each story as a child workflow of `taskWorkflow` with `story: true`. The parent close policy is `ABANDON`. A cancel of the epic sends `cancel` to each running story. The child result tells the epic about the merge. The poller does not start the stories.
 - `readyStories()` selects the next stories: all dependencies are merged or skipped, no common area with a running story, and not more than `maxParallelStories`.
 - The workflow ID of a story is `task:<repo>#<issue>/<key>`. The branch of a story is `factory/<issue>-<key>`, not `factory/epic-<issue>/<key>`: Git cannot keep a branch and a folder with the same name.
 - The container sees the epic branch as `origin/<base>`, in the place of the default branch. So `setup.sh`, `finish.sh`, and the prompts need no change for a story. The bundle of a story also has the default branch (`FACTORY_MAIN`): a sync story merges it.
@@ -2059,7 +2068,7 @@ Date: 2026-11-19.
 
 - The business types (`Task`, `IssueRef`, `FollowedPr`, the PR review and triage types, `IssueSnapshot`) and the branch functions are in `apps/factory/src/domain/`. Reason: the GitHub client, the agents, and the HTTP code imported the database file only for types.
 - `domain/` imports only `@ai-factory/shared` and its own files. There is no index file. `db/store.ts`, `agent/types.ts`, and `temporal/deps.ts` do not export these names again.
-- The types that only the database code makes (`FactTask`, `StateLogRow`, `NewRun`, `StoredComment`, the row types) stay in `db/`.
+- The types that only the database code makes (`NewRun`, `StoredComment`, the row types) stay in `db/`. `FactTask` and `StateLogRow` moved to `domain/report-facts.ts` (see "Layers of the factory code"), because `reports/` must not import `db/`.
 - `test/domain-imports.test.ts` reads the import lines and checks these rules.
 - The move changes no type, no field, and no function body.
 
@@ -2086,7 +2095,7 @@ Date: 2026-11-20.
 Date: 2026-11-20.
 
 - The HTTP routes are in `apps/factory/src/http/routes/`: `tasks.ts`, `spec.ts`, `comments.ts`, `epic.ts`, `runs.ts`, `reports.ts`, and `runners.ts`. Each module exports `register(app, ctx)`. The settings routes stay in `http/settings.ts`.
-- `RouteContext` (`routes/context.ts`) holds the shared parts: `store`, `temporal`, `holder`, `translator`, `oidc`, `changes`, `recheckRepositories`, `withTask`, `badBody`, `authorOf`, `approvalOf`, `sameUser`, and `visible`.
+- `RouteContext` (`routes/context.ts`) holds the shared parts: `store`, `holder`, `translator`, `oidc`, `changes`, `recheckRepositories`, `withTask`, `badBody`, `authorOf`, `approvalOf`, `sameUser`, and `visible`. Each `register` declares its parameter as `Pick<RouteContext, ...>` with only the fields that the module uses. `http/server.ts` builds one context object for all modules. No route uses `temporal`, so it is not a field.
 - `http/server.ts` keeps Fastify, the login hooks, `withTask`, `/api/health`, `/api/config`, and the calls of `register`. `ChangeHub` is in `http/change-hub.ts` and `sse()` is in `http/sse.ts`. `server.ts` exports `ChangeHub`, `ChangeSource`, and `ListenClient` again.
 - A module is a plain function, not a Fastify plugin. A plugin makes a new encapsulation context. A plain call keeps the routes in the root context, so the login hooks and the error handler apply as before.
 - The route `POST /api/tasks/:id/problem/resolve` is in `tasks.ts`: there is no module for problems.
@@ -2109,13 +2118,13 @@ Date: 2026-11-20.
 Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`. This is part A of epic #58.
 
 - A usual task merges `origin/<base>` into its task branch before each push, with `git merge-tree --write-tree` and `git commit-tree` in the mirror (`GitMirror.syncWithBase()`). The merge commit has the old task tip as the first parent and the base tip as the second parent. The ref moves with a compare-and-swap on the old tip.
-- A clean merge needs no agent run. The factory runs `pipeline.check` on the merge commit in a check-only run: the agent of the code step in its no-agent mode (`AgentInput.checkOnly`) runs the setup and the prepare script, and the factory runs the check as after a code run.
+- A clean merge needs no agent run. The factory runs `pipeline.check` on the merge commit in a check-only run: the agent of the code step runs the setup and the prepare script with its optional method `prepareForCheck(input, ctx)` (the prepare script gets `FACTORY_STEP=sync`), and the factory runs the check as after a code run. The method starts no agent process and runs no `finish.sh`. An agent without the method gets `run()` with the same input. Reason: the agents of the gate tests implement `Agent` and cannot change, and a hidden flag in the input switched the mode of `run()`.
 - The sync runs in the inner loop of `taskWorkflow()` when review and QA have no blocking finding. So it runs for the first PR and for each PR round. A failed check is a fix round as a failed check after a code run, with `maxFixRounds`.
 - First a pass with no ref change checks each repository. A conflict in one repository merges no repository, so the PRs of the task stay consistent.
 - A conflict gives a conflict round, not a push. The next code run gets the merge instruction with the sync note. Then the factory findings, review, QA, and the sync run again. Thus a PR that the factory opens or updates has no conflict with the base branch at the time of the push. The agent merges, not the factory, because only the agent can resolve a conflict.
 - `maxConflictRounds` (top level, default 2 in `factory.defaults.yaml`) limits the conflict rounds. The counter is local to the inner loop of `taskWorkflow()`, so it starts again at each push cycle. A conflict round does not increment `rt.round`: a conflict is not a defect of the code, so it must not use the fix rounds. At the limit the task goes to `failed` (step `sync`), and **Retry** gives one more conflict round, as for a story.
 - A task from before the setting has no value. `resolvePipeline()` then uses `LEGACY_PIPELINE.epic.maxConflictRounds` (2), so `LEGACY_PIPELINE` does not change.
-- One function `mergeBaseText()` in `workflows.ts` gives the merge instruction for a usual task and for a story of an epic. The story keeps `epic.maxConflictRounds` and its own counter.
+- One function `mergeBaseText()` (used in `temporal/workflow/task.ts`) gives the merge instruction for a usual task and for a story of an epic. The story keeps `epic.maxConflictRounds` and its own counter.
 - The Temporal patch `task-push-conflict` guards the conflict round. A history with no marker pushes on a conflict as before.
 - A tip that is already a factory merge commit with the current base as its second parent gives "merged" again. A retry of the activity after the ref moved then does not skip the check.
 - The Temporal patch `task-push-sync` guards the sync. A story (`input.story`) and the epic workflow have no sync.
@@ -2186,3 +2195,56 @@ The problem: the Reports page showed a table of each merged PR, the closed PRs, 
 - "Where the time goes": the sum of the time in each stage for the merged tasks of the period. The stages come from `task_state_log`: queue (`queued`), spec (`spec_running`), code, review and QA (`coding`, `reviewing`, `stories_running`), spec review (`spec_review`), blocked (`needs_spec_change`, `epic_blocked`, `failed`, `stopped`, `cancelled`), and PR review (`pr_ready`, `pr_closed`). The time from the label to the first log row is queue. Only a task whose log starts with `queued` has stages: a task from before the log has no full history. The bar shows the share and the sum, not an average.
 - Cost: the spend of the period is the cost of all runs that started in the period, also for tasks with no merge. The cost of a merged PR is `tasks.cost_usd` of the task with the cost of the stories of an epic. The page shows the median, the maximum, and the sum.
 - The chart colors are one palette in all themes (`--viz-1` … `--viz-6` in `style.css`), because the theme accents are not checked for color blind readers. The charts are SVG in Vue components with no chart library: two small charts do not need a new dependency.
+
+## Layers of the factory code
+
+Date: 2026-11-21. Part 2 of epic #75. The behavior, the HTTP API, and the workflow history do not change.
+
+The problem: the core code called the simulation code, the command module used HTTP code and HTTP status codes, and the HTTP routes and the GitHub client had business rules.
+
+- Signals file: `temporal/signals.ts` has all `defineSignal` calls, `EpicActionMessage` (the payload of the epic signal), and `PrEvent`. It imports only `@temporalio/workflow`, `@ai-factory/shared`, and `domain/`. `commands/` imports only this file from `temporal/`. Reason: a command must not load the workflow code.
+- `EPIC_ACTIONS`: the list of the epic actions is in `packages/shared/src/api.ts`. The type `EpicAction`, the zod enum, the dashboard, and the commands use it. `EpicActionMessage` is typed from it, and a type check fails when an action has no message variant. The payload type got a new name, because the old `EpicAction` of the workflow had another meaning.
+- Spec comment checks: `domain/spec-comments.ts` has `checkNewComment` and `checkAnswers`. A failure has `kind: 'bad_input' | 'conflict'`, not an HTTP status.
+- Comment command service: `commands/comment-commands.ts` has the rules of the comments (the `spec_review` check, who can delete, resolve). The route gives it the facts about the user (`loginOn`, `isAuthor`, `canApprove`), because `domain/` and `commands/` do not know HTTP rights. `CommandError.kind` has a new value `forbidden`; `sendResult` sends 409, 400, or 403.
+- `PullRequestSource` (`github/pr-source.ts`): `watch()` and `round()`. There is a GitHub implementation and a simulated implementation (`github/simulated-pr.ts`). A selector gives the simulated source to a PR with no number. `main.ts` makes both and the selector, and gives it to the poller and to the activity deps. The poller and `temporal/pr-review.ts` do not import the simulation code. `reviews()` of `watch()` is lazy, so the calls to GitHub stay the same. `startPrRound` now reads the repository settings also for a simulated PR.
+- `GitHubClient` (`github/client.ts`) and `GitMirror` (`git/git-mirror.ts`) are interfaces. The classes are `OctokitGitHubClient` and `LocalGitMirror`. Only `main.ts` and the tests make them. Reason: a test or a new implementation needs no private members.
+- The repository diagnostics (titles, details, status) are in `repo-checker.ts`. The client has only `probe*` calls that return data, or the HTTP status and the message.
+- Domain rules: `domain/status-labels.ts`, `domain/branches.ts` (the prefix `factory/`), `domain/story.ts` (story keys, texts of the fix story and the sync story, `mergeBaseText`, `emptyRoundNote`), `domain/simulation.ts` (`SIMULATED_SHA`), and `domain/report-facts.ts` (`FactTask`, `StateLogRow`).
+- Query service: `queries/` has the repository filter of the flow report, the runner match, and the check of the auth environment names. It gets the environment from its constructor, and no route reads `process.env`.
+- `test/domain-imports.test.ts` checks: `commands/` has no `http/` import and only `temporal/signals` from `temporal/`; only simulation files, `main.ts`, and `startup/` import simulation files; `reports/` has no `db/` import.
+- `test/sources.test.ts` (T10) allows the type `EpicAction` from `@ai-factory/shared` in `temporal/`. The import is erased at build time.
+
+Date: 2026-11-21. Part 4 of epic #75 (`split-others`). The behavior, the HTTP API, the config file format, and the workflow history do not change.
+
+The problem: some files and functions of the factory server were too large to change safely.
+
+- Agent files: `agent/contract.ts` has `ROLE_CONTRACTS` (the output files and the read of the role files for each role), `AGENT_OUTPUTS`, `SCRIPT_OUTPUTS`, and the readers of `result.json`, `replies.json`, and the bundles. `agent/inputs.ts` has the input files, the scripts, and the secret scripts. `buildResult()` has no `role ===` check for the role files.
+- Config: `config-rules.ts` has the rule checks and the process variables. `parseConfigText()` calls them in the same sequence as before. The schemas and the types stay in `config.ts`.
+- Start: `main.ts` calls the functions in `startup/` (`runners.ts`, `cleanup.ts`, `worker.ts`, `listeners.ts`) in the same sequence as before. `startListeners()` returns one function that removes the listeners and the runner touch timer.
+- Size limits: no function above 120 lines and no file above 600 lines in `apps/factory/src`, outside `temporal/workflows*` and `db/`. TypeScript 7 has no JavaScript API for a size test, so this is checked by hand in the review.
+
+## Workflow modules (epic #75, part 4)
+
+Date: 2026-11-21. The behavior, the HTTP API, and the workflow history do not change.
+
+The problem: `temporal/workflows.ts` had 1099 lines. `taskWorkflow` had about 320 lines and 19 mutable values in two nested loops.
+
+- `temporal/workflows.ts` is only the bundle entry of the worker. It re-exports `taskWorkflow`, `epicWorkflow`, and `TaskWorkflowInput`. The code is in `temporal/workflow/`: `options.ts` (activity options, patch names), `runtime.ts` (state, signals, step helpers), `spec-stage.ts`, `follow-pr.ts`, `task.ts`, and `epic.ts`. The folder name `workflow/` is not the same as the activity files (`temporal/task.ts`, `temporal/epic.ts`).
+- The runtime functions get the runtime `w` as the first parameter. `createRuntime()` only makes the state and sets the signal handlers.
+- `taskWorkflow` is a loop over steps. Each step function (`spec`, `code`, `publish`, `pr_rounds`) gets a read-only `Cycle` and returns the next step as a `TaskNext` value. The code step keeps its own state for the inner code cycle.
+- `specStage(w, options)` has one options object.
+- `epicWorkflow` starts the story with the workflow type name `'taskWorkflow'` and a type-only import. Reason: `task.ts` imports `epic.ts` for the auto split, and a value import would be a cycle. The type name in the history is the same.
+- `test/workflow-size.test.ts` checks the size limits: a file has at most 600 lines, a workflow less than 150 lines, any other function in `workflow/` at most 120 lines. `test/domain-imports.test.ts` checks that `workflow/` imports no Node module, no `db/`, no `http/`, and no `github/` code.
+
+## Comments in the code
+
+Date: 2026-11-21 (epic #75, part 5). The behavior, the HTTP API, and the workflow history do not change.
+
+The problem: the code had about 670 comments. Most of them repeated the code, some were false, and nothing stopped a new one.
+
+- The code of `apps/*/src`, `apps/*/test`, and `packages/*/src` has no comments. A name, a type, or a test tells the rest.
+- Exceptions: a tool directive (`biome-ignore`, `@ts-expect-error`, `#!`), and a comment that starts with `why:`. A `why:` comment tells only a constraint of an external system, a Temporal replay rule, a race, or a non-obvious limit. A `//` line directly after a `why:` line continues it. In a `.vue` template, a `<!-- -->` is permitted only if it starts with `why:`.
+- `test/no-comments.test.ts` finds the comments with the scanner of the TypeScript compiler (`createScanner`, with trivia), not with a regular expression: a `//` in a string, a template literal, or a regular expression is not a comment. The scan re-scans a `/` that cannot be a division, and a `}` that ends a template substitution. For a `.vue` file it scans each `<script>` block and the `<!-- -->` in the template. It fails with `path:line` for each comment that is not permitted.
+- The test also fails when the code has 300 or more `why:` comments. A `why:` group counts as one.
+- The cleanup removed the comments that repeated the code. The `why:` comments kept the replay rules of the workflow modules (patch names) and a few limits of external systems. Other knowledge is in this file.
+- `AgentInput` is a union by role, with the same pattern as `StepInput`: `BaseAgentInput`, `SpecAgentInput` (`comments`, `problem`, `specBase`), `CodeAgentInput` (`instruction`, `mergeBase`), and `QaAgentInput` (`prTests`). A read of a role field from the common type is a type error. The readers that write the input files for each role use `withRoleFields()`, because they cover all roles. `buildAgentInput()` writes all fields, so the input files do not change.

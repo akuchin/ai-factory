@@ -1,4 +1,3 @@
-/** The tests skip if Docker or the agent base image is not available ("pnpm images" builds it). */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EventBody } from '@ai-factory/shared';
 import { CopilotCliAgent } from '../src/agent/copilot-cli';
 
-import { GitMirror } from '../src/git/mirror';
+import { LocalGitMirror } from '../src/git/mirror';
 import { PromptService } from '../src/prompts/service';
 import { DockerRunner } from '../src/runner/docker';
 import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
@@ -43,13 +42,13 @@ const prompts = await PromptService.create();
 describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
   let dir: string;
   let origin: string;
-  let mirror: GitMirror;
+  let mirror: LocalGitMirror;
   const env = {
     ...process.env,
     TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin',
     TEST_COPILOT_SOURCE: 'fake-copilot-token',
   };
-  const runner = new DockerRunner('test', 'local', 1, env);
+  const runner = new DockerRunner('test', 'local', 1, env, 'missing');
   const repoSettings = { repo: 'owner/demo', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
   let image: string;
   let agent: CopilotCliAgent;
@@ -59,11 +58,12 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     agent = new CopilotCliAgent(
       { models: DEFAULTS.copilot.models, credentialEnv: ['TEST_COPILOT_SOURCE'], image },
       prompts,
+      () => 30,
       env,
     );
     dir = mkdtempSync(join(tmpdir(), 'factory-copilot-test-'));
     origin = makeOrigin(join(dir, 'origin'), { 'README.md': '# Demo\n' });
-    mirror = new GitMirror(join(dir, 'data'), env, () => origin);
+    mirror = new LocalGitMirror(join(dir, 'data'), env, () => origin);
   }, 120_000);
 
   afterAll(() => {
@@ -106,7 +106,6 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     expect(result.outcome).toBe('succeeded');
     expect(result.summary).toBe('Added hello.txt.');
     expect(result.model).toBe('claude-sonnet-5.5');
-    // The usage file replaces the live cost of the output.
     expect(result.usage).toEqual({ inputTokens: 20, outputTokens: 7, cacheReadTokens: 100, costUsd: 0.03 });
     const args = new TextDecoder().decode(result.outputs['out/args.txt']!);
     expect(args).toContain('--model claude-sonnet-5.5');

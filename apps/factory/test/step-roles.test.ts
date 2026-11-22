@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { BaseAgentInput, CodeAgentInput, SpecAgentInput } from '../src/agent/types';
 import type { CodeStepInput, StepInput, StepResult } from '../src/temporal/deps';
 import {
   baseInput,
@@ -87,5 +88,15 @@ describe('types', () => {
     // @ts-expect-error check is not in the common part
     input.check;
     expectTypeOf<CodeStepInput['check']>().not.toBeNever();
+  });
+
+  it('reject a read of an agent input field of another role', () => {
+    const input = {} as BaseAgentInput;
+    // @ts-expect-error comments is not in the common part
+    input.comments;
+    // @ts-expect-error instruction is not in the common part
+    input.instruction;
+    expectTypeOf<SpecAgentInput['comments']>().not.toBeNever();
+    expectTypeOf<CodeAgentInput['instruction']>().not.toBeNever();
   });
 });

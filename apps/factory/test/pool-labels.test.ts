@@ -94,7 +94,12 @@ describe('RunnerPool labels', () => {
     const r = { name: 'p1', slots: 1, health: async () => ({ ok: true, detail: '' }) } as unknown as Runner;
     const pool = new RunnerPool([r], store, {
       labels: new Map([['p1', ['linux']]]),
-      power: new Map([['p1', { provider: provider as never, idleMinutes: 10 }]]),
+      power: new Map([
+        [
+          'p1',
+          { provider: provider as never, idleMinutes: 10, pollMs: 2000, startTimeoutMs: 300000, stopTimeoutMs: 600000 },
+        ],
+      ]),
     });
     const ac = new AbortController();
     const p = pool

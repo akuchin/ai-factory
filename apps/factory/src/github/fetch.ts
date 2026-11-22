@@ -1,4 +1,4 @@
-export const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
+const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
 
 export function fetchWithTimeout(
   url: string | URL | Request,

@@ -1,22 +1,18 @@
 import MarkdownIt from 'markdown-it';
 
-/** The factory and the dashboard use this one function, so the block IDs are the same on both sides. */
 export type SpecBlockKind = 'heading' | 'paragraph' | 'list_item' | 'table' | 'code' | 'mermaid' | 'quote' | 'html';
 
 export interface SpecBlock {
-  /** "b<number>-<hash>". The hash shows if the block text changed between versions. */
   id: string;
   hash: string;
   kind: SpecBlockKind;
   text: string;
-  /** The first line and the line after the last line, from 0. */
   startLine: number;
   endLine: number;
 }
 
 const md = new MarkdownIt();
 
-/** FNV-1a, 32 bits. It works the same in Node.js and in the browser. */
 export function textHash(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
@@ -65,11 +61,9 @@ export function splitBlocks(markdown: string): SpecBlock[] {
         add('html', t.map);
         break;
       case 'list_item_open':
-        // A list item is one block. Nested lists stay in the item.
         if (t.level === 1) add('list_item', t.map);
         break;
     }
-    // Skip the content of a block. Only list items inside a top-level list are separate blocks.
     if (t.nesting === 1 && t.level === 0 && t.type !== 'bullet_list_open' && t.type !== 'ordered_list_open') {
       let depth = 1;
       while (depth > 0 && i + 1 < tokens.length) {
@@ -86,9 +80,8 @@ export function blockAtLine(blocks: SpecBlock[], line: number): SpecBlock | unde
   return blocks.find((b) => line >= b.startLine && line < b.endLine);
 }
 
-export const SPEC_PREVIEW_LINES = 15;
+const SPEC_PREVIEW_LINES = 15;
 
-/** A block is never cut, so the preview can have more than maxLines lines. */
 export function previewBlockCount(blocks: SpecBlock[], maxLines = SPEC_PREVIEW_LINES): number {
   let total = 0;
   for (const [i, block] of blocks.entries()) {

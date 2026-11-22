@@ -16,7 +16,7 @@ const nav: NavigationMenuItem[] = [
   { label: 'Reports', icon: 'i-lucide-chart-column', to: '/reports' },
 ];
 
-// main.ts mounts the app after the first navigation, so meta is set here. The login page must not call the API.
+// why: main.ts mounts the app after the first navigation, so meta is set here. The login page must not call the API.
 watch(
   () => route.meta.public,
   async (isPublic) => {

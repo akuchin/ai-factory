@@ -1,6 +1,5 @@
 import { createRouter, createWebHistory, type RouterHistory } from 'vue-router';
 
-// Each page is a separate chunk: the first load gets only the Nuxt UI components of the open page.
 export function createAppRouter(history: RouterHistory = createWebHistory()) {
   return createRouter({
     history,

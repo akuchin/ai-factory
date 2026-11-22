@@ -1,12 +1,9 @@
 import { createHash, createPrivateKey, createPublicKey, type KeyObject, randomUUID, sign } from 'node:crypto';
 
-// Entra ID accepts only this audience in a federated assertion.
 const AUDIENCE = 'api://AzureADTokenExchange';
 const LIFETIME_SECONDS = 300;
 
-// The kid must match the JWKS of the issuer: infra/terraform/azure-runners/federation-key.sh
-// makes it as the SHA-256 of the DER public key, in base64url.
-export function keyId(key: KeyObject): string {
+function keyId(key: KeyObject): string {
   return createHash('sha256')
     .update(createPublicKey(key).export({ type: 'spki', format: 'der' }))
     .digest('base64url');

@@ -1,33 +1,27 @@
 import type { NewPrRound } from '../domain/pr';
+import type { FollowedPr, Task } from '../domain/task';
+import type { Store } from '../db/store';
+import type { RepoSettings } from './github';
+import { TRUSTED_ASSOCIATIONS } from './github';
+import type { PullRequestSource } from './pr-source';
 import { parseSimScript, simOutcome } from '../agent/sim-script';
 
-export const SIMULATED_REVIEW_ID = 1;
+const SIMULATED_REVIEW_ID = 1;
 
-/** A bad script gives `none`: the agent step shows the error. */
 function prKind(issueBody: string) {
   const parsed = parseSimScript(issueBody);
   return parsed.ok ? simOutcome(parsed.script, 'pr', 0) : 'none';
 }
 
-/**
- * sim:prreview, sim:prspec, sim:prreply: a task with a simulated PR gets one "Request changes" review.
- * The factory then does one PR round, as for a real review.
- */
 export function simulatedReviewIds(issueBody: string, prReviewId: number | null): number[] {
   return prKind(issueBody) !== 'none' && prReviewId === null ? [SIMULATED_REVIEW_ID] : [];
 }
 
-/** sim:conflict: the simulated PR has a conflict with its base branch. A bad script gives `clean`. */
 export function simulatedMergeState(issueBody: string): 'clean' | 'dirty' {
   const parsed = parseSimScript(issueBody);
   return parsed.ok ? simOutcome(parsed.script, 'merge', 0) : 'clean';
 }
 
-/**
- * sim:prreview: a rename, a test, and a question. The triage gives the route "code".
- * sim:prspec: a remark about the approach. The triage gives the route "spec".
- * sim:prreply: only a question. The triage gives the route "reply".
- */
 export function simulatedPrRound(issueBody: string): NewPrRound {
   const found = prKind(issueBody);
   const kind = found === 'none' ? 'prreview' : found;
@@ -59,4 +53,38 @@ export function simulatedPrRound(issueBody: string): NewPrRound {
     reviews: [review('rename the helper and add a test for an empty input.')],
     comments: [thread(101, 12, 'Rename `helper` to `parseInput`.'), question],
   };
+}
+
+export class SimulatedPullRequestSource implements PullRequestSource {
+  constructor(private readonly store: Pick<Store, 'lastIssueBody'>) {}
+
+  async watch(_repo: RepoSettings, pr: FollowedPr) {
+    if (pr.state !== 'pr_ready') return null;
+    const body = (await this.store.lastIssueBody(pr.taskId)) ?? '';
+    const mergeableState = simulatedMergeState(body);
+    return {
+      end: {
+        open: true,
+        mergedAt: null,
+        closedAt: null,
+        mergeable: mergeableState === 'clean',
+        mergeableState,
+        baseRef: pr.baseBranch ?? 'main',
+      },
+      reviews: async () =>
+        simulatedReviewIds(body, pr.prReviewId).map((id) => ({
+          id,
+          state: 'CHANGES_REQUESTED',
+          author: 'reviewer',
+          association: TRUSTED_ASSOCIATIONS[0] ?? 'OWNER',
+          body: '',
+          url: null,
+          submittedAt: null,
+        })),
+    };
+  }
+
+  async round(_repo: RepoSettings, task: Task): Promise<NewPrRound> {
+    return simulatedPrRound((await this.store.lastIssueBody(task.id)) ?? '');
+  }
 }

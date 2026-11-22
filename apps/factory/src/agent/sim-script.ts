@@ -1,5 +1,5 @@
 export type SimKey = 'plan' | 'spec' | 'code' | 'review' | 'qa' | 'check' | 'pr' | 'merge';
-export interface SimOutcomes {
+interface SimOutcomes {
   plan: 'task' | 'epic' | 'bigplan';
   spec: 'ok' | 'questions' | 'mermaid' | 'fail';
   code: 'ok' | 'fail' | 'blocked';
@@ -10,7 +10,7 @@ export interface SimOutcomes {
   merge: 'clean' | 'dirty';
 }
 export type SimScript = { [K in SimKey]?: SimOutcomes[K][] };
-export type SimParse = { ok: true; script: SimScript } | { ok: false; error: string };
+type SimParse = { ok: true; script: SimScript } | { ok: false; error: string };
 
 interface KeySpec {
   outcomes: readonly string[];
@@ -30,10 +30,6 @@ const KEYS: { [K in SimKey]: KeySpec } = {
 };
 const KEY_NAMES = Object.keys(KEYS) as SimKey[];
 
-/**
- * The items come before the tail of the last marker that is used. The order inside one key is the
- * join order of two markers: `sim:blocked sim:fail` is `code: [blocked, fail, ok]`.
- */
 const MARKERS: { name: string; key: SimKey; items: string[]; tail: string | null }[] = [
   { name: 'epic', key: 'plan', items: [], tail: 'epic' },
   { name: 'bigplan', key: 'plan', items: [], tail: 'bigplan' },
@@ -62,7 +58,6 @@ function fromMarkers(text: string): SimScript {
   for (const marker of MARKERS) {
     if (!found.has(marker.name)) continue;
     const list = script[marker.key] ?? [];
-    // The tail of an earlier marker is not kept: the next marker adds its own items after the items.
     list.push(...marker.items);
     script[marker.key] = list;
   }
@@ -109,7 +104,6 @@ function parseBlock(block: string): SimParse {
   return { ok: true, script: script as SimScript };
 }
 
-/** A key of the `sim` block replaces the old markers for the same key. */
 export function parseSimScript(text: string): SimParse {
   const blocks = [...text.matchAll(BLOCK)];
   if (blocks.length > 1) return { ok: false, error: 'sim block: more than one sim block in the text' };

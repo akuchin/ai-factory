@@ -101,6 +101,7 @@ describe('route access', () => {
       holder: new ConfigHolder({
         dashboardDir: '/no/such/dir',
         publicUrl: PUBLIC,
+        reports: { defaultFrom: '-30 days' },
         temporal: { uiUrl: 'http://t', namespace: 'default' },
         runners: [],
         repositories: [
@@ -224,7 +225,6 @@ describe('route access', () => {
     ['POST', '/spec/answers', { version: 1, answers: [{ questionId: 'q1', choice: 0 }] }],
   ];
   const approverRoutes: ['GET' | 'POST' | 'DELETE', string, object?][] = [
-    // DELETE /comments/:id is not here: its author may delete it as a viewer (see auth.test.ts).
     ['POST', '/spec/approve', { version: 1 }],
     ['POST', '/spec/request-changes'],
     ['POST', '/stop'],

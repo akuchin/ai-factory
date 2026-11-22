@@ -16,16 +16,7 @@ const MOVED = [
   'branchOf',
   'epicBranchFor',
 ];
-const STORE_NAMES = [
-  'Store',
-  'STOPPED_RUN_ERROR',
-  'CHANGES_CHANNEL',
-  'FactTask',
-  'StateLogRow',
-  'NewRun',
-  'StoredComment',
-  'FinishedFilter',
-];
+const STORE_NAMES = ['Store', 'STOPPED_RUN_ERROR', 'CHANGES_CHANNEL', 'NewRun', 'StoredComment', 'FinishedFilter'];
 
 interface Import {
   file: string;
@@ -87,6 +78,54 @@ describe('domain imports', () => {
       .filter((i) => !i.file.startsWith(`${join(root, 'src/db')}/`) && i.from === join(root, 'src/db/store'))
       .filter((i) => !i.names.some((n) => STORE_NAMES.includes(n)))
       .map((i) => rel(i.file));
+    expect(bad).toEqual([]);
+  });
+
+  const srcOf = (dir: string) => all.filter((i) => i.file.startsWith(`${join(root, 'src', dir)}/`));
+
+  it('R16: commands/ imports nothing from http/', () => {
+    const bad = srcOf('commands')
+      .filter((i) => i.from.startsWith(join(root, 'src/http')))
+      .map((i) => `${rel(i.file)} imports ${rel(i.from)}`);
+    expect(bad).toEqual([]);
+  });
+
+  it('R16: commands/ imports from temporal/ only temporal/signals', () => {
+    const bad = srcOf('commands')
+      .filter((i) => i.from.startsWith(join(root, 'src/temporal')) && i.from !== join(root, 'src/temporal/signals'))
+      .map((i) => `${rel(i.file)} imports ${rel(i.from)}`);
+    expect(bad).toEqual([]);
+  });
+
+  it('R16: only simulation code, main.ts, and startup/ import simulation code', () => {
+    const simulated = /\/src\/(agent|github|runner)\/simulated[^/]*$/;
+    const bad = all
+      .filter((i) => i.file.includes(`${root}/src/`) && simulated.test(i.from))
+      .filter(
+        (i) =>
+          !simulated.test(i.file) &&
+          i.file !== join(root, 'src/main.ts') &&
+          !i.file.startsWith(join(root, 'src/startup/')),
+      )
+      .map((i) => `${rel(i.file)} imports ${rel(i.from)}`);
+    expect(bad).toEqual([]);
+  });
+
+  it('R16: reports/ imports nothing from db/', () => {
+    const bad = srcOf('reports')
+      .filter((i) => i.from.startsWith(join(root, 'src/db')))
+      .map((i) => `${rel(i.file)} imports ${rel(i.from)}`);
+    expect(bad).toEqual([]);
+  });
+
+  it('R10: temporal/workflow/ imports no Node module, no db, no http, and no GitHub code', () => {
+    const bad = srcOf('temporal/workflow')
+      .filter(
+        (i) =>
+          i.from.startsWith('node:') ||
+          [join(root, 'src/db'), join(root, 'src/http'), join(root, 'src/github')].some((d) => i.from.startsWith(d)),
+      )
+      .map((i) => `${rel(i.file)} imports ${rel(i.from)}`);
     expect(bad).toEqual([]);
   });
 });

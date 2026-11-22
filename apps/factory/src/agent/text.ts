@@ -1,6 +1,6 @@
 export const MAX_TEXT = 4000;
 export const MAX_TOOL_OUTPUT = 2000;
-export const MAX_TOOL_INPUT = 1000;
+const MAX_TOOL_INPUT = 1000;
 export const MAX_ERROR_TEXT = 500;
 export const MAX_SUMMARY = 300;
 
@@ -8,7 +8,6 @@ export function clip(text: string, max = MAX_TEXT): string {
   return text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters)` : text;
 }
 
-/** The field order is the same for all agents: the tool names of Claude Code and Copilot CLI differ. */
 export function describeToolInput(input: unknown): string {
   if (!input || typeof input !== 'object') return clip(String(input ?? ''), MAX_TOOL_INPUT);
   const o = input as Record<string, unknown>;

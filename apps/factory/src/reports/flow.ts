@@ -9,15 +9,14 @@ import {
   type TaskState,
   type TimeStats,
 } from '@ai-factory/shared';
-import type { FactTask, StateLogRow } from '../db/store';
+import type { FactTask, StateLogRow } from '../domain/report-facts';
 
-export interface FlowInput {
+interface FlowInput {
   repo: string | null;
   from: Date;
   to: Date;
   now: Date;
   tasks: FactTask[];
-  /** In the order of the rows. */
   log: StateLogRow[];
   logSince: Date | null;
   openPrs: number;
@@ -44,15 +43,7 @@ const STAGE_OF: Record<TaskState, LeadStage> = {
   merged: 'pr_review',
 };
 
-/**
- * - Lead time: from the label to the merge of the PR. Only the PRs that merged in the period.
- *   A PR that closed with no merge is a separate count.
- * - Spec review wait: the time in the state spec_review. Only the waits that ended in the period.
- * - Spec rework: each start of a spec run in the period, with the cause from the state before it:
- *   spec_review ("Request changes"), needs_spec_change ("Change the spec"), the triage of a PR review ("PR review"),
- *   or failed in the spec step ("Retry").
- */
-export function buildFlowReport(input: FlowInput): FlowReportDto {
+export function buildFlowReport(input: FlowInput): Omit<FlowReportDto, 'fromText'> {
   const { from, to, now } = input;
   const inPeriod = (d: Date | null): d is Date => d !== null && d >= from && d <= to;
   const logOf = groupLog(input.log);
@@ -151,10 +142,6 @@ export function buildFlowReport(input: FlowInput): FlowReportDto {
   };
 }
 
-/**
- * null: the log of the task does not start with "queued", so the task started before the log. The time from the label
- * to the first row is the queue: the poll and the wait for a runner.
- */
 function stages(log: StateLogRow[], labeled: Date, mergedAt: Date): Record<LeadStage, number> | null {
   if (log[0]?.state !== 'queued') return null;
   const parts = Object.fromEntries(LEAD_STAGES.map((k) => [k, 0])) as Record<LeadStage, number>;
@@ -167,7 +154,6 @@ function stages(log: StateLogRow[], labeled: Date, mergedAt: Date): Record<LeadS
   return parts;
 }
 
-/** The bucket length keeps the count of points between 7 and 26 for the presets. */
 function trend(rows: LeadTimeRow[], from: Date, to: Date): FlowReportDto['leadTime']['trend'] {
   const span = to.getTime() - from.getTime();
   let bucketDays = 30;
@@ -200,7 +186,6 @@ function automation(rows: FactTask[]): FlowReportDto['automation'] {
     unknown: 0,
   };
   for (const r of rows) specApprovals[r.specApprovedBy ?? 'unknown']++;
-  // The same median rule as for the times.
   const rounds = timeStats(rows.map((r) => r.prRound));
   return {
     specApprovals,
@@ -212,17 +197,14 @@ function automation(rows: FactTask[]): FlowReportDto['automation'] {
   };
 }
 
-/** null: the first run or a retry after "Stop". */
 function reworkCause(prev: StateLogRow, row: StateLogRow): ReworkCause | null {
   if (prev.state === 'spec_review') return 'request_changes';
   if (prev.state === 'needs_spec_change') return 'spec_change';
-  // The triage of the PR review runs in the state "coding".
   if (prev.step === 'triage') return 'pr_review';
   if (prev.state === 'failed' && prev.step === row.step) return 'retry_failed';
   return null;
 }
 
-/** The median of an even count is the mean of the two middle values. */
 export function timeStats(values: number[]): TimeStats {
   if (values.length === 0) return { count: 0, medianMs: null, maxMs: null };
   const v = [...values].sort((a, b) => a - b);

@@ -73,11 +73,11 @@ A file with no text in `inputs.yaml` stops the run. A test makes sure that each 
 
 ## Output files
 
-`AGENT_OUTPUTS` in `apps/factory/src/agent/container-agent.ts` lists the files in `/work/out` that the agent writes and the factory reads, for each role.
+`AGENT_OUTPUTS` in `apps/factory/src/agent/contract.ts` (made from `ROLE_CONTRACTS`) lists the files in `/work/out` that the agent writes and the factory reads, for each role.
 Tests in `test/prompts.test.ts` make sure of two things:
 
 - The prompt of each role names each output file of the role.
-- Each read of a file in `/work/out` in `container-agent.ts` and in the files of `apps/factory/src/temporal/` is in `AGENT_OUTPUTS` or in `SCRIPT_OUTPUTS`.
+- Each read of a file in `/work/out` in `container-agent.ts`, in `contract.ts`, and in the files of `apps/factory/src/temporal/` is in `AGENT_OUTPUTS` or in `SCRIPT_OUTPUTS`.
 
 When you add an output file, add it to `AGENT_OUTPUTS` and describe it in the contract of the role.
 

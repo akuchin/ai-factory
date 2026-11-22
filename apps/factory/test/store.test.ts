@@ -6,13 +6,11 @@ import { Store } from '../src/db/store';
 type Call = { who: 'pool' | 'client'; text: string; values?: unknown[] };
 
 const CONTROL = /^\s*(begin|commit|rollback|select pg_notify)/i;
-/** Fails the nth data statement (1 is the first). The tests do not look at the SQL text of data statements. */
 const failData = (n: number) => {
   let seen = 0;
   return (text: string) => (!CONTROL.test(text) && ++seen === n ? new Error('data failed') : undefined);
 };
 
-/** A fake pg.Pool. It records each query and gives the prepared rows. `fail` makes a query throw. */
 function fake(opts: { rows?: unknown[]; rowCount?: number; fail?: (text: string) => Error | undefined } = {}) {
   const calls: Call[] = [];
   let released = 0;
@@ -189,5 +187,109 @@ describe('Store notifications', () => {
     const f = fake();
     await f.store.markCommentsSent([], 'r');
     expect(f.calls).toEqual([]);
+  });
+});
+
+describe('Store public methods', () => {
+  const NAMES = [
+    'notify',
+    'notifyLabelsChanged',
+    'close',
+    'syncRepositories',
+    'setRepoPoll',
+    'setRepoChecks',
+    'listRepositories',
+    'ensureTask',
+    'setLabeledAt',
+    'saveTaskSettings',
+    'markWorkflowStarted',
+    'syncLabelPresence',
+    'setTaskState',
+    'taskRepos',
+    'listLiveTasks',
+    'finishedTasks',
+    'countFinished',
+    'countTasks',
+    'getTask',
+    'setTaskPipeline',
+    'getTaskExtra',
+    'lastIssueBody',
+    'setStatusLabel',
+    'upsertStories',
+    'listStories',
+    'setStorySkipped',
+    'removeStory',
+    'setMergedSha',
+    'makeEpic',
+    'setBaseBranch',
+    'markInterrupted',
+    'markAllInterrupted',
+    'previousOutcomes',
+    'startRun',
+    'setRunRunner',
+    'setRunWaitingFor',
+    'finishRun',
+    'listRuns',
+    'getRun',
+    'latestCheckpoint',
+    'saveCheckpoint',
+    'checkpointVersion',
+    'latestSpec',
+    'saveSpec',
+    'listSpecVersions',
+    'getSpecVersion',
+    'saveAnswers',
+    'getTranslations',
+    'saveTranslations',
+    'addProblem',
+    'listProblems',
+    'latestProblem',
+    'resolveProblem',
+    'setSpecChanges',
+    'setApprovedSpec',
+    'listComments',
+    'addComment',
+    'setCommentTranslation',
+    'commentAuthor',
+    'removeOpenComment',
+    'resolveComment',
+    'openComments',
+    'markCommentsSent',
+    'applyReplies',
+    'setTaskBranch',
+    'setTaskRepoBranch',
+    'setTaskRepoPr',
+    'listTaskRepos',
+    'setTaskPr',
+    'listFollowedPrs',
+    'setPrConflict',
+    'pushedSha',
+    'setPushedSha',
+    'startPrRound',
+    'prReviewInput',
+    'setPrRoundSync',
+    'prRoundInfo',
+    'saveTriage',
+    'listPrRounds',
+    'savePrReplies',
+    'unpostedPrReplies',
+    'markPrReplied',
+    'listPrReviews',
+    'setPrEnd',
+    'flowFacts',
+    'syncRunners',
+    'setRunnerBusy',
+    'setRunnerPower',
+    'touchRunners',
+    'listRunners',
+  ];
+
+  it.each(NAMES)('has the method %s', (name) => {
+    const store = fake().store as unknown as Record<string, unknown>;
+    expect(typeof store[name], name).toBe('function');
+  });
+
+  it('has the static method connect', () => {
+    expect(typeof Store.connect).toBe('function');
   });
 });

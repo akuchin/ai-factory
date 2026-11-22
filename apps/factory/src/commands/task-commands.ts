@@ -3,25 +3,26 @@ import {
   type AnswerQuestionsRequest,
   type ApprovalUser,
   CANCELLABLE_STATES,
+  type EpicAction,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
 } from '@ai-factory/shared';
 import type { Store } from '../db/store';
 import type { Task } from '../domain/task';
-import { checkAnswers } from '../http/comments';
+import { checkAnswers } from '../domain/spec-comments';
 import {
   approveSpecSignal,
   cancelSignal,
-  type EpicAction,
+  type EpicActionMessage,
   epicActionSignal,
   requestChangesSignal,
   resolveConflictSignal,
   resolveProblemSignal,
   retrySignal,
   stopSignal,
-} from '../temporal/workflows';
+} from '../temporal/signals';
 
-export type CommandError = { ok: false; kind: 'conflict' | 'bad_input'; error: string };
+export type CommandError = { ok: false; kind: 'conflict' | 'bad_input' | 'forbidden'; error: string };
 export type CommandResult<T = object> = ({ ok: true } & T) | CommandError;
 
 export interface SignalClient {
@@ -31,15 +32,15 @@ export interface SignalClient {
   };
 }
 
-export type EpicActionInput = {
-  action: 'skip' | 'restart' | 'retry_sync' | 'resolve_sync' | 'replan';
+type EpicActionInput = {
+  action: EpicAction;
   key?: string;
   instruction?: string;
 };
 
-export type ResolveProblemInput = { action: 'change_spec' | 'continue'; instruction?: string | null };
+type ResolveProblemInput = { action: 'change_spec' | 'continue'; instruction?: string | null };
 
-export type PrecheckAction = 'approveSpec' | 'answerQuestions' | 'epicAction' | 'resolveProblem';
+type PrecheckAction = 'approveSpec' | 'answerQuestions' | 'epicAction' | 'resolveProblem';
 
 export interface TaskCommandsDeps {
   store: Pick<Store, 'latestSpec' | 'getSpecVersion' | 'saveAnswers' | 'addComment' | 'openComments' | 'getTaskExtra'>;
@@ -49,43 +50,37 @@ export interface TaskCommandsDeps {
 const conflict = (error: string): CommandError => ({ ok: false, kind: 'conflict', error });
 const badInput = (error: string): CommandError => ({ ok: false, kind: 'bad_input', error });
 
-/*
- * The signal handlers of the workflow check the state again, because a signal can arrive after the state changed.
- * The checks here only give a fast and clear reply to the user.
- */
-export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
-  const signal = (task: Task) => temporal.workflow.getHandle(task.workflowId);
+const specReviewError = (task: Task): CommandError | null =>
+  task.state === 'spec_review' ? null : conflict('The spec does not wait for a review.');
 
-  const specReviewError = (task: Task): CommandError | null =>
-    task.state === 'spec_review' ? null : conflict('The spec does not wait for a review.');
+const epicError = (task: Task): CommandError | null => {
+  if (task.kind !== 'epic') return conflict('The task is not an epic.');
+  if (task.state !== 'epic_blocked' && task.state !== 'stories_running') {
+    return conflict(`An epic in the state "${task.state}" takes no decision.`);
+  }
+  return null;
+};
 
-  const epicError = (task: Task): CommandError | null => {
-    if (task.kind !== 'epic') return conflict('The task is not an epic.');
-    if (task.state !== 'epic_blocked' && task.state !== 'stories_running') {
-      return conflict(`An epic in the state "${task.state}" takes no decision.`);
-    }
-    return null;
-  };
+const problemError = (task: Task): CommandError | null =>
+  task.state === 'needs_spec_change' ? null : conflict('The task does not wait for a decision.');
 
-  const problemError = (task: Task): CommandError | null =>
-    task.state === 'needs_spec_change' ? null : conflict('The task does not wait for a decision.');
+const precheck = (action: PrecheckAction, task: Task): CommandError | null => {
+  switch (action) {
+    case 'approveSpec':
+    case 'answerQuestions':
+      return specReviewError(task);
+    case 'epicAction':
+      return epicError(task);
+    case 'resolveProblem':
+      return problemError(task);
+  }
+};
 
-  // The route calls this before it reads the body: a wrong state with a wrong body gives the state error.
-  const precheck = (action: PrecheckAction, task: Task): CommandError | null => {
-    switch (action) {
-      case 'approveSpec':
-      case 'answerQuestions':
-        return specReviewError(task);
-      case 'epicAction':
-        return epicError(task);
-      case 'resolveProblem':
-        return problemError(task);
-    }
-  };
+const signalOf = (temporal: SignalClient) => (task: Task) => temporal.workflow.getHandle(task.workflowId);
 
+function runControlCommands(temporal: SignalClient) {
+  const signal = signalOf(temporal);
   return {
-    precheck,
-
     async stop(task: Task): Promise<CommandResult> {
       if (!STOPPABLE_STATES.includes(task.state)) {
         return conflict(`A task in the state "${task.state}" cannot stop.`);
@@ -117,7 +112,12 @@ export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
       await signal(task).signal(cancelSignal);
       return { ok: true };
     },
+  };
+}
 
+function specCommands({ store, temporal }: TaskCommandsDeps) {
+  const signal = signalOf(temporal);
+  return {
     async approveSpec(
       task: Task,
       input: { version: number },
@@ -148,11 +148,10 @@ export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
       const spec = await store.getSpecVersion(task.id, latest.version);
       if (!spec) return conflict('The spec version does not exist.');
       const checked = checkAnswers(input, spec);
-      if (!checked.ok) return checked.status === 409 ? conflict(checked.error) : badInput(checked.error);
+      if (!checked.ok) return checked;
       await store.saveAnswers(task.id, spec.version, checked.answers);
       for (const c of checked.comments) await store.addComment({ taskId: task.id, ...c, ...author });
       const handle = signal(task);
-      // Open comments of the person also go to the revision. With them, the recommended answers are not enough.
       if (checked.allRecommended && (await store.openComments(task.id)).length === 0) {
         await handle.signal(approveSpecSignal, { version: spec.version, ...approval });
         return { ok: true, approved: true };
@@ -168,12 +167,17 @@ export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
       await signal(task).signal(requestChangesSignal);
       return { ok: true };
     },
+  };
+}
 
+function epicCommands({ store, temporal }: TaskCommandsDeps) {
+  const signal = signalOf(temporal);
+  return {
     async epicAction(task: Task, a: EpicActionInput): Promise<CommandResult> {
       const wrong = epicError(task);
       if (wrong) return wrong;
       if ((a.action === 'skip' || a.action === 'restart') && !a.key) return badInput('Give the key of the story.');
-      let message: EpicAction;
+      let message: EpicActionMessage;
       if (a.action === 'skip' || a.action === 'restart') message = { action: a.action, key: a.key ?? '' };
       else if (a.action === 'replan') message = { action: a.action, instruction: (a.instruction ?? '').trim() };
       else message = { action: a.action };
@@ -198,6 +202,10 @@ export function createTaskCommands({ store, temporal }: TaskCommandsDeps) {
       return { ok: true };
     },
   };
+}
+
+export function createTaskCommands(deps: TaskCommandsDeps) {
+  return { precheck, ...runControlCommands(deps.temporal), ...specCommands(deps), ...epicCommands(deps) };
 }
 
 export type TaskCommands = ReturnType<typeof createTaskCommands>;

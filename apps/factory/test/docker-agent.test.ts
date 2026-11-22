@@ -1,4 +1,3 @@
-/** The tests skip if Docker or the agent base image is not available ("pnpm images" builds it). */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +9,7 @@ import { PromptService } from '../src/prompts/service';
 
 import type { RepositoryInput } from '../src/agent/types';
 import type { StepSecrets } from '../src/secrets';
-import { GitMirror } from '../src/git/mirror';
+import { LocalGitMirror } from '../src/git/mirror';
 import { DockerRunner } from '../src/runner/docker';
 import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
 import { DEFAULTS, defaultPipeline } from './helpers/defaults';
@@ -52,8 +51,8 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   let dir: string;
   let origin: string;
   const env = { ...process.env, TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin', TEST_CLAUDE_TOKEN: 'fake-token' };
-  const runner = new DockerRunner('test', 'local', 1, env);
-  let mirror: GitMirror;
+  const runner = new DockerRunner('test', 'local', 1, env, 'missing');
+  let mirror: LocalGitMirror;
   const repoSettings = { repo: 'owner/demo', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
   const toolsSettings = { repo: 'owner/tools', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
   let toolsOrigin: string;
@@ -65,12 +64,13 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     agent = new ClaudeCodeAgent(
       { models: DEFAULTS.claude.models, credentialEnv: ['TEST_CLAUDE_TOKEN'], image },
       prompts,
+      () => 30,
       env,
     );
     dir = mkdtempSync(join(tmpdir(), 'factory-test-'));
     origin = makeOrigin(join(dir, 'origin'), { 'README.md': '# Demo\n' });
     toolsOrigin = makeOrigin(join(dir, 'tools-origin'), { 'README.md': '# Tools\n' }, 'trunk');
-    mirror = new GitMirror(join(dir, 'data'), env, (repo) => (repo === 'owner/tools' ? toolsOrigin : origin));
+    mirror = new LocalGitMirror(join(dir, 'data'), env, (repo) => (repo === 'owner/tools' ? toolsOrigin : origin));
   }, 120_000);
 
   afterAll(() => {
@@ -170,7 +170,6 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       { source: 'review', severity: 'info', title: 'Odd' },
     ]);
     expect(result.checkpoint).toBeNull();
-    // The diff on stderr shows that the container has the task branch with the commits of the code step.
     expect(events.some((e) => e.type === 'log' && e.text.includes('hello.txt'))).toBe(true);
   }, 120_000);
 
@@ -181,7 +180,6 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(result.outcome).toBe('succeeded');
     expect(events.some((e) => e.type === 'log' && e.text.includes('Repository ready in /work/repo/tools'))).toBe(true);
 
-    // The main repository does not take the files of the checkout.
     const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
     const mainFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/main...${head}`], {
       cwd: mirror.path(repoSettings.repo),

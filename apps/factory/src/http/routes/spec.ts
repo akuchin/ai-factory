@@ -6,7 +6,10 @@ import { translateVersion, versionItems } from '../../translation/service';
 import { errorMessage, log } from '../../util';
 import { type RouteContext, sendResult } from './context';
 
-export function register(app: FastifyInstance, ctx: RouteContext): void {
+export function register(
+  app: FastifyInstance,
+  ctx: Pick<RouteContext, 'store' | 'commands' | 'translator' | 'withTask' | 'badBody' | 'authorOf' | 'approvalOf'>,
+): void {
   const { store, commands, translator, withTask, badBody, authorOf, approvalOf } = ctx;
 
   app.get(

@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ClaudeCodeAgent } from '../src/agent/claude-code';
 import { ZERO_USAGE } from '@ai-factory/shared';
-import {
-  type ContainerAgentSettings,
-  FindingsFile,
-  secretsInstallScript,
-  secretsRemoveScript,
-} from '../src/agent/container-agent';
+import type { ContainerAgentSettings } from '../src/agent/container-agent';
+import { FindingsFile } from '../src/agent/contract';
+import { secretsInstallScript, secretsRemoveScript } from '../src/agent/inputs';
 import { AgentRunSession, makeLog } from '../src/agent/run-session';
 import { shQuote } from '../src/agent/shell';
 import { type AgentContext, type RepositoryInput, failedResult } from '../src/agent/types';
@@ -31,7 +28,7 @@ class TestCopilot extends CopilotCliAgent {
     return this.credentials();
   }
 }
-const claude = (env: NodeJS.ProcessEnv) => new TestClaude(settings, {} as PromptService, env);
+const claude = (env: NodeJS.ProcessEnv) => new TestClaude(settings, {} as PromptService, () => 30, env);
 
 describe('the credential of a container agent', () => {
   it('Claude gets only the first variable that is set', () => {
@@ -48,7 +45,7 @@ describe('the credential of a container agent', () => {
   });
 
   it('Copilot gets the first variable as COPILOT_GITHUB_TOKEN', () => {
-    const agent = new TestCopilot(settings, {} as PromptService, { A: 'a', B: 'b' });
+    const agent = new TestCopilot(settings, {} as PromptService, () => 30, { A: 'a', B: 'b' });
     expect(agent.creds()).toEqual({ COPILOT_GITHUB_TOKEN: 'a' });
   });
 });
@@ -56,7 +53,12 @@ describe('the credential of a container agent', () => {
 describe('the settings of a container agent', () => {
   it('R12: reads the models and the image at each call', () => {
     let current = settings;
-    const agent = new TestClaude(() => current, {} as PromptService, {});
+    const agent = new TestClaude(
+      () => current,
+      {} as PromptService,
+      () => 30,
+      {},
+    );
     expect(agent.modelFor('base')).toBe('a');
     expect(agent.defaultImage).toBe('x');
     current = { ...settings, models: { ...settings.models, base: 'b' }, image: 'y' };
@@ -149,7 +151,7 @@ describe('FindingsFile', () => {
 describe('the no-agent mode of a container agent', () => {
   it('R6: runs the setup and the prepare script, and not the agent process or finish.sh', async () => {
     const prompts = await PromptService.create();
-    const agent = new TestClaude(settings, prompts, { A: 'a' });
+    const agent = new TestClaude(settings, prompts, () => 30, { A: 'a' });
     const commands: string[][] = [];
     const envs: Record<string, string>[] = [];
     const runner = {
@@ -180,7 +182,6 @@ describe('the no-agent mode of a container agent', () => {
     };
     const input = agentInput({
       repository,
-      checkOnly: true,
       prepare: { script: 'echo ok', source: '.ai-factory/prepare.sh', maxSeconds: 60 },
     });
     const ctx = {
@@ -189,7 +190,7 @@ describe('the no-agent mode of a container agent', () => {
       emit: () => {},
       signal: new AbortController().signal,
     } as unknown as AgentContext;
-    const r = await agent.run(input, ctx);
+    const r = await agent.prepareForCheck(input, ctx);
     expect(r.outcome).toBe('succeeded');
     const joined = commands.map((c) => c.join(' '));
     expect(joined.some((c) => c.includes('/work/in/setup.sh'))).toBe(true);

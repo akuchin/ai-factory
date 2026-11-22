@@ -4,7 +4,6 @@ import { blockAtLine, type MermaidError, splitBlocks } from '@ai-factory/shared'
 
 const require = createRequire(import.meta.url);
 
-/** The agent image has the same command. Throws if the check itself cannot run. */
 export async function checkMermaid(markdown: string, timeoutMs = 30_000): Promise<MermaidError[]> {
   if (!/```\s*mermaid/.test(markdown)) return [];
   const script = require.resolve('@ai-factory/mermaid-check');

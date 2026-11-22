@@ -1,0 +1,278 @@
+import {
+  ActivityCancellationType,
+  CancellationScope,
+  condition,
+  isCancellation,
+  proxyActivities,
+  setHandler,
+} from '@temporalio/workflow';
+import {
+  type ApprovalUser,
+  type Finding,
+  type Pipeline,
+  type PipelineCheck,
+  type ResolvedPipeline,
+  type ResolvedStep,
+  resolvePipeline,
+  type TaskState,
+} from '@ai-factory/shared';
+import {
+  type PrEvent,
+  approveSpecSignal,
+  cancelSignal,
+  prEventSignal,
+  requestChangesSignal,
+  resolveConflictSignal,
+  retrySignal,
+  stopSignal,
+} from '../signals';
+import { errorText } from '../error-text';
+import { HEARTBEAT_TIMEOUT } from '../heartbeat';
+import type { Activities, SpecMode, StepInput, StepResult } from '../activities';
+import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from '../deps';
+import { baseInput, codeInput, planInput, readCode, readPlan, readSpec, readTriage, specInput } from '../step-roles';
+import { act, WAITED_PR_EVENTS } from './options';
+
+export class TaskCancelled extends Error {}
+
+export type StepExtras = {
+  specMode?: SpecMode;
+  instruction?: string | null;
+  check?: PipelineCheck | null;
+  prReview?: boolean;
+  mergeBase?: boolean;
+  findings?: Finding[];
+};
+
+export function agentStep(step: ResolvedStep, check: Pipeline['check']) {
+  const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
+  return proxyActivities<Activities>({
+    // why: The agent stops itself at maxSeconds. This timeout is the last guard.
+    startToCloseTimeout: `${step.maxSeconds + checkSeconds + 600} seconds`,
+    // why: A lost worker shows as a missing heartbeat. Temporal then starts the step again.
+    heartbeatTimeout: HEARTBEAT_TIMEOUT,
+    // why: The workflow waits until the run reports that it stopped. The log then ends correctly.
+    cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+    // why: Retries are only for infrastructure errors. An agent failure is a result, not an error.
+    retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },
+  }).runAgentStep;
+}
+
+export function syncActivity(step: ResolvedStep, check: Pipeline['check']) {
+  return proxyActivities<Activities>({
+    startToCloseTimeout: `${step.maxSeconds + (check?.maxSeconds ?? 0) + 600} seconds`,
+    heartbeatTimeout: HEARTBEAT_TIMEOUT,
+    cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+    retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },
+  }).syncTaskBranch;
+}
+
+export function inputFor(c: Parameters<typeof baseInput>[0], extras: StepExtras): StepInput {
+  switch (c.step.role) {
+    case 'spec':
+      return specInput(c, extras.specMode ?? 'new');
+    case 'plan':
+      return planInput(c, extras.specMode ?? 'new', extras.instruction);
+    case 'code':
+      return codeInput(c, {
+        findings: extras.findings ?? [],
+        instruction: extras.instruction ?? null,
+        check: extras.check ?? null,
+        prReview: extras.prReview ?? false,
+        mergeBase: extras.mergeBase ?? false,
+      });
+    default:
+      return baseInput(c);
+  }
+}
+
+export function createRuntime(taskId: number) {
+  const rt = {
+    stopRequested: false,
+    retryRequested: false,
+    cancelRequested: false,
+    approved: null as number | null,
+    approvedUser: null as ApprovalUser | null,
+    reviewVersion: null as number | null,
+    changesRequested: false,
+    running: null as CancellationScope | null,
+    current: { state: 'queued', step: null, round: 0 } as { state: TaskState; step: string | null; round: number },
+    round: 0,
+    prRound: 0,
+    lastReviewId: 0,
+    prEvent: null as PrEvent | null,
+    conflictRequest: null as 'person' | 'poller' | null,
+  };
+
+  setHandler(stopSignal, () => {
+    rt.stopRequested = true;
+    rt.running?.cancel();
+  });
+  setHandler(retrySignal, () => {
+    rt.retryRequested = true;
+  });
+  setHandler(cancelSignal, () => {
+    rt.cancelRequested = true;
+    rt.running?.cancel();
+  });
+  setHandler(approveSpecSignal, ({ version, user }) => {
+    // why: The workflow ignores an approval of another version, for example from a page that was open during a revision.
+    if (rt.current.state === 'spec_review' && version === rt.reviewVersion) {
+      rt.approved = version;
+      rt.approvedUser = user ?? null;
+    }
+  });
+  setHandler(requestChangesSignal, () => {
+    if (rt.current.state === 'spec_review') rt.changesRequested = true;
+  });
+  setHandler(prEventSignal, (e) => {
+    if (!WAITED_PR_EVENTS[rt.current.state]?.includes(e.kind)) return;
+    if (e.kind !== 'review') {
+      rt.prEvent = e;
+      return;
+    }
+    // why: A merge or a close that came first wins. Two reviews before the next poll go to one PR round.
+    const fresh = e.reviewIds.filter((id) => id > rt.lastReviewId);
+    const pending = rt.prEvent?.kind === 'review' ? rt.prEvent.reviewIds : [];
+    if (fresh.length && (rt.prEvent === null || rt.prEvent.kind === 'review')) {
+      rt.prEvent = { kind: 'review', reviewIds: [...new Set([...pending, ...fresh])] };
+    }
+  });
+  setHandler(resolveConflictSignal, ({ source }) => {
+    if (rt.current.state !== 'pr_ready') return;
+    // why: A later poller request must not hide the click of a person.
+    if (rt.conflictRequest !== 'person') rt.conflictRequest = source;
+  });
+
+  return { taskId, rt };
+}
+
+export type Runtime = ReturnType<typeof createRuntime>;
+
+export async function setState(
+  w: Runtime,
+  state: TaskState,
+  step: string | null,
+  extra: { note?: string; error?: string } = {},
+) {
+  const { rt, taskId } = w;
+  rt.current = { state, step, round: rt.round };
+  await act.recordState({ taskId, state, step, round: rt.round, ...extra });
+}
+
+export async function waitFor(w: Runtime, fn: () => boolean, timeoutMs?: number): Promise<boolean> {
+  const { rt } = w;
+  const done =
+    timeoutMs === undefined
+      ? await condition(() => rt.cancelRequested || fn()).then(() => true)
+      : await condition(() => rt.cancelRequested || fn(), timeoutMs);
+  if (rt.cancelRequested) throw new TaskCancelled();
+  return done;
+}
+
+export const takePrEvent = (w: Runtime) => w.rt.prEvent;
+
+export async function waitRetry(w: Runtime): Promise<void> {
+  await waitFor(w, () => w.rt.retryRequested);
+  w.rt.retryRequested = false;
+  w.rt.stopRequested = false;
+}
+
+export async function failUntilRetry(w: Runtime, stage: string, error: string): Promise<void> {
+  await setState(w, 'failed', stage, { error });
+  await waitRetry(w);
+}
+
+export async function phase(w: Runtime, steps: ResolvedStep[], extras: StepExtras = {}): Promise<StepResult[]> {
+  const { rt, taskId } = w;
+  const first = steps[0];
+  if (!first) throw new Error('A phase needs at least one step.');
+  const stepName = steps.map((s) => s.name).join('+');
+  for (;;) {
+    if (rt.cancelRequested) throw new TaskCancelled();
+    if (rt.stopRequested) {
+      await setState(w, 'stopped', stepName, { error: 'Stopped by a person.' });
+    } else {
+      await setState(w, first.state, stepName);
+      // why: A signal during setState finds no running scope. Check the flags before the agent starts.
+      if (rt.cancelRequested) throw new TaskCancelled();
+      if (rt.stopRequested) continue;
+      const scope = new CancellationScope();
+      rt.running = scope;
+      const settled = await scope.run(() =>
+        Promise.allSettled(
+          steps.map((s) =>
+            agentStep(
+              s,
+              extras.check ?? null,
+            )(inputFor({ taskId, step: s, round: rt.round, prRound: rt.prRound }, extras)),
+          ),
+        ),
+      );
+      rt.running = null;
+      if (rt.cancelRequested) throw new TaskCancelled();
+
+      const errors = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+      const firstError = errors[0];
+      const results = settled
+        .filter((r): r is PromiseFulfilledResult<StepResult> => r.status === 'fulfilled')
+        .map((r) => r.value);
+
+      if (rt.stopRequested || errors.some((e) => isCancellation(e.reason))) {
+        await setState(w, 'stopped', stepName, { error: 'Stopped by a person.' });
+      } else if (firstError) {
+        await setState(w, 'failed', stepName, { error: `Infrastructure error: ${errorText(firstError.reason)}` });
+      } else {
+        const failed = results.find(
+          (r) =>
+            !(r.outcome === 'succeeded' || (r.outcome === 'blocked' && steps.length === 1 && first.role === 'code')),
+        );
+        if (!failed) return results;
+        await setState(w, 'failed', stepName, { error: `${failed.step}: ${failed.error ?? failed.summary}` });
+      }
+    }
+    await waitRetry(w);
+  }
+}
+
+async function runOne(w: Runtime, step: ResolvedStep, extras: StepExtras = {}): Promise<StepResult> {
+  const [r] = await phase(w, [step], extras);
+  if (!r) throw new Error(`The step ${step.name} returned no result.`);
+  return r;
+}
+
+export const runSpec = async (w: Runtime, step: ResolvedStep, mode: SpecMode, instruction: string | null = null) =>
+  readSpec((await runOne(w, step, { specMode: mode, instruction })) as SpecStepResult);
+export const runPlan = async (w: Runtime, step: ResolvedStep, mode: SpecMode) =>
+  readPlan((await runOne(w, step, { specMode: mode })) as PlanStepResult);
+export const runCode = async (w: Runtime, step: ResolvedStep, extras: StepExtras) =>
+  readCode((await runOne(w, step, extras)) as CodeStepResult);
+export const runTriage = async (w: Runtime, step: ResolvedStep) =>
+  readTriage((await runOne(w, step)) as TriageStepResult);
+
+export async function guarded<T>(w: Runtime, stepName: string, fn: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (w.rt.cancelRequested) throw new TaskCancelled();
+      await setState(w, 'failed', stepName, { error: errorText(err) });
+      await waitRetry(w);
+    }
+  }
+}
+
+export async function loadTaskPipeline(w: Runtime): Promise<ResolvedPipeline> {
+  for (;;) {
+    const loaded = await act.loadPipeline({ taskId: w.taskId });
+    if (loaded.ok) return resolvePipeline(loaded.pipeline);
+    await setState(w, 'failed', 'pipeline', { error: loaded.error });
+    await waitRetry(w);
+  }
+}
+
+export async function cancelled(w: Runtime): Promise<void> {
+  await CancellationScope.nonCancellable(() =>
+    setState(w, 'cancelled', w.rt.current.step, { note: 'Cancelled by a person.' }),
+  );
+}
