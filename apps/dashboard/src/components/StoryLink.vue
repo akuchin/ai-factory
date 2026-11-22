@@ -1,23 +1,21 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import type { EpicStoryDto } from '@ai-factory/shared';
 
-defineProps<{ story: Pick<EpicStoryDto, 'prUrl' | 'prNumber' | 'mergedSha'>; repo: string }>();
+const props = defineProps<{ story: Pick<EpicStoryDto, 'prUrl' | 'prNumber' | 'mergedSha'>; repo: string }>();
+
+const target = computed(() => {
+  const { mergedSha, prUrl, prNumber } = props.story;
+  if (mergedSha)
+    return { href: `https://github.com/${props.repo}/commit/${mergedSha}`, text: `Commit ${mergedSha.slice(0, 7)}` };
+  if (prUrl) return { href: prUrl, text: `Pull request #${prNumber}` };
+  return null;
+});
 </script>
 
 <template>
-  <UTooltip v-if="story.prUrl" :text="`Pull request #${story.prNumber}`">
-    <a :href="story.prUrl" target="_blank" rel="noopener" class="inline-flex text-primary hover:text-primary/75">
-      <UIcon name="i-lucide-git-pull-request" class="size-4" />
-    </a>
+  <UTooltip v-if="target" :text="target.text">
+    <ULink :to="target.href" target="_blank" raw class="inline-flex hover:opacity-75"><slot /></ULink>
   </UTooltip>
-  <UTooltip v-else-if="story.mergedSha" :text="`Commit ${story.mergedSha.slice(0, 7)}`">
-    <a
-      :href="`https://github.com/${repo}/commit/${story.mergedSha}`"
-      target="_blank"
-      rel="noopener"
-      class="inline-flex text-primary hover:text-primary/75"
-    >
-      <UIcon name="i-lucide-git-merge" class="size-4" />
-    </a>
-  </UTooltip>
+  <slot v-else />
 </template>

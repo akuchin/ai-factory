@@ -44,7 +44,6 @@ const COLUMNS: TableColumn<EpicStoryDto>[] = [
   { accessorKey: 'title', header: 'Title', meta: { class: { td: 'whitespace-normal min-w-48' } } },
   { id: 'dependsOn', header: 'Depends on', meta: { class: { td: 'whitespace-normal min-w-32' } } },
   { id: 'state', header: 'State' },
-  { id: 'pr', header: '', meta: { class: { th: 'w-px', td: 'w-px px-1 text-center' } } },
   { id: 'cost', header: 'Cost', meta: { class: { th: 'text-right', td: 'text-right tabular-nums' } } },
 ];
 const storyColumns = computed<TableColumn<EpicStoryDto>[]>(() =>
@@ -140,7 +139,7 @@ async function send() {
         </template>
         <template #state-cell="{ row: { original: s } }">
           <UBadge v-if="s.skipped" color="neutral" variant="subtle" label="skipped" />
-          <StateBadge v-else-if="s.state" :state="s.state" />
+          <StoryLink v-else-if="s.state" :story="s" :repo="task.repo"><StateBadge :state="s.state" /></StoryLink>
           <template v-else>
             <span class="text-muted">waiting</span>
             <div v-if="waitText(s, epic.stories)" class="max-w-56 min-w-36 text-xs whitespace-normal text-muted">
@@ -148,7 +147,6 @@ async function send() {
             </div>
           </template>
         </template>
-        <template #pr-cell="{ row: { original: s } }"><StoryLink :story="s" :repo="task.repo" /></template>
         <template #cost-cell="{ row: { original: s } }">{{ s.costUsd ? cost(s.costUsd) : '—' }}</template>
         <template #actions-cell="{ row: { original: s } }">
           <div v-if="decides(s)" class="inline-flex gap-1.5">
@@ -190,10 +188,9 @@ async function send() {
           </span>
         </template>
         <template #state-cell="{ row: { original: s } }">
-          <StateBadge v-if="s.state" :state="s.state" />
+          <StoryLink v-if="s.state" :story="s" :repo="task.repo"><StateBadge :state="s.state" /></StoryLink>
           <span v-else class="text-muted">waiting</span>
         </template>
-        <template #pr-cell="{ row: { original: s } }"><StoryLink :story="s" :repo="task.repo" /></template>
         <template #cost-cell="{ row: { original: s } }">{{ s.costUsd ? cost(s.costUsd) : '—' }}</template>
       </UTable>
     </template>
