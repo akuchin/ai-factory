@@ -51,11 +51,11 @@ watch(now, () => void refresh());
         type <code>{{ r.type }}</code> · host <code>{{ r.host }}</code> · last seen {{ ago(r.lastSeenAt, now) }}
       </div>
       <div class="flex items-center gap-3" :aria-label="`${r.busy} of ${r.slots} slots busy`">
-        <div class="flex gap-[3px]">
+        <div class="flex w-32 gap-[3px]">
           <span
             v-for="i in r.slots"
             :key="i"
-            class="h-2 w-6 rounded-[2px]"
+            class="h-2 flex-1 rounded-[2px]"
             :class="i <= r.busy ? 'bg-primary' : 'bg-accented'"
           ></span>
         </div>
