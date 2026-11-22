@@ -51,7 +51,14 @@ watch(now, () => void refresh());
         type <code>{{ r.type }}</code> · host <code>{{ r.host }}</code> · last seen {{ ago(r.lastSeenAt, now) }}
       </div>
       <div class="flex items-center gap-3" :aria-label="`${r.busy} of ${r.slots} slots busy`">
-        <UProgress :model-value="r.busy" :max="r.slots" size="sm" class="w-32" />
+        <div class="flex gap-[3px]">
+          <span
+            v-for="i in r.slots"
+            :key="i"
+            class="h-2 w-6 rounded-[2px]"
+            :class="i <= r.busy ? 'bg-primary' : 'bg-accented'"
+          ></span>
+        </div>
         <span class="text-muted">{{ r.busy }} / {{ r.slots }} slots busy</span>
       </div>
       <UTable v-if="r.activeRuns.length" :data="r.activeRuns" :columns="runColumns">
