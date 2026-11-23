@@ -893,7 +893,7 @@ describe('run log stream with a real log file', () => {
 });
 
 describe('/api/stream', () => {
-  it('R12: sends tasks first, then each change, and unsubscribes one time after the client left', async () => {
+  it('R12: sends no first message, then each change, and unsubscribes one time after the client left', async () => {
     let listener: (m: StreamMessage) => void = () => undefined;
     let unsubscribed = 0;
     const changes: ChangeSource = {
@@ -917,12 +917,12 @@ describe('/api/stream', () => {
       expect(done()).toBe(true);
     };
     try {
-      await until(() => text.includes('"tasks"'));
+      await until(() => text.includes('retry:'));
       listener({ type: 'runners' });
       listener({ type: 'repositories' });
       await until(() => text.includes('"repositories"'));
       const messages = [...text.matchAll(/^data: (.*)$/gm)].map((m) => m[1]);
-      expect(messages).toEqual(['{"type":"tasks"}', '{"type":"runners"}', '{"type":"repositories"}']);
+      expect(messages).toEqual(['{"type":"runners"}', '{"type":"repositories"}']);
       expect(unsubscribed).toBe(0);
       req.destroy();
       await until(() => unsubscribed > 0);

@@ -68,7 +68,6 @@ export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'store' |
 
   app.get('/api/stream', async (req, reply) => {
     const stream = sse(reply, req);
-    stream.send({ type: 'tasks' });
     const unsubscribe = changes.subscribe((m) => stream.send(m));
     const keepAlive = setInterval(() => stream.comment('keep-alive'), 15000);
     stream.onClose(() => {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { changeStream, type ChangeSource } from '../src/api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -121,5 +122,59 @@ describe('settings', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(422, { ...check, applied: false })));
     const { api } = await import('../src/api');
     expect(await api.reloadSettings()).toMatchObject({ kind: 'done', result: { applied: false } });
+  });
+});
+
+describe('changeStream', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function setup(types: Parameters<typeof changeStream>[0] = ['tasks']) {
+    const close = vi.fn();
+    const source: ChangeSource = { onmessage: null, onopen: null, onerror: null, readyState: 1, close };
+    const onChange = vi.fn();
+    const stream = changeStream(types, onChange, () => source);
+    stream.start();
+    const message = (type: string) => source.onmessage?.({ data: JSON.stringify({ type }) } as MessageEvent);
+    return { source, onChange, stream, close, message };
+  }
+
+  it('loads one time on start and not on the first open', () => {
+    const { source, onChange } = setup();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    source.onopen?.({} as Event);
+    vi.advanceTimersByTime(200);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads one time after a reconnect', () => {
+    const { source, onChange } = setup();
+    source.onopen?.({} as Event);
+    source.onopen?.({} as Event);
+    vi.advanceTimersByTime(200);
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('reloads for a listed type, one time for a window, and not for another type', () => {
+    const { onChange, message } = setup();
+    message('tasks');
+    vi.advanceTimersByTime(200);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    message('runners');
+    vi.advanceTimersByTime(200);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    message('tasks');
+    message('tasks');
+    vi.advanceTimersByTime(200);
+    expect(onChange).toHaveBeenCalledTimes(3);
+  });
+
+  it('closes the stream and cancels a pending call on stop', () => {
+    const { onChange, message, stream, close } = setup();
+    message('tasks');
+    stream.stop();
+    vi.advanceTimersByTime(200);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });
