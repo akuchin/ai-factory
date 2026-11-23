@@ -334,6 +334,21 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(await db.store.commentAuthor(t.id, 99999)).toBeUndefined();
       expect(mine).not.toHaveProperty('identity');
     });
+    it('T6: the migration 0024 sets ru for an old comment with an original text only', async () => {
+      const t = await newTask();
+      const base = { taskId: t.id, version: 1, blockId: '', blockText: '', author: 'you' };
+      const orig = await db.store.addComment({ ...base, body: 'Hi', bodyOriginal: 'Привет' });
+      const plain = await db.store.addComment({ ...base, body: 'Old' });
+      const sql = readFileSync(new URL('../migrations/0024_comment_lang.sql', import.meta.url), 'utf8').split(
+        '-- Up Migration',
+      )[1]!;
+      await db.pool.query('update spec_comments set lang = null where task_id = $1', [t.id]);
+      await db.pool.query(sql.replace(/alter table[^;]*;/, ''));
+      const rows = await db.store.listComments(t.id);
+      expect(rows.find((c) => c.id === orig.id)?.lang).toBe('ru');
+      expect(rows.find((c) => c.id === plain.id)?.lang).toBeNull();
+    });
+
     it('keeps the original text of a comment and translates it one time', async () => {
       const t = await newTask();
       const base = { taskId: t.id, version: 1, blockId: '', blockText: '', author: 'you' };

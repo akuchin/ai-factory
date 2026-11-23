@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
 import { fileURLToPath } from 'node:url';
-import { MODEL_TIERS } from '@ai-factory/shared';
+import { isTranslationLang, MODEL_TIERS } from '@ai-factory/shared';
 import { z } from 'zod';
 import { authEnvNames, type GitHubAuth } from './github/auth';
 import {
@@ -30,6 +30,13 @@ export const WithPath = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'use one folder name')
   .refine((p) => p !== '.git' && !isReservedTopDir(p), 'this folder name is reserved');
+const Languages = z
+  .array(z.string().refine(isTranslationLang, 'use two lowercase letters, not en'))
+  .superRefine((list, ctx) => {
+    list.forEach((l, i) => {
+      if (list.indexOf(l) !== i) ctx.addIssue({ code: 'custom', path: [i], message: `${l} occurs two times` });
+    });
+  });
 const AppName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes');
 const WithRepo = z.union([
   RepoName.transform((repo) => ({ repo, path: undefined, tokenEnv: undefined, app: undefined })),
@@ -144,6 +151,7 @@ const FileSchema = z.object({
   reports: z.object({ defaultFrom: z.string().min(1) }).strict(),
   translation: z
     .object({
+      languages: Languages,
       level: z.enum(MODEL_TIERS),
       glossary: z.array(z.string().min(1)),
       maxCostUsd: z.number().positive(),
@@ -168,6 +176,7 @@ const FileSchema = z.object({
           access: z.object({ viewers: Roles, approvers: Roles }).strict(),
           pipeline: PipelineLayer.optional(),
           pipelineLimits: PipelineLimits,
+          translation: z.object({ languages: Languages }).strict().optional(),
         })
         .strict(),
     )
@@ -224,6 +233,11 @@ export interface Config extends Omit<FileConfig, 'repositories'> {
 
 export function agentFor(config: Pick<Config, 'agent'>, repo: Pick<RepoConfig, 'agent'>): string {
   return repo.agent ?? config.agent;
+}
+
+export function repoLanguages(config: Pick<Config, 'translation' | 'repositories'>, repo: string): string[] {
+  const own = config.repositories.find((x) => x.repo === repo)?.translation?.languages;
+  return own ?? config.translation.languages;
 }
 
 function readYaml(path: string): unknown {

@@ -11,13 +11,17 @@ export async function retryCommentTranslations(
 ): Promise<void> {
   if (!translator) return;
   for (const c of await store.openComments(taskId)) {
-    if (c.translated) continue;
+    if (c.translated || !c.lang) continue;
     try {
-      const english = (await translator.translateComment(c.bodyOriginal ?? c.body, 'ru', 'en')).trim();
+      const english = (await translator.translateComment(c.bodyOriginal ?? c.body, c.lang, 'en')).trim();
       if (!english) throw new Error('The translator returned an empty text.');
       await store.setCommentTranslation(taskId, c.id, english);
     } catch (err) {
-      emit('factory', { type: 'log', level: 'warn', text: `Comment ${c.id} stays in Russian: ${errorMessage(err)}` });
+      emit('factory', {
+        type: 'log',
+        level: 'warn',
+        text: `Comment ${c.id} stays untranslated (${c.lang}): ${errorMessage(err)}`,
+      });
     }
   }
 }

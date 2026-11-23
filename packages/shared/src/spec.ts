@@ -33,5 +33,8 @@ export interface ApprovalUser {
 
 export type SpecApprovalKind = 'person' | 'auto' | 'no_questions' | 'timeout';
 
-export const TRANSLATION_LANGS = ['ru'] as const;
-export type TranslationLang = (typeof TRANSLATION_LANGS)[number];
+export type TranslationLang = string;
+
+export function isTranslationLang(s: string): boolean {
+  return /^[a-z]{2}$/.test(s) && s !== 'en';
+}

@@ -12,12 +12,13 @@ export type NewComment = {
   blockText: string;
   body: string;
   bodyOriginal: string | null;
+  lang: string | null;
   translated: boolean;
 };
 type CommentCheck = { ok: true; comment: NewComment } | { ok: false; kind: 'bad_input'; error: string };
 
 export async function checkNewComment(
-  b: { version: number; body: string; blockId?: string; bodyOriginal?: string; translated?: boolean },
+  b: { version: number; body: string; blockId?: string; bodyOriginal?: string; lang?: string; translated?: boolean },
   getSpec: (version: number) => Promise<Pick<SpecVersionDto, 'content'> | null>,
 ): Promise<CommentCheck> {
   const text = b.body.trim();
@@ -37,7 +38,10 @@ export async function checkNewComment(
     if (!block) return { ok: false, kind: 'bad_input', error: 'The block does not exist in this version.' };
     blockText = block.text;
   }
-  return { ok: true, comment: { version, blockId, blockText, body: text, bodyOriginal, translated } };
+  return {
+    ok: true,
+    comment: { version, blockId, blockText, body: text, bodyOriginal, lang: b.lang ?? null, translated },
+  };
 }
 
 type AnswersCheck =
@@ -76,6 +80,7 @@ export function checkAnswers(
       blockId: '',
       blockText: '',
       bodyOriginal: null,
+      lang: null,
       translated: true,
       body: `Answer to the question "${q.question}": ${parts.join('. ')}`,
     });

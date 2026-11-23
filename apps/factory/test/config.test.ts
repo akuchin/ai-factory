@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Redactor } from '../src/events/log';
-import { AGENT_IDS, agentFor, loadConfig, parseConfigText } from '../src/config';
+import { AGENT_IDS, agentFor, loadConfig, parseConfigText, repoLanguages } from '../src/config';
 import { AGENT_BASE_IMAGE } from './helpers/defaults';
 
 function load(yaml: string, extraEnv: Record<string, string> = {}) {
@@ -508,6 +508,48 @@ describe('parseConfigText', () => {
     expect(lines.slice(1)).toEqual([
       'repositories.0.environment: the environment "nope" of org/r0 does not exist.',
       'repositories.1.environment: the environment "nope" of org/r1 does not exist.',
+    ]);
+  });
+});
+
+describe('review languages', () => {
+  const env = { FACTORY_DATABASE_URL: 'postgres://x' };
+  const text = (global: string, repoLine = '') =>
+    `${base}${global ? `translation: { languages: ${global} }\n` : ''}repositories:\n  - { repo: org/r0, tokenEnv: T0${repoLine} }\n`;
+  const parsed = (t: string) => parseConfigText(t, env);
+  const keys = (t: string) => {
+    const r = parsed(t);
+    return r.ok ? [] : r.errors.map((e) => e.key);
+  };
+
+  it('has ru by default, and a repository list replaces the global list', () => {
+    const r = parsed(text(''));
+    expect(r.ok && r.config.translation.languages).toEqual(['ru']);
+    const own = parsed(text('[ru]', ', translation: { languages: [it] }'));
+    expect(own.ok && own.config.translation.languages).toEqual(['ru']);
+    expect(own.ok && repoLanguages(own.config, 'org/r0')).toEqual(['it']);
+    expect(r.ok && repoLanguages(r.config, 'org/r0')).toEqual(['ru']);
+  });
+
+  it('accepts an empty list', () => {
+    const r = parsed(text('[]', ', translation: { languages: [] }'));
+    expect(r.ok).toBe(true);
+    expect(r.ok && repoLanguages(r.config, 'org/r0')).toEqual([]);
+  });
+
+  it('gives an error with the key of a bad item, en, or a duplicate', () => {
+    expect(keys(text('[EN]'))).toEqual(['translation.languages.0']);
+    expect(keys(text('[en]'))).toEqual(['translation.languages.0']);
+    expect(keys(text('[rus]'))).toEqual(['translation.languages.0']);
+    expect(keys(text('[it, it]'))).toEqual(['translation.languages.1']);
+    expect(keys(text('[ru]', ', translation: { languages: [it, de, it] }'))).toEqual([
+      'repositories.0.translation.languages.2',
+    ]);
+  });
+
+  it('gives an error for an unknown key in the translation of a repository', () => {
+    expect(keys(text('[ru]', ', translation: { languages: [it], level: light }'))).toEqual([
+      'repositories.0.translation',
     ]);
   });
 });

@@ -104,6 +104,7 @@ describe('route access', () => {
         reports: { defaultFrom: '-30 days' },
         temporal: { uiUrl: 'http://t', namespace: 'default' },
         runners: [],
+        translation: { languages: [] },
         repositories: [
           { repo: 'org/a', runsOn: [], access: { viewers: ['a-view'], approvers: ['a-approve'] } },
           { repo: 'org/b', runsOn: [], access: { viewers: ['b-view'], approvers: [] } },

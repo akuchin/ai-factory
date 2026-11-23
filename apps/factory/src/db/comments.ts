@@ -13,6 +13,7 @@ export interface SpecCommentRow {
   block_text: string;
   body: string;
   body_original: string | null;
+  lang: string | null;
   translated: boolean;
   author: string;
   author_provider: string | null;
@@ -34,6 +35,7 @@ export function toComment(r: SpecCommentRow): StoredComment {
     blockText: r.block_text,
     body: r.body,
     bodyOriginal: r.body_original,
+    lang: r.lang,
     translated: r.translated,
     author: r.author,
     state: r.state,
@@ -64,6 +66,7 @@ export class CommentRepository {
     blockText: string;
     body: string;
     bodyOriginal?: string | null;
+    lang?: string | null;
     translated?: boolean;
     author: string;
     authorProvider?: string | null;
@@ -71,8 +74,8 @@ export class CommentRepository {
   }): Promise<SpecCommentDto> {
     const { rows } = await this.pool.query<SpecCommentRow>(
       `insert into spec_comments
-         (task_id, version, block_id, block_text, body, body_original, translated, author, author_provider, author_sub)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
+         (task_id, version, block_id, block_text, body, body_original, lang, translated, author, author_provider, author_sub)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning *`,
       [
         c.taskId,
         c.version,
@@ -80,6 +83,7 @@ export class CommentRepository {
         c.blockText,
         c.body,
         c.bodyOriginal ?? null,
+        c.lang ?? null,
         c.translated ?? true,
         c.author,
         c.authorProvider ?? null,

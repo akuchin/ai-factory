@@ -22,7 +22,6 @@ import type {
   StreamMessage,
   TaskDetailDto,
   TaskDto,
-  TranslationLang,
   UiConfigDto,
 } from '@ai-factory/shared';
 import { onBeforeUnmount, onMounted } from 'vue';
@@ -85,9 +84,10 @@ export const api = {
   resolveConflicts: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/resolve-conflicts`),
   cancel: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/cancel`),
   addComment: (id: number, c: NewCommentRequest) => request<SpecCommentDto>('POST', `/api/tasks/${id}/comments`, c),
-  translateComment: (id: number, text: string) =>
+  translateComment: (id: number, text: string, lang: string) =>
     request<TranslateCommentResponse>('POST', `/api/tasks/${id}/comments/translate`, {
       text,
+      lang,
     } satisfies TranslateCommentRequest),
   removeComment: (id: number, commentId: number) => request<OkDto>('DELETE', `/api/tasks/${id}/comments/${commentId}`),
   resolveComment: (id: number, commentId: number) =>
@@ -95,7 +95,7 @@ export const api = {
   approveSpec: (id: number, version: number) => request<OkDto>('POST', `/api/tasks/${id}/spec/approve`, { version }),
   answerQuestions: (id: number, body: AnswerQuestionsRequest) =>
     request<OkDto & { approved: boolean }>('POST', `/api/tasks/${id}/spec/answers`, body),
-  specTranslation: (id: number, version: number, lang: TranslationLang) =>
+  specTranslation: (id: number, version: number, lang: string) =>
     request<SpecTranslationDto>('GET', `/api/tasks/${id}/spec/${version}/translation?lang=${lang}`),
   requestChanges: (id: number) => request<OkDto>('POST', `/api/tasks/${id}/spec/request-changes`),
   resolveProblem: (id: number, action: ResolveAction, instruction?: string) =>

@@ -11,7 +11,6 @@ import {
   type SpecApprovalKind,
   type SpecCommentDto,
   type SpecCommentState,
-  TRANSLATION_LANGS,
   type TaskDetailDto,
 } from '@ai-factory/shared';
 import { api } from '../api';
@@ -32,10 +31,12 @@ const route = useRoute();
 const selected = ref<number | null>(null);
 const expanded = ref(false);
 const view = ref<'document' | 'changes'>('document');
-const lang = ref<SpecLang>(readSpecLang());
-const LANGS: SpecLang[] = ['en', ...TRANSLATION_LANGS];
+const chosenLang = ref<SpecLang>(readSpecLang(props.task.translationLangs));
+const lang = computed<SpecLang>(() =>
+  props.task.translationLangs.includes(chosenLang.value) ? chosenLang.value : 'en',
+);
 const setLang = (l: SpecLang) => {
-  lang.value = l;
+  chosenLang.value = l;
   writeSpecLang(l);
   staged.value = null;
 };
@@ -106,7 +107,9 @@ const replies = computed(() => props.task.comments.filter((c) => c.replyVersion 
 const maps = ref(new Map<string, Translations>());
 const translating = ref(false);
 const translationError = ref<string | null>(null);
-const mapKey = computed(() => (current.value ? `${current.value.version}:${replies.value.length}` : null));
+const mapKey = computed(() =>
+  current.value ? `${lang.value}:${current.value.version}:${replies.value.length}` : null,
+);
 const translations = computed(() =>
   lang.value === 'en' || mapKey.value === null ? null : (maps.value.get(mapKey.value) ?? null),
 );
@@ -171,7 +174,7 @@ const saveComment = (
   blockId: string,
   text: Ref<string>,
   body: string,
-  extra: { bodyOriginal?: string; translated?: boolean },
+  extra: { bodyOriginal?: string; lang?: string; translated?: boolean },
 ) =>
   run(async () => {
     if (!current.value || !body.trim()) return;
@@ -182,13 +185,13 @@ const saveComment = (
   });
 
 const addComment = async (blockId: string, text: Ref<string>) => {
-  const russian = text.value.trim();
-  if (!current.value || !russian) return;
-  if (lang.value === 'en') return saveComment(blockId, text, russian, {});
+  const original = text.value.trim();
+  if (!current.value || !original) return;
+  if (lang.value === 'en') return saveComment(blockId, text, original, {});
   translatingComment.value = true;
   const l = lang.value;
   try {
-    const { text: english } = await api.translateComment(props.task.id, russian);
+    const { text: english } = await api.translateComment(props.task.id, original, l);
     if (lang.value === l) {
       englishText.value = english;
       staged.value = { key: blockId, english, error: null };
@@ -201,16 +204,16 @@ const addComment = async (blockId: string, text: Ref<string>) => {
   }
 };
 const saveEnglish = (blockId: string, text: Ref<string>) =>
-  saveComment(blockId, text, englishText.value, { bodyOriginal: text.value.trim() });
-const saveRussian = (blockId: string, text: Ref<string>) =>
-  saveComment(blockId, text, text.value, { bodyOriginal: text.value.trim(), translated: false });
+  saveComment(blockId, text, englishText.value, { bodyOriginal: text.value.trim(), lang: lang.value });
+const saveUntranslated = (blockId: string, text: Ref<string>) =>
+  saveComment(blockId, text, text.value, { bodyOriginal: text.value.trim(), lang: lang.value, translated: false });
 const stagedFor = (key: string) => (staged.value?.key === key ? staged.value : null);
 const commentOnSpec = () => addComment('', generalDraft);
 const commentOnBlock = (blockId: string) => addComment(blockId, draft);
 const saveEnglishOnSpec = () => saveEnglish('', generalDraft);
 const saveEnglishOnBlock = (blockId: string) => saveEnglish(blockId, draft);
-const saveRussianOnSpec = () => saveRussian('', generalDraft);
-const saveRussianOnBlock = (blockId: string) => saveRussian(blockId, draft);
+const saveUntranslatedOnSpec = () => saveUntranslated('', generalDraft);
+const saveUntranslatedOnBlock = (blockId: string) => saveUntranslated(blockId, draft);
 const removeComment = (c: SpecCommentDto) => run(() => api.removeComment(props.task.id, c.id));
 const resolveComment = (c: SpecCommentDto) => run(() => api.resolveComment(props.task.id, c.id));
 const approve = () => {
@@ -248,7 +251,9 @@ const versionTabs = computed(() =>
     approved: approved.value?.version === v.version,
   })),
 );
-const langTabs = LANGS.map((l) => ({ label: l.toUpperCase(), value: l }));
+const langTabs = computed(() =>
+  ['en', ...props.task.translationLangs].map((l) => ({ label: l.toUpperCase(), value: l })),
+);
 const viewTabs = computed(() => [
   { label: 'Document', value: 'document' },
   { label: `Changes from v${previous.value?.version}`, value: 'changes' },
@@ -272,6 +277,7 @@ const viewTabs = computed(() => [
         </template>
       </UTabs>
       <UTabs
+        v-if="task.translationLangs.length"
         :model-value="lang"
         :items="langTabs"
         :content="false"
@@ -430,7 +436,7 @@ const viewTabs = computed(() => [
                 :disabled="busy || !englishText.trim()"
                 @click="saveEnglishOnSpec()"
               />
-              <UButton v-else label="Save in Russian" :disabled="busy" @click="saveRussianOnSpec()" />
+              <UButton v-else label="Save untranslated" :disabled="busy" @click="saveUntranslatedOnSpec()" />
               <UButton color="neutral" variant="outline" label="Back" @click="staged = null" />
             </div>
           </div>
@@ -511,7 +517,7 @@ const viewTabs = computed(() => [
                 :disabled="busy || !englishText.trim()"
                 @click="saveEnglishOnBlock(b.id)"
               />
-              <UButton v-else label="Save in Russian" :disabled="busy" @click="saveRussianOnBlock(b.id)" />
+              <UButton v-else label="Save untranslated" :disabled="busy" @click="saveUntranslatedOnBlock(b.id)" />
               <UButton color="neutral" variant="outline" label="Back" @click="staged = null" />
             </div>
           </div>

@@ -108,6 +108,7 @@ function setup(
       dashboardDir: opts.dashboardDir ?? '/no/such/dir',
       publicUrl: 'http://factory.test',
       reports: { defaultFrom: '-30 days' },
+      translation: { languages: ['ru'] },
       temporal: { uiUrl: 'http://temporal.test', namespace: 'default' },
       runners: [
         { name: 'r1', labels: ['java'] },
@@ -115,8 +116,18 @@ function setup(
       ],
       repositories: [
         { repo: 'a/b', runsOn: ['java'], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
-        { repo: 'a/none', runsOn: [], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
-        { repo: 'a/name', runsOn: ['r2'], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
+        {
+          repo: 'a/none',
+          runsOn: [],
+          translation: { languages: [] },
+          auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' },
+        },
+        {
+          repo: 'a/name',
+          runsOn: ['r2'],
+          translation: { languages: ['ru', 'it'] },
+          auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' },
+        },
       ],
     } as unknown as Config),
     store: asStore(store),
@@ -292,8 +303,8 @@ describe('task routes', () => {
   });
 
   describe('comment translation', () => {
-    const translate = (a: Awaited<ReturnType<typeof setup>['app']>, text: unknown) =>
-      post(a, '/api/tasks/1/comments/translate', { text });
+    const translate = (a: Awaited<ReturnType<typeof setup>['app']>, text: unknown, lang: unknown = 'ru') =>
+      post(a, '/api/tasks/1/comments/translate', { text, lang });
 
     it('translates and saves nothing', async () => {
       const added: unknown[] = [];
@@ -310,6 +321,28 @@ describe('task routes', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ text: '[en] Привет' });
       expect(added).toEqual([]);
+    });
+
+    it('translates from the language of the repository and gives 400 for another language', async () => {
+      const seen: string[] = [];
+      const spy: Translator = {
+        model: 'x',
+        translateBlocks: async () => [],
+        translateComment: async (t, from, to) => {
+          seen.push(`${from}>${to}`);
+          return t;
+        },
+      };
+      const a = await setup({ translator: spy, task: { repo: 'a/name' } }).app;
+      expect((await translate(a, 'Ciao', 'it')).statusCode).toBe(200);
+      expect(seen).toEqual(['it>en']);
+      expect((await translate(a, 'Ciao', 'de')).statusCode).toBe(400);
+      expect((await translate(a, 'Ciao', null)).statusCode).toBe(400);
+      const none = await setup({ translator: spy, task: { repo: 'a/none' } }).app;
+      const res = await translate(none, 'x', 'ru');
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toContain('no review languages');
+      expect(seen).toHaveLength(1);
     });
 
     it('answers 502, 503, 409, and 400', async () => {
@@ -336,7 +369,12 @@ describe('task routes', () => {
           },
         },
       }).app;
-      const ok = await post(a, '/api/tasks/1/comments', { version: 2, body: 'Hi', bodyOriginal: ' Привет ' });
+      const ok = await post(a, '/api/tasks/1/comments', {
+        version: 2,
+        body: 'Hi',
+        bodyOriginal: ' Привет ',
+        lang: 'ru',
+      });
       expect(ok.statusCode).toBe(200);
       expect(ok.json()).toMatchObject({ body: 'Hi', bodyOriginal: 'Привет', translated: true });
       const noOriginal = await post(a, '/api/tasks/1/comments', { version: 2, body: 'Привет', translated: false });
@@ -345,10 +383,39 @@ describe('task routes', () => {
         version: 2,
         body: 'Привет',
         bodyOriginal: 'Привет',
+        lang: 'ru',
         translated: false,
       });
       expect(ru.statusCode).toBe(200);
-      expect(added.at(-1)).toMatchObject({ bodyOriginal: 'Привет', translated: false });
+      expect(added.at(-1)).toMatchObject({ bodyOriginal: 'Привет', lang: 'ru', translated: false });
+      const noLang = await post(a, '/api/tasks/1/comments', { version: 2, body: 'Hi', bodyOriginal: 'Привет' });
+      expect(noLang.statusCode).toBe(400);
+      const badLang = await post(a, '/api/tasks/1/comments', {
+        version: 2,
+        body: 'Hi',
+        bodyOriginal: 'Ciao',
+        lang: 'it',
+      });
+      expect(badLang.statusCode).toBe(400);
+      const langOnly = await post(a, '/api/tasks/1/comments', { version: 2, body: 'Hi', lang: 'ru' });
+      expect(langOnly.statusCode).toBe(400);
+    });
+
+    it('saves the language of a comment in a language of the repository', async () => {
+      const added: { lang?: string | null }[] = [];
+      const a = await setup({
+        task: { repo: 'a/name' },
+        store: {
+          addComment: async (c) => {
+            added.push(c as never);
+            return commentRow({ ...c });
+          },
+        },
+      }).app;
+      const ok = await post(a, '/api/tasks/1/comments', { version: 2, body: 'Hi', bodyOriginal: 'Ciao', lang: 'it' });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json().lang).toBe('it');
+      expect(added.at(-1)?.lang).toBe('it');
     });
   });
 
@@ -890,6 +957,21 @@ describe('GET /api/tasks/:id/spec/:version/translation', () => {
     expect(Object.values(body.translations).sort()).toEqual(
       ['## [ru] Goal', '[ru] A', '[ru] B', '[ru] Done.', '[ru] Text.', '[ru] Which?'].sort(),
     );
+  });
+
+  it('accepts a language of the repository and gives the list in the task detail', async () => {
+    const it = '/api/tasks/1/spec/2/translation?lang=it';
+    const withIt = await get({ store, translator: new SimTranslator(), task: { repo: 'a/name' } }, it);
+    expect(withIt.statusCode).toBe(200);
+    expect(withIt.json().lang).toBe('it');
+    expect((await get({ store, translator: new SimTranslator() }, it)).statusCode).toBe(400);
+    const none = await get({ store, translator: new SimTranslator(), task: { repo: 'a/none' } }, url);
+    expect(none.statusCode).toBe(400);
+    expect(none.json().error).toContain('no review languages');
+    const detail = (repo: string) => get({ store, task: { repo } }, '/api/tasks/1');
+    expect((await detail('a/name')).json().translationLangs).toEqual(['ru', 'it']);
+    expect((await detail('a/b')).json().translationLangs).toEqual(['ru']);
+    expect((await detail('a/none')).json().translationLangs).toEqual([]);
   });
 
   it('gives 400 for an unknown language and 404 for an unknown version', async () => {
