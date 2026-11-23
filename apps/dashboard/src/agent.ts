@@ -1,7 +1,7 @@
 const AGENT_ICONS: Record<string, string> = {
   'claude-code': 'i-simple-icons-claude',
   'copilot-cli': 'i-simple-icons-githubcopilot',
-  simulated: 'i-lucide-flask-conical',
+  simulated: 'i-lucide-bot-message-square',
 };
 
 export function agentIcon(agent: string): string | undefined {
