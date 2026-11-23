@@ -286,11 +286,6 @@ const wallMs = computed(() => {
           <EpicPanel v-if="task.epic" :task="task" :epic="task.epic" @changed="refresh" />
           <ProblemPanel :task="task" @changed="refresh" />
           <PrReviewPanel :task="task" />
-          <SpecReview
-            v-if="task.specVersions.length || task.state === 'spec_running'"
-            :task="task"
-            @changed="refresh"
-          />
           <UCollapsible
             v-if="showTimeline"
             v-model:open="timelineOpen"
@@ -310,6 +305,11 @@ const wallMs = computed(() => {
               <div class="mt-2"><TaskTimeline :task="task" /></div>
             </template>
           </UCollapsible>
+          <SpecReview
+            v-if="task.specVersions.length || task.state === 'spec_running'"
+            :task="task"
+            @changed="refresh"
+          />
           <UCollapsible v-if="task.pipeline" class="border border-default bg-default px-4 py-3 github:rounded-md">
             <UButton
               color="neutral"
