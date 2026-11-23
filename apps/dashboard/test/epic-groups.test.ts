@@ -85,12 +85,23 @@ describe('groupRows', () => {
 });
 
 describe('epicSummary', () => {
-  it('counts merged, total, and the stories that need a person (T5)', () => {
+  it('counts done, total, and the stories that need a person (T5)', () => {
     const e = task({ kind: 'epic' });
     const stories = ['merged', 'merged', 'coding', 'spec_review'].map((state) =>
       story(e, { state: state as TaskDto['state'] }),
     );
-    expect(epicSummary(stories)).toEqual({ merged: 2, total: 4, needYou: 1 });
+    expect(epicSummary(stories)).toEqual({ done: 2, total: 4, needYou: 1 });
+  });
+
+  it('counts a skipped story as done, and a skipped merged story one time', () => {
+    const e = task({ kind: 'epic' });
+    const stories = [
+      story(e, { state: 'merged' }),
+      story(e, { state: 'cancelled', storyPlan: { skipped: true } as TaskDto['storyPlan'] }),
+      story(e, { state: 'merged', storyPlan: { skipped: true } as TaskDto['storyPlan'] }),
+      story(e, { state: 'coding' }),
+    ];
+    expect(epicSummary(stories)).toEqual({ done: 3, total: 4, needYou: 0 });
   });
 });
 

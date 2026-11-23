@@ -82,7 +82,7 @@ async function send() {
       </h2>
       <span v-if="epic.branch" class="text-muted">branch <code>{{ epic.branch }}</code></span>
       <span v-if="epic.plan" class="text-muted">
-        <b class="text-highlighted tabular-nums">{{ progress.merged }}/{{ progress.total }}</b> stories merged<template
+        <b class="text-highlighted tabular-nums">{{ progress.done }}/{{ progress.total }}</b> stories done<template
           v-if="progress.skipped"
         >
           · {{ progress.skipped }} skipped</template

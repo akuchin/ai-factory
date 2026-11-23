@@ -26,15 +26,17 @@ export function waitText(story: WaitView, stories: WaitView[]): string | null {
   return `story limit: ${wait.running} running`;
 }
 
+const isDone = (skipped: boolean | undefined, state: string | null) => !!skipped || state === 'merged';
+
 export function depDone(key: string, stories: WaitView[]): boolean {
   const dep = stories.find((s) => s.key === key);
-  return !!dep && (dep.skipped || dep.state === 'merged');
+  return !!dep && isDone(dep.skipped, dep.state);
 }
 
 export function epicProgress(epic: EpicDto) {
   const all = [...epic.stories, ...epic.fixStories];
   return {
-    merged: epic.stories.filter((s) => !s.skipped && s.state === 'merged').length,
+    done: epic.stories.filter((s) => isDone(s.skipped, s.state)).length,
     skipped: epic.stories.filter((s) => s.skipped).length,
     total: epic.stories.length,
     costUsd: all.reduce((sum, s) => sum + s.costUsd, 0),
@@ -52,9 +54,9 @@ export function epicMark(t: Pick<TaskDto, 'kind' | 'issueNumber' | 'storyKey'>):
 
 export const storyLabel = (t: Pick<TaskDto, 'storyKey'>) => t.storyKey;
 
-export function epicChip(s: { merged: number; total: number; needYou: number }) {
+export function epicChip(s: { done: number; total: number; needYou: number }) {
   return {
-    text: `epic · ${s.merged}/${s.total} merged`,
+    text: `epic · ${s.done}/${s.total} done`,
     needYou: s.needYou > 0 ? `${s.needYou} need you` : null,
   };
 }
@@ -97,7 +99,7 @@ const needsPerson = (t: Pick<TaskDto, 'state'>) => NEEDS_PERSON_STATES.includes(
 
 export function epicSummary(all: TaskDto[]) {
   return {
-    merged: all.filter((t) => t.state === 'merged').length,
+    done: all.filter((t) => isDone(t.storyPlan?.skipped, t.state)).length,
     total: all.length,
     needYou: all.filter(needsPerson).length,
   };

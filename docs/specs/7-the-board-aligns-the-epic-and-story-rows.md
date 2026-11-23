@@ -11,7 +11,7 @@
 **What the agent will do**
 1. Change the first cell of the "Table" view and of the "Done" table in `apps/dashboard/src/views/BoardView.vue` to a fixed left column and a content column, with an indent and a tree line for the stories.
 2. Remove the float from the expand button in `apps/dashboard/src/components/EpicToggle.vue`, so that it stays in the left column.
-3. Change `apps/dashboard/src/components/EpicSummary.vue` to one label "epic · 3/5 merged · 1 need you", shown on open and on closed epics.
+3. Change `apps/dashboard/src/components/EpicSummary.vue` to one label "epic · 3/5 done · 1 need you", shown on open and on closed epics.
 4. Add two small text helpers to `apps/dashboard/src/epic.ts` (the story label and the progress label), with unit tests.
 5. Update the dashboard part of the epic design in `docs/DECISIONS.md`.
 
@@ -38,7 +38,7 @@ The task column of the board tables shows a clear tree: top-level rows align, st
 - `BoardView.vue` sets `.story-row td:first-child { padding-left: 14px }`. The usual cell padding is 10px (`style.css`), so the story moves only 4px, which is less than the 32px shift of the epic title. The story title is to the left of the epic title.
 - The "Table" view shows `{{ t.repo }}#{{ t.issueNumber }}` for each row. The "Done" table shows `#{{ t.issueNumber }}`. A story has the issue number of its epic, so it repeats the epic data.
 - Each row with `epicMark(t)` shows a badge: `epic` for an epic, `epic #N · <key>` for a story.
-- `EpicSummary` shows `3/5 merged · N need you` as a separate line, only when the epic is closed.
+- `EpicSummary` shows `3/5 done · N need you` as a separate line, only when the epic is closed.
 
 ## Required behavior
 
@@ -46,7 +46,7 @@ The task column of the board tables shows a clear tree: top-level rows align, st
 - The chevron of an epic is in the gutter. For a task row, the gutter is empty. The titles of all top-level rows start at the same x position.
 - The content of a story row (a story under an expanded epic) starts 20px to the right of the content of the epic row. A vertical line of 2px in the accent color (`--accent`) is at the left of the story content. The lines of adjacent stories of one epic join into one line.
 - A story row shows its story key in the place of `repo#issue` (Table) or `#issue` (Done). It does not show the mark `epic #N · <key>`.
-- The epic row shows one chip `epic · M/T merged`, and `· N need you` when N > 0, in the place of the `epic` badge and the summary line. The chip shows when the epic is open and when it is closed.
+- The epic row shows one chip `epic · D/T done`, and `· N need you` when N > 0, in the place of the `epic` badge and the summary line. The chip shows when the epic is open and when it is closed.
 - A story with an unknown epic (a top-level row) shows as before: `repo#issue` and the mark `epic #N · <key>`.
 
 ## Requirements
@@ -56,7 +56,7 @@ The task column of the board tables shows a clear tree: top-level rows align, st
 - R3. The content of a story row starts 20px to the right of the content of its epic row.
 - R4. A story row has a 2px vertical line in `--accent` at the left of its content. The line goes from the top to the bottom of the cell, so the lines of adjacent story rows join.
 - R5. A story row shows `storyLabel(t)` (the story key) in the place of the repository and issue number, and shows no `epic-mark` badge.
-- R6. The epic row shows one chip with the text from `epicChip(epicSummary(all))`: `epic · M/T merged`, and `· N need you` when N > 0. The `need you` part keeps the warn color. The chip shows for open and closed epics. The epic row shows no separate `epic` badge and no separate summary line.
+- R6. The epic row shows one chip with the text from `epicChip(epicSummary(all))`: `epic · D/T done`, and `· N need you` when N > 0. The `need you` part keeps the warn color. The chip shows for open and closed epics. The epic row shows no separate `epic` badge and no separate summary line.
 - R7. A top-level task row of kind `story` (unknown epic) keeps `repo#issue` and the mark `epic #N · <key>`.
 - R8. The "Needs you" cards and the "In progress" lanes do not change. They keep `epicMark()`.
 - R9. At a width of 375px, the board tables scroll horizontally as before, and the gutter, the indent, and the tree line keep their sizes.
@@ -75,7 +75,7 @@ flowchart LR
 `apps/dashboard/src/epic.ts`:
 
 - `storyLabel(t: Pick<TaskDto, 'storyKey'>): string` returns `t.storyKey`. A function keeps the label in one place and makes it testable.
-- `epicChip(s: { merged: number; total: number; needYou: number }): { text: string; needYou: string | null }`. `text` is `epic · 3/5 merged`. `needYou` is `1 need you` when `needYou > 0`, else `null`.
+- `epicChip(s: { done: number; total: number; needYou: number }): { text: string; needYou: string | null }`. `text` is `epic · 3/5 done`. `needYou` is `1 need you` when `needYou > 0`, else `null`.
 
 `apps/dashboard/src/components/EpicSummary.vue`: render one `<span class="badge epic-chip">` with `text` and, when present, ` · <b class="warn-text">{{ needYou }}</b>`. The class `epic-chip` is defined only in this component (the source test forbids one class in two `.vue` files). `warn-text` stays in `BoardView.vue` and is not defined again.
 
@@ -112,8 +112,8 @@ flowchart LR
 
 - `apps/dashboard/test/epic.test.ts`:
   - `storyLabel({ storyKey: 'recent-projects' })` is `recent-projects`.
-  - `epicChip({ merged: 3, total: 3, needYou: 0 })` gives `{ text: 'epic · 3/3 merged', needYou: null }`.
-  - `epicChip({ merged: 1, total: 4, needYou: 2 })` gives `{ text: 'epic · 1/4 merged', needYou: '2 need you' }`.
+  - `epicChip({ done: 3, total: 3, needYou: 0 })` gives `{ text: 'epic · 3/3 done', needYou: null }`.
+  - `epicChip({ done: 1, total: 4, needYou: 2 })` gives `{ text: 'epic · 1/4 done', needYou: '2 need you' }`.
   - The `epicMark` test stays.
 - `apps/dashboard/test/sources.test.ts`: add a check that `EpicToggle.vue` contains no `float`.
 - The existing tests in `epic-groups.test.ts` pass with no change.
