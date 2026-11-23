@@ -125,8 +125,10 @@ export const checkSession = () =>
     () => {},
   );
 
-export function useChanges(types: StreamMessage['type'][], onChange: () => void) {
-  let source: EventSource | null = null;
+export type ChangeSource = Pick<EventSource, 'onmessage' | 'onopen' | 'onerror' | 'readyState' | 'close'>;
+
+export function changeStream(types: StreamMessage['type'][], onChange: () => void, open: () => ChangeSource) {
+  let source: ChangeSource | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let opened = false;
   const schedule = () => {
@@ -136,9 +138,9 @@ export function useChanges(types: StreamMessage['type'][], onChange: () => void)
       onChange();
     }, 150);
   };
-  onMounted(() => {
+  const start = () => {
     onChange();
-    source = new EventSource('/api/stream');
+    source = open();
     source.onmessage = (e) => {
       const msg = JSON.parse(e.data) as StreamMessage;
       if (types.includes(msg.type)) schedule();
@@ -150,11 +152,19 @@ export function useChanges(types: StreamMessage['type'][], onChange: () => void)
     source.onerror = () => {
       if (source?.readyState === EventSource.CLOSED) void checkSession();
     };
-  });
-  onBeforeUnmount(() => {
+  };
+  const stop = () => {
     source?.close();
     if (timer) clearTimeout(timer);
-  });
+    timer = null;
+  };
+  return { start, stop };
+}
+
+export function useChanges(types: StreamMessage['type'][], onChange: () => void) {
+  const stream = changeStream(types, onChange, () => new EventSource('/api/stream'));
+  onMounted(stream.start);
+  onBeforeUnmount(stream.stop);
 }
 
 let configPromise: Promise<UiConfigDto> | null = null;

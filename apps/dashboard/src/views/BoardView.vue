@@ -19,7 +19,7 @@ import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
 import { readStored, writeStored } from '../storage';
-import { BOARD_PAGE_SIZE, pageCount, pageWindow } from '../board';
+import { BOARD_PAGE_SIZE, boardLoader, pageCount, pageWindow } from '../board';
 import {
   epicMark,
   epicOpenKey,
@@ -176,31 +176,27 @@ const pageModel = computed({
 });
 const pageRows = computed(() => pageWindow(page.value, BOARD_PAGE_SIZE, liveRowsShown.value.length));
 
-let request = 0;
-async function loadFinished() {
-  const mine = ++request;
-  const f = filter.value;
-  const w = pageRows.value.finished;
-  const answer = await api.finishedTasks({
-    group: f === 'all' || f === 'active' ? 'all' : f,
-    repo: repo.value,
-    q: search.value,
-    offset: w.offset,
-    limit: f === 'active' ? 0 : w.limit,
-  });
-  if (mine === request) finished.value = answer;
-}
-useChanges(['tasks'], () =>
-  load(async () => {
-    live.value = await api.liveTasks();
-    await loadFinished();
-  }),
-);
+const loader = boardLoader({
+  liveTasks: () => api.liveTasks(),
+  finishedTasks: (q) => api.finishedTasks(q),
+  query: () => {
+    const f = filter.value;
+    const w = pageRows.value.finished;
+    return {
+      group: f === 'all' || f === 'active' ? 'all' : f,
+      repo: repo.value,
+      q: search.value,
+      offset: w.offset,
+      limit: f === 'active' ? 0 : w.limit,
+    };
+  },
+  setLive: (rows) => (live.value = rows),
+  setFinished: (answer) => (finished.value = answer),
+});
+useChanges(['tasks'], () => load(loader.reload));
 watch(
   () => [filter.value, repo.value, search.value, pageRows.value.finished.offset, pageRows.value.finished.limit],
-  (next, prev) => {
-    if (next.some((v, i) => v !== prev[i])) void load(loadFinished);
-  },
+  () => void load(loader.queryChanged),
 );
 watch(rowCount, (n) => {
   if (page.value > pageCount(n, BOARD_PAGE_SIZE)) pageModel.value = pageCount(n, BOARD_PAGE_SIZE);

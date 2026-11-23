@@ -1695,6 +1695,16 @@ Date: 2026-11-16. Issue: #43.
 - The dashboard has unit tests with Vitest (`apps/dashboard/test/`, environment `node`) for its `.ts` modules. A source test reads the `.vue` files as text and fails when a CSS class is defined in two files again or when `(e as Error).message` comes back.
 - `uiConfig()` does not keep a failed request. `useChanges` loads the data one time on mount. The first open of the stream does not load again, a reconnect does.
 
+## Dashboard: one load on open
+
+Date: 2026-11-23. Issue: #92.
+
+- A page loads one time on mount. It reloads only after a change event or a reconnect of the change stream.
+- `GET /api/stream` sends no message when it opens. A client that ignores messages before `onopen` does not work, because the data comes after `onopen`.
+- The board sends a finished request only for a new query (tab, repository, search, offset, limit) and only after the first live answer (`boardLoader` in `board.ts`). A live update that changes the limit sends no second request on mount.
+- A change between the first load and the stream connection shows at the next change. This is accepted.
+- `changeStream` in `api.ts` is the plain function of `useChanges`, so that tests can count its reloads.
+
 ## GitHub App access
 
 Date: 2026-11-17. Status: decision.
