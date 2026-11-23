@@ -217,6 +217,7 @@ describe('Store public methods', () => {
     'setStatusLabel',
     'upsertStories',
     'listStories',
+    'stateLog',
     'setStorySkipped',
     'removeStory',
     'setMergedSha',

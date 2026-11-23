@@ -102,9 +102,16 @@ export interface EpicStoryDto extends EpicStory {
   prUrl: string | null;
   mergedSha: string | null;
   costUsd: number;
+  history: StateLogEntryDto[];
+}
+
+export interface StateLogEntryDto {
+  state: TaskState;
+  at: string;
 }
 
 export interface EpicDto {
+  history: StateLogEntryDto[];
   plan: EpicPlan | null;
   planVersion: number | null;
   branch: string | null;

@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { TableColumn } from '@nuxt/ui';
-import { planGraph, type EpicDto, type EpicStoryDto, type TaskDetailDto } from '@ai-factory/shared';
+import type { EpicDto, EpicStoryDto, TaskDetailDto } from '@ai-factory/shared';
 import { api } from '../api';
 import { canApprove } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { type EpicAction, depDone, endedWithoutMerge, epicProgress, syncBlocked, waitText } from '../epic';
 import { cost } from '../format';
-import MarkdownBlock from './MarkdownBlock.vue';
+import { readStored, writeStored } from '../storage';
+import EpicGraph from './EpicGraph.vue';
+import EpicTimeline from './EpicTimeline.vue';
 import StateBadge from './StateBadge.vue';
 import StoryLink from './StoryLink.vue';
 
@@ -24,7 +26,13 @@ const blocked = computed(() => props.task.state === 'epic_blocked');
 const canReplan = computed(() => blocked.value || props.task.state === 'stories_running');
 const sync = computed(() => blocked.value && syncBlocked(props.task));
 const progress = computed(() => epicProgress(props.epic));
-const graph = computed(() => planGraph(props.epic.stories));
+const VIEW_KEY = 'epic.view';
+const view = ref(readStored(VIEW_KEY) === 'timeline' ? 'timeline' : 'plan');
+watch(view, (v) => writeStored(VIEW_KEY, v));
+const VIEW_TABS = [
+  { label: 'Plan', value: 'plan', icon: 'i-lucide-git-fork' },
+  { label: 'Timeline', value: 'timeline', icon: 'i-lucide-chart-gantt' },
+];
 const decides = (s: EpicStoryDto) => approver.value && blocked.value && endedWithoutMerge(s);
 
 const CONFIRM: Partial<Record<EpicAction, string>> = {
@@ -89,6 +97,15 @@ async function send() {
         >
         · plan v{{ epic.planVersion }} · stories cost {{ cost(progress.costUsd) }}
       </span>
+      <UTabs
+        v-if="epic.plan"
+        v-model="view"
+        :items="VIEW_TABS"
+        :content="false"
+        size="xs"
+        class="ml-auto self-center"
+        aria-label="Epic view"
+      />
     </div>
     <UAlert v-if="error" color="error" variant="subtle" :title="error" />
 
@@ -96,11 +113,14 @@ async function send() {
       The plan waits for your review in the section "Plan" below. The stories start after the approval.
     </p>
     <template v-else>
-      <MarkdownBlock class="py-1.5" :text="graph" mermaid />
-      <p class="text-xs text-muted">
-        Solid arrow: the story starts after the merge of the other story. Dashed arrow: the story waits, because a
-        running story changes a common area. Hover a story key to see its areas.
-      </p>
+      <template v-if="view === 'plan'">
+        <EpicGraph :stories="epic.stories" :repo="task.repo" />
+        <p class="text-xs text-muted">
+          A story starts after the merge of the stories on its left. A dashed arrow: the story waits, because a running
+          story changes a common area. Hover a card to see its chain. Hover a story key to see its areas.
+        </p>
+      </template>
+      <EpicTimeline v-else :epic="epic" />
       <UTable
         :data="epic.stories"
         :columns="storyColumns"

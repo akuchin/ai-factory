@@ -674,3 +674,12 @@ Date: 2026-11-23. Source: the `EACCES` error on `mkdir /data/runs/244` on the se
 - `USER node` in `Dockerfile` with `group_add` of the Docker socket group. Not selected: the container has the Docker socket of the host, so the process can get root on the host anyway. An old `factory-data` volume of root gave `EACCES`, and the mounted folders needed the owner 1000.
 - An entrypoint that starts as root, changes the owner of `/data` to `node`, and starts the factory as `node` with `setpriv`. Not selected: more code for the same small gain.
 - Condition: if the factory stops using the Docker socket of the host (for example, only remote runners with SSH), a user that is not root makes the host safer.
+
+## Epic graph in the dashboard
+Date: 2026-11-23.
+
+- Keep Mermaid and change its theme, the node shape, and the labels. Not selected: the layout, the fonts, and the dark theme are hard to control, and a node cannot hold a badge, a link, or a cost.
+- Vue Flow (`@vue-flow/core`) with the `dagre` layout. Not selected: a large dependency, and the pan, the zoom, and the drag are not necessary for 5 to 30 stories. The scroll of the graph can conflict with the scroll of the page. Condition: if the epics get many more stories, examine it again.
+- A layout library (`dagre`, `elkjs`) for the card graph. Not selected: the steps of a dependency graph are the longest path to each story, about 10 lines of code.
+- A critical path and the slack of each story on the timeline. Not selected for now: the start of a story depends on the area waits and the story limit too, so the slack from the dependencies only is not correct.
+- A linear time axis with no breaks. Not selected: a night of review makes the stories thin lines.

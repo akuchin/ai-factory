@@ -1,9 +1,9 @@
-import type { EpicDto, EpicStoryDto, StoryRefDto, EpicStory } from '@ai-factory/shared';
+import type { EpicDto, EpicStoryDto, StoryRefDto, EpicStory, StateLogEntryDto } from '@ai-factory/shared';
 import type { Store } from '../db/store';
 import { epicBranchFor } from '../domain/branches';
 import type { Task } from '../domain/task';
 
-function storyDto(s: EpicStory, t: Task | undefined): EpicStoryDto {
+function storyDto(s: EpicStory, t: Task | undefined, log: Map<number, StateLogEntryDto[]>): EpicStoryDto {
   return {
     ...s,
     taskId: t?.id ?? null,
@@ -13,6 +13,7 @@ function storyDto(s: EpicStory, t: Task | undefined): EpicStoryDto {
     prUrl: t?.prUrl ?? null,
     mergedSha: t?.mergedSha ?? null,
     costUsd: t?.costUsd ?? 0,
+    history: (t && log.get(t.id)) ?? [],
   };
 }
 
@@ -28,12 +29,16 @@ export async function epicDetail(
   const tasks = (await store.listStories(task.id)).filter((t) => canView(t.repo));
   const byKey = new Map(tasks.map((t) => [t.storyKey, t]));
   const inPlan = new Set(plan?.stories.map((s) => s.key) ?? []);
+  const log = await store.stateLog([task.id, ...tasks.map((t) => t.id)]);
   return {
+    history: log.get(task.id) ?? [],
     plan,
     planVersion: approvedSpec?.version ?? null,
     branch: plan ? epicBranchFor(task.issueNumber) : null,
-    stories: (plan?.stories ?? []).map((s) => storyDto(s, byKey.get(s.key))),
-    fixStories: tasks.filter((t) => !inPlan.has(t.storyKey) && t.story).map((t) => storyDto(t.story as EpicStory, t)),
+    stories: (plan?.stories ?? []).map((s) => storyDto(s, byKey.get(s.key), log)),
+    fixStories: tasks
+      .filter((t) => !inPlan.has(t.storyKey) && t.story)
+      .map((t) => storyDto(t.story as EpicStory, t, log)),
   };
 }
 

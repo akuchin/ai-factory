@@ -70,6 +70,7 @@ export class Store {
 
   upsertStories: StoryRepository['upsertStories'] = (...a) => this.stories.upsertStories(...a);
   listStories: StoryRepository['listStories'] = (...a) => this.stories.listStories(...a);
+  stateLog: StoryRepository['stateLog'] = (...a) => this.stories.stateLog(...a);
   setStorySkipped: StoryRepository['setStorySkipped'] = (...a) => this.stories.setStorySkipped(...a);
   removeStory: StoryRepository['removeStory'] = (...a) => this.stories.removeStory(...a);
   setMergedSha: StoryRepository['setMergedSha'] = (...a) => this.stories.setMergedSha(...a);

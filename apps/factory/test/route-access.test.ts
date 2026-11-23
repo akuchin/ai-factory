@@ -122,6 +122,7 @@ describe('route access', () => {
           countFinished: async () => 0,
           countTasks: async (repos) => tasks.filter((t) => repos.includes(t.repo)).length,
           listStories: async (epicId) => tasks.filter((t) => t.epicId === epicId),
+          stateLog: async () => new Map(),
           listRepositories: async () => [repositoryRow({ repo: 'org/a' }), repositoryRow({ repo: 'org/b' })],
           flowFacts: async (repos) => {
             flowRepos.push(repos);

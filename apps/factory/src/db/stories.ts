@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import type { EpicStory } from '@ai-factory/shared';
+import type { EpicStory, StateLogEntryDto, TaskState } from '@ai-factory/shared';
 import type { Task } from '../domain/task';
 import { TASK_SELECT, type TaskRow, toTask } from './tasks';
 import { firstRow, transaction } from './sql';
@@ -66,6 +66,17 @@ export class StoryRepository {
   async listStories(epicId: number): Promise<Task[]> {
     const { rows } = await this.pool.query<TaskRow>(`${TASK_SELECT} where t.epic_id = $1 order by t.id`, [epicId]);
     return rows.map(toTask);
+  }
+
+  async stateLog(taskIds: number[]): Promise<Map<number, StateLogEntryDto[]>> {
+    const { rows } = await this.pool.query<{ task_id: number; state: TaskState; at: Date }>(
+      'select task_id, state, at from task_state_log where task_id = any($1) order by task_id, id',
+      [taskIds],
+    );
+    const log = new Map<number, StateLogEntryDto[]>();
+    for (const r of rows)
+      log.set(r.task_id, [...(log.get(r.task_id) ?? []), { state: r.state, at: r.at.toISOString() }]);
+    return log;
   }
 
   async setStorySkipped(taskId: number, skipped: boolean): Promise<void> {
