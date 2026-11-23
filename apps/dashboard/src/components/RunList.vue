@@ -4,6 +4,7 @@ import type { RunDto } from '@ai-factory/shared';
 import { useNow } from '../composables/useNow';
 import { cost, duration, time } from '../format';
 import StateBadge from './StateBadge.vue';
+import AgentIcon from './AgentIcon.vue';
 
 const props = defineProps<{ runs: RunDto[]; selected: string | null }>();
 const emit = defineEmits<{ open: [id: string] }>();
@@ -48,7 +49,7 @@ const blocking = (r: RunDto) => r.findings.filter((f) => f.severity === 'blockin
         <StateBadge :state="r.state" />
       </div>
       <span class="text-xs text-muted"
-        >{{ r.runner ?? 'waiting' }} · {{ duration(runMs(r)) }} · {{ r.agent
+        >{{ r.runner ?? 'waiting' }} · {{ duration(runMs(r)) }} · <AgentIcon :agent="r.agent" />
         }}<template v-if="r.model"> · {{ r.model }}</template></span
       >
       <span v-if="r.waitingFor" class="text-xs">{{ r.waitingFor }}</span>
@@ -87,7 +88,8 @@ const blocking = (r: RunDto) => r.findings.filter((f) => f.severity === 'blockin
             <StateBadge :state="r.state" />
           </span>
           <span class="text-xs text-muted"
-            >{{ time(r.startedAt) }} · {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }} · {{ r.agent
+            >{{ time(r.startedAt) }} · {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }} ·
+            <AgentIcon :agent="r.agent" />
             }}<template v-if="r.model"> · {{ r.model }}</template></span
           >
           <span v-if="r.error" class="line-clamp-2 text-xs text-error">{{ r.error }}</span>
