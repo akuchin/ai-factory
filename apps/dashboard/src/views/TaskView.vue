@@ -178,7 +178,7 @@ const wallMs = computed(() => {
 
     <div class="flex flex-wrap items-start gap-4">
       <aside
-        class="flex min-w-0 flex-[1_1_300px] flex-col gap-3.5 min-[960px]:sticky min-[960px]:top-4 min-[960px]:max-h-[calc(100vh-32px)] min-[960px]:max-w-[360px] min-[960px]:overflow-auto"
+        class="flex min-w-0 flex-[1_1_300px] flex-col gap-3.5 *:shrink-0 min-[960px]:sticky min-[960px]:top-4 min-[960px]:max-h-[calc(100vh-32px)] min-[960px]:max-w-[360px] min-[960px]:overflow-auto"
         aria-label="Status and runs"
       >
         <TaskStatusCard
