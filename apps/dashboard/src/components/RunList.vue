@@ -48,7 +48,8 @@ const blocking = (r: RunDto) => r.findings.filter((f) => f.severity === 'blockin
         <StateBadge :state="r.state" />
       </div>
       <span class="text-xs text-muted"
-        >{{ r.runner ?? 'waiting' }} · {{ duration(runMs(r)) }} · {{ r.model ?? r.agent }}</span
+        >{{ r.runner ?? 'waiting' }} · {{ duration(runMs(r)) }} · {{ r.agent
+        }}<template v-if="r.model"> · {{ r.model }}</template></span
       >
       <span v-if="r.waitingFor" class="text-xs">{{ r.waitingFor }}</span>
       <UButton
@@ -86,7 +87,7 @@ const blocking = (r: RunDto) => r.findings.filter((f) => f.severity === 'blockin
             <StateBadge :state="r.state" />
           </span>
           <span class="text-xs text-muted"
-            >{{ time(r.startedAt) }} · {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd)
+            >{{ time(r.startedAt) }} · {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }} · {{ r.agent
             }}<template v-if="r.model"> · {{ r.model }}</template></span
           >
           <span v-if="r.error" class="line-clamp-2 text-xs text-error">{{ r.error }}</span>

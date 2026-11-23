@@ -46,7 +46,7 @@ watch(
     <template #description>
       <template v-if="shown"
         ><template v-if="shown.prRound">PR round {{ shown.prRound }} · </template>round {{ shown.round }} · attempt
-        {{ shown.attempt }} · {{ shown.runner ?? 'waiting' }} · {{ cost(shown.usage.costUsd)
+        {{ shown.attempt }} · {{ shown.runner ?? 'waiting' }} · {{ cost(shown.usage.costUsd) }} · {{ shown.agent
         }}<template v-if="shown.model"> · {{ shown.model }}</template></template
       >
     </template>
