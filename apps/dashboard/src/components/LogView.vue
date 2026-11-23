@@ -142,7 +142,7 @@ function kind(e: RunEvent): string {
       @click="open = true"
     />
   </div>
-  <div v-show="open" class="logbox absolute inset-y-0 right-0 z-10 flex w-screen flex-col">
+  <div v-show="open" class="logbox fixed inset-0 z-50 flex flex-col">
     <div class="flex items-center gap-3 px-3 py-2.5">
       <span class="font-semibold">Log</span>
       <span class="text-(--log-muted)">{{ events.length + hidden }} events</span>

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { RunDto } from '@ai-factory/shared';
+import type { RunDto, RunState } from '@ai-factory/shared';
 import { useNow } from '../composables/useNow';
 import { cost, duration, time } from '../format';
-import StateBadge from './StateBadge.vue';
 import AgentIcon from './AgentIcon.vue';
 
 const props = defineProps<{ runs: RunDto[]; selected: string | null }>();
@@ -12,9 +11,21 @@ const emit = defineEmits<{ open: [id: string] }>();
 const now = useNow();
 const runMs = (r: RunDto) => (r.finishedAt ? Date.parse(r.finishedAt) : now.value) - Date.parse(r.startedAt);
 
-const active = computed(() => props.runs.filter((r) => r.state === 'running').reverse());
+const DOT: Record<RunState, string> = {
+  running: 'bg-info animate-pulse',
+  succeeded: 'bg-success',
+  failed: 'bg-error',
+  interrupted: 'bg-warning',
+  cancelled: 'bg-(--ui-text-muted)',
+};
+
+const maxCost = computed(() => Math.max(0, ...props.runs.map((r) => r.usage.costUsd)));
+const costShare = (r: RunDto) => (maxCost.value ? `${Math.round((r.usage.costUsd / maxCost.value) * 100)}%` : '0%');
+
 const groups = computed(() => {
   const out: { key: string; label: string; runs: RunDto[] }[] = [];
+  const running = props.runs.filter((r) => r.state === 'running').reverse();
+  if (running.length) out.push({ key: 'running', label: 'running now', runs: running });
   for (const r of [...props.runs].reverse()) {
     if (r.state === 'running') continue;
     const key = `${r.prRound}:${r.round}`;
@@ -31,74 +42,46 @@ const blocking = (r: RunDto) => r.findings.filter((f) => f.severity === 'blockin
 </script>
 
 <template>
-  <UCard :ui="{ body: 'flex flex-col gap-2 p-4 sm:p-4' }">
-    <div class="flex items-baseline justify-between">
+  <UCard :ui="{ body: 'flex flex-col gap-1 px-2 py-3 sm:px-2 sm:py-3' }">
+    <div class="flex items-baseline gap-2 px-2.5 pb-1">
       <h2 class="text-[15px] font-semibold text-highlighted">Runs</h2>
       <span class="text-xs text-muted">{{ runs.length }}</span>
     </div>
-    <div v-if="runs.length === 0" class="text-xs text-muted">No runs yet.</div>
+    <div v-if="runs.length === 0" class="px-2.5 text-xs text-muted">No runs yet.</div>
 
-    <div
-      v-for="r in active"
-      :key="r.id"
-      class="flex flex-col gap-1 border px-2.5 py-2 github:rounded-md"
-      :class="r.id === selected ? 'border-primary bg-primary/10' : 'border-info bg-info/10'"
-    >
-      <div class="flex items-center justify-between gap-2">
-        <b>{{ r.step }}</b>
-        <StateBadge :state="r.state" />
-      </div>
-      <span class="text-xs text-muted"
-        >{{ r.runner ?? 'waiting' }} · {{ duration(runMs(r)) }} · <AgentIcon :agent="r.agent" />
-        }}<template v-if="r.model"> · {{ r.model }}</template></span
-      >
-      <span v-if="r.waitingFor" class="text-xs">{{ r.waitingFor }}</span>
+    <div v-for="g in groups" :key="g.key" class="flex flex-col">
+      <div class="px-2.5 pt-1.5 pb-0.5 text-xs font-semibold text-muted">{{ g.label }}</div>
       <UButton
-        color="neutral"
-        variant="outline"
-        size="xs"
-        icon="i-lucide-scroll-text"
-        label="See log"
-        class="self-start"
-        @click="emit('open', r.id)"
-      />
-    </div>
-
-    <div v-for="g in groups" :key="g.key" class="flex flex-col gap-0.5">
-      <div class="px-0.5 pt-1 pb-0.5 text-xs font-semibold text-muted">{{ g.label }}</div>
-      <UTooltip
         v-for="r in g.runs"
         :key="r.id"
-        :text="r.summary ?? undefined"
-        :disabled="!r.summary"
-        :ui="{ content: 'h-auto max-w-sm', text: 'whitespace-normal' }"
+        color="neutral"
+        variant="ghost"
+        class="w-full flex-col items-stretch gap-1 px-2.5 py-2 text-left font-normal"
+        :class="r.id === selected ? 'bg-primary/10 ring-1 ring-primary/40 ring-inset' : ''"
+        :aria-pressed="r.id === selected"
+        @click="emit('open', r.id)"
       >
-        <UButton
-          color="neutral"
-          variant="ghost"
-          class="w-full flex-col items-stretch gap-0.5 border px-2 py-1.5 text-left font-normal github:rounded-md"
-          :class="r.id === selected ? 'border-primary bg-primary/10' : 'border-transparent'"
-          @click="emit('open', r.id)"
+        <span class="flex items-center gap-2">
+          <span class="size-2 shrink-0 rounded-full" :class="DOT[r.state]"></span>
+          <b class="text-highlighted">{{ r.step }}</b>
+          <span v-if="r.attempt > 1" class="text-xs text-muted">attempt {{ r.attempt }}</span>
+          <span class="ml-auto text-xs text-muted tabular-nums">{{ duration(runMs(r)) }}</span>
+          <span class="w-14 text-right text-[13px] font-semibold tabular-nums">{{ cost(r.usage.costUsd) }}</span>
+        </span>
+        <span class="block h-[3px] rounded-full bg-(--ui-border)"
+          ><span class="block h-full rounded-full bg-primary/50" :style="{ width: costShare(r) }"></span></span
         >
-          <span class="flex items-center justify-between gap-2">
-            <span
-              ><b>{{ r.step }}</b
-              ><span v-if="r.attempt > 1" class="text-xs text-muted"> · attempt {{ r.attempt }}</span></span
-            >
-            <StateBadge :state="r.state" />
-          </span>
-          <span class="text-xs text-muted"
-            >{{ time(r.startedAt) }} · {{ duration(runMs(r)) }} · {{ cost(r.usage.costUsd) }} ·
-            <AgentIcon :agent="r.agent" />
-            }}<template v-if="r.model"> · {{ r.model }}</template></span
-          >
-          <span v-if="r.error" class="line-clamp-2 text-xs text-error">{{ r.error }}</span>
-          <span v-else-if="r.summary" class="line-clamp-2 text-xs">{{ r.summary }}</span>
-          <span v-if="r.findings.length" class="text-xs" :class="{ 'text-error': blocking(r) }"
-            >{{ r.findings.length }} findings<template v-if="blocking(r)">, {{ blocking(r) }} blocking</template></span
-          >
-        </UButton>
-      </UTooltip>
+        <span class="flex min-w-0 items-center gap-1 text-xs text-muted"
+          ><span class="shrink-0">{{ time(r.startedAt) }} ·</span> <AgentIcon :agent="r.agent" />
+          <span v-if="r.model" class="truncate">{{ r.model }}</span></span
+        >
+        <span v-if="r.waitingFor" class="text-xs">{{ r.waitingFor }}</span>
+        <span v-else-if="r.error" class="truncate text-xs text-error">{{ r.error }}</span>
+        <span v-else-if="r.summary" class="truncate text-[13px]">{{ r.summary }}</span>
+        <span v-if="r.findings.length" class="text-xs" :class="{ 'text-error': blocking(r) }"
+          >{{ r.findings.length }} findings<template v-if="blocking(r)">, {{ blocking(r) }} blocking</template></span
+        >
+      </UButton>
     </div>
   </UCard>
 </template>

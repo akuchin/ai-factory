@@ -302,14 +302,16 @@ Date: 2026-11-21.
 
 ### Task page layout
 
-Date: 2026-11-21.
+Date: 2026-11-21. Changed: 2026-11-23.
 
-- The task page has two columns. The main column shows the status line, the epic, the problems, the PR reviews, the spec or the plan, and the pipeline. A sidebar on the right shows the status and the runs. The sidebar stays on the screen when the page scrolls. On a screen narrower than 960px, the sidebar goes above the main column.
-- The status line is one white line: the state badge, the note, the branch, the PR, and the branches of the `with` repositories. The note is orange when the task waits for a person and red when the task failed.
-- The status block of the sidebar shows the state, the label, the step, the rounds, the checkpoint, the cost, the tokens, and the agent time and the wall time. It shows only the actions that the state permits (Stop, Retry, Resolve conflicts, Cancel).
+- The task page has two columns. A sidebar on the left shows the status and the runs. The main column shows the epic, the problems, the PR reviews, the spec or the plan, and the pipeline. The sidebar stays on the screen when the page scrolls. On a screen narrower than 960px, the sidebar goes above the main column. Reason: a person opens the task page first to see the state and the runs. The spec is long and a person reads it less often.
+- The status block of the sidebar shows the state, the label, the note, the PR, the progress of the 6 stages (as on the board), the cost, the tokens, the agent time and the wall time, the step, the rounds, the checkpoint, and the branches. The note is orange when the task waits for a person and red when the task failed. It shows only the actions that the state permits (Stop, Retry, Resolve conflicts, Cancel).
 - An epic shows its stories that work now in the sidebar, with links to their pages. Reason: the runs of a story are in the story task, not in the epic.
-- The runs are in groups by PR round and fix round, the newest first. A running run is at the top.
-- The log opens in a drawer on the right when a person clicks a run. The URL keeps the open run (`?log=<run ID>`), so a link can open the log. Esc closes the drawer. Reason: the log took half of the page also when nobody read it.
+- The runs are in groups by PR round and fix round, the newest first. A running run is at the top. Each run shows the duration, the cost, a bar of its cost against the most expensive run, the agent, the model, and the summary in one line.
+- A click on a run opens it in the main column, in place of the spec, with two tabs: the task (`Spec vN` or `Task`) and `Run: <step>`. The run shows the log status with the button **Open log**, the summary, and all the evidence. There is no drawer. Reason: a drawer on the right covered the evidence and, with the sidebar on the right, the list of runs.
+- The URL keeps the open run (`?run=<run ID>`). The old `?log=<run ID>` also opens the run. A person goes back to the task with the task tab, the ✕ of the run tab, a second click on the same run, Esc, or the browser Back button. The page goes back to the scroll position of the task.
+- **Open log** opens the log over the full window. Esc or ✕ closes the log, and the next Esc closes the run.
+- The task tab has an orange dot when the task waits for a person and a run is open.
 
 ### Dashboard colors
 

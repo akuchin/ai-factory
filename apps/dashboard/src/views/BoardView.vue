@@ -10,7 +10,6 @@ import {
   RETRYABLE_STATES,
   STOPPABLE_STATES,
   TASK_STAGES,
-  taskStage,
   type TaskDto,
 } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
@@ -20,6 +19,7 @@ import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
 import { readStored, writeStored } from '../storage';
 import { BOARD_PAGE_SIZE, boardLoader, pageCount, pageWindow } from '../board';
+import { stage, stagePartTone } from '../stage';
 import {
   epicMark,
   epicOpenKey,
@@ -218,20 +218,9 @@ const tableRows = computed(() =>
   ]),
 );
 
-function stage(t: TaskDto): number {
-  return taskStage(t.state, t.stepState);
-}
-function stageTone(t: TaskDto): string {
-  if (DONE_STATES.includes(t.state)) return 'bg-success';
-  if (t.state === 'failed') return 'bg-error';
-  if (NEEDS_PERSON_STATES.includes(t.state)) return 'bg-warning';
-  if (t.state === 'cancelled') return 'bg-(--ui-text-muted)';
-  return 'bg-info';
-}
 function segClass(t: TaskDto, i: number): string {
-  if (DONE_STATES.includes(t.state)) return `w-3.5 ${stageTone(t)}`;
-  if (i === stage(t)) return `w-[26px] ${stageTone(t)}`;
-  return i < stage(t) ? 'w-3.5 bg-success' : 'w-3.5 bg-(--ui-border)';
+  const width = !DONE_STATES.includes(t.state) && i === stage(t) ? 'w-[26px]' : 'w-3.5';
+  return `${width} ${stagePartTone(t, i)}`;
 }
 
 function waitingMs(t: TaskDto): number {

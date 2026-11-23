@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   CANCELLABLE_STATES,
@@ -7,7 +7,6 @@ import {
   ERROR_SHOWN_STATES,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
-  shortSha,
   TASK_STATE_INFO,
   type TaskDetailDto,
   type Usage,
@@ -17,15 +16,16 @@ import { canApprove } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
-import { cost, duration, taskWorkMs, tokens } from '../format';
+import { cost, taskWorkMs } from '../format';
 import StateBadge from '../components/StateBadge.vue';
 import AgentIcon from '../components/AgentIcon.vue';
+import TaskStatusCard from '../components/TaskStatusCard.vue';
+import RunPanel from '../components/RunPanel.vue';
 import SpecReview from '../components/SpecReview.vue';
 import ProblemPanel from '../components/ProblemPanel.vue';
 import PrReviewPanel from '../components/PrReviewPanel.vue';
 import EpicPanel from '../components/EpicPanel.vue';
 import RunList from '../components/RunList.vue';
-import LogDrawer from '../components/LogDrawer.vue';
 
 const props = defineProps<{ id: number }>();
 
@@ -37,14 +37,40 @@ const liveUsage = ref<Usage | null>(null);
 const temporalLink = ref<string | null>(null);
 const now = useNow();
 
-const selectedRun = computed(() => (typeof route.query.log === 'string' ? route.query.log : null));
+const queryRun = (q: typeof route.query) => {
+  const id = q.run ?? q.log;
+  return typeof id === 'string' ? id : null;
+};
+const selectedRun = computed(() => queryRun(route.query));
 const openRun = computed(() => task.value?.runs.find((r) => r.id === selectedRun.value) ?? null);
 watch(selectedRun, () => (liveUsage.value = null));
-const openLog = (id: string) => router.replace({ query: { ...route.query, log: id } });
-const closeLog = () => {
-  const { log: _, ...query } = route.query;
-  void router.replace({ query });
-};
+let taskScrollY = 0;
+let runInHistory = false;
+function withoutRun() {
+  const { run: _run, log: _log, ...query } = route.query;
+  return query;
+}
+watch(selectedRun, async (id, before) => {
+  if (id || !before) return;
+  runInHistory = false;
+  await nextTick();
+  window.scrollTo({ top: taskScrollY });
+});
+function closeRun() {
+  if (runInHistory) router.back();
+  else void router.replace({ query: withoutRun() });
+}
+async function toggleRun(id: string) {
+  if (id === selectedRun.value) return closeRun();
+  const query = { ...withoutRun(), run: id };
+  if (openRun.value) await router.replace({ query });
+  else {
+    taskScrollY = window.scrollY;
+    await router.push({ query });
+    runInHistory = true;
+  }
+  window.scrollTo({ top: 0 });
+}
 
 const refresh = () =>
   load(async () => {
@@ -86,13 +112,10 @@ const shownError = computed(() => {
   if (!t?.error || !ERROR_SHOWN_STATES.includes(t.state)) return null;
   return t.epic && t.state === 'epic_blocked' ? null : t.error;
 });
-const statusTone = computed(() => {
-  const t = task.value;
-  if (!t) return '';
-  const label = TASK_STATE_INFO[t.state].label;
-  if (label === 'factory-needs-you') return 'text-warning';
-  if (label === 'factory-failed') return 'text-error';
-  return '';
+const needsYou = computed(() => !!task.value && TASK_STATE_INFO[task.value.state].label === 'factory-needs-you');
+const taskTabLabel = computed(() => {
+  const last = task.value?.specVersions.at(-1);
+  return last ? `Spec v${last.version}` : 'Task';
 });
 const activeStories = computed(() =>
   [...(task.value?.epic?.stories ?? []), ...(task.value?.epic?.fixStories ?? [])].filter(
@@ -142,134 +165,18 @@ const wallMs = computed(() => {
     </div>
 
     <div class="flex flex-wrap items-start gap-4">
-      <div class="flex min-w-0 flex-[999_1_640px] flex-col gap-3.5">
-        <UAlert v-if="shownError" color="error" variant="subtle" :title="shownError" />
-        <div
-          class="flex flex-wrap items-center gap-x-4 gap-y-2 border border-default bg-default px-3.5 py-2.5 github:rounded-md"
-        >
-          <StateBadge :state="task.state" />
-          <b v-if="task.note" :class="statusTone">{{ task.note }}</b>
-          <span v-if="task.branch"
-            >Branch <code>{{ task.branch }}</code
-            ><template v-if="task.headSha"> at <code>{{ shortSha(task.headSha) }}</code></template></span
-          >
-          <a v-if="task.prUrl" :href="task.prUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
-            >Pull request #{{ task.prNumber }} ↗</a
-          >
-          <span v-else-if="task.branch && !task.withPrs.length" class="text-xs text-muted"
-            >No PR yet. The branch stays in the factory until the PR step.</span
-          >
-          <span v-for="w in task.withRepos" :key="w.repo">
-            <code>{{ w.repo }}</code> at <code>{{ shortSha(w.headSha) }}</code>
-            <a v-if="w.prUrl" :href="w.prUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
-              >PR #{{ w.prNumber }} ↗</a
-            >
-          </span>
-          <UBadge
-            v-if="!task.labelPresent"
-            color="warning"
-            variant="subtle"
-            label="The issue no longer has the label. The task continues."
-          />
-        </div>
-        <EpicPanel v-if="task.epic" :task="task" :epic="task.epic" @changed="refresh" />
-        <ProblemPanel :task="task" @changed="refresh" />
-        <PrReviewPanel :task="task" />
-        <SpecReview v-if="task.specVersions.length || task.state === 'spec_running'" :task="task" @changed="refresh" />
-        <UCollapsible v-if="task.pipeline" class="border border-default bg-default px-4 py-3 github:rounded-md">
-          <UButton
-            color="neutral"
-            variant="link"
-            trailing-icon="i-lucide-chevron-down"
-            class="group p-0 font-semibold text-default"
-            :ui="{ trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform' }"
-          >
-            Pipeline <span class="text-xs font-normal text-muted">from {{ task.pipeline.source }}</span>
-          </UButton>
-          <template #content>
-            <dl class="mt-2 grid grid-cols-[160px_1fr] [&>*]:border-b [&>*]:border-default [&>*]:px-2.5 [&>*]:py-2">
-              <dt class="text-xs font-semibold text-muted">Spec approval</dt>
-              <dd>{{ task.pipeline.specApproval }}</dd>
-              <dt class="text-xs font-semibold text-muted">Spec path</dt>
-              <dd><code>{{ task.pipeline.specPath }}</code></dd>
-              <dt class="text-xs font-semibold text-muted">Prepare</dt>
-              <dd>
-                {{
-                  task.pipeline.prepare
-                    ? `${task.pipeline.prepare.source}, limit ${task.pipeline.prepare.maxSeconds} s`
-                    : 'none'
-                }}
-              </dd>
-              <dt class="text-xs font-semibold text-muted">Check</dt>
-              <dd>
-                {{
-                  task.pipeline.check
-                    ? `${task.pipeline.check.source}, limit ${task.pipeline.check.maxSeconds} s`
-                    : 'none: the factory uses the result of the agent'
-                }}
-              </dd>
-              <dt class="text-xs font-semibold text-muted">Limits</dt>
-              <dd>
-                {{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes ·
-                {{ task.pipeline.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds }} PR rounds · a closed PR waits
-                {{ task.pipeline.prClosedDays ?? LEGACY_PIPELINE.prClosedDays }} days
-              </dd>
-              <template v-for="s in [task.pipeline.spec, task.pipeline.code, ...task.pipeline.checks]" :key="s.name">
-                <dt class="text-xs font-semibold text-muted">Step {{ s.name }}</dt>
-                <dd class="flex flex-wrap items-center gap-1.5">
-                  <span
-                    ><AgentIcon :agent="s.agent" /><template v-if="s.model"> · model {{ s.model }}</template> ·
-                    {{ Math.round(s.maxSeconds / 60) }} min · ${{ s.maxCostUsd }}</span
-                  >
-                  <UBadge v-if="s.instructions" color="primary" variant="subtle" label="own instructions" />
-                  <UBadge v-if="s.extraInstructions" color="neutral" variant="subtle" label="extra instructions" />
-                </dd>
-              </template>
-            </dl>
-          </template>
-        </UCollapsible>
-        <p class="text-xs text-muted">
-          Workflow <code>{{ task.workflowId }}</code>
-          <template v-if="temporalLink">
-            ·
-            <a :href="temporalLink" target="_blank" rel="noopener" class="text-primary hover:underline"
-              >open in Temporal UI ↗</a
-            ></template
-          >
-        </p>
-      </div>
-
       <aside
-        class="flex flex-[1_1_300px] flex-col gap-3.5 max-[960px]:order-first min-[960px]:sticky min-[960px]:top-4 min-[960px]:max-h-[calc(100vh-32px)] min-[960px]:max-w-[360px] min-[960px]:overflow-auto"
+        class="flex min-w-0 flex-[1_1_300px] flex-col gap-3.5 min-[960px]:sticky min-[960px]:top-4 min-[960px]:max-h-[calc(100vh-32px)] min-[960px]:max-w-[360px] min-[960px]:overflow-auto"
         aria-label="Status and runs"
       >
-        <UCard :ui="{ body: 'flex flex-col gap-2.5 p-4 sm:p-4' }">
-          <div class="flex items-center justify-between gap-2">
-            <StateBadge :state="task.state" />
-            <code class="text-xs text-muted">{{ TASK_STATE_INFO[task.state].label }}</code>
-          </div>
-          <p v-if="activeRun?.waitingFor" class="text-xs">{{ activeRun.waitingFor }}</p>
-          <dl
-            class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px] [&_dd]:text-right [&_dd]:tabular-nums [&_dt]:text-muted"
-          >
-            <dt>Step</dt>
-            <dd>
-              {{ task.step ?? '—' }} · <template v-if="task.prRound">PR round {{ task.prRound }} · </template>fix round
-              {{ task.round }}
-            </dd>
-            <dt>Checkpoint</dt>
-            <dd>v{{ task.checkpointVersion }}</dd>
-            <dt>Cost<template v-if="simulated"> (test)</template></dt>
-            <dd>
-              <b>{{ cost(totalCost) }}</b>
-            </dd>
-            <dt>Tokens</dt>
-            <dd>{{ tokens(task.inputTokens) }} in · {{ tokens(task.outputTokens) }} out</dd>
-            <UTooltip text="The sum of the runs / the time from the start of the task">
-              <dt class="cursor-help underline decoration-dotted">Agent / wall</dt>
-            </UTooltip>
-            <dd>{{ duration(workMs) }} / {{ duration(wallMs) }}</dd>
-          </dl>
+        <TaskStatusCard
+          :task="task"
+          :total-cost="totalCost"
+          :work-ms="workMs"
+          :wall-ms="wallMs"
+          :simulated="simulated"
+          :waiting-for="activeRun?.waitingFor ?? null"
+        >
           <div
             v-if="approver && (canStop || canRetry || canCancel || canResolveConflicts)"
             class="flex flex-wrap gap-1.5"
@@ -311,7 +218,7 @@ const wallMs = computed(() => {
               @click="confirmCancel = true"
             />
           </div>
-        </UCard>
+        </TaskStatusCard>
 
         <UCard v-if="activeStories.length" :ui="{ body: 'flex flex-col gap-1.5 p-4 sm:p-4' }">
           <h2 class="text-[15px] font-semibold text-highlighted">Stories at work</h2>
@@ -328,8 +235,113 @@ const wallMs = computed(() => {
           </RouterLink>
         </UCard>
 
-        <RunList :runs="task.runs" :selected="selectedRun" @open="openLog" />
+        <RunList :runs="task.runs" :selected="openRun?.id ?? null" @open="toggleRun" />
       </aside>
+
+      <div class="flex min-w-0 flex-[999_1_640px] flex-col gap-3.5">
+        <UAlert v-if="shownError" color="error" variant="subtle" :title="shownError" />
+        <nav v-if="openRun" aria-label="Main panel" class="flex items-end gap-5 border-b border-default">
+          <UButton
+            color="neutral"
+            variant="link"
+            class="-mb-px rounded-none border-b-2 border-transparent px-0.5 py-2.5 text-muted"
+            @click="closeRun"
+          >
+            {{ taskTabLabel }}
+            <span v-if="needsYou" class="size-2 rounded-full bg-warning"
+              ><span class="sr-only">The task waits for you</span></span
+            >
+          </UButton>
+          <span
+            class="-mb-px flex items-center gap-1.5 border-b-2 border-primary px-0.5 py-2.5 font-semibold text-highlighted"
+            aria-current="page"
+          >
+            Run: {{ openRun.step }}
+            <UButton
+              icon="i-lucide-x"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              aria-label="Close the run"
+              @click="closeRun"
+            />
+          </span>
+        </nav>
+        <UCard v-if="openRun" :ui="{ body: 'p-4 sm:p-5' }">
+          <RunPanel :run="openRun" @close="closeRun" @usage="(u) => (liveUsage = u)" />
+        </UCard>
+        <div v-show="!openRun" class="flex flex-col gap-3.5">
+          <EpicPanel v-if="task.epic" :task="task" :epic="task.epic" @changed="refresh" />
+          <ProblemPanel :task="task" @changed="refresh" />
+          <PrReviewPanel :task="task" />
+          <SpecReview
+            v-if="task.specVersions.length || task.state === 'spec_running'"
+            :task="task"
+            @changed="refresh"
+          />
+          <UCollapsible v-if="task.pipeline" class="border border-default bg-default px-4 py-3 github:rounded-md">
+            <UButton
+              color="neutral"
+              variant="link"
+              trailing-icon="i-lucide-chevron-down"
+              class="group p-0 font-semibold text-default"
+              :ui="{ trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform' }"
+            >
+              Pipeline <span class="text-xs font-normal text-muted">from {{ task.pipeline.source }}</span>
+            </UButton>
+            <template #content>
+              <dl class="mt-2 grid grid-cols-[160px_1fr] [&>*]:border-b [&>*]:border-default [&>*]:px-2.5 [&>*]:py-2">
+                <dt class="text-xs font-semibold text-muted">Spec approval</dt>
+                <dd>{{ task.pipeline.specApproval }}</dd>
+                <dt class="text-xs font-semibold text-muted">Spec path</dt>
+                <dd><code>{{ task.pipeline.specPath }}</code></dd>
+                <dt class="text-xs font-semibold text-muted">Prepare</dt>
+                <dd>
+                  {{
+                    task.pipeline.prepare
+                      ? `${task.pipeline.prepare.source}, limit ${task.pipeline.prepare.maxSeconds} s`
+                      : 'none'
+                  }}
+                </dd>
+                <dt class="text-xs font-semibold text-muted">Check</dt>
+                <dd>
+                  {{
+                    task.pipeline.check
+                      ? `${task.pipeline.check.source}, limit ${task.pipeline.check.maxSeconds} s`
+                      : 'none: the factory uses the result of the agent'
+                  }}
+                </dd>
+                <dt class="text-xs font-semibold text-muted">Limits</dt>
+                <dd>
+                  {{ task.pipeline.maxFixRounds }} fix rounds · {{ task.pipeline.maxSpecChanges }} spec changes ·
+                  {{ task.pipeline.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds }} PR rounds · a closed PR waits
+                  {{ task.pipeline.prClosedDays ?? LEGACY_PIPELINE.prClosedDays }} days
+                </dd>
+                <template v-for="s in [task.pipeline.spec, task.pipeline.code, ...task.pipeline.checks]" :key="s.name">
+                  <dt class="text-xs font-semibold text-muted">Step {{ s.name }}</dt>
+                  <dd class="flex flex-wrap items-center gap-1.5">
+                    <span
+                      ><AgentIcon :agent="s.agent" /><template v-if="s.model"> · model {{ s.model }}</template> ·
+                      {{ Math.round(s.maxSeconds / 60) }} min · ${{ s.maxCostUsd }}</span
+                    >
+                    <UBadge v-if="s.instructions" color="primary" variant="subtle" label="own instructions" />
+                    <UBadge v-if="s.extraInstructions" color="neutral" variant="subtle" label="extra instructions" />
+                  </dd>
+                </template>
+              </dl>
+            </template>
+          </UCollapsible>
+          <p class="text-xs text-muted">
+            Workflow <code>{{ task.workflowId }}</code>
+            <template v-if="temporalLink">
+              ·
+              <a :href="temporalLink" target="_blank" rel="noopener" class="text-primary hover:underline"
+                >open in Temporal UI ↗</a
+              ></template
+            >
+          </p>
+        </div>
+      </div>
     </div>
 
     <UModal
@@ -344,7 +356,5 @@ const wallMs = computed(() => {
         </div>
       </template>
     </UModal>
-
-    <LogDrawer :run="openRun" @close="closeLog" @usage="(u) => (liveUsage = u)" />
   </template>
 </template>
