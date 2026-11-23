@@ -330,11 +330,7 @@ Other commands:
 
 Caution: `pnpm up` is the pnpm command `update`. Use `pnpm run up`.
 
-The factory container runs as the user `node`, not as root. Three things follow from this:
-
-- `DOCKER_GID` in `.env` gives the container the Docker socket. The default 999 fits many Linux hosts. Use the group of the Docker socket: `echo "DOCKER_GID=$(stat -c %g /var/run/docker.sock)" >> .env`. Compose adds this group to the container.
-- An existing `factory-data` volume belongs to root. Change the owner one time, before the first start of the new image: `docker run --rm -v ai-factory_factory-data:/data busybox chown -R 1000:1000 /data` (use the name of your volume: `docker volume ls`).
-- The folders that compose mounts (`./config`, the secrets, SSH, and Azure folders) must be readable by the user with ID 1000. `./config` must also be writable: the settings page saves `factory.yaml` there.
+The factory container runs as root. The container has the Docker socket of the host, and access to this socket gives root access to the host. Thus a user that is not root would not make the host safer.
 
 ### Login with OIDC providers
 

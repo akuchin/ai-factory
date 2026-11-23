@@ -48,6 +48,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | The SDK of each provider, a bearer token in `localStorage`, a join of users by email, rights per user and not per role | Approach, access to repositories | Not selected |
 | Defaults in the code, a TypeScript copy of the defaults, a merge of lists by position, `factory.example.yaml`, named pipeline presets, all code constants in `factory.yaml`, a lower value above `pipelineLimits`, `maxMinutes` with no old key | Approach, configuration defaults, layers, and limits | Not selected |
 | The configuration in the database with versions, a watch of the file with `fs.watch`, a form with one field for each setting, a reload command with no page | Approach, settings page and reload | Not selected |
+| The user `node` in the factory image, an entrypoint that changes the owner of `/data` and then starts as `node` | Approach, user of the factory container | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -666,3 +667,10 @@ Date: 2026-11-21 (epic #75, part 5).
 - A regular expression scan for `//` and `/*`. Not selected: a `//` in a string, a template literal, or a regular expression (`/\/\//g`) gives a false comment.
 - A second TypeScript 5 package for `ts.createScanner`. Not selected: a new dependency. TypeScript 7 gives the scanner in `typescript/unstable/ast/scanner`. Condition: if this API changes, the test needs an update.
 - A review by hand only. Not selected: it does not stop a new comment.
+
+## User of the factory container
+Date: 2026-11-23. Source: the `EACCES` error on `mkdir /data/runs/244` on the server after epic #75.
+
+- `USER node` in `Dockerfile` with `group_add` of the Docker socket group. Not selected: the container has the Docker socket of the host, so the process can get root on the host anyway. An old `factory-data` volume of root gave `EACCES`, and the mounted folders needed the owner 1000.
+- An entrypoint that starts as root, changes the owner of `/data` to `node`, and starts the factory as `node` with `setpriv`. Not selected: more code for the same small gain.
+- Condition: if the factory stops using the Docker socket of the host (for example, only remote runners with SSH), a user that is not root makes the host safer.

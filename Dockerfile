@@ -30,8 +30,6 @@ COPY . .
 COPY --from=build /app/apps/dashboard/dist apps/dashboard/dist
 
 # The factory runs the TypeScript source with tsx: see "The image of the factory" in docs/DECISIONS.md.
-RUN mkdir /data && chown node:node /data
-USER node
 WORKDIR /app/apps/factory
 ENV NODE_ENV=production
 EXPOSE 8080
