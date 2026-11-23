@@ -345,6 +345,7 @@ describe('auth', () => {
         getTaskExtra: async () => ({ pipeline: null, specChanges: 0, approvedSpec: null }),
         listPrReviews: async () => [],
         listPrRounds: async () => [],
+        stateLog: async () => new Map(),
       });
       const temporal = {
         workflow: { getHandle: () => ({ signal: async (_n: unknown, arg: unknown) => void signals.push(arg) }) },

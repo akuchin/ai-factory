@@ -4,16 +4,8 @@ import { useResizeObserver } from '@vueuse/core';
 import { shortAreas, type EpicStoryDto } from '@ai-factory/shared';
 import { useNow } from '../composables/useNow';
 import { waitText } from '../epic';
-import {
-  type CardTone,
-  type GraphEdge,
-  activeMs,
-  cardTone,
-  graphEdges,
-  storyChain,
-  storySteps,
-  timelineRow,
-} from '../epic-view';
+import { type CardTone, type GraphEdge, cardTone, graphEdges, storyChain, storySteps } from '../epic-view';
+import { activeMs, stateRow } from '../timeline';
 import { cost, duration } from '../format';
 import StateBadge from './StateBadge.vue';
 import StoryLink from './StoryLink.vue';
@@ -49,7 +41,7 @@ const TONE: Record<CardTone, { icon: string; iconClass: string; card: string }> 
 const tone = (s: EpicStoryDto) => TONE[cardTone(s)];
 
 const spent = (s: EpicStoryDto) => {
-  const ms = activeMs(timelineRow(s.key, s.history, false, now.value));
+  const ms = activeMs(stateRow(s.key, s.history, false, now.value));
   return ms === null ? null : duration(ms);
 };
 

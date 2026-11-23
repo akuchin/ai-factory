@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import {
   CANCELLABLE_STATES,
   LEGACY_PIPELINE,
+  NEEDS_PERSON_STATES,
   ERROR_SHOWN_STATES,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
@@ -26,12 +27,23 @@ import ProblemPanel from '../components/ProblemPanel.vue';
 import PrReviewPanel from '../components/PrReviewPanel.vue';
 import EpicPanel from '../components/EpicPanel.vue';
 import RunList from '../components/RunList.vue';
+import TaskTimeline from '../components/TaskTimeline.vue';
+import { readStored, writeStored } from '../storage';
 
 const props = defineProps<{ id: number }>();
 
 const route = useRoute();
 const router = useRouter();
 const task = ref<TaskDetailDto | null>(null);
+const showTimeline = computed(
+  () =>
+    !!task.value &&
+    !task.value.epic &&
+    (task.value.runs.length > 1 || task.value.history.some((e) => NEEDS_PERSON_STATES.includes(e.state))),
+);
+const TIMELINE_KEY = 'task.timeline';
+const timelineOpen = ref(readStored(TIMELINE_KEY) === 'open');
+watch(timelineOpen, (open) => writeStored(TIMELINE_KEY, open ? 'open' : 'closed'));
 const { busy, error, run, load } = useAsyncAction();
 const liveUsage = ref<Usage | null>(null);
 const temporalLink = ref<string | null>(null);
@@ -279,6 +291,25 @@ const wallMs = computed(() => {
             :task="task"
             @changed="refresh"
           />
+          <UCollapsible
+            v-if="showTimeline"
+            v-model:open="timelineOpen"
+            class="border border-default bg-default px-4 py-3 github:rounded-md"
+          >
+            <UButton
+              color="neutral"
+              variant="link"
+              icon="i-lucide-chart-gantt"
+              trailing-icon="i-lucide-chevron-down"
+              class="group p-0 font-semibold text-default"
+              :ui="{ trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform' }"
+            >
+              Timeline <span class="text-xs font-normal text-muted">where the time went</span>
+            </UButton>
+            <template #content>
+              <div class="mt-2"><TaskTimeline :task="task" /></div>
+            </template>
+          </UCollapsible>
           <UCollapsible v-if="task.pipeline" class="border border-default bg-default px-4 py-3 github:rounded-md">
             <UButton
               color="neutral"

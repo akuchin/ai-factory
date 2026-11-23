@@ -111,7 +111,6 @@ export interface StateLogEntryDto {
 }
 
 export interface EpicDto {
-  history: StateLogEntryDto[];
   plan: EpicPlan | null;
   planVersion: number | null;
   branch: string | null;

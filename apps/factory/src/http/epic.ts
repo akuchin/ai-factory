@@ -29,9 +29,8 @@ export async function epicDetail(
   const tasks = (await store.listStories(task.id)).filter((t) => canView(t.repo));
   const byKey = new Map(tasks.map((t) => [t.storyKey, t]));
   const inPlan = new Set(plan?.stories.map((s) => s.key) ?? []);
-  const log = await store.stateLog([task.id, ...tasks.map((t) => t.id)]);
+  const log = await store.stateLog(tasks.map((t) => t.id));
   return {
-    history: log.get(task.id) ?? [],
     plan,
     planVersion: approvedSpec?.version ?? null,
     branch: plan ? epicBranchFor(task.issueNumber) : null,

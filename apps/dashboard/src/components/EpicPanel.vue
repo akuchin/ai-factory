@@ -120,7 +120,7 @@ async function send() {
           story changes a common area. Hover a card to see its chain. Hover a story key to see its areas.
         </p>
       </template>
-      <EpicTimeline v-else :epic="epic" />
+      <EpicTimeline v-else :epic="epic" :history="task.history" />
       <UTable
         :data="epic.stories"
         :columns="storyColumns"

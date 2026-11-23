@@ -1,4 +1,4 @@
-import type { EpicDto, EpicPlan, EpicStory, StoryRefDto } from './epic';
+import type { EpicDto, EpicPlan, EpicStory, StateLogEntryDto, StoryRefDto } from './epic';
 import type { Finding, Usage } from './events';
 import type { Pipeline, StepRole } from './pipeline';
 import type {
@@ -164,6 +164,7 @@ export interface TaskDetailDto extends TaskDto {
   prRounds: PrRoundDto[];
   epic: EpicDto | null;
   story: (StoryRefDto & { plan: EpicStory }) | null;
+  history: StateLogEntryDto[];
 }
 
 export interface PrRoundDto {

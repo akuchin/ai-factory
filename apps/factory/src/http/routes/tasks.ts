@@ -66,6 +66,7 @@ function registerReads(
         prRounds,
         epic,
         story,
+        log,
       ] = await Promise.all([
         store.listTaskRepos(task.id),
         store.listRuns(task.id),
@@ -79,6 +80,7 @@ function registerReads(
         store.listPrRounds(task.id),
         epicDetail(store, task, visible(user)),
         storyDetail(store, task, visible(user)),
+        store.stateLog([task.id]),
       ]);
       const isMine = (identity: { providerId: string; sub: string } | null, author: string) => {
         if (identity) return sameUser(user, identity);
@@ -99,6 +101,7 @@ function registerReads(
         prRounds,
         epic,
         story,
+        history: log.get(task.id) ?? [],
       };
       return detail;
     }),

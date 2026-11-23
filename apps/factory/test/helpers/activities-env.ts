@@ -183,6 +183,7 @@ function memoryStore(
     setPushedSha: async (_id, repo, sha) => void pushed.set(repo ?? '', sha),
     listPrReviews: async () => prReviews,
     listPrRounds: async () => prRounds,
+    stateLog: async () => new Map(),
     prRoundInfo: async (_id, prRound) => {
       const r = prRounds.find((x) => x.prRound === prRound);
       return { override: r?.override ?? null, route: r?.route ?? null };
