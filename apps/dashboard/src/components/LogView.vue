@@ -135,18 +135,14 @@ function kind(e: RunEvent): string {
     <span class="text-muted">{{ events.length + hidden }} events</span>
     <UButton
       class="ml-auto"
-      size="sm"
-      color="neutral"
-      variant="outline"
-      :icon="open ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
-      :label="open ? 'Close log' : 'Open log'"
-      @click="open = !open"
+      color="primary"
+      variant="solid"
+      icon="i-lucide-scroll-text"
+      label="Open log"
+      @click="open = true"
     />
   </div>
-  <div
-    v-show="open"
-    class="logbox absolute inset-y-0 right-full flex w-[calc(100vw-100%)] flex-col border-e border-black/40 max-sm:right-0 max-sm:w-full"
-  >
+  <div v-show="open" class="logbox absolute inset-y-0 right-0 z-10 flex w-screen flex-col">
     <div class="flex items-center gap-3 px-3 py-2.5">
       <span class="font-semibold">Log</span>
       <span class="text-(--log-muted)">{{ events.length + hidden }} events</span>
