@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, watch } from 'vue';
+import { ref, shallowRef, watch } from 'vue';
 import type { RunDto, Usage } from '@ai-factory/shared';
 import { cost } from '../format';
 import StateBadge from './StateBadge.vue';
@@ -11,22 +11,31 @@ const props = defineProps<{ run: RunDto | null }>();
 const emit = defineEmits<{ close: []; usage: [Usage] }>();
 
 const shown = shallowRef(props.run);
+const logOpen = ref(false);
 watch(
   () => props.run,
   (r) => {
     if (r) shown.value = r;
+    else logOpen.value = false;
   },
 );
+
+function closeLogFirst(e: KeyboardEvent) {
+  if (!logOpen.value) return;
+  e.preventDefault();
+  logOpen.value = false;
+}
 </script>
 
 <template>
   <USlideover
     :open="!!run"
     side="right"
+    :content="{ onEscapeKeyDown: closeLogFirst }"
     :ui="{
       content: 'sm:max-w-[820px]',
       wrapper: 'min-w-0 flex-1 pe-8',
-      body: 'flex min-h-0 flex-col gap-2.5 overflow-hidden p-4 sm:p-4',
+      body: 'flex min-h-0 flex-col gap-2.5 overflow-auto p-4 sm:p-4',
     }"
     @update:open="(open) => !open && emit('close')"
   >
@@ -35,7 +44,7 @@ watch(
         icon="i-lucide-x"
         color="neutral"
         variant="ghost"
-        aria-label="Close the log"
+        aria-label="Close the run"
         class="absolute end-4 top-4"
       />
     </template>
@@ -54,21 +63,12 @@ watch(
     </template>
     <template #body>
       <template v-if="shown">
+        <LogView :key="shown.id" v-model:open="logOpen" :run-id="shown.id" @usage="(u) => emit('usage', u)" />
         <p v-if="shown.summary" class="text-xs">{{ shown.summary }}</p>
-        <UCollapsible v-if="shown.evidence" class="max-h-[40vh] shrink-0 overflow-auto">
-          <UButton
-            color="neutral"
-            variant="link"
-            trailing-icon="i-lucide-chevron-down"
-            label="Evidence of this run"
-            class="group p-0 font-semibold text-default"
-            :ui="{ trailingIcon: 'group-data-[state=open]:rotate-180 transition-transform' }"
-          />
-          <template #content>
-            <MarkdownBlock :text="shown.evidence" />
-          </template>
-        </UCollapsible>
-        <LogView :key="shown.id" fill :run-id="shown.id" @usage="(u) => emit('usage', u)" />
+        <section v-if="shown.evidence">
+          <h3 class="font-semibold">Evidence of this run</h3>
+          <MarkdownBlock :text="shown.evidence" />
+        </section>
       </template>
     </template>
   </USlideover>

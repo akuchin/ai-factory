@@ -5,8 +5,9 @@ import { cost, duration, time, tokens } from '../format';
 import { appendEvent } from '../log';
 import { checkSession } from '../api';
 
-const props = defineProps<{ runId: string; fill?: boolean }>();
+const props = defineProps<{ runId: string }>();
 const emit = defineEmits<{ usage: [Usage] }>();
+const open = defineModel<boolean>('open', { default: false });
 
 const events = shallowRef<RunEvent[]>([]);
 const hidden = ref(0);
@@ -67,6 +68,9 @@ function connect(runId: string) {
 }
 
 watch(() => props.runId, connect, { immediate: true });
+watch(open, (isOpen) => {
+  if (isOpen && follow.value) void nextTick().then(() => box.value?.scrollTo({ top: box.value.scrollHeight }));
+});
 onBeforeUnmount(() => {
   source?.close();
   stopFlush();
@@ -123,21 +127,41 @@ function kind(e: RunEvent): string {
 </script>
 
 <template>
-  <div class="flex flex-col gap-2" :class="{ 'min-h-0 flex-1': fill }">
-    <div class="flex items-center gap-3">
-      <UBadge :color="STATUS_COLOR[status]" variant="subtle">
-        <span class="size-1.5 rounded-full bg-current" :class="{ 'animate-pulse': status === 'live' }"></span>
-        {{ status }}
-      </UBadge>
-      <span class="text-muted">{{ events.length + hidden }} events</span>
-      <UCheckbox v-model="follow" label="follow" class="ml-auto" :ui="{ label: 'text-muted font-normal' }" />
+  <div class="flex shrink-0 items-center gap-3">
+    <UBadge :color="STATUS_COLOR[status]" variant="subtle">
+      <span class="size-1.5 rounded-full bg-current" :class="{ 'animate-pulse': status === 'live' }"></span>
+      {{ status }}
+    </UBadge>
+    <span class="text-muted">{{ events.length + hidden }} events</span>
+    <UButton
+      class="ml-auto"
+      size="sm"
+      color="neutral"
+      variant="outline"
+      :icon="open ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
+      :label="open ? 'Close log' : 'Open log'"
+      @click="open = !open"
+    />
+  </div>
+  <div
+    v-show="open"
+    class="logbox absolute inset-y-0 right-full flex w-[calc(100vw-100%)] flex-col border-e border-black/40 max-sm:right-0 max-sm:w-full"
+  >
+    <div class="flex items-center gap-3 px-3 py-2.5">
+      <span class="font-semibold">Log</span>
+      <span class="text-(--log-muted)">{{ events.length + hidden }} events</span>
+      <UCheckbox v-model="follow" label="follow" class="ml-auto" :ui="{ label: 'text-(--log-muted) font-normal' }" />
+      <UButton
+        icon="i-lucide-x"
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        aria-label="Close the log"
+        class="text-(--log-text)"
+        @click="open = false"
+      />
     </div>
-    <div
-      ref="box"
-      class="logbox overflow-auto py-2.5 font-mono text-[12.5px]"
-      :class="fill ? 'min-h-0 flex-1' : 'h-[460px]'"
-      @scroll="onScroll"
-    >
+    <div ref="box" class="min-h-0 flex-1 overflow-auto pb-2.5 font-mono text-[12.5px]" @scroll="onScroll">
       <div v-if="hidden" class="line line-muted">{{ hidden }} earlier events are hidden.</div>
       <div v-if="events.length === 0" class="line line-muted">Waiting for events…</div>
       <div v-for="e in events" :key="e.seq" v-memo="[e.seq]" class="line" :class="kind(e)">
