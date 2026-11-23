@@ -20,6 +20,7 @@ function config(over: Partial<Config>): Config {
     dashboardDir: '/no/such/dir',
     publicUrl: PUBLIC,
     temporal: { uiUrl: 'http://t', namespace: 'default' },
+    translation: { languages: [] },
     repositories: [
       { repo: 'a/one', access: { viewers: ['reader'], approvers: ['lead'] } },
       { repo: 'a/two', access: { viewers: [], approvers: ['other'] } },

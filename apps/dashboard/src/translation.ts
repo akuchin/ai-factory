@@ -18,6 +18,6 @@ export function translated(text: string, translations: Translations | null): str
   return translations?.[textHash(text)] ?? text;
 }
 
-export function commentBody(c: Pick<SpecCommentDto, 'body' | 'bodyOriginal'>, lang: SpecLang): string {
-  return lang === 'en' ? c.body : (c.bodyOriginal ?? c.body);
+export function commentBody(c: Pick<SpecCommentDto, 'body' | 'bodyOriginal' | 'lang'>, lang: SpecLang): string {
+  return lang !== 'en' && c.lang === lang && c.bodyOriginal !== null ? c.bodyOriginal : c.body;
 }

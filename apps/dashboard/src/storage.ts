@@ -1,5 +1,3 @@
-import { TRANSLATION_LANGS, type TranslationLang } from '@ai-factory/shared';
-
 export function readStored(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -14,13 +12,13 @@ export function writeStored(key: string, value: string): void {
   } catch {}
 }
 
-export type SpecLang = 'en' | TranslationLang;
+export type SpecLang = string;
 
 const SPEC_LANG_KEY = 'spec-lang';
 
-export function readSpecLang(): SpecLang {
+export function readSpecLang(allowed: readonly string[]): SpecLang {
   const v = readStored(SPEC_LANG_KEY);
-  return (TRANSLATION_LANGS as readonly string[]).includes(v ?? '') ? (v as TranslationLang) : 'en';
+  return v !== null && allowed.includes(v) ? v : 'en';
 }
 
 export function writeSpecLang(lang: SpecLang): void {

@@ -21,6 +21,7 @@ describe('checkNewComment', () => {
         blockText: '',
         body: 'Scope is too wide.',
         bodyOriginal: null,
+        lang: null,
         translated: true,
       },
     });
@@ -122,6 +123,7 @@ describe('checkAnswers', () => {
         blockId: '',
         blockText: '',
         bodyOriginal: null,
+        lang: null,
         translated: true,
         body: 'Answer to the question "Which format?": YAML',
       },
@@ -130,6 +132,7 @@ describe('checkAnswers', () => {
         blockId: '',
         blockText: '',
         bodyOriginal: null,
+        lang: null,
         translated: true,
         body: 'Answer to the question "Keep the flag?": Only for old clients',
       },

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { type SpecTranslationDto, type TranslationLang, TRANSLATION_LANGS } from '@ai-factory/shared';
+import type { SpecTranslationDto } from '@ai-factory/shared';
+import { repoLanguages } from '../../config';
 import { AnswerQuestionsBody, ApproveSpecBody } from '../bodies';
 import { parseId } from '../params';
 import { translateVersion, versionItems } from '../../translation/service';
@@ -8,19 +9,24 @@ import { type RouteContext, sendResult } from './context';
 
 export function register(
   app: FastifyInstance,
-  ctx: Pick<RouteContext, 'store' | 'commands' | 'translator' | 'withTask' | 'badBody' | 'authorOf' | 'approvalOf'>,
+  ctx: Pick<
+    RouteContext,
+    'store' | 'commands' | 'holder' | 'translator' | 'withTask' | 'badBody' | 'authorOf' | 'approvalOf'
+  >,
 ): void {
-  const { store, commands, translator, withTask, badBody, authorOf, approvalOf } = ctx;
+  const { store, commands, holder, translator, withTask, badBody, authorOf, approvalOf } = ctx;
 
   app.get(
     '/api/tasks/:id/spec/:version/translation',
     withTask('view', async (task, req, reply): Promise<SpecTranslationDto | undefined> => {
       const { version: v, lang } = { ...(req.params as { version?: string }), ...(req.query as { lang?: string }) };
-      if (!(TRANSLATION_LANGS as readonly string[]).includes(lang ?? '')) {
-        reply.code(400).send({ error: `Use lang=${TRANSLATION_LANGS.join(' or ')}.` });
+      const allowed = repoLanguages(holder.current(), task.repo);
+      if (!lang || !allowed.includes(lang)) {
+        const error = allowed.length ? `Use lang=${allowed.join(' or ')}.` : 'This repository has no review languages.';
+        reply.code(400).send({ error });
         return;
       }
-      const l = lang as TranslationLang;
+      const l = lang;
       const version = parseId(v);
       const items = version === null ? null : await versionItems(store, task.id, version);
       if (version === null || !items) {

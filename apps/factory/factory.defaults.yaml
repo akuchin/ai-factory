@@ -197,8 +197,10 @@ reports:
   # The start of the period of the reports page when the URL has no "from". The same text forms as the "from" field.
   defaultFrom: -30 days
 
-# The translation of specs and replies to Russian. The simulated translator does not use these values.
+# The translation of specs and replies to the review languages. The simulated translator does not use level, glossary, and the limits.
 translation:
+  # The review languages besides English, as two-letter lowercase codes (for example [ru, it]). A repository can replace this list. Empty: only English.
+  languages: [ru]
   # The model level of the translator (docs/PIPELINE.md lists the levels).
   level: light
   # Terms that the translator keeps in English.

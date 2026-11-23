@@ -12,13 +12,14 @@ import { NONE_USER } from '../access';
 import { toTaskDto } from '../dto';
 import { epicDetail, storyDetail } from '../epic';
 import { FinishedTasksQuery, ResolveProblemBody } from '../bodies';
+import { repoLanguages } from '../../config';
 import { iso } from '../../util';
 import { requestUser } from '../auth';
 import { type RouteContext, sendResult } from './context';
 
 export function register(
   app: FastifyInstance,
-  ctx: Pick<RouteContext, 'store' | 'commands' | 'oidc' | 'withTask' | 'badBody' | 'sameUser' | 'visible'>,
+  ctx: Pick<RouteContext, 'store' | 'commands' | 'holder' | 'oidc' | 'withTask' | 'badBody' | 'sameUser' | 'visible'>,
 ): void {
   registerReads(app, ctx);
   registerActions(app, ctx);
@@ -26,9 +27,9 @@ export function register(
 
 function registerReads(
   app: FastifyInstance,
-  ctx: Pick<RouteContext, 'store' | 'oidc' | 'withTask' | 'badBody' | 'sameUser' | 'visible'>,
+  ctx: Pick<RouteContext, 'store' | 'holder' | 'oidc' | 'withTask' | 'badBody' | 'sameUser' | 'visible'>,
 ): void {
-  const { store, oidc, withTask, badBody, sameUser, visible } = ctx;
+  const { store, holder, oidc, withTask, badBody, sameUser, visible } = ctx;
 
   const visibleRepos = async (req: FastifyRequest) => (await store.taskRepos()).filter(visible(requestUser(req)));
 
@@ -90,6 +91,7 @@ function registerReads(
         checkpointVersion,
         spec,
         specVersions,
+        translationLangs: repoLanguages(holder.current(), task.repo),
         comments: comments.map(({ identity, ...c }) => ({ ...c, mine: isMine(identity, c.author) })),
         problems,
         ...extra,

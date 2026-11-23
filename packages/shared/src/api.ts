@@ -100,6 +100,7 @@ export interface SpecCommentDto {
   blockText: string;
   body: string;
   bodyOriginal: string | null;
+  lang: string | null;
   translated: boolean;
   author: string;
   state: SpecCommentState;
@@ -148,6 +149,7 @@ export interface TaskDetailDto extends TaskDto {
   spec: { version: number; content: string } | null;
   specVersions: SpecVersionDto[];
   comments: SpecCommentDto[];
+  translationLangs: string[];
   problems: SpecProblemDto[];
   pipeline: Pipeline | null;
   specChanges: number;
@@ -368,11 +370,13 @@ export interface NewCommentRequest {
   blockId: string;
   body: string;
   bodyOriginal?: string;
+  lang?: string;
   translated?: boolean;
 }
 
 export interface TranslateCommentRequest {
   text: string;
+  lang: string;
 }
 
 export interface TranslateCommentResponse {

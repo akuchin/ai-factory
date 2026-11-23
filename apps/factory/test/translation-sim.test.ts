@@ -34,6 +34,11 @@ describe('SimTranslator', () => {
     for (const [i, o] of out.entries()) expect(checkTranslation(items[i]!, o.text)).toBe(true);
   });
 
+  it('puts the code of the language before a block', async () => {
+    const out = await t.translateBlocks('it', [{ hash: 'a', kind: 'paragraph', text: 'One' }]);
+    expect(out).toEqual([{ hash: 'a', text: '[it] One' }]);
+  });
+
   it('puts the target language before a comment', async () => {
     expect(await t.translateComment('Привет', 'ru', 'en')).toBe('[en] Привет');
     expect(await t.translateComment('Hello', 'en', 'ru')).toBe('[ru] Hello');

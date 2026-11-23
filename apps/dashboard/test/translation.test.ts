@@ -56,14 +56,15 @@ describe('translated', () => {
 });
 
 describe('commentBody', () => {
-  it('shows the Russian original in the RU mode and the English body in the EN mode', () => {
-    const c = { body: 'Hello', bodyOriginal: 'Привет' };
+  it('shows the original only in the language of the comment', () => {
+    const c = { body: 'Hello', bodyOriginal: 'Привет', lang: 'ru' };
     expect(commentBody(c, 'ru')).toBe('Привет');
+    expect(commentBody(c, 'it')).toBe('Hello');
     expect(commentBody(c, 'en')).toBe('Hello');
   });
 
-  it('shows the body of an old comment in both modes', () => {
-    const c = { body: 'Old', bodyOriginal: null };
+  it('shows the body of a comment with no original in each mode', () => {
+    const c = { body: 'Old', bodyOriginal: null, lang: null };
     expect(commentBody(c, 'ru')).toBe('Old');
     expect(commentBody(c, 'en')).toBe('Old');
   });
