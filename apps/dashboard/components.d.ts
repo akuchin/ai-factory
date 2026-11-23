@@ -28,6 +28,7 @@ declare module 'vue' {
     UIcon: typeof import('./../../node_modules/.pnpm/@nuxt+ui@4.12.0_27b22256bd03ff4bceec83e7eb743d6c/node_modules/@nuxt/ui/dist/runtime/vue/components/Icon.vue')['default']
     UInput: typeof import('./../../node_modules/.pnpm/@nuxt+ui@4.12.0_27b22256bd03ff4bceec83e7eb743d6c/node_modules/@nuxt/ui/dist/runtime/components/Input.vue')['default']
     UKbd: typeof import('./../../node_modules/.pnpm/@nuxt+ui@4.12.0_27b22256bd03ff4bceec83e7eb743d6c/node_modules/@nuxt/ui/dist/runtime/components/Kbd.vue')['default']
+    ULink: typeof import('./../../node_modules/.pnpm/@nuxt+ui@4.12.0_27b22256bd03ff4bceec83e7eb743d6c/node_modules/@nuxt/ui/dist/runtime/vue/overrides/vue-router/Link.vue')['default']
     UModal: typeof import('./../../node_modules/.pnpm/@nuxt+ui@4.12.0_27b22256bd03ff4bceec83e7eb743d6c/node_modules/@nuxt/ui/dist/runtime/components/Modal.vue')['default']
     UNavigationMenu: typeof import('./../../node_modules/.pnpm/@nuxt+ui@4.12.0_27b22256bd03ff4bceec83e7eb743d6c/node_modules/@nuxt/ui/dist/runtime/components/NavigationMenu.vue')['default']
     UPagination: typeof import('./../../node_modules/.pnpm/@nuxt+ui@4.12.0_27b22256bd03ff4bceec83e7eb743d6c/node_modules/@nuxt/ui/dist/runtime/components/Pagination.vue')['default']
