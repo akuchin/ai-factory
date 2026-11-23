@@ -331,7 +331,7 @@ Date: 2026-11-21.
 - A script in `index.html` sets the class `dark` and the attribute `data-theme` on `<html>` before the first paint. Reason: the Vue code starts after the first paint, so a dark page flashed white.
 - Mermaid diagrams use the light or the dark theme of Mermaid by the color mode, and render again when the color mode changes. They do not use the colors of the dashboard theme.
 - The YAML editor on the Settings page takes its colors from the `--ui-*` tokens. Reason: the default colors of CodeMirror are for a white background, and dark blue keys were not legible in the dark theme.
-- The icons are Lucide, the icon set of Nuxt UI, as `i-lucide-*` names.
+- The icons are Lucide, the icon set of Nuxt UI, as `i-lucide-*` names. The brand icons of the agents are Simple Icons (`i-simple-icons-*`).
 - The top bar has the pages Board, Runners, Repositories and Reports (`UNavigationMenu`). A user menu on the right (`UDropdownMenu`) has the user name, Settings (only for an admin), Temporal, Theme and Sign out, as the user menu of the Akamai project. With no login (the mode `none` of `/api/me`), the menu has only Settings, Temporal and Theme.
 
 ### Dashboard components
@@ -343,7 +343,9 @@ Date: 2026-11-21.
 - A tooltip (`UTooltip`) is dark (`bg-inverted`) and has rounded corners of 4px. A long text wraps. The theme of the tooltip is in `vite.config.ts`, so all tooltips are the same.
 - A long help text with more than one sentence is a `UPopover` that opens on hover (`mode="hover"`), not a paragraph on the page. Example: "How to review" next to "Request changes" in the spec. Reason: the paragraph repeated the status line, which already says that the spec waits for a review.
 - A component has a scoped `<style>` only for what the classes cannot do: the rendered Markdown of a spec, the log, CodeMirror.
-- The icons of Nuxt UI come from `@iconify-json/lucide` into the bundle (`icon.clientBundle.scan`). Reason: with no local collection, Iconify loads the icons from its API at run time.
+- The icons of Nuxt UI come from `@iconify-json/lucide` and `@iconify-json/simple-icons` into the bundle (`icon.clientBundle.scan`). Reason: with no local collection, Iconify loads the icons from its API at run time.
+- The agent of a run is an icon with a tooltip (`AgentIcon.vue`) in the run card, the run history, the log drawer and the pipeline steps. The map from the agent ID to the icon is `apps/dashboard/src/agent.ts`: `claude-code` is the Claude logo, `copilot-cli` is the GitHub Copilot logo, `simulated` is a flask. An unknown agent is shown as text, so no agent is invisible. The log line "Run started" stays text. Reason: the run lines were long, and the agent was hard to see.
+- The icon scan reads `.ts` files too (`globInclude: ['**/*.{vue,ts}']`). Reason: the icon names are in `agent.ts`, and the default scan reads only `.vue` and some other files.
 - `experimental.componentDetection` is on: Tailwind generates the classes only for the Nuxt UI components that the code uses. Without it the CSS was 229 KB, with it 90 KB.
 - Only the Nuxt UI components are global (`components: { dirs: [] }`). The components of `src/components/` stay explicit imports.
 - The plugin writes `components.d.ts` and `auto-imports.d.ts` at a build or a dev start. They are in Git, so `vue-tsc` knows the Nuxt UI components without a build. Biome does not check them.

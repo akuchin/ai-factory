@@ -9,7 +9,8 @@ export default defineConfig({
     vue(),
     ui({
       // The icons go into the bundle, so the dashboard does not load them from the Iconify API at run time.
-      icon: { clientBundle: { scan: true } },
+      // The scan reads .ts files too: src/agent.ts has icon names.
+      icon: { clientBundle: { scan: { globInclude: ['**/*.{vue,ts}'] } } },
       // Only the Nuxt UI components are global. The components of src/ stay explicit imports.
       components: { dirs: [] },
       // Tailwind generates the classes only for the Nuxt UI components that the dashboard uses.

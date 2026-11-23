@@ -19,6 +19,7 @@ import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
 import { cost, duration, taskWorkMs, tokens } from '../format';
 import StateBadge from '../components/StateBadge.vue';
+import AgentIcon from '../components/AgentIcon.vue';
 import SpecReview from '../components/SpecReview.vue';
 import ProblemPanel from '../components/ProblemPanel.vue';
 import PrReviewPanel from '../components/PrReviewPanel.vue';
@@ -217,7 +218,7 @@ const wallMs = computed(() => {
                 <dt class="text-xs font-semibold text-muted">Step {{ s.name }}</dt>
                 <dd class="flex flex-wrap items-center gap-1.5">
                   <span
-                    >{{ s.agent }}<template v-if="s.model"> · model {{ s.model }}</template> ·
+                    ><AgentIcon :agent="s.agent" /><template v-if="s.model"> · model {{ s.model }}</template> ·
                     {{ Math.round(s.maxSeconds / 60) }} min · ${{ s.maxCostUsd }}</span
                   >
                   <UBadge v-if="s.instructions" color="primary" variant="subtle" label="own instructions" />

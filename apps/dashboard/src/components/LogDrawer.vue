@@ -3,6 +3,7 @@ import { shallowRef, watch } from 'vue';
 import type { RunDto, Usage } from '@ai-factory/shared';
 import { cost } from '../format';
 import StateBadge from './StateBadge.vue';
+import AgentIcon from './AgentIcon.vue';
 import LogView from './LogView.vue';
 import MarkdownBlock from './MarkdownBlock.vue';
 
@@ -46,7 +47,8 @@ watch(
     <template #description>
       <template v-if="shown"
         ><template v-if="shown.prRound">PR round {{ shown.prRound }} · </template>round {{ shown.round }} · attempt
-        {{ shown.attempt }} · {{ shown.runner ?? 'waiting' }} · {{ cost(shown.usage.costUsd) }} · {{ shown.agent
+        {{ shown.attempt }} · {{ shown.runner ?? 'waiting' }} · {{ cost(shown.usage.costUsd) }} ·
+        <AgentIcon :agent="shown.agent" />
         }}<template v-if="shown.model"> · {{ shown.model }}</template></template
       >
     </template>
