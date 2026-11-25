@@ -15,6 +15,7 @@ export function loginTarget(providers: LoginProvider[], returnTo: string): strin
 
 export function safePath(value: unknown): string {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
+  if (value === '/api' || value.startsWith('/api/')) return '/';
   return value;
 }
 

@@ -37,6 +37,7 @@ describe('safePath', () => {
     const { safePath } = await load();
     expect(safePath('/a?b=1')).toBe('/a?b=1');
     for (const v of ['//evil.com', 'https://x', '/\\evil', undefined]) expect(safePath(v)).toBe('/');
+    for (const v of ['/api/auth/login/a0?returnTo=%2F', '/api']) expect(safePath(v)).toBe('/');
   });
 });
 

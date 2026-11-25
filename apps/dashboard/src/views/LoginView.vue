@@ -34,7 +34,14 @@ onMounted(async () => {
         The factory has no login. <RouterLink to="/" class="text-primary hover:underline">Open the board.</RouterLink>
       </p>
       <div v-else class="flex flex-wrap gap-2">
-        <UButton v-for="p in providers" :key="p.id" :href="href(p.id)" :label="p.name" icon="i-lucide-log-in" />
+        <UButton
+          v-for="p in providers"
+          :key="p.id"
+          :href="href(p.id)"
+          external
+          :label="p.name"
+          icon="i-lucide-log-in"
+        />
       </div>
     </template>
   </UCard>
