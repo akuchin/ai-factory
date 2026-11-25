@@ -765,6 +765,7 @@ flowchart LR
 - All published ports use the address `127.0.0.1`. The factory listens on `0.0.0.0` inside its container. The port binding keeps the dashboard on the local address of the host.
 - The Temporal UI uses the port 8233. The dashboard uses the port 8080.
 - The factory does not keep a copy of the token values. Docker Compose passes the token variables from the shell to the factory. The file `compose.yaml` contains only the names of the variables.
+- `compose.yaml` passes only the variables that each installation can use: `FACTORY_SESSION_KEY`, the App `personal` of the README, the agent credentials, and the `AZURE_*` variables. The `tokenEnv` variables, the variables of other Apps, and the project secrets with the source `env` are in `compose.override.yaml`. Git ignores this file, and Docker Compose merges it over `compose.yaml`. `compose.override.example.yaml` is the template. The skills `repo-token` and `github-app` add their lines to `compose.override.yaml` and make it if it does not exist. Date: 2026-11-25. Reason: the repository becomes public, and the names of the variables told the repositories of the author.
 - The author sets the tokens with mise in a local file. Git ignores this file.
 - The factory starts one container for each agent run. This rule stays. Agents are not long-lived Compose services.
 - In stage 1 the simulated agent runs in the factory process. The Docker runner comes in stage 2. In stage 2, the factory uses the Docker socket of the host.
@@ -990,7 +991,7 @@ Date: 2026-11-16.
 - The skill `repo-token` (`.agents/skills/repo-token/`) makes the fine-grained token of a repository with fewer manual steps.
 - GitHub has no API that makes a fine-grained token. The skill opens the token form with values from the URL: the name, the description, the owner, the expiry, and Contents, Pull requests, and Issues with write access.
 - The URL cannot select the repository. The person selects it, clicks **Generate token**, and copies the token.
-- The script takes the token from the clipboard. It checks access to the repository and to no other repository. It writes the token in `mise.local.toml`, adds the variable to `compose.yaml`, checks `tokenEnv` in `factory.yaml`, and clears the clipboard. It never prints the token.
+- The script takes the token from the clipboard. It checks access to the repository and to no other repository. It writes the token in `mise.local.toml`, adds the variable to `compose.override.yaml`, checks `tokenEnv` in `factory.yaml`, and clears the clipboard. It never prints the token.
 
 ### Docker in a run
 
@@ -2084,7 +2085,7 @@ Date: 2026-11-19. Status: decision.
 - The factory, PostgreSQL, Temporal, and the Temporal UI move from the Mac of the author to one Hetzner Cloud server. The runners stay on Azure VMs.
 - The server type is CX23 (2 vCPU, 4 GB) or CX33 (4 vCPU, 8 GB), with Ubuntu 24.04. Reason: the agents do not run on this host. In idle mode, the services use approximately 1.5 to 2 GB.
 - `infra/hetzner-factory/cloud-init.yaml` prepares the server: the user `factory`, Docker with Compose, a swap file of 4 GB, `fail2ban`, and `unattended-upgrades`. A person makes the server in the Hetzner Console. No Terraform: there is only one server, and the server does not change.
-- The server has no clone of the repository. It has only `compose.yaml`, `factory.yaml`, `.env`, and `infra/migrate_data.sh`. The factory image comes from GHCR (see "Factory image in the registry").
+- The server has no clone of the repository. It has only `compose.yaml`, `compose.override.yaml`, `factory.yaml`, `.env`, and `infra/migrate_data.sh`. The factory image comes from GHCR (see "Factory image in the registry").
 - The swap file is for the peaks on CX23, for example `pg_dumpall` or many open workflows.
 - The server has no Azure managed identity. The factory logs in to Azure with the federated credential (see "Runners on demand"). The code does not change.
 - The runners accept SSH only from the IPv4 address of the server (`ssh_allowed_cidrs`).

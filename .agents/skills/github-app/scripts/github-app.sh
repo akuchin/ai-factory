@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#   github-app.sh save <pem-file> <app-id> [ID_ENV] [KEY_ENV]   saves the App ID and the key, adds them to compose.yaml
+#   github-app.sh save <pem-file> <app-id> [ID_ENV] [KEY_ENV]   saves the App ID and the key, adds them to compose.override.yaml
 #   github-app.sh check <owner/repo> [ID_ENV] [KEY_ENV]         checks the key, the installation, and a token
 #
 # The defaults are FACTORY_APP_ID and FACTORY_APP_KEY. The script never prints the key or a token.
@@ -7,7 +7,16 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 MISE="$ROOT/mise.local.toml"
-COMPOSE="$ROOT/compose.yaml"
+COMPOSE="$ROOT/compose.override.yaml"
+BASE_COMPOSE="$ROOT/compose.yaml"
+ensure_override() {
+  [ -f "$COMPOSE" ] && return
+  printf '%s\n' \
+    '# The variables of this installation. Git ignores this file. See compose.override.example.yaml.' \
+    'services:' '  factory:' '    environment:' \
+    '      # GitHub App variables. Add two lines for each App in github.apps of factory.yaml.' \
+    '      # Token variables. Add one line for each tokenEnv in factory.yaml.' >"$COMPOSE"
+}
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 cmd="${1:-}"
@@ -36,8 +45,9 @@ PY
   chmod 600 "$MISE"
   echo "saved:           $id_env and $key_env in mise.local.toml"
   for v in "$id_env" "$key_env"; do
-    if grep -q "^[[:space:]]*${v}:" "$COMPOSE"; then
-      echo "compose.yaml:    $v is already there"
+    ensure_override
+    if grep -q "^[[:space:]]*${v}:" "$COMPOSE" "$BASE_COMPOSE"; then
+      echo "compose files:   $v is already there"
     else
       ENV_NAME="$v" python3 - "$COMPOSE" <<'PY'
 import os, sys
@@ -48,7 +58,7 @@ indent = lines[i][: len(lines[i]) - len(lines[i].lstrip())]
 lines.insert(i + 1, f"{indent}{name}: ${{{name}:-}}")
 open(p, "w").write("\n".join(lines))
 PY
-      echo "compose.yaml:    added $v"
+      echo "compose.override.yaml: added $v"
     fi
   done
   echo "next:            remove $pem, then run: github-app.sh check <owner/repo> $id_env $key_env"

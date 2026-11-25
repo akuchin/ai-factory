@@ -1,6 +1,6 @@
 ---
 name: repo-token
-description: Make a fine-grained GitHub token for one repository of AI Factory (Contents, Pull requests, Issues - read and write) and connect it to the factory (mise.local.toml, compose.yaml, check of factory.yaml). Use when the user gives a GitHub repository and asks for a token, a PAT, access for the factory, or "add a repository to the factory".
+description: Make a fine-grained GitHub token for one repository of AI Factory (Contents, Pull requests, Issues - read and write) and connect it to the factory (mise.local.toml, compose.override.yaml, check of factory.yaml). Use when the user gives a GitHub repository and asks for a token, a PAT, access for the factory, or "add a repository to the factory".
 ---
 
 # Token for a factory repository
@@ -16,6 +16,7 @@ The user does only two things in the browser:
 2. **Generate token** → copy the token.
 
 The script takes the token from the clipboard, checks it, saves it, and clears the clipboard.
+It adds the variable to `compose.override.yaml`. Git ignores this file, and the script makes it if it does not exist.
 
 ## Steps
 

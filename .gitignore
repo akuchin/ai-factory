@@ -6,5 +6,7 @@ data/
 factory.yaml
 config/
 mise.local.toml
+compose.override.yaml
+.DS_Store
 *.log
 factory-data*.tar

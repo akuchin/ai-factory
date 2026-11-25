@@ -1,0 +1,11 @@
+# The variables of this installation. Docker Compose merges compose.override.yaml over compose.yaml.
+# Git ignores compose.override.yaml. Make it from this file: cp compose.override.example.yaml compose.override.yaml
+# Write only the names of the variables. The values come from your shell or from .env next to compose.yaml.
+# The skills repo-token and github-app add their lines to compose.override.yaml.
+services:
+  factory:
+    environment:
+      # GitHub App variables. Add two lines for each App in github.apps of factory.yaml.
+      # Token variables. Add one line for each tokenEnv in factory.yaml.
+      MY_REPO_GITHUB_TOKEN: ${MY_REPO_GITHUB_TOKEN:-}
+      # Project secrets with the source "env" in factory.yaml. Add one line for each one.

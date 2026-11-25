@@ -45,10 +45,20 @@ Use the Hetzner Firewall, not `ufw`. Docker writes its own iptables rules, and `
    docker login ghcr.io -u akuchin     # the password is the token
    ```
 
+   The factory pulls the private agent images with its own docker client (see "Private agent images" in the main README). Give it the same login. The first command must print 0: with a credential helper, the file does not contain the token.
+
+   ```sh
+   grep -c credsStore ~/.docker/config.json
+   mkdir -p ~/.ai-factory/docker && chmod 700 ~/.ai-factory/docker
+   cp ~/.docker/config.json ~/.ai-factory/docker/config.json && chmod 600 ~/.ai-factory/docker/config.json
+   ```
+
+   When the token expires, do the login and the copy again.
+
 4. Copy the files from your machine. On an existing server, move the file first: `cd ~/ai-factory && mkdir -p config && mv factory.yaml config/`. The factory does not start without `config/factory.yaml`. The server has no clone of the repository: `compose.yaml` has all scripts of PostgreSQL and Temporal inline, and the factory image comes from GHCR.
 
    ```sh
-   scp compose.yaml factory@<server-ip>:ai-factory/
+   scp compose.yaml compose.override.yaml factory@<server-ip>:ai-factory/
    scp config/factory.yaml factory@<server-ip>:ai-factory/config/
    scp infra/migrate_data.sh factory@<server-ip>:ai-factory/infra/
    scp ~/.ai-factory/ssh/* factory@<server-ip>:.ai-factory/ssh/
@@ -124,7 +134,7 @@ docker compose pull
 docker compose up -d --wait
 ```
 
-Copy `compose.yaml` again when it changes. Before a deploy, read "Deployment" in `docs/DECISIONS.md`: some versions need a finish of the active tasks first.
+Copy `compose.yaml` and `compose.override.yaml` again when they change. Before a deploy, read "Deployment" in `docs/DECISIONS.md`: some versions need a finish of the active tasks first.
 
 ## Notes
 

@@ -131,7 +131,7 @@ environments: {}
 # defaults.repository. Each repository sets one of the two: "app" (a name in github.apps) or "tokenEnv"
 # (a variable with a fine-grained token).
 # repositories:
-#   - repo: akuchin/dataz
+#   - repo: your-name/your-repo
 #     app: personal
 #     authors: any
 #     environment: node-pnpm
