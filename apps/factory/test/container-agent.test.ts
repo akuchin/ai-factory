@@ -3,7 +3,7 @@ import { ClaudeCodeAgent } from '../src/agent/claude-code';
 import { ZERO_USAGE } from '@ai-factory/shared';
 import type { ContainerAgentSettings } from '../src/agent/container-agent';
 import { FindingsFile } from '../src/agent/contract';
-import { secretsInstallScript, secretsRemoveScript } from '../src/agent/inputs';
+import { issueMarkdown, secretsInstallScript, secretsRemoveScript } from '../src/agent/inputs';
 import { AgentRunSession, makeLog } from '../src/agent/run-session';
 import { shQuote } from '../src/agent/shell';
 import { type AgentContext, type RepositoryInput, failedResult } from '../src/agent/types';
@@ -199,5 +199,19 @@ describe('the no-agent mode of a container agent', () => {
     expect(envs[prepare]?.FACTORY_STEP).toBe('sync');
     expect(joined.some((c) => c.includes('finish.sh'))).toBe(false);
     expect(joined.some((c) => c.includes('prompt.md'))).toBe(false);
+  });
+});
+
+describe('issueMarkdown', () => {
+  const issue = { repo: 'o/r', number: 1, title: 'T', body: 'B', url: 'u', readAt: '' };
+  const comment = { author: 'owner', body: 'Use X.', createdAt: '2026-11-25' };
+
+  it('tells the agent how many comments it does not get', () => {
+    expect(issueMarkdown({ ...issue, comments: [comment], hiddenComments: 2 })).toBe(
+      '# T\n\nIssue: u\n\nB\n\n## Comments\n\n### owner at 2026-11-25\n\nUse X.\n\n' +
+        '2 comments of users with no access to the repository are not shown.\n',
+    );
+    expect(issueMarkdown({ ...issue, comments: [], hiddenComments: 0 })).toBe('# T\n\nIssue: u\n\nB\n');
+    expect(issueMarkdown({ ...issue, comments: [comment] })).not.toContain('not shown');
   });
 });

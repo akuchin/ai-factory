@@ -6,6 +6,11 @@ export interface IssueRef {
   url: string;
 }
 
+export interface LabeledIssue extends IssueRef {
+  author: string;
+  trusted: boolean;
+}
+
 export interface GitAuthor {
   name: string;
   email: string;

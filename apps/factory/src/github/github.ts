@@ -1,6 +1,6 @@
 import { Octokit } from '@octokit/rest';
 import type { IssueSnapshot } from '../domain/issue';
-import type { IssueRef } from '../domain/task';
+import type { LabeledIssue } from '../domain/task';
 import { isFactoryBranch } from '../domain/branches';
 import { staleStatusLabels, statusLabelColor } from '../domain/status-labels';
 import { errorMessage, httpStatus } from '../util';
@@ -36,6 +36,11 @@ export function isGraphqlQuery(query: unknown): boolean {
 
 export const TRUSTED_ASSOCIATIONS: readonly string[] = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
+export function trustedAuthor(association: string, userType: string | undefined): boolean {
+  // why: a GitHub App writes as a Bot only on a repository where an admin installed it, so a Bot is not a stranger.
+  return TRUSTED_ASSOCIATIONS.includes(association) || userType === 'Bot';
+}
+
 export interface PrReview {
   id: number;
   state: string;
@@ -50,7 +55,7 @@ export interface ReviewThread {
   resolved: boolean;
   path: string | null;
   line: number | null;
-  comments: { id: number; author: string; association: string; body: string; reviewId: number | null }[];
+  comments: { id: number; author: string; association: string; bot: boolean; body: string; reviewId: number | null }[];
 }
 
 const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
@@ -63,7 +68,7 @@ const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
           line
           originalLine
           comments(first: 50) {
-            nodes { databaseId body authorAssociation author { login } pullRequestReview { databaseId } }
+            nodes { databaseId body authorAssociation author { __typename login } pullRequestReview { databaseId } }
           }
         }
       }
@@ -85,7 +90,7 @@ interface ThreadsAnswer {
               databaseId: number;
               body: string;
               authorAssociation: string;
-              author: { login: string } | null;
+              author: { __typename: string; login: string } | null;
               pullRequestReview: { databaseId: number } | null;
             }[];
           };
@@ -154,14 +159,22 @@ export class OctokitGitHubClient implements GitHubClient {
     return { owner, repo: name };
   }
 
-  async listLabeledIssues(r: RepoSettings): Promise<IssueRef[]> {
+  async listLabeledIssues(r: RepoSettings): Promise<LabeledIssue[]> {
     const items = await this.client(r).paginate(this.client(r).issues.listForRepo, {
       ...this.split(r.repo),
       state: 'open',
       labels: r.label,
       per_page: 100,
     });
-    return items.filter((i) => !i.pull_request).map((i) => ({ number: i.number, title: i.title, url: i.html_url }));
+    return items
+      .filter((i) => !i.pull_request)
+      .map((i) => ({
+        number: i.number,
+        title: i.title,
+        url: i.html_url,
+        author: i.user?.login ?? 'unknown',
+        trusted: trustedAuthor(i.author_association ?? 'NONE', i.user?.type),
+      }));
   }
 
   async labeledAt(r: RepoSettings, number: number, notAfter: Date): Promise<Date | null> {
@@ -217,6 +230,7 @@ export class OctokitGitHubClient implements GitHubClient {
         id: c.databaseId,
         author: c.author?.login ?? 'unknown',
         association: c.authorAssociation,
+        bot: c.author?.__typename === 'Bot',
         body: c.body,
         reviewId: c.pullRequestReview?.databaseId ?? null,
       })),
@@ -231,17 +245,19 @@ export class OctokitGitHubClient implements GitHubClient {
       issue_number: number,
       per_page: 100,
     });
+    const trusted = comments.filter((c) => trustedAuthor(c.author_association, c.user?.type));
     return {
       repo: r.repo,
       number,
       title: issue.title,
       body: issue.body ?? '',
       url: issue.html_url,
-      comments: comments.map((c) => ({
+      comments: trusted.map((c) => ({
         author: c.user?.login ?? 'unknown',
         body: c.body ?? '',
         createdAt: c.created_at,
       })),
+      hiddenComments: comments.length - trusted.length,
       readAt: new Date().toISOString(),
     };
   }

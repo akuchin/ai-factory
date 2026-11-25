@@ -5,5 +5,6 @@ export interface IssueSnapshot {
   body: string;
   url: string;
   comments: { author: string; body: string; createdAt: string }[];
+  hiddenComments?: number;
   readAt: string;
 }

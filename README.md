@@ -416,7 +416,7 @@ For the dashboard of a factory on a server, see "Dashboard access" in `infra/het
 
 ## Use
 
-1. Add the label `factory` to an issue in a repository from `factory.yaml`.
+1. Add the label `factory` to an issue in a repository from `factory.yaml`. The factory takes only an issue of an owner, a member, or a collaborator of the repository (or of a GitHub App), and gives the agent only their comments. See "Who can give a task" in `docs/DECISIONS.md`.
 2. The factory polls GitHub each 30 seconds. The task then shows on the board.
 3. Open the task to see the live log, the time, and the cost. The page also shows the spec, the task branch, and the PR.
 4. Use **Stop** to cancel the current run. Use **Retry** to start the step again from the last checkpoint.

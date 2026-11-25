@@ -34,8 +34,10 @@ export function secretsRemoveScript(paths: string[]): string {
 }
 
 export function issueMarkdown(issue: IssueSnapshot): string {
-  const comments = issue.comments.map((c) => `### ${c.author} at ${c.createdAt}\n\n${c.body}`).join('\n\n');
-  const commentsBlock = comments ? `\n## Comments\n\n${comments}\n` : '';
+  const parts = issue.comments.map((c) => `### ${c.author} at ${c.createdAt}\n\n${c.body}`);
+  if (issue.hiddenComments)
+    parts.push(`${issue.hiddenComments} comments of users with no access to the repository are not shown.`);
+  const commentsBlock = parts.length ? `\n## Comments\n\n${parts.join('\n\n')}\n` : '';
   return `# ${issue.title}\n\nIssue: ${issue.url}\n\n${issue.body}\n${commentsBlock}`;
 }
 

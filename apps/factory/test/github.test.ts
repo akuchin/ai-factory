@@ -108,3 +108,67 @@ describe('GitHubClient.pullRequestEnd', () => {
     });
   });
 });
+
+describe('GitHubClient trusted authors', () => {
+  const repo = { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'factory' } as never;
+  const user = (login: string, type = 'User') => ({ login, type });
+
+  async function client(api: Record<string, unknown>) {
+    const { OctokitGitHubClient: GitHubClient } = await import('../src/github/github');
+    const { GitHubTokens } = await import('../src/github/auth');
+    const gh = new GitHubClient(true, new GitHubTokens({}));
+    const octokit = { ...api, paginate: async (fn: () => Promise<unknown>) => fn() };
+    (gh as unknown as { client: () => unknown }).client = () => octokit;
+    return gh;
+  }
+
+  it('keeps only the issue comments of owners, members, collaborators, and Apps', async () => {
+    const comment = (login: string, association: string, type = 'User') => ({
+      user: user(login, type),
+      author_association: association,
+      body: `text of ${login}`,
+      created_at: '2026-11-25T10:00:00Z',
+    });
+    const gh = await client({
+      issues: {
+        get: async () => ({ data: { title: 'T', body: 'B', html_url: 'u' } }),
+        listComments: async () => [
+          comment('owner', 'OWNER'),
+          comment('member', 'MEMBER'),
+          comment('helper', 'COLLABORATOR'),
+          comment('stranger', 'NONE'),
+          comment('past', 'CONTRIBUTOR'),
+          comment('ak-ai-factory[bot]', 'NONE', 'Bot'),
+        ],
+      },
+    });
+    const issue = await gh.issueSnapshot(repo, 1);
+    expect(issue.comments.map((c) => c.author)).toEqual(['owner', 'member', 'helper', 'ak-ai-factory[bot]']);
+    expect(issue.hiddenComments).toBe(2);
+  });
+
+  it('marks a labeled issue of a person with no access as not trusted', async () => {
+    const issue = (number: number, login: string, association: string, type = 'User') => ({
+      number,
+      title: `#${number}`,
+      html_url: `u${number}`,
+      user: user(login, type),
+      author_association: association,
+    });
+    const gh = await client({
+      issues: {
+        listForRepo: async () => [
+          issue(1, 'owner', 'OWNER'),
+          issue(2, 'stranger', 'NONE'),
+          issue(3, 'ak-ai-factory[bot]', 'NONE', 'Bot'),
+          { ...issue(4, 'owner', 'OWNER'), pull_request: {} },
+        ],
+      },
+    });
+    expect(await gh.listLabeledIssues(repo)).toEqual([
+      { number: 1, title: '#1', url: 'u1', author: 'owner', trusted: true },
+      { number: 2, title: '#2', url: 'u2', author: 'stranger', trusted: false },
+      { number: 3, title: '#3', url: 'u3', author: 'ak-ai-factory[bot]', trusted: true },
+    ]);
+  });
+});

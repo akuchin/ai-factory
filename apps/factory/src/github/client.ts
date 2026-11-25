@@ -1,6 +1,6 @@
 import type { GitHubAuth } from './auth';
 import type { IssueSnapshot } from '../domain/issue';
-import type { IssueRef } from '../domain/task';
+import type { LabeledIssue } from '../domain/task';
 import type { PrReview, PullRequestEnd, RepoSettings, ReviewThread } from './github';
 
 export type Probe<T> = { ok: true; value: T } | { ok: false; status: number | undefined; message: string };
@@ -11,7 +11,7 @@ export interface GitHubClient {
   readonly write: boolean;
   withWrite(write: boolean): GitHubClient;
 
-  listLabeledIssues(r: RepoSettings): Promise<IssueRef[]>;
+  listLabeledIssues(r: RepoSettings): Promise<LabeledIssue[]>;
   labeledAt(r: RepoSettings, number: number, notAfter: Date): Promise<Date | null>;
   pullRequestEnd(r: RepoSettings, number: number): Promise<PullRequestEnd>;
   listReviews(r: RepoSettings, number: number): Promise<PrReview[]>;

@@ -20,11 +20,14 @@ import { errorMessage, log } from './util';
 
 const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${issue}`;
 
+export const ISSUE_REFUSAL = 'AI Factory: the factory does not take this issue.';
+
 export class Poller {
   private stopTimer: (() => void) | null = null;
   private running = false;
   private readonly noWorkflow = new Set<number>();
   private readonly untrusted = new Set<number>();
+  private readonly refused = new Set<string>();
   private readonly conflictSignaled = new Set<number>();
 
   constructor(
@@ -75,7 +78,11 @@ export class Poller {
       repo.repo,
       issues.map((i) => i.number),
     );
-    for (const issue of issues) {
+    for (const { author, trusted, ...issue } of issues) {
+      if (!trusted) {
+        await this.refuseIssue(repo, issue.number, author);
+        continue;
+      }
       const workflowId = workflowIdFor(repo.repo, issue.number);
       const task = await this.store.ensureTask(repo.repo, issue, workflowId, 'task');
       if (!task.labeledAt) await this.readLabelTime(repo, issue.number, task);
@@ -96,6 +103,29 @@ export class Poller {
         if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
       }
       await this.store.markWorkflowStarted(task.id);
+    }
+  }
+
+  private async refuseIssue(repo: Config['repositories'][number], number: number, author: string): Promise<void> {
+    const key = `${repo.repo}#${number}`;
+    if (this.refused.has(key)) return;
+    this.refused.add(key);
+    log(
+      'poller',
+      `${key}: the factory does not take the issue of ${author}. It takes only issues of ${TRUSTED_ASSOCIATIONS.join(', ')}.`,
+    );
+    if (!this.github.write) return;
+    try {
+      const issue = await this.github.issueSnapshot(repo, number);
+      if (issue.comments.some((c) => c.body.startsWith(ISSUE_REFUSAL))) return;
+      await this.github.comment(
+        repo,
+        number,
+        `${ISSUE_REFUSAL} The author \`${author}\` is not an owner, a member, or a collaborator of the repository. ` +
+          'A person with access can write the task in a new issue and add the label to it.',
+      );
+    } catch (err) {
+      log('poller', `${key}: cannot write the refusal comment: ${errorMessage(err)}`);
     }
   }
 

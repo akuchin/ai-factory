@@ -25,7 +25,7 @@ export function roundFromThreads(reviews: NewPrRound['reviews'], threads: Review
   return threads.flatMap((t) => {
     const [first, ...rest] = t.comments;
     if (t.resolved || !first || !trusted(first)) return [];
-    const replies = rest.filter((c) => trusted(c) || c.body.startsWith(FACTORY_PREFIX));
+    const replies = rest.filter((c) => trusted(c) || (c.bot && c.body.startsWith(FACTORY_PREFIX)));
     const body = replies.length
       ? `${first.body}\n\nReplies in the thread:\n${replies.map((c) => `- ${c.author}: ${c.body.replace(/\s+/g, ' ').trim()}`).join('\n')}`
       : first.body;

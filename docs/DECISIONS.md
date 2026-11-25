@@ -1438,7 +1438,18 @@ stateDiagram-v2
 ### Who can start a PR round
 
 - The factory takes a review only from a person with `author_association` `OWNER`, `MEMBER`, or `COLLABORATOR`. In a public repository anybody can write a review, and the text goes to an agent (prompt injection). The log tells about an ignored review one time.
-- In a thread, the factory takes the first comment only from a trusted person. It takes the replies of trusted people and its own replies (they start with "AI Factory:").
+- In a thread, the factory takes the first comment only from a trusted person. It takes the replies of trusted people and its own replies: they start with "AI Factory:", and the author is a Bot. Since 2026-11-25 the author must be a Bot (`author.__typename` in GraphQL). Reason: each person can start a reply with "AI Factory:".
+
+### Who can give a task
+
+Date: 2026-11-25. Reason: the repository becomes public, and the factory develops it. The text of an issue goes to an agent, and the agent has the Claude token, the project secrets, and open internet access.
+
+- A trusted author is a person with `author_association` `OWNER`, `MEMBER`, or `COLLABORATOR`, or a Bot (`user.type`). A GitHub App writes as a Bot only on a repository where an admin installed it. The factory issues of `sim:seed` have a Bot author. The rule is `trustedAuthor()` in `apps/factory/src/github/github.ts`.
+- The factory takes a labeled issue only from a trusted author. Only the author and people with write access can change the text of an issue. Thus the text that the agent reads comes from trusted people also after the label.
+- An issue of another author gets no task. The log tells it one time for each start of the factory. With `github.write: true`, the factory writes one comment that starts with "AI Factory: the factory does not take this issue." Before it writes, it reads the comments, so a restart writes no second comment. To give the task, a trusted person writes it in a new issue.
+- A task that started before this change continues.
+- The issue snapshot of each agent step keeps only the comments of trusted authors. `/work/in/issue.md` tells the number of the other comments, so the agent knows that the issue has more comments.
+- Not protected: text that a trusted person copies from another place, and text in the repository or on a web page that the agent reads. A limit of the network of the agent containers is a separate task.
 
 ### Input of a PR round
 
