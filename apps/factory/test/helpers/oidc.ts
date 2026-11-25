@@ -15,6 +15,7 @@ export const provider = (id: string, issuer: string, extra = {}) => ({
   name: `Provider ${id}`,
   issuer,
   clientId: 'factory',
+  flow: 'code' as const,
   clientSecretEnv: 'X',
   rolesClaims: ['roles'],
   ...extra,

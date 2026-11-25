@@ -1,3 +1,7 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { OAuth2Server } from 'oauth2-mock-server';
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
@@ -429,5 +433,232 @@ describe('auth', () => {
     await expect(
       build({ sessionKey: KEY, authProviders: [provider('kc', 'http://localhost:1/realms/f')] as never }),
     ).rejects.toThrow(/provider "kc" \(http:\/\/localhost:1\/realms\/f\)/);
+  });
+});
+
+describe('id-token flow', () => {
+  const ISSUER = 'https://kc.vpn.test/realms/f';
+  const AUTH = `${ISSUER}/protocol/openid-connect/auth`;
+  const apps: App[] = [];
+  let dir: string;
+  let jwksPath: string;
+  let privateKey: CryptoKey;
+  const fetchSpy = vi.fn(() => {
+    throw new Error('The factory made an HTTP request.');
+  });
+
+  const idProvider = (over = {}) => ({
+    id: 'kc',
+    name: 'Company SSO',
+    issuer: ISSUER,
+    clientId: 'factory',
+    flow: 'id-token' as const,
+    authorizationEndpoint: AUTH,
+    jwksFile: 'jwks.json',
+    rolesClaims: [['resource_access', 'factory', 'roles']],
+    ...over,
+  });
+
+  beforeAll(async () => {
+    const pair = await generateKeyPair('RS256');
+    privateKey = pair.privateKey;
+    dir = mkdtempSync(join(tmpdir(), 'factory-jwks-'));
+    jwksPath = join(dir, 'jwks.json');
+    writeFileSync(
+      jwksPath,
+      JSON.stringify({ keys: [{ ...(await exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' }] }),
+    );
+    process.env.FACTORY_CONFIG = join(dir, 'factory.yaml');
+    vi.stubGlobal('fetch', fetchSpy);
+  });
+  afterAll(() => {
+    vi.unstubAllGlobals();
+    delete process.env.FACTORY_CONFIG;
+  });
+  afterEach(async () => {
+    for (const a of apps.splice(0)) await a.close();
+  });
+
+  async function app(over: Partial<Config> = {}) {
+    const a = await build({
+      sessionKey: KEY,
+      authProviders: [idProvider()],
+      ...over,
+    } as Partial<Config>);
+    apps.push(a);
+    return a;
+  }
+
+  async function start(a: App, returnTo = '/tasks/3') {
+    const res = await a.inject({ url: `/api/auth/login/kc?returnTo=${encodeURIComponent(returnTo)}` });
+    const u = new URL(res.headers.location as string);
+    return {
+      res,
+      u,
+      cookie: cookieOf(res)?.value ?? '',
+      state: u.searchParams.get('state') as string,
+      nonce: u.searchParams.get('nonce') as string,
+    };
+  }
+
+  const sign = (claims: Record<string, unknown>, o: { key?: CryptoKey; kid?: string; exp?: string | number } = {}) =>
+    new SignJWT({ name: 'Ann', email: 'ann@example.com', resource_access: { factory: { roles: ['lead'] } }, ...claims })
+      .setProtectedHeader({ alg: 'RS256', kid: o.kid ?? 'k1' })
+      .setIssuer((claims.iss as string | undefined) ?? ISSUER)
+      .setAudience((claims.aud as string | string[] | undefined) ?? 'factory')
+      .setSubject('u1')
+      .setIssuedAt()
+      .setExpirationTime(o.exp ?? '5m')
+      .sign(o.key ?? privateKey);
+
+  const post = (a: App, cookie: string, idToken: string, state: string, headers: Record<string, string> = origin) =>
+    a.inject({
+      method: 'POST',
+      url: '/api/auth/token/kc',
+      headers,
+      cookies: { factory_session: cookie },
+      payload: { idToken, state },
+    });
+  const origin = { origin: PUBLIC };
+
+  it('starts with no request to the provider and lists it (R7, R9, R18)', async () => {
+    const a = await app();
+    expect((await a.inject({ url: '/api/auth/providers' })).json()).toEqual([{ id: 'kc', name: 'Company SSO' }]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('redirects to the authorization endpoint with the id_token parameters (R10)', async () => {
+    const { res, u } = await start(await app());
+    expect(res.statusCode).toBe(302);
+    expect(u.origin + u.pathname).toBe(AUTH);
+    expect(Object.fromEntries(u.searchParams)).toMatchObject({
+      response_type: 'id_token',
+      response_mode: 'fragment',
+      scope: 'openid profile email',
+      client_id: 'factory',
+      redirect_uri: `${PUBLIC}/api/auth/callback/kc`,
+    });
+    expect(u.searchParams.get('state')).toBeTruthy();
+    expect(u.searchParams.get('nonce')).toBeTruthy();
+    expect(u.searchParams.has('code_challenge')).toBe(false);
+  });
+
+  it('gives the same static page for each callback request (R11)', async () => {
+    const a = await app();
+    const one = await a.inject({ url: '/api/auth/callback/kc?x=1' });
+    const two = await a.inject({ url: '/api/auth/callback/kc?error=<script>&state=2' });
+    expect(one.statusCode).toBe(200);
+    expect(one.headers['content-type']).toMatch(/^text\/html/);
+    expect(one.headers['cache-control']).toBe('no-store');
+    expect(one.body).toBe(two.body);
+    expect(one.body).toContain('history.replaceState');
+  });
+
+  it('logs in with a correct token (R16, R17)', async () => {
+    const a = await app();
+    const { cookie, state, nonce } = await start(a);
+    const res = await post(a, cookie, await sign({ nonce }), state);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ returnTo: '/tasks/3' });
+    const session = cookieOf(res)?.value ?? '';
+    const who = (await a.inject({ url: '/api/me', cookies: { factory_session: session } })).json();
+    expect(who.user).toEqual({ providerId: 'kc', name: 'Ann', email: 'ann@example.com' });
+    expect(who.repos).toEqual({ 'a/one': 'approver' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  const wrong: [string, (nonce: string) => Promise<string>, string?, RegExp?][] = [
+    [
+      'a wrong signature',
+      async (nonce) => sign({ nonce }, { key: (await generateKeyPair('RS256')).privateKey }),
+      undefined,
+      /signature/,
+    ],
+    [
+      'an unknown kid',
+      (nonce) => sign({ nonce }, { kid: 'other' }),
+      undefined,
+      /not in the JWKS file.*Update the file\./,
+    ],
+    ['another iss', (nonce) => sign({ nonce, iss: 'https://evil.test' })],
+    ['another aud', (nonce) => sign({ nonce, aud: 'other' })],
+    ['two aud values and no azp', (nonce) => sign({ nonce, aud: ['factory', 'other'] })],
+    ['an expired token', (nonce) => sign({ nonce }, { exp: Math.floor(Date.now() / 1000) - 600 })],
+    ['a wrong nonce', () => sign({ nonce: 'wrong' })],
+    ['a wrong state', (nonce) => sign({ nonce }), 'wrong'],
+  ];
+  it.each(wrong)('refuses %s with 400 (R13, R14, R15)', async (_name, make, state, reason) => {
+    const a = await app();
+    const login = await start(a);
+    const res = await post(a, login.cookie, await make(login.nonce), state ?? login.state);
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toEqual(expect.any(String));
+    if (reason) expect(res.json().error).toMatch(reason);
+    expect(cookieOf(res)?.value ?? '').not.toContain('user');
+  });
+
+  it('accepts two aud values with azp (R14)', async () => {
+    const a = await app();
+    const { cookie, state, nonce } = await start(a);
+    const res = await post(a, cookie, await sign({ nonce, aud: ['factory', 'other'], azp: 'factory' }), state);
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('refuses a POST with no login in the session and a second POST (R13)', async () => {
+    const a = await app();
+    expect((await post(a, '', await sign({ nonce: 'n' }), 's')).statusCode).toBe(400);
+    const { cookie, state, nonce } = await start(a);
+    const token = await sign({ nonce });
+    const first = await post(a, cookie, token, state);
+    expect(first.statusCode).toBe(200);
+    const again = await post(a, cookieOf(first)?.value ?? cookie, token, state);
+    expect(again.statusCode).toBe(400);
+  });
+
+  it('gives 403 for another Origin (R19)', async () => {
+    const a = await app();
+    const { cookie, state, nonce } = await start(a);
+    const res = await post(a, cookie, await sign({ nonce }), state, { origin: 'http://evil.test' });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('gives 404 for a code provider and an unknown provider (R12)', async () => {
+    const server = await startServer();
+    vi.unstubAllGlobals();
+    process.env.X = 'secret';
+    try {
+      const a = await app({
+        authProviders: [idProvider(), provider('code', server.issuer.url as string)] as Config['authProviders'],
+      });
+      for (const id of ['code', 'nope']) {
+        const res = await a.inject({
+          method: 'POST',
+          url: `/api/auth/token/${id}`,
+          headers: origin,
+          payload: { idToken: 'x', state: 'y' },
+        });
+        expect(res.statusCode).toBe(404);
+      }
+    } finally {
+      vi.stubGlobal('fetch', fetchSpy);
+      await server.stop();
+    }
+  });
+
+  it('stops the start for a bad JWKS file (R8)', async () => {
+    const files: [string, string | null][] = [
+      ['missing.json', null],
+      ['text.json', 'not json'],
+      ['empty.json', '{"keys": []}'],
+      ['enc.json', '{"keys": [{"kty": "oct", "use": "enc"}]}'],
+    ];
+    for (const [name, content] of files) {
+      if (content !== null) writeFileSync(join(dir, name), content);
+      const err = await app({ authProviders: [idProvider({ jwksFile: name })] as Config['authProviders'] }).catch(
+        (e: Error) => e,
+      );
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toContain(`Cannot read the JWKS file of the provider "kc" (${join(dir, name)})`);
+    }
   });
 });

@@ -68,7 +68,7 @@ export function authErrors(
   const dupProvider = providerIds.find((id, i) => providerIds.indexOf(id) !== i);
   if (dupProvider) fail('authProviders', `two authProviders have the id "${dupProvider}".`);
   data.authProviders.forEach((p, i) => {
-    if (!env[p.clientSecretEnv])
+    if (p.flow === 'code' && !env[p.clientSecretEnv])
       fail(
         `authProviders.${i}.clientSecretEnv`,
         `the provider "${p.id}" needs the environment variable ${p.clientSecretEnv}, but it is not set.`,
@@ -201,7 +201,7 @@ export function secretEnvNames(data: FileConfig, repositories: RepoConfig[], ses
       ...AGENT_CREDENTIAL_VARS,
       ...data.claude.credentialEnv,
       ...data.copilot.credentialEnv,
-      ...data.authProviders.map((p) => p.clientSecretEnv),
+      ...data.authProviders.flatMap((p) => (p.flow === 'code' ? [p.clientSecretEnv] : [])),
       ...(sessionKey === null ? [] : ['FACTORY_SESSION_KEY']),
       ...Object.values(data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
       ...(data.runners.some((r) => r.power?.provider === 'azure-vm') ? AZURE_ENV : []),

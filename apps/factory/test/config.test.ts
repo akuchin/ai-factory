@@ -443,6 +443,31 @@ repositories:
       expect(none.secretEnvNames).not.toContain('FACTORY_SESSION_KEY');
     });
 
+    const idToken = (extra = '') =>
+      `  - { id: vpn, name: N, issuer: 'https://kc.example.com/realms/f', clientId: c, flow: id-token, authorizationEndpoint: 'https://kc.example.com/auth', jwksFile: kc.json, rolesClaims: [roles]${extra} }\n`;
+
+    it('gives the flow code to a provider with no flow (R1)', () => {
+      const config = load(`${base}authProviders:\n${provider('kc')}${oneRepo}`, secrets);
+      expect(config.authProviders[0]?.flow).toBe('code');
+    });
+
+    it('needs no environment variable for an id-token provider (R4)', () => {
+      const config = load(`${base}authProviders:\n${idToken()}${oneRepo}`, { FACTORY_SESSION_KEY: 'ab'.repeat(32) });
+      expect(config.authProviders[0]).toMatchObject({ flow: 'id-token', jwksFile: 'kc.json' });
+      expect(config.secretEnvNames).toEqual(expect.not.arrayContaining(['KC_SECRET', 'VPN_SECRET']));
+    });
+
+    it('names the key of a wrong id-token provider (R2, R3)', () => {
+      const env = { FACTORY_SESSION_KEY: 'ab'.repeat(32) };
+      const bad = (providers: string) => () => load(`${base}authProviders:\n${providers}${oneRepo}`, env);
+      expect(bad(idToken(', clientSecretEnv: X'))).toThrow(/authProviders\.0.*clientSecretEnv/s);
+      expect(bad(idToken().replace(', jwksFile: kc.json', ''))).toThrow(/authProviders\.0.*jwksFile/s);
+      expect(bad(idToken().replace(", authorizationEndpoint: 'https://kc.example.com/auth'", ''))).toThrow(
+        /authProviders\.0.*authorizationEndpoint/s,
+      );
+      expect(bad(provider('kc', ', jwksFile: kc.json'))).toThrow(/authProviders\.0.*jwksFile/s);
+    });
+
     it('refuses a wrong provider or access', () => {
       const bad =
         (providers: string, repo = oneRepo) =>

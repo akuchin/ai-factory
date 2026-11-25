@@ -683,3 +683,12 @@ Date: 2026-11-23.
 - A layout library (`dagre`, `elkjs`) for the card graph. Not selected: the steps of a dependency graph are the longest path to each story, about 10 lines of code.
 - A critical path and the slack of each story on the timeline. Not selected for now: the start of a story depends on the area waits and the story limit too, so the slack from the dependencies only is not correct.
 - A linear time axis with no breaks. Not selected: a night of review makes the stories thin lines.
+
+## Login with a provider that the factory host cannot reach
+Date: 2026-11-25. Source: issue #115.
+
+- `response_mode=form_post`. Not selected: the provider sends a cross-site `POST`, so the `SameSite=Lax` session cookie is not sent, and the Origin check refuses the `POST`.
+- The code flow in the browser with a public client and PKCE. Not selected: the provider needs CORS for the token endpoint, and the dashboard needs more code.
+- An SSH tunnel through a laptop. Not selected: it makes a hole in the private network and stops when the laptop sleeps.
+- A network path from the server to the VPN. Not selected: it needs the network administrators of the organization.
+- A JWKS that the browser sends. Not selected: the server cannot trust a key from the browser.

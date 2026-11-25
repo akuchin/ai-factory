@@ -350,9 +350,33 @@ authProviders:
 
 - Register the redirect URI `<publicUrl>/api/auth/callback/<id>` in the provider.
 - `FACTORY_SESSION_KEY` is required. It encrypts the session cookie. Make it with `openssl rand -hex 32`. If you change it, all users log in again. A session is valid for 12 hours.
-- The factory reads the settings of each provider at the start. If a provider is down, the factory stops with an error that names it.
+- With `flow: code` (the default), the factory reads the settings of each provider at the start. If a provider is down, the factory stops with an error that names it.
 - Keycloak: make a confidential client. By default, Keycloak puts the realm roles and the client roles only in the access token. In the client scope `roles`, turn on "Add to ID token" or "Add to userinfo" for the mappers "realm roles" and "client roles".
 - Auth0: make a "Regular Web Application" and use RBAC roles. Add a Post Login Action that puts the roles in the ID token: `api.idToken.setCustomClaim('https://ai-factory/roles', event.authorization.roles)`. Then use `rolesClaims: ['https://ai-factory/roles']`.
+
+#### Keycloak in a private network (`flow: id-token`)
+
+If the factory host cannot reach the provider (for example, a Keycloak in a VPN), use `flow: id-token`. Only the browser of the person connects to the provider. The factory checks the ID token with a local copy of the public keys of the provider and makes no request to it.
+
+```yaml
+# factory.yaml
+authProviders:
+  - id: kc
+    name: Company Keycloak
+    issuer: https://kc.example.com/realms/factory
+    clientId: ai-factory
+    flow: id-token
+    authorizationEndpoint: https://kc.example.com/realms/factory/protocol/openid-connect/auth
+    jwksFile: kc-jwks.json # Relative to the folder of factory.yaml
+    rolesClaims: [[resource_access, ai-factory, roles]]
+```
+
+- `clientSecretEnv` is not permitted for this flow.
+- In the Keycloak client, turn on "Implicit flow". "Client authentication" is not necessary. Register the redirect URI `<publicUrl>/api/auth/callback/<id>`.
+- The roles must be in the ID token: use the mapper "client roles" with "Add to ID token", or a "User Client Role" mapper in the dedicated scope. The factory does not ask the provider for more data.
+- Make the key file on a machine in the VPN: `curl <issuer>/protocol/openid-connect/certs > config/kc-jwks.json`.
+- The factory reads the file at the start. A missing or wrong file stops the factory.
+- When the provider changes its keys, update the file and restart the factory.
 
 ### HTTPS with a domain name on this host
 

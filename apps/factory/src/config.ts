@@ -89,19 +89,26 @@ export const AZURE_FEDERATION_ENV = [
 const RoleName = z.string().min(1);
 const Roles = z.union([RoleName.transform((r) => [r]), z.array(RoleName)]);
 const ClaimPlace = z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]);
-const AuthProvider = z
+const AuthProviderCommon = {
+  id: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes')
+    .refine((id) => id !== 'none', 'the id "none" is reserved'),
+  name: z.string().min(1),
+  issuer: z.string().url(),
+  clientId: z.string().min(1),
+  rolesClaims: z.array(ClaimPlace).min(1),
+};
+const CodeProvider = z.object({ ...AuthProviderCommon, flow: z.literal('code'), clientSecretEnv: EnvName }).strict();
+const IdTokenProvider = z
   .object({
-    id: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes')
-      .refine((id) => id !== 'none', 'the id "none" is reserved'),
-    name: z.string().min(1),
-    issuer: z.string().url(),
-    clientId: z.string().min(1),
-    clientSecretEnv: EnvName,
-    rolesClaims: z.array(ClaimPlace).min(1),
+    ...AuthProviderCommon,
+    flow: z.literal('id-token'),
+    authorizationEndpoint: z.string().url(),
+    jwksFile: z.string().min(1),
   })
   .strict();
+const AuthProvider = z.discriminatedUnion('flow', [CodeProvider, IdTokenProvider]);
 
 const AgentSettings = z
   .object({
@@ -202,6 +209,7 @@ const ItemDefaults = z
     repository: z.record(z.string(), z.unknown()),
     environment: z.record(z.string(), z.unknown()),
     runner: z.record(z.string(), z.unknown()),
+    authProvider: z.record(z.string(), z.unknown()),
     power: z.record(z.string(), z.unknown()),
   })
   .strict();
@@ -284,6 +292,7 @@ function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigEr
     const own = asMap(repo)?.pipelineLimits;
     return asMap(repo) ? { ...asMap(repo), pipelineLimits: mergeLayers(rest.pipelineLimits, own) } : repo;
   });
+  const authProviders = asList(rest.authProviders)?.map((p) => mergeLayers(d.data.authProvider, p));
   const environments = asMap(rest.environments);
   const runners = asList(rest.runners)?.map((r) => {
     const runner = asMap(mergeLayers(d.data.runner, r));
@@ -301,6 +310,7 @@ function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigEr
           }
         : {}),
       ...(runners ? { runners } : {}),
+      ...(authProviders ? { authProviders } : {}),
     },
   };
 }
@@ -383,8 +393,12 @@ function formatConfigErrors(path: string, errors: ConfigError[]): string {
   return `The configuration file ${path} is not correct:\n${lines.join('\n')}`;
 }
 
+export function configFilePath(env: NodeJS.ProcessEnv): string {
+  return resolve(env.FACTORY_CONFIG ?? 'factory.yaml');
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const path = resolve(env.FACTORY_CONFIG ?? 'factory.yaml');
+  const path = configFilePath(env);
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
