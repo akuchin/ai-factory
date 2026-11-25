@@ -370,7 +370,7 @@ export async function startTask(o: GateOptions): Promise<GateTask> {
   writeFileSync(
     join(dir, 'factory.yaml'),
     [
-      'publicUrl: http://factory.test',
+      'publicUrl: http://localhost:8080',
       'gitAuthor: { name: Gate Factory, email: factory@example.com }',
       'agent: simulated',
       'repositories:',
