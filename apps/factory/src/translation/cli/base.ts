@@ -5,7 +5,7 @@ import type { ContainerAgentSettings } from '../../agent/container-agent';
 import { firstCredential } from '../../agent/first-credential';
 import type { Config } from '../../config';
 import { FACTORY_PROMPTS_DIR } from '../../prompts/source';
-import { log } from '../../util';
+import { errorMessage, log } from '../../util';
 import type { TranslationItem, Translator } from '../types';
 import { runOnce } from './docker-once';
 
@@ -119,7 +119,7 @@ export abstract class CliTranslator implements Translator {
     try {
       answer = this.answer(r.stdout);
     } catch (err) {
-      throw new Error(hide(err instanceof Error ? err.message : String(err)));
+      throw new Error(hide(errorMessage(err)));
     }
     if (answer.costUsd > this.translation.maxCostUsd) {
       log(

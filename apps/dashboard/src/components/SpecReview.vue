@@ -17,7 +17,7 @@ import { api } from '../api';
 import { canApprove, canRemoveComment } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
-import { time } from '../format';
+import { errorText, time } from '../format';
 import { readSpecLang, writeSpecLang, type SpecLang } from '../storage';
 import { blockView, translated, type Translations } from '../translation';
 import MarkdownBlock from './MarkdownBlock.vue';
@@ -128,7 +128,7 @@ watch(
       const dto = await api.specTranslation(props.task.id, version, l);
       maps.value.set(key, dto.translations);
     } catch (e) {
-      if (mapKey.value === key && lang.value === l) translationError.value = e instanceof Error ? e.message : String(e);
+      if (mapKey.value === key && lang.value === l) translationError.value = errorText(e);
     } finally {
       if (mapKey.value === key) translating.value = false;
     }
@@ -197,8 +197,7 @@ const addComment = async (blockId: string, text: Ref<string>) => {
       staged.value = { key: blockId, english, error: null };
     }
   } catch (e) {
-    if (lang.value === l)
-      staged.value = { key: blockId, english: null, error: e instanceof Error ? e.message : String(e) };
+    if (lang.value === l) staged.value = { key: blockId, english: null, error: errorText(e) };
   } finally {
     translatingComment.value = false;
   }
