@@ -36,6 +36,17 @@ agent: simulated
 #     clientId: ai-factory
 #     clientSecretEnv: KC_CLIENT_SECRET
 #     rolesClaims: [[realm_access, roles], [resource_access, ai-factory, roles]]
+#   # A provider that the factory host cannot reach (a VPN): only the browser connects to it.
+#   # flow: id-token needs authorizationEndpoint and jwksFile, and has no clientSecretEnv.
+#   # jwksFile: a copy of the keys of the provider, a path relative to the folder of factory.yaml.
+#   - id: kc-vpn
+#     name: Company SSO (VPN)
+#     issuer: https://kc.internal.example.com/realms/factory
+#     clientId: ai-factory
+#     flow: id-token
+#     authorizationEndpoint: https://kc.internal.example.com/realms/factory/protocol/openid-connect/auth
+#     jwksFile: kc-jwks.json
+#     rolesClaims: [[resource_access, ai-factory, roles]]
 #   - id: auth0
 #     name: Auth0
 #     issuer: https://example.eu.auth0.com/
@@ -217,6 +228,9 @@ temporal:
 
 # The values of each item of a list or a map.
 defaults:
+  authProvider:
+    # code: the authorization code flow. id-token: the ID token from the browser, checked with a local JWKS file.
+    flow: code
   repository:
     label: factory
     # Empty: no runner matches, and the runs of the repository wait with "No runners".

@@ -593,6 +593,12 @@ The `oidc` mode does not join the login account and the GitHub account by email.
 Decision: in the `oidc` mode, roles decide who can see and approve the tasks of a repository.
 
 - `factory.yaml` lists the OIDC providers in `authProviders`: `id`, `name`, `issuer`, `clientId`, `clientSecretEnv`, and `rolesClaims`. The secret stays in the environment variable. A provider with no `rolesClaims` is refused, because nobody would get rights from it.
+- A provider has `flow`: `code` (the default, set in `defaults.authProvider` of `factory.defaults.yaml`) or `id-token`. The code has no default value for it.
+- The `id-token` flow is for a provider that the factory host cannot reach (for example, a Keycloak in a VPN). Only the browser connects to the provider. It uses the OIDC implicit flow: `response_type=id_token`, `response_mode=fragment`. A provider with this flow has `authorizationEndpoint` and `jwksFile`, and has no `clientSecretEnv`.
+- The browser gets the ID token in the fragment. A static page on the callback route sends it to the factory with a same-origin `POST /api/auth/token/:id`. A fragment is never sent to a server, and a same-origin `POST` has the `SameSite=Lax` session cookie and passes the Origin check.
+- The factory checks the token with `jose` and a local JWKS file: the signature, `iss`, `aud`, `azp` (when `aud` has many values), `exp`, `iat` (with 60 seconds of tolerance), `nonce`, and `state`. The factory reads the file at the start and never fetches keys. When the provider changes its keys, the operator updates the file and restarts the factory. A token with an unknown `kid` gets a message that tells this.
+- The `id-token` flow has no `userinfo` request: the roles and the name must be in the ID token. The factory makes no HTTP request to the provider in this flow.
+- A relative `jwksFile` is relative to the folder of the configuration file.
 - No provider in the list is the `none` mode: one user with all rights, as before.
 - The roles come from `rolesClaims` in the ID token and in the userinfo response. A string place is one top-level claim (it can contain dots). A list place is a path through nested objects, for example `[resource_access, ai-factory, roles]`.
 - Each repository has `access.viewers` and `access.approvers`: role names. An approver is also a viewer. `admins` lists the roles with all rights on all repositories and on factory-wide actions.

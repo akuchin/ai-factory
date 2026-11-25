@@ -1,8 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import fastifySecureSession from '@fastify/secure-session';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { type JWTPayload, createLocalJWKSet, errors as joseErrors, jwtVerify } from 'jose';
 import * as oidc from 'openid-client';
 import type { MeDto } from '@ai-factory/shared';
-import type { Config } from '../config';
+import { type Config, configFilePath } from '../config';
 import { errorMessage } from '../util';
 import { type User, NONE_USER, authMode, can, rolesFrom } from './access';
 
@@ -31,30 +34,52 @@ export function requestUser(req: FastifyRequest): User {
 }
 
 type Providers = Config['authProviders'];
-type Clients = Map<string, oidc.Configuration>;
+type Provider = Providers[number];
+type Target =
+  | { flow: 'code'; provider: Provider; client: oidc.Configuration }
+  | { flow: 'id-token'; provider: Provider & { flow: 'id-token' }; jwks: ReturnType<typeof createLocalJWKSet> };
+type Targets = Map<string, Target>;
 
-async function discoverClients(providers: Providers): Promise<Clients> {
-  const clients = new Map<string, oidc.Configuration>();
-  for (const p of providers) {
-    try {
-      const issuer = new URL(p.issuer);
-      clients.set(
-        p.id,
-        await oidc.discovery(
-          issuer,
-          p.clientId,
-          process.env[p.clientSecretEnv],
-          undefined,
-          issuer.protocol === 'http:' ? { execute: [oidc.allowInsecureRequests] } : undefined,
-        ),
-      );
-    } catch (err) {
-      throw new Error(
-        `Cannot read the OIDC configuration of the provider "${p.id}" (${p.issuer}): ${errorMessage(err)}`,
-      );
-    }
+function readJwks(provider: Provider & { flow: 'id-token' }): ReturnType<typeof createLocalJWKSet> {
+  const path = resolve(dirname(configFilePath(process.env)), provider.jwksFile);
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    const keys = (parsed as { keys?: unknown } | null)?.keys;
+    if (!Array.isArray(keys)) throw new Error('the file has no "keys" array');
+    const signing = keys.filter((k: { use?: string } | null) => k?.use !== 'enc');
+    if (signing.length === 0) throw new Error('the file has no key for a signature');
+    return createLocalJWKSet({ keys: signing });
+  } catch (err) {
+    throw new Error(`Cannot read the JWKS file of the provider "${provider.id}" (${path}): ${errorMessage(err)}`);
   }
-  return clients;
+}
+
+async function discover(p: Provider & { flow: 'code' }): Promise<oidc.Configuration> {
+  try {
+    const issuer = new URL(p.issuer);
+    return await oidc.discovery(
+      issuer,
+      p.clientId,
+      process.env[p.clientSecretEnv],
+      undefined,
+      issuer.protocol === 'http:' ? { execute: [oidc.allowInsecureRequests] } : undefined,
+    );
+  } catch (err) {
+    throw new Error(`Cannot read the OIDC configuration of the provider "${p.id}" (${p.issuer}): ${errorMessage(err)}`);
+  }
+}
+
+async function prepareProviders(providers: Providers): Promise<Targets> {
+  const targets: Targets = new Map();
+  for (const p of providers) {
+    targets.set(
+      p.id,
+      p.flow === 'code'
+        ? { flow: 'code', provider: p, client: await discover(p) }
+        : { flow: 'id-token', provider: p, jwks: readJwks(p) },
+    );
+  }
+  return targets;
 }
 
 async function registerSession(app: FastifyInstance, config: Config, publicUrl: string): Promise<void> {
@@ -85,20 +110,36 @@ function registerOriginHook(app: FastifyInstance, publicUrl: string): void {
   });
 }
 
-function registerLogin(app: FastifyInstance, clients: Clients, publicUrl: string): void {
+function registerLogin(app: FastifyInstance, targets: Targets, publicUrl: string): void {
   app.get('/api/auth/login/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const client = clients.get(id);
-    if (!client) return reply.code(404).send({ error: 'Unknown login provider.' });
-    const verifier = oidc.randomPKCECodeVerifier();
+    const target = targets.get(id);
+    if (!target) return reply.code(404).send({ error: 'Unknown login provider.' });
     const state = oidc.randomState();
     const nonce = oidc.randomNonce();
     const returnTo = safeReturnTo((req.query as { returnTo?: string }).returnTo);
+    const redirectUri = `${publicUrl}/api/auth/callback/${id}`;
+    if (target.flow === 'id-token') {
+      req.session.set('login', { providerId: id, verifier: '', state, nonce, returnTo });
+      const url = new URL(target.provider.authorizationEndpoint);
+      const params = {
+        response_type: 'id_token',
+        response_mode: 'fragment',
+        scope: 'openid profile email',
+        client_id: target.provider.clientId,
+        redirect_uri: redirectUri,
+        state,
+        nonce,
+      };
+      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+      return reply.redirect(url.href);
+    }
+    const verifier = oidc.randomPKCECodeVerifier();
     req.session.set('login', { providerId: id, verifier, state, nonce, returnTo });
-    const url = oidc.buildAuthorizationUrl(client, {
+    const url = oidc.buildAuthorizationUrl(target.client, {
       response_type: 'code',
       scope: 'openid profile email',
-      redirect_uri: `${publicUrl}/api/auth/callback/${id}`,
+      redirect_uri: redirectUri,
       code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
       code_challenge_method: 'S256',
       state,
@@ -108,14 +149,89 @@ function registerLogin(app: FastifyInstance, clients: Clients, publicUrl: string
   });
 }
 
-function registerCallback(app: FastifyInstance, clients: Clients, providers: Providers, publicUrl: string): void {
+const CALLBACK_PAGE = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Login</title></head>
+<body>
+<p id="message">Logging in...</p>
+<script>
+(function () {
+  var message = document.getElementById('message');
+  var params = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname);
+  function fail(reason) {
+    message.textContent = reason + ' ';
+    var link = document.createElement('a');
+    link.href = '/';
+    link.textContent = 'Go to the login';
+    message.appendChild(link);
+  }
+  var idToken = params.get('id_token');
+  var state = params.get('state');
+  if (params.get('error') || !idToken || !state) {
+    fail('The login failed' + (params.get('error') ? ': ' + params.get('error') : '.'));
+    return;
+  }
+  fetch(location.pathname.replace('/callback/', '/token/'), {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken: idToken, state: state }),
+  })
+    .then(function (res) {
+      return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+    })
+    .then(function (r) {
+      if (r.ok) location.replace(r.body.returnTo);
+      else fail(r.body.error || 'The login failed.');
+    })
+    .catch(function () { fail('The login failed.'); });
+})();
+</script>
+</body>
+</html>
+`;
+
+function pickClaim(sources: unknown[], key: string): string | null {
+  for (const source of sources) {
+    const v = (source as Record<string, unknown> | null)?.[key];
+    if (typeof v === 'string' && v !== '') return v;
+  }
+  return null;
+}
+
+function startSession(
+  app: FastifyInstance,
+  req: FastifyRequest,
+  provider: Provider,
+  sub: string,
+  sources: unknown[],
+): string | null {
+  const user: User = {
+    providerId: provider.id,
+    sub,
+    name: pickClaim(sources, 'name') ?? pickClaim(sources, 'preferred_username') ?? pickClaim(sources, 'email') ?? sub,
+    email: pickClaim(sources, 'email'),
+    roles: [...new Set(sources.flatMap((source) => rolesFrom(source, provider.rolesClaims)))],
+  };
+  req.session.set('user', user);
+  if (app.encodeSecureSession(req.session).length > MAX_COOKIE_BYTES) {
+    req.session.delete();
+    return 'The user has too many roles for the session cookie.';
+  }
+  return null;
+}
+
+function registerCallback(app: FastifyInstance, targets: Targets, publicUrl: string): void {
   app.get('/api/auth/callback/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const client = clients.get(id);
-    const provider = providers.find((p) => p.id === id);
+    const target = targets.get(id);
+    if (!target) return reply.code(404).send({ error: 'Unknown login provider.' });
+    if (target.flow === 'id-token') {
+      return reply.header('Cache-Control', 'no-store').type('text/html').send(CALLBACK_PAGE);
+    }
     const login = req.session.get('login');
     req.session.set('login', undefined);
-    if (!client || !provider) return reply.code(404).send({ error: 'Unknown login provider.' });
     if (!login || login.providerId !== id || (req.query as { error?: string }).error) {
       return reply.code(400).send({ error: RELOGIN });
     }
@@ -125,7 +241,7 @@ function registerCallback(app: FastifyInstance, clients: Clients, providers: Pro
       const current = new URL(
         `${publicUrl}/api/auth/callback/${id}${req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''}`,
       );
-      tokens = await oidc.authorizationCodeGrant(client, current, {
+      tokens = await oidc.authorizationCodeGrant(target.client, current, {
         pkceCodeVerifier: login.verifier,
         expectedState: login.state,
         expectedNonce: login.nonce,
@@ -137,33 +253,77 @@ function registerCallback(app: FastifyInstance, clients: Clients, providers: Pro
     if (!idClaims) return reply.code(400).send({ error: RELOGIN });
 
     let userinfo: oidc.UserInfoResponse | null = null;
-    if (client.serverMetadata().userinfo_endpoint) {
+    if (target.client.serverMetadata().userinfo_endpoint) {
       try {
-        userinfo = await oidc.fetchUserInfo(client, tokens.access_token, idClaims.sub);
+        userinfo = await oidc.fetchUserInfo(target.client, tokens.access_token, idClaims.sub);
       } catch (err) {
         return reply.code(502).send({ error: `The provider did not give the user information: ${errorMessage(err)}` });
       }
     }
-    const pick = (key: string): string | null => {
-      for (const source of [idClaims, userinfo]) {
-        const v = (source as Record<string, unknown> | null)?.[key];
-        if (typeof v === 'string' && v !== '') return v;
-      }
-      return null;
-    };
-    const user: User = {
-      providerId: id,
-      sub: idClaims.sub,
-      name: pick('name') ?? pick('preferred_username') ?? pick('email') ?? idClaims.sub,
-      email: pick('email'),
-      roles: [...new Set([...rolesFrom(idClaims, provider.rolesClaims), ...rolesFrom(userinfo, provider.rolesClaims)])],
-    };
-    req.session.set('user', user);
-    if (app.encodeSecureSession(req.session).length > MAX_COOKIE_BYTES) {
-      req.session.delete();
-      return reply.code(400).send({ error: 'The user has too many roles for the session cookie.' });
-    }
+    const tooBig = startSession(app, req, target.provider, idClaims.sub, [idClaims, userinfo]);
+    if (tooBig) return reply.code(400).send({ error: tooBig });
     return reply.redirect(login.returnTo);
+  });
+}
+
+const CLOCK_TOLERANCE_SECONDS = 60;
+
+function tokenFailure(err: unknown): string {
+  if (err instanceof joseErrors.JWKSNoMatchingKey) {
+    return 'The key of the token is not in the JWKS file of the provider. Update the file.';
+  }
+  if (err instanceof joseErrors.JWTExpired) return 'The ID token is expired. Log in again.';
+  if (err instanceof joseErrors.JWSSignatureVerificationFailed) return 'The signature of the ID token is not correct.';
+  if (err instanceof joseErrors.JWTClaimValidationFailed) return `The ID token is not valid: ${err.claim}.`;
+  return RELOGIN;
+}
+
+async function checkIdToken(
+  target: Target & { flow: 'id-token' },
+  idToken: string,
+  login: { state: string; nonce: string },
+  state: unknown,
+): Promise<JWTPayload> {
+  if (state !== login.state) throw new Error('The state of the login is not correct. Log in again.');
+  const { payload } = await jwtVerify(idToken, target.jwks, {
+    issuer: target.provider.issuer,
+    audience: target.provider.clientId,
+    clockTolerance: CLOCK_TOLERANCE_SECONDS,
+    requiredClaims: ['exp', 'iat', 'sub'],
+  });
+  const now = Math.floor(Date.now() / 1000);
+  if ((payload.iat ?? 0) > now + CLOCK_TOLERANCE_SECONDS) {
+    throw new joseErrors.JWTClaimValidationFailed('"iat" claim is in the future', payload, 'iat', 'check_failed');
+  }
+  if (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== target.provider.clientId) {
+    throw new joseErrors.JWTClaimValidationFailed('unexpected "azp" claim value', payload, 'azp', 'check_failed');
+  }
+  if (payload.nonce !== login.nonce) {
+    throw new joseErrors.JWTClaimValidationFailed('unexpected "nonce" claim value', payload, 'nonce', 'check_failed');
+  }
+  return payload;
+}
+
+function registerToken(app: FastifyInstance, targets: Targets): void {
+  app.post('/api/auth/token/:id', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const target = targets.get(id);
+    if (target?.flow !== 'id-token') return reply.code(404).send({ error: 'Unknown login provider.' });
+    const login = req.session.get('login');
+    req.session.set('login', undefined);
+    if (!login || login.providerId !== id) return reply.code(400).send({ error: RELOGIN });
+    const body = (req.body ?? {}) as { idToken?: unknown; state?: unknown };
+    if (typeof body.idToken !== 'string') return reply.code(400).send({ error: RELOGIN });
+    let claims: JWTPayload;
+    try {
+      claims = await checkIdToken(target, body.idToken, login, body.state);
+    } catch (err) {
+      const reason = err instanceof joseErrors.JOSEError ? tokenFailure(err) : errorMessage(err);
+      return reply.code(400).send({ error: reason });
+    }
+    const tooBig = startSession(app, req, target.provider, claims.sub as string, [claims]);
+    if (tooBig) return reply.code(400).send({ error: tooBig });
+    return { returnTo: login.returnTo };
   });
 }
 
@@ -211,11 +371,12 @@ export async function setupAuth(app: FastifyInstance, config: Config): Promise<v
     return;
   }
 
-  const clients = await discoverClients(providers);
+  const targets = await prepareProviders(providers);
   await registerSession(app, config, publicUrl);
   registerOriginHook(app, publicUrl);
-  registerLogin(app, clients, publicUrl);
-  registerCallback(app, clients, providers, publicUrl);
+  registerLogin(app, targets, publicUrl);
+  registerCallback(app, targets, publicUrl);
+  registerToken(app, targets);
   registerLogout(app);
   registerMe(app, config, mode);
 }
