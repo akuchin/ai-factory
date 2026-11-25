@@ -1,11 +1,12 @@
 #!/bin/sh
 # Builds the agent images on this machine, for its own platform, with the names of the registry.
 # Usage: pnpm images [agent-node ...]. With no names, it builds the base image first, then all project images.
+# Set FACTORY_IMAGE_REGISTRY to use your registry, for example FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory.
 # The workflow .github/workflows/images.yml builds the same images for the registry.
 set -eu
 cd "$(dirname "$0")/../.."
 
-registry=ghcr.io/akuchin/ai-factory
+registry=${FACTORY_IMAGE_REGISTRY:-ghcr.io/akuchin/ai-factory}
 # "echo" makes one line: the "case" below looks for " agent-base ".
 names=$(echo ${*:-$(cd infra/images && ls -d agent-*)})
 

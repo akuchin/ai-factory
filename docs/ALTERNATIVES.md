@@ -38,7 +38,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | MongoDB in Testcontainers or embedded, unit tests only, `mongod` from the `mongo` image, Gradle in the image, `nativeCompile` in the check, GraalVM, Temurin | Approach, Java image | Not selected |
 | An API for fine-grained tokens, a classic token, browser automation, a GitHub App | Approach, token of a repository | Not selected. A GitHub App is possible later. |
 | The host Docker socket, Test Resources with a local `mongod`, Sysbox, rootless dind, one shared daemon | Approach, Docker in a run | Not selected. Sysbox is possible later. |
-| Build on the runner host, `docker save` from the Mac, names with no registry and a pull script, private packages, arm64 runners | Approach, agent images in the registry | Not selected |
+| Build on the runner host, `docker save` from the Mac, names with no registry and a pull script, public packages, an install of the agent CLIs at each start, a credential helper, arm64 runners | Approach, agent images in the registry | Not selected |
 | A copy of the volume files, one `pg_dump` for each database | Approach, move of the data to another host | Not selected |
 | Own migration code, postgres-migrations, dbmate, Flyway, graphile-migrate, Kysely, Drizzle | Tool, database migrations | Not selected |
 | Prompts in TypeScript strings, the order of the parts and the conditions in Mustache, `.mustache` files, Handlebars, own template syntax, templates for project text, a file fallback for a remote source | Approach, prompt templates | Not selected |
@@ -49,6 +49,7 @@ Read it before you propose a tool. If the tool is in this file, the reason is he
 | Defaults in the code, a TypeScript copy of the defaults, a merge of lists by position, `factory.example.yaml`, named pipeline presets, all code constants in `factory.yaml`, a lower value above `pipelineLimits`, `maxMinutes` with no old key | Approach, configuration defaults, layers, and limits | Not selected |
 | The configuration in the database with versions, a watch of the file with `fs.watch`, a form with one field for each setting, a reload command with no page | Approach, settings page and reload | Not selected |
 | The user `node` in the factory image, an entrypoint that changes the owner of `/data` and then starts as `node` | Approach, user of the factory container | Not selected |
+| A check of the listen address, a warning in the log, an Origin check with no login | Approach, dashboard with no login on a server | Not selected |
 
 ## Claude Code GitHub Action and Copilot coding agent
 
@@ -454,7 +455,10 @@ Date: 2026-11-18. The selected design is in "Agent images in the registry" in `d
 - `pnpm images` on the runner host, or `DOCKER_HOST=ssh://user@host pnpm images` from the Mac. Not selected as the main way: a person must remember to build again after each change in `infra/images/`. It stays possible.
 - A build on the Mac for `linux/amd64` with `docker buildx`, then `docker save | ssh host docker load`. Rejected: the emulation of amd64 on Apple silicon makes the Rust images very slow, and each copy sends gigabytes.
 - The names `factory/<image>:1` in `factory.yaml`, with a script that pulls from the registry and adds these tags on the host. Rejected: the list of images was in three places, a person had to run the script after each new image, and the runner needed `--pull=never` against a strange image from Docker Hub.
-- Private packages. Not selected: with `ssh://`, the docker client in the factory container pulls the image, so the factory then needs a token with `read:packages` and a `docker login`. The images contain only public tools.
+- Private packages. Not selected on 2026-11-18: with `ssh://`, the docker client in the factory container pulls the image, so the factory then needs a token with `read:packages` and a `docker login`. Selected on 2026-11-25, because the repository becomes public and the images contain Claude Code and Copilot CLI.
+- Public packages. Not selected since 2026-11-25: the licenses of Claude Code and Copilot CLI give no permission to share copies of them.
+- An install of Claude Code and Copilot CLI at the start of each run, so the image contains no copy. Not selected: each run downloads them, the start is slower, and the version can change between runs.
+- A credential helper (`osxkeychain`, `desktop`) for the registry login of the factory. Not selected: the factory container cannot use the keychain of the host. The login is a `config.json` file with the permissions 600.
 - GitHub-hosted arm64 runners in place of QEMU. Not selected now: for a private repository they cost money. Possible later if QEMU becomes too slow.
 - Build of each image on each push. Rejected: the Rust images take a long time, and most pushes do not change `infra/images/`.
 
@@ -683,6 +687,13 @@ Date: 2026-11-23.
 - A layout library (`dagre`, `elkjs`) for the card graph. Not selected: the steps of a dependency graph are the longest path to each story, about 10 lines of code.
 - A critical path and the slack of each story on the timeline. Not selected for now: the start of a story depends on the area waits and the story limit too, so the slack from the dependencies only is not correct.
 - A linear time axis with no breaks. Not selected: a night of review makes the stories thin lines.
+
+## Dashboard with no login on a server
+Date: 2026-11-25. The selected design is in "Access to repositories" in `docs/DECISIONS.md`.
+
+- A check of the listen address (`FACTORY_LISTEN_HOST`). Not selected: in `compose.yaml` the factory listens on `0.0.0.0` in its container, so the check refuses each local start.
+- A warning in the log, and the factory starts. Not selected: a person does not read the log, and each visitor stays an admin.
+- An Origin and `Host` check also in the `none` mode. Not selected now. Condition: it can protect a local dashboard against requests from other sites in the browser of the operator.
 
 ## Login with a provider that the factory host cannot reach
 Date: 2026-11-25. Source: issue #115.

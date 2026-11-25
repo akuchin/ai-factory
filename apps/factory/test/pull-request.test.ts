@@ -219,7 +219,7 @@ describe('commitSpec and openPullRequest', () => {
     const e = await withBranch({ github });
     await e.activities.openPullRequest({ taskId: 1, draft: true, findings: [] });
     expect(calls.comment[0]![2]).toBe(
-      'AI Factory opened a draft PR: https://github.com/test/demo/pull/7\n\nTask page: http://factory.test/tasks/1',
+      'AI Factory opened a draft PR: https://github.com/test/demo/pull/7\n\nTask page: http://localhost:8080/tasks/1',
     );
     await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
     expect(calls.comment[1]![2]).toMatch(/^AI Factory opened a PR: /);

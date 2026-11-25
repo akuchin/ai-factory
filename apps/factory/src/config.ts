@@ -8,6 +8,7 @@ import { authEnvNames, type GitHubAuth } from './github/auth';
 import {
   agentErrors,
   authErrors,
+  openAccessErrors,
   databaseUrlErrors,
   environmentErrors,
   placeErrors,
@@ -370,6 +371,7 @@ export function parseConfigText(text: string, env: NodeJS.ProcessEnv = process.e
   const errors = [
     ...environmentErrors(data),
     ...auth.errors,
+    ...openAccessErrors(data),
     ...resolved.errors,
     ...placeErrors(resolved.repositories),
     ...agentErrors(data),

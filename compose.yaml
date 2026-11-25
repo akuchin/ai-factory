@@ -101,6 +101,8 @@ services:
       FACTORY_CONFIG: /config/factory.yaml
       FACTORY_DATA_DIR: /data
       FACTORY_DASHBOARD_DIR: /app/apps/dashboard/dist
+      # The docker client of the factory reads the registry login from /docker/config.json (see "Private agent images" in README.md).
+      DOCKER_CONFIG: /docker
       # GitHub App variables. Add two lines for each App in github.apps of factory.yaml.
       FACTORY_SESSION_KEY: ${FACTORY_SESSION_KEY:-}
       FACTORY_APP_ID: ${FACTORY_APP_ID:-}
@@ -138,6 +140,9 @@ services:
       - ${FACTORY_SSH_DIR:-${HOME}/.ai-factory/ssh}:/ssh:ro
       # The Azure login key from infra/terraform/azure-runners/federation-key.sh: federation.key.
       - ${FACTORY_AZURE_DIR:-${HOME}/.ai-factory/azure}:/azure:ro
+      # The registry login for private agent images: config.json of "docker login". With no file, the factory pulls only public images.
+      # The folder is outside the repository. Keep the permissions 700 on the folder and 600 on the file.
+      - ${FACTORY_DOCKER_DIR:-${HOME}/.ai-factory/docker}:/docker:ro
       # The Docker runner with host "local" starts the agent containers through the Docker socket of the host.
       # Caution: access to this socket gives root access to the host. Keep the dashboard on 127.0.0.1.
       - /var/run/docker.sock:/var/run/docker.sock

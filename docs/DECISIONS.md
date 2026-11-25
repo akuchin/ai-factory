@@ -359,7 +359,7 @@ Date: 2026-11-21.
 
 - The corporate version uses single sign-on (SSO). SSO lets a person use one company account for many tools.
 - The dashboard connects to the providers of `factory.yaml` (for example Keycloak and Auth0) through OpenID Connect (OIDC), a standard login protocol. See "Access to repositories".
-- The first version and the private demo have no login. SSH access to the server protects the private demo.
+- The first version and the private demo have no login. SSH access to the server protects the private demo. Since 2026-11-25, the factory with no login starts only with a loopback `publicUrl` (see "Access to repositories").
 
 ### Spec comments and GitHub
 
@@ -600,6 +600,10 @@ Decision: in the `oidc` mode, roles decide who can see and approve the tasks of 
 - The `id-token` flow has no `userinfo` request: the roles and the name must be in the ID token. The factory makes no HTTP request to the provider in this flow.
 - A relative `jwksFile` is relative to the folder of the configuration file.
 - No provider in the list is the `none` mode: one user with all rights, as before.
+- The `none` mode needs a loopback host in `publicUrl`: `localhost`, a name that ends with `.localhost`, `127.0.0.0/8`, or `[::1]`. With another host, the configuration is not correct, and the factory does not start (`openAccessErrors()` in `apps/factory/src/config-rules.ts`). A save of the settings with this error is refused too. Date: 2026-11-25.
+  - Reason: in the `none` mode each visitor is an admin, and the Origin check is off. The factory container has the Docker socket of the host, so an admin can get root on the host through a runner or an image.
+  - The check uses `publicUrl`, not the listen address. In `compose.yaml` the factory listens on `0.0.0.0` in its container, and the port binding keeps it on `127.0.0.1` of the host.
+  - A server with no login uses `publicUrl: http://localhost:<port>` and an SSH tunnel.
 - The roles come from `rolesClaims` in the ID token and in the userinfo response. A string place is one top-level claim (it can contain dots). A list place is a path through nested objects, for example `[resource_access, ai-factory, roles]`.
 - Each repository has `access.viewers` and `access.approvers`: role names. An approver is also a viewer. `admins` lists the roles with all rights on all repositories and on factory-wide actions.
 - A user with no role has no rights.
@@ -641,7 +645,7 @@ Status badge:
 - GitHub loads badge images through its own servers. They need a public address.
 - For the demo, the author opens a public address with ngrok. Ngrok is a service that gives a public address to a local port.
 
-Caution: the dashboard has no login in the `none` mode. If ngrok opens the dashboard port, each person with the address can approve a spec.
+Caution: the dashboard has no login in the `none` mode. Since 2026-11-25, the factory does not start in the `none` mode with an ngrok address in `publicUrl`. A demo with ngrok needs `authProviders`.
 
 Decision:
 
@@ -948,8 +952,11 @@ Date: 2026-11-18.
   - A change of only a project image builds only that image. It uses the base image from the registry (`BASE` build argument).
   - With no previous commit (a hand start, a new branch, a force push), the workflow builds all images.
 - The images are for `linux/amd64` and `linux/arm64`. arm64 builds in QEMU. The images compile nothing, so the emulation is slow but acceptable. Reason: a Mac with Apple silicon and an x86_64 server use the same names.
-- The packages are public. Reason: no host and no factory needs a token to pull. The images contain only public tools and `check.mjs` of `mermaid-check`. The author accepts that this file is public.
-  - GitHub makes a new package private. After the first run of the workflow, a person sets each package to public once (**Package settings** > **Change visibility**).
+- The packages are private. Date: 2026-11-25. Before, they were public.
+  - Reason: the images contain Claude Code and Copilot CLI. Their licenses give no permission to share copies of them. The repository becomes public, and a public image would share these copies with each person.
+  - GitHub makes a new package private. A package that was public stays public: a person sets it to private once (**Package settings** > **Change visibility**).
+  - The workflows push to `ghcr.io/${{ github.repository }}`. A fork pushes to its own registry. `pnpm images` uses `FACTORY_IMAGE_REGISTRY` for the names.
+- The docker client of the factory container pulls the images, also for an `ssh://` runner. It reads the login from `DOCKER_CONFIG=/docker`. `compose.yaml` mounts `FACTORY_DOCKER_DIR` (default `~/.ai-factory/docker`) read-only on `/docker`. The login is a classic token with only `read:packages`, because GHCR does not accept a fine-grained token. The README tells how to write `config.json` with the `docker:cli` container, which has no credential helper.
 - `factory.yaml` uses the names of the registry. Reason: the namespace belongs to the author. With names that have no registry (`factory/agent-node:1`), Docker pulls a missing image from Docker Hub, and anyone can own the name `factory` there. That image would get the tokens of the run.
 - The setting `pull` of a Docker runner goes to `docker run --pull`:
   - `missing` (default): Docker pulls an image only if the host does not have it.

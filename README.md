@@ -53,14 +53,15 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
 
    For Copilot CLI (`agent: copilot-cli`), make a fine-grained personal access token on GitHub: **Settings** > **Developer settings** > **Fine-grained tokens**. Select your account as **Resource owner** and **Public repositories (read-only)**. On the **Account** tab, add only **Copilot Requests**. Set the variable that `copilot.credentialEnv` names, and add it to `compose.yaml`. Only the `copilot` command gets the token, as `COPILOT_GITHUB_TOKEN`.
 
-6. Get the agent images. The workflow `Images` builds them in GitHub Container Registry when a file in `infra/images/` changes, for `linux/amd64` and `linux/arm64`. The packages are public, so Docker pulls them with no login at the first run. To build them on your machine (for example, to test a change of a Dockerfile with `pull: never`):
+6. Get the agent images. The workflow `Images` builds them in GitHub Container Registry of the repository (`ghcr.io/<owner>/<repo>/<name>:1`) when a file in `infra/images/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. The packages are private: the factory needs a registry login to pull them (see [Private agent images](#private-agent-images)). To build them on your machine (for example, to test a change of a Dockerfile with `pull: never`):
 
    ```sh
    pnpm images              # all images
    pnpm images agent-node   # one image
+   FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory pnpm images   # the names of your registry
    ```
 
-   The images are `ghcr.io/akuchin/ai-factory/<name>:1`:
+   The images of the author are `ghcr.io/akuchin/ai-factory/<name>:1`. Only the author can pull them. Use your registry in `image` of `factory.yaml`:
 
    - `agent-base`: Node.js, Git, Claude Code, Copilot CLI, and `mermaid-check`.
    - `agent-rust-tauri`: Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
@@ -70,6 +71,28 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
    - `agent-java25-gradle`: Azul Zulu JDK 25 and `mongod` for Java projects with Gradle.
 
    A remote runner host needs only Docker. Set `pull: always` on its runner in `factory.yaml`: then each run gets the newest image.
+
+### Private agent images
+
+The agent images contain Claude Code and Copilot CLI. Their licenses give no permission to share copies of them, so keep the packages private. Each Docker runner pulls the image with the docker client of the factory container, also for an `ssh://` host. Thus one login in the factory container is sufficient for all runners.
+
+1. Make a classic personal access token on GitHub: **Settings** > **Developer settings** > **Personal access tokens** > **Tokens (classic)** > **Generate new token (classic)**. Select only the scope `read:packages`. Set an expiration date. GHCR does not accept a fine-grained token.
+2. Write the login to `~/.ai-factory/docker/config.json`. The `docker:cli` container has no credential helper, so the login goes into the file and not into the keychain of macOS. The command asks for the password: paste the token.
+
+   ```sh
+   mkdir -p ~/.ai-factory/docker && chmod 700 ~/.ai-factory/docker
+   docker run --rm -it -v ~/.ai-factory/docker:/root/.docker docker:29.8.2-cli docker login ghcr.io -u <your-github-login>
+   chmod 600 ~/.ai-factory/docker/config.json
+   ```
+
+3. Restart the factory: `pnpm run up`. `compose.yaml` mounts the folder on `/docker` and sets `DOCKER_CONFIG=/docker`. Set `FACTORY_DOCKER_DIR` to use another folder.
+4. Make sure that the pull works:
+
+   ```sh
+   docker compose exec factory docker pull ghcr.io/<owner>/<repo>/agent-base:1
+   ```
+
+The file contains the token in base64, not encrypted. When the token expires, do step 2 again with a new token. On a factory server, you can use the same token for the factory image (see `infra/hetzner-factory/README.md`).
 
 ### Add a repository
 
@@ -334,7 +357,7 @@ The factory container runs as root. The container has the Docker socket of the h
 
 ### Login with OIDC providers
 
-With no `authProviders` in `factory.yaml`, nobody logs in. To ask for a login, list one or more providers and set the session key:
+With no `authProviders` in `factory.yaml`, nobody logs in and each user is an admin. The factory then starts only when the host of `publicUrl` is a loopback address (`localhost`, `127.0.0.1`, `[::1]`). For a server, open the dashboard through an SSH tunnel (`pnpm tunnel:up`), or configure a login. To ask for a login, list one or more providers and set the session key:
 
 ```yaml
 # factory.yaml
@@ -565,3 +588,7 @@ pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running
 | `docs/PIPELINE.md` | The settings of `.ai-factory/pipeline.yaml` |
 | `docs/DECISIONS.md` | Design decisions and open questions |
 | `docs/ALTERNATIVES.md` | Tools and approaches that were not selected |
+
+## License
+
+Apache License 2.0. See `LICENSE`.

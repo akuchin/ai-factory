@@ -413,7 +413,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   writeFileSync(
     join(dir, 'factory.yaml'),
     [
-      'publicUrl: http://factory.test',
+      'publicUrl: http://localhost:8080',
       'gitAuthor: { name: Test Factory, email: factory@example.com }',
       'agent: simulated',
       'repositories:',

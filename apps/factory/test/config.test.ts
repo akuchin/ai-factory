@@ -443,6 +443,22 @@ repositories:
       expect(none.secretEnvNames).not.toContain('FACTORY_SESSION_KEY');
     });
 
+    it('needs a login when publicUrl is not a loopback address', () => {
+      const at = (url: string) => base.replace('http://localhost:8080', url);
+      for (const url of ['https://factory.example.com', 'http://10.0.0.5:8080', 'http://0.0.0.0:8080']) {
+        expect(() => load(`${at(url)}${oneRepo}`)).toThrow(/authProviders: publicUrl .* needs a login/);
+        expect(load(`${at(url)}authProviders:\n${provider('kc')}${oneRepo}`, secrets).publicUrl).toBe(url);
+      }
+      for (const url of [
+        'http://localhost:8080',
+        'http://127.0.0.1:18080',
+        'http://[::1]:8080',
+        'http://f.localhost',
+      ]) {
+        expect(load(`${at(url)}${oneRepo}`).authProviders).toEqual([]);
+      }
+    });
+
     const idToken = (extra = '') =>
       `  - { id: vpn, name: N, issuer: 'https://kc.example.com/realms/f', clientId: c, flow: id-token, authorizationEndpoint: 'https://kc.example.com/auth', jwksFile: kc.json, rolesClaims: [roles]${extra} }\n`;
 

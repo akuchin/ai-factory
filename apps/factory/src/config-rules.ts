@@ -85,6 +85,25 @@ export function authErrors(
   return { errors, sessionKey };
 }
 
+const LOOPBACK_HOSTS = new Set(['localhost', '[::1]']);
+
+export function isLoopbackUrl(url: string): boolean {
+  const host = new URL(url).hostname;
+  return LOOPBACK_HOSTS.has(host) || host.endsWith('.localhost') || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
+export function openAccessErrors(data: FileConfig): ConfigError[] {
+  if (data.authProviders.length > 0 || isLoopbackUrl(data.publicUrl)) return [];
+  return [
+    {
+      key: 'authProviders',
+      message:
+        `publicUrl ${data.publicUrl} is not a loopback address, so the factory needs a login. ` +
+        'Add authProviders, or set publicUrl to http://localhost:<port> and open the dashboard through an SSH tunnel.',
+    },
+  ];
+}
+
 export function resolveRepositories(data: FileConfig): {
   repositories: { index: number; repo: RepoConfig }[];
   errors: ConfigError[];
