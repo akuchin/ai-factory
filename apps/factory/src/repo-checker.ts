@@ -1,5 +1,5 @@
 import type { RepoCheck } from '@ai-factory/shared';
-import { pipelineLayers } from './config';
+import { type AuthorsMode, pipelineLayers } from './config';
 import { envNotSetMessage } from './env';
 import { startReloadTimer } from './reload-timer';
 import type { ConfigHolder } from './config-holder';
@@ -21,8 +21,11 @@ interface RepoCheckerDeps {
 export class RepoChecker {
   private current: Promise<void> | null = null;
   private stopTimer: (() => void) | null = null;
+  private readonly warned = new Set<string>();
 
-  constructor(private readonly deps: RepoCheckerDeps) {}
+  constructor(private readonly deps: RepoCheckerDeps) {
+    deps.holder.onReplace(() => this.warned.clear());
+  }
 
   start(): void {
     this.stop();
@@ -53,6 +56,15 @@ export class RepoChecker {
     return p;
   }
 
+  private warnPublicAny(repo: string, authors: AuthorsMode, isPrivate: boolean): void {
+    if (authors !== 'any' || isPrivate || this.warned.has(repo)) return;
+    this.warned.add(repo);
+    log(
+      'checks',
+      `${repo}: authors: any on a public repository. Each person can write a comment that goes to the agent, and the author can change the issue text after the label.`,
+    );
+  }
+
   private async run(only?: string[]): Promise<void> {
     const { store, github, agentNames, diagnose = diagnoseRepository } = this.deps;
     const config = this.deps.holder.current();
@@ -76,6 +88,7 @@ export class RepoChecker {
               return built.ok ? null : built.error;
             },
             r.with,
+            (isPrivate) => this.warnPublicAny(r.repo, r.authors, isPrivate),
           ),
         );
       } catch (err) {
@@ -86,7 +99,7 @@ export class RepoChecker {
 }
 
 type RepoRef = { repo: string; auth: GitHubAuth };
-type RepoTarget = RepoRef & { label: string };
+type RepoTarget = RepoRef & { label: string; authors: AuthorsMode };
 
 const failText = (p: Extract<Probe<unknown>, { ok: false }>, notFound: string): string =>
   p.status === 404 ? notFound : p.message;
@@ -191,6 +204,7 @@ export async function diagnoseRepository(
   r: RepoTarget,
   validatePipeline?: (text: string, read: (path: string) => Promise<string | null>) => Promise<string | null>,
   withRepos: RepoRef[] = [],
+  onVisibility?: (isPrivate: boolean) => void,
 ): Promise<RepoCheck[]> {
   const app = r.auth.kind === 'app';
   const checks: RepoCheck[] = [
@@ -236,6 +250,7 @@ export async function diagnoseRepository(
     access.detail = failText(repo, 'The repository is not found or the token has no access.');
     return checks;
   }
+  onVisibility?.(repo.value.isPrivate);
   const appProblem = access.status === 'fail' ? ` ${access.detail}` : '';
   access.status = appProblem ? 'fail' : 'ok';
   access.detail = `Access to ${repo.value.fullName} (${repo.value.isPrivate ? 'private' : 'public'}). Issues can be read.${appProblem}`;

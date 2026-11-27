@@ -251,7 +251,7 @@ export async function openPullRequest(
   const withTargets: Prepared[] = [];
   for (const w of repo.with) {
     if (!withBranches.some((x) => x.repo === w.repo)) continue;
-    const settings = { repo: w.repo, auth: w.auth, label: repo.label };
+    const settings = { repo: w.repo, auth: w.auth, label: repo.label, authors: repo.authors };
     withTargets.push(await preparePush(deps, task, settings, w.repo, branch, overwrite));
   }
   const mainTarget = task.branch ? await preparePush(deps, task, repo, null, task.branch, overwrite) : null;
@@ -336,7 +336,7 @@ export async function finishConflictRound(allDeps: Deps, input: { taskId: number
       settings = main;
       pr = task.prNumber;
     } else if (w) {
-      settings = { repo: w.repo, auth: w.auth, label: main.label };
+      settings = { repo: w.repo, auth: w.auth, label: main.label, authors: main.authors };
       pr = withRepos.find((x) => x.repo === r.repo)?.prNumber ?? null;
     }
     if (!github.write || !settings || pr === null) {

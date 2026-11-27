@@ -1449,6 +1449,10 @@ Date: 2026-11-25. Reason: the repository becomes public, and the factory develop
 - An issue of another author gets no task. The log tells it one time for each start of the factory. With `github.write: true`, the factory writes one comment that starts with "AI Factory: the factory does not take this issue." Before it writes, it reads the comments, so a restart writes no second comment. To give the task, a trusted person writes it in a new issue.
 - A task that started before this change continues.
 - The issue snapshot of each agent step keeps only the comments of trusted authors. `/work/in/issue.md` tells the number of the other comments, so the agent knows that the issue has more comments.
+- Setting `authors` of a repository in `factory.yaml`: `trusted` (default, the rule above) or `any` (no author check). Date: 2026-11-27. Reason: an App token does not see a private organization membership, so a member gets `CONTRIBUTOR` or `NONE`, and access through a team does not give `COLLABORATOR`. In a private repository, only people with access can write an issue or a comment, so the check gives little protection there.
+- `authors: any` accepts each author for the issue, the issue comments, the PR reviews, the review threads, and the thread replies. One function, `trustedAuthor(authors, association, userType)`, decides for all of them. The Bot rule for reviews and threads does not change.
+- With `authors: any` on a public repository, the repository checker logs one warning at the start and after each reload of `factory.yaml`. The factory does not refuse this setting. The risk is that a stranger can give a task to an agent that has secrets. The operator accepts it.
+- A change of `authors` applies after a reload. An issue that was refused before starts a task at the next poll. The old refusal comment stays.
 - Not protected: text that a trusted person copies from another place, and text in the repository or on a web page that the agent reads. A limit of the network of the agent containers is a separate task.
 
 ### Input of a PR round

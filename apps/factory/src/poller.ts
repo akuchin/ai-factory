@@ -10,7 +10,7 @@ import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
 import type { FollowedPr } from './domain/task';
 import type { GitHubClient } from './github/client';
-import { type PullRequestEnd, TRUSTED_ASSOCIATIONS } from './github/github';
+import { type PullRequestEnd, TRUSTED_ASSOCIATIONS, trustedAuthor } from './github/github';
 import type { PullRequestSource } from './github/pr-source';
 import { publishStatus } from './temporal/status';
 import { type PrEvent, prEventSignal, resolveConflictSignal } from './temporal/signals';
@@ -169,8 +169,9 @@ export class Poller {
     const fresh = (await watched.reviews()).filter(
       (r) => r.state === 'CHANGES_REQUESTED' && r.id > (pr.prReviewId ?? 0),
     );
+    const accepted = (r: { association: string }) => trustedAuthor(repo.authors, r.association, undefined);
     for (const r of fresh) {
-      if (TRUSTED_ASSOCIATIONS.includes(r.association) || this.untrusted.has(r.id)) continue;
+      if (accepted(r) || this.untrusted.has(r.id)) continue;
       this.untrusted.add(r.id);
       log(
         'poller',
@@ -178,7 +179,7 @@ export class Poller {
           `It takes only ${TRUSTED_ASSOCIATIONS.join(', ')}.`,
       );
     }
-    const reviewIds = fresh.filter((r) => TRUSTED_ASSOCIATIONS.includes(r.association)).map((r) => r.id);
+    const reviewIds = fresh.filter(accepted).map((r) => r.id);
     return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
   }
 

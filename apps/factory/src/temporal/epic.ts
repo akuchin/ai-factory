@@ -31,7 +31,10 @@ function targets(deps: Deps, task: Task): { settings: RepoSettings; key: string 
   const repo = repoOf(deps.config, task.repo);
   return [
     { settings: repo, key: null },
-    ...repo.with.map((w) => ({ settings: { repo: w.repo, auth: w.auth, label: repo.label }, key: w.repo })),
+    ...repo.with.map((w) => ({
+      settings: { repo: w.repo, auth: w.auth, label: repo.label, authors: repo.authors },
+      key: w.repo,
+    })),
   ];
 }
 
@@ -134,7 +137,7 @@ export async function mergeStory(
     ...(await store.listTaskRepos(task.id)).flatMap((r) => {
       const w = repo.with.find((x) => x.repo === r.repo);
       return w && r.prNumber !== null
-        ? [{ settings: { repo: w.repo, auth: w.auth, label: repo.label }, number: r.prNumber }]
+        ? [{ settings: { repo: w.repo, auth: w.auth, label: repo.label, authors: repo.authors }, number: r.prNumber }]
         : [];
     }),
     ...(task.prNumber !== null ? [{ settings: repo as RepoSettings, number: task.prNumber }] : []),

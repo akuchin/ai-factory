@@ -44,10 +44,16 @@ describe('factory.defaults.yaml', () => {
     expect(config.runners).toEqual([
       { name: 'sim-1', type: 'simulated', host: 'local', slots: 3, labels: [], pull: 'missing' },
     ]);
-    expect(config.repositories[0]).toMatchObject({ label: 'factory', runsOn: [], with: [] });
+    expect(config.repositories[0]).toMatchObject({ label: 'factory', authors: 'trusted', runsOn: [], with: [] });
     expect(config.repositories[0]).not.toHaveProperty('epicLabel');
     expect(config.repositories[0]?.access).toEqual({ viewers: [], approvers: [] });
     expect(config.pipeline.steps?.code).toEqual({ model: 'base', maxMinutes: 60, maxCostUsd: 5 });
+  });
+
+  it('takes authors: any and rejects an unknown value of authors', () => {
+    const withAuthors = (v: string) => minimal.replace('tokenEnv: ONE_TOKEN', `tokenEnv: ONE_TOKEN, authors: ${v}`);
+    expect(load(withAuthors('any')).repositories[0]?.authors).toBe('any');
+    expect(() => load(withAuthors('everyone'))).toThrow(/authors/);
   });
 
   it('has the translation settings, and the schema rejects a bad value', () => {

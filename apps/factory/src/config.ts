@@ -31,6 +31,9 @@ export const WithPath = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'use one folder name')
   .refine((p) => p !== '.git' && !isReservedTopDir(p), 'this folder name is reserved');
+export const AuthorsMode = z.enum(['trusted', 'any']);
+export type AuthorsMode = z.infer<typeof AuthorsMode>;
+
 const Languages = z
   .array(z.string().refine(isTranslationLang, 'use two lowercase letters, not en'))
   .superRefine((list, ctx) => {
@@ -176,6 +179,7 @@ const FileSchema = z.object({
           tokenEnv: EnvName.optional(),
           app: AppName.optional(),
           label: z.string().min(1),
+          authors: AuthorsMode,
           runsOn: z.array(z.string().min(1)),
           environment: z.string().optional(),
           gitAuthor: GitAuthor.optional(),
