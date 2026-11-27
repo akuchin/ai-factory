@@ -105,6 +105,17 @@ github:
 #     env: AKAMAI_DEBUG_CLIENT
 secrets: {}
 
+# Jira Cloud sites by name. A repository selects one with "jira.site". Write only the names of the variables:
+# the email of the Jira account, and its API token.
+# jira:
+#   sites:
+#     example:
+#       url: https://example.atlassian.net
+#       emailEnv: FACTORY_JIRA_EMAIL
+#       tokenEnv: FACTORY_JIRA_TOKEN
+jira:
+  sites: {}
+
 # Environment templates. "pnpm images" builds the images. The volumes keep the build caches on the runner host.
 # Each template gets the values of defaults.environment.
 # environments:
@@ -239,6 +250,14 @@ defaults:
     # Empty: no runner matches, and the runs of the repository wait with "No runners".
     runsOn: []
     with: []
+    jira:
+      statuses:
+        # The workflow status that starts a task. The factory takes each issue in this status.
+        trigger: AI-FACTORY
+        # The status that the factory sets when the PR is ready. A name of the Jira workflow.
+        review: FOR REVIEW
+        # The status that the factory sets after the merge. Empty: no status change after the merge.
+        merged: ACCEPTANCE
     access:
       viewers: []
       approvers: []

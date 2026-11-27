@@ -2321,3 +2321,20 @@ The problem: one GitHub client was the source of the tasks (issues, labels, issu
 - `SimulatedTracker` is a tracker in memory for tests. It records the statuses and the comments and sends no request.
 - The issue number stays a number. A later story changes the task identity to an issue key.
 - `Deps` has `tracker` and `codeHost`, and no `github`. The gate harness (`.ai-factory/gates/harness.ts`) belongs to a person: in `deps`, replace `github,` with `tracker: github, codeHost: github,`. Until then, `createActivities` accepts the old key `github` and uses it as `tracker` and `codeHost`. A later task removes this fallback with the change of the harness.
+
+## Jira tracker (epic #121, part 3)
+
+Date: 2026-11-27. The poller, the activities, and `main.ts` do not use `JiraTracker` yet. A later story connects it.
+
+- `JiraTracker` (`jira/tracker.ts`) implements `Tracker`. It uses `JiraClient` (`jira/client.ts`, Jira Cloud REST API v3, Basic authentication with an email and an API token from environment variables) and our own ADF converter (`jira/adf.ts`).
+- The issue number is the numeric Jira issue ID. The task identity is still a number. The Jira API accepts the ID in place of the key. The issue key is in the browse URL. The story `task-issue-key` can change this.
+- The settings are `jira.sites.<name>` (`url`, `emailEnv`, `tokenEnv`) and `repositories[].jira` (`site`, `project`, `filter`, `group`, `statuses.trigger|review|merged`). `RepoSettings.jira` has the resolved value.
+- The defaults of `statuses` are in `defaults.repository.jira` of `factory.defaults.yaml`. They apply only to a repository that has `jira`. Without this rule each repository would become a Jira repository. `merged: ""` means no status change after the merge.
+- A check refuses: an unknown site, the same site, project (no difference of case), and filter in two repositories, the same trigger and review status (no difference of case), and `authors: trusted` with no `group`.
+- The key `group` is new. With `authors: trusted`, a person is trusted when the person who moved the issue to the trigger status is in this Jira group. The author of a comment is trusted when in the group, or when it is the factory account.
+- The start person and time are the last changelog item that sets `status` to the trigger status. The tracker keeps no state: `comment()` reads the changelog again.
+- The statuses of the task: `pr-ready` and `done` are transitions to the review and merged status. The transition is found by the name of its target status, so the factory needs no transition IDs. `working` moves an issue in the review status back to the trigger status (a PR round). `needs-you` and `failed` are the labels `factory-needs-you` and `factory-failed`. Each `setStatus` removes the other label.
+- Each factory comment starts with a mention of the person who started the task, because Jira sends no mail for a comment of the account that the person did not mention.
+- `linkTask()` posts a remote link with the `globalId` `ai-factory:<url>`. Jira updates the link with the same `globalId`, so a second call adds no link.
+- The converter handles the nodes that the factory needs. An unknown node gives the text of its children.
+

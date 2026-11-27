@@ -703,3 +703,11 @@ Date: 2026-11-25. Source: issue #115.
 - An SSH tunnel through a laptop. Not selected: it makes a hole in the private network and stops when the laptop sleeps.
 - A network path from the server to the VPN. Not selected: it needs the network administrators of the organization.
 - A JWKS that the browser sends. Not selected: the server cannot trust a key from the browser.
+
+## ADF conversion for Jira
+Date: 2026-11-27. Source: epic #121, story `jira-tracker`. The selected design is in "Jira tracker" in `docs/DECISIONS.md`.
+
+- An ADF library, for example `@atlaskit/editor-markdown-transformer`. Not selected: it brings the Atlassian editor packages for two small conversions.
+- A Jira library (`jira.js`). Not selected: the factory uses 14 requests, and a small client with an injected `fetch` is easier to test with recorded answers.
+- Jira transition IDs in the settings. Not selected: the IDs differ between workflows. The name of the target status is what a person knows.
+

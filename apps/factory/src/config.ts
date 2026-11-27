@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { isTranslationLang, MODEL_TIERS } from '@ai-factory/shared';
 import { z } from 'zod';
 import { authEnvNames, type GitHubAuth } from './github/auth';
+import type { JiraSettings } from './jira/settings';
 import {
   agentErrors,
   authErrors,
@@ -42,6 +43,29 @@ const Languages = z
     });
   });
 const AppName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes');
+const JiraSiteSchema = z
+  .object({
+    url: z.string().url().startsWith('https://', 'use an https URL'),
+    emailEnv: EnvName,
+    tokenEnv: EnvName,
+  })
+  .strict();
+const JiraProject = z.string().regex(/^[A-Z][A-Z0-9_]*$/, 'use a Jira project key: uppercase letters, digits, "_"');
+const RepoJira = z
+  .object({
+    site: AppName,
+    project: JiraProject,
+    filter: z.string().optional(),
+    group: z.string().min(1).optional(),
+    statuses: z
+      .object({
+        trigger: z.string().min(1),
+        review: z.string().min(1),
+        merged: z.string(),
+      })
+      .strict(),
+  })
+  .strict();
 const WithRepo = z.union([
   RepoName.transform((repo) => ({ repo, path: undefined, tokenEnv: undefined, app: undefined })),
   z
@@ -138,6 +162,7 @@ const FileSchema = z.object({
       apps: z.record(AppName, z.object({ appIdEnv: EnvName, privateKeyEnv: EnvName }).strict()),
     })
     .strict(),
+  jira: z.object({ sites: z.record(AppName, JiraSiteSchema) }).strict(),
   secrets: z.record(
     SecretName,
     z.union([z.object({ file: z.string().min(1) }).strict(), z.object({ env: EnvName }).strict()]),
@@ -184,6 +209,7 @@ const FileSchema = z.object({
           environment: z.string().optional(),
           gitAuthor: GitAuthor.optional(),
           agent: AgentIdSchema.optional(),
+          jira: RepoJira.optional(),
           with: z.array(WithRepo),
           access: z.object({ viewers: Roles, approvers: Roles }).strict(),
           pipeline: PipelineLayer.optional(),
@@ -227,8 +253,9 @@ export interface WithRepoConfig {
   auth: GitHubAuth;
 }
 
-export type RepoConfig = Omit<FileConfig['repositories'][number], 'with' | 'tokenEnv' | 'app'> & {
+export type RepoConfig = Omit<FileConfig['repositories'][number], 'with' | 'tokenEnv' | 'app' | 'jira'> & {
   auth: GitHubAuth;
+  jira?: JiraSettings;
   with: WithRepoConfig[];
 };
 
@@ -292,8 +319,9 @@ function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigEr
   if (!d.success) {
     return { errors: d.error.issues.map((i) => ({ key: issueKey(['defaults', ...i.path]), message: i.message })) };
   }
+  const { jira: jiraDefaults, ...repositoryDefaults } = d.data.repository;
   const repositories = asList(rest.repositories)?.map((r) => {
-    const repo = mergeLayers(d.data.repository, r);
+    const repo = mergeLayers(repositoryDefaults, asMap(r)?.jira === undefined ? undefined : { jira: jiraDefaults }, r);
     const own = asMap(repo)?.pipelineLimits;
     return asMap(repo) ? { ...asMap(repo), pipelineLimits: mergeLayers(rest.pipelineLimits, own) } : repo;
   });

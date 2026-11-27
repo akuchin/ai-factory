@@ -11,6 +11,7 @@ import {
   WithPath,
 } from './config';
 import type { GitHubAuth } from './github/auth';
+import type { JiraSettings } from './jira/settings';
 import { mergePipeline, PipelineError } from './pipeline/load';
 import { overLimits } from './pipeline/schema';
 
@@ -124,8 +125,40 @@ export function resolveRepositories(data: FileConfig): {
     }
     return { kind: 'app', app: a.app, ...app };
   };
+  const resolveJira = (
+    key: string,
+    r: { repo: string; authors: string },
+    jira: NonNullable<FileConfig['repositories'][number]['jira']>,
+  ): JiraSettings | undefined => {
+    const site = data.jira.sites[jira.site];
+    if (!site) {
+      fail(`${key}.jira.site`, `${r.repo} uses the Jira site "${jira.site}", but jira.sites has no such site.`);
+      return undefined;
+    }
+    const filter = (jira.filter ?? '').trim();
+    const place = `${jira.site}\n${jira.project.toLowerCase()}\n${filter}`;
+    const first = jiraPlaces.get(place);
+    if (first) {
+      fail(key, `${r.repo} and ${first} use the same Jira site, project, and filter. Set a different filter.`);
+    }
+    jiraPlaces.set(place, r.repo);
+    if (jira.statuses.trigger.toLowerCase() === jira.statuses.review.toLowerCase()) {
+      fail(`${key}.jira.statuses`, `${r.repo} has the same status "${jira.statuses.trigger}" for trigger and review.`);
+    }
+    if (r.authors === 'trusted' && !jira.group) {
+      fail(`${key}.jira.group`, `${r.repo} has authors "trusted". Set "jira.group", or set authors "any".`);
+    }
+    return {
+      ...site,
+      project: jira.project,
+      ...(filter ? { filter } : {}),
+      ...(jira.group ? { group: jira.group } : {}),
+      statuses: jira.statuses,
+    };
+  };
   const repositories: { index: number; repo: RepoConfig }[] = [];
-  data.repositories.forEach(({ tokenEnv, app, ...r }, index) => {
+  const jiraPlaces = new Map<string, string>();
+  data.repositories.forEach(({ tokenEnv, app, jira, ...r }, index) => {
     const key = `repositories.${index}`;
     const before = errors.length;
     if (r.environment && !data.environments[r.environment]) {
@@ -133,6 +166,7 @@ export function resolveRepositories(data: FileConfig): {
     }
     const auth = resolveAuth(key, r.repo, { tokenEnv, app });
     if (!auth && errors.length === before) fail(key, `${r.repo} has no GitHub access. Set "app" or "tokenEnv".`);
+    const jiraSettings = jira ? resolveJira(key, r, jira) : undefined;
     const withRepos: WithRepoConfig[] = [];
     r.with.forEach((w, j) => {
       const wAuth = resolveAuth(`${key}.with.${j}`, w.repo, w) ?? auth;
@@ -157,7 +191,11 @@ export function resolveRepositories(data: FileConfig): {
       if (!(err instanceof PipelineError)) throw err;
       fail(`${key}.pipeline`, `the pipeline of ${r.repo}: ${err.message}`);
     }
-    if (auth && errors.length === before) repositories.push({ index, repo: { ...r, auth, with: withRepos } });
+    if (auth && errors.length === before)
+      repositories.push({
+        index,
+        repo: { ...r, auth, with: withRepos, ...(jiraSettings ? { jira: jiraSettings } : {}) },
+      });
   });
   return { repositories, errors };
 }

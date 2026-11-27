@@ -4,6 +4,7 @@ import { isFactoryBranch } from '../domain/branches';
 import { errorMessage, httpStatus } from '../util';
 import { type GitHubAuth, GitHubTokens } from './auth';
 import type { CodeHost, Probe } from './code-host';
+import type { JiraSettings } from '../jira/settings';
 import { fetchWithTimeout } from './fetch';
 
 type RepoRef = { repo: string; auth: GitHubAuth };
@@ -13,6 +14,7 @@ export interface RepoSettings {
   auth: GitHubAuth;
   label: string;
   authors: AuthorsMode;
+  jira?: JiraSettings;
 }
 
 const ALLOWED_WRITES = new Set([

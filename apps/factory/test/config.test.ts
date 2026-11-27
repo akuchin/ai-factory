@@ -594,3 +594,86 @@ describe('review languages', () => {
     ]);
   });
 });
+
+describe('Jira settings', () => {
+  const site =
+    'jira:\n  sites:\n    example: { url: https://example.atlassian.net, emailEnv: JIRA_EMAIL, tokenEnv: JIRA_TOKEN }\n';
+  const repo = (extra: string, authors = 'any') =>
+    `  - repo: org/one\n    tokenEnv: ONE_TOKEN\n    authors: ${authors}\n    jira: { site: example, project: PROJ${extra} }\n`;
+  const parse = (repos: string, sites = site) =>
+    parseConfigText(`${base}${sites}repositories:\n${repos}`, { FACTORY_DATABASE_URL: 'postgres://x' });
+  const keys = (repos: string, sites = site) => {
+    const r = parse(repos, sites);
+    return r.ok ? [] : r.errors.map((e) => e.key);
+  };
+
+  it('accepts a Jira site and a repository with Jira, and fills the default statuses', () => {
+    const r = parse(repo(', filter: component = Backend, group: factory-users'));
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.config.repositories[0]?.jira).toEqual({
+      url: 'https://example.atlassian.net',
+      emailEnv: 'JIRA_EMAIL',
+      tokenEnv: 'JIRA_TOKEN',
+      project: 'PROJ',
+      filter: 'component = Backend',
+      group: 'factory-users',
+      statuses: { trigger: 'AI-FACTORY', review: 'FOR REVIEW', merged: 'ACCEPTANCE' },
+    });
+  });
+
+  it('gives a repository with no jira no jira value', () => {
+    const r = parseConfigText(`${base}${oneRepo()}`, { FACTORY_DATABASE_URL: 'postgres://x' });
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.config.repositories[0]).not.toHaveProperty('jira');
+    expect(r.config.jira).toEqual({ sites: {} });
+  });
+
+  it('overrides one status and keeps the others', () => {
+    const r = parse(repo(', statuses: { review: QA }'));
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.config.repositories[0]?.jira?.statuses).toEqual({
+      trigger: 'AI-FACTORY',
+      review: 'QA',
+      merged: 'ACCEPTANCE',
+    });
+    const none = parse(repo(', statuses: { merged: "" }'));
+    if (!none.ok) throw new Error(JSON.stringify(none.errors));
+    expect(none.config.repositories[0]?.jira?.statuses.merged).toBe('');
+  });
+
+  it('refuses an unknown key, a bad project, a http URL, and an empty trigger or review', () => {
+    expect(keys(repo(', other: 1'))).toEqual(['repositories.0.jira']);
+    expect(keys(repo('').replace('PROJ', 'proj'))).toEqual(['repositories.0.jira.project']);
+    expect(keys(repo(''), site.replace('https', 'http'))).toEqual(['jira.sites.example.url']);
+    expect(keys(repo(', statuses: { trigger: "" }'))).toEqual(['repositories.0.jira.statuses.trigger']);
+    expect(keys(repo(', statuses: { review: "" }'))).toEqual(['repositories.0.jira.statuses.review']);
+  });
+
+  it('gives an error for an unknown site', () => {
+    expect(keys(repo('').replace('site: example', 'site: other'))).toEqual(['repositories.0.jira.site']);
+  });
+
+  it('gives an error for the same site, project, and filter in two repositories', () => {
+    const two = (f2: string, p2 = 'PROJ') =>
+      `${repo(', filter: a = b')}  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    authors: any\n    jira: { site: example, project: ${p2}${f2} }\n`;
+    expect(keys(two(', filter: " a = b "'))).toEqual(['repositories.1']);
+    expect(keys(two(', filter: c = d'))).toEqual([]);
+    expect(keys(two(', filter: a = b', 'OTHER'))).toEqual([]);
+    const bare = (p2: string) =>
+      `${repo('')}  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    authors: any\n    jira: { site: example, project: ${p2} }\n`;
+    expect(keys(bare('PROJ'))).toEqual(['repositories.1']);
+  });
+
+  it('gives an error when trigger and review are the same status', () => {
+    expect(keys(repo(', statuses: { review: ai-factory }'))).toEqual(['repositories.0.jira.statuses']);
+  });
+
+  it('needs a group with authors: trusted', () => {
+    expect(keys(repo('', 'trusted'))).toEqual(['repositories.0.jira.group']);
+    expect(keys(repo(', group: g', 'trusted'))).toEqual([]);
+  });
+
+  function oneRepo() {
+    return 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
+  }
+});
