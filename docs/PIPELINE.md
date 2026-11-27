@@ -154,6 +154,8 @@ Before each push of a usual task (the first PR and each PR round), when review a
 - `maxConflictRounds` limits the conflict rounds before one push. The count starts again at 0 at the first PR, at each PR round, and after a spec change. A conflict at the limit puts the task in `failed` with the step `sync`. **Retry** gives one more conflict round. With `0`, the first conflict puts the task in `failed`.
 - After a merge, if the pipeline has a `check`, the factory runs a check-only run in one workspace: the repository setup, the prepare script (`FACTORY_STEP` is `sync`), and the check. No agent process runs. The run shows on the task page as the step `sync`. With no `check`, the factory pushes the merge commit with no run.
 - A failed check (or a failed prepare script) gives a usual fix round of the code step with the check findings, limited by `maxFixRounds`. Then check, review, QA, and the sync run again before the push. At the limit the task goes to `failed`. **Retry** gives one more fix round.
+- If the fix round makes no commit, the merge commit is still the tip of the branch. The check of the fix round checked it, so the next sync gives "The base branch has no new commits after the last merge. A code run checked the merge." and runs no check.
+- The check-only run has no outputs of a code run, for example no `/work/out/evidence.md`. The check gets `FACTORY_STEP=sync`, so it can skip a gate that needs the work of the agent.
 - A draft PR at the round limit has no sync.
 - A story of an epic and the final PR of an epic have no sync. They keep their own merge of the epic branch.
 - A task that started before this version continues with no sync until it gets to a push for the first time after the update.
@@ -236,7 +238,7 @@ The factory runs a script as an executable file. Its `#!` line selects the inter
 The check runs in `/work/repo` after each successful code run:
 
 - Exit code 0 means that the check passed. Other exit codes give a blocking finding with the last 200 lines of the output.
-- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, and `FACTORY_ROUND` are set.
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `code` after a code run and `sync` in the check-only run of the [sync with the base branch](#sync-with-the-base-branch).
 - The script can write `/work/out/check.json` with findings in the format of the review findings.
 - The factory runs its own copy of the script from the default branch. A change of the script in the task branch has no effect.
 

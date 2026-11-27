@@ -103,8 +103,9 @@ describe('syncTaskBranch', () => {
     e: Env,
     step: ReturnType<typeof defaultPipeline>['code'],
     check: PipelineCheck | null,
+    checkedMerges?: string[],
   ): Promise<SyncTaskResult> =>
-    e.env.run(e.activities.syncTaskBranch, { taskId: 1, step, check, round: 0, prRound: 0 });
+    e.env.run(e.activities.syncTaskBranch, { taskId: 1, step, check, round: 0, prRound: 0, checkedMerges });
 
   it('R2/R6: a clean merge runs the check once on the merge commit with no agent', async () => {
     const { e, agent, checks, step } = await setup();
@@ -117,10 +118,29 @@ describe('syncTaskBranch', () => {
     const merged = git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1');
     expect(git(e.mirrorPath, 'rev-list', '--parents', '-n', '1', merged).split(' ').slice(1)).toEqual([tip, base]);
     expect(checks).toHaveLength(1);
+    expect(checks[0]?.env.FACTORY_STEP).toBe('sync');
+    expect(r.merges).toEqual([merged]);
     expect(agent.runs).toBe(0);
     expect(agent.inputs).toHaveLength(1);
     expect(agent.inputs[0]?.repository?.branchTip).toBe(merged);
     expect(e.runs.map((x) => [x.step, x.state])).toEqual([['sync', 'succeeded']]);
+  });
+
+  it('R8: the merge of the last sync, checked by a code run, gives up_to_date and no check', async () => {
+    const { e, checks, step } = await setup({ exitCode: 1 });
+    await taskCommit(e, 'test/demo', 'task.txt', 't');
+    baseCommit(e.origin, 'base.txt', 'b');
+    const first = await sync(e, step, CHECK);
+    expect(first.result).toBe('merged');
+    expect(await sync(e, step, CHECK)).toMatchObject({ result: 'merged' });
+
+    const r = await sync(e, step, CHECK, first.merges);
+    expect(r).toMatchObject({
+      result: 'up_to_date',
+      note: 'The base branch has no new commits after the last merge. A code run checked the merge.',
+      check: null,
+    });
+    expect(checks).toHaveLength(2);
   });
 
   it('R6: an agent without prepareForCheck gets run() once', async () => {
@@ -154,6 +174,7 @@ describe('syncTaskBranch', () => {
       note: 'Merged main with no conflict.',
       check: null,
       repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: base, conflictFiles: [] }],
+      merges: [git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')],
     });
     expect(agent.inputs).toHaveLength(0);
     expect(checks).toHaveLength(0);

@@ -136,6 +136,7 @@ async function executeInWorkspace(o: {
           baseSha: o.baseSha ?? '',
           branch: o.branch,
           round: agentInput.round,
+          step: agentInput.step.name === SYNC_STEP ? SYNC_STEP : agentInput.step.role,
           signal,
           emit,
         });

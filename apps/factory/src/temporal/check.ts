@@ -9,6 +9,7 @@ type CheckRunOptions = {
   baseSha: string;
   branch: string;
   round: number;
+  step: string;
   signal: AbortSignal;
   emit: Emit;
 };
@@ -54,7 +55,12 @@ function execCheck(
       emit: o.emit,
       prefix: 'check',
       tailLines: CHECK_TAIL_LINES,
-      env: { FACTORY_BASE_SHA: o.baseSha, FACTORY_BRANCH: o.branch, FACTORY_ROUND: String(o.round) },
+      env: {
+        FACTORY_BASE_SHA: o.baseSha,
+        FACTORY_BRANCH: o.branch,
+        FACTORY_ROUND: String(o.round),
+        FACTORY_STEP: o.step,
+      },
     },
   );
 }

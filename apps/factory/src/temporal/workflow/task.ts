@@ -94,6 +94,7 @@ interface Loop {
   noPush: boolean;
   emptyConflictRound: boolean;
   conflictCycle: Map<string, SyncRepo> | null;
+  checkedMerges: string[];
 }
 
 const withStop = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -107,7 +108,7 @@ const taskResult = (w: Runtime, p: { draft: boolean; openFindings: number }, mer
   prRounds: w.rt.prRound,
 });
 
-async function syncBranch({ w, pipeline }: Ctx) {
+async function syncBranch({ w, pipeline }: Ctx, checkedMerges: string[]) {
   const { rt, taskId } = w;
   await setState(w, 'coding', 'sync');
   const synced = await guarded(w, 'sync', () =>
@@ -120,6 +121,7 @@ async function syncBranch({ w, pipeline }: Ctx) {
       check: pipeline.check,
       round: rt.round,
       prRound: rt.prRound,
+      checkedMerges,
     }),
   );
   if (rt.cancelRequested) throw new TaskCancelled();
@@ -215,7 +217,7 @@ async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
 async function syncPass(ctx: Ctx, s: Loop, firstSync: boolean): Promise<Pass> {
   const { w, pipeline } = ctx;
   const { rt } = w;
-  const synced = await syncBranch(ctx);
+  const synced = await syncBranch(ctx, s.checkedMerges);
   s.syncNote = synced.note;
   if (s.conflictCycle) {
     for (const r of synced.repos) {
@@ -245,6 +247,7 @@ async function syncPass(ctx: Ctx, s: Loop, firstSync: boolean): Promise<Pass> {
     return 'continue';
   }
   if (!synced.check || synced.check.passed) return 'break';
+  s.checkedMerges.push(...(synced.merges ?? []));
   if (rt.round >= pipeline.maxFixRounds) {
     await failUntilRetry(
       w,
@@ -271,6 +274,7 @@ async function codeStep(ctx: Ctx, cycle: Cycle): Promise<TaskNext> {
     noPush: false,
     emptyConflictRound: false,
     conflictCycle: cycle.syncFirst ? new Map() : null,
+    checkedMerges: [],
   };
   for (;;) {
     const firstSync = s.c.syncFirst;
@@ -357,7 +361,7 @@ async function prRoundsStep(ctx: Ctx, cycle: Cycle, pr: PrState): Promise<TaskNe
     const started = await guarded(w, 'pr', () => act.startPrRound({ taskId, prRound, reviewIds }));
     roundSync = null;
     if (!input.story && started.conflictMark && patched(PR_ROUND_SYNC_PATCH)) {
-      const sync = await syncBranch(ctx);
+      const sync = await syncBranch(ctx, []);
       roundSync = sync;
       await guarded(w, 'pr', () => act.savePrRoundSync({ taskId, prRound, sync }));
     }

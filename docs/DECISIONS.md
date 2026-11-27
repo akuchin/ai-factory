@@ -2188,6 +2188,8 @@ Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE
 - One function `mergeBaseText()` (used in `temporal/workflow/task.ts`) gives the merge instruction for a usual task and for a story of an epic. The story keeps `epic.maxConflictRounds` and its own counter.
 - The Temporal patch `task-push-conflict` guards the conflict round. A history with no marker pushes on a conflict as before.
 - A tip that is already a factory merge commit with the current base as its second parent gives "merged" again. A retry of the activity after the ref moved then does not skip the check.
+- Exception (2026-11-27): the workflow gives the sync `checkedMerges`, the merge commits of earlier syncs of the same inner loop whose check failed. A fix round followed each of them, and its check passed on the same tip. Such a tip gives `up_to_date`. Reason: a fix round with no commit (for example, a fix that only makes `/work/out/evidence.md`) left the merge commit as the tip, so each sync ran the check-only run again, it failed again, and the task used all fix rounds. The list is in the activity input, so a retry of the same activity still gives "merged" for a new merge. The list starts empty in each inner loop and for the sync before the triage.
+- The check gets `FACTORY_STEP` (`code` or `sync`), as the prepare script. A project check can then skip a gate that needs the outputs of an agent run.
 - The Temporal patch `task-push-sync` guards the sync. A story (`input.story`) and the epic workflow have no sync.
 
 ### PR conflict mark

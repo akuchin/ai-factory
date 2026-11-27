@@ -77,7 +77,7 @@ async function runWorkflow(
     prEnded?: 'merged' | 'closed';
     override?: 'spec' | 'code';
     translateThrows?: boolean;
-    sync?: (call: number) => SyncTaskResult;
+    sync?: (call: number, checkedMerges: string[]) => SyncTaskResult;
     story?: boolean;
     conflictMark?: boolean;
     onFailed?: (error: string) => void;
@@ -102,7 +102,7 @@ async function runWorkflow(
   const answers: number[] = [];
   const notes: string[] = [];
   const events: string[] = [];
-  const syncs: { round: number; prRound: number }[] = [];
+  const syncs: { round: number; prRound: number; checkedMerges?: string[] }[] = [];
   const finishes: unknown[] = [];
   const roundSyncs: { prRound: number; result: string }[] = [];
   let slowPending = opts.slowState !== undefined;
@@ -185,11 +185,11 @@ async function runWorkflow(
         if (opts.prEnded) return { note: 'ended', ended: opts.prEnded };
         return { note: 'replies' };
       },
-      async syncTaskBranch(i: { round: number; prRound: number }): Promise<SyncTaskResult> {
-        syncs.push({ round: i.round, prRound: i.prRound });
+      async syncTaskBranch(i: { round: number; prRound: number; checkedMerges?: string[] }): Promise<SyncTaskResult> {
+        syncs.push({ round: i.round, prRound: i.prRound, checkedMerges: i.checkedMerges });
         events.push('sync');
         return (
-          opts.sync?.(syncs.length) ?? {
+          opts.sync?.(syncs.length, i.checkedMerges ?? []) ?? {
             result: 'up_to_date',
             note: 'The base branch has no new commits.',
             check: null,
@@ -990,6 +990,26 @@ describe('sync with the base branch before the push', () => {
     expect(syncs.map((x) => x.round)).toEqual([0, 1]);
     expect(events.slice(-2)).toEqual(['sync', 'pr']);
     expect(events.filter((e) => e === 'pr')).toHaveLength(1);
+  });
+
+  it('R8: the next sync gets the merge that a fix round checked, and a tip with no new commit pushes', async () => {
+    const merge = 'm'.repeat(40);
+    const { events, syncs, counts, states } = await runWorkflow({}, undefined, {
+      pipeline: { maxFixRounds: 1 },
+      sync: (_n, checked) =>
+        checked.includes(merge)
+          ? {
+              result: 'up_to_date',
+              note: 'The base branch has no new commits after the last merge. A code run checked the merge.',
+              check: null,
+              repos: [],
+            }
+          : { ...merged(false), merges: [merge] },
+    });
+    expect(syncs.map((x) => x.checkedMerges)).toEqual([[], [merge]]);
+    expect(counts).toMatchObject({ code: 2 });
+    expect(events.slice(-2)).toEqual(['sync', 'pr']);
+    expect(states.at(-1)).toBe('pr_ready');
   });
 
   it('R8: a failed check at the round limit fails the task, and "Retry" gives one more round', async () => {
