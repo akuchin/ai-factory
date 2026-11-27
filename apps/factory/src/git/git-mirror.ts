@@ -18,7 +18,14 @@ export interface GitMirror {
   ): Promise<{ sha: string } | { conflict: string }>;
   syncWithBase(
     repo: string,
-    c: { baseRef: string; branch: string; message: string; author: { name: string; email: string }; dryRun?: boolean },
+    c: {
+      baseRef: string;
+      branch: string;
+      message: string;
+      author: { name: string; email: string };
+      dryRun?: boolean;
+      checkedMerges?: readonly string[];
+    },
   ): Promise<SyncResult>;
   keptParent(repo: string, c: { baseRef: string; branch: string; keepRef: string }): Promise<string | null>;
   tip(repo: string, branch: string): Promise<string | null>;

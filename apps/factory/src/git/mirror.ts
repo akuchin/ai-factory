@@ -13,7 +13,7 @@ function conflictFiles(stdout: string): string[] {
 }
 
 export type SyncResult = { base: string } & (
-  | { result: 'up_to_date' }
+  | { result: 'up_to_date'; checkedMerge?: true }
   | { result: 'merged'; sha: string }
   | { result: 'conflict'; files: string[] }
 );
@@ -183,7 +183,14 @@ export class LocalGitMirror implements GitMirrorApi {
 
   syncWithBase(
     repo: string,
-    c: { baseRef: string; branch: string; message: string; author: { name: string; email: string }; dryRun?: boolean },
+    c: {
+      baseRef: string;
+      branch: string;
+      message: string;
+      author: { name: string; email: string };
+      dryRun?: boolean;
+      checkedMerges?: readonly string[];
+    },
   ): Promise<SyncResult> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
@@ -196,8 +203,10 @@ export class LocalGitMirror implements GitMirrorApi {
           this.git(dir, ['log', '-1', '--format=%B', tip]),
         ]);
         const ids = parents.split(' ').slice(1);
-        if (ids.length === 2 && ids[1] === base && message === c.message.trim())
+        if (ids.length === 2 && ids[1] === base && message === c.message.trim()) {
+          if (c.checkedMerges?.includes(tip)) return { result: 'up_to_date', checkedMerge: true, base };
           return { result: 'merged', sha: tip, base };
+        }
         return { result: 'up_to_date', base };
       }
       let tree: string;

@@ -103,19 +103,13 @@ services:
       FACTORY_DASHBOARD_DIR: /app/apps/dashboard/dist
       # The docker client of the factory reads the registry login from /docker/config.json (see "Private agent images" in README.md).
       DOCKER_CONFIG: /docker
-      # GitHub App variables. Add two lines for each App in github.apps of factory.yaml.
       FACTORY_SESSION_KEY: ${FACTORY_SESSION_KEY:-}
+      # The App "personal" of the README. Write the variables of other Apps, the tokenEnv variables of factory.yaml,
+      # and the project secrets with the source "env" in compose.override.yaml (see compose.override.example.yaml).
       FACTORY_APP_ID: ${FACTORY_APP_ID:-}
       FACTORY_APP_KEY: ${FACTORY_APP_KEY:-}
-      # Token variables. Add one line for each tokenEnv in factory.yaml.
-      KKNOW_GITHUB_TOKEN: ${KKNOW_GITHUB_TOKEN:-}
-      AKAMAI_TOOLS_GITHUB_TOKEN: ${AKAMAI_TOOLS_GITHUB_TOKEN:-}
-      AI_FACTORY_GITHUB_TOKEN: ${AI_FACTORY_GITHUB_TOKEN:-}
-      CATALOG_API_GITHUB_TOKEN: ${CATALOG_API_GITHUB_TOKEN:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       COPILOT_OAUTH_TOKEN: ${COPILOT_OAUTH_TOKEN:-}
-      # Project secrets with the source "env" in factory.yaml. Add one line for each one.
-      AKAMAI_DEBUG_CLIENT: ${AKAMAI_DEBUG_CLIENT:-}
       # Azure login for runners with power.provider: azure-vm.
       AZURE_TENANT_ID: ${AZURE_TENANT_ID:-}
       AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}

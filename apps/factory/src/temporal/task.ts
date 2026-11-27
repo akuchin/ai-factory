@@ -15,7 +15,7 @@ import { branchOf, epicBranchFor } from '../domain/branches';
 import { originRef } from '../git/mirror';
 import { PIPELINE_PATH, tryBuildPipeline } from '../pipeline/load';
 import { grantedSecrets } from '../secrets';
-import { log } from '../util';
+import { errorMessage, log } from '../util';
 import { baseOf, commitsSpec, type Deps, repoOf, requireTask, taskSettings, taskSpecPath, taskUrl } from './deps';
 import { publishStatus } from './status';
 
@@ -34,15 +34,14 @@ export async function recordState(
   if (input.state !== 'pr_ready') await publishStatus(deps, input.taskId, input.state, input.error);
 }
 
-export async function loadPipeline(
-  { config, store, codeHost, agents }: Deps,
-  input: { taskId: number },
-): Promise<{ ok: true; pipeline: Pipeline } | { ok: false; error: string }> {
-  const task = await requireTask(store, input.taskId);
+type Built = { ok: true; pipeline: Pipeline } | { ok: false; error: string };
+
+async function buildPipeline({ config, store, codeHost, agents }: Deps, taskId: number): Promise<Built> {
+  const task = await requireTask(store, taskId);
   const repo = repoOf(config, task.repo);
   const reader = await codeHost.defaultBranchReader(repo);
   const text = await reader.read(PIPELINE_PATH);
-  const built = await tryBuildPipeline(text, {
+  return tryBuildPipeline(text, {
     layers: pipelineLayers(config, repo),
     limits: repo.pipelineLimits,
     agents: Object.keys(agents),
@@ -50,10 +49,33 @@ export async function loadPipeline(
     source: text === null ? 'default' : `${PIPELINE_PATH}@${shortSha(reader.sha)}`,
     grantedSecrets: grantedSecrets(config, repo),
   });
+}
+
+export async function loadPipeline(deps: Deps, input: { taskId: number }): Promise<Built> {
+  const built = await buildPipeline(deps, input.taskId);
   if (!built.ok) return built;
-  await store.setTaskPipeline(task.id, built.pipeline);
-  log('pipeline', `task ${task.id}: pipeline from ${built.pipeline.source}.`);
+  await deps.store.setTaskPipeline(input.taskId, built.pipeline);
+  log('pipeline', `task ${input.taskId}: pipeline from ${built.pipeline.source}.`);
   return built;
+}
+
+export async function refreshScripts(
+  deps: Deps,
+  input: { taskId: number },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { pipeline } = await deps.store.getTaskExtra(input.taskId);
+  if (!pipeline) return { ok: true };
+  let built: Built;
+  try {
+    built = await buildPipeline(deps, input.taskId);
+  } catch (err) {
+    return { ok: false, error: `"Retry" cannot read the check and prepare scripts: ${errorMessage(err)}` };
+  }
+  if (!built.ok) return { ok: false, error: `"Retry" cannot read the check and prepare scripts: ${built.error}` };
+  const { check, prepare, source } = built.pipeline;
+  await deps.store.setTaskPipeline(input.taskId, { ...pipeline, check, prepare });
+  log('pipeline', `task ${input.taskId}: "Retry" read the check and prepare scripts from ${source}.`);
+  return { ok: true };
 }
 
 export async function commitSpec(

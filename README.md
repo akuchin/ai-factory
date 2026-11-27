@@ -1,13 +1,62 @@
 # AI Factory
 
-AI Factory moves a task from a GitHub issue to a pull request (PR). It starts coding agents and shows their work on a dashboard.
+AI Factory moves a task from a GitHub issue to a pull request (PR). You add a label to an issue. The factory starts coding agents (Claude Code or Copilot CLI) in Docker containers and shows their work on a dashboard.
 
-Status: stage 3. A person reviews the spec in the dashboard, and each repository can configure its pipeline in `.ai-factory/pipeline.yaml`. Claude Code runs in one Docker container for each run. See `docs/DECISIONS.md`.
+A task goes through steps: a spec, a plan, the code, a check, a review, and a QA run. A person approves the spec in the dashboard. The factory opens the PR, and it does a new round when a reviewer selects "Request changes". A large task becomes an epic with stories. [Temporal](https://temporal.io) keeps the state of each task, so a restart continues from the last step.
+
+Status: stage 3, a pet project of one author. The factory develops its own repository. Each repository can configure its pipeline in `.ai-factory/pipeline.yaml`. See `docs/ARCHITECTURE.md` for the parts and `docs/DECISIONS.md` for the design decisions.
+
+Before you start the factory with real agents, read `SECURITY.md`. An agent runs with all permissions in its container and gets the tokens of its run.
 
 ## Requirements
 
 - Docker with Docker Compose.
-- Node.js 24 and pnpm 12. You need them only for development and tests.
+- Node.js 24 and pnpm 12, for `sim:seed`, development, and tests.
+
+## Quick start with the simulated agent
+
+The simulated agent and runner write test events and start no containers. You need no Claude token and no agent image. The factory reads one GitHub repository and writes nothing to it.
+
+1. Use a test repository on GitHub with at least one commit. Make the label of the factory:
+
+   ```sh
+   gh label create factory-dev -R <you>/<test-repo>
+   ```
+
+2. Make a fine-grained token for this repository only, with **Contents**, **Issues**, and **Pull requests**: Read-only. Set it in your shell: `export MY_REPO_GITHUB_TOKEN=github_pat_...`.
+3. Make the configuration:
+
+   ```sh
+   mkdir -p config
+   cp compose.override.example.yaml compose.override.yaml
+   ```
+
+   ```yaml
+   # config/factory.yaml
+   publicUrl: http://localhost:8080
+   gitAuthor: { name: Your Name, email: you@example.com }
+   github: { write: false }
+   repositories:
+     - repo: <you>/<test-repo>
+       tokenEnv: MY_REPO_GITHUB_TOKEN
+       label: factory-dev
+       runsOn: [sim-1]
+   ```
+
+4. Build and start the factory. The factory image of the author is private, so Docker Compose builds it from the source:
+
+   ```sh
+   docker compose up -d --build --wait
+   ```
+
+5. Make a test issue (see [Make test issues with `sim:seed`](#make-test-issues-with-simseed)), and open http://localhost:8080:
+
+   ```sh
+   pnpm install
+   pnpm sim:seed --repo <you>/<test-repo> simple
+   ```
+
+For real agents, continue with [Configure](#configure).
 
 ## Configure
 
@@ -46,12 +95,12 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
    ```toml
    [env]
    CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat..."
-   KKNOW_GITHUB_TOKEN = "github_pat_..."
+   MY_REPO_GITHUB_TOKEN = "github_pat_..."
    ```
 
    Only the `claude` command in the agent container gets `CLAUDE_CODE_OAUTH_TOKEN`. The GitHub tokens stay in the factory.
 
-   For Copilot CLI (`agent: copilot-cli`), make a fine-grained personal access token on GitHub: **Settings** > **Developer settings** > **Fine-grained tokens**. Select your account as **Resource owner** and **Public repositories (read-only)**. On the **Account** tab, add only **Copilot Requests**. Set the variable that `copilot.credentialEnv` names, and add it to `compose.yaml`. Only the `copilot` command gets the token, as `COPILOT_GITHUB_TOKEN`.
+   For Copilot CLI (`agent: copilot-cli`), make a fine-grained personal access token on GitHub: **Settings** > **Developer settings** > **Fine-grained tokens**. Select your account as **Resource owner** and **Public repositories (read-only)**. On the **Account** tab, add only **Copilot Requests**. Set the variable that `copilot.credentialEnv` names. If `compose.yaml` does not pass it, add it to `compose.override.yaml`. Only the `copilot` command gets the token, as `COPILOT_GITHUB_TOKEN`.
 
 6. Get the agent images. The workflow `Images` builds them in GitHub Container Registry of the repository (`ghcr.io/<owner>/<repo>/<name>:1`) when a file in `infra/images/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. The packages are private: the factory needs a registry login to pull them (see [Private agent images](#private-agent-images)). To build them on your machine (for example, to test a change of a Dockerfile with `pull: never`):
 
@@ -61,14 +110,15 @@ Status: stage 3. A person reviews the spec in the dashboard, and each repository
    FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory pnpm images   # the names of your registry
    ```
 
-   The images of the author are `ghcr.io/akuchin/ai-factory/<name>:1`. Only the author can pull them. Use your registry in `image` of `factory.yaml`:
+   The default names are `ghcr.io/akuchin/ai-factory/<name>:1`. Only the author can pull them. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the images to your registry and set `image` in `factory.yaml`.
 
-   - `agent-base`: Node.js, Git, Claude Code, Copilot CLI, and `mermaid-check`.
-   - `agent-rust-tauri`: Rust, pnpm, and the Tauri libraries for `akuchin/kknow`.
-   - `agent-rust-gpui`: Rust, the GPUI libraries (X11, Wayland, Vulkan, fonts), and the `docker` client for `akuchin/dataz`.
-   - `agent-node`: pnpm and shellcheck for Node.js projects, for example `akuchin/ai-factory`.
-   - `agent-akamai`: the Akamai repositories of `your-org`. Python 3.12 with uv, Terraform, shellcheck, Java 17, the Akamai CLI with its packages, and the Sandbox Client. Only public tools: no private code.
+   `agent-base` is the base image: Node.js, Git, Claude Code, Copilot CLI, and `mermaid-check`. The other images are examples of project images. They start from the base image and add the tools of one project:
+
+   - `agent-node`: pnpm and shellcheck for Node.js projects, for example this repository.
    - `agent-java25-gradle`: Azul Zulu JDK 25 and `mongod` for Java projects with Gradle.
+   - `agent-rust-tauri`: Rust, pnpm, and the Tauri libraries for a Tauri application.
+   - `agent-rust-gpui`: Rust, the GPUI libraries (X11, Wayland, Vulkan, fonts), and the `docker` client.
+   - `agent-akamai`: Python 3.12 with uv, Terraform, shellcheck, Java 17, the Akamai CLI with its packages, and the Sandbox Client. Only public tools: no private code.
 
    A remote runner host needs only Docker. Set `pull: always` on its runner in `factory.yaml`: then each run gets the newest image.
 
@@ -100,9 +150,9 @@ Each repository has an entry in `repositories` in `factory.yaml`:
 
 ```yaml
 repositories:
-  - repo: akuchin/kknow            # owner/name on GitHub
+  - repo: your-name/your-repo      # owner/name on GitHub
     app: personal                  # the GitHub App from github.apps. Or tokenEnv (see below). Set only one
-    # tokenEnv: KKNOW_GITHUB_TOKEN # the NAME of the variable with the GitHub token, not the token
+    # tokenEnv: MY_REPO_GITHUB_TOKEN # the NAME of the variable with the GitHub token, not the token
     label: factory                 # the factory takes the issues with this label. Default: factory
     authors: trusted               # trusted: owner, member, collaborator, or Bot. any: all authors. Default: trusted
     runsOn: [local-docker]         # the runner labels. Empty: "No runners" (see "Runner labels")
@@ -145,7 +195,7 @@ To add a repository with an App:
    - **Permissions**: Contents, Issues, and Pull requests — Read and write. **Webhook**: not active.
    - **Where can this GitHub App be installed?**: **Only on this account**. A private App can be installed only on the account that owns it. An organization needs its own App.
 2. Install the App on the repository: **Install App** → **Only select repositories**. To add a repository later, select **Configure** on the installation.
-3. Add the App to `github.apps` and set its two variables in `mise.local.toml` and in `compose.yaml`, as in steps 3 and 4 below.
+3. Add the App to `github.apps` and set its two variables in your shell and in `compose.override.yaml`, as in steps 3 and 4 below.
 4. Add the entry to `repositories` with `app: <name>`.
 5. Start the factory again with `pnpm run up`. The page "Repositories" shows if the App is installed and has the permissions.
 
@@ -156,7 +206,7 @@ To add a repository with a token:
    - **Permissions** for `github.write: true`: Contents, Pull requests, and Issues — Read and write.
 2. Add the entry to `repositories` in `factory.yaml`. Use a new variable name in `tokenEnv`, for example `MYREPO_GITHUB_TOKEN`.
 3. Set the variable in your shell, for example in `mise.local.toml`.
-4. Add the variable to the `factory` service in `compose.yaml`. If you do not do this step, the factory container does not get the token.
+4. Add the variable to the `factory` service in `compose.override.yaml`. Git ignores this file, and Docker Compose merges it over `compose.yaml`. Make it from `compose.override.example.yaml` the first time. If you do not do this step, the factory container does not get the token.
 
    ```yaml
    services:
@@ -234,7 +284,7 @@ steps:
    cp ~/path/to/factory.edgerc ~/.ai-factory/secrets/akamai/.edgerc && chmod 600 ~/.ai-factory/secrets/akamai/.edgerc
    ```
 
-2. For a secret with `env`, set the variable in your shell (for example in `mise.local.toml`) and add it to the `factory` service in `compose.yaml`.
+2. For a secret with `env`, set the variable in your shell (for example in `mise.local.toml`) and add it to the `factory` service in `compose.override.yaml`.
 3. Restart the factory: `pnpm run up`. Not `pnpm up`: it is the pnpm command `update`.
 
 - A step gets only the secrets in its list, and only if the template grants them. The spec step gets no secrets.

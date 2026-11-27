@@ -3,6 +3,7 @@ import {
   CancellationScope,
   condition,
   isCancellation,
+  patched,
   proxyActivities,
   setHandler,
 } from '@temporalio/workflow';
@@ -31,7 +32,7 @@ import { HEARTBEAT_TIMEOUT } from '../heartbeat';
 import type { Activities, SpecMode, StepInput, StepResult } from '../activities';
 import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from '../deps';
 import { baseInput, codeInput, planInput, readCode, readPlan, readSpec, readTriage, specInput } from '../step-roles';
-import { act, WAITED_PR_EVENTS } from './options';
+import { act, RETRY_SCRIPTS_PATCH, WAITED_PR_EVENTS } from './options';
 
 export class TaskCancelled extends Error {}
 
@@ -173,9 +174,15 @@ export async function waitFor(w: Runtime, fn: () => boolean, timeoutMs?: number)
 export const takePrEvent = (w: Runtime) => w.rt.prEvent;
 
 export async function waitRetry(w: Runtime): Promise<void> {
-  await waitFor(w, () => w.rt.retryRequested);
-  w.rt.retryRequested = false;
-  w.rt.stopRequested = false;
+  for (;;) {
+    await waitFor(w, () => w.rt.retryRequested);
+    w.rt.retryRequested = false;
+    w.rt.stopRequested = false;
+    if (!patched(RETRY_SCRIPTS_PATCH)) return;
+    const refreshed = await act.refreshScripts({ taskId: w.taskId });
+    if (refreshed.ok) return;
+    await setState(w, 'failed', w.rt.current.step, { error: refreshed.error });
+  }
 }
 
 export async function failUntilRetry(w: Runtime, stage: string, error: string): Promise<void> {

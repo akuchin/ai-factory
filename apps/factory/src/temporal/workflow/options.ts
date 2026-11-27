@@ -36,3 +36,5 @@ export const PR_CONFLICT_ROUND_PATCH = 'pr-conflict-round';
 export const PR_ROUND_SYNC_PATCH = 'pr-round-sync';
 /** why: A history from before it runs review and QA after a conflict round with no new commit. */
 export const EMPTY_CONFLICT_ROUND_PATCH = 'empty-conflict-round';
+/** why: A history from before it schedules no activity after "Retry". */
+export const RETRY_SCRIPTS_PATCH = 'retry-scripts';

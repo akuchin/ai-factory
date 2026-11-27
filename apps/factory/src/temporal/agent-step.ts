@@ -38,6 +38,7 @@ import {
   type SpecStepResult,
   type StepInput,
   type StepResult,
+  storedCheck,
   type TriageStepResult,
 } from './deps';
 import { isCodeInput } from './step-roles';
@@ -136,6 +137,7 @@ async function executeInWorkspace(o: {
           baseSha: o.baseSha ?? '',
           branch: o.branch,
           round: agentInput.round,
+          step: agentInput.step.name === SYNC_STEP ? SYNC_STEP : agentInput.step.role,
           signal,
           emit,
         });
@@ -385,7 +387,9 @@ export async function runCheckOnly(
     try {
       const repository = await prepareRepository(deps, repo, task, emit);
       const secrets = loadSecrets(deps, repo, step, agent, emit);
-      const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
+      const stored = (await store.getTaskExtra(taskId)).pipeline;
+      const prepare = stored?.prepare ?? null;
+      const check = storedCheck(stored, input.check) ?? input.check;
       attempt = await withRunnerSlot(deps, ctx, run, control, async (runner) => {
         await store.setRunRunner(runId, runner.name);
         emit('factory', { type: 'log', level: 'info', text: 'The check of the merge with the base branch. No agent.' });
@@ -400,9 +404,9 @@ export async function runCheckOnly(
             volumes: environment?.volumes ?? [],
             docker: environment?.docker ?? false,
           },
-          agentInput: checkInput(base, { check: input.check, prepare, secrets, repository }),
+          agentInput: checkInput(base, { check, prepare, secrets, repository }),
           invoke: checkInvoker(agent),
-          check: input.check,
+          check,
           control,
           baseSha: repository.baseSha,
           branch: branchOf(task),

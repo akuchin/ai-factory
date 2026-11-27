@@ -765,6 +765,7 @@ flowchart LR
 - All published ports use the address `127.0.0.1`. The factory listens on `0.0.0.0` inside its container. The port binding keeps the dashboard on the local address of the host.
 - The Temporal UI uses the port 8233. The dashboard uses the port 8080.
 - The factory does not keep a copy of the token values. Docker Compose passes the token variables from the shell to the factory. The file `compose.yaml` contains only the names of the variables.
+- `compose.yaml` passes only the variables that each installation can use: `FACTORY_SESSION_KEY`, the App `personal` of the README, the agent credentials, and the `AZURE_*` variables. The `tokenEnv` variables, the variables of other Apps, and the project secrets with the source `env` are in `compose.override.yaml`. Git ignores this file, and Docker Compose merges it over `compose.yaml`. `compose.override.example.yaml` is the template. The skills `repo-token` and `github-app` add their lines to `compose.override.yaml` and make it if it does not exist. Date: 2026-11-25. Reason: the repository becomes public, and the names of the variables told the repositories of the author.
 - The author sets the tokens with mise in a local file. Git ignores this file.
 - The factory starts one container for each agent run. This rule stays. Agents are not long-lived Compose services.
 - In stage 1 the simulated agent runs in the factory process. The Docker runner comes in stage 2. In stage 2, the factory uses the Docker socket of the host.
@@ -990,7 +991,7 @@ Date: 2026-11-16.
 - The skill `repo-token` (`.agents/skills/repo-token/`) makes the fine-grained token of a repository with fewer manual steps.
 - GitHub has no API that makes a fine-grained token. The skill opens the token form with values from the URL: the name, the description, the owner, the expiry, and Contents, Pull requests, and Issues with write access.
 - The URL cannot select the repository. The person selects it, clicks **Generate token**, and copies the token.
-- The script takes the token from the clipboard. It checks access to the repository and to no other repository. It writes the token in `mise.local.toml`, adds the variable to `compose.yaml`, checks `tokenEnv` in `factory.yaml`, and clears the clipboard. It never prints the token.
+- The script takes the token from the clipboard. It checks access to the repository and to no other repository. It writes the token in `mise.local.toml`, adds the variable to `compose.override.yaml`, checks `tokenEnv` in `factory.yaml`, and clears the clipboard. It never prints the token.
 
 ### Docker in a run
 
@@ -2056,6 +2057,7 @@ The default values were in the code: `.default()` in the schema of `factory.yaml
 - A layer can set `check.maxSeconds` with no `run`. Then a higher layer that sets only `run` gets this time limit. In `.ai-factory/pipeline.yaml`, `check` and `prepare` must have `run`.
 - After the merge, the schema `MergedPipeline` must find each key. A test checks that `factory.defaults.yaml` alone gives a full pipeline.
 - The task keeps the merged pipeline in the database and in the Temporal history. A change of `factory.yaml` does not change a task that runs.
+- Exception (2026-11-27): "Retry" reads `check` and `prepare` again. After the retry signal, `waitRetry()` runs the activity `refreshScripts`. It builds the pipeline of the default branch again and writes only `check` and `prepare` into `tasks.pipeline`. The activities take the text of the check from `tasks.pipeline` (`storedCheck()`), as they already did for `prepare`. The pipeline in the workflow decides only whether a check runs. Reason: a task that failed on a wrong project check could not get the fixed script, and only a new task helped. The other settings stay, because a change of a limit or of a step in a running task is not expected. The Temporal patch `retry-scripts` guards the activity. An error of the refresh keeps the task in `failed` with the error.
 - `LEGACY_PIPELINE` in `packages/shared/src/pipeline.ts` keeps the values for a task with a saved pipeline from before a setting, for example a task with no `maxPrRounds`. The workflow cannot read the configuration, because a replay must give the same result. Do not change these values. The dashboard uses them for the same tasks.
 - `resolvePipeline()` and `resolveStep()` in `packages/shared/src/pipeline.ts` are the only code that reads `LEGACY_PIPELINE` for the workflow and the agent step. The workflow calls `resolvePipeline()` one time, in `loadTaskPipeline()`, and uses `ResolvedPipeline` after that. The activity `loadPipeline` and the stored data do not change, so a replay gives the same result and no `patched()` is necessary. `runAgentStep` calls `resolveStep()` because a retry of an old activity reads its old input with no `model`. A missing `epic.autoSplit` becomes `false`, not the `true` of `LEGACY_PIPELINE`: the workflow did not split such a task before. The dashboard keeps its own fallbacks.
 - `factory.example.yaml` is removed. `factory.defaults.yaml` has the examples of the settings with no default value as comments (`authProviders`, `secrets`, `environments`, `repositories`, `runners`, `github.apps`). A test reads these comments and loads them as a configuration, so the examples cannot become wrong. The README shows a minimal `factory.yaml`.
@@ -2084,7 +2086,7 @@ Date: 2026-11-19. Status: decision.
 - The factory, PostgreSQL, Temporal, and the Temporal UI move from the Mac of the author to one Hetzner Cloud server. The runners stay on Azure VMs.
 - The server type is CX23 (2 vCPU, 4 GB) or CX33 (4 vCPU, 8 GB), with Ubuntu 24.04. Reason: the agents do not run on this host. In idle mode, the services use approximately 1.5 to 2 GB.
 - `infra/hetzner-factory/cloud-init.yaml` prepares the server: the user `factory`, Docker with Compose, a swap file of 4 GB, `fail2ban`, and `unattended-upgrades`. A person makes the server in the Hetzner Console. No Terraform: there is only one server, and the server does not change.
-- The server has no clone of the repository. It has only `compose.yaml`, `factory.yaml`, `.env`, and `infra/migrate_data.sh`. The factory image comes from GHCR (see "Factory image in the registry").
+- The server has no clone of the repository. It has only `compose.yaml`, `compose.override.yaml`, `factory.yaml`, `.env`, and `infra/migrate_data.sh`. The factory image comes from GHCR (see "Factory image in the registry").
 - The swap file is for the peaks on CX23, for example `pg_dumpall` or many open workflows.
 - The server has no Azure managed identity. The factory logs in to Azure with the federated credential (see "Runners on demand"). The code does not change.
 - The runners accept SSH only from the IPv4 address of the server (`ssh_allowed_cidrs`).
@@ -2187,6 +2189,8 @@ Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE
 - One function `mergeBaseText()` (used in `temporal/workflow/task.ts`) gives the merge instruction for a usual task and for a story of an epic. The story keeps `epic.maxConflictRounds` and its own counter.
 - The Temporal patch `task-push-conflict` guards the conflict round. A history with no marker pushes on a conflict as before.
 - A tip that is already a factory merge commit with the current base as its second parent gives "merged" again. A retry of the activity after the ref moved then does not skip the check.
+- Exception (2026-11-27): the workflow gives the sync `checkedMerges`, the merge commits of earlier syncs of the same inner loop whose check failed. A fix round followed each of them, and its check passed on the same tip. Such a tip gives `up_to_date`. Reason: a fix round with no commit (for example, a fix that only makes `/work/out/evidence.md`) left the merge commit as the tip, so each sync ran the check-only run again, it failed again, and the task used all fix rounds. The list is in the activity input, so a retry of the same activity still gives "merged" for a new merge. The list starts empty in each inner loop and for the sync before the triage.
+- The check gets `FACTORY_STEP` (`code` or `sync`), as the prepare script. A project check can then skip a gate that needs the outputs of an agent run.
 - The Temporal patch `task-push-sync` guards the sync. A story (`input.story`) and the epic workflow have no sync.
 
 ### PR conflict mark

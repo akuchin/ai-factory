@@ -1,6 +1,6 @@
 ---
 name: github-app
-description: Make a GitHub App for AI Factory (Contents, Issues, Pull requests - read and write, no webhook), install it on a repository, save its App ID and private key (mise.local.toml, compose.yaml), and check it. Use when the user asks for a GitHub App, a bot author of the PRs, "ai-factory[bot]", access for the factory without a personal token, or to add a repository to an App. For a fine-grained token, use the skill repo-token.
+description: Make a GitHub App for AI Factory (Contents, Issues, Pull requests - read and write, no webhook), install it on a repository, save its App ID and private key (mise.local.toml, compose.override.yaml), and check it. Use when the user asks for a GitHub App, a bot author of the PRs, "ai-factory[bot]", access for the factory without a personal token, or to add a repository to an App. For a fine-grained token, use the skill repo-token.
 ---
 
 # GitHub App for the factory
@@ -33,7 +33,7 @@ The script is `.agents/skills/github-app/scripts/github-app.sh`. Run it from the
    ```
 
    The defaults are `FACTORY_APP_ID` and `FACTORY_APP_KEY`. Use other names for a second App, for example `ACME_APP_ID` and `ACME_APP_KEY`.
-   The script writes the key in base64 to `mise.local.toml` and adds both variables to `compose.yaml`. Then tell the user to delete the `.pem` file. A new key can be made on the page of the App.
+   The script writes the key in base64 to `mise.local.toml` and adds both variables to `compose.override.yaml` (Git ignores it; the script makes it if it does not exist). Then tell the user to delete the `.pem` file. A new key can be made on the page of the App.
 3. Tell the user to install the App on the repository: **Install App** → **Install** → **Only select repositories** → the repository.
    For an App that is already installed: **Configure** on the installation, and add the repository.
 4. Check:

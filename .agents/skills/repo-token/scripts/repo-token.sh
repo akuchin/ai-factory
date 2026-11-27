@@ -9,7 +9,16 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 MISE="$ROOT/mise.local.toml"
-COMPOSE="$ROOT/compose.yaml"
+COMPOSE="$ROOT/compose.override.yaml"
+BASE_COMPOSE="$ROOT/compose.yaml"
+ensure_override() {
+  [ -f "$COMPOSE" ] && return
+  printf '%s\n' \
+    '# The variables of this installation. Git ignores this file. See compose.override.example.yaml.' \
+    'services:' '  factory:' '    environment:' \
+    '      # GitHub App variables. Add two lines for each App in github.apps of factory.yaml.' \
+    '      # Token variables. Add one line for each tokenEnv in factory.yaml.' >"$COMPOSE"
+}
 FACTORY="$ROOT/config/factory.yaml"
 [[ -f "$FACTORY" ]] || FACTORY="$ROOT/factory.yaml"
 WAIT_SECONDS="${WAIT_SECONDS:-300}"
@@ -107,9 +116,10 @@ PY
   chmod 600 "$MISE"
   echo "saved:           $env_name in mise.local.toml"
 
-  # compose.yaml: the factory container gets the variable only from this list.
-  if grep -q "^[[:space:]]*${env_name}:" "$COMPOSE"; then
-    echo "compose.yaml:    $env_name is already there"
+  # compose.override.yaml: the factory container gets the variable only from the compose files.
+  ensure_override
+  if grep -q "^[[:space:]]*${env_name}:" "$COMPOSE" "$BASE_COMPOSE"; then
+    echo "compose files:   $env_name is already there"
   else
     ENV_NAME="$env_name" python3 - "$COMPOSE" <<'PY'
 import os, sys
@@ -122,7 +132,7 @@ indent = lines[i][: len(lines[i]) - len(lines[i].lstrip())]
 lines.insert(j, f"{indent}{name}: ${{{name}:-}}")
 open(p, "w").write("\n".join(lines))
 PY
-    echo "compose.yaml:    added $env_name"
+    echo "compose.override.yaml: added $env_name"
   fi
 
   cfg="$(configured_env)"

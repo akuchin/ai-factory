@@ -69,6 +69,7 @@ async function runWorkflow(
   opts: {
     pipeline?: Partial<Pipeline>;
     pipelineErrors?: number;
+    refreshErrors?: number;
     prErrors?: number;
     slowState?: TaskState;
     acceptRecommended?: boolean;
@@ -77,7 +78,7 @@ async function runWorkflow(
     prEnded?: 'merged' | 'closed';
     override?: 'spec' | 'code';
     translateThrows?: boolean;
-    sync?: (call: number) => SyncTaskResult;
+    sync?: (call: number, checkedMerges: string[]) => SyncTaskResult;
     story?: boolean;
     conflictMark?: boolean;
     onFailed?: (error: string) => void;
@@ -95,6 +96,8 @@ async function runWorkflow(
   const taskQueue = `test-${Math.random().toString(36).slice(2)}`;
   let specVersion = 0;
   let pipelineErrors = opts.pipelineErrors ?? 0;
+  let refreshErrors = opts.refreshErrors ?? 0;
+  let refreshes = 0;
   let prErrors = opts.prErrors ?? 0;
   let prConflicts = opts.prConflicts ?? 0;
   const prCalls: { prRound?: number; overwrite?: boolean }[] = [];
@@ -102,7 +105,7 @@ async function runWorkflow(
   const answers: number[] = [];
   const notes: string[] = [];
   const events: string[] = [];
-  const syncs: { round: number; prRound: number }[] = [];
+  const syncs: { round: number; prRound: number; checkedMerges?: string[] }[] = [];
   const finishes: unknown[] = [];
   const roundSyncs: { prRound: number; result: string }[] = [];
   let slowPending = opts.slowState !== undefined;
@@ -142,6 +145,14 @@ async function runWorkflow(
           throw ApplicationFailure.nonRetryable('Resource not accessible by personal access token');
         }
         return { note: i.draft ? 'draft' : 'pr' };
+      },
+      async refreshScripts() {
+        refreshes++;
+        if (refreshErrors > 0) {
+          refreshErrors--;
+          return { ok: false, error: '"Retry" cannot read the check and prepare scripts: no check.sh' };
+        }
+        return { ok: true };
       },
       async loadPipeline() {
         if (pipelineErrors > 0) {
@@ -185,11 +196,11 @@ async function runWorkflow(
         if (opts.prEnded) return { note: 'ended', ended: opts.prEnded };
         return { note: 'replies' };
       },
-      async syncTaskBranch(i: { round: number; prRound: number }): Promise<SyncTaskResult> {
-        syncs.push({ round: i.round, prRound: i.prRound });
+      async syncTaskBranch(i: { round: number; prRound: number; checkedMerges?: string[] }): Promise<SyncTaskResult> {
+        syncs.push({ round: i.round, prRound: i.prRound, checkedMerges: i.checkedMerges });
         events.push('sync');
         return (
-          opts.sync?.(syncs.length) ?? {
+          opts.sync?.(syncs.length, i.checkedMerges ?? []) ?? {
             result: 'up_to_date',
             note: 'The base branch has no new commits.',
             check: null,
@@ -288,6 +299,7 @@ async function runWorkflow(
     roundSyncs,
     notes,
     events,
+    refreshes,
     syncStates: states.filter((s) => s.step === 'sync').map((s) => s.state),
   };
 }
@@ -324,6 +336,26 @@ describe('taskWorkflow', () => {
       },
     );
     expect(states).toEqual(['queued', 'spec_running', 'coding', 'failed', 'coding', 'reviewing', 'pr_ready']);
+    expect(counts.code).toBe(2);
+  });
+
+  it('"Retry" reads the check and prepare scripts again; an error keeps the task failed until the next "Retry"', async () => {
+    const errors: string[] = [];
+    const { counts, refreshes } = await runWorkflow(
+      {
+        code: (_i, n) =>
+          n === 1 ? { step: 'code', outcome: 'failed', summary: 'tests failed', findings: [] } : ok('code'),
+      },
+      async ({ signal, waitState }) => {
+        await waitState('failed');
+        await signal('retry');
+        await waitState('failed', 2);
+        await signal('retry');
+      },
+      { refreshErrors: 1, onFailed: (e) => errors.push(e) },
+    );
+    expect(refreshes).toBe(2);
+    expect(errors).toEqual(['code: tests failed', '"Retry" cannot read the check and prepare scripts: no check.sh']);
     expect(counts.code).toBe(2);
   });
 
@@ -990,6 +1022,26 @@ describe('sync with the base branch before the push', () => {
     expect(syncs.map((x) => x.round)).toEqual([0, 1]);
     expect(events.slice(-2)).toEqual(['sync', 'pr']);
     expect(events.filter((e) => e === 'pr')).toHaveLength(1);
+  });
+
+  it('R8: the next sync gets the merge that a fix round checked, and a tip with no new commit pushes', async () => {
+    const merge = 'm'.repeat(40);
+    const { events, syncs, counts, states } = await runWorkflow({}, undefined, {
+      pipeline: { maxFixRounds: 1 },
+      sync: (_n, checked) =>
+        checked.includes(merge)
+          ? {
+              result: 'up_to_date',
+              note: 'The base branch has no new commits after the last merge. A code run checked the merge.',
+              check: null,
+              repos: [],
+            }
+          : { ...merged(false), merges: [merge] },
+    });
+    expect(syncs.map((x) => x.checkedMerges)).toEqual([[], [merge]]);
+    expect(counts).toMatchObject({ code: 2 });
+    expect(events.slice(-2)).toEqual(['sync', 'pr']);
+    expect(states.at(-1)).toBe('pr_ready');
   });
 
   it('R8: a failed check at the round limit fails the task, and "Retry" gives one more round', async () => {

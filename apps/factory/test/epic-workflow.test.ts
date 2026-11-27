@@ -102,6 +102,9 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       async loadPipeline() {
         return { ok: true, pipeline };
       },
+      async refreshScripts() {
+        return { ok: true };
+      },
       async runAgentStep(input: AnyStepInput): Promise<StepResult> {
         calls.push(input);
         const ok: StepResult = { step: input.step.name, outcome: 'succeeded', summary: 'ok', findings: [] };

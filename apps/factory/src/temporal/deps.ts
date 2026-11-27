@@ -155,3 +155,6 @@ export function taskSpecPath(
   const template = saved?.specPath ?? mergePipeline(pipelineLayers(config, repoOf(config, task.repo))).specPath;
   return specPathFor(template, task.issueNumber, task.title, prefix);
 }
+
+export const storedCheck = (stored: Pipeline | null, check: PipelineCheck | null): PipelineCheck | null =>
+  check && stored ? stored.check : check;

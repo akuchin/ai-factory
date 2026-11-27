@@ -159,13 +159,14 @@ describe('GitMirror', () => {
     const dir = () => mirror.path(R.repo);
     const file = (branch: string, baseRef: string, path: string, content: string) =>
       mirror.commitFile(R.repo, { branch, baseRef, path, content, message: `${branch}: ${path}`, author });
-    const sync = (n: number, dryRun = false) =>
+    const sync = (n: number, dryRun = false, checkedMerges?: string[]) =>
       mirror.syncWithBase(R.repo, {
         baseRef: `refs/remotes/origin/main-${n}`,
         branch: `factory/${n}`,
         message: `Merge main into factory/${n}`,
         author,
         dryRun,
+        checkedMerges,
       });
     const commits = () => g(dir(), 'rev-list', '--all', '--count');
 
@@ -198,6 +199,18 @@ describe('GitMirror', () => {
 
       expect(await sync(21)).toEqual({ result: 'merged', sha: r.sha, base: b });
       expect(await mirror.tip(R.repo, 'factory/21')).toBe(r.sha);
+    });
+
+    it('T9b: a tip that is a merge which a code run checked gives up_to_date, an unknown merge still gives merged', async () => {
+      await file('factory/23', 'refs/remotes/origin/main', 'task.txt', 't\n');
+      const b = await file('main-23', 'refs/remotes/origin/main', 'base.txt', 'b\n');
+      g(dir(), 'update-ref', 'refs/remotes/origin/main-23', b);
+      const r = await sync(23);
+      if (r.result !== 'merged') throw new Error(r.result);
+
+      expect(await sync(23, false, ['0'.repeat(40)])).toEqual({ result: 'merged', sha: r.sha, base: b });
+      expect(await sync(23, true, [r.sha])).toEqual({ result: 'up_to_date', checkedMerge: true, base: b });
+      expect(await mirror.tip(R.repo, 'factory/23')).toBe(r.sha);
     });
 
     it('T10: a conflict gives the files and does not move the ref', async () => {

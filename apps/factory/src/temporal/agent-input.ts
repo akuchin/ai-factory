@@ -6,7 +6,7 @@ import type { PrReviewInput, PrTestCase } from '../domain/pr';
 import type { Task } from '../domain/task';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
-import { baseOf, dec, type Deps, type SpecMode, type StepInput, taskSettings } from './deps';
+import { baseOf, dec, type Deps, type SpecMode, type StepInput, storedCheck, taskSettings } from './deps';
 import { isCodeInput, isPlanInput, isSpecInput } from './step-roles';
 
 export const specModeOf = (input: StepInput): SpecMode | undefined => (isSpecInput(input) ? input.specMode : undefined);
@@ -143,8 +143,9 @@ export async function collectInputs(
     writesSpec(step.role) && spec && lastSpec?.baseSha && baseSha && lastSpec.baseSha !== baseSha
       ? { old: lastSpec.baseSha, current: baseSha }
       : null;
-  const check = step.role === 'code' ? ((isCodeInput(input) ? input.check : null) ?? null) : null;
-  const prepare = (await store.getTaskExtra(taskId)).pipeline?.prepare ?? null;
+  const stored = (await store.getTaskExtra(taskId)).pipeline;
+  const check = step.role === 'code' ? storedCheck(stored, (isCodeInput(input) ? input.check : null) ?? null) : null;
+  const prepare = stored?.prepare ?? null;
   const prRound = input.prRound ?? 0;
   const wantsReview =
     (isCodeInput(input) && input.prReview) ||

@@ -1,0 +1,25 @@
+# Security
+
+## Report a vulnerability
+
+Do not open a public issue for a vulnerability. Use **Security** > **Report a vulnerability** on the GitHub page of the repository. This sends a private report to the author.
+
+Write the version (the commit), the steps to reproduce, and the effect. The author is one person and answers when possible. There is no fixed time.
+
+## What the factory trusts
+
+AI Factory starts coding agents with the permissions of a person. Read these points before you start real agents.
+
+- **The agent has all permissions in its container.** Claude Code runs with `--dangerously-skip-permissions`, and Copilot CLI runs with `--yolo`. The container has open internet access.
+- **The agent gets the secrets of its run**: the Claude or Copilot token and the project secrets of the step. The GitHub tokens stay in the factory. The agent does not push: the factory imports the branch and pushes it.
+- **Text from GitHub goes to the agent.** The factory takes a labeled issue only from an owner, a member, or a collaborator of the repository, or from a GitHub App. The agent gets only the comments, the reviews, and the review threads of these authors. See "Who can give a task" and "Who can start a PR round" in `docs/DECISIONS.md`.
+- **Prompt injection is not stopped completely.** Text that a trusted person copies from another place, and text in the repository or on a web page that the agent reads, can give instructions to the agent. Give the factory only repositories and secrets that you accept to show to such text.
+- **The factory container has the Docker socket of the host.** An admin of the dashboard can get root on the host through a runner or an image. With no login (`authProviders` is empty), each visitor of the dashboard is an admin. Thus the factory starts with no login only when `publicUrl` is a loopback address. Keep the ports on `127.0.0.1`, as in `compose.yaml`.
+- **`docker: true` gives the run a privileged Docker daemon.** An agent can then get root on the runner host. Use it only for trusted repositories, on a runner host that keeps no other secrets.
+- **Change the PostgreSQL password** (`POSTGRES_PASSWORD`) on a host that other people can use. The default is `factory-local`.
+
+## Known gaps
+
+- With no login, the dashboard does not check the `Origin` and `Host` headers. A web page in the browser of the operator can send requests to the dashboard on `localhost`.
+- The agent containers have no limit on outbound network traffic.
+- The GitHub Actions use version tags, not commit SHAs.
