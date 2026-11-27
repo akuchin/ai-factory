@@ -17,7 +17,8 @@ function setup(opts: { check?: (repo: string) => Promise<unknown>; set?: () => P
   const checker = new RepoChecker({
     holder,
     store: { setRepoChecks } as never,
-    github: {} as never,
+    tracker: {} as never,
+    codeHost: {} as never,
     diagnose: check as never,
     agentNames: ['simulated'],
   });
@@ -124,7 +125,8 @@ describe('RepoChecker warning for authors: any', () => {
     const checker = new RepoChecker({
       holder,
       store: { setRepoChecks: vi.fn(async () => {}) } as never,
-      github: {} as never,
+      tracker: {} as never,
+      codeHost: {} as never,
       diagnose: diagnose as never,
       agentNames: [],
     });

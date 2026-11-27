@@ -5,7 +5,7 @@ import type { Task } from '../domain/task';
 import { type Deps, taskUrl } from './deps';
 
 export async function taskIssue(deps: Deps, repo: RepoConfig, task: Task): Promise<IssueSnapshot> {
-  const epic = await deps.github.issueSnapshot(repo, task.issueNumber);
+  const epic = await deps.tracker.issueSnapshot(repo, task.issueNumber);
   if (task.kind !== 'story' || !task.story) return epic;
   const s = task.story;
   const acceptance = s.acceptance.length ? `\n\n## Acceptance\n\n${s.acceptance.map((a) => `- ${a}`).join('\n')}` : '';

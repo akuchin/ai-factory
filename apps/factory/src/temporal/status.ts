@@ -1,9 +1,10 @@
 import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import { errorMessage, log } from '../util';
-import { type Deps, repoOf, taskSettings, taskUrl } from './deps';
+import { trackerStatusOf } from '../tracker/tracker';
+import { type Deps, repoOf, taskTracker, taskUrl } from './deps';
 
 export async function publishStatus(
-  deps: Pick<Deps, 'config' | 'store' | 'github'>,
+  deps: Pick<Deps, 'config' | 'store' | 'tracker'>,
   taskId: number,
   state: TaskState,
   error?: string,
@@ -11,17 +12,17 @@ export async function publishStatus(
   const { config, store } = deps;
   const task = await store.getTask(taskId);
   if (!task || task.kind === 'story') return;
-  const { github } = taskSettings(deps, task);
-  if (!github.write) return;
+  const tracker = taskTracker(deps.tracker, task);
+  if (!tracker.write) return;
   const repo = repoOf(config, task.repo);
   const label = TASK_STATE_INFO[state].label;
   try {
     if (task.statusLabel !== label) {
-      await github.setStatusLabel(repo, task.issueNumber, label);
+      await tracker.setStatus(repo, task.issueNumber, trackerStatusOf(state));
       await store.setStatusLabel(taskId, label);
     }
     const comment = statusComment(state, error, taskUrl(config, taskId), task.kind === 'epic');
-    if (comment) await github.comment(repo, task.issueNumber, comment);
+    if (comment) await tracker.comment(repo, task.issueNumber, comment);
   } catch (err) {
     log('github', `task ${taskId}: cannot publish the status "${state}": ${errorMessage(err)}`);
   }

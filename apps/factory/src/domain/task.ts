@@ -6,7 +6,7 @@ export interface IssueRef {
   url: string;
 }
 
-export interface LabeledIssue extends IssueRef {
+export interface TriggeredIssue extends IssueRef {
   author: string;
   trusted: boolean;
 }

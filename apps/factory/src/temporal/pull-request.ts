@@ -62,7 +62,7 @@ async function preparePush(
 }
 
 async function pushAndUpsert(
-  { mirror, github, store }: Deps,
+  { mirror, codeHost, store }: Deps,
   taskId: number,
   t: PushTarget,
   branch: string,
@@ -70,7 +70,7 @@ async function pushAndUpsert(
 ): Promise<{ number: number; url: string; created: boolean }> {
   const sha = await mirror.push(t.settings, branch, t.lease);
   await store.setPushedSha(taskId, t.key, sha);
-  return github.upsertPullRequest(t.settings, {
+  return codeHost.upsertPullRequest(t.settings, {
     head: branch,
     base: t.defaultBranch,
     title: o.title,
@@ -85,7 +85,7 @@ export async function answerReviews(
   pr: number,
   p: { prRound: number; draft: boolean; summaries: string[] },
 ): Promise<void> {
-  const { config, store, github } = forTask(allDeps, task);
+  const { config, store, codeHost } = forTask(allDeps, task);
   const repo = repoOf(config, task.repo);
   const round = (await store.listPrReviews(task.id)).filter((r) => r.prRound === p.prRound);
   const reviews = round.filter((r) => r.author !== UNKNOWN_AUTHOR);
@@ -103,7 +103,7 @@ export async function answerReviews(
       ? `AI Factory: ${c.reply.trim()}`
       : `AI Factory: the agents gave no reply to this thread. See the comment of PR round ${p.prRound}.`;
     try {
-      await github.replyToReviewComment(repo, pr, c.id, text);
+      await codeHost.replyToReviewComment(repo, pr, c.id, text);
       await store.markPrReplied(task.id, p.prRound, c.id);
       replies++;
     } catch (err) {
@@ -111,7 +111,7 @@ export async function answerReviews(
     }
   }
   try {
-    await github.comment(
+    await codeHost.commentOnPullRequest(
       repo,
       pr,
       prRoundComment({
@@ -130,7 +130,7 @@ export async function answerReviews(
     log('github', `task ${task.id}: cannot comment on PR #${pr}: ${errorMessage(err)}`);
   }
   try {
-    await github.requestReviewers(repo, pr, reviewers);
+    await codeHost.requestReviewers(repo, pr, reviewers);
   } catch (err) {
     log('github', `task ${task.id}: cannot request a review from ${reviewers.join(', ')}: ${errorMessage(err)}`);
   }
@@ -142,8 +142,8 @@ export async function answerPrRound(
 ): Promise<{ note: string; ended?: 'merged' | 'closed' }> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { config, store, github } = deps;
-  if (!github.write || task.prNumber === null) {
+  const { config, store, codeHost } = deps;
+  if (!codeHost.write || task.prNumber === null) {
     const why = task.prNumber === null ? 'no PR' : 'GitHub writes are off';
     const note = `PR round ${input.prRound}: only replies, no change of the code. Simulated replies (${why}).`;
     log('pr', `task ${task.id}: ${note}`);
@@ -151,7 +151,7 @@ export async function answerPrRound(
     return { note };
   }
   const repo = repoOf(config, task.repo);
-  const end = await github.pullRequestEnd(repo, task.prNumber);
+  const end = await codeHost.pullRequestEnd(repo, task.prNumber);
   if (!end.open) {
     await store.setPrEnd(task.id, end);
     const ended = end.mergedAt ? 'merged' : 'closed';
@@ -172,18 +172,18 @@ async function announcePullRequests(
   all: { repo: string; url: string; created: boolean }[],
   draft: boolean,
 ): Promise<void> {
-  const { config, store, github } = forTask(allDeps, task);
+  const { config, store, tracker } = forTask(allDeps, task);
   if (task.kind === 'story') return;
   try {
     const repo = repoOf(config, task.repo);
-    await github.setStatusLabel(repo, task.issueNumber, TASK_STATE_INFO.pr_ready.label);
+    await tracker.setStatus(repo, task.issueNumber, 'pr-ready');
     await store.setStatusLabel(task.id, TASK_STATE_INFO.pr_ready.label);
     const created = all.filter((x) => x.created);
     if (created.length) {
       const kind = draft ? 'draft PR' : 'PR';
       const only = created.length === 1 ? created[0] : undefined;
       const list = created.map((x) => `- ${x.repo}: ${x.url}`).join('\n');
-      await github.comment(
+      await tracker.comment(
         repo,
         task.issueNumber,
         only && only.repo === task.repo
@@ -205,11 +205,11 @@ export async function openPullRequest(
   const notes = input.findings.length - blocking;
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { config, store, github } = deps;
+  const { config, store, codeHost } = deps;
 
   const withBranches = await store.listTaskRepos(task.id);
   const branch = task.branch ?? withBranches[0]?.branch ?? null;
-  if (!github.write || !branch) {
+  if (!codeHost.write || !branch) {
     const why = !branch ? 'no task branch' : 'GitHub writes are off';
     const note = input.draft
       ? `Simulated draft PR (${why}). Open findings: ${blocking}. Review notes: ${notes}.`
@@ -221,7 +221,7 @@ export async function openPullRequest(
 
   const repo = repoOf(config, task.repo);
   if (prRound > 0 && task.prNumber !== null) {
-    const end = await github.pullRequestEnd(repo, task.prNumber);
+    const end = await codeHost.pullRequestEnd(repo, task.prNumber);
     if (!end.open) {
       await store.setPrEnd(task.id, end);
       const ended = end.mergedAt ? 'merged' : 'closed';
@@ -324,7 +324,7 @@ function conflictRoundComment(r: SyncRepo): string {
 export async function finishConflictRound(allDeps: Deps, input: { taskId: number; repos: SyncRepo[] }): Promise<void> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { config, store, github } = deps;
+  const { config, store, codeHost } = deps;
   const main = repoOf(config, task.repo);
   const withRepos = await store.listTaskRepos(task.id);
   for (const r of input.repos) {
@@ -339,12 +339,12 @@ export async function finishConflictRound(allDeps: Deps, input: { taskId: number
       settings = { repo: w.repo, auth: w.auth, label: main.label, authors: main.authors };
       pr = withRepos.find((x) => x.repo === r.repo)?.prNumber ?? null;
     }
-    if (!github.write || !settings || pr === null) {
+    if (!codeHost.write || !settings || pr === null) {
       log('pr', `task ${task.id}: no PR comment (${pr === null ? 'no PR' : 'GitHub writes are off'}): ${body}`);
       continue;
     }
     try {
-      await github.comment(settings, pr, body);
+      await codeHost.commentOnPullRequest(settings, pr, body);
     } catch (err) {
       log('github', `task ${task.id}: cannot comment on PR ${r.repo}#${pr}: ${errorMessage(err)}`);
     }

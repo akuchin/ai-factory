@@ -2308,3 +2308,16 @@ The problem: the code had about 670 comments. Most of them repeated the code, so
 - The test also fails when the code has 300 or more `why:` comments. A `why:` group counts as one.
 - The cleanup removed the comments that repeated the code. The `why:` comments kept the replay rules of the workflow modules (patch names) and a few limits of external systems. Other knowledge is in this file.
 - `AgentInput` is a union by role, with the same pattern as `StepInput`: `BaseAgentInput`, `SpecAgentInput` (`comments`, `problem`, `specBase`), `CodeAgentInput` (`instruction`, `mergeBase`), and `QaAgentInput` (`prTests`). A read of a role field from the common type is a type error. The readers that write the input files for each role use `withRoleFields()`, because they cover all roles. `buildAgentInput()` writes all fields, so the input files do not change.
+
+## Tracker and CodeHost
+
+Date: 2026-11-27 (epic #121, part 1). The behavior, the labels, the comment texts, the database, and the workflow history do not change.
+
+The problem: one GitHub client was the source of the tasks (issues, labels, issue comments) and the code host (PRs, branches, reviews, merge). The factory could not take tasks from a second tracker, for example Jira.
+
+- `Tracker` (`tracker/tracker.ts`) finds the triggered issues, reads the issue, sets one status, writes an issue comment, and checks the trigger. `CodeHost` (`github/code-host.ts`) does the PRs, the branches, the reviews, the merge, the PR comments (`commentOnPullRequest`), and the access checks.
+- The tracker gets one of 5 statuses: `working`, `needs-you`, `failed`, `pr-ready`, `done`. `trackerStatusOf()` maps a task state to a status. The status is the label of `TASK_STATE_INFO` without the prefix `factory-`. `TASK_STATE_INFO` and the stored `statusLabel` do not change.
+- `GitHubTracker` and `GitHubCodeHost` share one `GitHubAccess` (the Octokit clients, the token selection, the write switch) and no other state. Only `github/tracker.ts` and `github/github.ts` call `issues.*` of Octokit; a test checks this.
+- `SimulatedTracker` is a tracker in memory for tests. It records the statuses and the comments and sends no request.
+- The issue number stays a number. A later story changes the task identity to an issue key.
+- `Deps` has `tracker` and `codeHost`, and no `github`. The gate harness (`.ai-factory/gates/harness.ts`) belongs to a person: in `deps`, replace `github,` with `tracker: github, codeHost: github,`. Until then, `createActivities` accepts the old key `github` and uses it as `tracker` and `codeHost`. A later task removes this fallback with the change of the harness.

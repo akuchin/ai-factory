@@ -2,9 +2,19 @@ import { type RepositoryDto, type RunDto, type RunnerDto, type SpecVersionDto, Z
 import type { StoredComment } from '../../src/db/comments';
 import type { Store } from '../../src/db/store';
 import type { Task } from '../../src/domain/task';
-import type { GitHubClient } from '../../src/github/client';
+import type { CodeHost } from '../../src/github/code-host';
+import type { IssueSnapshot } from '../../src/domain/issue';
+import type { RepoSettings } from '../../src/github/github';
+import type { Tracker } from '../../src/tracker/tracker';
 
 export const fakeStore = <K extends keyof Store>(methods: Pick<Store, K>): Pick<Store, K> => methods;
+
+export type GitHubClient = Omit<CodeHost, 'withWrite' | 'commentOnPullRequest'> & {
+  withWrite(write: boolean): GitHubClient;
+  setStatusLabel(r: RepoSettings, issueNumber: number, label: string): Promise<void>;
+  comment(r: RepoSettings, issueNumber: number, body: string): Promise<void>;
+  issueSnapshot(r: RepoSettings, number: number): Promise<IssueSnapshot>;
+};
 
 export const fakeGitHub = <K extends keyof GitHubClient>(methods: Pick<GitHubClient, K>): Pick<GitHubClient, K> =>
   methods;
@@ -12,6 +22,22 @@ export const fakeGitHub = <K extends keyof GitHubClient>(methods: Pick<GitHubCli
 export const asStore = (fake: Partial<Pick<Store, keyof Store>>): Store => fake as unknown as Store;
 export const asGitHub = (fake: Partial<Pick<GitHubClient, keyof GitHubClient>>): GitHubClient =>
   fake as unknown as GitHubClient;
+
+export function splitGitHub(github: GitHubClient): { tracker: Tracker; codeHost: CodeHost } {
+  const tracker = {
+    write: github.write,
+    withWrite: (write: boolean) => splitGitHub(github.withWrite(write)).tracker,
+    issueSnapshot: (r: RepoSettings, n: number) => github.issueSnapshot(r, n),
+    setStatus: (r: RepoSettings, n: number, status: string) => github.setStatusLabel(r, n, `factory-${status}`),
+    comment: (r: RepoSettings, n: number, body: string) => github.comment(r, n, body),
+  } as unknown as Tracker;
+  const codeHost = {
+    ...github,
+    withWrite: (write: boolean) => splitGitHub(github.withWrite(write)).codeHost,
+    commentOnPullRequest: (r: RepoSettings, n: number, body: string) => github.comment(r, n, body),
+  } as unknown as CodeHost;
+  return { tracker, codeHost };
+}
 
 export function taskRow(o: Partial<Task> = {}): Task {
   return {

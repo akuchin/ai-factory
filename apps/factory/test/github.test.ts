@@ -36,45 +36,56 @@ describe('fetchWithTimeout', () => {
   });
 });
 
-describe('GitHubClient write setting', () => {
+describe('GitHubAccess write setting', () => {
   it('R9: reads the setting at each request', async () => {
-    const { OctokitGitHubClient: GitHubClient } = await import('../src/github/github');
+    const { GitHubAccess } = await import('../src/github/github');
     const { GitHubTokens } = await import('../src/github/auth');
     const { ConfigHolder } = await import('../src/config-holder');
     const holder = new ConfigHolder({ github: { write: true } } as never);
-    const gh = new GitHubClient(() => holder.current().github.write, new GitHubTokens({}));
+    const gh = new GitHubAccess(() => holder.current().github.write, new GitHubTokens({}));
     expect(gh.write).toBe(true);
     await holder.replace({ github: { write: false } } as never);
     expect(gh.write).toBe(false);
     await holder.replace({ github: { write: true } } as never);
     expect(gh.write).toBe(true);
-    expect(new GitHubClient(false, new GitHubTokens({})).write).toBe(false);
+    expect(new GitHubAccess(false, new GitHubTokens({})).write).toBe(false);
   });
 
   it('R5: withWrite gives a view with a fixed value', async () => {
-    const { OctokitGitHubClient: GitHubClient } = await import('../src/github/github');
+    const { GitHubAccess, GitHubCodeHost } = await import('../src/github/github');
+    const { GitHubTracker } = await import('../src/github/tracker');
     const { GitHubTokens } = await import('../src/github/auth');
     const { ConfigHolder } = await import('../src/config-holder');
     const holder = new ConfigHolder({ github: { write: false } } as never);
-    const gh = new GitHubClient(() => holder.current().github.write, new GitHubTokens({ TOK: 'x' }));
-    const on = gh.withWrite(true);
-    const off = gh.withWrite(false);
+    const access = new GitHubAccess(() => holder.current().github.write, new GitHubTokens({ TOK: 'x' }));
+    const on = new GitHubTracker(access).withWrite(true);
+    const off = new GitHubTracker(access).withWrite(false);
+    const offHost = new GitHubCodeHost(access).withWrite(false);
     await holder.replace({ github: { write: true } } as never);
     expect(on.write).toBe(true);
     expect(off.write).toBe(false);
     await expect(
       off.comment({ repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x', authors: 'trusted' }, 1, 'text'),
     ).rejects.toThrow('GitHub writes are off');
+    expect(offHost.write).toBe(false);
+    await expect(
+      offHost.commentOnPullRequest(
+        { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x', authors: 'trusted' },
+        1,
+        'text',
+      ),
+    ).rejects.toThrow('GitHub writes are off');
   });
 });
 
-describe('GitHubClient.pullRequestEnd', () => {
+describe('GitHubCodeHost.pullRequestEnd', () => {
   it('maps mergeable, mergeable_state, and base.ref', async () => {
-    const { OctokitGitHubClient: GitHubClient } = await import('../src/github/github');
+    const { GitHubAccess, GitHubCodeHost } = await import('../src/github/github');
     const { GitHubTokens } = await import('../src/github/auth');
-    const gh = new GitHubClient(true, new GitHubTokens({}));
+    const access = new GitHubAccess(true, new GitHubTokens({}));
+    const gh = new GitHubCodeHost(access);
     const answer = (data: Record<string, unknown>) => {
-      (gh as unknown as { client: () => unknown }).client = () => ({ pulls: { get: async () => ({ data }) } });
+      (access as unknown as { client: () => unknown }).client = () => ({ pulls: { get: async () => ({ data }) } });
     };
     const repo = { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x' } as never;
     answer({
@@ -109,18 +120,19 @@ describe('GitHubClient.pullRequestEnd', () => {
   });
 });
 
-describe('GitHubClient trusted authors', () => {
+describe('GitHubTracker trusted authors', () => {
   const repo = { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'factory', authors: 'trusted' } as never;
   const anyRepo = { ...(repo as object), authors: 'any' } as never;
   const user = (login: string, type = 'User') => ({ login, type });
 
   async function client(api: Record<string, unknown>) {
-    const { OctokitGitHubClient: GitHubClient } = await import('../src/github/github');
+    const { GitHubAccess } = await import('../src/github/github');
+    const { GitHubTracker } = await import('../src/github/tracker');
     const { GitHubTokens } = await import('../src/github/auth');
-    const gh = new GitHubClient(true, new GitHubTokens({}));
+    const access = new GitHubAccess(true, new GitHubTokens({}));
     const octokit = { ...api, paginate: async (fn: () => Promise<unknown>) => fn() };
-    (gh as unknown as { client: () => unknown }).client = () => octokit;
-    return gh;
+    (access as unknown as { client: () => unknown }).client = () => octokit;
+    return new GitHubTracker(access);
   }
 
   it('keeps only the issue comments of owners, members, collaborators, and Apps', async () => {
@@ -179,8 +191,8 @@ describe('GitHubClient trusted authors', () => {
       author_association: association,
     });
     const gh = await client({ issues: { listForRepo: async () => [issue(1, 'NONE'), issue(2, 'CONTRIBUTOR')] } });
-    expect((await gh.listLabeledIssues(anyRepo)).map((i) => i.trusted)).toEqual([true, true]);
-    expect((await gh.listLabeledIssues(repo)).map((i) => i.trusted)).toEqual([false, false]);
+    expect((await gh.triggeredIssues(anyRepo)).map((i) => i.trusted)).toEqual([true, true]);
+    expect((await gh.triggeredIssues(repo)).map((i) => i.trusted)).toEqual([false, false]);
   });
 
   it('marks a labeled issue of a person with no access as not trusted', async () => {
@@ -201,7 +213,7 @@ describe('GitHubClient trusted authors', () => {
         ],
       },
     });
-    expect(await gh.listLabeledIssues(repo)).toEqual([
+    expect(await gh.triggeredIssues(repo)).toEqual([
       { number: 1, title: '#1', url: 'u1', author: 'owner', trusted: true },
       { number: 2, title: '#2', url: 'u2', author: 'stranger', trusted: false },
       { number: 3, title: '#3', url: 'u3', author: 'ak-ai-factory[bot]', trusted: true },

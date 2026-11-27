@@ -1,4 +1,3 @@
-import { TASK_STATE_INFO } from '@ai-factory/shared';
 import { WorkflowNotFoundError } from '@temporalio/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
@@ -8,6 +7,7 @@ import type { PrReview, PullRequestEnd } from '../src/github/github';
 import { ISSUE_REFUSAL, nextConflictBase, Poller } from '../src/poller';
 import { GitHubPullRequestSource, selectPullRequestSource } from '../src/github/pr-source';
 import { SimulatedPullRequestSource } from '../src/github/simulated-pr';
+import { trackerStatusOf } from '../src/tracker/tracker';
 import { taskWorkflow } from '../src/temporal/workflows';
 
 const config = {
@@ -63,11 +63,11 @@ function setup(
   };
   const github = {
     write: true,
-    setStatusLabel: vi.fn(async () => {}),
+    setStatus: vi.fn(async () => {}),
     comment: vi.fn(async () => {}),
     issueSnapshot: vi.fn(async () => ({ comments: [] as { body: string }[] })),
-    listLabeledIssues: vi.fn(async (_repo: { label: string }): Promise<{ number: number }[]> => []),
-    labeledAt: vi.fn(),
+    triggeredIssues: vi.fn(async (_repo: { label: string }): Promise<{ number: number }[]> => []),
+    triggeredAt: vi.fn(),
     pullRequestEnd: vi.fn(
       async (): Promise<PullRequestEnd> => ({
         open: true,
@@ -148,7 +148,7 @@ describe('Poller', () => {
       setRepoPoll: () => Promise.reject(new Error('db down')),
     });
     await expect(poller.pollAll()).resolves.toBeUndefined();
-    expect(github.listLabeledIssues).toHaveBeenCalledTimes(2);
+    expect(github.triggeredIssues).toHaveBeenCalledTimes(2);
     expect(store.listFollowedPrs).toHaveBeenCalledTimes(2);
     expect(logged(spy, 'db down')).toBe(true);
   });
@@ -162,21 +162,21 @@ describe('Poller', () => {
     poller.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(logged(spy, 'db down')).toBe(true);
-    expect(github.listLabeledIssues).toHaveBeenCalledTimes(2);
+    expect(github.triggeredIssues).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(github.listLabeledIssues).toHaveBeenCalledTimes(4);
+    expect(github.triggeredIssues).toHaveBeenCalledTimes(4);
     poller.stop();
   });
 
   it('starts a task for each issue with the label and never asks for another label', async () => {
     const { poller, github, store } = setup();
-    github.listLabeledIssues.mockImplementation((async (r: { label: string }) =>
+    github.triggeredIssues.mockImplementation((async (r: { label: string }) =>
       r.label === 'factory-epic' ? [{ number: 6, trusted: true }] : [{ number: 5, trusted: true }]) as never);
     store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
     const { workflow } = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } })
       .temporal;
     await poller.pollAll();
-    for (const c of github.listLabeledIssues.mock.calls) expect(c[0]).toMatchObject({ label: 'factory' });
+    for (const c of github.triggeredIssues.mock.calls) expect(c[0]).toMatchObject({ label: 'factory' });
     expect(store.ensureTask).toHaveBeenCalledWith('o/a', { number: 5 }, 'task:o/a#5', 'task');
     expect(workflow.start).toHaveBeenCalledWith(taskWorkflow, expect.objectContaining({ workflowId: 'task:o/a#5' }));
     expect(store.ensureTask).not.toHaveBeenCalledWith(
@@ -188,10 +188,10 @@ describe('Poller', () => {
 
   it('reads the label time of an epic with the label of the repository', async () => {
     const { poller, github, store } = setup();
-    github.listLabeledIssues.mockResolvedValue([{ number: 5, trusted: true }] as never);
+    github.triggeredIssues.mockResolvedValue([{ number: 5, trusted: true }] as never);
     store.ensureTask.mockResolvedValue({ id: 1, kind: 'epic', createdAt: new Date(), workflowStarted: true });
     await poller.pollAll();
-    expect(github.labeledAt).toHaveBeenCalledWith(expect.objectContaining({ label: 'factory' }), 5, expect.any(Date));
+    expect(github.triggeredAt).toHaveBeenCalledWith(expect.objectContaining({ label: 'factory' }), 5, expect.any(Date));
   });
 
   it('R3: saves github.write and the author from the current configuration before the workflow start', async () => {
@@ -202,7 +202,7 @@ describe('Poller', () => {
     const start = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } }).temporal
       .workflow.start;
     start.mockImplementation(async () => void order.push('start'));
-    github.listLabeledIssues.mockImplementation(
+    github.triggeredIssues.mockImplementation(
       async () => [{ number: 7, title: 't', url: 'u', author: 'owner', trusted: true }] as never,
     );
     const author = { name: 'N', email: 'n@example.com' };
@@ -219,7 +219,7 @@ describe('Poller', () => {
 
   it('takes no issue of a person with no access and writes the refusal one time', async () => {
     const { poller, github, store } = setup();
-    github.listLabeledIssues.mockResolvedValue([
+    github.triggeredIssues.mockResolvedValue([
       { number: 8, title: 't', url: 'u', author: 'stranger', trusted: false },
     ] as never);
     await poller.pollAll();
@@ -238,13 +238,13 @@ describe('Poller', () => {
 
   it('writes no second refusal after a restart and none with github.write off', async () => {
     const { poller, github } = setup();
-    github.listLabeledIssues.mockResolvedValue([{ number: 8, author: 'stranger', trusted: false }] as never);
+    github.triggeredIssues.mockResolvedValue([{ number: 8, author: 'stranger', trusted: false }] as never);
     github.issueSnapshot.mockResolvedValue({ comments: [{ body: `${ISSUE_REFUSAL} The author ...` }] });
     await poller.pollAll();
     expect(github.comment).not.toHaveBeenCalled();
     const off = setup();
     off.github.write = false;
-    off.github.listLabeledIssues.mockResolvedValue([{ number: 8, author: 'stranger', trusted: false }] as never);
+    off.github.triggeredIssues.mockResolvedValue([{ number: 8, author: 'stranger', trusted: false }] as never);
     await off.poller.pollAll();
     expect(off.github.issueSnapshot).not.toHaveBeenCalled();
     expect(off.github.comment).not.toHaveBeenCalled();
@@ -360,10 +360,10 @@ describe('Poller', () => {
         note: 'The PR is merged.',
         final: true,
       });
-      expect(merged.github.setStatusLabel).toHaveBeenCalledWith(
+      expect(merged.github.setStatus).toHaveBeenCalledWith(
         { repo: 'o/a', label: 'factory' },
         7,
-        TASK_STATE_INFO.merged.label,
+        trackerStatusOf('merged'),
       );
       expect(merged.store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt, closedAt: mergedAt });
 
@@ -556,7 +556,7 @@ describe('Poller', () => {
     const { poller, github, holder } = setup();
     poller.start();
     await vi.advanceTimersByTimeAsync(0);
-    const calls = () => github.listLabeledIssues.mock.calls.length;
+    const calls = () => github.triggeredIssues.mock.calls.length;
     const n0 = calls();
     await holder.replace({ ...config, pollIntervalSeconds: 100 });
     await vi.advanceTimersByTimeAsync(60_000);
@@ -574,7 +574,7 @@ describe('Poller', () => {
     const { poller, github, holder } = setup();
     await holder.replace({ ...config, repositories: [{ repo: 'o/c' }] } as unknown as Config);
     await poller.pollAll();
-    expect((github.listLabeledIssues.mock.calls as unknown as { repo: string }[][]).map((c) => c[0]?.repo)).toEqual([
+    expect((github.triggeredIssues.mock.calls as unknown as { repo: string }[][]).map((c) => c[0]?.repo)).toEqual([
       'o/c',
     ]);
   });

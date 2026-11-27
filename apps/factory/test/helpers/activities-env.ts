@@ -29,10 +29,19 @@ import { LocalGitMirror } from '../../src/git/mirror';
 import { RunnerPool } from '../../src/runner/pool';
 import { SimulatedRunner } from '../../src/runner/simulated';
 import type { Runner } from '../../src/runner/types';
-import type { GitHubClient } from '../../src/github/client';
 import { createActivities, type StepInput } from '../../src/temporal/activities';
 import type { AnyStepResult } from './step-types';
-import { asGitHub, asStore, commentRow, fakeGitHub, fakeStore, specVersionRow, taskRow } from './typed-fakes';
+import {
+  asGitHub,
+  asStore,
+  commentRow,
+  fakeGitHub,
+  fakeStore,
+  type GitHubClient,
+  specVersionRow,
+  splitGitHub,
+  taskRow,
+} from './typed-fakes';
 import { defaultPipeline } from './defaults';
 
 const REPO = 'test/demo';
@@ -461,10 +470,10 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const activities = createActivities({
     config,
     store: mem.store,
-    github,
+    ...splitGitHub(github),
     pullRequests: selectPullRequestSource(
       new SimulatedPullRequestSource(mem.store),
-      new GitHubPullRequestSource(github),
+      new GitHubPullRequestSource(splitGitHub(github).codeHost),
     ),
     mirror,
     pool,

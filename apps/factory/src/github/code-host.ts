@@ -1,26 +1,20 @@
 import type { GitHubAuth } from './auth';
-import type { IssueSnapshot } from '../domain/issue';
-import type { LabeledIssue } from '../domain/task';
 import type { PrReview, PullRequestEnd, RepoSettings, ReviewThread } from './github';
 
 export type Probe<T> = { ok: true; value: T } | { ok: false; status: number | undefined; message: string };
 
 type RepoRef = { repo: string; auth: GitHubAuth };
 
-export interface GitHubClient {
+export interface CodeHost {
   readonly write: boolean;
-  withWrite(write: boolean): GitHubClient;
+  withWrite(write: boolean): CodeHost;
 
-  listLabeledIssues(r: RepoSettings): Promise<LabeledIssue[]>;
-  labeledAt(r: RepoSettings, number: number, notAfter: Date): Promise<Date | null>;
   pullRequestEnd(r: RepoSettings, number: number): Promise<PullRequestEnd>;
   listReviews(r: RepoSettings, number: number): Promise<PrReview[]>;
   reviewThreads(r: RepoSettings, number: number): Promise<ReviewThread[]>;
-  issueSnapshot(r: RepoSettings, number: number): Promise<IssueSnapshot>;
   defaultBranchReader(r: RepoSettings): Promise<{ sha: string; read: (path: string) => Promise<string | null> }>;
 
-  setStatusLabel(r: RepoSettings, issueNumber: number, label: string): Promise<void>;
-  comment(r: RepoSettings, issueNumber: number, body: string): Promise<void>;
+  commentOnPullRequest(r: RepoSettings, number: number, body: string): Promise<void>;
   replyToReviewComment(r: RepoSettings, number: number, commentId: number, body: string): Promise<void>;
   requestReviewers(r: RepoSettings, number: number, logins: string[]): Promise<void>;
   upsertPullRequest(
@@ -50,7 +44,6 @@ export interface GitHubClient {
     o?: { readIssues?: boolean },
   ): Promise<Probe<{ fullName: string; isPrivate: boolean; push: boolean | undefined }>>;
   probePullRequestList(r: RepoRef): Promise<Probe<null>>;
-  probeLabel(r: RepoSettings): Promise<Probe<null>>;
   probeConfigFolder(
     r: RepoSettings,
   ): Promise<Probe<{ entries: number | null; read: (path: string) => Promise<string | null> }>>;

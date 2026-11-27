@@ -4,7 +4,8 @@ import { clip, describeToolInput, roundUsd } from '../src/agent/text';
 import { envNotSetMessage, requireEnv } from '../src/env';
 import { originRef } from '../src/git/mirror';
 import { GitHubTokens } from '../src/github/auth';
-import { OctokitGitHubClient as GitHubClient } from '../src/github/github';
+import { GitHubAccess } from '../src/github/github';
+import { GitHubTracker } from '../src/github/tracker';
 import { STATUS_LABELS } from '../src/domain/status-labels';
 
 describe('agent text helpers', () => {
@@ -55,9 +56,10 @@ describe('label colors', () => {
 
   it('creates a label with the color of its state, and a default color for an unknown label', async () => {
     const created: { name: string; color: string }[] = [];
-    const gh = new GitHubClient(true, new GitHubTokens({}));
+    const access = new GitHubAccess(true, new GitHubTokens({}));
+    const gh = new GitHubTracker(access);
     const fake = { issues: { createLabel: async (p: { name: string; color: string }) => void created.push(p) } };
-    (gh as unknown as { client: () => unknown }).client = () => fake;
+    (access as unknown as { client: () => unknown }).client = () => fake;
     const ensure = (name: string) =>
       (gh as unknown as { ensureLabel: (r: unknown, n: string) => Promise<void> }).ensureLabel(
         { repo: 'o/n', auth: { kind: 'token' as const, tokenEnv: 'T' }, label: 'l' },
@@ -98,7 +100,8 @@ describe('setStatusLabel', () => {
   const run = async (labels: string[], label: string) => {
     const removed: string[] = [];
     const added: string[][] = [];
-    const gh = new GitHubClient(true, new GitHubTokens({}));
+    const access = new GitHubAccess(true, new GitHubTokens({}));
+    const gh = new GitHubTracker(access);
     const fake = {
       issues: {
         get: async () => ({ data: { labels: labels.map((name) => ({ name })) } }),
@@ -106,11 +109,11 @@ describe('setStatusLabel', () => {
         addLabels: async (p: { labels: string[] }) => void added.push(p.labels),
       },
     };
-    (gh as unknown as { client: () => unknown }).client = () => fake;
-    await gh.setStatusLabel(
+    (access as unknown as { client: () => unknown }).client = () => fake;
+    await gh.setStatus(
       { repo: 'o/n', auth: { kind: 'token' as const, tokenEnv: 'T' }, label: 'factory', authors: 'trusted' as const },
       1,
-      label,
+      label.replace(/^factory-/, '') as never,
     );
     return { removed, added };
   };

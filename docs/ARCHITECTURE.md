@@ -78,7 +78,7 @@ flowchart TB
         pool["RunnerPool<br/>runner slots"]
         runners["Runners<br/>DockerRunner, SimulatedRunner"]
         mirror["GitMirror<br/>git/mirror.ts"]
-        gh["GitHubClient<br/>github/github.ts"]
+        gh["Tracker (GitHubTracker, SimulatedTracker)<br/>tracker/, github/tracker.ts<br/>CodeHost (GitHubCodeHost)<br/>github/code-host.ts, github/github.ts"]
         store["Store<br/>db/store.ts"]
         evlog["RunEventLog and Redactor<br/>events/log.ts"]
         secrets["Secrets<br/>secrets.ts"]

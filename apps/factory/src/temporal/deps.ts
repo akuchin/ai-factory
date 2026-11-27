@@ -16,7 +16,8 @@ import type { Task } from '../domain/task';
 import type { Redactor } from '../events/log';
 import type { GitMirror } from '../git/git-mirror';
 import type { MirrorRepo } from '../git/mirror';
-import type { GitHubClient } from '../github/client';
+import type { CodeHost } from '../github/code-host';
+import type { Tracker } from '../tracker/tracker';
 import type { PullRequestSource } from '../github/pr-source';
 import type { RunnerPool } from '../runner/pool';
 import type { Translator } from '../translation/types';
@@ -82,7 +83,8 @@ export type StepInput = SpecStepInput | PlanStepInput | CodeStepInput | BaseStep
 export interface Deps {
   config: Config;
   store: Store;
-  github: GitHubClient;
+  tracker: Tracker;
+  codeHost: CodeHost;
   pullRequests: PullRequestSource;
   mirror: GitMirror;
   pool: RunnerPool;
@@ -116,15 +118,23 @@ export function repoOf(config: Config, repo: string) {
   return r;
 }
 
-export function taskSettings(deps: Pick<Deps, 'config' | 'github'>, task: Task) {
+export const taskTracker = (tracker: Tracker, task: Task): Tracker =>
+  typeof task.githubWrite === 'boolean' ? tracker.withWrite(task.githubWrite) : tracker;
+
+export function taskSettings(deps: Pick<Deps, 'config' | 'tracker' | 'codeHost'>, task: Task) {
   const repo = repoOf(deps.config, task.repo);
+  const write = task.githubWrite;
   return {
-    github: typeof task.githubWrite === 'boolean' ? deps.github.withWrite(task.githubWrite) : deps.github,
+    tracker: taskTracker(deps.tracker, task),
+    codeHost: typeof write === 'boolean' ? deps.codeHost.withWrite(write) : deps.codeHost,
     gitAuthor: task.gitAuthor ?? repo.gitAuthor ?? deps.config.gitAuthor,
   };
 }
 
-export const forTask = (deps: Deps, task: Task): Deps => ({ ...deps, github: taskSettings(deps, task).github });
+export function forTask(deps: Deps, task: Task): Deps {
+  const { tracker, codeHost } = taskSettings(deps, task);
+  return { ...deps, tracker, codeHost };
+}
 
 export async function requireTask(store: Store, taskId: number): Promise<Task> {
   const task = await store.getTask(taskId);

@@ -35,12 +35,12 @@ export async function recordState(
 }
 
 export async function loadPipeline(
-  { config, store, github, agents }: Deps,
+  { config, store, codeHost, agents }: Deps,
   input: { taskId: number },
 ): Promise<{ ok: true; pipeline: Pipeline } | { ok: false; error: string }> {
   const task = await requireTask(store, input.taskId);
   const repo = repoOf(config, task.repo);
-  const reader = await github.defaultBranchReader(repo);
+  const reader = await codeHost.defaultBranchReader(repo);
   const text = await reader.read(PIPELINE_PATH);
   const built = await tryBuildPipeline(text, {
     layers: pipelineLayers(config, repo),

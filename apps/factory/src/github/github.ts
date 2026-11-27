@@ -1,12 +1,9 @@
 import { Octokit } from '@octokit/rest';
 import type { AuthorsMode } from '../config';
-import type { IssueSnapshot } from '../domain/issue';
-import type { LabeledIssue } from '../domain/task';
 import { isFactoryBranch } from '../domain/branches';
-import { staleStatusLabels, statusLabelColor } from '../domain/status-labels';
 import { errorMessage, httpStatus } from '../util';
 import { type GitHubAuth, GitHubTokens } from './auth';
-import type { GitHubClient, Probe } from './client';
+import type { CodeHost, Probe } from './code-host';
 import { fetchWithTimeout } from './fetch';
 
 type RepoRef = { repo: string; auth: GitHubAuth };
@@ -112,27 +109,27 @@ export interface PullRequestEnd {
   baseRef: string;
 }
 
-export class OctokitGitHubClient implements GitHubClient {
+export class GitHubAccess {
   private readonly clients = new Map<string, Octokit>();
 
   private readonly writeSetting: () => boolean;
 
   constructor(
     write: boolean | (() => boolean),
-    private readonly tokens: GitHubTokens = new GitHubTokens(),
+    readonly tokens: GitHubTokens = new GitHubTokens(),
   ) {
     this.writeSetting = typeof write === 'function' ? write : () => write;
   }
 
-  withWrite(write: boolean): GitHubClient {
-    return new OctokitGitHubClient(write, this.tokens);
+  withWrite(write: boolean): GitHubAccess {
+    return new GitHubAccess(write, this.tokens);
   }
 
   get write(): boolean {
     return this.writeSetting();
   }
 
-  private client(r: { repo: string; auth: GitHubAuth }): Octokit {
+  client(r: { repo: string; auth: GitHubAuth }): Octokit {
     const cached = this.clients.get(r.repo);
     if (cached) return cached;
     const octokit = new Octokit({
@@ -157,37 +154,45 @@ export class OctokitGitHubClient implements GitHubClient {
     return octokit;
   }
 
-  private split(repo: string) {
+  split(repo: string) {
     const [owner, name] = repo.split('/') as [string, string];
     return { owner, repo: name };
   }
 
-  async listLabeledIssues(r: RepoSettings): Promise<LabeledIssue[]> {
-    const items = await this.client(r).paginate(this.client(r).issues.listForRepo, {
-      ...this.split(r.repo),
-      state: 'open',
-      labels: r.label,
-      per_page: 100,
-    });
-    return items
-      .filter((i) => !i.pull_request)
-      .map((i) => ({
-        number: i.number,
-        title: i.title,
-        url: i.html_url,
-        author: i.user?.login ?? 'unknown',
-        trusted: trustedAuthor(r.authors, i.author_association ?? 'NONE', i.user?.type),
-      }));
+  async probe<T>(run: () => Promise<T>): Promise<Probe<T>> {
+    try {
+      return { ok: true, value: await run() };
+    } catch (err) {
+      return { ok: false, status: httpStatus(err), message: errorMessage(err) };
+    }
+  }
+}
+
+export class GitHubCodeHost implements CodeHost {
+  constructor(private readonly access: GitHubAccess) {}
+
+  withWrite(write: boolean): CodeHost {
+    return new GitHubCodeHost(this.access.withWrite(write));
   }
 
-  async labeledAt(r: RepoSettings, number: number, notAfter: Date): Promise<Date | null> {
-    const gh = this.client(r);
-    const events = await gh.paginate(gh.issues.listEvents, {
-      ...this.split(r.repo),
-      issue_number: number,
-      per_page: 100,
-    });
-    return lastLabeledAt(events, r.label, notAfter);
+  get write(): boolean {
+    return this.access.write;
+  }
+
+  private client(r: { repo: string; auth: GitHubAuth }): Octokit {
+    return this.access.client(r);
+  }
+
+  private split(repo: string) {
+    return this.access.split(repo);
+  }
+
+  private probe<T>(run: () => Promise<T>): Promise<Probe<T>> {
+    return this.access.probe(run);
+  }
+
+  private get tokens(): GitHubTokens {
+    return this.access.tokens;
   }
 
   async pullRequestEnd(r: RepoSettings, number: number): Promise<PullRequestEnd> {
@@ -240,31 +245,6 @@ export class OctokitGitHubClient implements GitHubClient {
     }));
   }
 
-  async issueSnapshot(r: RepoSettings, number: number): Promise<IssueSnapshot> {
-    const gh = this.client(r);
-    const { data: issue } = await gh.issues.get({ ...this.split(r.repo), issue_number: number });
-    const comments = await gh.paginate(gh.issues.listComments, {
-      ...this.split(r.repo),
-      issue_number: number,
-      per_page: 100,
-    });
-    const trusted = comments.filter((c) => trustedAuthor(r.authors, c.author_association, c.user?.type));
-    return {
-      repo: r.repo,
-      number,
-      title: issue.title,
-      body: issue.body ?? '',
-      url: issue.html_url,
-      comments: trusted.map((c) => ({
-        author: c.user?.login ?? 'unknown',
-        body: c.body ?? '',
-        createdAt: c.created_at,
-      })),
-      hiddenComments: comments.length - trusted.length,
-      readAt: new Date().toISOString(),
-    };
-  }
-
   async defaultBranchReader(r: RepoSettings): Promise<{ sha: string; read: (path: string) => Promise<string | null> }> {
     const gh = this.client(r);
     const where = this.split(r.repo);
@@ -286,37 +266,8 @@ export class OctokitGitHubClient implements GitHubClient {
     };
   }
 
-  async setStatusLabel(r: RepoSettings, issueNumber: number, label: string): Promise<void> {
-    const gh = this.client(r);
-    const where = { ...this.split(r.repo), issue_number: issueNumber };
-    const { data: current } = await gh.issues.get(where);
-    const names = current.labels.map((l) => (typeof l === 'string' ? l : (l.name ?? '')));
-    for (const old of staleStatusLabels(names, label)) {
-      await gh.issues.removeLabel({ ...where, name: old }).catch((err) => {
-        if (httpStatus(err) !== 404) throw err;
-      });
-    }
-    if (names.includes(label)) return;
-    try {
-      await gh.issues.addLabels({ ...where, labels: [label] });
-    } catch (err) {
-      if (httpStatus(err) !== 422 && httpStatus(err) !== 404) throw err;
-      await this.ensureLabel(r, label);
-      await gh.issues.addLabels({ ...where, labels: [label] });
-    }
-  }
-
-  private async ensureLabel(r: RepoSettings, name: string): Promise<void> {
-    const color = statusLabelColor(name);
-    await this.client(r)
-      .issues.createLabel({ ...this.split(r.repo), name, color, description: 'Status of the AI Factory task' })
-      .catch((err) => {
-        if (httpStatus(err) !== 422) throw err;
-      });
-  }
-
-  async comment(r: RepoSettings, issueNumber: number, body: string): Promise<void> {
-    await this.client(r).issues.createComment({ ...this.split(r.repo), issue_number: issueNumber, body });
+  async commentOnPullRequest(r: RepoSettings, number: number, body: string): Promise<void> {
+    await this.client(r).issues.createComment({ ...this.split(r.repo), issue_number: number, body });
   }
 
   async replyToReviewComment(r: RepoSettings, number: number, commentId: number, body: string): Promise<void> {
@@ -408,14 +359,6 @@ export class OctokitGitHubClient implements GitHubClient {
     return this.tokens.missingEnv(auth);
   }
 
-  private async probe<T>(run: () => Promise<T>): Promise<Probe<T>> {
-    try {
-      return { ok: true, value: await run() };
-    } catch (err) {
-      return { ok: false, status: httpStatus(err), message: errorMessage(err) };
-    }
-  }
-
   probeUser(r: RepoRef) {
     return this.probe(async () => ({ login: (await this.client(r).users.getAuthenticated()).data.login }));
   }
@@ -441,13 +384,6 @@ export class OctokitGitHubClient implements GitHubClient {
   probePullRequestList(r: RepoRef) {
     return this.probe(async () => {
       await this.client(r).pulls.list({ ...this.split(r.repo), state: 'open', per_page: 1 });
-      return null;
-    });
-  }
-
-  probeLabel(r: RepoSettings) {
-    return this.probe(async () => {
-      await this.client(r).issues.getLabel({ ...this.split(r.repo), name: r.label });
       return null;
     });
   }

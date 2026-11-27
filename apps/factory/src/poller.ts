@@ -9,7 +9,7 @@ import type { Config } from './config';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
 import type { FollowedPr } from './domain/task';
-import type { GitHubClient } from './github/client';
+import type { Tracker } from './tracker/tracker';
 import { type PullRequestEnd, TRUSTED_ASSOCIATIONS, trustedAuthor } from './github/github';
 import type { PullRequestSource } from './github/pr-source';
 import { publishStatus } from './temporal/status';
@@ -33,7 +33,7 @@ export class Poller {
   constructor(
     private readonly holder: ConfigHolder,
     private readonly store: Store,
-    private readonly github: GitHubClient,
+    private readonly tracker: Tracker,
     private readonly pullRequests: PullRequestSource,
     private readonly temporal: Client,
   ) {}
@@ -73,7 +73,7 @@ export class Poller {
   }
 
   private async pollRepo(repo: Config['repositories'][number], config: Config): Promise<void> {
-    const issues = await this.github.listLabeledIssues(repo);
+    const issues = await this.tracker.triggeredIssues(repo);
     await this.store.syncLabelPresence(
       repo.repo,
       issues.map((i) => i.number),
@@ -114,11 +114,11 @@ export class Poller {
       'poller',
       `${key}: the factory does not take the issue of ${author}. It takes only issues of ${TRUSTED_ASSOCIATIONS.join(', ')}.`,
     );
-    if (!this.github.write) return;
+    if (!this.tracker.write) return;
     try {
-      const issue = await this.github.issueSnapshot(repo, number);
+      const issue = await this.tracker.issueSnapshot(repo, number);
       if (issue.comments.some((c) => c.body.startsWith(ISSUE_REFUSAL))) return;
-      await this.github.comment(
+      await this.tracker.comment(
         repo,
         number,
         `${ISSUE_REFUSAL} The author \`${author}\` is not an owner, a member, or a collaborator of the repository. ` +
@@ -135,7 +135,7 @@ export class Poller {
     task: { id: number; createdAt: Date },
   ): Promise<void> {
     try {
-      const at = await this.github.labeledAt(repo, issue, task.createdAt);
+      const at = await this.tracker.triggeredAt(repo, issue, task.createdAt);
       await this.store.setLabeledAt(task.id, at ?? task.createdAt);
     } catch (err) {
       log('poller', `${repo.repo}#${issue}: cannot read the label time: ${errorMessage(err)}`);
@@ -237,7 +237,7 @@ export class Poller {
       note,
       final: TASK_STATE_INFO[state].final,
     });
-    await publishStatus({ config: this.holder.current(), store: this.store, github: this.github }, pr.taskId, state);
+    await publishStatus({ config: this.holder.current(), store: this.store, tracker: this.tracker }, pr.taskId, state);
   }
 }
 
