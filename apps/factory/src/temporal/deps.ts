@@ -148,12 +148,12 @@ export function commitsSpec(task: Pick<Task, 'kind'>, pipeline: Pipeline | null)
 
 export function taskSpecPath(
   config: Config,
-  task: Pick<Task, 'repo' | 'issueNumber' | 'title'>,
+  task: Pick<Task, 'repo' | 'issueKey' | 'title'>,
   saved: { specPath: string } | null | undefined,
   prefix = '',
 ): string {
   const template = saved?.specPath ?? mergePipeline(pipelineLayers(config, repoOf(config, task.repo))).specPath;
-  return specPathFor(template, task.issueNumber, task.title, prefix);
+  return specPathFor(template, task.issueKey, task.title, prefix);
 }
 
 export const storedCheck = (stored: Pipeline | null, check: PipelineCheck | null): PipelineCheck | null =>

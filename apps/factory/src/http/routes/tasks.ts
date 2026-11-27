@@ -113,6 +113,8 @@ function registerReads(
       const dto: TaskStateDto = {
         id: task.id,
         repo: task.repo,
+        tracker: task.tracker,
+        issueKey: task.issueKey,
         issueNumber: task.issueNumber,
         state: task.state,
         label: TASK_STATE_INFO[task.state].label,

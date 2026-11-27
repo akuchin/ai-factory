@@ -1,10 +1,10 @@
-import { type Finding, shortSha, TASK_STATE_INFO, TRIAGE_KINDS, type TriageKind } from '@ai-factory/shared';
+import { type Finding, issueLabel, shortSha, TASK_STATE_INFO, TRIAGE_KINDS, type TriageKind } from '@ai-factory/shared';
 import { SYNC_STEP } from '../agent/types';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
-import type { Task } from '../domain/task';
+import { githubIssueNumber, prTitle, type Task } from '../domain/task';
 import { baseOf, commitsSpec, type Deps, forTask, repoOf, requireTask, taskUrl } from './deps';
 import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from './status';
@@ -176,7 +176,7 @@ async function announcePullRequests(
   if (task.kind === 'story') return;
   try {
     const repo = repoOf(config, task.repo);
-    await tracker.setStatus(repo, task.issueNumber, 'pr-ready');
+    await tracker.setStatus(repo, githubIssueNumber(task), 'pr-ready');
     await store.setStatusLabel(task.id, TASK_STATE_INFO.pr_ready.label);
     const created = all.filter((x) => x.created);
     if (created.length) {
@@ -185,7 +185,7 @@ async function announcePullRequests(
       const list = created.map((x) => `- ${x.repo}: ${x.url}`).join('\n');
       await tracker.comment(
         repo,
-        task.issueNumber,
+        githubIssueNumber(task),
         only && only.repo === task.repo
           ? `AI Factory opened ${draft ? 'a draft PR' : 'a PR'}: ${only.url}\n\nTask page: ${taskUrl(config, task.id)}`
           : `AI Factory opened a ${kind} in each changed repository:\n\n${list}\n\nTask page: ${taskUrl(config, task.id)}`,
@@ -232,7 +232,7 @@ export async function openPullRequest(
   }
   const runs = await store.listRuns(task.id);
   const common = {
-    issueNumber: task.issueNumber,
+    issue: task,
     taskUrl: taskUrl(config, task.id),
     draft: input.draft,
     codeSummaries: runs
@@ -270,9 +270,9 @@ export async function openPullRequest(
   for (const t of withTargets) {
     if (!t.commits.length || t.key === null) continue;
     const pr = await pushAndUpsert(deps, task.id, t, branch, {
-      title: task.title,
+      title: prTitle(task),
       draft: input.draft,
-      body: (commits) => prBody({ ...common, partOf: `${task.repo}#${task.issueNumber}`, findings: [], commits }),
+      body: (commits) => prBody({ ...common, partOf: issueLabel(task), findings: [], commits }),
     });
     await store.setTaskRepoPr(task.id, t.key, pr.number, pr.url);
     opened.push({ repo: t.key, ...pr });
@@ -283,7 +283,7 @@ export async function openPullRequest(
   const main =
     mainTarget && task.branch
       ? await pushAndUpsert(deps, task.id, mainTarget, task.branch, {
-          title: task.title,
+          title: prTitle(task),
           draft: input.draft,
           body: (commits) => prBody({ ...common, findings: input.findings, commits, evidence, related }),
         })

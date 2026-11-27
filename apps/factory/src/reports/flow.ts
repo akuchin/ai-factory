@@ -54,6 +54,8 @@ export function buildFlowReport(input: FlowInput): Omit<FlowReportDto, 'fromText
     return {
       taskId: t.id,
       repo: t.repo,
+      tracker: t.tracker,
+      issueKey: t.issueKey,
       issueNumber: t.issueNumber,
       title: t.title,
       prNumber: t.prNumber,

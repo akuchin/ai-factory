@@ -1,5 +1,5 @@
 import type { IssueSnapshot } from '../domain/issue';
-import type { TriggeredIssue } from '../domain/task';
+import { githubIssueRef, type TriggeredIssue } from '../domain/task';
 import { staleStatusLabels, statusLabelColor } from '../domain/status-labels';
 import { httpStatus } from '../util';
 import type { Tracker, TrackerStatus } from '../tracker/tracker';
@@ -27,9 +27,7 @@ export class GitHubTracker implements Tracker {
     return items
       .filter((i) => !i.pull_request)
       .map((i) => ({
-        number: i.number,
-        title: i.title,
-        url: i.html_url,
+        ...githubIssueRef(i.number, i.title, i.html_url),
         author: i.user?.login ?? 'unknown',
         trusted: trustedAuthor(r.authors, i.author_association ?? 'NONE', i.user?.type),
       }));

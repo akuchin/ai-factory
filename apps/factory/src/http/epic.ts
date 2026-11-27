@@ -33,7 +33,7 @@ export async function epicDetail(
   return {
     plan,
     planVersion: approvedSpec?.version ?? null,
-    branch: plan ? epicBranchFor(task.issueNumber) : null,
+    branch: plan ? epicBranchFor(task.issueKey) : null,
     stories: (plan?.stories ?? []).map((s) => storyDto(s, byKey.get(s.key), log)),
     fixStories: tasks
       .filter((t) => !inPlan.has(t.storyKey) && t.story)

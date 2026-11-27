@@ -2,13 +2,15 @@ import { WorkflowNotFoundError } from '@temporalio/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
-import type { FollowedPr } from '../src/domain/task';
+import { type FollowedPr, githubIssueRef } from '../src/domain/task';
 import type { PrReview, PullRequestEnd } from '../src/github/github';
 import { ISSUE_REFUSAL, nextConflictBase, Poller } from '../src/poller';
 import { GitHubPullRequestSource, selectPullRequestSource } from '../src/github/pr-source';
 import { SimulatedPullRequestSource } from '../src/github/simulated-pr';
 import { trackerStatusOf } from '../src/tracker/tracker';
 import { taskWorkflow } from '../src/temporal/workflows';
+
+const ref = (number: number) => githubIssueRef(number, 't', 'u');
 
 const config = {
   pollIntervalSeconds: 30,
@@ -66,7 +68,7 @@ function setup(
     setStatus: vi.fn(async () => {}),
     comment: vi.fn(async () => {}),
     issueSnapshot: vi.fn(async () => ({ comments: [] as { body: string }[] })),
-    triggeredIssues: vi.fn(async (_repo: { label: string }): Promise<{ number: number }[]> => []),
+    triggeredIssues: vi.fn(async (_repo: { label: string }): Promise<unknown[]> => []),
     triggeredAt: vi.fn(),
     pullRequestEnd: vi.fn(
       async (): Promise<PullRequestEnd> => ({
@@ -171,24 +173,24 @@ describe('Poller', () => {
   it('starts a task for each issue with the label and never asks for another label', async () => {
     const { poller, github, store } = setup();
     github.triggeredIssues.mockImplementation((async (r: { label: string }) =>
-      r.label === 'factory-epic' ? [{ number: 6, trusted: true }] : [{ number: 5, trusted: true }]) as never);
+      r.label === 'factory-epic' ? [{ ...ref(6), trusted: true }] : [{ ...ref(5), trusted: true }]) as never);
     store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
     const { workflow } = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } })
       .temporal;
     await poller.pollAll();
     for (const c of github.triggeredIssues.mock.calls) expect(c[0]).toMatchObject({ label: 'factory' });
-    expect(store.ensureTask).toHaveBeenCalledWith('o/a', { number: 5 }, 'task:o/a#5', 'task');
+    expect(store.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task');
     expect(workflow.start).toHaveBeenCalledWith(taskWorkflow, expect.objectContaining({ workflowId: 'task:o/a#5' }));
     expect(store.ensureTask).not.toHaveBeenCalledWith(
       'o/a',
-      expect.objectContaining({ number: 6 }),
+      expect.objectContaining({ key: '6' }),
       ...[expect.anything(), expect.anything()],
     );
   });
 
   it('reads the label time of an epic with the label of the repository', async () => {
     const { poller, github, store } = setup();
-    github.triggeredIssues.mockResolvedValue([{ number: 5, trusted: true }] as never);
+    github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true }] as never);
     store.ensureTask.mockResolvedValue({ id: 1, kind: 'epic', createdAt: new Date(), workflowStarted: true });
     await poller.pollAll();
     expect(github.triggeredAt).toHaveBeenCalledWith(expect.objectContaining({ label: 'factory' }), 5, expect.any(Date));
@@ -202,9 +204,7 @@ describe('Poller', () => {
     const start = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } }).temporal
       .workflow.start;
     start.mockImplementation(async () => void order.push('start'));
-    github.triggeredIssues.mockImplementation(
-      async () => [{ number: 7, title: 't', url: 'u', author: 'owner', trusted: true }] as never,
-    );
+    github.triggeredIssues.mockImplementation(async () => [{ ...ref(7), author: 'owner', trusted: true }] as never);
     const author = { name: 'N', email: 'n@example.com' };
     await holder.replace({
       ...config,
@@ -219,9 +219,7 @@ describe('Poller', () => {
 
   it('takes no issue of a person with no access and writes the refusal one time', async () => {
     const { poller, github, store } = setup();
-    github.triggeredIssues.mockResolvedValue([
-      { number: 8, title: 't', url: 'u', author: 'stranger', trusted: false },
-    ] as never);
+    github.triggeredIssues.mockResolvedValue([{ ...ref(8), author: 'stranger', trusted: false }] as never);
     await poller.pollAll();
     await poller.pollAll();
     expect(store.ensureTask).not.toHaveBeenCalled();
@@ -238,13 +236,13 @@ describe('Poller', () => {
 
   it('writes no second refusal after a restart and none with github.write off', async () => {
     const { poller, github } = setup();
-    github.triggeredIssues.mockResolvedValue([{ number: 8, author: 'stranger', trusted: false }] as never);
+    github.triggeredIssues.mockResolvedValue([{ ...ref(8), author: 'stranger', trusted: false }] as never);
     github.issueSnapshot.mockResolvedValue({ comments: [{ body: `${ISSUE_REFUSAL} The author ...` }] });
     await poller.pollAll();
     expect(github.comment).not.toHaveBeenCalled();
     const off = setup();
     off.github.write = false;
-    off.github.triggeredIssues.mockResolvedValue([{ number: 8, author: 'stranger', trusted: false }] as never);
+    off.github.triggeredIssues.mockResolvedValue([{ ...ref(8), author: 'stranger', trusted: false }] as never);
     await off.poller.pollAll();
     expect(off.github.issueSnapshot).not.toHaveBeenCalled();
     expect(off.github.comment).not.toHaveBeenCalled();

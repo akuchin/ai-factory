@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { githubIssueRef } from '../src/domain/task';
 import { fetchWithTimeout } from '../src/github/fetch';
 
 describe('fetchWithTimeout', () => {
@@ -214,9 +215,9 @@ describe('GitHubTracker trusted authors', () => {
       },
     });
     expect(await gh.triggeredIssues(repo)).toEqual([
-      { number: 1, title: '#1', url: 'u1', author: 'owner', trusted: true },
-      { number: 2, title: '#2', url: 'u2', author: 'stranger', trusted: false },
-      { number: 3, title: '#3', url: 'u3', author: 'ak-ai-factory[bot]', trusted: true },
+      { ...githubIssueRef(1, '#1', 'u1'), author: 'owner', trusted: true },
+      { ...githubIssueRef(2, '#2', 'u2'), author: 'stranger', trusted: false },
+      { ...githubIssueRef(3, '#3', 'u3'), author: 'ak-ai-factory[bot]', trusted: true },
     ]);
   });
 });

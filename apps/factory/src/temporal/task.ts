@@ -1,6 +1,7 @@
 import { ApplicationFailure } from '@temporalio/common';
 import {
   type ApprovalUser,
+  issueLabel,
   type Pipeline,
   shortSha,
   type SpecApprovalKind,
@@ -99,7 +100,7 @@ export async function commitSpec(
   }
   const repo = repoOf(config, task.repo);
   const { baseBranch } = await baseOf(mirror, repo, task);
-  const branch = task.kind === 'epic' ? epicBranchFor(task.issueNumber) : branchOf(task);
+  const branch = task.kind === 'epic' ? epicBranchFor(task.issueKey) : branchOf(task);
   const what = task.kind === 'epic' ? 'plan' : 'spec';
   const sha = commitsSpec(task, pipeline)
     ? await mirror.commitFile(repo.repo, {
@@ -107,7 +108,7 @@ export async function commitSpec(
         baseRef: originRef(baseBranch),
         path,
         content: latest.content.endsWith('\n') ? latest.content : `${latest.content}\n`,
-        message: `Add the approved ${what} v${input.version} for #${task.issueNumber}${task.storyKey ? ` (${task.storyKey})` : ''}\n\nTask page: ${taskUrl(config, task.id)}`,
+        message: `Add the approved ${what} v${input.version} for ${issueLabel(task, false)}${task.storyKey ? ` (${task.storyKey})` : ''}\n\nTask page: ${taskUrl(config, task.id)}`,
         author: taskSettings(deps, task).gitAuthor,
       })
     : await mirror.createBranch(repo.repo, branch, originRef(baseBranch));

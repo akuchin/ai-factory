@@ -7,6 +7,7 @@ import { ConfigHolder } from '../src/config-holder';
 import { GitHubAccess } from '../src/github/github';
 import { GitHubTracker } from '../src/github/tracker';
 import { GitHubTokens } from '../src/github/auth';
+import { githubIssueRef } from '../src/domain/task';
 import { ISSUE_REFUSAL, Poller } from '../src/poller';
 import { SimulatedTracker } from '../src/tracker/simulated';
 import { trackerStatusOf } from '../src/tracker/tracker';
@@ -58,9 +59,7 @@ describe('SimulatedTracker', () => {
 
 describe('Poller with SimulatedTracker', () => {
   const issue = (number: number, trusted: boolean) => ({
-    number,
-    title: `#${number}`,
-    url: `u${number}`,
+    ...githubIssueRef(number, `#${number}`, `u${number}`),
     author: 'p',
     trusted,
   });

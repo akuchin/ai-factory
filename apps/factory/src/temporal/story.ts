@@ -1,11 +1,11 @@
 import type { IssueSnapshot } from '../domain/issue';
 import type { RepoConfig } from '../config';
 import { epicBranchFor } from '../domain/branches';
-import type { Task } from '../domain/task';
+import { githubIssueNumber, type Task } from '../domain/task';
 import { type Deps, taskUrl } from './deps';
 
 export async function taskIssue(deps: Deps, repo: RepoConfig, task: Task): Promise<IssueSnapshot> {
-  const epic = await deps.tracker.issueSnapshot(repo, task.issueNumber);
+  const epic = await deps.tracker.issueSnapshot(repo, githubIssueNumber(task));
   if (task.kind !== 'story' || !task.story) return epic;
   const s = task.story;
   const acceptance = s.acceptance.length ? `\n\n## Acceptance\n\n${s.acceptance.map((a) => `- ${a}`).join('\n')}` : '';
@@ -61,10 +61,10 @@ export async function epicContext(deps: Deps, task: Task): Promise<EpicContext |
   }
   return {
     epic: {
-      issue: epic.issueNumber,
+      issue: githubIssueNumber(epic),
       title: epic.title,
       url: taskUrl(deps.config, epic.id),
-      branch: epicBranchFor(epic.issueNumber),
+      branch: epicBranchFor(epic.issueKey),
     },
     story: task.kind === 'story' ? task.storyKey : null,
     stories: rows,

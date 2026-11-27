@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { prBody, prEvidence } from '../src/github/pr';
 
 const base = {
-  issueNumber: 12,
+  issue: { repo: 'o/r', tracker: 'github' as const, issueKey: '12', issueUrl: 'https://github.com/o/r/issues/12' },
   taskUrl: 'http://localhost:8080/tasks/3',
   draft: false,
   codeSummaries: [{ round: 0, summary: 'Changed the cache key.' }],

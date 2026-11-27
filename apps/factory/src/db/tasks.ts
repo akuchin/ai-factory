@@ -7,6 +7,7 @@ import {
   type TaskState,
   type EpicStory,
   type TaskKind,
+  type TrackerKind,
   LABEL_TRACKED_STATES,
   type SpecApprovalKind,
 } from '@ai-factory/shared';
@@ -43,7 +44,9 @@ export interface TaskRow {
   base_branch: string | null;
   merged_sha: string | null;
   repo: string;
-  issue_number: number;
+  tracker: TrackerKind;
+  issue_key: string;
+  issue_number: number | null;
   title: string;
   issue_url: string;
   workflow_id: string;
@@ -99,6 +102,8 @@ export function toTask(r: TaskRow): Task {
     baseBranch: r.base_branch,
     mergedSha: r.merged_sha,
     repo: r.repo,
+    tracker: r.tracker,
+    issueKey: r.issue_key,
     issueNumber: r.issue_number,
     title: r.title,
     issueUrl: r.issue_url,
@@ -150,7 +155,7 @@ export function finishedWhere(f: FinishedFilter): { sql: string; params: unknown
   return {
     sql: `t.epic_id is null and t.state = any($1::text[]) and t.repo = any($2)
       and ($3::text is null or t.repo = $3)
-      and ($4::text is null or t.title ilike $4 or (t.repo || '#' || t.issue_number) ilike $4
+      and ($4::text is null or t.title ilike $4 or (t.repo || '#' || t.issue_key) ilike $4 or t.issue_key ilike $4
         or exists (select 1 from tasks s where s.epic_id = t.id and s.state = any($1::text[]) and s.title ilike $4))`,
     params: [f.states, f.repos, f.repo, pattern],
   };
@@ -177,21 +182,21 @@ export class TaskRepository {
     });
     const existing = await this.pool.query<EnsuredTaskRow & { title_changed: boolean }>(
       `update tasks t set title = $3
-       from (select id, title from tasks where repo = $1 and issue_number = $2 and story_key = '') old
+       from (select id, title from tasks where repo = $1 and tracker = $2 and issue_key = $4 and story_key = '') old
        where t.id = old.id
        returning t.id, t.kind, t.workflow_started, t.created_at, t.labeled_at, old.title is distinct from $3 as title_changed`,
-      [repo, issue.number, issue.title],
+      [repo, issue.tracker, issue.title, issue.key],
     );
     if (existing.rows[0]) {
       if (existing.rows[0].title_changed) await this.changes.notify('tasks');
       return answer(existing.rows[0]);
     }
     const { rows } = await this.pool.query<EnsuredTaskRow>(
-      `insert into tasks (repo, issue_number, title, issue_url, workflow_id, state, kind)
-       values ($1, $2, $3, $4, $5, 'queued', $6)
-       on conflict (repo, issue_number, story_key) do update set title = excluded.title
+      `insert into tasks (repo, tracker, issue_key, issue_number, title, issue_url, workflow_id, state, kind)
+       values ($1, $2, $3, $4, $5, $6, $7, 'queued', $8)
+       on conflict (repo, tracker, issue_key, story_key) do update set title = excluded.title
        returning id, kind, workflow_started, created_at, labeled_at`,
-      [repo, issue.number, issue.title, issue.url, workflowId, kind],
+      [repo, issue.tracker, issue.key, issue.number, issue.title, issue.url, workflowId, kind],
     );
     await this.changes.notify('tasks');
     return answer(firstRow(rows, 'Insert of a task'));

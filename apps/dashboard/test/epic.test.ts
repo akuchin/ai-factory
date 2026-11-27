@@ -92,9 +92,15 @@ describe('syncBlocked', () => {
 
 describe('epicMark', () => {
   it('marks an epic and a story, and not a usual task', () => {
-    expect(epicMark({ kind: 'epic', issueNumber: 7, storyKey: '' })).toBe('epic');
-    expect(epicMark({ kind: 'story', issueNumber: 7, storyKey: 'db-schema' })).toBe('epic #7 · db-schema');
-    expect(epicMark({ kind: 'task', issueNumber: 7, storyKey: '' })).toBeNull();
+    const gh = { repo: 'o/r', tracker: 'github' as const, issueKey: '7' };
+    expect(epicMark({ ...gh, kind: 'epic', storyKey: '' })).toBe('epic');
+    expect(epicMark({ ...gh, kind: 'story', storyKey: 'db-schema' })).toBe('epic #7 · db-schema');
+    expect(epicMark({ ...gh, kind: 'task', storyKey: '' })).toBeNull();
+  });
+
+  it('shows the key of a Jira epic in a story mark', () => {
+    const jira = { repo: 'o/r', tracker: 'jira' as const, issueKey: 'PROJ-123' };
+    expect(epicMark({ ...jira, kind: 'story', storyKey: 's1' })).toBe('epic PROJ-123 · s1');
   });
 });
 

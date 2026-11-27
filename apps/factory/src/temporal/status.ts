@@ -1,6 +1,7 @@
 import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import { errorMessage, log } from '../util';
 import { trackerStatusOf } from '../tracker/tracker';
+import { githubIssueNumber } from '../domain/task';
 import { type Deps, repoOf, taskTracker, taskUrl } from './deps';
 
 export async function publishStatus(
@@ -18,11 +19,11 @@ export async function publishStatus(
   const label = TASK_STATE_INFO[state].label;
   try {
     if (task.statusLabel !== label) {
-      await tracker.setStatus(repo, task.issueNumber, trackerStatusOf(state));
+      await tracker.setStatus(repo, githubIssueNumber(task), trackerStatusOf(state));
       await store.setStatusLabel(taskId, label);
     }
     const comment = statusComment(state, error, taskUrl(config, taskId), task.kind === 'epic');
-    if (comment) await tracker.comment(repo, task.issueNumber, comment);
+    if (comment) await tracker.comment(repo, githubIssueNumber(task), comment);
   } catch (err) {
     log('github', `task ${taskId}: cannot publish the status "${state}": ${errorMessage(err)}`);
   }

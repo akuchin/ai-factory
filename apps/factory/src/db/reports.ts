@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import type { TaskState, SpecApprovalKind } from '@ai-factory/shared';
+import type { TaskState, SpecApprovalKind, TrackerKind } from '@ai-factory/shared';
 import type { FactTask, StateLogRow } from '../domain/report-facts';
 import { firstRow } from './sql';
 import type { Changes } from './changes';
@@ -18,7 +18,9 @@ export class ReportRepository {
     const { rows } = await this.pool.query<{
       id: number;
       repo: string;
-      issue_number: number;
+      tracker: TrackerKind;
+      issue_key: string;
+      issue_number: number | null;
       title: string;
       state: TaskState;
       created_at: Date;
@@ -31,7 +33,7 @@ export class ReportRepository {
       approved_spec_by: SpecApprovalKind | null;
       cost_usd: number;
     }>(
-      `select t.id, t.repo, t.issue_number, t.title, t.state, t.created_at, t.labeled_at,
+      `select t.id, t.repo, t.tracker, t.issue_key, t.issue_number, t.title, t.state, t.created_at, t.labeled_at,
          t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at, t.pr_round, t.approved_spec_by,
          t.cost_usd + coalesce((select sum(s.cost_usd) from tasks s where s.epic_id = t.id), 0) as cost_usd
        from tasks t
@@ -46,6 +48,8 @@ export class ReportRepository {
     const tasks: FactTask[] = rows.map((r) => ({
       id: r.id,
       repo: r.repo,
+      tracker: r.tracker,
+      issueKey: r.issue_key,
       issueNumber: r.issue_number,
       title: r.title,
       state: r.state,

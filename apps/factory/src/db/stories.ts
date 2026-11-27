@@ -17,19 +17,22 @@ export class StoryRepository {
     o: { baseBranch: string; workflowId: (key: string) => string },
   ): Promise<{ key: string; taskId: number; workflowId: string }[]> {
     const out = await transaction(this.pool, async (client) => {
-      const { rows: epicRows } = await client.query<{ repo: string; issue_number: number; issue_url: string }>(
-        'select repo, issue_number, issue_url from tasks where id = $1',
-        [epicId],
-      );
+      const { rows: epicRows } = await client.query<{
+        repo: string;
+        tracker: string;
+        issue_key: string;
+        issue_number: number | null;
+        issue_url: string;
+      }>('select repo, tracker, issue_key, issue_number, issue_url from tasks where id = $1', [epicId]);
       const epic = firstRow(epicRows, 'Read of the epic');
       const result: { key: string; taskId: number; workflowId: string }[] = [];
       for (const s of stories) {
         const { rows } = await client.query<{ id: number; workflow_id: string }>(
-          `insert into tasks (repo, issue_number, title, issue_url, workflow_id, state, kind, epic_id, story_key,
+          `insert into tasks (repo, tracker, issue_key, issue_number, title, issue_url, workflow_id, state, kind, epic_id, story_key,
              story, base_branch, workflow_started, label_present, github_write, git_author)
-           select $1::text, $2::int, $3::text, $4::text, $5::text, 'queued', 'story', $6::int, $7::text, $8::jsonb, $9::text, true, true, e.github_write, e.git_author
+           select $1::text, $10::text, $11::text, $2::int, $3::text, $4::text, $5::text, 'queued', 'story', $6::int, $7::text, $8::jsonb, $9::text, true, true, e.github_write, e.git_author
            from tasks e where e.id = $6
-           on conflict (repo, issue_number, story_key) do update
+           on conflict (repo, tracker, issue_key, story_key) do update
              set title = excluded.title, story = excluded.story, updated_at = now()
              where tasks.epic_id = excluded.epic_id
                and not exists (select 1 from runs r where r.task_id = tasks.id)
@@ -44,14 +47,16 @@ export class StoryRepository {
             s.key,
             JSON.stringify(s),
             o.baseBranch,
+            epic.tracker,
+            epic.issue_key,
           ],
         );
         let row = rows[0];
         if (!row) {
           const found = await client.query<{ id: number; workflow_id: string }>(
             `select id, workflow_id from tasks
-             where repo = $1 and issue_number = $2 and story_key = $3 and epic_id = $4`,
-            [epic.repo, epic.issue_number, s.key, epicId],
+             where repo = $1 and tracker = $2 and issue_key = $3 and story_key = $4 and epic_id = $5`,
+            [epic.repo, epic.tracker, epic.issue_key, s.key, epicId],
           );
           row = firstRow(found.rows, `Read of the story ${s.key}`);
         }

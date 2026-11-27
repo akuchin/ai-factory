@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FINISHED_STATES } from '@ai-factory/shared';
 import type { FinishedFilter } from '../src/db/tasks';
+import { githubIssueRef } from '../src/domain/task';
 import { NO_POSTGRES, usePostgres } from './helpers/postgres';
 
 const db = usePostgres();
@@ -13,7 +14,7 @@ const newTask = async (title = 'Task') => {
   const number = nextIssue++;
   const t = await db.store.ensureTask(
     REPO,
-    { number, title, url: `https://github.com/${REPO}/issues/${number}` },
+    githubIssueRef(number, title, `https://github.com/${REPO}/issues/${number}`),
     `wf-${number}`,
   );
   return { ...t, number };
@@ -169,7 +170,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
   describe('ensureTask', () => {
     it('R20: the first call creates a queued task, the second gives the same ID and a new title with no sequence value', async () => {
       const number = nextIssue++;
-      const issue = { number, title: 'First title', url: `https://github.com/${REPO}/issues/${number}` };
+      const issue = githubIssueRef(number, 'First title', `https://github.com/${REPO}/issues/${number}`);
       const a = await db.store.ensureTask(REPO, issue, `wf-${number}`);
       expect(a.workflowStarted).toBe(false);
       expect((await db.store.getTask(a.id))!.state).toBe('queued');
@@ -186,7 +187,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const spy = vi.spyOn(db.store.changes, 'notify');
       try {
         const number = nextIssue++;
-        const issue = { number, title: 'T', url: `https://github.com/${REPO}/issues/${number}` };
+        const issue = githubIssueRef(number, 'T', `https://github.com/${REPO}/issues/${number}`);
         await db.store.ensureTask(REPO, issue, `wf-${number}`);
         expect(spy).toHaveBeenCalledTimes(1);
         await db.store.ensureTask(REPO, issue, `wf-${number}`);
@@ -334,6 +335,50 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(await db.store.commentAuthor(t.id, 99999)).toBeUndefined();
       expect(mine).not.toHaveProperty('identity');
     });
+    it('saves the tracker and the key of a Jira issue, and a story copies them', async () => {
+      const jira = {
+        tracker: 'jira' as const,
+        key: `PROJ-${nextIssue++}`,
+        number: null,
+        title: 'J',
+        url: 'https://j/browse/P',
+      };
+      const a = await db.store.ensureTask(REPO, jira, `task:jira:${jira.key}`, 'epic');
+      const b = await db.store.ensureTask(REPO, { ...jira, title: 'J2' }, `task:jira:${jira.key}`, 'epic');
+      expect(b.id).toBe(a.id);
+      expect(await db.store.getTask(a.id)).toMatchObject({
+        tracker: 'jira',
+        issueKey: jira.key,
+        issueNumber: null,
+        title: 'J2',
+      });
+      const [story] = await db.store.upsertStories(
+        a.id,
+        [{ key: 's1', title: 'S', body: 'b', acceptance: [], dependsOn: [], areas: [] }],
+        { baseBranch: 'x', workflowId: (k: string) => `wf-${jira.key}/${k}` },
+      );
+      expect(await db.store.getTask(story!.taskId)).toMatchObject({
+        tracker: 'jira',
+        issueKey: jira.key,
+        issueNumber: null,
+      });
+    });
+
+    it('gives a GitHub task the tracker github and the number as the key', async () => {
+      const t = await newTask();
+      expect(await db.store.getTask(t.id)).toMatchObject({
+        tracker: 'github',
+        issueKey: String(t.number),
+        issueNumber: t.number,
+      });
+    });
+
+    it('refuses a GitHub row with no number and a Jira row with a number', async () => {
+      const t = await newTask();
+      await expect(db.pool.query('update tasks set issue_number = null where id = $1', [t.id])).rejects.toThrow();
+      await expect(db.pool.query("update tasks set tracker = 'jira' where id = $1", [t.id])).rejects.toThrow();
+    });
+
     it('T6: the migration 0024 sets ru for an old comment with an original text only', async () => {
       const t = await newTask();
       const base = { taskId: t.id, version: 1, blockId: '', blockText: '', author: 'you' };
@@ -596,7 +641,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const number = nextIssue++;
       const t = await db.store.ensureTask(
         REPO,
-        { number, title: 'Epic', url: `https://github.com/${REPO}/issues/${number}` },
+        githubIssueRef(number, 'Epic', `https://github.com/${REPO}/issues/${number}`),
         `wf-${number}`,
         'epic',
       );
@@ -616,7 +661,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         ['b', 'Story b', 'story', epic.number, o.baseBranch],
       ]);
       expect(stories[0]?.workflowId).toBe(`wf-${epic.number}/a`);
-      const same = await db.store.ensureTask(REPO, { number: epic.number, title: 'Epic', url: '' }, 'x');
+      const same = await db.store.ensureTask(REPO, githubIssueRef(epic.number, 'Epic', ''), 'x');
       expect(same.id).toBe(epic.id);
     });
 
@@ -667,7 +712,12 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     let issue = 1;
     const add = async (repo: string, title: string, state: string, kind: 'task' | 'epic' = 'task') => {
       const number = issue++;
-      const t = await db.store.ensureTask(repo, { number, title, url: `u/${number}` }, `wf-${repo}-${number}`, kind);
+      const t = await db.store.ensureTask(
+        repo,
+        githubIssueRef(number, title, `u/${number}`),
+        `wf-${repo}-${number}`,
+        kind,
+      );
       await set(t.id, state, null);
       return t.id;
     };

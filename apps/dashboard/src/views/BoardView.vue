@@ -5,6 +5,7 @@ import type { TableColumn } from '@nuxt/ui';
 import {
   DONE_STATES,
   type FinishedTasksDto,
+  issueLabel,
   matchesText,
   NEEDS_PERSON_STATES,
   RETRYABLE_STATES,
@@ -302,7 +303,8 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
         <div class="flex items-center justify-between gap-2">
           <span class="flex min-w-0 items-center gap-1.5">
             <span class="flex min-w-0 font-mono text-xs text-muted">
-              <span class="truncate">{{ t.repo }}</span><span class="shrink-0">#{{ t.issueNumber }}</span>
+              <span v-if="t.tracker === 'github'" class="truncate">{{ t.repo }}</span
+              ><span class="shrink-0">{{ issueLabel(t, false) }}</span>
             </span>
             <UBadge v-if="epicMark(t)" color="secondary" variant="subtle" class="shrink-0 font-mono" size="sm">
               {{ epicMark(t) }}
@@ -398,9 +400,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
           <span><EpicToggle v-if="epic" :open="epic.open" @toggle="toggleEpic(t, epic.all)" /></span>
           <div :class="{ 'ml-5': story }">
             <RouterLink :to="`/tasks/${t.id}`" class="mr-1.5 flex flex-col font-medium text-default">
-              <span class="font-mono text-xs text-muted">{{
-                story ? storyLabel(t) : `${t.repo}#${t.issueNumber}`
-              }}</span>
+              <span class="font-mono text-xs text-muted">{{ story ? storyLabel(t) : issueLabel(t) }}</span>
               <span>{{ t.title }}</span>
             </RouterLink>
             <UBadge

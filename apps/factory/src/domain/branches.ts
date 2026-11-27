@@ -2,11 +2,11 @@ import type { Task } from './task';
 
 export const BRANCH_PREFIX = 'factory/';
 
-export const branchFor = (issueNumber: number) => `${BRANCH_PREFIX}${issueNumber}`;
+export const branchFor = (issueKey: string) => `${BRANCH_PREFIX}${issueKey}`;
 
-export const branchOf = (task: Pick<Task, 'issueNumber' | 'storyKey'>) =>
-  task.storyKey ? `${BRANCH_PREFIX}${task.issueNumber}-${task.storyKey}` : branchFor(task.issueNumber);
+export const branchOf = (task: Pick<Task, 'issueKey' | 'storyKey'>) =>
+  task.storyKey ? `${BRANCH_PREFIX}${task.issueKey}-${task.storyKey}` : branchFor(task.issueKey);
 
-export const epicBranchFor = (issueNumber: number) => `${BRANCH_PREFIX}epic-${issueNumber}`;
+export const epicBranchFor = (issueKey: string) => `${BRANCH_PREFIX}epic-${issueKey}`;
 
 export const isFactoryBranch = (branch: string) => branch.startsWith(BRANCH_PREFIX);

@@ -2326,6 +2326,21 @@ The problem: one GitHub client was the source of the tasks (issues, labels, issu
 - The issue number stays a number. A later story changes the task identity to an issue key.
 - `Deps` has `tracker` and `codeHost`, and no `github`. The gate harness (`.ai-factory/gates/harness.ts`) belongs to a person: in `deps`, replace `github,` with `tracker: github, codeHost: github,`. Until then, `createActivities` accepts the old key `github` and uses it as `tracker` and `codeHost`. A later task removes this fallback with the change of the harness.
 
+## Issue key in the task identity
+
+Date: 2026-11-27 (epic #121, part 2). The workflow history and the names of GitHub tasks do not change.
+
+The problem: a task was identified by the GitHub issue number. A tracker with text keys (Jira, for example `PROJ-123`) could not give a task.
+
+- Each task has a `tracker` (`github` or `jira`) and an `issue_key` (text). For GitHub the key is the issue number as text. One code path makes the names from the key, so the names of GitHub tasks stay the same.
+- Migration `0025_task_issue_key.sql` adds `tracker` (default `github`, with a check) and `issue_key`. Old rows get their number as the key. `issue_number` can be null. A check `(tracker = 'github') = (issue_number is not null)` keeps the two values in line. The unique key is `(repo, tracker, issue_key, story_key)`. A story copies `tracker`, `issue_key`, and `issue_number` from its epic.
+- `IssueRef` has `tracker`, `key`, and `number | null`. `Task` has `tracker`, `issueKey`, and `issueNumber | null`. `githubIssueRef()` makes a GitHub reference. `githubIssueNumber(task)` gives the number of a GitHub task and throws for a Jira task. The `Tracker` interface and the label sync keep the number until the story "Jira tasks end to end" changes them to the key.
+- `workflowIdFor()` (in `domain/task.ts`) gives `task:<repo>#<key>` for GitHub and `task:jira:<key>` for Jira. The workflow inputs carry only `taskId`, so no replay rule changes.
+- `branchFor`, `branchOf`, and `epicBranchFor` use the key: `factory/<key>`, `factory/<key>-<story>`, and `factory/epic-<key>`. Commit messages and the `{issue}` part of the spec path use the key too.
+- `prTitle()` gives the title for GitHub and `<key>: <title>` for Jira. The task PR, the story PR, and the epic PR use it.
+- The PR body of a Jira task has `Issue: [<key>](<issue URL>).` in place of `Closes #<number>.`. The lines of a story and of a partner PR use `issueLabel()` (`owner/repo#12` or `PROJ-123`).
+- The API gives `tracker`, `issueKey`, and `issueNumber | null`. The dashboard and the text search use `issueLabel()` from `packages/shared`.
+
 ## Jira tracker (epic #121, part 3)
 
 Date: 2026-11-27. The poller, the activities, and `main.ts` do not use `JiraTracker` yet. A later story connects it.

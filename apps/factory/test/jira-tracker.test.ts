@@ -100,6 +100,8 @@ describe('JiraTracker.triggeredIssues', () => {
     expect(searchRequests[1]?.body?.nextPageToken).toBe('tok2');
     expect(issues).toEqual([
       {
+        tracker: 'jira',
+        key: 'PROJ-1',
         number: 10001,
         title: 'First',
         url: 'https://example.atlassian.net/browse/PROJ-1',
@@ -107,6 +109,8 @@ describe('JiraTracker.triggeredIssues', () => {
         trusted: true,
       },
       {
+        tracker: 'jira',
+        key: 'PROJ-2',
         number: 10002,
         title: 'Second',
         url: 'https://example.atlassian.net/browse/PROJ-2',

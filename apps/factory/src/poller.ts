@@ -8,7 +8,7 @@ import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import type { Config } from './config';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
-import type { FollowedPr } from './domain/task';
+import { type FollowedPr, githubIssueNumber, workflowIdFor } from './domain/task';
 import type { Tracker } from './tracker/tracker';
 import { type PullRequestEnd, TRUSTED_ASSOCIATIONS, trustedAuthor } from './github/github';
 import type { PullRequestSource } from './github/pr-source';
@@ -17,8 +17,6 @@ import { type PrEvent, prEventSignal, resolveConflictSignal } from './temporal/s
 import { taskWorkflow } from './temporal/workflows';
 import { startReloadTimer } from './reload-timer';
 import { errorMessage, log } from './util';
-
-const workflowIdFor = (repo: string, issue: number) => `task:${repo}#${issue}`;
 
 export const ISSUE_REFUSAL = 'AI Factory: the factory does not take this issue.';
 
@@ -76,16 +74,17 @@ export class Poller {
     const issues = await this.tracker.triggeredIssues(repo);
     await this.store.syncLabelPresence(
       repo.repo,
-      issues.map((i) => i.number),
+      issues.map((i) => githubIssueNumber({ tracker: i.tracker, issueKey: i.key, issueNumber: i.number })),
     );
     for (const { author, trusted, ...issue } of issues) {
+      const number = githubIssueNumber({ tracker: issue.tracker, issueKey: issue.key, issueNumber: issue.number });
       if (!trusted) {
-        await this.refuseIssue(repo, issue.number, author);
+        await this.refuseIssue(repo, number, author);
         continue;
       }
-      const workflowId = workflowIdFor(repo.repo, issue.number);
+      const workflowId = workflowIdFor({ repo: repo.repo, tracker: issue.tracker, key: issue.key });
       const task = await this.store.ensureTask(repo.repo, issue, workflowId, 'task');
-      if (!task.labeledAt) await this.readLabelTime(repo, issue.number, task);
+      if (!task.labeledAt) await this.readLabelTime(repo, number, task);
       if (task.workflowStarted) continue;
       await this.store.saveTaskSettings(task.id, {
         githubWrite: config.github.write,
@@ -98,7 +97,7 @@ export class Poller {
           workflowIdReusePolicy: WorkflowIdReusePolicy.ALLOW_DUPLICATE,
           args: [{ taskId: task.id }],
         });
-        log('poller', `Started task ${task.id} for ${repo.repo}#${issue.number}`);
+        log('poller', `Started task ${task.id} for ${repo.repo}#${number}`);
       } catch (err) {
         if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
       }

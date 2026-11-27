@@ -1,5 +1,6 @@
 import {
   type EpicAction,
+  issueLabel,
   NEEDS_PERSON_STATES,
   shortAreas,
   storyWait,
@@ -46,9 +47,9 @@ export function epicProgress(epic: EpicDto) {
 export const syncBlocked = (t: Pick<TaskDto, 'step' | 'error'>) =>
   t.step === 'sync' || (t.error ?? '').split('\n').some((line) => line.startsWith('The sync'));
 
-export function epicMark(t: Pick<TaskDto, 'kind' | 'issueNumber' | 'storyKey'>): string | null {
+export function epicMark(t: Pick<TaskDto, 'kind' | 'repo' | 'tracker' | 'issueKey' | 'storyKey'>): string | null {
   if (t.kind === 'epic') return 'epic';
-  if (t.kind === 'story') return `epic #${t.issueNumber} · ${t.storyKey}`;
+  if (t.kind === 'story') return `epic ${issueLabel(t, false)} · ${t.storyKey}`;
   return null;
 }
 

@@ -93,7 +93,7 @@ describe('prBody', () => {
       { source: 'qa', severity: 'minor' as const, title: 'Note' },
     ];
     const base = {
-      issueNumber: 14,
+      issue: { repo: 'o/r', tracker: 'github' as const, issueKey: '14', issueUrl: 'u' },
       taskUrl: 'http://localhost:8080/tasks/1',
       codeSummaries: [{ round: 0, summary: 'Done. Differences: none.' }],
       findings,
@@ -112,7 +112,7 @@ describe('prBody', () => {
 
   it('keeps the first code summary and lists the fix rounds', () => {
     const body = prBody({
-      issueNumber: 22,
+      issue: { repo: 'o/r', tracker: 'github' as const, issueKey: '22', issueUrl: 'u' },
       taskUrl: 'u',
       findings: [],
       spec: null,
@@ -132,7 +132,7 @@ describe('prBody', () => {
 describe('prBody of a story with no spec file', () => {
   const body = (path: string | null) =>
     prBody({
-      issueNumber: 22,
+      issue: { repo: 'o/r', tracker: 'github' as const, issueKey: '22', issueUrl: 'u' },
       taskUrl: 'u',
       findings: [],
       spec: {

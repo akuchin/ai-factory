@@ -74,6 +74,8 @@ export class JiraTracker implements Tracker {
       const trigger = await this.lastTrigger(j, number);
       const trusted = r.authors === 'any' || (!!trigger?.user && (await inGroup(trigger.user.accountId)));
       out.push({
+        tracker: 'jira' as const,
+        key: issue.key,
         number,
         title: issue.fields.summary ?? '',
         url: `${j.url.replace(/\/+$/, '')}/browse/${issue.key}`,

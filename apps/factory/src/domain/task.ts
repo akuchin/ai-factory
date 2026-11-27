@@ -1,10 +1,37 @@
-import type { EpicStory, TaskKind, TaskState, WithPrDto } from '@ai-factory/shared';
+import type { EpicStory, TaskKind, TaskState, TrackerKind, WithPrDto } from '@ai-factory/shared';
 
 export interface IssueRef {
-  number: number;
+  tracker: TrackerKind;
+  key: string;
+  number: number | null;
   title: string;
   url: string;
 }
+
+export const githubIssueRef = (number: number, title: string, url: string): IssueRef => ({
+  tracker: 'github',
+  key: String(number),
+  number,
+  title,
+  url,
+});
+
+export function githubIssueNumber(task: {
+  tracker: TrackerKind;
+  issueKey: string;
+  issueNumber: number | null;
+}): number {
+  if (task.tracker === 'jira' || task.issueNumber === null) {
+    throw new Error(`The issue ${task.issueKey} is not a GitHub issue`);
+  }
+  return task.issueNumber;
+}
+
+export const workflowIdFor = (ref: { repo: string; tracker: TrackerKind; key: string }) =>
+  ref.tracker === 'jira' ? `task:jira:${ref.key}` : `task:${ref.repo}#${ref.key}`;
+
+export const prTitle = (task: Pick<Task, 'tracker' | 'issueKey' | 'title'>) =>
+  task.tracker === 'jira' ? `${task.issueKey}: ${task.title}` : task.title;
 
 export interface TriggeredIssue extends IssueRef {
   author: string;
@@ -26,7 +53,9 @@ export interface Task {
   baseBranch: string | null;
   mergedSha: string | null;
   repo: string;
-  issueNumber: number;
+  tracker: TrackerKind;
+  issueKey: string;
+  issueNumber: number | null;
   title: string;
   issueUrl: string;
   workflowId: string;

@@ -43,6 +43,8 @@ export function taskRow(o: Partial<Task> = {}): Task {
   return {
     id: 1,
     kind: 'task',
+    tracker: 'github',
+    issueKey: '1',
     epicId: null,
     storyKey: '',
     story: null,
