@@ -225,6 +225,9 @@ function memoryStore(
     setPrEnd: async () => undefined,
     getTask: async () => ({ ...task }),
     getTaskExtra: async () => ({ specChanges: 0, ...extra }),
+    setTaskPipeline: async (_id, pipeline) => {
+      extra.pipeline = pipeline;
+    },
     latestSpec: async () => specs.at(-1) ?? null,
     setApprovedSpec: async (_id, version, path, sha, by, user) => {
       approved.push({ version, path, sha });

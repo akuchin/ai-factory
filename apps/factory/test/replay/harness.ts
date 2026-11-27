@@ -70,6 +70,9 @@ export function fakeTaskActivities(opts: FakeTaskOptions = {}): Scenario['activi
       async loadPipeline() {
         return { ok: true, pipeline };
       },
+      async refreshScripts() {
+        return { ok: true };
+      },
       async commitSpec() {
         return { path: 'docs/specs/1-t.md', sha: 'abc' };
       },

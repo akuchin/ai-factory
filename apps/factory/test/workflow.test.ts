@@ -69,6 +69,7 @@ async function runWorkflow(
   opts: {
     pipeline?: Partial<Pipeline>;
     pipelineErrors?: number;
+    refreshErrors?: number;
     prErrors?: number;
     slowState?: TaskState;
     acceptRecommended?: boolean;
@@ -95,6 +96,8 @@ async function runWorkflow(
   const taskQueue = `test-${Math.random().toString(36).slice(2)}`;
   let specVersion = 0;
   let pipelineErrors = opts.pipelineErrors ?? 0;
+  let refreshErrors = opts.refreshErrors ?? 0;
+  let refreshes = 0;
   let prErrors = opts.prErrors ?? 0;
   let prConflicts = opts.prConflicts ?? 0;
   const prCalls: { prRound?: number; overwrite?: boolean }[] = [];
@@ -142,6 +145,14 @@ async function runWorkflow(
           throw ApplicationFailure.nonRetryable('Resource not accessible by personal access token');
         }
         return { note: i.draft ? 'draft' : 'pr' };
+      },
+      async refreshScripts() {
+        refreshes++;
+        if (refreshErrors > 0) {
+          refreshErrors--;
+          return { ok: false, error: '"Retry" cannot read the check and prepare scripts: no check.sh' };
+        }
+        return { ok: true };
       },
       async loadPipeline() {
         if (pipelineErrors > 0) {
@@ -288,6 +299,7 @@ async function runWorkflow(
     roundSyncs,
     notes,
     events,
+    refreshes,
     syncStates: states.filter((s) => s.step === 'sync').map((s) => s.state),
   };
 }
@@ -324,6 +336,26 @@ describe('taskWorkflow', () => {
       },
     );
     expect(states).toEqual(['queued', 'spec_running', 'coding', 'failed', 'coding', 'reviewing', 'pr_ready']);
+    expect(counts.code).toBe(2);
+  });
+
+  it('"Retry" reads the check and prepare scripts again; an error keeps the task failed until the next "Retry"', async () => {
+    const errors: string[] = [];
+    const { counts, refreshes } = await runWorkflow(
+      {
+        code: (_i, n) =>
+          n === 1 ? { step: 'code', outcome: 'failed', summary: 'tests failed', findings: [] } : ok('code'),
+      },
+      async ({ signal, waitState }) => {
+        await waitState('failed');
+        await signal('retry');
+        await waitState('failed', 2);
+        await signal('retry');
+      },
+      { refreshErrors: 1, onFailed: (e) => errors.push(e) },
+    );
+    expect(refreshes).toBe(2);
+    expect(errors).toEqual(['code: tests failed', '"Retry" cannot read the check and prepare scripts: no check.sh']);
     expect(counts.code).toBe(2);
   });
 

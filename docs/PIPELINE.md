@@ -38,7 +38,7 @@ repositories:
 
 - A lower layer can set `check.maxMinutes` or `prepare.maxMinutes` with no `run`. A higher layer that sets only `run` then gets this time limit. In `.ai-factory/pipeline.yaml`, `check` and `prepare` must have `run`.
 - The agent of a step: `agent` of the step in layer 3 or 4, else `agent` of the repository in `factory.yaml`, else `agent` of the step in layer 2, else `agent` of the factory.
-- The task keeps the merged pipeline. A change of a layer has an effect only on the next tasks and on "Retry".
+- The task keeps the merged pipeline. A change of a layer has an effect only on the next tasks. Exception: each **Retry** reads the check and prepare scripts again from the default branch (the text, the path, and the time limit). The other settings do not change. If the factory cannot read them (for example, `check.run` names a script that does not exist), the task stays in `failed` with the error, and the next **Retry** tries again. A task that started before this version gets the new scripts at its first **Retry** after the update.
 
 ## Limits of factory.yaml
 
