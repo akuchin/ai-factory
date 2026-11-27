@@ -1,4 +1,5 @@
 import { Octokit } from '@octokit/rest';
+import type { AuthorsMode } from '../config';
 import type { IssueSnapshot } from '../domain/issue';
 import type { LabeledIssue } from '../domain/task';
 import { isFactoryBranch } from '../domain/branches';
@@ -14,6 +15,7 @@ export interface RepoSettings {
   repo: string;
   auth: GitHubAuth;
   label: string;
+  authors: AuthorsMode;
 }
 
 const ALLOWED_WRITES = new Set([
@@ -36,7 +38,8 @@ export function isGraphqlQuery(query: unknown): boolean {
 
 export const TRUSTED_ASSOCIATIONS: readonly string[] = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
-export function trustedAuthor(association: string, userType: string | undefined): boolean {
+export function trustedAuthor(authors: AuthorsMode, association: string, userType: string | undefined): boolean {
+  if (authors === 'any') return true;
   // why: a GitHub App writes as a Bot only on a repository where an admin installed it, so a Bot is not a stranger.
   return TRUSTED_ASSOCIATIONS.includes(association) || userType === 'Bot';
 }
@@ -173,7 +176,7 @@ export class OctokitGitHubClient implements GitHubClient {
         title: i.title,
         url: i.html_url,
         author: i.user?.login ?? 'unknown',
-        trusted: trustedAuthor(i.author_association ?? 'NONE', i.user?.type),
+        trusted: trustedAuthor(r.authors, i.author_association ?? 'NONE', i.user?.type),
       }));
   }
 
@@ -245,7 +248,7 @@ export class OctokitGitHubClient implements GitHubClient {
       issue_number: number,
       per_page: 100,
     });
-    const trusted = comments.filter((c) => trustedAuthor(c.author_association, c.user?.type));
+    const trusted = comments.filter((c) => trustedAuthor(r.authors, c.author_association, c.user?.type));
     return {
       repo: r.repo,
       number,

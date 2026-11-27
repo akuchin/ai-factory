@@ -104,6 +104,7 @@ repositories:
     app: personal                  # the GitHub App from github.apps. Or tokenEnv (see below). Set only one
     # tokenEnv: KKNOW_GITHUB_TOKEN # the NAME of the variable with the GitHub token, not the token
     label: factory                 # the factory takes the issues with this label. Default: factory
+    authors: trusted               # trusted: owner, member, collaborator, or Bot. any: all authors. Default: trusted
     runsOn: [local-docker]         # the runner labels. Empty: "No runners" (see "Runner labels")
     environment: rust-tauri        # a template from "environments". No value: the image of the agent
     agent: copilot-cli             # optional: the agent of this repository. No value: "agent" of the factory
@@ -255,6 +256,7 @@ steps:
 | `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
 | `github.apps` | GitHub Apps by name: `appIdEnv` and `privateKeyEnv`. A repository selects one with `app`. See [GitHub access](#github-access-an-app-or-a-token). |
 | `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. `labels` is a list of texts: see [Runner labels](#runner-labels). A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). |
+| `repositories[].authors` | `trusted` (default): the factory takes issues, comments, and reviews only from an owner, a member, a collaborator, or a Bot. `any`: from all authors. Use `any` in a private repository where the members have a private organization membership: a GitHub App cannot see it. On a public repository `any` is a risk, and the factory logs a warning. |
 | `repositories[].runsOn` | The runner labels of the repository: see [Runner labels](#runner-labels). |
 
 Caution: do not write token values or App keys in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
@@ -416,7 +418,7 @@ For the dashboard of a factory on a server, see "Dashboard access" in `infra/het
 
 ## Use
 
-1. Add the label `factory` to an issue in a repository from `factory.yaml`. The factory takes only an issue of an owner, a member, or a collaborator of the repository (or of a GitHub App), and gives the agent only their comments. See "Who can give a task" in `docs/DECISIONS.md`.
+1. Add the label `factory` to an issue in a repository from `factory.yaml`. The factory takes only an issue of an owner, a member, or a collaborator of the repository (or of a GitHub App), and gives the agent only their comments. With `authors: any` in the repository settings, it takes all authors. See "Who can give a task" in `docs/DECISIONS.md`.
 2. The factory polls GitHub each 30 seconds. The task then shows on the board.
 3. Open the task to see the live log, the time, and the cost. The page also shows the spec, the task branch, and the PR.
 4. Use **Stop** to cancel the current run. Use **Retry** to start the step again from the last checkpoint.

@@ -1,13 +1,8 @@
 import type { FollowedPr, Task } from '../domain/task';
+import type { AuthorsMode } from '../config';
 import type { NewPrRound } from '../domain/pr';
 import type { GitHubClient } from './client';
-import {
-  type PrReview,
-  type PullRequestEnd,
-  type RepoSettings,
-  type ReviewThread,
-  TRUSTED_ASSOCIATIONS,
-} from './github';
+import { type PrReview, type PullRequestEnd, type RepoSettings, type ReviewThread, trustedAuthor } from './github';
 
 export interface PullRequestSource {
   watch(
@@ -19,9 +14,13 @@ export interface PullRequestSource {
 
 const FACTORY_PREFIX = 'AI Factory:';
 
-export function roundFromThreads(reviews: NewPrRound['reviews'], threads: ReviewThread[]): NewPrRound['comments'] {
+export function roundFromThreads(
+  authors: AuthorsMode,
+  reviews: NewPrRound['reviews'],
+  threads: ReviewThread[],
+): NewPrRound['comments'] {
   const ids = new Set(reviews.map((r) => r.id));
-  const trusted = (c: ReviewThread['comments'][number]) => TRUSTED_ASSOCIATIONS.includes(c.association);
+  const trusted = (c: ReviewThread['comments'][number]) => trustedAuthor(authors, c.association, undefined);
   return threads.flatMap((t) => {
     const [first, ...rest] = t.comments;
     if (t.resolved || !first || !trusted(first)) return [];
@@ -67,7 +66,7 @@ export class GitHubPullRequestSource implements PullRequestSource {
       .filter((r) => wanted.has(r.id))
       .map((r) => ({ id: r.id, author: r.author, body: r.body, url: r.url, submittedAt: r.submittedAt }));
     const threads = await this.github.reviewThreads(repo, number);
-    return { reviews, comments: roundFromThreads(reviews, threads) };
+    return { reviews, comments: roundFromThreads(repo.authors, reviews, threads) };
   }
 }
 

@@ -29,6 +29,7 @@ function setup(
     reviews?: Partial<PrReview>[];
     issueBody?: string;
     signal?: () => Promise<void>;
+    authors?: 'trusted' | 'any';
   } = {},
 ) {
   const store = {
@@ -103,7 +104,11 @@ function setup(
       }),
     },
   };
-  const holder = new ConfigHolder(config);
+  const holder = new ConfigHolder(
+    opts.authors
+      ? ({ ...config, repositories: config.repositories.map((r) => ({ ...r, authors: opts.authors })) } as Config)
+      : config,
+  );
   const poller = new Poller(
     holder,
     store as never,
@@ -310,6 +315,19 @@ describe('Poller', () => {
       const after = setup({ followed: [followed({ prNumber: null, prReviewId: 1 })], issueBody: 'sim:prreview' });
       await after.poller.pollAll();
       expect(after.signals).toEqual([]);
+    });
+
+    it('ignores the review of a NONE author with trusted and takes it with any', async () => {
+      const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const trusted = setup({ followed: [followed()], reviews: [{ id: 2, association: 'NONE' }] });
+      await trusted.poller.pollAll();
+      expect(trusted.signals).toEqual([]);
+      expect(spy.mock.calls.filter((c) => String(c[0]).includes('ignores the review'))).toHaveLength(1);
+      spy.mockClear();
+      const any = setup({ followed: [followed()], reviews: [{ id: 2, association: 'NONE' }], authors: 'any' });
+      await any.poller.pollAll();
+      expect(any.signals.map((s) => s.event)).toContainEqual({ kind: 'review', reviewIds: [2] });
+      expect(spy.mock.calls.filter((c) => String(c[0]).includes('ignores the review'))).toHaveLength(0);
     });
 
     it('P6: a review for a task with no workflow logs one time', async () => {

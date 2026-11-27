@@ -107,3 +107,47 @@ describe('RepoChecker', () => {
     expect(check.mock.calls.map((c) => c[1].repo)).toEqual(['o/a']);
   });
 });
+
+describe('RepoChecker warning for authors: any', () => {
+  const warnings = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.filter((c) => String(c[0]).includes('authors: any on a public repository'));
+
+  function withMode(authors: string, isPrivate: boolean) {
+    const cfg = { checkIntervalSeconds: 60, repositories: [{ repo: 'o/a', authors }] } as unknown as Config;
+    const holder = new ConfigHolder(cfg);
+    const diagnose = vi.fn(
+      async (_g: unknown, _r: unknown, _v: unknown, _w: unknown, onVisibility?: (p: boolean) => void) => {
+        onVisibility?.(isPrivate);
+        return [];
+      },
+    );
+    const checker = new RepoChecker({
+      holder,
+      store: { setRepoChecks: vi.fn(async () => {}) } as never,
+      github: {} as never,
+      diagnose: diagnose as never,
+      agentNames: [],
+    });
+    return { checker, holder, cfg };
+  }
+
+  it('logs one warning over two checks and one more after a reload', async () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { checker, holder, cfg } = withMode('any', false);
+    await checker.checkAll();
+    await checker.checkAll();
+    expect(warnings(spy)).toHaveLength(1);
+    await holder.replace({ ...cfg });
+    await checker.checkAll();
+    expect(warnings(spy)).toHaveLength(2);
+    spy.mockRestore();
+  });
+
+  it('logs no warning for a private repository or for trusted', async () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await withMode('any', true).checker.checkAll();
+    await withMode('trusted', false).checker.checkAll();
+    expect(warnings(spy)).toHaveLength(0);
+    spy.mockRestore();
+  });
+});

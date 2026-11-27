@@ -63,7 +63,7 @@ describe('GitHubClient write setting', () => {
     expect(on.write).toBe(true);
     expect(off.write).toBe(false);
     await expect(
-      off.comment({ repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x' }, 1, 'text'),
+      off.comment({ repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x', authors: 'trusted' }, 1, 'text'),
     ).rejects.toThrow('GitHub writes are off');
   });
 });
@@ -110,7 +110,8 @@ describe('GitHubClient.pullRequestEnd', () => {
 });
 
 describe('GitHubClient trusted authors', () => {
-  const repo = { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'factory' } as never;
+  const repo = { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'factory', authors: 'trusted' } as never;
+  const anyRepo = { ...(repo as object), authors: 'any' } as never;
   const user = (login: string, type = 'User') => ({ login, type });
 
   async function client(api: Record<string, unknown>) {
@@ -145,6 +146,41 @@ describe('GitHubClient trusted authors', () => {
     const issue = await gh.issueSnapshot(repo, 1);
     expect(issue.comments.map((c) => c.author)).toEqual(['owner', 'member', 'helper', 'ak-ai-factory[bot]']);
     expect(issue.hiddenComments).toBe(2);
+  });
+
+  it('keeps all issue comments with authors: any', async () => {
+    const comment = (login: string, association: string) => ({
+      user: user(login),
+      author_association: association,
+      body: `text of ${login}`,
+      created_at: '2026-11-25T10:00:00Z',
+    });
+    const gh = await client({
+      issues: {
+        get: async () => ({ data: { title: 'T', body: 'B', html_url: 'u' } }),
+        listComments: async () => [
+          comment('owner', 'OWNER'),
+          comment('stranger', 'NONE'),
+          comment('past', 'CONTRIBUTOR'),
+        ],
+      },
+    });
+    const issue = await gh.issueSnapshot(anyRepo, 1);
+    expect(issue.comments.map((c) => c.author)).toEqual(['owner', 'stranger', 'past']);
+    expect(issue.hiddenComments).toBe(0);
+  });
+
+  it('marks a labeled issue of a NONE or CONTRIBUTOR author as trusted with authors: any', async () => {
+    const issue = (number: number, association: string) => ({
+      number,
+      title: `#${number}`,
+      html_url: `u${number}`,
+      user: user('someone'),
+      author_association: association,
+    });
+    const gh = await client({ issues: { listForRepo: async () => [issue(1, 'NONE'), issue(2, 'CONTRIBUTOR')] } });
+    expect((await gh.listLabeledIssues(anyRepo)).map((i) => i.trusted)).toEqual([true, true]);
+    expect((await gh.listLabeledIssues(repo)).map((i) => i.trusted)).toEqual([false, false]);
   });
 
   it('marks a labeled issue of a person with no access as not trusted', async () => {

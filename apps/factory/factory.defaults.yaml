@@ -133,6 +133,7 @@ environments: {}
 # repositories:
 #   - repo: akuchin/dataz
 #     app: personal
+#     authors: any
 #     environment: node-pnpm
 #     # The runner labels. The runs of this repository use only a runner that has ALL these labels.
 #     # The name of a runner is also one of its labels. Empty: "No runners".
@@ -233,6 +234,8 @@ defaults:
     flow: code
   repository:
     label: factory
+    # trusted: only issues, comments, and reviews of OWNER, MEMBER, COLLABORATOR, or a Bot. any: of all authors.
+    authors: trusted
     # Empty: no runner matches, and the runs of the repository wait with "No runners".
     runsOn: []
     with: []
