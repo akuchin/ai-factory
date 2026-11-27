@@ -55,6 +55,7 @@ export class Store {
   setLabeledAt: TaskRepository['setLabeledAt'] = (...a) => this.tasks.setLabeledAt(...a);
   saveTaskSettings: TaskRepository['saveTaskSettings'] = (...a) => this.tasks.saveTaskSettings(...a);
   markWorkflowStarted: TaskRepository['markWorkflowStarted'] = (...a) => this.tasks.markWorkflowStarted(...a);
+  tasksWithoutPr: TaskRepository['tasksWithoutPr'] = (...a) => this.tasks.tasksWithoutPr(...a);
   syncLabelPresence: TaskRepository['syncLabelPresence'] = (...a) => this.tasks.syncLabelPresence(...a);
   setTaskState: TaskRepository['setTaskState'] = (...a) => this.tasks.setTaskState(...a);
   taskRepos: TaskRepository['taskRepos'] = (...a) => this.tasks.taskRepos(...a);

@@ -11,7 +11,7 @@ import { agentFor } from '../config';
 import { agentTraits } from '../agent/types';
 import { closesLine, type PrIssue } from '../github/pr';
 import { branchOf, epicBranchFor } from '../domain/branches';
-import { githubIssueNumber, prTitle, type Task } from '../domain/task';
+import { prTitle, type Task } from '../domain/task';
 import { SIMULATED_SHA } from '../domain/simulation';
 import { fixStory, fixStoryKey, isFollowUpStory, mergeDefaultText, syncStory } from '../domain/story';
 import { originRef } from '../git/mirror';
@@ -352,12 +352,12 @@ export async function openEpicPr(
   }
   await store.setTaskPr(task.id, main.number, main.url);
   try {
-    await deps.tracker.setStatus(repo, githubIssueNumber(task), 'pr-ready');
+    await deps.tracker.setStatus(repo, task.issueKey, 'pr-ready');
     await store.setStatusLabel(task.id, TASK_STATE_INFO.pr_ready.label);
     if (main.created) {
       await deps.tracker.comment(
         repo,
-        githubIssueNumber(task),
+        task.issueKey,
         `AI Factory: all stories of the epic are merged into \`${branch}\`. The final PR: ${main.url}\n\nEpic page: ${taskUrl(config, task.id)}`,
       );
     }

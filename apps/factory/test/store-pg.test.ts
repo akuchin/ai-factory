@@ -85,16 +85,32 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it.each(['merged', 'pr_ready'])('T2: keeps the mark of a %s task', async (state) => {
       const t = await newTask();
       await set(t.id, state, null);
-      await db.store.syncLabelPresence(REPO, []);
+      await db.store.syncLabelPresence(REPO, 'github', []);
       expect(await labelPresent(t.id)).toBe(true);
+    });
+
+    it('keeps a Jira task row with a null number and syncs it by key', async () => {
+      const jira = { tracker: 'jira' as const, key: 'PROJ-7', number: null, title: 'J', url: 'u' };
+      const t = await db.store.ensureTask(REPO, jira, 'task:jira:PROJ-7');
+      await set(t.id, 'coding', null);
+      await db.store.syncLabelPresence(REPO, 'github', []);
+      expect(await labelPresent(t.id)).toBe(true);
+      await db.store.syncLabelPresence(REPO, 'jira', []);
+      expect(await labelPresent(t.id)).toBe(false);
+      await db.store.syncLabelPresence(REPO, 'jira', ['PROJ-7']);
+      expect(await labelPresent(t.id)).toBe(true);
+      await db.store.markWorkflowStarted(t.id);
+      const left = await db.store.tasksWithoutPr(REPO, 'jira', []);
+      expect(left.map((x) => x.key)).toContain('PROJ-7');
+      expect((await db.store.tasksWithoutPr(REPO, 'jira', ['PROJ-7'])).map((x) => x.key)).not.toContain('PROJ-7');
     });
 
     it('T3: updates the mark of an active task', async () => {
       const t = await newTask();
       await set(t.id, 'coding', null);
-      await db.store.syncLabelPresence(REPO, []);
+      await db.store.syncLabelPresence(REPO, 'github', []);
       expect(await labelPresent(t.id)).toBe(false);
-      await db.store.syncLabelPresence(REPO, [t.number]);
+      await db.store.syncLabelPresence(REPO, 'github', [String(t.number)]);
       expect(await labelPresent(t.id)).toBe(true);
     });
 

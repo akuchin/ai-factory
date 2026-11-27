@@ -17,7 +17,7 @@ The project starts as a pet project. The author plans to propose it for the main
 - Only the label `factory` on the issue starts a task. Only a person with write access to the repository can add a label.
 - The agent uses a GitHub token that has access to one repository only. Since 2026-11-17 the token is an installation token of a GitHub App or a fine-grained token. See "GitHub App access".
 - The factory polls GitHub in the first version. A webhook needs a public address.
-- Jira support comes later.
+- Jira is a second task source. See "Jira as a task source".
 
 ### Agent
 
@@ -2343,17 +2343,46 @@ The problem: a task was identified by the GitHub issue number. A tracker with te
 
 ## Jira tracker (epic #121, part 3)
 
-Date: 2026-11-27. The poller, the activities, and `main.ts` do not use `JiraTracker` yet. A later story connects it.
+Date: 2026-11-27. The story `jira-wiring` connects `JiraTracker`. See "Jira as a task source".
 
 - `JiraTracker` (`jira/tracker.ts`) implements `Tracker`. It uses `JiraClient` (`jira/client.ts`, Jira Cloud REST API v3, Basic authentication with an email and an API token from environment variables) and our own ADF converter (`jira/adf.ts`).
-- The issue number is the numeric Jira issue ID. The task identity is still a number. The Jira API accepts the ID in place of the key. The issue key is in the browse URL. The story `task-issue-key` can change this.
+- The identity is the issue key (`PROJ-123`), not the numeric Jira issue ID. `JiraClient` uses the key in the URLs. `triggeredIssues()` gives `number: null`.
 - The settings are `jira.sites.<name>` (`url`, `emailEnv`, `tokenEnv`) and `repositories[].jira` (`site`, `project`, `filter`, `group`, `statuses.trigger|review|merged`). `RepoSettings.jira` has the resolved value.
 - The defaults of `statuses` are in `defaults.repository.jira` of `factory.defaults.yaml`. They apply only to a repository that has `jira`. Without this rule each repository would become a Jira repository. `merged: ""` means no status change after the merge.
 - A check refuses: an unknown site, the same site, project (no difference of case), and filter in two repositories, the same trigger and review status (no difference of case), and `authors: trusted` with no `group`.
 - The key `group` is new. With `authors: trusted`, a person is trusted when the person who moved the issue to the trigger status is in this Jira group. The author of a comment is trusted when in the group, or when it is the factory account.
 - The start person and time are the last changelog item that sets `status` to the trigger status. The tracker keeps no state: `comment()` reads the changelog again.
-- The statuses of the task: `pr-ready` and `done` are transitions to the review and merged status. The transition is found by the name of its target status, so the factory needs no transition IDs. `working` moves an issue in the review status back to the trigger status (a PR round). `needs-you` and `failed` are the labels `factory-needs-you` and `factory-failed`. Each `setStatus` removes the other label.
+- The statuses of the task: `pr-ready` and `merged` are transitions to the review and merged status. `done` changes no status. The transition is found by the name of its target status, so the factory needs no transition IDs. `working` moves an issue in the review status back to the trigger status (a PR round). `needs-you` and `failed` are the labels `factory-needs-you` and `factory-failed`. Each `setStatus` removes the other label.
 - Each factory comment starts with a mention of the person who started the task, because Jira sends no mail for a comment of the account that the person did not mention.
 - `linkTask()` posts a remote link with the `globalId` `ai-factory:<url>`. Jira updates the link with the same `globalId`, so a second call adds no link.
 - The converter handles the nodes that the factory needs. An unknown node gives the text of its children.
 
+
+## Jira as a task source
+
+Date: 2026-11-27. Source: epic #121, story `jira-wiring`. The rejected options are in "Jira trigger" in `docs/ALTERNATIVES.md`.
+
+Decisions of the epic:
+
+- A repository with `jira` settings takes its tasks from Jira Cloud. A repository with no `jira` settings uses GitHub. PRs, reviews, and branches stay on GitHub for all repositories.
+- The trigger is a Jira status (`jira.statuses.trigger`). The factory polls with JQL. A status is a visible, permission-controlled action, and a webhook needs a public address. This matches the rule "The factory polls".
+- Trust is a Jira group (`jira.group`): the person who moved the issue to the trigger status must be in it. A Jira workflow condition on the transition limits who can start a task.
+- The factory uses the status of the issue for the review and merged states, and two labels (`factory-needs-you`, `factory-failed`) for the other states. A Jira status for each factory status would change the workflow of the team.
+- Each task page link is a remote link on the issue.
+
+Decisions of this story:
+
+- `RepoTracker` (`tracker/by-repo.ts`) implements `Tracker` and sends each call to the Jira or GitHub tracker by `r.jira`. The selection is in one place. The poller and the activities do not know the tracker kind. `withWrite()` applies to both trackers. `main.ts` creates it once for the poller, the worker, and the checker.
+- The `Tracker` methods take the issue key. For GitHub the key is the issue number as text. `githubIssueNumber()` stays for the code that only GitHub uses (code host calls, `Closes #n`, the epic story text).
+- `TrackerStatus` has a sixth value, `merged`. It changes the decision "5 statuses" of "Tracker and CodeHost". `trackerStatusOf('merged')` gives `merged`. `pr_closed`, `cancelled`, and the other final states still give `done`. GitHub sets `factory-done` for both, so the labels do not change. Jira moves the issue to the merged status only for `merged`: a closed PR or a cancel does not mean that the work was accepted.
+- `publishStatus()` also calls `setStatus` for the state `merged` when the stored label is `factory-done` already (a closed PR that was opened again and merged).
+- A person who moves the issue out of the trigger status before the PR exists cancels the task. `Tracker.movedOutByPerson(r, key, since)` is true when the last status change after `since` goes from the trigger status to another status and its author is not the factory account. The factory account check covers the race when the factory moves the issue at `pr_ready`. The poller sends `cancelSignal` one time per task in a process run. After the PR exists, the PR controls the task. Only Jira can give `true`: for GitHub, a removed label only sets the mark "label removed" (the rule of stage 1).
+- A cancelled Jira task does not start again when a person moves the issue back. The person uses "Retry" on the task page.
+- A refusal of an untrusted mover writes a log line, not a Jira comment: Jira sends an email for each comment to each watcher. The GitHub refusal comment stays.
+- After the start of a new Jira task, the poller calls `linkTask()` when the tracker can write. A failure writes a log line and does not stop the poll.
+- A PR round moves the issue from the review status to the trigger status (`working`). `pr_ready` moves it back. The round writes no Jira comment and starts no new task, because the task exists already.
+- The check of the Repositories page reads the statuses of the project and the transitions trigger → review, review → trigger, and review → merged. For each transition, it reads one issue in the source status (JQL, one result) with `expand=transitions.fields`. No transition to the target status, or a required field, is an error. No issue in the source status gives a note. The Jira workflow API needs an administrator account, and the factory account is not one.
+- The Jira tracker uses the same write switch as GitHub (`github.write` and the stored `githubWrite` of the task).
+- A Jira issue that moves to another project gets a new key. The factory sees a new issue.
+
+Later stage: one Jira site for many repositories. A router resolves the repository from the issue (for example by a component or a field). Only the config resolution changes, not `RepoTracker`.

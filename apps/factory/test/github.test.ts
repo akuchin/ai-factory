@@ -66,7 +66,11 @@ describe('GitHubAccess write setting', () => {
     expect(on.write).toBe(true);
     expect(off.write).toBe(false);
     await expect(
-      off.comment({ repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x', authors: 'trusted' }, 1, 'text'),
+      off.comment(
+        { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x', authors: 'trusted' },
+        '1',
+        'text',
+      ),
     ).rejects.toThrow('GitHub writes are off');
     expect(offHost.write).toBe(false);
     await expect(
@@ -156,7 +160,7 @@ describe('GitHubTracker trusted authors', () => {
         ],
       },
     });
-    const issue = await gh.issueSnapshot(repo, 1);
+    const issue = await gh.issueSnapshot(repo, '1');
     expect(issue.comments.map((c) => c.author)).toEqual(['owner', 'member', 'helper', 'ak-ai-factory[bot]']);
     expect(issue.hiddenComments).toBe(2);
   });
@@ -178,7 +182,7 @@ describe('GitHubTracker trusted authors', () => {
         ],
       },
     });
-    const issue = await gh.issueSnapshot(anyRepo, 1);
+    const issue = await gh.issueSnapshot(anyRepo, '1');
     expect(issue.comments.map((c) => c.author)).toEqual(['owner', 'stranger', 'past']);
     expect(issue.hiddenComments).toBe(0);
   });

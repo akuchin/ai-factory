@@ -141,7 +141,7 @@ describe('Store notifications', () => {
     ['setPrEnd', (s) => s.setPrEnd(1, { mergedAt: new Date(), closedAt: null }), 'tasks'],
     ['setPrConflict', (s) => s.setPrConflict(1, 'main'), 'tasks'],
     ['setStatusLabel', (s) => s.setStatusLabel(1, 'x'), 'tasks'],
-    ['syncLabelPresence', (s) => s.syncLabelPresence('a/a', [1]), 'tasks'],
+    ['syncLabelPresence', (s) => s.syncLabelPresence('a/a', 'github', ['1']), 'tasks'],
     ['markInterrupted', (s) => s.markInterrupted(1, 'code'), 'tasks'],
   ];
 
@@ -155,17 +155,17 @@ describe('Store notifications', () => {
 
   it('T6: syncLabelPresence and markInterrupted send no message when no row changed', async () => {
     const f = fake({ rows: [], rowCount: 0 });
-    await f.store.syncLabelPresence('a/a', [1]);
+    await f.store.syncLabelPresence('a/a', 'github', ['1']);
     await f.store.markInterrupted(1, 'code');
     expect(f.calls.some((c) => c.text.includes('pg_notify'))).toBe(false);
   });
 
   it('T1: syncLabelPresence updates only the label-tracked states', async () => {
     const f = fake({ rows: [], rowCount: 0 });
-    await f.store.syncLabelPresence('a/a', [1]);
+    await f.store.syncLabelPresence('a/a', 'github', ['1']);
     expect(f.calls).toHaveLength(1);
-    expect(f.calls[0]!.values).toEqual(['a/a', [1], LABEL_TRACKED_STATES]);
-    expect(f.calls[0]!.text).toContain('state = any($3)');
+    expect(f.calls[0]!.values).toEqual(['a/a', 'github', ['1'], LABEL_TRACKED_STATES]);
+    expect(f.calls[0]!.text).toContain('state = any($4)');
   });
 
   it('T4: LABEL_TRACKED_STATES is the list of the active, stopped, and failed states', () => {

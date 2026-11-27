@@ -112,7 +112,7 @@ describe('setStatusLabel', () => {
     (access as unknown as { client: () => unknown }).client = () => fake;
     await gh.setStatus(
       { repo: 'o/n', auth: { kind: 'token' as const, tokenEnv: 'T' }, label: 'factory', authors: 'trusted' as const },
-      1,
+      '1',
       label.replace(/^factory-/, '') as never,
     );
     return { removed, added };

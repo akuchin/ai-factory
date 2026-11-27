@@ -6,6 +6,7 @@ import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
 import type { GitHubAuth } from './github/auth';
 import type { CodeHost, Probe } from './github/code-host';
+import type { JiraSettings } from './jira/settings';
 import type { Tracker } from './tracker/tracker';
 import { tryBuildPipeline } from './pipeline/load';
 import { grantedSecrets } from './secrets';
@@ -101,7 +102,7 @@ export class RepoChecker {
 }
 
 type RepoRef = { repo: string; auth: GitHubAuth };
-type RepoTarget = RepoRef & { label: string; authors: AuthorsMode };
+type RepoTarget = RepoRef & { label: string; authors: AuthorsMode; jira?: JiraSettings };
 
 const failText = (p: Extract<Probe<unknown>, { ok: false }>, notFound: string): string =>
   p.status === 404 ? notFound : p.message;
@@ -217,7 +218,9 @@ export async function diagnoseRepository(
       status: 'unknown',
       detail: '',
     },
-    { id: 'label_exists', title: `The label "${r.label}" exists`, status: 'unknown', detail: '' },
+    r.jira
+      ? { id: 'jira', title: 'Jira', status: 'unknown', detail: '' }
+      : { id: 'label_exists', title: `The label "${r.label}" exists`, status: 'unknown', detail: '' },
     { id: 'config_folder', title: 'The .ai-factory/ folder and pipeline.yaml', status: 'unknown', detail: '' },
   ];
   const [valid, access, label, folder] = checks as [RepoCheck, RepoCheck, RepoCheck, RepoCheck];
@@ -264,11 +267,15 @@ export async function diagnoseRepository(
 
   const labelProbe = await tracker.probeTrigger(r);
   if (labelProbe.ok) {
-    label.status = 'ok';
-    label.detail = 'Found.';
+    const notes = labelProbe.value?.notes ?? [];
+    label.status = notes.length > 0 ? 'note' : 'ok';
+    label.detail = r.jira ? ['Login, project, statuses, and transitions are correct.', ...notes].join(' ') : 'Found.';
   } else {
     label.status = 'fail';
-    label.detail = failText(labelProbe, `Create the label "${r.label}" in the repository.`);
+    label.detail = failText(
+      labelProbe,
+      r.jira ? labelProbe.message : `Create the label "${r.label}" in the repository.`,
+    );
   }
 
   await checkFolder(github, r, folder, validatePipeline);

@@ -220,13 +220,27 @@ export class TaskRepository {
     await this.changes.notify('tasks');
   }
 
-  async syncLabelPresence(repo: string, labeledIssueNumbers: number[]): Promise<void> {
+  async syncLabelPresence(repo: string, tracker: TrackerKind, issueKeys: string[]): Promise<void> {
     const { rowCount } = await this.pool.query(
-      `update tasks set label_present = (issue_number = any($2)), updated_at = now()
-       where repo = $1 and kind <> 'story' and state = any($3) and label_present <> (issue_number = any($2))`,
-      [repo, labeledIssueNumbers, LABEL_TRACKED_STATES],
+      `update tasks set label_present = (issue_key = any($3)), updated_at = now()
+       where repo = $1 and tracker = $2 and kind <> 'story' and state = any($4) and label_present <> (issue_key = any($3))`,
+      [repo, tracker, issueKeys, LABEL_TRACKED_STATES],
     );
     if ((rowCount ?? 0) > 0) await this.changes.notify('tasks');
+  }
+
+  async tasksWithoutPr(
+    repo: string,
+    tracker: TrackerKind,
+    triggeredKeys: string[],
+  ): Promise<{ id: number; key: string; workflowId: string; since: Date }[]> {
+    const { rows } = await this.pool.query<{ id: number; issue_key: string; workflow_id: string; since: Date }>(
+      `select id, issue_key, workflow_id, coalesce(labeled_at, created_at) as since from tasks
+       where repo = $1 and tracker = $2 and kind <> 'story' and state = any($4) and workflow_started
+         and pr_number is null and pr_url is null and issue_key <> all($3)`,
+      [repo, tracker, triggeredKeys, LABEL_TRACKED_STATES],
+    );
+    return rows.map((r) => ({ id: r.id, key: r.issue_key, workflowId: r.workflow_id, since: r.since }));
   }
 
   async setTaskState(

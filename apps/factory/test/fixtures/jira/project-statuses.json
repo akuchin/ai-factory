@@ -1,1 +1,6 @@
-[{ "name": "Task", "statuses": [{ "name": "To Do" }, { "name": "AI-FACTORY" }] }]
+[
+  {
+    "name": "Task",
+    "statuses": [{ "name": "To Do" }, { "name": "AI-FACTORY" }, { "name": "FOR REVIEW" }, { "name": "ACCEPTANCE" }]
+  }
+]

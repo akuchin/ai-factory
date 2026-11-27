@@ -156,6 +156,13 @@ environments: {}
 #     runsOn: [linux, akamai]
 #     # The agent of this repository. No value: "agent" of the factory.
 #     agent: copilot-cli
+#     # The tasks of this repository come from Jira, not from GitHub issues. "site" is a name in jira.sites.
+#     # "project" is the Jira project key. "filter" is an optional JQL condition. "group" is the Jira group of the
+#     # people who may start a task (needed with authors: trusted). "statuses" overrides the defaults below.
+#     jira:
+#       site: example
+#       project: PROJ
+#       group: factory-users
 #     # The Git author of this repository. No value: gitAuthor of the factory.
 #     gitAuthor:
 #       name: Your Name

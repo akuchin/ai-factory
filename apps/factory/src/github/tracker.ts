@@ -33,17 +33,18 @@ export class GitHubTracker implements Tracker {
       }));
   }
 
-  async triggeredAt(r: RepoSettings, number: number, notAfter: Date): Promise<Date | null> {
+  async triggeredAt(r: RepoSettings, key: string, notAfter: Date): Promise<Date | null> {
     const gh = this.access.client(r);
     const events = await gh.paginate(gh.issues.listEvents, {
       ...this.access.split(r.repo),
-      issue_number: number,
+      issue_number: Number(key),
       per_page: 100,
     });
     return lastLabeledAt(events, r.label, notAfter);
   }
 
-  async issueSnapshot(r: RepoSettings, number: number): Promise<IssueSnapshot> {
+  async issueSnapshot(r: RepoSettings, key: string): Promise<IssueSnapshot> {
+    const number = Number(key);
     const gh = this.access.client(r);
     const { data: issue } = await gh.issues.get({ ...this.access.split(r.repo), issue_number: number });
     const comments = await gh.paginate(gh.issues.listComments, {
@@ -68,8 +69,9 @@ export class GitHubTracker implements Tracker {
     };
   }
 
-  async setStatus(r: RepoSettings, issueNumber: number, status: TrackerStatus): Promise<void> {
-    const label = `factory-${status}`;
+  async setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void> {
+    const issueNumber = Number(key);
+    const label = `factory-${status === 'merged' ? 'done' : status}`;
     const gh = this.access.client(r);
     const where = { ...this.access.split(r.repo), issue_number: issueNumber };
     const { data: current } = await gh.issues.get(where);
@@ -104,12 +106,18 @@ export class GitHubTracker implements Tracker {
       });
   }
 
-  async comment(r: RepoSettings, issueNumber: number, body: string): Promise<void> {
+  async comment(r: RepoSettings, key: string, body: string): Promise<void> {
     await this.access.client(r).issues.createComment({
       ...this.access.split(r.repo),
-      issue_number: issueNumber,
+      issue_number: Number(key),
       body,
     });
+  }
+
+  async linkTask(): Promise<void> {}
+
+  async movedOutByPerson(): Promise<boolean> {
+    return false;
   }
 
   probeTrigger(r: RepoSettings) {

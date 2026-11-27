@@ -54,6 +54,7 @@ export interface JiraTransition {
   id: string;
   name: string;
   to?: { name: string };
+  fields?: Record<string, { required?: boolean; name?: string }>;
 }
 
 const PAGE = 100;
@@ -94,7 +95,7 @@ export class JiraClient {
     return (text ? JSON.parse(text) : null) as T;
   }
 
-  async search(site: JiraSite, jql: string, fields: string[]): Promise<JiraIssue[]> {
+  async search(site: JiraSite, jql: string, fields: string[], limit?: number): Promise<JiraIssue[]> {
     const out: JiraIssue[] = [];
     let nextPageToken: string | undefined;
     do {
@@ -102,10 +103,10 @@ export class JiraClient {
         site,
         'POST',
         '/rest/api/3/search/jql',
-        { jql, fields, maxResults: PAGE, ...(nextPageToken ? { nextPageToken } : {}) },
+        { jql, fields, maxResults: limit ?? PAGE, ...(nextPageToken ? { nextPageToken } : {}) },
       );
       out.push(...page.issues);
-      nextPageToken = page.nextPageToken;
+      nextPageToken = limit === undefined ? page.nextPageToken : undefined;
     } while (nextPageToken);
     return out;
   }
@@ -125,46 +126,52 @@ export class JiraClient {
     }
   }
 
-  changelog(site: JiraSite, id: number): Promise<JiraHistory[]> {
-    return this.pages(site, `/rest/api/3/issue/${id}/changelog`, 'values');
+  changelog(site: JiraSite, key: string): Promise<JiraHistory[]> {
+    return this.pages(site, `/rest/api/3/issue/${encodeURIComponent(key)}/changelog`, 'values');
   }
 
-  comments(site: JiraSite, id: number): Promise<JiraComment[]> {
-    return this.pages(site, `/rest/api/3/issue/${id}/comment`, 'comments');
+  comments(site: JiraSite, key: string): Promise<JiraComment[]> {
+    return this.pages(site, `/rest/api/3/issue/${encodeURIComponent(key)}/comment`, 'comments');
   }
 
-  issue(site: JiraSite, id: number): Promise<JiraIssue> {
-    return this.request(site, 'GET', `/rest/api/3/issue/${id}?fields=summary,description,labels,status`);
+  issue(site: JiraSite, key: string): Promise<JiraIssue> {
+    return this.request(
+      site,
+      'GET',
+      `/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,description,labels,status`,
+    );
   }
 
-  async transitions(site: JiraSite, id: number): Promise<JiraTransition[]> {
+  async transitions(site: JiraSite, key: string, o: { fields?: boolean } = {}): Promise<JiraTransition[]> {
     const res = await this.request<{ transitions: JiraTransition[] }>(
       site,
       'GET',
-      `/rest/api/3/issue/${id}/transitions`,
+      `/rest/api/3/issue/${encodeURIComponent(key)}/transitions${o.fields ? '?expand=transitions.fields' : ''}`,
     );
     return res.transitions;
   }
 
-  async transition(site: JiraSite, id: number, transitionId: string): Promise<void> {
-    await this.request(site, 'POST', `/rest/api/3/issue/${id}/transitions`, { transition: { id: transitionId } });
+  async transition(site: JiraSite, key: string, transitionId: string): Promise<void> {
+    await this.request(site, 'POST', `/rest/api/3/issue/${encodeURIComponent(key)}/transitions`, {
+      transition: { id: transitionId },
+    });
   }
 
-  async updateLabels(site: JiraSite, id: number, change: { add: string[]; remove: string[] }): Promise<void> {
+  async updateLabels(site: JiraSite, key: string, change: { add: string[]; remove: string[] }): Promise<void> {
     const labels = [...change.add.map((add) => ({ add })), ...change.remove.map((remove) => ({ remove }))];
-    await this.request(site, 'PUT', `/rest/api/3/issue/${id}`, { update: { labels } });
+    await this.request(site, 'PUT', `/rest/api/3/issue/${encodeURIComponent(key)}`, { update: { labels } });
   }
 
-  async addComment(site: JiraSite, id: number, body: AdfDoc): Promise<void> {
-    await this.request(site, 'POST', `/rest/api/3/issue/${id}/comment`, { body });
+  async addComment(site: JiraSite, key: string, body: AdfDoc): Promise<void> {
+    await this.request(site, 'POST', `/rest/api/3/issue/${encodeURIComponent(key)}/comment`, { body });
   }
 
   async addRemoteLink(
     site: JiraSite,
-    id: number,
+    key: string,
     link: { globalId: string; url: string; title: string },
   ): Promise<void> {
-    await this.request(site, 'POST', `/rest/api/3/issue/${id}/remotelink`, {
+    await this.request(site, 'POST', `/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`, {
       globalId: link.globalId,
       object: { url: link.url, title: link.title },
     });

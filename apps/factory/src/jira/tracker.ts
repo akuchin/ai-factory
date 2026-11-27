@@ -34,16 +34,16 @@ export class JiraTracker implements Tracker {
     return new JiraTracker(this.client.withWrite(write));
   }
 
-  private async triggerEvents(j: JiraSettings, id: number): Promise<TriggerEvent[]> {
-    const histories = await this.client.changelog(j, id);
+  private async triggerEvents(j: JiraSettings, key: string): Promise<TriggerEvent[]> {
+    const histories = await this.client.changelog(j, key);
     return histories
       .filter((h) => h.items.some((i) => i.field === 'status' && same(i.toString ?? '', j.statuses.trigger)))
       .map((h) => ({ at: new Date(h.created), user: h.author ?? null }))
       .sort((a, b) => a.at.getTime() - b.at.getTime());
   }
 
-  private async lastTrigger(j: JiraSettings, id: number, notAfter?: Date): Promise<TriggerEvent | null> {
-    const events = await this.triggerEvents(j, id);
+  private async lastTrigger(j: JiraSettings, key: string, notAfter?: Date): Promise<TriggerEvent | null> {
+    const events = await this.triggerEvents(j, key);
     return events.filter((e) => !notAfter || e.at <= notAfter).at(-1) ?? null;
   }
 
@@ -70,13 +70,12 @@ export class JiraTracker implements Tracker {
     const inGroup = this.groupCheck(j, r.authors);
     const out: TriggeredIssue[] = [];
     for (const issue of issues) {
-      const number = Number(issue.id);
-      const trigger = await this.lastTrigger(j, number);
+      const trigger = await this.lastTrigger(j, issue.key);
       const trusted = r.authors === 'any' || (!!trigger?.user && (await inGroup(trigger.user.accountId)));
       out.push({
         tracker: 'jira' as const,
         key: issue.key,
-        number,
+        number: null,
         title: issue.fields.summary ?? '',
         url: `${j.url.replace(/\/+$/, '')}/browse/${issue.key}`,
         author: trigger?.user?.displayName ?? 'unknown',
@@ -86,14 +85,14 @@ export class JiraTracker implements Tracker {
     return out;
   }
 
-  async triggeredAt(r: RepoSettings, number: number, notAfter: Date): Promise<Date | null> {
-    return (await this.lastTrigger(jiraOf(r), number, notAfter))?.at ?? null;
+  async triggeredAt(r: RepoSettings, key: string, notAfter: Date): Promise<Date | null> {
+    return (await this.lastTrigger(jiraOf(r), key, notAfter))?.at ?? null;
   }
 
-  async issueSnapshot(r: RepoSettings, number: number): Promise<IssueSnapshot> {
+  async issueSnapshot(r: RepoSettings, key: string): Promise<IssueSnapshot> {
     const j = jiraOf(r);
-    const issue = await this.client.issue(j, number);
-    const comments = await this.client.comments(j, number);
+    const issue = await this.client.issue(j, key);
+    const comments = await this.client.comments(j, key);
     const inGroup = this.groupCheck(j, r.authors);
     const self = r.authors === 'trusted' ? (await this.client.myself(j)).accountId : null;
     const shown: IssueSnapshot['comments'] = [];
@@ -110,7 +109,7 @@ export class JiraTracker implements Tracker {
     }
     return {
       repo: r.repo,
-      number,
+      number: Number(issue.id),
       title: issue.fields.summary ?? '',
       body: adfToMarkdown(issue.fields.description),
       url: `${j.url.replace(/\/+$/, '')}/browse/${issue.key}`,
@@ -120,33 +119,33 @@ export class JiraTracker implements Tracker {
     };
   }
 
-  async setStatus(r: RepoSettings, number: number, status: TrackerStatus): Promise<void> {
+  async setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void> {
     const j = jiraOf(r);
-    const issue = await this.client.issue(j, number);
+    const issue = await this.client.issue(j, key);
     const labels = issue.fields.labels ?? [];
     const wanted = status === 'needs-you' || status === 'failed' ? `factory-${status}` : null;
     const remove = STATUS_LABELS.filter((l) => l !== wanted && labels.includes(l));
     const add = wanted && !labels.includes(wanted) ? [wanted] : [];
-    if (add.length > 0 || remove.length > 0) await this.client.updateLabels(j, number, { add, remove });
+    if (add.length > 0 || remove.length > 0) await this.client.updateLabels(j, key, { add, remove });
     const current = issue.fields.status?.name ?? '';
     const target = this.targetStatus(j, status, current);
     if (!target || same(target, current)) return;
-    const transitions = await this.client.transitions(j, number);
+    const transitions = await this.client.transitions(j, key);
     const found = transitions.find((t) => same(t.to?.name ?? '', target));
-    if (!found) throw new Error(`Jira has no transition to the status "${target}" for issue ${number}.`);
-    await this.client.transition(j, number, found.id);
+    if (!found) throw new Error(`Jira has no transition to the status "${target}" for issue ${key}.`);
+    await this.client.transition(j, key, found.id);
   }
 
   private targetStatus(j: JiraSettings, status: TrackerStatus, current: string): string | null {
     if (status === 'pr-ready') return j.statuses.review;
-    if (status === 'done') return j.statuses.merged || null;
+    if (status === 'merged') return j.statuses.merged || null;
     if (status === 'working') return same(current, j.statuses.review) ? j.statuses.trigger : null;
     return null;
   }
 
-  async comment(r: RepoSettings, number: number, body: string): Promise<void> {
+  async comment(r: RepoSettings, key: string, body: string): Promise<void> {
     const j = jiraOf(r);
-    const user = (await this.lastTrigger(j, number))?.user;
+    const user = (await this.lastTrigger(j, key))?.user;
     const mention = user
       ? [
           {
@@ -156,14 +155,48 @@ export class JiraTracker implements Tracker {
         ]
       : [];
     const doc: AdfDoc = { type: 'doc', version: 1, content: [...mention, ...markdownToAdf(body).content] };
-    await this.client.addComment(j, number, doc);
+    await this.client.addComment(j, key, doc);
   }
 
-  async linkTask(r: RepoSettings, number: number, url: string, title: string): Promise<void> {
-    await this.client.addRemoteLink(jiraOf(r), number, { globalId: `ai-factory:${url}`, url, title });
+  async linkTask(r: RepoSettings, key: string, url: string, title: string): Promise<void> {
+    await this.client.addRemoteLink(jiraOf(r), key, { globalId: `ai-factory:${url}`, url, title });
   }
 
-  async probeTrigger(r: RepoSettings): Promise<Probe<null>> {
+  async movedOutByPerson(r: RepoSettings, key: string, since: Date): Promise<boolean> {
+    const j = jiraOf(r);
+    const moves = (await this.client.changelog(j, key))
+      .filter((h) => new Date(h.created) > since)
+      .map((h) => ({ at: new Date(h.created), user: h.author, item: h.items.find((i) => i.field === 'status') }))
+      .filter((m) => m.item)
+      .sort((a, b) => a.at.getTime() - b.at.getTime());
+    const last = moves.at(-1);
+    if (!last?.item) return false;
+    const fromTrigger = same(last.item.fromString ?? '', j.statuses.trigger);
+    const toOther = !same(last.item.toString ?? '', j.statuses.trigger);
+    if (!fromTrigger || !toOther) return false;
+    const self = await this.client.myself(j);
+    return last.user?.accountId !== self.accountId;
+  }
+
+  private async checkTransition(j: JiraSettings, from: string, to: string): Promise<string | null> {
+    const jql = `project = ${quote(j.project)} AND status = ${quote(from)}`;
+    const [issue] = await this.client.search(j, jql, ['summary'], 1);
+    if (!issue) return `No issue is in the status "${from}". The transition to "${to}" is not checked.`;
+    const transitions = await this.client.transitions(j, issue.key, { fields: true });
+    const found = transitions.find((t) => same(t.to?.name ?? '', to));
+    if (!found) throw new TransitionProblem(`${issue.key} has no transition from "${from}" to "${to}".`);
+    const required = Object.entries(found.fields ?? {})
+      .filter(([, f]) => f.required)
+      .map(([id, f]) => f.name ?? id);
+    if (required.length > 0) {
+      throw new TransitionProblem(
+        `The transition from "${from}" to "${to}" has a required field: ${required.join(', ')}.`,
+      );
+    }
+    return null;
+  }
+
+  async probeTrigger(r: RepoSettings): Promise<Probe<{ notes: string[] } | null>> {
     const j = jiraOf(r);
     let step = 'the Jira login';
     try {
@@ -172,17 +205,39 @@ export class JiraTracker implements Tracker {
       await this.client.project(j, j.project);
       step = `the statuses of the project ${j.project}`;
       const statuses = await this.client.projectStatuses(j, j.project);
-      if (!statuses.some((s) => same(s, j.statuses.trigger))) {
-        return {
-          ok: false,
-          status: undefined,
-          message: `The project ${j.project} has no status "${j.statuses.trigger}".`,
-        };
+      const wanted: [string, string][] = [
+        ['trigger', j.statuses.trigger],
+        ['review', j.statuses.review],
+        ['merged', j.statuses.merged],
+      ];
+      for (const [name, value] of wanted) {
+        if (name === 'merged' && !value) continue;
+        if (!statuses.some((s) => same(s, value))) {
+          return {
+            ok: false,
+            status: undefined,
+            message: `jira.statuses.${name} "${value}" is not a status of the project ${j.project}`,
+          };
+        }
       }
-      return { ok: true, value: null };
+      step = 'the transitions';
+      const pairs: [string, string][] = [
+        [j.statuses.trigger, j.statuses.review],
+        [j.statuses.review, j.statuses.trigger],
+        ...(j.statuses.merged ? [[j.statuses.review, j.statuses.merged] as [string, string]] : []),
+      ];
+      const notes: string[] = [];
+      for (const [from, to] of pairs) {
+        const note = await this.checkTransition(j, from, to);
+        if (note) notes.push(note);
+      }
+      return { ok: true, value: notes.length > 0 ? { notes } : null };
     } catch (err) {
+      if (err instanceof TransitionProblem) return { ok: false, status: undefined, message: err.message };
       const status = err instanceof JiraError ? err.status : undefined;
       return { ok: false, status, message: `Jira failed at ${step}: ${errorMessage(err)}` };
     }
   }
 }
+
+class TransitionProblem extends Error {}

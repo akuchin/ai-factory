@@ -63,11 +63,11 @@ const settings = (over: Partial<RepoSettings> = {}, j: Partial<JiraSettings> = {
   ...over,
 });
 
-const changelog = { 'GET /rest/api/3/issue/10001/changelog': fixture('changelog.json') };
+const changelog = { 'GET /rest/api/3/issue/PROJ-1/changelog': fixture('changelog.json') };
 const issueRoutes = (over: { status?: string; labels?: string[] } = {}): Routes => {
   const issue = fixture('issue.json') as { fields: Record<string, unknown> };
   return {
-    'GET /rest/api/3/issue/10001': {
+    'GET /rest/api/3/issue/PROJ-1': {
       ...issue,
       fields: {
         ...issue.fields,
@@ -75,9 +75,9 @@ const issueRoutes = (over: { status?: string; labels?: string[] } = {}): Routes 
         ...(over.labels ? { labels: over.labels } : {}),
       },
     },
-    'GET /rest/api/3/issue/10001/transitions': fixture('transitions.json'),
-    'POST /rest/api/3/issue/10001/transitions': null,
-    'PUT /rest/api/3/issue/10001': null,
+    'GET /rest/api/3/issue/PROJ-1/transitions': fixture('transitions.json'),
+    'POST /rest/api/3/issue/PROJ-1/transitions': null,
+    'PUT /rest/api/3/issue/PROJ-1': null,
   };
 };
 
@@ -86,8 +86,8 @@ describe('JiraTracker.triggeredIssues', () => {
     let page = 0;
     return {
       'POST /rest/api/3/search/jql': () => fixture(page++ === 0 ? 'search-1.json' : 'search-2.json'),
-      'GET /rest/api/3/issue/10001/changelog': fixture('changelog.json'),
-      'GET /rest/api/3/issue/10002/changelog': { values: [], isLast: true },
+      'GET /rest/api/3/issue/PROJ-1/changelog': fixture('changelog.json'),
+      'GET /rest/api/3/issue/PROJ-2/changelog': { values: [], isLast: true },
       'GET /rest/api/3/user/groups': fixture('groups-member.json'),
     };
   };
@@ -102,7 +102,7 @@ describe('JiraTracker.triggeredIssues', () => {
       {
         tracker: 'jira',
         key: 'PROJ-1',
-        number: 10001,
+        number: null,
         title: 'First',
         url: 'https://example.atlassian.net/browse/PROJ-1',
         author: 'Cy Dee',
@@ -111,7 +111,7 @@ describe('JiraTracker.triggeredIssues', () => {
       {
         tracker: 'jira',
         key: 'PROJ-2',
-        number: 10002,
+        number: null,
         title: 'Second',
         url: 'https://example.atlassian.net/browse/PROJ-2',
         author: 'unknown',
@@ -143,57 +143,85 @@ describe('JiraTracker.triggeredIssues', () => {
 describe('JiraTracker.triggeredAt', () => {
   it('gives the last trigger time at or before notAfter', async () => {
     const { tracker } = fakeJira(changelog);
-    const late = await tracker.triggeredAt(settings(), 10001, new Date('2026-02-01T00:00:00Z'));
+    const late = await tracker.triggeredAt(settings(), 'PROJ-1', new Date('2026-02-01T00:00:00Z'));
     expect(late?.toISOString()).toBe('2026-01-04T10:00:00.000Z');
-    const early = await tracker.triggeredAt(settings(), 10001, new Date('2026-01-03T00:00:00Z'));
+    const early = await tracker.triggeredAt(settings(), 'PROJ-1', new Date('2026-01-03T00:00:00Z'));
     expect(early?.toISOString()).toBe('2026-01-01T10:00:00.000Z');
-    expect(await tracker.triggeredAt(settings(), 10001, new Date('2025-12-01T00:00:00Z'))).toBeNull();
+    expect(await tracker.triggeredAt(settings(), 'PROJ-1', new Date('2025-12-01T00:00:00Z'))).toBeNull();
   });
 });
 
 describe('JiraTracker.setStatus', () => {
   it('moves the issue to the review status with the transition by the target name', async () => {
     const { tracker, writes } = fakeJira(issueRoutes({ status: 'In Progress', labels: [] }));
-    await tracker.setStatus(settings(), 10001, 'pr-ready');
+    await tracker.setStatus(settings(), 'PROJ-1', 'pr-ready');
     expect(writes().map((w) => [w.method, w.path, w.body])).toEqual([
-      ['POST', '/rest/api/3/issue/10001/transitions', { transition: { id: '21' } }],
+      ['POST', '/rest/api/3/issue/PROJ-1/transitions', { transition: { id: '21' } }],
     ]);
   });
 
   it('sends no transition when the issue has the status already', async () => {
     const { tracker, writes } = fakeJira(issueRoutes({ status: 'for review', labels: [] }));
-    await tracker.setStatus(settings(), 10001, 'pr-ready');
+    await tracker.setStatus(settings(), 'PROJ-1', 'pr-ready');
     expect(writes()).toEqual([]);
   });
 
   it('moves to the merged status, and sends nothing when merged is empty', async () => {
     const first = fakeJira(issueRoutes({ status: 'FOR REVIEW', labels: [] }));
-    await first.tracker.setStatus(settings(), 10001, 'done');
+    await first.tracker.setStatus(settings(), 'PROJ-1', 'merged');
     expect(first.writes()[0]?.body).toEqual({ transition: { id: '31' } });
     const second = fakeJira(issueRoutes({ status: 'FOR REVIEW', labels: [] }));
-    await second.tracker.setStatus(settings({}, { statuses: { ...jira.statuses, merged: '' } }), 10001, 'done');
+    await second.tracker.setStatus(settings({}, { statuses: { ...jira.statuses, merged: '' } }), 'PROJ-1', 'merged');
     expect(second.writes()).toEqual([]);
+  });
+
+  it('sends no transition for done, and a round moves the issue back and forth', async () => {
+    const done = fakeJira(issueRoutes({ status: 'FOR REVIEW', labels: [] }));
+    await done.tracker.setStatus(settings(), 'PROJ-1', 'done');
+    expect(done.writes()).toEqual([]);
+    let status = 'In Progress';
+    const routes = issueRoutes();
+    const base = routes['GET /rest/api/3/issue/PROJ-1'] as { fields: Record<string, unknown> };
+    routes['GET /rest/api/3/issue/PROJ-1'] = () => ({
+      ...base,
+      fields: { ...base.fields, status: { name: status }, labels: [] },
+    });
+    const targets: Record<string, string> = { '11': 'AI-FACTORY', '21': 'FOR REVIEW', '31': 'ACCEPTANCE' };
+    routes['POST /rest/api/3/issue/PROJ-1/transitions'] = (sent: Sent) => {
+      status = targets[(sent.body?.transition as { id: string } | undefined)?.id ?? ''] ?? status;
+      return null;
+    };
+    const round = fakeJira(routes);
+    await round.tracker.setStatus(settings(), 'PROJ-1', 'pr-ready');
+    await round.tracker.setStatus(settings(), 'PROJ-1', 'working');
+    await round.tracker.setStatus(settings(), 'PROJ-1', 'pr-ready');
+    expect(round.writes().map((w) => (w.body?.transition as { id: string } | undefined)?.id)).toEqual([
+      '21',
+      '11',
+      '21',
+    ]);
+    expect(round.sent.some((s) => s.path.endsWith('/comment'))).toBe(false);
   });
 
   it('throws with the status name when no transition leads to it', async () => {
     const { tracker } = fakeJira(issueRoutes({ status: 'In Progress', labels: [] }));
     await expect(
-      tracker.setStatus(settings({}, { statuses: { ...jira.statuses, review: 'QA' } }), 10001, 'pr-ready'),
+      tracker.setStatus(settings({}, { statuses: { ...jira.statuses, review: 'QA' } }), 'PROJ-1', 'pr-ready'),
     ).rejects.toThrow(/"QA"/);
   });
 
   it('moves a working issue from the review status to the trigger status only', async () => {
     const fromReview = fakeJira(issueRoutes({ status: 'FOR REVIEW', labels: [] }));
-    await fromReview.tracker.setStatus(settings(), 10001, 'working');
+    await fromReview.tracker.setStatus(settings(), 'PROJ-1', 'working');
     expect(fromReview.writes()[0]?.body).toEqual({ transition: { id: '11' } });
     const other = fakeJira(issueRoutes({ status: 'AI-FACTORY', labels: [] }));
-    await other.tracker.setStatus(settings(), 10001, 'working');
+    await other.tracker.setStatus(settings(), 'PROJ-1', 'working');
     expect(other.writes()).toEqual([]);
   });
 
   it('adds the label for needs-you and failed, removes the other, and sends no transition', async () => {
     const { tracker, writes } = fakeJira(issueRoutes({ status: 'In Progress', labels: ['factory-failed', 'keep'] }));
-    await tracker.setStatus(settings(), 10001, 'needs-you');
+    await tracker.setStatus(settings(), 'PROJ-1', 'needs-you');
     expect(writes().map((w) => [w.method, w.body])).toEqual([
       ['PUT', { update: { labels: [{ add: 'factory-needs-you' }, { remove: 'factory-failed' }] } }],
     ]);
@@ -201,13 +229,13 @@ describe('JiraTracker.setStatus', () => {
 
   it('sends no label request when the labels are correct', async () => {
     const { tracker, writes } = fakeJira(issueRoutes({ status: 'In Progress', labels: ['factory-failed'] }));
-    await tracker.setStatus(settings(), 10001, 'failed');
+    await tracker.setStatus(settings(), 'PROJ-1', 'failed');
     expect(writes()).toEqual([]);
   });
 
   it('removes a status label for pr-ready', async () => {
     const { tracker, writes } = fakeJira(issueRoutes({ status: 'In Progress', labels: ['factory-needs-you'] }));
-    await tracker.setStatus(settings(), 10001, 'pr-ready');
+    await tracker.setStatus(settings(), 'PROJ-1', 'pr-ready');
     expect(writes().map((w) => w.method)).toEqual(['PUT', 'POST']);
     expect(writes()[0]?.body).toEqual({ update: { labels: [{ remove: 'factory-needs-you' }] } });
   });
@@ -215,8 +243,8 @@ describe('JiraTracker.setStatus', () => {
 
 describe('JiraTracker.comment and linkTask', () => {
   it('posts an ADF comment that starts with a mention of the trigger person', async () => {
-    const { tracker, writes } = fakeJira({ ...changelog, 'POST /rest/api/3/issue/10001/comment': {} });
-    await tracker.comment(settings(), 10001, 'Hello **you**');
+    const { tracker, writes } = fakeJira({ ...changelog, 'POST /rest/api/3/issue/PROJ-1/comment': {} });
+    await tracker.comment(settings(), 'PROJ-1', 'Hello **you**');
     const body = writes()[0]?.body?.body as {
       content: { type: string; content?: { type: string; attrs?: unknown }[] }[];
     };
@@ -229,18 +257,18 @@ describe('JiraTracker.comment and linkTask', () => {
 
   it('posts a comment with no mention when there is no trigger person', async () => {
     const routes = {
-      'GET /rest/api/3/issue/10001/changelog': { values: [], isLast: true },
-      'POST /rest/api/3/issue/10001/comment': {},
+      'GET /rest/api/3/issue/PROJ-1/changelog': { values: [], isLast: true },
+      'POST /rest/api/3/issue/PROJ-1/comment': {},
     };
     const { tracker, writes } = fakeJira(routes);
-    await tracker.comment(settings(), 10001, 'Hello');
+    await tracker.comment(settings(), 'PROJ-1', 'Hello');
     const body = writes()[0]?.body?.body as { content: unknown[] };
     expect(body.content).toHaveLength(1);
   });
 
   it('posts one remote link with a global ID', async () => {
-    const { tracker, writes } = fakeJira({ 'POST /rest/api/3/issue/10001/remotelink': {} });
-    await tracker.linkTask(settings(), 10001, 'https://factory.test/tasks/5', 'Task 5');
+    const { tracker, writes } = fakeJira({ 'POST /rest/api/3/issue/PROJ-1/remotelink': {} });
+    await tracker.linkTask(settings(), 'PROJ-1', 'https://factory.test/tasks/5', 'Task 5');
     expect(writes()).toHaveLength(1);
     expect(writes()[0]?.body).toEqual({
       globalId: 'ai-factory:https://factory.test/tasks/5',
@@ -252,14 +280,14 @@ describe('JiraTracker.comment and linkTask', () => {
 describe('JiraTracker.issueSnapshot', () => {
   const routes: Routes = {
     ...issueRoutes(),
-    'GET /rest/api/3/issue/10001/comment': fixture('comments.json'),
+    'GET /rest/api/3/issue/PROJ-1/comment': fixture('comments.json'),
     'GET /rest/api/3/myself': fixture('myself.json'),
     'GET /rest/api/3/user/groups': (sent: Sent) =>
       sent.path.includes('acc-1') ? fixture('groups-member.json') : fixture('groups-other.json'),
   };
 
   it('hides the comments of people outside the group with authors: trusted', async () => {
-    const snap = await fakeJira(routes).tracker.issueSnapshot(settings(), 10001);
+    const snap = await fakeJira(routes).tracker.issueSnapshot(settings(), 'PROJ-1');
     expect(snap).toMatchObject({
       title: 'Add a login',
       body: 'Make it work.',
@@ -273,9 +301,49 @@ describe('JiraTracker.issueSnapshot', () => {
   });
 
   it('shows all comments with authors: any', async () => {
-    const snap = await fakeJira(routes).tracker.issueSnapshot(settings({ authors: 'any' }), 10001);
+    const snap = await fakeJira(routes).tracker.issueSnapshot(settings({ authors: 'any' }), 'PROJ-1');
     expect(snap.comments).toHaveLength(3);
     expect(snap.hiddenComments).toBe(0);
+  });
+});
+
+describe('JiraTracker.movedOutByPerson', () => {
+  const history = (author: string, from: string, to: string, created: string) => ({
+    values: [
+      {
+        id: '1',
+        created,
+        author: { accountId: author, displayName: author },
+        items: [{ field: 'status', fromString: from, toString: to }],
+      },
+    ],
+    isLast: true,
+  });
+  const run = (log: unknown, since: string) =>
+    fakeJira({
+      'GET /rest/api/3/issue/PROJ-1/changelog': log,
+      'GET /rest/api/3/myself': fixture('myself.json'),
+    }).tracker.movedOutByPerson(settings(), 'PROJ-1', new Date(since));
+
+  it('is true for a person who moves the issue out of the trigger status', async () => {
+    expect(
+      await run(history('acc-1', 'AI-FACTORY', 'To Do', '2026-01-05T10:00:00.000+0000'), '2026-01-04T00:00:00Z'),
+    ).toBe(true);
+  });
+
+  it('is false for the factory account', async () => {
+    expect(
+      await run(history('bot-1', 'AI-FACTORY', 'FOR REVIEW', '2026-01-05T10:00:00.000+0000'), '2026-01-04T00:00:00Z'),
+    ).toBe(false);
+  });
+
+  it('is false for a change before since and for a move into the trigger status', async () => {
+    expect(
+      await run(history('acc-1', 'AI-FACTORY', 'To Do', '2026-01-03T10:00:00.000+0000'), '2026-01-04T00:00:00Z'),
+    ).toBe(false);
+    expect(
+      await run(history('acc-1', 'To Do', 'AI-FACTORY', '2026-01-05T10:00:00.000+0000'), '2026-01-04T00:00:00Z'),
+    ).toBe(false);
   });
 });
 
@@ -285,9 +353,44 @@ describe('JiraTracker.probeTrigger', () => {
     'GET /rest/api/3/project/PROJ': fixture('project.json'),
     'GET /rest/api/3/project/PROJ/statuses': fixture('project-statuses.json'),
   };
+  const withIssues = (fields: Record<string, { required?: boolean; name?: string }> = {}): Routes => ({
+    ...ok,
+    'POST /rest/api/3/search/jql': { issues: [{ id: '1', key: 'PROJ-1', fields: {} }] },
+    'GET /rest/api/3/issue/PROJ-1/transitions?expand=transitions.fields': {
+      transitions: [
+        { id: '11', name: 'a', to: { name: 'AI-FACTORY' }, fields },
+        { id: '21', name: 'b', to: { name: 'FOR REVIEW' }, fields },
+        { id: '31', name: 'c', to: { name: 'ACCEPTANCE' }, fields },
+      ],
+    },
+  });
 
-  it('is ok when the login, the project, and the trigger status work', async () => {
-    expect(await fakeJira(ok).tracker.probeTrigger(settings())).toEqual({ ok: true, value: null });
+  it('is ok when the login, the project, the statuses, and the transitions work', async () => {
+    const { tracker, sent } = fakeJira(withIssues());
+    expect(await tracker.probeTrigger(settings())).toEqual({ ok: true, value: null });
+    expect(sent.filter((s) => s.path === '/rest/api/3/search/jql').map((s) => s.body?.maxResults)).toEqual([1, 1, 1]);
+  });
+
+  it('gives a note for each transition with no issue in the source status', async () => {
+    const probe = await fakeJira({ ...ok, 'POST /rest/api/3/search/jql': { issues: [] } }).tracker.probeTrigger(
+      settings(),
+    );
+    expect(probe.ok && probe.value?.notes).toHaveLength(3);
+    expect(probe.ok && probe.value?.notes[0]).toContain('"AI-FACTORY"');
+  });
+
+  it('fails with the name of a required field', async () => {
+    const probe = await fakeJira(withIssues({ f: { required: true, name: 'Resolution' } })).tracker.probeTrigger(
+      settings(),
+    );
+    expect(probe.ok ? '' : probe.message).toContain('Resolution');
+  });
+
+  it('fails when no transition leads to the target status', async () => {
+    const routes = withIssues();
+    routes['GET /rest/api/3/issue/PROJ-1/transitions?expand=transitions.fields'] = { transitions: [] };
+    const probe = await fakeJira(routes).tracker.probeTrigger(settings());
+    expect(probe.ok ? '' : probe.message).toContain('no transition');
   });
 
   it('gives the HTTP status of a failed login', async () => {
@@ -297,12 +400,11 @@ describe('JiraTracker.probeTrigger', () => {
     expect(probe.ok ? '' : probe.message).toMatch(/login[\s\S]*Bad credentials/);
   });
 
-  it('names a missing trigger status', async () => {
+  it('names the key and the value of a missing status', async () => {
     const probe = await fakeJira(ok).tracker.probeTrigger(
-      settings({}, { statuses: { ...jira.statuses, trigger: 'GO' } }),
+      settings({}, { statuses: { ...jira.statuses, review: 'QA' } }),
     );
-    expect(probe.ok).toBe(false);
-    expect(probe.ok ? '' : probe.message).toContain('"GO"');
+    expect(probe.ok ? '' : probe.message).toBe('jira.statuses.review "QA" is not a status of the project PROJ');
   });
 });
 
@@ -319,13 +421,13 @@ describe('JiraClient', () => {
   });
 
   it('throws an error with the status and the Jira messages', async () => {
-    const { tracker } = fakeJira({ 'GET /rest/api/3/issue/10001': { status: 400, body: fixture('error.json') } });
-    await expect(tracker.issueSnapshot(settings(), 10001)).rejects.toThrow(/400[\s\S]*Bad credentials/);
+    const { tracker } = fakeJira({ 'GET /rest/api/3/issue/PROJ-1': { status: 400, body: fixture('error.json') } });
+    await expect(tracker.issueSnapshot(settings(), 'PROJ-1')).rejects.toThrow(/400[\s\S]*Bad credentials/);
   });
 
   it('names a missing environment variable and not its value', async () => {
     const tracker = new JiraTracker(new JiraClient(true, async () => new Response('{}'), { JIRA_EMAIL: 'x' }));
-    const error = await tracker.issueSnapshot(settings(), 10001).catch((e: Error) => e);
+    const error = await tracker.issueSnapshot(settings(), 'PROJ-1').catch((e: Error) => e);
     expect((error as Error).message).toContain('JIRA_TOKEN');
     expect((error as Error).message).not.toContain('x@');
   });
@@ -335,15 +437,15 @@ describe('JiraClient', () => {
       {
         ...issueRoutes({ status: 'In Progress', labels: [] }),
         'POST /rest/api/3/search/jql': { issues: [] },
-        'POST /rest/api/3/issue/10001/comment': {},
-        'GET /rest/api/3/issue/10001/changelog': { values: [], isLast: true },
+        'POST /rest/api/3/issue/PROJ-1/comment': {},
+        'GET /rest/api/3/issue/PROJ-1/changelog': { values: [], isLast: true },
       },
       false,
     );
     expect(tracker.write).toBe(false);
     expect(await tracker.triggeredIssues(settings())).toEqual([]);
-    await expect(tracker.setStatus(settings(), 10001, 'pr-ready')).rejects.toThrow(/write is off/);
-    await expect(tracker.comment(settings(), 10001, 'x')).rejects.toThrow(/write is off/);
+    await expect(tracker.setStatus(settings(), 'PROJ-1', 'pr-ready')).rejects.toThrow(/write is off/);
+    await expect(tracker.comment(settings(), 'PROJ-1', 'x')).rejects.toThrow(/write is off/);
     expect(sent.filter((s) => s.method !== 'GET' && !s.path.includes('/search/jql'))).toEqual([]);
   });
 

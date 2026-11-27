@@ -711,3 +711,14 @@ Date: 2026-11-27. Source: epic #121, story `jira-tracker`. The selected design i
 - A Jira library (`jira.js`). Not selected: the factory uses 14 requests, and a small client with an injected `fetch` is easier to test with recorded answers.
 - Jira transition IDs in the settings. Not selected: the IDs differ between workflows. The name of the target status is what a person knows.
 
+
+## Jira trigger
+Date: 2026-11-27. Source: epic #121, story `jira-wiring`. The selected design is in "Jira as a task source" in `docs/DECISIONS.md`.
+
+- A Jira webhook or an Automation rule with "Send web request". Not selected: it needs a public address for the factory, and a lost request loses a task. The poll is simple and repeats safely.
+- A Forge app. Not selected: it needs an app, a deployment, and a way to reach the factory. The factory uses the REST API with one account.
+- Only the GitHub for Jira integration, or an Automation rule after the merge. Not selected: it does not start a task, and it does not show the review status.
+- A Jira status for each factory status. Not selected: it changes the workflow of the team. The factory uses 3 statuses and 2 labels.
+- The "Flagged" field for "needs you". Not selected: a label is simple, and a JQL query or a card color can use it.
+- Jira settings in each repository with no named site. Not selected: the same URL and the same credentials would repeat in each repository. Named sites (`jira.sites`) prepare a later router.
+- The Jira workflow API for the transition check. Not selected: it needs an administrator account. The check reads the transitions of a real issue.

@@ -14,6 +14,9 @@ import { GitHubTokens } from './github/auth';
 import { GitHubPullRequestSource, selectPullRequestSource } from './github/pr-source';
 import { GitHubAccess, GitHubCodeHost } from './github/github';
 import { GitHubTracker } from './github/tracker';
+import { JiraClient } from './jira/client';
+import { JiraTracker } from './jira/tracker';
+import { RepoTracker } from './tracker/by-repo';
 import { SimulatedPullRequestSource } from './github/simulated-pr';
 import { liveTranslator } from './translation/select';
 import type { Translator } from './translation/types';
@@ -91,7 +94,7 @@ async function main() {
 
   const redactor = new Redactor(config.secretEnvNames);
   const access = new GitHubAccess(() => holder.current().github.write, tokens);
-  const tracker = new GitHubTracker(access);
+  const tracker = new RepoTracker(new GitHubTracker(access), new JiraTracker(new JiraClient(config.github.write)));
   const codeHost = new GitHubCodeHost(access);
   logAgents(config);
   const pullRequests = selectPullRequestSource(

@@ -4,7 +4,7 @@ import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
-import { githubIssueNumber, prTitle, type Task } from '../domain/task';
+import { prTitle, type Task } from '../domain/task';
 import { baseOf, commitsSpec, type Deps, forTask, repoOf, requireTask, taskUrl } from './deps';
 import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from './status';
@@ -176,7 +176,7 @@ async function announcePullRequests(
   if (task.kind === 'story') return;
   try {
     const repo = repoOf(config, task.repo);
-    await tracker.setStatus(repo, githubIssueNumber(task), 'pr-ready');
+    await tracker.setStatus(repo, task.issueKey, 'pr-ready');
     await store.setStatusLabel(task.id, TASK_STATE_INFO.pr_ready.label);
     const created = all.filter((x) => x.created);
     if (created.length) {
@@ -185,7 +185,7 @@ async function announcePullRequests(
       const list = created.map((x) => `- ${x.repo}: ${x.url}`).join('\n');
       await tracker.comment(
         repo,
-        githubIssueNumber(task),
+        task.issueKey,
         only && only.repo === task.repo
           ? `AI Factory opened ${draft ? 'a draft PR' : 'a PR'}: ${only.url}\n\nTask page: ${taskUrl(config, task.id)}`
           : `AI Factory opened a ${kind} in each changed repository:\n\n${list}\n\nTask page: ${taskUrl(config, task.id)}`,

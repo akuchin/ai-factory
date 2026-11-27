@@ -8,12 +8,13 @@ import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import type { Config } from './config';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
-import { type FollowedPr, githubIssueNumber, workflowIdFor } from './domain/task';
+import { type FollowedPr, workflowIdFor } from './domain/task';
 import type { Tracker } from './tracker/tracker';
 import { type PullRequestEnd, TRUSTED_ASSOCIATIONS, trustedAuthor } from './github/github';
 import type { PullRequestSource } from './github/pr-source';
+import { taskUrl } from './temporal/deps';
 import { publishStatus } from './temporal/status';
-import { type PrEvent, prEventSignal, resolveConflictSignal } from './temporal/signals';
+import { type PrEvent, cancelSignal, prEventSignal, resolveConflictSignal } from './temporal/signals';
 import { taskWorkflow } from './temporal/workflows';
 import { startReloadTimer } from './reload-timer';
 import { errorMessage, log } from './util';
@@ -26,6 +27,7 @@ export class Poller {
   private readonly noWorkflow = new Set<number>();
   private readonly untrusted = new Set<number>();
   private readonly refused = new Set<string>();
+  private readonly cancelSignaled = new Set<number>();
   private readonly conflictSignaled = new Set<number>();
 
   constructor(
@@ -72,19 +74,18 @@ export class Poller {
 
   private async pollRepo(repo: Config['repositories'][number], config: Config): Promise<void> {
     const issues = await this.tracker.triggeredIssues(repo);
-    await this.store.syncLabelPresence(
-      repo.repo,
-      issues.map((i) => githubIssueNumber({ tracker: i.tracker, issueKey: i.key, issueNumber: i.number })),
-    );
+    const kind = repo.jira ? 'jira' : 'github';
+    const keys = issues.map((i) => i.key);
+    await this.store.syncLabelPresence(repo.repo, kind, keys);
+    await this.cancelMovedOut(repo, kind, keys);
     for (const { author, trusted, ...issue } of issues) {
-      const number = githubIssueNumber({ tracker: issue.tracker, issueKey: issue.key, issueNumber: issue.number });
       if (!trusted) {
-        await this.refuseIssue(repo, number, author);
+        await this.refuseIssue(repo, issue.key, author);
         continue;
       }
       const workflowId = workflowIdFor({ repo: repo.repo, tracker: issue.tracker, key: issue.key });
       const task = await this.store.ensureTask(repo.repo, issue, workflowId, 'task');
-      if (!task.labeledAt) await this.readLabelTime(repo, number, task);
+      if (!task.labeledAt) await this.readLabelTime(repo, issue.key, task);
       if (task.workflowStarted) continue;
       await this.store.saveTaskSettings(task.id, {
         githubWrite: config.github.write,
@@ -97,40 +98,88 @@ export class Poller {
           workflowIdReusePolicy: WorkflowIdReusePolicy.ALLOW_DUPLICATE,
           args: [{ taskId: task.id }],
         });
-        log('poller', `Started task ${task.id} for ${repo.repo}#${number}`);
+        log('poller', `Started task ${task.id} for ${repo.repo}#${issue.key}`);
       } catch (err) {
         if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
       }
       await this.store.markWorkflowStarted(task.id);
+      await this.linkTask(repo, config, task.id, issue);
     }
   }
 
-  private async refuseIssue(repo: Config['repositories'][number], number: number, author: string): Promise<void> {
-    const key = `${repo.repo}#${number}`;
-    if (this.refused.has(key)) return;
-    this.refused.add(key);
+  private async linkTask(
+    repo: Config['repositories'][number],
+    config: Config,
+    taskId: number,
+    issue: { key: string; title: string },
+  ): Promise<void> {
+    const tracker = this.tracker.withWrite(config.github.write);
+    if (!tracker.write) return;
+    try {
+      await tracker.linkTask(repo, issue.key, taskUrl(config, taskId), `AI Factory task: ${issue.title}`);
+    } catch (err) {
+      log('poller', `${repo.repo}#${issue.key}: cannot add the task link: ${errorMessage(err)}`);
+    }
+  }
+
+  private async cancelMovedOut(
+    repo: Config['repositories'][number],
+    kind: 'jira' | 'github',
+    triggeredKeys: string[],
+  ): Promise<void> {
+    for (const task of await this.store.tasksWithoutPr(repo.repo, kind, triggeredKeys)) {
+      if (this.cancelSignaled.has(task.id)) continue;
+      try {
+        if (!(await this.tracker.movedOutByPerson(repo, task.key, task.since))) continue;
+        this.cancelSignaled.add(task.id);
+        await this.temporal.workflow.getHandle(task.workflowId).signal(cancelSignal);
+        log(
+          'poller',
+          `${repo.repo}#${task.key}: a person moved the issue out of the start status. Task ${task.id} is cancelled.`,
+        );
+      } catch (err) {
+        if (err instanceof WorkflowNotFoundError) {
+          log(
+            'poller',
+            `Task ${task.id} has no running workflow. The move of ${repo.repo}#${task.key} cancels nothing.`,
+          );
+        } else {
+          log('poller', `${repo.repo}#${task.key}: cannot check the move of the issue: ${errorMessage(err)}`);
+        }
+      }
+    }
+  }
+
+  private async refuseIssue(repo: Config['repositories'][number], key: string, author: string): Promise<void> {
+    const id = `${repo.repo}#${key}`;
+    if (this.refused.has(id)) return;
+    this.refused.add(id);
+    if (repo.jira) {
+      log('poller', `${id}: the factory does not take the issue: ${author} is not in the Jira group.`);
+      return;
+    }
     log(
       'poller',
-      `${key}: the factory does not take the issue of ${author}. It takes only issues of ${TRUSTED_ASSOCIATIONS.join(', ')}.`,
+      `${id}: the factory does not take the issue of ${author}. It takes only issues of ${TRUSTED_ASSOCIATIONS.join(', ')}.`,
     );
     if (!this.tracker.write) return;
     try {
-      const issue = await this.tracker.issueSnapshot(repo, number);
+      const issue = await this.tracker.issueSnapshot(repo, key);
       if (issue.comments.some((c) => c.body.startsWith(ISSUE_REFUSAL))) return;
       await this.tracker.comment(
         repo,
-        number,
+        key,
         `${ISSUE_REFUSAL} The author \`${author}\` is not an owner, a member, or a collaborator of the repository. ` +
           'A person with access can write the task in a new issue and add the label to it.',
       );
     } catch (err) {
-      log('poller', `${key}: cannot write the refusal comment: ${errorMessage(err)}`);
+      log('poller', `${id}: cannot write the refusal comment: ${errorMessage(err)}`);
     }
   }
 
   private async readLabelTime(
     repo: Config['repositories'][number],
-    issue: number,
+    issue: string,
     task: { id: number; createdAt: Date },
   ): Promise<void> {
     try {

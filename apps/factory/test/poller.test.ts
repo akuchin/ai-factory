@@ -32,6 +32,9 @@ function setup(
     issueBody?: string;
     signal?: () => Promise<void>;
     authors?: 'trusted' | 'any';
+    jira?: boolean;
+    noPr?: { id: number; key: string; workflowId: string; since: Date }[];
+    movedOut?: boolean;
   } = {},
 ) {
   const store = {
@@ -44,6 +47,7 @@ function setup(
     markWorkflowStarted: vi.fn(),
     saveTaskSettings: vi.fn(async () => {}),
     setLabeledAt: vi.fn(),
+    tasksWithoutPr: vi.fn(async () => opts.noPr ?? []),
     listFollowedPrs: vi.fn(async (repo: string) => (repo === 'o/a' ? (opts.followed ?? []) : [])),
     setPrEnd: vi.fn(async () => {}),
     setPrConflict: vi.fn(async (_taskId: number, _base: string | null) =>
@@ -56,6 +60,7 @@ function setup(
       kind: 'task',
       repo: 'o/a',
       issueNumber: 7,
+      issueKey: '7',
       statusLabel: null,
       githubWrite: null,
       gitAuthor: null,
@@ -70,6 +75,11 @@ function setup(
     issueSnapshot: vi.fn(async () => ({ comments: [] as { body: string }[] })),
     triggeredIssues: vi.fn(async (_repo: { label: string }): Promise<unknown[]> => []),
     triggeredAt: vi.fn(),
+    linkTask: vi.fn(async () => {}),
+    movedOutByPerson: vi.fn(async () => opts.movedOut ?? false),
+    withWrite() {
+      return this;
+    },
     pullRequestEnd: vi.fn(
       async (): Promise<PullRequestEnd> => ({
         open: true,
@@ -106,11 +116,15 @@ function setup(
       }),
     },
   };
-  const holder = new ConfigHolder(
-    opts.authors
-      ? ({ ...config, repositories: config.repositories.map((r) => ({ ...r, authors: opts.authors })) } as Config)
-      : config,
-  );
+  const holder = new ConfigHolder({
+    ...config,
+    publicUrl: 'http://factory',
+    repositories: config.repositories.map((r) => ({
+      ...r,
+      ...(opts.authors ? { authors: opts.authors } : {}),
+      ...(opts.jira && r.repo === 'o/a' ? { jira: { project: 'PROJ' } } : {}),
+    })),
+  } as unknown as Config);
   const poller = new Poller(
     holder,
     store as never,
@@ -141,6 +155,85 @@ const logged = (spy: { mock: { calls: unknown[][] } }, text: string) =>
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+const jiraIssue = (key: string, trusted = true) => ({
+  tracker: 'jira' as const,
+  key,
+  number: null,
+  title: 'J',
+  url: `u/${key}`,
+  author: 'p',
+  trusted,
+});
+
+describe('Poller with Jira', () => {
+  const ensure = (store: ReturnType<typeof setup>['store'], started = false) =>
+    store.ensureTask.mockResolvedValue({
+      id: 5,
+      createdAt: new Date(),
+      labeledAt: new Date(),
+      workflowStarted: started,
+    });
+
+  it('starts one workflow with the Jira ID, adds the link, and syncs by key', async () => {
+    const { poller, store, github } = setup({ jira: true });
+    github.triggeredIssues.mockImplementation(async (r) =>
+      (r as { jira?: unknown }).jira ? [jiraIssue('PROJ-1')] : [],
+    );
+    ensure(store);
+    const { temporal } = poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } };
+    await poller.pollAll();
+    expect(temporal.workflow.start.mock.calls[0]?.[1]).toMatchObject({ workflowId: 'task:jira:PROJ-1' });
+    expect(store.syncLabelPresence).toHaveBeenCalledWith('o/a', 'jira', ['PROJ-1']);
+    expect(github.linkTask).toHaveBeenCalledTimes(1);
+    expect(github.linkTask.mock.calls[0]).toMatchObject([
+      expect.anything(),
+      'PROJ-1',
+      'http://factory/tasks/5',
+      expect.any(String),
+    ]);
+  });
+
+  it('starts nothing again for a task with a started workflow', async () => {
+    const { poller, store, github } = setup({ jira: true });
+    github.triggeredIssues.mockImplementation(async (r) =>
+      (r as { jira?: unknown }).jira ? [jiraIssue('PROJ-1')] : [],
+    );
+    ensure(store, true);
+    await poller.pollAll();
+    await poller.pollAll();
+    expect(github.linkTask).not.toHaveBeenCalled();
+    expect(store.markWorkflowStarted).not.toHaveBeenCalled();
+  });
+
+  it('creates no task and no comment for an untrusted mover', async () => {
+    const { poller, store, github } = setup({ jira: true });
+    github.triggeredIssues.mockImplementation(async (r) =>
+      (r as { jira?: unknown }).jira ? [jiraIssue('PROJ-2', false)] : [],
+    );
+    await poller.pollAll();
+    await poller.pollAll();
+    expect(store.ensureTask).not.toHaveBeenCalled();
+    expect(github.comment).not.toHaveBeenCalled();
+    expect(github.issueSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('sends one cancel signal when a person moved the issue out before the PR', async () => {
+    const noPr = [{ id: 8, key: 'PROJ-3', workflowId: 'task:jira:PROJ-3', since: new Date(0) }];
+    const { poller, github, signals } = setup({ jira: true, noPr, movedOut: true });
+    await poller.pollAll();
+    await poller.pollAll();
+    expect(github.movedOutByPerson).toHaveBeenCalledTimes(1);
+    expect(signals).toEqual([{ workflowId: 'task:jira:PROJ-3', event: undefined }]);
+  });
+
+  it('sends no cancel signal for the factory account', async () => {
+    const noPr = [{ id: 8, key: 'PROJ-3', workflowId: 'task:jira:PROJ-3', since: new Date(0) }];
+    const { poller, signals } = setup({ jira: true, noPr, movedOut: false });
+    await poller.pollAll();
+    expect(signals).toEqual([]);
+  });
 });
 
 describe('Poller', () => {
@@ -193,7 +286,11 @@ describe('Poller', () => {
     github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true }] as never);
     store.ensureTask.mockResolvedValue({ id: 1, kind: 'epic', createdAt: new Date(), workflowStarted: true });
     await poller.pollAll();
-    expect(github.triggeredAt).toHaveBeenCalledWith(expect.objectContaining({ label: 'factory' }), 5, expect.any(Date));
+    expect(github.triggeredAt).toHaveBeenCalledWith(
+      expect.objectContaining({ label: 'factory' }),
+      '5',
+      expect.any(Date),
+    );
   });
 
   it('R3: saves github.write and the author from the current configuration before the workflow start', async () => {
@@ -229,7 +326,7 @@ describe('Poller', () => {
     ]);
     expect(github.comment).toHaveBeenCalledWith(
       expect.objectContaining({ repo: 'o/a' }),
-      8,
+      '8',
       expect.stringMatching(/^AI Factory: the factory does not take this issue\. The author `stranger`/),
     );
   });
@@ -360,7 +457,7 @@ describe('Poller', () => {
       });
       expect(merged.github.setStatus).toHaveBeenCalledWith(
         { repo: 'o/a', label: 'factory' },
-        7,
+        '7',
         trackerStatusOf('merged'),
       );
       expect(merged.store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt, closedAt: mergedAt });
