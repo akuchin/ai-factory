@@ -1042,6 +1042,12 @@ The Akamai workspace has a wrapper repository and three project repositories. A 
 - The `prepare` and `check` scripts get `FACTORY_WITH`: the `path` values of the `with` checkouts of the run, separated by a space. Reason: a script cannot expect all checkouts any more.
 - The dashboard task DTO has `withChoices` (a repository, a path, `always`, and `hasBranch`), `withSelection`, and `selectedRepos`. `withRepos` stays the list of the repositories that have the task branch. The route of the approval refuses a path that is not in `with` of the task (400). The signal `approveSpec` carries `repos`, and the workflow passes it to `commitSpec` behind the patch `with-selection`.
 - `commitSpec` stores the selection only with `withSelection: spec`. With `all`, the column stays `null`, and the activity makes no store call.
+- A missing repository: `needs_repos` (2026-11-28). With `withSelection: spec`, an agent of the role `code`, `review`, `qa`, or `triage` can end a run with the outcome `needs_repos` and write the `path` values to `out/repos.json`. The prompt tells about this only when at least one `with` repository is not in the run (`RepositoryInput.missingWith`).
+- The activity `runAgentStep` checks the request (`checkNeededRepos()`), because it knows the stored pipeline and the checkouts of the run. A wrong request gives a `failed` run with a clear error. A correct request gives the step result `needs_repos` with `neededRepos`.
+- `phase()` is the only place that restarts a step, behind the patch `needs-repos`. It adds the paths with the activity `addTaskWithRepos` (the union, in the stored order) and runs again only the step that asked. The other results of the phase are kept. The round counters do not change, and the task state does not go to `failed`, so the flow report counts no rework.
+- Each step restarts one time for each pass of the phase. A second request fails the task, and a retry by a person gives one restart again. Reason: a loop of requests must end, and a person can decide after a failure.
+- A `needs_repos` run keeps no commits and no notes, as a `failed` run. The restarted run starts from the same branch. Reason: the agent must ask before it changes code. The run state is `failed`, and the run row has `needed_repos`.
+- When another step of the phase fails at the same time, the phase fails as before, and the factory still adds the repositories, so that a retry gets them. The added repositories stay in the task.
 
 ### Preparation of the workspace
 

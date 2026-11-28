@@ -28,3 +28,4 @@ export const SPEC_TRANSLATION_PATCH = 'spec-translation';
 /** why: A history from before it schedules no activity after "Retry". */
 export const WITH_SELECTION_PATCH = 'with-selection';
 export const RETRY_SCRIPTS_PATCH = 'retry-scripts';
+export const NEEDS_REPOS_PATCH = 'needs-repos';

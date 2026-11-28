@@ -92,7 +92,14 @@ export function decideAbort(
 type FinishRun = (
   state: 'succeeded' | 'failed' | 'cancelled' | 'interrupted',
   outcome: RunOutcome | 'interrupted',
-  r: { summary?: string; error?: string; findings?: Finding[]; usage?: Usage; evidence?: string },
+  r: {
+    summary?: string;
+    error?: string;
+    findings?: Finding[];
+    usage?: Usage;
+    evidence?: string;
+    neededRepos?: string[];
+  },
 ) => Promise<void>;
 
 export function makeFinish(
@@ -112,6 +119,7 @@ export function makeFinish(
       usage,
       durationMs,
       evidence: r.evidence,
+      neededRepos: r.neededRepos,
       model,
     });
     control.emit('factory', { type: 'run.finished', outcome, durationMs, usage, error: r.error });

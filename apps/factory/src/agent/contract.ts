@@ -98,6 +98,30 @@ export function parseRepos(
   return { ok: true, repos: [...new Set(parsed.data)] };
 }
 
+export const REPO_ASKING_ROLES: StepRole[] = ['code', 'review', 'qa', 'triage'];
+
+export function checkNeededRepos(
+  raw: Uint8Array | undefined,
+  o: {
+    role: StepRole;
+    withSelection: WithSelection | undefined;
+    withPaths: string[];
+    runPaths: string[];
+  },
+): { ok: true; repos: string[] } | { ok: false; error: string } {
+  const fail = (error: string) => ({ ok: false as const, error });
+  if (!REPO_ASKING_ROLES.includes(o.role))
+    return fail(`The agent asked for repositories, but the role "${o.role}" cannot ask for them.`);
+  if (o.withSelection !== 'spec')
+    return fail('The agent asked for repositories, but the pipeline setting withSelection is not "spec".');
+  if (!raw) return fail('The agent asked for repositories and did not write out/repos.json.');
+  const parsed = parseRepos(raw, o.withPaths);
+  if (!parsed.ok) return parsed;
+  const repos = (parsed.repos ?? []).filter((p) => !o.runPaths.includes(p));
+  if (!repos.length) return fail('The agent asked for repositories that are already in the run.');
+  return { ok: true, repos };
+}
+
 export function parsePlan(
   raw: Uint8Array | undefined,
   maxStories: number,
@@ -121,7 +145,7 @@ export function parsePlan(
   return { ok: true, plan: parsed.data };
 }
 
-type RoleRead =
+export type RoleRead =
   | { ok: true; findings?: Finding[]; plan?: AgentResult['plan']; triage?: TriageResult; repos?: string[] | null }
   | { ok: false; error: string };
 
@@ -161,11 +185,14 @@ export const ROLE_CONTRACTS: Record<StepRole, RoleContract> = {
       return parsed.ok ? { ok: true, repos: parsed.repos } : parsed;
     },
   },
-  code: { outputs: ['result.json', 'problem.md', 'notes.md', 'evidence.md', 'replies.json'], read: () => NOTHING },
-  review: findingsContract('review', ['result.json', 'findings.json']),
-  qa: findingsContract('qa', ['result.json', 'findings.json', 'evidence.md']),
+  code: {
+    outputs: ['result.json', 'problem.md', 'notes.md', 'evidence.md', 'replies.json', 'repos.json'],
+    read: () => NOTHING,
+  },
+  review: findingsContract('review', ['result.json', 'findings.json', 'repos.json']),
+  qa: findingsContract('qa', ['result.json', 'findings.json', 'evidence.md', 'repos.json']),
   triage: {
-    outputs: ['result.json', 'triage.json'],
+    outputs: ['result.json', 'triage.json', 'repos.json'],
     read(out) {
       const raw = out['out/triage.json'];
       const parsed = raw ? TriageFile.safeParse(safeJson(dec.decode(raw))) : null;

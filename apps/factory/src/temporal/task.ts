@@ -81,6 +81,14 @@ export async function refreshScripts(
   return { ok: true };
 }
 
+export async function addTaskWithRepos(deps: Deps, input: { taskId: number; repos: string[] }): Promise<void> {
+  const { withRepos } = await deps.store.getTaskExtra(input.taskId);
+  const stored = withRepos ?? [];
+  const union = [...stored, ...input.repos.filter((p) => !stored.includes(p))];
+  await deps.store.setTaskWithRepos(input.taskId, union);
+  log('pipeline', `task ${input.taskId}: the agent asked for the repositories ${input.repos.join(', ')}.`);
+}
+
 export async function commitSpec(
   deps: Deps,
   input: {

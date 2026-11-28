@@ -62,7 +62,7 @@ const blocking = (r: RunDto) => r.findings.filter((f) => f.severity === 'blockin
         @click="emit('open', r.id)"
       >
         <span class="flex items-center gap-2">
-          <span class="size-2 shrink-0 rounded-full" :class="DOT[r.state]"></span>
+          <span class="size-2 shrink-0 rounded-full" :class="r.neededRepos ? DOT.cancelled : DOT[r.state]"></span>
           <b class="text-highlighted">{{ r.step }}</b>
           <span v-if="r.attempt > 1" class="text-xs text-muted">attempt {{ r.attempt }}</span>
           <span class="ml-auto text-xs text-muted tabular-nums">{{ duration(runMs(r)) }}</span>
@@ -76,6 +76,9 @@ const blocking = (r: RunDto) => r.findings.filter((f) => f.severity === 'blockin
           <span v-if="r.model" class="truncate">{{ r.model }}</span></span
         >
         <span v-if="r.waitingFor" class="text-xs">{{ r.waitingFor }}</span>
+        <span v-else-if="r.neededRepos" class="truncate text-xs"
+          >Asked for repositories: {{ r.neededRepos.join(', ') }}. Started again.</span
+        >
         <span v-else-if="r.error" class="truncate text-xs text-error">{{ r.error }}</span>
         <span v-else-if="r.summary" class="truncate text-[13px]">{{ r.summary }}</span>
         <span v-if="r.findings.length" class="text-xs" :class="{ 'text-error': blocking(r) }"

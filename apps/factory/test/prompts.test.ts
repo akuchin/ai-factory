@@ -264,6 +264,8 @@ describe('prompt templates', () => {
         inputs: ['issue.md', 'spec.md', 'comments.json', 'check.sh', 'pr-review.json'],
         specBase: null,
         selectsRepos: true,
+        asksRepos: true,
+        missingWith: [{ repo: 'acme/api', path: 'api', description: null }],
       });
 
     for (const role of ['spec', 'code', 'review', 'qa', 'triage'] as const) {
@@ -309,6 +311,19 @@ describe('prompt templates', () => {
         expect(off).not.toContain('repos.json');
         expect(off).not.toContain('"repos"');
       }
+    });
+
+    it('tells about needs_repos only with asksRepos', () => {
+      const missing = [{ repo: 'acme/docs', path: 'docs', description: 'The guides' }];
+      const on = render({ ...base, role: 'code', with: repos, asksRepos: true, missingWith: missing });
+      expect(on).toContain('- docs: acme/docs. The guides');
+      expect(on).toContain('"needs_repos"');
+      expect(on).toContain('/work/out/repos.json');
+      for (const off of [
+        render({ ...base, role: 'code', with: repos }),
+        render({ ...base, role: 'spec', with: repos, selectsRepos: true }),
+      ])
+        expect(off).not.toContain('needs_repos');
     });
 
     it('lists the repositories with no selection text for the "all" setting', () => {

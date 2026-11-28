@@ -28,6 +28,7 @@ interface StepResultBase {
   summary: string;
   findings: Finding[];
   error?: string;
+  neededRepos?: string[];
 }
 
 export interface SpecStepResult extends StepResultBase {

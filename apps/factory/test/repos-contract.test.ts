@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROLE_CONTRACTS } from '../src/agent/contract';
+import { checkNeededRepos, ROLE_CONTRACTS } from '../src/agent/contract';
 
 const enc = new TextEncoder();
 const out = (repos?: string) => ({
@@ -33,5 +33,39 @@ describe('out/repos.json of the spec step', () => {
 
   it('ignores the file with "all"', () => {
     expect(read(out('["db"]'), 'all')).toEqual({ ok: true });
+  });
+});
+
+describe('checkNeededRepos', () => {
+  const ask = (raw: string | undefined, o: Partial<Parameters<typeof checkNeededRepos>[1]> = {}) =>
+    checkNeededRepos(raw === undefined ? undefined : enc.encode(raw), {
+      role: 'code',
+      withSelection: 'spec',
+      withPaths: ['api', 'web', 'docs'],
+      runPaths: ['api'],
+      ...o,
+    });
+  const error = (r: ReturnType<typeof ask>) => (r.ok ? '' : r.error);
+
+  it('gives the missing paths with no duplicates', () => {
+    expect(ask('["web","docs","web","api"]')).toEqual({ ok: true, repos: ['web', 'docs'] });
+  });
+
+  it('refuses an unknown name and tells the correct paths', () => {
+    expect(error(ask('["db"]'))).toContain('The correct paths: api, web, docs.');
+  });
+
+  it('refuses no file and a file that is not an array', () => {
+    expect(error(ask(undefined))).toContain('did not write out/repos.json');
+    expect(ask('{"a":1}').ok).toBe(false);
+  });
+
+  it('refuses a role that cannot ask and the setting "all"', () => {
+    expect(error(ask('["web"]', { role: 'spec' }))).toContain('cannot ask');
+    expect(error(ask('["web"]', { withSelection: 'all' }))).toContain('withSelection');
+  });
+
+  it('refuses a request of repositories that are all in the run', () => {
+    expect(error(ask('["api"]'))).toContain('already in the run');
   });
 });

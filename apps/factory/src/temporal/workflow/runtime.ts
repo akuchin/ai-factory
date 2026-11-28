@@ -32,7 +32,7 @@ import { HEARTBEAT_TIMEOUT } from '../heartbeat';
 import type { Activities, SpecMode, StepInput, StepResult } from '../activities';
 import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from '../deps';
 import { baseInput, codeInput, planInput, readCode, readPlan, readSpec, readTriage, specInput } from '../step-roles';
-import { act, RETRY_SCRIPTS_PATCH, WAITED_PR_EVENTS } from './options';
+import { act, NEEDS_REPOS_PATCH, RETRY_SCRIPTS_PATCH, WAITED_PR_EVENTS } from './options';
 
 export class TaskCancelled extends Error {}
 
@@ -201,6 +201,43 @@ export async function failUntilRetry(w: Runtime, stage: string, error: string): 
   await waitRetry(w);
 }
 
+type SettledSteps =
+  | { kind: 'results'; results: StepResult[] }
+  | { kind: 'stopped' }
+  | { kind: 'failed'; error: string };
+
+const isAccepted = (r: StepResult, steps: ResolvedStep[], first: ResolvedStep) =>
+  r.outcome === 'succeeded' || (r.outcome === 'blocked' && steps.length === 1 && first.role === 'code');
+
+async function runSteps(w: Runtime, list: ResolvedStep[], extras: StepExtras): Promise<SettledSteps> {
+  const { rt, taskId } = w;
+  const scope = new CancellationScope();
+  rt.running = scope;
+  const settled = await scope.run(() =>
+    Promise.allSettled(
+      list.map((s) =>
+        agentStep(s, extras.check ?? null)(inputFor({ taskId, step: s, round: rt.round, prRound: rt.prRound }, extras)),
+      ),
+    ),
+  );
+  rt.running = null;
+  if (rt.cancelRequested) throw new TaskCancelled();
+  const errors = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  const firstError = errors[0];
+  if (rt.stopRequested || errors.some((e) => isCancellation(e.reason))) return { kind: 'stopped' };
+  if (firstError)
+    return {
+      kind: 'failed',
+      error: `Infrastructure error: ${errorText(firstError.reason)}`,
+    };
+  return {
+    kind: 'results',
+    results: settled
+      .filter((r): r is PromiseFulfilledResult<StepResult> => r.status === 'fulfilled')
+      .map((r) => r.value),
+  };
+}
+
 export async function phase(w: Runtime, steps: ResolvedStep[], extras: StepExtras = {}): Promise<StepResult[]> {
   const { rt, taskId } = w;
   const first = steps[0];
@@ -215,38 +252,60 @@ export async function phase(w: Runtime, steps: ResolvedStep[], extras: StepExtra
       // why: A signal during setState finds no running scope. Check the flags before the agent starts.
       if (rt.cancelRequested) throw new TaskCancelled();
       if (rt.stopRequested) continue;
-      const scope = new CancellationScope();
-      rt.running = scope;
-      const settled = await scope.run(() =>
-        Promise.allSettled(
-          steps.map((s) =>
-            agentStep(
-              s,
-              extras.check ?? null,
-            )(inputFor({ taskId, step: s, round: rt.round, prRound: rt.prRound }, extras)),
-          ),
-        ),
-      );
-      rt.running = null;
-      if (rt.cancelRequested) throw new TaskCancelled();
-
-      const errors = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
-      const firstError = errors[0];
-      const results = settled
-        .filter((r): r is PromiseFulfilledResult<StepResult> => r.status === 'fulfilled')
-        .map((r) => r.value);
-
-      if (rt.stopRequested || errors.some((e) => isCancellation(e.reason))) {
-        await setState(w, 'stopped', stepName, { error: 'Stopped by a person.' });
-      } else if (firstError) {
-        await setState(w, 'failed', stepName, { error: `Infrastructure error: ${errorText(firstError.reason)}` });
-      } else {
-        const failed = results.find(
-          (r) =>
-            !(r.outcome === 'succeeded' || (r.outcome === 'blocked' && steps.length === 1 && first.role === 'code')),
+      let outcome = await runSteps(w, steps, extras);
+      const restarted = new Set<string>();
+      for (;;) {
+        if (outcome.kind !== 'results') break;
+        const asks = outcome.results.filter((r) => r.outcome === 'needs_repos');
+        if (!asks.length || !patched(NEEDS_REPOS_PATCH)) break;
+        const again = asks.find((r) => restarted.has(r.step));
+        if (!again) {
+          const repos = [...new Set(asks.flatMap((r) => r.neededRepos ?? []))];
+          await act.addTaskWithRepos({ taskId, repos });
+        }
+        const other = outcome.results.find((r) => !isAccepted(r, steps, first) && r.outcome !== 'needs_repos');
+        if (other) {
+          outcome = {
+            kind: 'failed',
+            error: `${other.step}: ${other.error ?? other.summary}`,
+          };
+          break;
+        }
+        if (again) {
+          const paths = (again.neededRepos ?? []).join(', ');
+          outcome = {
+            kind: 'failed',
+            error: `${again.step}: the agent asked again for repositories (${paths}) after a restart. Only one restart is permitted for each run.`,
+          };
+          break;
+        }
+        for (const a of asks) restarted.add(a.step);
+        const previous: StepResult[] = outcome.results;
+        const rerun = await runSteps(
+          w,
+          steps.filter((s) => asks.some((a) => a.step === s.name)),
+          extras,
         );
-        if (!failed) return results;
-        await setState(w, 'failed', stepName, { error: `${failed.step}: ${failed.error ?? failed.summary}` });
+        outcome =
+          rerun.kind === 'results'
+            ? {
+                kind: 'results',
+                results: previous.map((p) => rerun.results.find((n) => n.step === p.step) ?? p),
+              }
+            : rerun;
+      }
+      if (outcome.kind === 'stopped') {
+        await setState(w, 'stopped', stepName, {
+          error: 'Stopped by a person.',
+        });
+      } else if (outcome.kind === 'failed') {
+        await setState(w, 'failed', stepName, { error: outcome.error });
+      } else {
+        const failed = outcome.results.find((r) => !isAccepted(r, steps, first));
+        if (!failed) return outcome.results;
+        await setState(w, 'failed', stepName, {
+          error: `${failed.step}: ${failed.error ?? failed.summary}`,
+        });
       }
     }
     await waitRetry(w);

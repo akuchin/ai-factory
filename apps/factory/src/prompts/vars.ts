@@ -13,6 +13,8 @@ export interface PromptContext {
   extraInstructions?: string;
   with?: { repo: string; path: string; defaultBranch: string; description?: string | null }[];
   selectsRepos?: boolean;
+  asksRepos?: boolean;
+  missingWith?: { repo: string; path: string; description?: string | null }[];
   splitCheck?: boolean;
   mergeBase?: boolean;
   commitPrefix?: string;
@@ -49,6 +51,14 @@ export const PromptVars = z.strictObject({
   selectsRepos: z
     .boolean()
     .describe('Spec step and plan step with withSelection "spec": the agent writes out/repos.json.'),
+  asksRepos: z
+    .boolean()
+    .describe(
+      'Code, review, QA, and triage step with withSelection "spec" and a missing repository: the agent may ask.',
+    ),
+  missingWith: z
+    .array(WithRepo.pick({ repo: true, path: true, description: true }))
+    .describe('The more repositories that are not in this run. Each item has repo, path, and description.'),
   hasWith: z.boolean().describe('The task has more repositories.'),
   isSplitCheck: z
     .boolean()
@@ -69,7 +79,10 @@ export type PromptVars = z.infer<typeof PromptVars>;
 
 export type VarName = keyof PromptVars;
 
-export const LIST_ITEM_VARS: Partial<Record<VarName, string[]>> = { with: Object.keys(WithRepo.shape) };
+export const LIST_ITEM_VARS: Partial<Record<VarName, string[]>> = {
+  with: Object.keys(WithRepo.shape),
+  missingWith: ['repo', 'path', 'description'],
+};
 
 export function toVars(c: PromptContext): PromptVars {
   const withRepos = c.with ?? [];
@@ -87,6 +100,12 @@ export function toVars(c: PromptContext): PromptVars {
     specBaseShort: c.specBase ? c.specBase.old.slice(0, 12) : '',
     secretList: (c.secrets ?? []).join(', '),
     selectsRepos: c.selectsRepos ?? false,
+    asksRepos: c.asksRepos ?? false,
+    missingWith: (c.asksRepos ? (c.missingWith ?? []) : []).map((w) => ({
+      repo: w.repo,
+      path: w.path,
+      description: w.description ?? '',
+    })),
     hasWith: withRepos.length > 0,
     isSplitCheck: c.splitCheck ?? false,
     isMergeRound: c.mergeBase ?? false,

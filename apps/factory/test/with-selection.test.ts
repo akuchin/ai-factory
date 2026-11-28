@@ -9,12 +9,14 @@ type Env = Awaited<ReturnType<typeof activityEnv>>;
 
 class RecordingAgent extends GitEditAgent {
   seen: string[][] = [];
+  missing: string[][] = [];
   descriptions: (string | null)[][] = [];
   constructor() {
     super({});
   }
   override async run(input: AgentInput): Promise<AgentResult> {
     this.seen.push((input.repository?.with ?? []).map((w) => w.path));
+    this.missing.push((input.repository?.missingWith ?? []).map((w) => w.path));
     this.descriptions.push((input.repository?.with ?? []).map((w) => w.description ?? null));
     return super.run(input);
   }
@@ -95,6 +97,15 @@ describe('the repositories of a run', () => {
     expect(text).toContain('With test/api (api) is not in this run: not selected.');
     expect(text).toContain('With test/docs (docs) is not in this run: not selected.');
     expect(text.some((l) => l.startsWith('With test/web in /work/repo/web:'))).toBe(true);
+  });
+
+  it('gives the left-out repositories as missingWith, and none with no selection', async () => {
+    const { agent, code } = await start(['web']);
+    await code();
+    expect(agent.missing).toEqual([['api', 'docs']]);
+    const none = await start(null);
+    await none.code();
+    expect(none.agent.missing).toEqual([[]]);
   });
 
   it('gives a repository that has the task branch', async () => {

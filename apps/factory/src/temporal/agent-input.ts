@@ -125,6 +125,7 @@ export async function prepareRepository(
   };
   const main = await bundleFor(repo);
   const withCheckouts: WithCheckoutInput[] = [];
+  const missingWith: NonNullable<RepositoryInput['missingWith']> = [];
   for (const w of repo.with) {
     if (selected && !w.always && !selected.includes(w.path) && !(await tipIfMirrored(mirror, w.repo, branch))) {
       emit('factory', {
@@ -132,6 +133,7 @@ export async function prepareRepository(
         level: 'info',
         text: `With ${w.repo} (${w.path}) is not in this run: not selected.`,
       });
+      missingWith.push({ repo: w.repo, path: w.path, description: await descriptionOf(deps, task, repo, w, emit) });
       continue;
     }
     const f = await bundleFor(w);
@@ -167,6 +169,7 @@ export async function prepareRepository(
         }
       : null,
     with: withCheckouts,
+    missingWith,
   };
 }
 

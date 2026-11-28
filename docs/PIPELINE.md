@@ -109,6 +109,17 @@ The setting `withSelection` is for a task with `with` repositories. See `with` i
 - After the approval, each code, review, QA, and PR-review run gets: the approved list, the repositories with `always: true` in `factory.yaml`, and the repositories that already have commits of the task. A task with no approved list (`null`) gets all repositories. The run log has one line for each repository that is not in the run. The sync with the base branch, the epic branch, and the PR step do not change: there is one PR for each repository with new commits.
 - A task that started before this setting keeps all repositories.
 
+#### A missing repository: `needs_repos`
+
+With `withSelection: spec`, an agent of the role `code`, `review`, `qa`, or `triage` can ask for a `with` repository that is not in its run. The prompt tells about this only when at least one `with` repository is missing. It lists them with `path`, `repo`, and the description.
+
+- The agent writes the `path` values to `out/repos.json` (a JSON array, for example `["api"]`) and `"outcome": "needs_repos"` to `out/result.json`. The agent must ask before it changes code: the factory keeps no commits and no notes of this run.
+- The factory adds the paths to the repositories of the task, and runs the same step again with the same round. The step restarts one time for each pass of its phase. In a review and QA phase, only the step that asked runs again.
+- The restart is not a new round: the round counters and the limits do not change. The task state does not go to `failed`.
+- A second `needs_repos` of the restarted run sets the task to `failed`: `<step>: the agent asked again for repositories (<paths>) after a restart. Only one restart is permitted for each run.` After a retry by a person, the step can restart one time again.
+- A wrong request fails the run with an error: the role cannot ask, `withSelection` is `all`, `out/repos.json` is missing or is not a JSON array of strings, a name is not a `path` of a `with` repository (the error lists the correct paths), or each name is already in the run.
+- If another step of the same phase fails at the same time, the phase fails. The factory still adds the repositories, so that a retry gets them.
+
 ### Open questions
 
 The spec agent writes the open questions of each spec version to `/work/out/questions.json`. Each question has 2 to 5 options and one recommended option. The spec text follows the recommended options. The dashboard shows the questions above the spec in all modes.

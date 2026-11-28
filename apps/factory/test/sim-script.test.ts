@@ -15,6 +15,13 @@ function script(text: string): SimScript {
 }
 const block = (...lines: string[]) => `\`\`\`sim\n${lines.join('\n')}\n\`\`\``;
 
+describe('needs_repos', () => {
+  it('is accepted in a block and as the marker sim:needsrepos', () => {
+    expect(script(block('code: [needs_repos, ok]')).code).toEqual(['needs_repos', 'ok']);
+    expect(script('sim:needsrepos').code).toEqual(['needs_repos', 'ok']);
+  });
+});
+
 describe('parseSimScript', () => {
   it('gives the defaults for a text with no block and no marker (R1, R4)', () => {
     const s = script('Nothing here. sim: text. sim:foo');

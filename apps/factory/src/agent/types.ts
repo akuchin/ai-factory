@@ -27,6 +27,7 @@ export interface RepositoryInput {
   gitAuthor: { name: string; email: string };
   commitMessage?: { pattern: string; flags: string; prefix: string } | null;
   with: WithCheckoutInput[];
+  missingWith?: { repo: string; path: string; description: string | null }[];
 }
 
 export interface WithCheckoutInput {
@@ -111,6 +112,7 @@ export interface AgentResult {
   triage?: TriageResult;
   plan?: EpicPlan;
   repos?: string[] | null;
+  neededRepos?: string[];
 }
 
 export function failedResult(

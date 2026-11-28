@@ -2,7 +2,14 @@ import { type ModelTier, type Usage, ZERO_USAGE } from '@ai-factory/shared';
 import { execWithTimeout } from '../runner/exec-with-timeout';
 import type { FileBundle } from '../runner/types';
 import { AbortError } from '../util';
-import { collectBundles, readDeclared, readReplies, ROLE_CONTRACTS } from './contract';
+import {
+  collectBundles,
+  readDeclared,
+  readReplies,
+  REPO_ASKING_ROLES,
+  type RoleRead,
+  ROLE_CONTRACTS,
+} from './contract';
 import { firstCredential } from './first-credential';
 import { agentInputs, EXECUTABLE_INPUTS, inputBundle, secretsInstallScript, secretsRemoveScript } from './inputs';
 import { decideOutcome } from './outcome';
@@ -171,6 +178,11 @@ export abstract class ContainerAgent implements Agent {
       mergeBase: withRoleFields(input).mergeBase ?? false,
       commitPrefix: repo.commitMessage?.prefix ?? '',
       selectsRepos: input.withSelection === 'spec' && writesSpec(input.step.role),
+      asksRepos:
+        input.withSelection === 'spec' &&
+        REPO_ASKING_ROLES.includes(input.step.role) &&
+        (repo.missingWith ?? []).length > 0,
+      missingWith: (repo.missingWith ?? []).map((w) => ({ ...w })),
       with: repo.with.map((w) => ({
         repo: w.repo,
         path: w.path,
@@ -318,12 +330,15 @@ export abstract class ContainerAgent implements Agent {
     }
 
     const declared = readDeclared(out, emit);
-    const read = ROLE_CONTRACTS[role].read(out, {
-      emit,
-      maxStories: this.maxStories(),
-      withPaths: session.repo.with.map((w) => w.path),
-      withSelection: input.withSelection,
-    });
+    const asksRepos = declared?.outcome === 'needs_repos';
+    const read: RoleRead = asksRepos
+      ? { ok: true }
+      : ROLE_CONTRACTS[role].read(out, {
+          emit,
+          maxStories: this.maxStories(),
+          withPaths: session.repo.with.map((w) => w.path),
+          withSelection: input.withSelection,
+        });
     if (!read.ok) return fail(read.error);
     const { findings = [] as Finding[], plan, triage, repos } = read;
     const replies =

@@ -72,6 +72,7 @@ export interface WithPrDto {
 }
 
 export interface RunDto {
+  neededRepos: string[] | null;
   id: string;
   taskId: number;
   step: string;
