@@ -22,7 +22,7 @@ import { fixStory, fixStoryKey, isFollowUpStory, mergeDefaultText, syncStory } f
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { errorMessage, log } from '../util';
-import { type Deps, forTask, repoOf, requireTask, taskSettings, taskSpecPath, taskUrl } from './deps';
+import { type Deps, commitsSpec, forTask, repoOf, requireTask, taskSettings, taskSpecPath, taskUrl } from './deps';
 import { answerReviews } from './pull-request';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 import { publishStatus } from './status';
@@ -85,17 +85,18 @@ export async function startEpic(
       else await mirror.createBranch(t.settings.repo, branch, originRef(defaultBranch));
       let head = remote ?? (await mirror.tip(t.settings.repo, branch)) ?? '';
       if (t.key === null) {
-        head = await mirror.commitFile(repo.repo, {
-          branch,
-          baseRef: originRef(defaultBranch),
-          path,
-          content: spec.content.endsWith('\n') ? spec.content : `${spec.content}\n`,
-          message: withPrefix(
-            `Add the approved plan v${input.version} of the epic ${issueLabel(task, false)}\n\nEpic page: ${taskUrl(config, task.id)}`,
-            task.commitMessage,
-          ),
-          author: taskSettings(deps, task).gitAuthor,
-        });
+        if (commitsSpec(task, pipeline))
+          head = await mirror.commitFile(repo.repo, {
+            branch,
+            baseRef: originRef(defaultBranch),
+            path,
+            content: spec.content.endsWith('\n') ? spec.content : `${spec.content}\n`,
+            message: withPrefix(
+              `Add the approved plan v${input.version} of the epic ${issueLabel(task, false)}\n\nEpic page: ${taskUrl(config, task.id)}`,
+              task.commitMessage,
+            ),
+            author: taskSettings(deps, task).gitAuthor,
+          });
         await store.setTaskBranch(task.id, branch, head);
         await store.setApprovedSpec(task.id, input.version, path, head, 'person', input.user ?? null);
       } else {

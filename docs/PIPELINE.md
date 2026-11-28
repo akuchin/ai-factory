@@ -85,6 +85,7 @@ repositories:
 | `specApproval` | `manual`, `auto`, `questions` | `manual` | `manual`: a person approves each spec in the dashboard. `auto`: the factory continues with no review. `questions`: the factory approves a spec with no open questions. See [Open questions](#open-questions). |
 | `questionTimeoutMinutes` | An integer from 0 to 10080 | `180` | Only for `questions`. The time that the factory waits for the answers. After this time, it takes the recommended options. `0`: wait with no limit. |
 | `specPath` | A relative path | `docs/specs/{issue}-{slug}.md` | The path of the spec file in the repository. See [specPath](#specpath). |
+| `commitSpec` | `true`, `false` | `true` | `false`: the factory commits no spec file and no epic plan file, for each kind of task. The spec stays in the factory database and on the task page, and the agents get it as `in/spec.md`. The PR shows the spec version and the task page link. A task that started before this setting has `true`. |
 | `maxFixRounds` | An integer from 0 to 10 | `3` | The maximum number of fix rounds. A fix round is one more code run after a blocking finding. See [Round limits](#round-limits). |
 | `maxSpecChanges` | An integer from 0 to 10 | `3` | The maximum number of spec changes after the code agent reports a blocking problem in the spec. After the last change, only **Continue** or **Cancel** is possible. |
 | `maxPrRounds` | An integer from 0 to 10 | `3` | The maximum number of PR rounds. A PR round starts after a "Request changes" review of the PR. See [PR rounds](#pr-rounds). |
@@ -211,9 +212,9 @@ An epic starts from the split run of a task with the label `factory` (`epic.auto
 | `epic.maxConflictRounds` | An integer from 0 to 5 | `2` | The code runs that merge the epic branch into a story branch: a conflict of the sync before the merge and a conflict at the merge. The count is for the whole story. After the last one, the story fails. **Retry** gives one more round. A round with no new commit has no review and QA: the factory tries the merge again at once. |
 | `epic.storyPr` | `on_problem`, `always` | `on_problem` | `on_problem`: a story has no PR. The factory merges the story branch into the epic branch with one squash commit and does not push the story branch. Only a story with open blocking findings gets a PR to the epic branch and waits for a person. `always`: each story has a PR, and the factory merges it. |
 | `epic.autoSplit` | `true`, `false` | `true` | `true`: a task with the label `factory` first runs the step `plan`. One story: the task continues as usual, and the plan is not saved. More stories: the task becomes an epic, and its plan goes to the review. |
-| `epic.commitStorySpecs` | `true`, `false` | `false` | `false`: only the plan of the epic goes to the repository. The spec of a story stays in the factory database and on the task page, and the agents get it as `in/spec.md`. `true`: the factory also commits the spec of each story to its story branch. A usual task always commits its spec. A task that started before this setting has `true`. |
+| `epic.commitStorySpecs` | `true`, `false` | `false` | `false`: only the plan of the epic goes to the repository. The spec of a story stays in the factory database and on the task page, and the agents get it as `in/spec.md`. `true`: the factory also commits the spec of each story to its story branch. `commitSpec: false` turns off all spec commits, also with `true` here. A task that started before this setting has `true`. |
 
-- With the default settings, the only spec file that an epic puts in the repository is its plan. See `epic.commitStorySpecs`.
+- With the default settings, the only spec file that an epic puts in the repository is its plan. See `epic.commitStorySpecs`. With `commitSpec: false`, an epic puts no spec file and no plan file in the repository: the epic branch starts at the tip of the default branch.
 - The factory merges a story into the epic branch when the check passes and the review and the QA have no blocking finding.
 - After the merge of the final PR, the factory deletes the epic branch and each story branch that it pushed.
 - Before each new group of stories, the factory merges the default branch into the epic branch. A conflict stops the epic until a person decides.
@@ -335,6 +336,7 @@ A secret file that the factory cannot read, or a variable that is not set, fails
 version: 1
 specApproval: manual            # manual: a person approves each spec. auto: no review.
 specPath: docs/specs/{issue}-{slug}.md
+commitSpec: true                # false: no spec and no plan file in the repository
 maxFixRounds: 3                 # code runs after blocking findings
 maxSpecChanges: 3
 maxPrRounds: 3                  # rounds after a "Request changes" review of the PR

@@ -1903,6 +1903,20 @@ Decision: `epic.commitStorySpecs`, default `false`. A person approves the plan, 
 - A saved pipeline with no value acts as `true`: `resolvePipeline()` sets it, and `LEGACY_PIPELINE` does not change. Reason: a task from before the setting committed each story spec, and a replay must not change.
 - A story branch has no commit before its first code run.
 
+### Spec commit switch
+
+Date: 2026-11-28. Status: implemented. Source: issue #127.
+
+The problem: some teams do not want the spec of a usual task and the plan of an epic in their repository. The spec is already in the factory database and on the task page.
+
+Decision: the pipeline setting `commitSpec`, default `true`. With `false`, the factory commits no spec file and no plan file for any kind of task, also a story with `epic.commitStorySpecs: true`.
+
+- `commitsSpec()` is the one check: it gives `true` for a `null` pipeline; else `commitSpec` and, for a story, `epic.commitStorySpecs`.
+- A usual task uses the path of a story: the branch is created at the base tip, with no commit.
+- `startEpic()` creates the epic branch at the tip of the default branch, pushes it, and records the tip as the approval SHA.
+- The PR shows the spec version and the task page link, with no file link.
+- A saved pipeline with no value acts as `true`: `resolvePipeline()` sets it, and `LEGACY_PIPELINE` does not change. Reason: a replay of an old task must not change.
+
 ### Epic branch
 
 - The branch is `factory/epic-<issue>`. The factory creates it after the plan approval. With `with` repositories, the branch exists in each repository that a story changes.

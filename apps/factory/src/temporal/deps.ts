@@ -146,7 +146,9 @@ export async function requireTask(store: Store, taskId: number): Promise<Task> {
 }
 
 export function commitsSpec(task: Pick<Task, 'kind'>, pipeline: Pipeline | null): boolean {
-  return task.kind !== 'story' || !pipeline || resolvePipeline(pipeline).epic.commitStorySpecs;
+  if (!pipeline) return true;
+  const resolved = resolvePipeline(pipeline);
+  return resolved.commitSpec && (task.kind !== 'story' || resolved.epic.commitStorySpecs);
 }
 
 export function taskSpecPath(

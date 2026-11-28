@@ -732,3 +732,9 @@ Date: 2026-11-27. Source: epic #121, story `jira-wiring`. The selected design is
 Date: 2026-11-28. Source: epic #125, story `epic-sync`. The selected design is in "One sync for a task, a story, and an epic" in `docs/DECISIONS.md`.
 
 - The GitHub merges API (`codeHost.mergeBranch()`) to merge the default branch into the epic branch. Not selected: it pushes before any check, so a broken merge goes to the epic branch. It is not atomic for the `with` repositories: one repository can merge and the next can have a conflict. It gives no list of conflict files. The mirror sync has none of these problems.
+
+## Spec commit switch
+Date: 2026-11-28. Source: issue #127. The selected design is in "Spec commit switch" in `docs/DECISIONS.md`.
+
+- `specCommit: file | pr | none`, with the spec in a collapsed block of the PR description. Not selected: the PR description has a size limit, and a large plan does not fit.
+- `specCommit: all | plans | none` in place of `epic.commitStorySpecs`. Not selected: the schema is strict, and old `factory.yaml` and `pipeline.yaml` files with `commitStorySpecs` would fail.

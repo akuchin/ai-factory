@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { areasOverlap, type EpicPlan, planGraph, planProblems, readyStories, storyWait } from '@ai-factory/shared';
+import { defaultPipeline } from './helpers/defaults';
+import type { Pipeline } from '@ai-factory/shared';
+import { commitsSpec } from '../src/temporal/deps';
 import { parsePlan } from '../src/agent/contract';
 import { epicPrBody } from '../src/temporal/epic';
 import { summarySection } from '../src/temporal/story';
@@ -16,6 +19,26 @@ const story = (key: string, dependsOn: string[] = [], areas: string[] = []) => (
 });
 const plan = (...stories: ReturnType<typeof story>[]): EpicPlan => ({ stories });
 const enc = new TextEncoder();
+
+describe('commitsSpec', () => {
+  const p = (commitSpec: boolean | undefined, commitStorySpecs: boolean) =>
+    ({ ...(defaultPipeline('simulated') as Pipeline), commitSpec, epic: { commitStorySpecs } }) as Pipeline;
+
+  it('CS1: gives true with no saved pipeline', () => {
+    expect(commitsSpec({ kind: 'epic' }, null)).toBe(true);
+  });
+
+  it.each(['task', 'epic', 'story'] as const)('CS2: commitSpec false gives false for %s', (kind) => {
+    expect(commitsSpec({ kind }, p(false, true))).toBe(false);
+  });
+
+  it.each([true, undefined])('CS3: commitSpec %s keeps the old result', (setting) => {
+    expect(commitsSpec({ kind: 'task' }, p(setting, false))).toBe(true);
+    expect(commitsSpec({ kind: 'epic' }, p(setting, false))).toBe(true);
+    expect(commitsSpec({ kind: 'story' }, p(setting, false))).toBe(false);
+    expect(commitsSpec({ kind: 'story' }, p(setting, true))).toBe(true);
+  });
+});
 
 describe('plan checks', () => {
   it('EP1: a correct plan has no problems', () => {

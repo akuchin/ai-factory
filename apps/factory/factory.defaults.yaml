@@ -300,6 +300,8 @@ pipeline:
   # "questions" mode: after this time with no answer, the factory takes the recommended options. 0: no limit.
   questionTimeoutMinutes: 180
   specPath: docs/specs/{issue}-{slug}.md
+  # false: the factory commits no spec and no plan file. The spec stays on the task page.
+  commitSpec: true
   maxFixRounds: 3
   maxSpecChanges: 3
   maxPrRounds: 3
