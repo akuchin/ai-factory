@@ -178,7 +178,10 @@ describe('the no-agent mode of a container agent', () => {
       branch: 'factory/1',
       branchTip: 'c'.repeat(40),
       gitAuthor: { name: 'T', email: 't@example.com' },
-      with: [],
+      with: [
+        { repo: 'o/api', path: 'api', bundle: new Uint8Array(), defaultBranch: 'main', baseSha: 'd', branchTip: null },
+        { repo: 'o/web', path: 'web', bundle: new Uint8Array(), defaultBranch: 'main', baseSha: 'e', branchTip: null },
+      ],
     };
     const input = agentInput({
       repository,
@@ -197,6 +200,7 @@ describe('the no-agent mode of a container agent', () => {
     const prepare = joined.findIndex((c) => c.includes('prepare-run.sh'));
     expect(prepare).toBeGreaterThanOrEqual(0);
     expect(envs[prepare]?.FACTORY_STEP).toBe('sync');
+    expect(envs[prepare]?.FACTORY_WITH).toBe('api web');
     expect(joined.some((c) => c.includes('finish.sh'))).toBe(false);
     expect(joined.some((c) => c.includes('prompt.md'))).toBe(false);
   });

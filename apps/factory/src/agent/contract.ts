@@ -6,6 +6,7 @@ import {
   RUN_OUTCOMES,
   type StepRole,
   TRIAGE_KINDS,
+  type WithSelection,
 } from '@ai-factory/shared';
 import { z } from 'zod';
 import type { TriageResult } from '../domain/pr';
@@ -74,29 +75,66 @@ const PlanFile = z.object({
       acceptance: z.array(z.string()).default([]),
       dependsOn: z.array(z.string()).default([]),
       areas: z.array(z.string()).default([]),
+      repos: z.array(z.string()).optional(),
     }),
   ),
 });
 
+const wrongRepos = (names: string[], withPaths: string[]) => names.filter((n) => !withPaths.includes(n));
+
+const unknownReposText = (names: string[], withPaths: string[]) =>
+  `${names.map((n) => `"${n}"`).join(', ')} ${names.length === 1 ? 'is' : 'are'} not a path of a "with" repository. The correct paths: ${withPaths.join(', ') || '(none)'}.`;
+
+export function parseRepos(
+  raw: Uint8Array | undefined,
+  withPaths: string[],
+): { ok: true; repos: string[] | null } | { ok: false; error: string } {
+  if (!raw) return { ok: true, repos: null };
+  const parsed = z.array(z.string()).safeParse(safeJson(dec.decode(raw)));
+  if (!parsed.success)
+    return { ok: false, error: 'out/repos.json is not correct: use a JSON array of "path" strings.' };
+  const wrong = wrongRepos(parsed.data, withPaths);
+  if (wrong.length) return { ok: false, error: `out/repos.json is not correct: ${unknownReposText(wrong, withPaths)}` };
+  return { ok: true, repos: [...new Set(parsed.data)] };
+}
+
 export function parsePlan(
   raw: Uint8Array | undefined,
   maxStories: number,
+  withPaths: string[] | null = null,
 ): { ok: true; plan: z.infer<typeof PlanFile> } | { ok: false; error: string } {
   if (!raw) return { ok: false, error: 'The agent did not write out/plan.json.' };
   const parsed = PlanFile.safeParse(safeJson(dec.decode(raw)));
   if (!parsed.success) return { ok: false, error: `out/plan.json is not correct: ${z.prettifyError(parsed.error)}` };
   const problems = planProblems(parsed.data, maxStories);
   if (problems.length) return { ok: false, error: `out/plan.json is not correct: ${problems.join(' ')}` };
+  if (withPaths) {
+    for (const s of parsed.data.stories) {
+      const wrong = wrongRepos(s.repos ?? [], withPaths);
+      if (wrong.length)
+        return {
+          ok: false,
+          error: `out/plan.json is not correct: the story "${s.key}": ${unknownReposText(wrong, withPaths)}`,
+        };
+    }
+  }
   return { ok: true, plan: parsed.data };
 }
 
 type RoleRead =
-  | { ok: true; findings?: Finding[]; plan?: AgentResult['plan']; triage?: TriageResult }
+  | { ok: true; findings?: Finding[]; plan?: AgentResult['plan']; triage?: TriageResult; repos?: string[] | null }
   | { ok: false; error: string };
+
+export interface ReadContext {
+  emit: Emit;
+  maxStories: number;
+  withPaths: string[];
+  withSelection?: WithSelection;
+}
 
 interface RoleContract {
   outputs: string[];
-  read(out: FileBundle, c: { emit: Emit; maxStories: number }): RoleRead;
+  read(out: FileBundle, c: ReadContext): RoleRead;
 }
 
 const NOTHING: RoleRead = { ok: true };
@@ -115,8 +153,13 @@ function findingsContract(role: StepRole, outputs: string[]): RoleContract {
 
 export const ROLE_CONTRACTS: Record<StepRole, RoleContract> = {
   spec: {
-    outputs: ['result.json', 'spec.md', 'questions.json', 'replies.json', 'notes.md'],
-    read: (out) => (out['out/spec.md'] ? NOTHING : { ok: false, error: 'The agent did not write out/spec.md.' }),
+    outputs: ['result.json', 'spec.md', 'questions.json', 'replies.json', 'notes.md', 'repos.json'],
+    read(out, { withPaths, withSelection }) {
+      if (!out['out/spec.md']) return { ok: false, error: 'The agent did not write out/spec.md.' };
+      if (withSelection !== 'spec') return NOTHING;
+      const parsed = parseRepos(out['out/repos.json'], withPaths);
+      return parsed.ok ? { ok: true, repos: parsed.repos } : parsed;
+    },
   },
   code: { outputs: ['result.json', 'problem.md', 'notes.md', 'evidence.md', 'replies.json'], read: () => NOTHING },
   review: findingsContract('review', ['result.json', 'findings.json']),
@@ -133,9 +176,9 @@ export const ROLE_CONTRACTS: Record<StepRole, RoleContract> = {
   },
   plan: {
     outputs: ['result.json', 'plan.md', 'plan.json', 'replies.json', 'notes.md'],
-    read(out, { maxStories }) {
+    read(out, { maxStories, withPaths, withSelection }) {
       if (!out['out/plan.md']) return { ok: false, error: 'The agent did not write out/plan.md.' };
-      const parsed = parsePlan(out['out/plan.json'], maxStories);
+      const parsed = parsePlan(out['out/plan.json'], maxStories, withSelection === 'spec' ? withPaths : null);
       return parsed.ok ? { ok: true, plan: parsed.plan } : { ok: false, error: parsed.error };
     },
   },

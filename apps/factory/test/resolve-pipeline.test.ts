@@ -32,6 +32,12 @@ describe('resolvePipeline', () => {
     });
   });
 
+  it('sets withSelection to all when it is absent', () => {
+    const p = full();
+    expect(resolvePipeline({ ...p, withSelection: undefined }).withSelection).toBe('all');
+    expect(resolvePipeline({ ...p, withSelection: 'spec' }).withSelection).toBe('spec');
+  });
+
   it('sets commitSpec to true when it is absent and keeps false', () => {
     const p = full();
     expect(resolvePipeline({ ...p, commitSpec: undefined }).commitSpec).toBe(true);

@@ -174,6 +174,9 @@ environments: {}
 #     with:
 #       - your-org/edge-terraform
 #       - { repo: your-org/edge-workers, path: workers }
+#       # "description" tells the spec agent what the repository is for. No value: the GitHub description.
+#       # "always: true": each run gets this repository, also with pipeline.withSelection: spec.
+#       - { repo: your-org/edge-shared, description: Shared Terraform modules, always: true }
 #     # The pipeline of this repository: the same keys as "pipeline" below.
 #     # .ai-factory/pipeline.yaml of the repository can change them again.
 #     pipeline:
@@ -302,6 +305,8 @@ pipeline:
   specPath: docs/specs/{issue}-{slug}.md
   # false: the factory commits no spec and no plan file. The spec stays on the task page.
   commitSpec: true
+  # all: each run gets all "with" repositories. spec: the spec agent selects them and a person can change the list.
+  withSelection: all
   maxFixRounds: 3
   maxSpecChanges: 3
   maxPrRounds: 3

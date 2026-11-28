@@ -1,4 +1,10 @@
-import { MODEL_TIERS, PR_CONFLICT_MODES, SPEC_APPROVAL_MODES, STORY_PR_MODES } from '@ai-factory/shared';
+import {
+  MODEL_TIERS,
+  PR_CONFLICT_MODES,
+  SPEC_APPROVAL_MODES,
+  STORY_PR_MODES,
+  WITH_SELECTIONS,
+} from '@ai-factory/shared';
 import { z } from 'zod';
 import { isReservedTopDir, SecretName } from '../names';
 
@@ -64,6 +70,7 @@ const Settings = z.object({
     .refine((p) => !p.startsWith('/') && !p.split('/').includes('..'), 'use a relative path in the repository')
     .refine((p) => !isReservedTopDir(p), 'the agents must not change this folder'),
   commitSpec: z.boolean(),
+  withSelection: z.enum(WITH_SELECTIONS),
   maxFixRounds: z.number().int().min(0).max(10),
   maxSpecChanges: z.number().int().min(0).max(10),
   maxPrRounds: z.number().int().min(0).max(10),

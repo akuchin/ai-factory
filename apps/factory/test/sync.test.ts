@@ -120,6 +120,7 @@ describe('syncTaskBranch', () => {
     expect(git(e.mirrorPath, 'rev-list', '--parents', '-n', '1', merged).split(' ').slice(1)).toEqual([tip, base]);
     expect(checks).toHaveLength(1);
     expect(checks[0]?.env.FACTORY_STEP).toBe('sync');
+    expect(checks[0]?.env.FACTORY_WITH).toBe('');
     expect(r.tips).toEqual({ 'test/demo': merged });
     expect(agent.runs).toBe(0);
     expect(agent.inputs).toHaveLength(1);

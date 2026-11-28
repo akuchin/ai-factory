@@ -92,7 +92,8 @@ export const api = {
   removeComment: (id: number, commentId: number) => request<OkDto>('DELETE', `/api/tasks/${id}/comments/${commentId}`),
   resolveComment: (id: number, commentId: number) =>
     request<OkDto>('POST', `/api/tasks/${id}/comments/${commentId}/resolve`),
-  approveSpec: (id: number, version: number) => request<OkDto>('POST', `/api/tasks/${id}/spec/approve`, { version }),
+  approveSpec: (id: number, version: number, repos?: string[]) =>
+    request<OkDto>('POST', `/api/tasks/${id}/spec/approve`, repos ? { version, repos } : { version }),
   answerQuestions: (id: number, body: AnswerQuestionsRequest) =>
     request<OkDto & { approved: boolean }>('POST', `/api/tasks/${id}/spec/answers`, body),
   specTranslation: (id: number, version: number, lang: string) =>

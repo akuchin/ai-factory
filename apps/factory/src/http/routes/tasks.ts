@@ -7,6 +7,7 @@ import {
   type TaskDetailDto,
   type TaskState,
   type TaskStateDto,
+  resolvePipeline,
 } from '@ai-factory/shared';
 import { NONE_USER } from '../access';
 import { toTaskDto } from '../dto';
@@ -86,6 +87,13 @@ function registerReads(
         if (identity) return sameUser(user, identity);
         return !oidc && author === NONE_USER.name;
       };
+      const { withRepos: selectedRepos, ...extraRest } = extra;
+      const choices = (holder.current().repositories.find((r) => r.repo === task.repo)?.with ?? []).map((w) => ({
+        repo: w.repo,
+        path: w.path,
+        always: w.always,
+        hasBranch: withRepos.some((x) => x.repo === w.repo),
+      }));
       const detail: TaskDetailDto = {
         ...toTaskDto(task),
         withRepos,
@@ -96,7 +104,10 @@ function registerReads(
         translationLangs: repoLanguages(holder.current(), task.repo),
         comments: comments.map(({ identity, ...c }) => ({ ...c, mine: isMine(identity, c.author) })),
         problems,
-        ...extra,
+        ...extraRest,
+        withSelection: extra.pipeline ? resolvePipeline(extra.pipeline).withSelection : 'all',
+        withChoices: choices,
+        selectedRepos,
         prReviews,
         prRounds,
         epic,

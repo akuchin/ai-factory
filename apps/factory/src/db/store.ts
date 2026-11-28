@@ -65,6 +65,7 @@ export class Store {
   countTasks: TaskRepository['countTasks'] = (...a) => this.tasks.countTasks(...a);
   getTask: TaskRepository['getTask'] = (...a) => this.tasks.getTask(...a);
   setTaskPipeline: TaskRepository['setTaskPipeline'] = (...a) => this.tasks.setTaskPipeline(...a);
+  setTaskWithRepos: TaskRepository['setTaskWithRepos'] = (...a) => this.tasks.setTaskWithRepos(...a);
   getTaskExtra: TaskRepository['getTaskExtra'] = (...a) => this.tasks.getTaskExtra(...a);
   lastIssueBody: TaskRepository['lastIssueBody'] = (...a) => this.tasks.lastIssueBody(...a);
   setStatusLabel: TaskRepository['setStatusLabel'] = (...a) => this.tasks.setStatusLabel(...a);

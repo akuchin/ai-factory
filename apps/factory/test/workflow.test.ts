@@ -51,7 +51,7 @@ type Signal =
   | 'retry'
   | 'cancel'
   | 'requestChanges'
-  | { approve: number; user?: { providerId: string; sub: string; name: string } }
+  | { approve: number; user?: { providerId: string; sub: string; name: string }; repos?: string[] }
   | { resolve: 'change_spec' | 'continue'; instruction?: string }
   | { pr: PrEvent }
   | { conflict: 'person' | 'poller' };
@@ -90,6 +90,7 @@ async function runWorkflow(
   const translated: number[] = [];
   const approvals: (string | null)[] = [];
   const users: unknown[] = [];
+  const repoLists: unknown[] = [];
   let accepts = 0;
   const decisions: { action: string; instruction: string | null; specChanges: number }[] = [];
   const taskQueue = `test-${Math.random().toString(36).slice(2)}`;
@@ -162,6 +163,7 @@ async function runWorkflow(
       },
       async commitSpec(i: { version: number; by?: string; user?: unknown }) {
         users.push(i.user ?? null);
+        repoLists.push((i as { repos?: string[] }).repos ?? null);
         commits.push(i.version);
         approvals.push(i.by ?? null);
         return { path: 'docs/specs/1-t.md', sha: 'abc' };
@@ -254,7 +256,8 @@ async function runWorkflow(
           if (s === 'retry') return handle.signal(retrySignal);
           if (s === 'cancel') return handle.signal(cancelSignal);
           if (s === 'requestChanges') return handle.signal(requestChangesSignal);
-          if ('approve' in s) return handle.signal(approveSpecSignal, { version: s.approve, user: s.user });
+          if ('approve' in s)
+            return handle.signal(approveSpecSignal, { version: s.approve, user: s.user, repos: s.repos });
           if ('pr' in s) return handle.signal(prEventSignal, s.pr);
           if ('conflict' in s) return handle.signal(resolveConflictSignal, { source: s.conflict });
           return handle.signal(resolveProblemSignal, { action: s.resolve, instruction: s.instruction ?? null });
@@ -294,6 +297,7 @@ async function runWorkflow(
     approvals,
     translated,
     users,
+    repoLists,
     accepts,
     prCalls,
     prRounds,
@@ -519,6 +523,19 @@ describe('spec review', () => {
     );
     expect(none.users).toEqual([null]);
     expect((await runWorkflow({})).users).toEqual([null]);
+  });
+
+  it('gives the repositories of a manual approval to commitSpec, and none for an automatic approval', async () => {
+    const given = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await signal({ approve: 1, repos: ['api'] });
+      },
+      manual,
+    );
+    expect(given.repoLists).toEqual([['api']]);
+    expect((await runWorkflow({})).repoLists).toEqual([null]);
   });
 
   it('starts one automatic run for a Mermaid error', async () => {

@@ -103,6 +103,7 @@ export function createRuntime(taskId: number) {
     cancelRequested: false,
     approved: null as number | null,
     approvedUser: null as ApprovalUser | null,
+    approvedRepos: null as string[] | null,
     reviewVersion: null as number | null,
     changesRequested: false,
     running: null as CancellationScope | null,
@@ -125,11 +126,12 @@ export function createRuntime(taskId: number) {
     rt.cancelRequested = true;
     rt.running?.cancel();
   });
-  setHandler(approveSpecSignal, ({ version, user }) => {
+  setHandler(approveSpecSignal, ({ version, user, repos }) => {
     // why: The workflow ignores an approval of another version, for example from a page that was open during a revision.
     if (rt.current.state === 'spec_review' && version === rt.reviewVersion) {
       rt.approved = version;
       rt.approvedUser = user ?? null;
+      rt.approvedRepos = repos ?? null;
     }
   });
   setHandler(requestChangesSignal, () => {

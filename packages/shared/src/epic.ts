@@ -7,6 +7,7 @@ export interface EpicStory {
   acceptance: string[];
   dependsOn: string[];
   areas: string[];
+  repos?: string[];
 }
 
 export interface EpicPlan {

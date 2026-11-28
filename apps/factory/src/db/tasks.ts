@@ -351,9 +351,18 @@ export class TaskRepository {
     await this.changes.notify('tasks');
   }
 
+  async setTaskWithRepos(taskId: number, repos: string[] | null): Promise<void> {
+    await this.pool.query('update tasks set with_repos = $2, updated_at = now() where id = $1', [
+      taskId,
+      repos ? JSON.stringify(repos) : null,
+    ]);
+    await this.changes.notify('tasks');
+  }
+
   async getTaskExtra(taskId: number): Promise<{
     pipeline: Pipeline | null;
     specChanges: number;
+    withRepos: string[] | null;
     approvedSpec: {
       version: number;
       path: string;
@@ -365,13 +374,14 @@ export class TaskRepository {
     const { rows } = await this.pool.query<{
       pipeline: Pipeline | null;
       spec_changes: number;
+      with_repos: string[] | null;
       approved_spec_version: number | null;
       approved_spec_path: string | null;
       approved_spec_sha: string | null;
       approved_spec_by: SpecApprovalKind | null;
       approved_spec_user_name: string | null;
     }>(
-      `select pipeline, spec_changes, approved_spec_version, approved_spec_path, approved_spec_sha, approved_spec_by,
+      `select pipeline, spec_changes, with_repos, approved_spec_version, approved_spec_path, approved_spec_sha, approved_spec_by,
          approved_spec_user_name
        from tasks where id = $1`,
       [taskId],
@@ -380,6 +390,7 @@ export class TaskRepository {
     return {
       pipeline: r?.pipeline ?? null,
       specChanges: r?.spec_changes ?? 0,
+      withRepos: r?.with_repos ?? null,
       approvedSpec:
         r?.approved_spec_version != null && r.approved_spec_path != null && r.approved_spec_sha != null
           ? {

@@ -279,6 +279,8 @@ repositories:
       - repo: your-org/edge-sandboxes
         path: edge-sandboxes            # optional: the folder in /work/repo. Default: the repository name
         tokenEnv: SANDBOXES_GITHUB_TOKEN         # optional: app or tokenEnv. Default: the access of the main repository
+        description: Sandboxes for tests         # optional: tells the spec agent what it is for. Default: the GitHub description
+        always: true                             # optional: each run gets it, also with pipeline.withSelection: spec
 ```
 
 - Each repository in `with` is a separate Git checkout in `/work/repo/<path>`, on the same task branch `factory/<issue>`.

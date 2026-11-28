@@ -4,6 +4,7 @@ import {
   type ApprovalUser,
   issueLabel,
   type Pipeline,
+  resolvePipeline,
   shortSha,
   type SpecApprovalKind,
   type SpecProblemAction,
@@ -82,7 +83,13 @@ export async function refreshScripts(
 
 export async function commitSpec(
   deps: Deps,
-  input: { taskId: number; version: number; by?: SpecApprovalKind; user?: ApprovalUser | null },
+  input: {
+    taskId: number;
+    version: number;
+    by?: SpecApprovalKind;
+    user?: ApprovalUser | null;
+    repos?: string[] | null;
+  },
 ): Promise<{ path: string; sha: string }> {
   const { config, store, mirror, agents } = deps;
   const by = input.by ?? null;
@@ -93,6 +100,10 @@ export async function commitSpec(
     throw ApplicationFailure.nonRetryable(`Spec v${input.version} is not the last version (v${latest?.version ?? 0}).`);
   }
   const { pipeline } = await store.getTaskExtra(task.id);
+  const selecting = pipeline !== null && resolvePipeline(pipeline).withSelection === 'spec';
+  const agentRepos = selecting ? ((await store.getSpecVersion(task.id, input.version))?.repos ?? null) : null;
+  const approvedRepos = selecting ? (input.repos ?? agentRepos ?? task.story?.repos ?? null) : null;
+  if (selecting) await store.setTaskWithRepos(task.id, approvedRepos);
   const path = taskSpecPath(config, task, pipeline, task.kind === 'epic' ? 'epic' : '');
   const codeAgent = agents[pipeline?.code.agent ?? agentFor(config, repoOf(config, task.repo))];
   if (!codeAgent || !agentTraits(codeAgent).usesRepository) {

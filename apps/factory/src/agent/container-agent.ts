@@ -170,7 +170,13 @@ export abstract class ContainerAgent implements Agent {
       splitCheck: withRoleFields(input).splitCheck ?? false,
       mergeBase: withRoleFields(input).mergeBase ?? false,
       commitPrefix: repo.commitMessage?.prefix ?? '',
-      with: repo.with.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
+      selectsRepos: input.withSelection === 'spec' && writesSpec(input.step.role),
+      with: repo.with.map((w) => ({
+        repo: w.repo,
+        path: w.path,
+        defaultBranch: w.defaultBranch,
+        description: w.description ?? null,
+      })),
     });
     emit('factory', { type: 'log', level: 'info', text: `Prompt (${templates.join(', ')}):\n${prompt}` });
     files['in/prompt.md'] = enc.encode(prompt);
@@ -238,6 +244,7 @@ export abstract class ContainerAgent implements Agent {
           FACTORY_BRANCH: repo.branch,
           FACTORY_ROUND: String(input.round),
           FACTORY_STEP: stepName,
+          FACTORY_WITH: repo.with.map((w) => w.path).join(' '),
         },
       },
     );
@@ -311,9 +318,14 @@ export abstract class ContainerAgent implements Agent {
     }
 
     const declared = readDeclared(out, emit);
-    const read = ROLE_CONTRACTS[role].read(out, { emit, maxStories: this.maxStories() });
+    const read = ROLE_CONTRACTS[role].read(out, {
+      emit,
+      maxStories: this.maxStories(),
+      withPaths: session.repo.with.map((w) => w.path),
+      withSelection: input.withSelection,
+    });
     if (!read.ok) return fail(read.error);
-    const { findings = [] as Finding[], plan, triage } = read;
+    const { findings = [] as Finding[], plan, triage, repos } = read;
     const replies =
       (writesSpec(role) && withRoleFields(input).comments?.length) ||
       (role === 'code' && withRoleFields(input).prReview?.comments.length)
@@ -340,6 +352,7 @@ export abstract class ContainerAgent implements Agent {
       replies,
       ...(triage ? { triage } : {}),
       ...(plan ? { plan } : {}),
+      ...(repos !== undefined ? { repos } : {}),
     };
   }
 }

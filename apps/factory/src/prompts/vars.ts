@@ -11,7 +11,8 @@ export interface PromptContext {
   secrets?: string[];
   instructions?: string;
   extraInstructions?: string;
-  with?: { repo: string; path: string; defaultBranch: string }[];
+  with?: { repo: string; path: string; defaultBranch: string; description?: string | null }[];
+  selectsRepos?: boolean;
   splitCheck?: boolean;
   mergeBase?: boolean;
   commitPrefix?: string;
@@ -21,6 +22,7 @@ const WithRepo = z.object({
   repo: z.string().describe('The repository, for example acme/api.'),
   path: z.string().describe('The folder of the checkout in /work/repo.'),
   defaultBranch: z.string().describe('The base branch of this repository, without "origin/".'),
+  description: z.string().describe('What the repository is for. Empty if it has no description.'),
 });
 
 export const PromptVars = z.strictObject({
@@ -44,6 +46,9 @@ export const PromptVars = z.strictObject({
   secretList: z
     .string()
     .describe('The paths and the variable names of the project secrets, separated by ", ". Never the values.'),
+  selectsRepos: z
+    .boolean()
+    .describe('Spec step and plan step with withSelection "spec": the agent writes out/repos.json.'),
   hasWith: z.boolean().describe('The task has more repositories.'),
   isSplitCheck: z
     .boolean()
@@ -56,7 +61,9 @@ export const PromptVars = z.strictObject({
   commitPrefix: z
     .string()
     .describe('The task prefix that each commit message must start with. Empty if the repository has no pattern.'),
-  with: z.array(WithRepo).describe('The more repositories of the task. Each item has repo, path, and defaultBranch.'),
+  with: z
+    .array(WithRepo)
+    .describe('The more repositories of the task. Each item has repo, path, defaultBranch, and description.'),
 });
 export type PromptVars = z.infer<typeof PromptVars>;
 
@@ -79,11 +86,17 @@ export function toVars(c: PromptContext): PromptVars {
     hasSpecBase: c.specBase !== null,
     specBaseShort: c.specBase ? c.specBase.old.slice(0, 12) : '',
     secretList: (c.secrets ?? []).join(', '),
+    selectsRepos: c.selectsRepos ?? false,
     hasWith: withRepos.length > 0,
     isSplitCheck: c.splitCheck ?? false,
     isMergeRound: c.mergeBase ?? false,
     commitPrefix: c.commitPrefix ?? '',
-    with: withRepos.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
+    with: withRepos.map((w) => ({
+      repo: w.repo,
+      path: w.path,
+      defaultBranch: w.defaultBranch,
+      description: w.description ?? '',
+    })),
   });
 }
 

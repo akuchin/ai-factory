@@ -212,6 +212,7 @@ describe('Store public methods', () => {
     'countTasks',
     'getTask',
     'setTaskPipeline',
+    'setTaskWithRepos',
     'getTaskExtra',
     'lastIssueBody',
     'setStatusLabel',

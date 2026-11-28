@@ -67,9 +67,23 @@ const RepoJira = z
   })
   .strict();
 const WithRepo = z.union([
-  RepoName.transform((repo) => ({ repo, path: undefined, tokenEnv: undefined, app: undefined })),
+  RepoName.transform((repo) => ({
+    repo,
+    path: undefined,
+    tokenEnv: undefined,
+    app: undefined,
+    description: undefined,
+    always: undefined,
+  })),
   z
-    .object({ repo: RepoName, path: WithPath.optional(), tokenEnv: EnvName.optional(), app: AppName.optional() })
+    .object({
+      repo: RepoName,
+      path: WithPath.optional(),
+      tokenEnv: EnvName.optional(),
+      app: AppName.optional(),
+      description: z.string().min(1).optional(),
+      always: z.boolean().optional(),
+    })
     .strict(),
 ]);
 
@@ -251,6 +265,8 @@ export type FileConfig = z.infer<typeof FileSchema>;
 export interface WithRepoConfig {
   repo: string;
   path: string;
+  description: string | null;
+  always: boolean;
   auth: GitHubAuth;
 }
 

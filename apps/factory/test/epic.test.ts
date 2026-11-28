@@ -118,6 +118,22 @@ describe('plan file', () => {
   });
 });
 
+describe('plan file repos', () => {
+  const withRepos = (repos: string[]) => enc.encode(JSON.stringify({ stories: [{ key: 'a', title: 'A', repos }] }));
+
+  it('keeps correct repos and refuses an unknown name', () => {
+    expect(parsePlan(withRepos(['api']), 30, ['api', 'web']).ok).toBe(true);
+    const bad = parsePlan(withRepos(['db']), 30, ['api', 'web']);
+    expect(bad.ok ? '' : bad.error).toMatch(
+      /story "a": "db" is not a path of a "with" repository. The correct paths: api, web/,
+    );
+  });
+
+  it('ignores repos when the selection is off', () => {
+    expect(parsePlan(withRepos(['db']), 30, null).ok).toBe(true);
+  });
+});
+
 describe('epic texts', () => {
   it('ET1: the graph has a node for each story, an edge for each dependency, and the state classes', () => {
     const g = planGraph([{ ...story('a'), state: 'merged' }, { ...story('b', ['a']), state: 'coding' }, story('c')]);

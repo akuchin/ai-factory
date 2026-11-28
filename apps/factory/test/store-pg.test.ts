@@ -320,6 +320,20 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       });
     });
 
+    it('keeps the repository selection of a spec version and of a task', async () => {
+      const t = await newTask();
+      const run = await start(t.id);
+      await db.store.saveSpec(t.id, run, 'one');
+      await db.store.saveSpec(t.id, run, 'two', { repos: ['api'] });
+      expect((await db.store.getSpecVersion(t.id, 1))?.repos).toBeNull();
+      expect((await db.store.getSpecVersion(t.id, 2))?.repos).toEqual(['api']);
+      expect((await db.store.getTaskExtra(t.id)).withRepos).toBeNull();
+      await db.store.setTaskWithRepos(t.id, ['web']);
+      expect((await db.store.getTaskExtra(t.id)).withRepos).toEqual(['web']);
+      await db.store.setTaskWithRepos(t.id, null);
+      expect((await db.store.getTaskExtra(t.id)).withRepos).toBeNull();
+    });
+
     it('keeps the kind of the spec approval', async () => {
       const t = await newTask();
       await db.store.setApprovedSpec(t.id, 1, 'docs/specs/1.md', 'abc', 'no_questions');

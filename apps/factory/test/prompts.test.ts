@@ -263,6 +263,7 @@ describe('prompt templates', () => {
         round: 1,
         inputs: ['issue.md', 'spec.md', 'comments.json', 'check.sh', 'pr-review.json'],
         specBase: null,
+        selectsRepos: true,
       });
 
     for (const role of ['spec', 'code', 'review', 'qa', 'triage'] as const) {
@@ -289,6 +290,31 @@ describe('prompt templates', () => {
       }
       expect(read.size).toBeGreaterThan(5);
       expect([...read].filter((name) => !known.has(name))).toEqual([]);
+    });
+  });
+
+  describe('the repository selection', () => {
+    const repos = [
+      { repo: 'acme/api', path: 'api', defaultBranch: 'main', description: 'The REST API' },
+      { repo: 'acme/web', path: 'web', defaultBranch: 'main', description: null },
+    ];
+
+    it('asks for out/repos.json and shows the descriptions only with "spec"', () => {
+      for (const role of ['spec', 'plan'] as const) {
+        const on = render({ ...base, role, with: repos, selectsRepos: true });
+        expect(on).toContain(role === 'spec' ? '/work/out/repos.json' : '"repos": optional');
+        expect(on).toContain('/work/repo/api: acme/api. The base branch is origin/main. The REST API');
+        expect(on).toContain('/work/repo/web: acme/web. The base branch is origin/main.\n');
+        const off = render({ ...base, role, with: repos });
+        expect(off).not.toContain('repos.json');
+        expect(off).not.toContain('"repos"');
+      }
+    });
+
+    it('lists the repositories with no selection text for the "all" setting', () => {
+      const text = render({ ...base, role: 'spec', with: repos.map(({ description: _d, ...r }) => r) });
+      expect(text).toContain('/work/repo/api: acme/api. The base branch is origin/main.\n');
+      expect(text).not.toContain('repos.json');
     });
   });
 

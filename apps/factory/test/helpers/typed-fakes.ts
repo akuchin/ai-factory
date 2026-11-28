@@ -102,6 +102,7 @@ export function specVersionRow(o: Partial<SpecVersionDto> & { version: number })
     questions: [],
     answers: [],
     plan: null,
+    repos: null,
     ...o,
   };
 }

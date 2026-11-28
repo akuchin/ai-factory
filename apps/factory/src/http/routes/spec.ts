@@ -55,6 +55,15 @@ export function register(
       if (wrong) return sendResult(reply, wrong);
       const parsed = ApproveSpecBody.safeParse(req.body ?? {});
       if (!parsed.success) return badBody(reply, parsed.error);
+      const withPaths = (holder.current().repositories.find((r) => r.repo === task.repo)?.with ?? []).map(
+        (w) => w.path,
+      );
+      const unknown = (parsed.data.repos ?? []).filter((r) => !withPaths.includes(r));
+      if (unknown.length) {
+        return reply.code(400).send({
+          error: `Not a path of a "with" repository: ${unknown.join(', ')}. The correct paths: ${withPaths.join(', ') || '(none)'}.`,
+        });
+      }
       return sendResult(reply, await commands.approveSpec(task, parsed.data, approvalOf(req)));
     }),
   );

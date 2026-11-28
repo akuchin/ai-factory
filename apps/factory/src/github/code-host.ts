@@ -12,6 +12,7 @@ export interface CodeHost {
   pullRequestEnd(r: RepoSettings, number: number): Promise<PullRequestEnd>;
   listReviews(r: RepoSettings, number: number): Promise<PrReview[]>;
   reviewThreads(r: RepoSettings, number: number): Promise<ReviewThread[]>;
+  repositoryDescription(r: RepoSettings): Promise<string | null>;
   defaultBranchReader(r: RepoSettings): Promise<{ sha: string; read: (path: string) => Promise<string | null> }>;
 
   commentOnPullRequest(r: RepoSettings, number: number, body: string): Promise<void>;

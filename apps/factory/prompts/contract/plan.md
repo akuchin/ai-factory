@@ -1,6 +1,6 @@
 ---
 description: The contract of the plan step of an epic. The result files of the plan step.
-vars: [hasComments, hasSpecBase, specBaseShort, defaultBranch, isSplitCheck]
+vars: [hasComments, selectsRepos, hasSpecBase, specBaseShort, defaultBranch, isSplitCheck]
 ---
 {{#isSplitCheck}}
 This task is not an epic yet. First decide if it needs more than one pull request.
@@ -27,6 +27,11 @@ Output:
     Do not write a file where the story only adds a few lines: a module list (lib.rs, mod.rs, index.ts), a registry,
     a route table, a menu, a configuration file, or a shared document (CLAUDE.md, README.md). The factory merges the
     epic branch into a story PR with a conflict, so small common changes do not need an area.
+{{#selectsRepos}}
+  - "repos": optional. The `path` values of the more repositories that the story needs, for example ["api"].
+    The runs of the story get only these repositories, the repositories that are always in a run, and the repositories
+    that already have commits of the task. Write no key if the story needs all repositories.
+{{/selectsRepos}}
   The factory refuses a plan.json that is not correct. The plan.md and plan.json must tell the same stories.
 - In the "summary" of result.json, write one or two plain sentences: the number of stories and the order.
 {{#hasComments}}

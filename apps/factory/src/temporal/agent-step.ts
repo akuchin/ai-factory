@@ -2,7 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { type PipelineCheck, type PipelineStep, type ResolvedStep, resolveStep, ZERO_USAGE } from '@ai-factory/shared';
+import {
+  type PipelineCheck,
+  type PipelineStep,
+  type ResolvedStep,
+  resolveStep,
+  writesSpec,
+  ZERO_USAGE,
+} from '@ai-factory/shared';
 import {
   type Agent,
   type AgentContext,
@@ -139,6 +146,7 @@ async function executeInWorkspace(o: {
           branch: o.branch,
           round: agentInput.round,
           step: agentInput.step.name === SYNC_STEP ? SYNC_STEP : agentInput.step.role,
+          withPaths: (agentInput.repository?.with ?? []).map((w) => w.path),
           signal,
           emit,
         });
@@ -165,7 +173,17 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
   let baseSha: string | null = null;
   let attempt: Omit<RunAttempt, 'baseSha'> = { result: null, checkResult: null, error: null };
   try {
-    const repository = agentTraits(agent).usesRepository ? await prepareRepository(deps, repo, task, emit) : undefined;
+    const repository = agentTraits(agent).usesRepository
+      ? await prepareRepository(
+          deps,
+          repo,
+          task,
+          emit,
+          undefined,
+          undefined,
+          writesSpec(base.step.role) ? 'all' : 'selected',
+        )
+      : undefined;
     baseSha = repository?.baseSha ?? null;
     const secrets = loadSecrets(deps, repo, base.step, agent, emit);
     attempt = await withRunnerSlot(deps, ctx, run, control, async (runner, lease) => {
@@ -396,7 +414,7 @@ export async function runCheckOnly(
     };
     let attempt: Omit<RunAttempt, 'baseSha'> = { result: null, checkResult: null, error: null };
     try {
-      const repository = await prepareRepository(deps, repo, task, emit, input.bases, input.branch);
+      const repository = await prepareRepository(deps, repo, task, emit, input.bases, input.branch, 'selected');
       const secrets = loadSecrets(deps, repo, step, agent, emit);
       const stored = (await store.getTaskExtra(taskId)).pipeline;
       const prepare = stored?.prepare ?? null;

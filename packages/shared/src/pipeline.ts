@@ -40,6 +40,7 @@ export interface Pipeline {
   questionTimeoutMinutes?: number;
   specPath: string;
   commitSpec?: boolean;
+  withSelection?: WithSelection;
   maxSpecChanges: number;
   maxPrRounds?: number;
   prClosedDays?: number;
@@ -58,6 +59,9 @@ export interface EpicSettings {
   autoSplit: boolean;
   commitStorySpecs: boolean;
 }
+
+export const WITH_SELECTIONS = ['all', 'spec'] as const;
+export type WithSelection = (typeof WITH_SELECTIONS)[number];
 
 export const PR_CONFLICT_MODES = ['button', 'auto'] as const;
 type PrConflictMode = (typeof PR_CONFLICT_MODES)[number];
@@ -114,6 +118,7 @@ export interface ResolvedPipeline
     | 'prClosedDays'
     | 'maxConflictRounds'
     | 'commitSpec'
+    | 'withSelection'
   > {
   spec: ResolvedStep;
   code: ResolvedStep;
@@ -126,6 +131,7 @@ export interface ResolvedPipeline
   prClosedDays: number;
   maxConflictRounds: number;
   commitSpec: boolean;
+  withSelection: WithSelection;
 }
 
 export const resolveStep = (s: PipelineStep): ResolvedStep => ({ ...s, model: s.model ?? LEGACY_PIPELINE.model });
@@ -148,6 +154,7 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
     maxPrRounds: p.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds,
     prClosedDays: p.prClosedDays ?? LEGACY_PIPELINE.prClosedDays,
     commitSpec: p.commitSpec ?? true,
+    withSelection: p.withSelection ?? 'all',
     maxConflictRounds: p.maxConflictRounds ?? LEGACY_PIPELINE.epic.maxConflictRounds,
   };
 }

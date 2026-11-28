@@ -86,6 +86,7 @@ repositories:
 | `questionTimeoutMinutes` | An integer from 0 to 10080 | `180` | Only for `questions`. The time that the factory waits for the answers. After this time, it takes the recommended options. `0`: wait with no limit. |
 | `specPath` | A relative path | `docs/specs/{issue}-{slug}.md` | The path of the spec file in the repository. See [specPath](#specpath). |
 | `commitSpec` | `true`, `false` | `true` | `false`: the factory commits no spec file and no epic plan file, for each kind of task. The spec stays in the factory database and on the task page, and the agents get it as `in/spec.md`. The PR shows the spec version and the task page link. A task that started before this setting has `true`. |
+| `withSelection` | `all`, `spec` | `all` | `all`: each run gets all `with` repositories. `spec`: the spec and plan agents get all of them and write `out/repos.json`, a JSON array of `path` values. The factory stores the list with the spec version. A person can change it with checkboxes at the approval. The later runs get the approved list, the repositories with `always: true`, and the repositories that already have commits of the task. A run with no list (no file) gets all repositories. See [Repository selection](#repository-selection). A task that started before this setting has `all`. |
 | `maxFixRounds` | An integer from 0 to 10 | `3` | The maximum number of fix rounds. A fix round is one more code run after a blocking finding. See [Round limits](#round-limits). |
 | `maxSpecChanges` | An integer from 0 to 10 | `3` | The maximum number of spec changes after the code agent reports a blocking problem in the spec. After the last change, only **Continue** or **Cancel** is possible. |
 | `maxPrRounds` | An integer from 0 to 10 | `3` | The maximum number of PR rounds. A PR round starts after a "Request changes" review of the PR. See [PR rounds](#pr-rounds). |
@@ -96,6 +97,17 @@ repositories:
 | `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
 | `epic` | An object | See [Epics](#epics) | The settings of an epic and its stories. See [Epics](#epics). |
 | `steps` | An object | — | The settings of the steps. See [steps](#steps). |
+
+### Repository selection
+
+The setting `withSelection` is for a task with `with` repositories. See `with` in `factory.yaml`.
+
+- `all`: each run gets all `with` repositories.
+- `spec`: the spec step and the plan step get all `with` repositories. The prompt lists them with `path`, `repo`, and a description. The description is `with[].description` in `factory.yaml`, or the GitHub description of the repository. The spec agent writes `out/repos.json`: a JSON array of `path` values, for example `["api", "web"]`. With no file, the task needs all repositories. A name that is not a `path` of a `with` repository fails the run, and the error tells the correct names. The factory stores the list with the spec version.
+- At the approval, the spec review page shows a checkbox for each `with` repository. A person can change the list. An approval with no person (`auto`, `questions` with no open question, or a timeout) takes the list of the agent.
+- A plan of an epic can have `repos` for each story in `out/plan.json`: the `path` values that the story needs. A story with no list from the agent and no list from a person takes the `repos` of its story. An unknown name is a plan error. The plan page has no checkboxes.
+- After the approval, each code, review, QA, and PR-review run gets: the approved list, the repositories with `always: true` in `factory.yaml`, and the repositories that already have commits of the task. A task with no approved list (`null`) gets all repositories. The run log has one line for each repository that is not in the run. The sync with the base branch, the epic branch, and the PR step do not change: there is one PR for each repository with new commits.
+- A task that started before this setting keeps all repositories.
 
 ### Open questions
 
@@ -246,7 +258,7 @@ The factory runs a script as an executable file. Its `#!` line selects the inter
 The check runs in `/work/repo` after each successful code run:
 
 - Exit code 0 means that the check passed. Other exit codes give a blocking finding with the last 200 lines of the output.
-- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `code` after a code run and `sync` in the check-only run of the [sync with the base branch](#sync-with-the-base-branch).
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, `FACTORY_STEP`, and `FACTORY_WITH` are set. `FACTORY_WITH` is the list of the `path` values of the `with` checkouts of the run, separated by a space, or an empty string. `FACTORY_STEP` is `code` after a code run and `sync` in the check-only run of the [sync with the base branch](#sync-with-the-base-branch).
 - The script can write `/work/out/check.json` with findings in the format of the review findings.
 - The factory runs its own copy of the script from the default branch. A change of the script in the task branch has no effect.
 
@@ -261,7 +273,7 @@ The preparation makes the workspace the same in each run, so the agent does not 
 
 It runs in `/work/repo` in each run of each step (spec, code, review, QA, and triage), after the repositories are ready and before the agent starts:
 
-- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, and `FACTORY_STEP` are set. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, `triage`, `plan`, or `sync` (the check-only run of the [sync with the base branch](#sync-with-the-base-branch)). The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, `FACTORY_STEP`, and `FACTORY_WITH` are set. `FACTORY_WITH` is the list of the `path` values of the `with` checkouts of the run, separated by a space, or an empty string. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, `triage`, `plan`, or `sync` (the check-only run of the [sync with the base branch](#sync-with-the-base-branch)). The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
 - The file `/work/in/with.tsv` lists the checkouts of the `with` repositories, if the task has them.
 - Exit code 0 means that the preparation is done. Another exit code, or the time limit, stops the run: the run fails, and the agent does not start. **Retry** starts the step again.
 - The preparation must not change a file that Git tracks, for example a lock file. Then the run fails with the list of the files. Use the frozen mode of the package manager, for example `npm ci` or `uv sync --frozen`.
@@ -337,6 +349,7 @@ version: 1
 specApproval: manual            # manual: a person approves each spec. auto: no review.
 specPath: docs/specs/{issue}-{slug}.md
 commitSpec: true                # false: no spec and no plan file in the repository
+withSelection: all              # spec: the spec agent selects the with repositories
 maxFixRounds: 3                 # code runs after blocking findings
 maxSpecChanges: 3
 maxPrRounds: 3                  # rounds after a "Request changes" review of the PR
