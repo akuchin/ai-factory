@@ -1,3 +1,5 @@
+import { markdownToAdf as libraryMarkdownToAdf } from 'marklassian';
+
 export interface AdfMark {
   type: string;
   attrs?: Record<string, unknown>;
@@ -108,187 +110,74 @@ export function adfToMarkdown(doc: unknown): string {
   return (node.type === 'doc' ? blocks(node.content) : block(node)).trim();
 }
 
-const FENCE = /^\s*```\s*([\w+#.-]*)\s*$/;
-const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
-const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-const RULE = /^\s*(-{3,}|\*{3,})\s*$/;
-const QUOTE = /^\s*>\s?(.*)$/;
-const LINK = /^\[([^\]]*)\]\(([^)\s]+)\)/;
+const MARKER = '​';
+const FENCE_LINE = /^\s{0,3}(`{3,}|~{3,})/;
+const BLOCK_START = /^\s*([-*+]\s|\d+[.)]\s|#|>|\||`{3,}|~{3,})/;
+const NO_BREAK_LINE = /^\s*(#|\||`{3,}|~{3,})/;
+const QUOTE_PREFIX = /^(\s*>)+\s?/;
+const SETEXT = /^\s*(=+|-+)\s*$/;
+const HTML_OPEN = /<(?=[A-Za-z/!?])/g;
 
 const isBlank = (l: string) => l.trim() === '';
-const indentOf = (l: string) => l.length - l.trimStart().length;
-const startsBlock = (l: string) => FENCE.test(l) || HEADING.test(l) || ITEM.test(l) || QUOTE.test(l) || RULE.test(l);
+const endsWithBreak = (l: string) => l.endsWith('\\') || l.endsWith('  ');
+const withoutQuote = (l: string) => l.replace(QUOTE_PREFIX, '');
+const continuesParagraph = (l: string) => {
+  const text = withoutQuote(l);
+  return !isBlank(text) && !BLOCK_START.test(text) && !SETEXT.test(text);
+};
+const canTakeBreak = (l: string) => {
+  const text = withoutQuote(l);
+  return !isBlank(text) && !NO_BREAK_LINE.test(text) && !SETEXT.test(text) && !endsWithBreak(text);
+};
 
-function textNode(text: string, marks: AdfMark[]): AdfNode[] {
-  if (text === '') return [];
-  return [{ type: 'text', text, ...(marks.length ? { marks } : {}) }];
-}
-
-function closing(text: string, from: number, token: string): number {
-  let i = from;
-  while (i < text.length) {
-    const at = text.indexOf(token, i);
-    if (at < 0) return -1;
-    if (at > from) return at;
-    i = at + token.length;
-  }
-  return -1;
-}
-
-function parseInline(text: string, marks: AdfMark[] = []): AdfNode[] {
-  const out: AdfNode[] = [];
-  let plain = '';
-  const flush = () => {
-    out.push(...textNode(plain, marks));
-    plain = '';
-  };
-  let i = 0;
-  while (i < text.length) {
-    const rest = text.slice(i);
-    const ch = text[i] ?? '';
-    if (ch === '`') {
-      const end = text.indexOf('`', i + 1);
-      if (end > i + 1) {
-        flush();
-        out.push(...textNode(text.slice(i + 1, end), [...marks.filter((m) => m.type === 'link'), { type: 'code' }]));
-        i = end + 1;
-        continue;
-      }
+function prepareLines(markdown: string): string {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  let fence: string | undefined;
+  const outside = lines.map((line) => {
+    const m = FENCE_LINE.exec(line);
+    if (fence === undefined) {
+      if (m) fence = m[1]?.[0];
+      return !m;
     }
-    if (ch === '[') {
-      const m = LINK.exec(rest);
-      if (m) {
-        flush();
-        out.push(...parseInline(m[1] ?? '', [...marks, { type: 'link', attrs: { href: m[2] ?? '' } }]));
-        i += m[0].length;
-        continue;
-      }
-    }
-    if (ch === '\\' && text[i + 1] === '\n') {
-      flush();
-      out.push({ type: 'hardBreak' });
-      i += 2;
-      continue;
-    }
-    if (ch === '*' || (ch === '_' && !/[A-Za-z0-9]/.test(text[i - 1] ?? ''))) {
-      const token = ch === '*' ? (/^\*{1,3}/.exec(rest)?.[0] ?? ch) : ch;
-      const end = closing(text, i + token.length, token);
-      const inner = end < 0 ? '' : text.slice(i + token.length, end);
-      if (
-        end > 0 &&
-        inner.trim() === inner &&
-        inner !== '' &&
-        !(ch === '_' && /[A-Za-z0-9]/.test(text[end + 1] ?? ''))
-      ) {
-        flush();
-        const added: AdfMark[] =
-          token === '***' ? [{ type: 'strong' }, { type: 'em' }] : [{ type: token.length === 2 ? 'strong' : 'em' }];
-        out.push(...parseInline(inner, [...marks, ...added]));
-        i = end + token.length;
-        continue;
-      }
-    }
-    plain += ch;
-    i += 1;
-  }
-  flush();
-  return out;
-}
-
-function parseParagraph(lines: string[]): AdfNode {
-  const content: AdfNode[] = [];
-  lines.forEach((line, i) => {
-    const text = line.trim().replace(/\\$/, '');
-    if (i > 0) content.push({ type: 'hardBreak' });
-    content.push(...parseInline(text));
+    if (m && m[1]?.[0] === fence) fence = undefined;
+    return false;
   });
-  return { type: 'paragraph', content };
+  return lines
+    .map((line, i) => {
+      if (!outside[i]) return line;
+      const marked = line.replace(HTML_OPEN, `<${MARKER}`);
+      const next = lines[i + 1];
+      const breaks = next !== undefined && outside[i + 1] === true && canTakeBreak(marked) && continuesParagraph(next);
+      return breaks ? `${marked}\\` : marked;
+    })
+    .join('\n');
 }
 
-function continuesItem(lines: string[], i: number, base: number): boolean {
-  const line = lines[i] ?? '';
-  if (!isBlank(line)) return indentOf(line) > base;
-  const next = lines[i + 1];
-  return next !== undefined && !isBlank(next) && indentOf(next) > base;
+function cleanNodes(nodes: AdfNode[]): AdfNode[] {
+  return nodes
+    .map((node): AdfNode => {
+      const next = { ...node };
+      if (typeof next.text === 'string') next.text = next.text.replaceAll(`<${MARKER}`, '<');
+      if (next.content) next.content = cleanNodes(next.content);
+      return next;
+    })
+    .filter((node) => !(node.type === 'text' && node.text === ''));
 }
 
-function parseList(lines: string[], from: number): { node: AdfNode; next: number } {
-  const first = ITEM.exec(lines[from] ?? '');
-  const base = (first?.[1] ?? '').length;
-  const ordered = /^\d/.test(first?.[2] ?? '');
-  const items: AdfNode[] = [];
-  let i = from;
-  while (i < lines.length) {
-    const m = ITEM.exec(lines[i] ?? '');
-    if (!m || (m[1] ?? '').length !== base || /^\d/.test(m[2] ?? '') !== ordered) break;
-    const width = (m[2] ?? '').length + 1;
-    const body: string[] = [];
-    i += 1;
-    while (i < lines.length) {
-      const line = lines[i] ?? '';
-      if (!continuesItem(lines, i, base)) break;
-      body.push(line.slice(Math.min(indentOf(line), base + width)));
-      i += 1;
-    }
-    items.push({
-      type: 'listItem',
-      content: [parseParagraph([m[3] ?? '']), ...parseBlocks(body)],
-    });
-  }
-  const start = Number.parseInt(first?.[2] ?? '1', 10);
-  const attrs = ordered && start !== 1 ? { attrs: { order: start } } : {};
-  return { node: { type: ordered ? 'orderedList' : 'bulletList', ...attrs, content: items }, next: i };
-}
-
-function parseBlocks(lines: string[]): AdfNode[] {
-  const out: AdfNode[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i] ?? '';
-    const fence = FENCE.exec(line);
-    const heading = HEADING.exec(line);
-    if (isBlank(line)) {
-      i += 1;
-    } else if (fence) {
-      const code: string[] = [];
-      i += 1;
-      while (i < lines.length && !/^\s*```\s*$/.test(lines[i] ?? '')) code.push(lines[i++] ?? '');
-      i += 1;
-      const language = fence[1] ?? '';
-      out.push({
-        type: 'codeBlock',
-        ...(language ? { attrs: { language } } : {}),
-        content: textNode(code.join('\n'), []),
-      });
-    } else if (heading) {
-      out.push({
-        type: 'heading',
-        attrs: { level: (heading[1] ?? '#').length },
-        content: parseInline(heading[2] ?? ''),
-      });
-      i += 1;
-    } else if (RULE.test(line)) {
-      out.push({ type: 'rule' });
-      i += 1;
-    } else if (QUOTE.test(line)) {
-      const quoted: string[] = [];
-      while (i < lines.length && QUOTE.test(lines[i] ?? '')) quoted.push(QUOTE.exec(lines[i++] ?? '')?.[1] ?? '');
-      out.push({ type: 'blockquote', content: parseBlocks(quoted) });
-    } else if (ITEM.test(line)) {
-      const { node, next } = parseList(lines, i);
-      out.push(node);
-      i = next;
-    } else {
-      const para: string[] = [];
-      while (i < lines.length && !isBlank(lines[i] ?? '') && (para.length === 0 || !startsBlock(lines[i] ?? ''))) {
-        para.push(lines[i++] ?? '');
-      }
-      out.push(parseParagraph(para));
-    }
-  }
-  return out;
+function plainParagraphs(markdown: string): AdfDoc {
+  const content = markdown
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line): AdfNode => ({ type: 'paragraph', content: line === '' ? [] : [{ type: 'text', text: line }] }));
+  return { type: 'doc', version: 1, content };
 }
 
 export function markdownToAdf(markdown: string): AdfDoc {
-  return { type: 'doc', version: 1, content: parseBlocks(markdown.replace(/\r\n?/g, '\n').split('\n')) };
+  try {
+    // why: marklassian puts <adf> JSON in the document with no check and drops other HTML.
+    const doc = libraryMarkdownToAdf(prepareLines(markdown)) as AdfDoc;
+    return { ...doc, content: cleanNodes(doc.content) };
+  } catch {
+    return plainParagraphs(markdown);
+  }
 }

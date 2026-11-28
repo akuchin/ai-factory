@@ -708,6 +708,10 @@ Date: 2026-11-25. Source: issue #115.
 Date: 2026-11-27. Source: epic #121, story `jira-tracker`. The selected design is in "Jira tracker" in `docs/DECISIONS.md`.
 
 - An ADF library, for example `@atlaskit/editor-markdown-transformer`. Not selected: it brings the Atlassian editor packages for two small conversions.
+- `adf-to-md` for ADF to Markdown. Not selected: it is old and made for NodeBB.
+- `extended-markdown-adf-parser`. Not selected: it brings remark, unified, and ajv.
+- `marklassian` 1.1.0, which has no `<adf>` feature. Not selected: it misses the fixes of 1.2.1 and 1.2.2. Version 1.3.0 with the wrapper is selected.
+- The `breaks` option of a shared `marked` instance, for single line breaks. Not selected: it is global state and depends on one copy of `marked`.
 - A Jira library (`jira.js`). Not selected: the factory uses 14 requests, and a small client with an injected `fetch` is easier to test with recorded answers.
 - Jira transition IDs in the settings. Not selected: the IDs differ between workflows. The name of the target status is what a person knows.
 
