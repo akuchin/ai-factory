@@ -23,7 +23,17 @@ export { parseCheckFindings } from './check';
 export type { Deps, SpecMode, StepInput, StepResult } from './deps';
 export { decideAbort } from './run-control';
 
-export function createActivities(deps: Deps) {
+type LegacyGithubDeps = Omit<Deps, 'tracker' | 'codeHost'> &
+  Partial<Pick<Deps, 'tracker' | 'codeHost'>> & {
+    github?: Deps['tracker'] & Deps['codeHost'];
+  };
+
+function withTrackerAndCodeHost({ github, ...rest }: LegacyGithubDeps): Deps {
+  return { ...rest, tracker: rest.tracker ?? github, codeHost: rest.codeHost ?? github } as Deps;
+}
+
+export function createActivities(input: Deps | LegacyGithubDeps) {
+  const deps = withTrackerAndCodeHost(input);
   return {
     recordState: (input: Parameters<typeof recordState>[1]) => recordState(deps, input),
     loadPipeline: (input: { taskId: number }) => loadPipeline(deps, input),

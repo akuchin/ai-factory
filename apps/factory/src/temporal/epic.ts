@@ -1,9 +1,17 @@
 import { ApplicationFailure } from '@temporalio/common';
-import { type ApprovalUser, type EpicPlan, planProblems, shortSha, TASK_STATE_INFO } from '@ai-factory/shared';
+import {
+  type ApprovalUser,
+  issueLabel,
+  type EpicPlan,
+  planProblems,
+  shortSha,
+  TASK_STATE_INFO,
+} from '@ai-factory/shared';
 import { agentFor } from '../config';
 import { agentTraits } from '../agent/types';
+import { closesLine, type PrIssue } from '../github/pr';
 import { branchOf, epicBranchFor } from '../domain/branches';
-import type { Task } from '../domain/task';
+import { prTitle, type Task } from '../domain/task';
 import { SIMULATED_SHA } from '../domain/simulation';
 import { fixStory, fixStoryKey, isFollowUpStory, mergeDefaultText, syncStory } from '../domain/story';
 import { originRef } from '../git/mirror';
@@ -44,20 +52,20 @@ export async function startEpic(
 ): Promise<{ plan: EpicPlan; stories: EpicStoryRef[] }> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { config, store, mirror, github } = deps;
+  const { config, store, mirror, codeHost } = deps;
   const spec = await store.getSpecVersion(task.id, input.version);
   const plan = spec?.plan ?? null;
   if (!spec || !plan) throw ApplicationFailure.nonRetryable(`Plan v${input.version} has no stories.`);
   const problems = planProblems(plan, config.epicPlan.maxStories);
   if (problems.length) throw ApplicationFailure.nonRetryable(`Plan v${input.version}: ${problems.join(' ')}`);
 
-  const branch = epicBranchFor(task.issueNumber);
+  const branch = epicBranchFor(task.issueKey);
   const { pipeline } = await store.getTaskExtra(task.id);
   const path = taskSpecPath(config, task, pipeline, 'epic');
   if (!usesRepository(deps, task)) {
     await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, 'person', input.user ?? null);
   } else {
-    if (!github.write) {
+    if (!codeHost.write) {
       throw ApplicationFailure.nonRetryable(
         'An epic needs GitHub writes (github.write: true): the stories start from the epic branch on GitHub.',
       );
@@ -75,7 +83,7 @@ export async function startEpic(
           baseRef: originRef(defaultBranch),
           path,
           content: spec.content.endsWith('\n') ? spec.content : `${spec.content}\n`,
-          message: `Add the approved plan v${input.version} of the epic #${task.issueNumber}\n\nEpic page: ${taskUrl(config, task.id)}`,
+          message: `Add the approved plan v${input.version} of the epic ${issueLabel(task, false)}\n\nEpic page: ${taskUrl(config, task.id)}`,
           author: taskSettings(deps, task).gitAuthor,
         });
         await store.setTaskBranch(task.id, branch, head);
@@ -106,14 +114,14 @@ export async function startEpic(
 export async function syncEpic(allDeps: Deps, input: { taskId: number }): Promise<{ conflict: string | null }> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { mirror, github } = deps;
-  if (!github.write || !usesRepository(deps, task)) return { conflict: null };
-  const branch = epicBranchFor(task.issueNumber);
+  const { mirror, codeHost } = deps;
+  if (!codeHost.write || !usesRepository(deps, task)) return { conflict: null };
+  const branch = epicBranchFor(task.issueKey);
   const conflicts: string[] = [];
   for (const t of targets(deps, task)) {
     const { defaultBranch } = await mirror.fetch(t.settings);
     if (!(await mirror.fetchBranch(t.settings, branch))) continue;
-    const r = await github.mergeBranch(t.settings, {
+    const r = await codeHost.mergeBranch(t.settings, {
       base: branch,
       head: defaultBranch,
       message: `Merge ${defaultBranch} into ${branch}`,
@@ -131,7 +139,7 @@ export async function mergeStory(
 ): Promise<{ merged: true; note: string } | { merged: false; conflict: string }> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { config, store, github } = deps;
+  const { config, store, codeHost } = deps;
   const repo = repoOf(config, task.repo);
   const prs = [
     ...(await store.listTaskRepos(task.id)).flatMap((r) => {
@@ -142,18 +150,18 @@ export async function mergeStory(
     }),
     ...(task.prNumber !== null ? [{ settings: repo as RepoSettings, number: task.prNumber }] : []),
   ];
-  if (!github.write || !prs.length) {
+  if (!codeHost.write || !prs.length) {
     await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
     return { merged: true, note: 'Simulated merge into the epic branch.' };
   }
   for (const pr of prs) {
-    const end = await github.pullRequestEnd(pr.settings, pr.number);
+    const end = await codeHost.pullRequestEnd(pr.settings, pr.number);
     if (end.mergedAt) continue;
     if (!end.open) return { merged: false, conflict: `${pr.settings.repo}#${pr.number} is closed.` };
-    const r = await github.mergePullRequest(pr.settings, pr.number, {
+    const r = await codeHost.mergePullRequest(pr.settings, pr.number, {
       method: (await keepsDefaultBranch(deps, task, pr.settings)) ? 'merge' : 'squash',
       title: `${task.title} (#${pr.number})`,
-      message: `Story ${task.storyKey} of the epic #${task.issueNumber}.\n\nTask page: ${taskUrl(config, task.id)}`,
+      message: `Story ${task.storyKey} of the epic ${issueLabel(task, false)}.\n\nTask page: ${taskUrl(config, task.id)}`,
     });
     if (!r.merged) return { merged: false, conflict: `${pr.settings.repo}#${pr.number}: ${r.reason}` };
     log('epic', `task ${task.id}: merged ${pr.settings.repo}#${pr.number} into ${task.baseBranch}.`);
@@ -183,8 +191,8 @@ export async function mergeStoryBranch(
 ): Promise<{ merged: true; note: string } | { merged: false; conflict: string }> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { config, store, mirror, github } = deps;
-  if (!github.write || !usesRepository(deps, task) || !task.baseBranch) {
+  const { config, store, mirror, codeHost } = deps;
+  if (!codeHost.write || !usesRepository(deps, task) || !task.baseBranch) {
     await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
     return { merged: true, note: 'Simulated merge into the epic branch.' };
   }
@@ -201,7 +209,7 @@ export async function mergeStoryBranch(
       baseRef: originRef(task.baseBranch),
       branch,
       keepRef: originRef(defaultBranch),
-      message: `${task.title}\n\nStory ${task.storyKey} of the epic #${task.issueNumber}.\nTask page: ${taskUrl(config, task.id)}`,
+      message: `${task.title}\n\nStory ${task.storyKey} of the epic ${issueLabel(task, false)}.\nTask page: ${taskUrl(config, task.id)}`,
       author: taskSettings(deps, task).gitAuthor,
     });
     if ('conflict' in r) return { merged: false, conflict: `${t.settings.repo}: ${r.conflict}` };
@@ -223,7 +231,7 @@ export async function mergeStoryBranch(
 
 async function deleteQuietly(deps: Deps, task: Task, settings: RepoSettings, branch: string): Promise<void> {
   try {
-    await deps.github.deleteBranch(settings, branch);
+    await deps.codeHost.deleteBranch(settings, branch);
   } catch (err) {
     log('github', `task ${task.id}: cannot delete ${branch} of ${settings.repo}: ${errorMessage(err)}`);
   }
@@ -232,11 +240,11 @@ async function deleteQuietly(deps: Deps, task: Task, settings: RepoSettings, bra
 export async function cleanupEpic(allDeps: Deps, input: { taskId: number }): Promise<void> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { store, github } = deps;
-  if (!github.write || !usesRepository(deps, task)) return;
+  const { store, codeHost } = deps;
+  if (!codeHost.write || !usesRepository(deps, task)) return;
   const stories = await store.listStories(task.id);
   for (const t of targets(deps, task)) {
-    await deleteQuietly(deps, task, t.settings, epicBranchFor(task.issueNumber));
+    await deleteQuietly(deps, task, t.settings, epicBranchFor(task.issueKey));
     for (const s of stories) {
       if (s.prNumber !== null || s.withPrs.some((p) => p.repo === t.settings.repo)) {
         await deleteQuietly(deps, task, t.settings, branchOf(s));
@@ -255,7 +263,7 @@ interface EpicPrStory {
 }
 
 export function epicPrBody(p: {
-  issueNumber: number;
+  issue: PrIssue;
   taskUrl: string;
   planSummary: string | null;
   stories: EpicPrStory[];
@@ -269,7 +277,7 @@ export function epicPrBody(p: {
     (s) => `| [\`${s.key}\`](${s.taskUrl}) | ${s.title.replace(/\|/g, '\\|')} | ${where(s)} |`,
   );
   return [
-    `Closes #${p.issueNumber}.`,
+    closesLine(p.issue),
     `Epic page: ${p.taskUrl}`,
     ...(p.planSummary ? [`## Plan\n\n${p.planSummary}`] : []),
     `## Stories\n\nEach story had its own spec, review, and QA. Review this PR story by story: each story is one commit.\n\n| Story | Title | Change |\n| --- | --- | --- |\n${rows.join('\n')}`,
@@ -283,8 +291,8 @@ export async function openEpicPr(
 ): Promise<{ note: string; ended?: 'merged' | 'closed' }> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { config, store, mirror, github } = deps;
-  const branch = epicBranchFor(task.issueNumber);
+  const { config, store, mirror, codeHost } = deps;
+  const branch = epicBranchFor(task.issueKey);
   const stories: EpicPrStory[] = (await store.listStories(task.id)).map((s) => ({
     key: s.storyKey,
     title: s.title,
@@ -293,14 +301,14 @@ export async function openEpicPr(
     taskUrl: taskUrl(config, s.id),
     skipped: s.storySkipped,
   }));
-  if (!github.write || !usesRepository(deps, task)) {
-    const note = `Simulated final PR of the epic (${github.write ? 'no repository' : 'GitHub writes are off'}).`;
+  if (!codeHost.write || !usesRepository(deps, task)) {
+    const note = `Simulated final PR of the epic (${codeHost.write ? 'no repository' : 'GitHub writes are off'}).`;
     await publishStatus(deps, task.id, 'pr_ready');
     return { note };
   }
   const repo = repoOf(config, task.repo);
   if (input.prRound > 0 && task.prNumber !== null) {
-    const end = await github.pullRequestEnd(repo, task.prNumber);
+    const end = await codeHost.pullRequestEnd(repo, task.prNumber);
     if (!end.open) {
       await store.setPrEnd(task.id, end);
       const ended = end.mergedAt ? 'merged' : 'closed';
@@ -310,7 +318,7 @@ export async function openEpicPr(
   const { approvedSpec } = await store.getTaskExtra(task.id);
   const plan = approvedSpec ? await store.getSpecVersion(task.id, approvedSpec.version) : null;
   const body = epicPrBody({
-    issueNumber: task.issueNumber,
+    issue: task,
     taskUrl: taskUrl(config, task.id),
     planSummary: plan ? summarySection(plan.content) : null,
     stories,
@@ -324,15 +332,15 @@ export async function openEpicPr(
     await mirror.setBranch(t.settings.repo, branch, head);
     const commits = await mirror.log(t.settings.repo, originRef(defaultBranch), branch);
     if (!commits.length) continue;
-    const pr = await github.upsertPullRequest(t.settings, {
+    const pr = await codeHost.upsertPullRequest(t.settings, {
       head: branch,
       base: defaultBranch,
-      title: `Epic: ${task.title}`,
+      title: prTitle({ ...task, title: `Epic: ${task.title}` }),
       draft: false,
       body:
         t.key === null
           ? body
-          : `Part of ${task.repo}#${task.issueNumber}. The PR of the main repository closes the issue.\n\n${body}`,
+          : `Part of ${issueLabel(task)}. The PR of the main repository closes the issue.\n\n${body}`,
     });
     if (t.key === null) main = pr;
     else await store.setTaskRepoPr(task.id, t.key, pr.number, pr.url);
@@ -344,12 +352,12 @@ export async function openEpicPr(
   }
   await store.setTaskPr(task.id, main.number, main.url);
   try {
-    await github.setStatusLabel(repo, task.issueNumber, TASK_STATE_INFO.pr_ready.label);
+    await deps.tracker.setStatus(repo, task.issueKey, 'pr-ready');
     await store.setStatusLabel(task.id, TASK_STATE_INFO.pr_ready.label);
     if (main.created) {
-      await github.comment(
+      await deps.tracker.comment(
         repo,
-        task.issueNumber,
+        task.issueKey,
         `AI Factory: all stories of the epic are merged into \`${branch}\`. The final PR: ${main.url}\n\nEpic page: ${taskUrl(config, task.id)}`,
       );
     }
@@ -389,7 +397,7 @@ export async function createFixStory(
   ];
   const story = fixStory(input.prRound, remarks, merge);
   const [ref] = await store.upsertStories(task.id, [story], {
-    baseBranch: epicBranchFor(task.issueNumber),
+    baseBranch: epicBranchFor(task.issueKey),
     workflowId: (key) => storyWorkflowId(task.workflowId, key),
   });
   if (!ref) throw new Error('The fix story was not created.');
@@ -402,7 +410,7 @@ export async function createSyncStory(deps: Deps, input: { taskId: number; n: nu
   const { defaultBranch } = await mirror.fetch(repoOf(deps.config, task.repo));
   const story = syncStory(input.n, defaultBranch);
   const [ref] = await store.upsertStories(task.id, [story], {
-    baseBranch: epicBranchFor(task.issueNumber),
+    baseBranch: epicBranchFor(task.issueKey),
     workflowId: (key) => storyWorkflowId(task.workflowId, key),
   });
   if (!ref) throw new Error('The sync story was not created.');

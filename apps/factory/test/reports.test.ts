@@ -63,6 +63,8 @@ function task(id: number, p: Partial<FactTask> = {}): FactTask {
   return {
     id,
     repo: 'o/r',
+    tracker: 'github',
+    issueKey: String(id),
     issueNumber: id,
     title: `Task ${id}`,
     state: 'pr_ready',

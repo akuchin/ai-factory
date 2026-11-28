@@ -1,7 +1,7 @@
 import type { FollowedPr, Task } from '../domain/task';
 import type { AuthorsMode } from '../config';
 import type { NewPrRound } from '../domain/pr';
-import type { GitHubClient } from './client';
+import type { CodeHost } from './code-host';
 import { type PrReview, type PullRequestEnd, type RepoSettings, type ReviewThread, trustedAuthor } from './github';
 
 export interface PullRequestSource {
@@ -43,7 +43,7 @@ export function roundFromThreads(
   });
 }
 
-type GitHubPullRequests = Pick<GitHubClient, 'pullRequestEnd' | 'listReviews' | 'reviewThreads'>;
+type GitHubPullRequests = Pick<CodeHost, 'pullRequestEnd' | 'listReviews' | 'reviewThreads'>;
 
 const numberOf = (pr: { prNumber: number | null }): number => {
   if (pr.prNumber === null) throw new Error('The GitHub source needs a PR number.');

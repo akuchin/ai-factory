@@ -143,7 +143,7 @@ describe('epic texts', () => {
 
   it('ET3: the final PR closes the issue and lists the stories', () => {
     const body = epicPrBody({
-      issueNumber: 7,
+      issue: { repo: 'o/r', tracker: 'github', issueKey: '7', issueUrl: 'u' },
       taskUrl: 'http://f/tasks/3',
       planSummary: 'The plan.',
       stories: [
@@ -173,9 +173,9 @@ describe('epic texts', () => {
   });
 
   it('ET4: the branches and the spec paths of an epic and a story are different', () => {
-    expect(epicBranchFor(7)).toBe('factory/epic-7');
-    expect(branchOf({ issueNumber: 7, storyKey: 'api' })).toBe('factory/7-api');
-    expect(branchOf({ issueNumber: 7, storyKey: '' })).toBe('factory/7');
+    expect(epicBranchFor('7')).toBe('factory/epic-7');
+    expect(branchOf({ issueKey: '7', storyKey: 'api' })).toBe('factory/7-api');
+    expect(branchOf({ issueKey: '7', storyKey: '' })).toBe('factory/7');
     expect(specPathFor('docs/specs/{issue}-{slug}.md', 7, 'Big work', 'epic')).toBe('docs/specs/7-epic-big-work.md');
   });
 });

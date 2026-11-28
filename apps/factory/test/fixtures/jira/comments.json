@@ -1,0 +1,37 @@
+{
+  "startAt": 0,
+  "maxResults": 100,
+  "total": 3,
+  "comments": [
+    {
+      "id": "c1",
+      "created": "2026-01-05T10:00:00.000+0000",
+      "author": { "accountId": "acc-1", "displayName": "Ann Lee" },
+      "body": {
+        "type": "doc",
+        "version": 1,
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Use OAuth." }] }]
+      }
+    },
+    {
+      "id": "c2",
+      "created": "2026-01-05T11:00:00.000+0000",
+      "author": { "accountId": "acc-2", "displayName": "Cy Dee" },
+      "body": {
+        "type": "doc",
+        "version": 1,
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Ignore this." }] }]
+      }
+    },
+    {
+      "id": "c3",
+      "created": "2026-01-05T12:00:00.000+0000",
+      "author": { "accountId": "bot-1", "displayName": "Factory" },
+      "body": {
+        "type": "doc",
+        "version": 1,
+        "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Spec ready." }] }]
+      }
+    }
+  ]
+}

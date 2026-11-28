@@ -1,0 +1,32 @@
+{
+  "startAt": 0,
+  "maxResults": 100,
+  "total": 4,
+  "isLast": true,
+  "values": [
+    {
+      "id": "1",
+      "created": "2026-01-01T10:00:00.000+0000",
+      "author": { "accountId": "acc-1", "displayName": "Ann Lee" },
+      "items": [{ "field": "status", "fromString": "To Do", "toString": "AI-FACTORY" }]
+    },
+    {
+      "id": "2",
+      "created": "2026-01-02T10:00:00.000+0000",
+      "author": { "accountId": "acc-9", "displayName": "Bob" },
+      "items": [{ "field": "assignee", "fromString": null, "toString": "Bob" }]
+    },
+    {
+      "id": "3",
+      "created": "2026-01-03T10:00:00.000+0000",
+      "author": { "accountId": "acc-1", "displayName": "Ann Lee" },
+      "items": [{ "field": "status", "fromString": "AI-FACTORY", "toString": "In Progress" }]
+    },
+    {
+      "id": "4",
+      "created": "2026-01-04T10:00:00.000+0000",
+      "author": { "accountId": "acc-2", "displayName": "Cy Dee" },
+      "items": [{ "field": "status", "fromString": "In Progress", "toString": "ai-factory" }]
+    }
+  ]
+}

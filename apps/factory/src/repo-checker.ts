@@ -5,7 +5,9 @@ import { startReloadTimer } from './reload-timer';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
 import type { GitHubAuth } from './github/auth';
-import type { GitHubClient, Probe } from './github/client';
+import type { CodeHost, Probe } from './github/code-host';
+import type { JiraSettings } from './jira/settings';
+import type { Tracker } from './tracker/tracker';
 import { tryBuildPipeline } from './pipeline/load';
 import { grantedSecrets } from './secrets';
 import { errorMessage, httpStatus, log } from './util';
@@ -13,7 +15,8 @@ import { errorMessage, httpStatus, log } from './util';
 interface RepoCheckerDeps {
   holder: ConfigHolder;
   store: Pick<Store, 'setRepoChecks'>;
-  github: GitHubClient;
+  tracker: Tracker;
+  codeHost: CodeHost;
   agentNames: string[];
   diagnose?: typeof diagnoseRepository;
 }
@@ -66,7 +69,7 @@ export class RepoChecker {
   }
 
   private async run(only?: string[]): Promise<void> {
-    const { store, github, agentNames, diagnose = diagnoseRepository } = this.deps;
+    const { store, tracker, codeHost, agentNames, diagnose = diagnoseRepository } = this.deps;
     const config = this.deps.holder.current();
     for (const r of config.repositories) {
       if (only && !only.includes(r.repo)) continue;
@@ -74,7 +77,7 @@ export class RepoChecker {
         await store.setRepoChecks(
           r.repo,
           await diagnose(
-            github,
+            { tracker, codeHost },
             r,
             async (text, read) => {
               const built = await tryBuildPipeline(text, {
@@ -99,12 +102,12 @@ export class RepoChecker {
 }
 
 type RepoRef = { repo: string; auth: GitHubAuth };
-type RepoTarget = RepoRef & { label: string; authors: AuthorsMode };
+type RepoTarget = RepoRef & { label: string; authors: AuthorsMode; jira?: JiraSettings };
 
 const failText = (p: Extract<Probe<unknown>, { ok: false }>, notFound: string): string =>
   p.status === 404 ? notFound : p.message;
 
-async function prAccessProblem(github: GitHubClient, r: RepoRef): Promise<string | null> {
+async function prAccessProblem(github: CodeHost, r: RepoRef): Promise<string | null> {
   if (!github.write) return null;
   const list = await github.probePullRequestList(r);
   if (list.ok) return null;
@@ -123,7 +126,7 @@ function appPermissionProblem(write: boolean, permissions: Record<string, string
 }
 
 async function checkApp(
-  github: GitHubClient,
+  github: CodeHost,
   repo: string,
   auth: Extract<GitHubAuth, { kind: 'app' }>,
   valid: RepoCheck,
@@ -158,7 +161,7 @@ async function checkApp(
   return true;
 }
 
-async function checkWith(github: GitHubClient, withRepos: RepoRef[]): Promise<RepoCheck> {
+async function checkWith(github: CodeHost, withRepos: RepoRef[]): Promise<RepoCheck> {
   const check: RepoCheck = {
     id: 'with_access',
     title: 'GitHub access to the "with" repositories',
@@ -200,7 +203,7 @@ async function checkWith(github: GitHubClient, withRepos: RepoRef[]): Promise<Re
 }
 
 export async function diagnoseRepository(
-  github: GitHubClient,
+  { tracker, codeHost: github }: { tracker: Tracker; codeHost: CodeHost },
   r: RepoTarget,
   validatePipeline?: (text: string, read: (path: string) => Promise<string | null>) => Promise<string | null>,
   withRepos: RepoRef[] = [],
@@ -215,7 +218,9 @@ export async function diagnoseRepository(
       status: 'unknown',
       detail: '',
     },
-    { id: 'label_exists', title: `The label "${r.label}" exists`, status: 'unknown', detail: '' },
+    r.jira
+      ? { id: 'jira', title: 'Jira', status: 'unknown', detail: '' }
+      : { id: 'label_exists', title: `The label "${r.label}" exists`, status: 'unknown', detail: '' },
     { id: 'config_folder', title: 'The .ai-factory/ folder and pipeline.yaml', status: 'unknown', detail: '' },
   ];
   const [valid, access, label, folder] = checks as [RepoCheck, RepoCheck, RepoCheck, RepoCheck];
@@ -260,13 +265,17 @@ export async function diagnoseRepository(
     access.detail += ` ${prs}`;
   }
 
-  const labelProbe = await github.probeLabel(r);
+  const labelProbe = await tracker.probeTrigger(r);
   if (labelProbe.ok) {
-    label.status = 'ok';
-    label.detail = 'Found.';
+    const notes = labelProbe.value?.notes ?? [];
+    label.status = notes.length > 0 ? 'note' : 'ok';
+    label.detail = r.jira ? ['Login, project, statuses, and transitions are correct.', ...notes].join(' ') : 'Found.';
   } else {
     label.status = 'fail';
-    label.detail = failText(labelProbe, `Create the label "${r.label}" in the repository.`);
+    label.detail = failText(
+      labelProbe,
+      r.jira ? labelProbe.message : `Create the label "${r.label}" in the repository.`,
+    );
   }
 
   await checkFolder(github, r, folder, validatePipeline);
@@ -275,7 +284,7 @@ export async function diagnoseRepository(
 }
 
 async function checkFolder(
-  github: GitHubClient,
+  github: CodeHost,
   r: RepoTarget,
   folder: RepoCheck,
   validatePipeline?: (text: string, read: (path: string) => Promise<string | null>) => Promise<string | null>,

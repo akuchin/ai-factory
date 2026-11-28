@@ -1,0 +1,59 @@
+{
+  "type": "doc",
+  "version": 1,
+  "content": [
+    { "type": "heading", "attrs": { "level": 2 }, "content": [{ "type": "text", "text": "Goal" }] },
+    {
+      "type": "paragraph",
+      "content": [
+        { "type": "text", "text": "Ask " },
+        { "type": "mention", "attrs": { "id": "acc-1", "text": "@Ann Lee" } },
+        { "type": "text", "text": " to read " },
+        {
+          "type": "text",
+          "text": "the docs",
+          "marks": [{ "type": "link", "attrs": { "href": "https://example.com/docs" } }]
+        },
+        { "type": "text", "text": ", then " },
+        { "type": "text", "text": "run", "marks": [{ "type": "code" }] },
+        { "type": "text", "text": " it " },
+        { "type": "text", "text": "now", "marks": [{ "type": "strong" }] },
+        { "type": "text", "text": " or " },
+        { "type": "text", "text": "later", "marks": [{ "type": "em" }] },
+        { "type": "hardBreak" },
+        { "type": "text", "text": "Next line" }
+      ]
+    },
+    {
+      "type": "bulletList",
+      "content": [
+        {
+          "type": "listItem",
+          "content": [
+            { "type": "paragraph", "content": [{ "type": "text", "text": "first" }] },
+            {
+              "type": "orderedList",
+              "content": [
+                {
+                  "type": "listItem",
+                  "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "inner one" }] }]
+                },
+                {
+                  "type": "listItem",
+                  "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "inner two" }] }]
+                }
+              ]
+            }
+          ]
+        },
+        { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "second" }] }] }
+      ]
+    },
+    {
+      "type": "codeBlock",
+      "attrs": { "language": "ts" },
+      "content": [{ "type": "text", "text": "const a = 1;\nconsole.log(a);" }]
+    },
+    { "type": "blockquote", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "quoted" }] }] }
+  ]
+}

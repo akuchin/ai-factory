@@ -1,5 +1,7 @@
 import {
   type Finding,
+  type IssueIdentity,
+  issueLabel,
   type PrRoute,
   type PrRouteOverride,
   shortSha,
@@ -17,8 +19,15 @@ interface PrSpecAnswer {
   by: SpecAnswer['by'];
 }
 
+export interface PrIssue extends IssueIdentity {
+  issueUrl: string;
+}
+
+export const closesLine = (i: PrIssue) =>
+  i.tracker === 'jira' ? `Issue: [${i.issueKey}](${i.issueUrl}).` : `Closes #${i.issueKey}.`;
+
 interface PrBodyInput {
-  issueNumber: number;
+  issue: PrIssue;
   partOf?: string;
   story?: { key: string; epicUrl: string };
   related?: { repo: string; number: number; url: string }[];
@@ -160,13 +169,11 @@ export function prBody(p: PrBodyInput): string {
 
   if (p.story) {
     parts.push(
-      `Story \`${p.story.key}\` of the epic #${p.issueNumber}. The final PR of the epic closes the issue. ` +
+      `Story \`${p.story.key}\` of the epic ${issueLabel(p.issue, false)}. The final PR of the epic closes the issue. ` +
         `Epic page: ${p.story.epicUrl}`,
     );
   } else {
-    parts.push(
-      p.partOf ? `Part of ${p.partOf}. The PR of the main repository closes the issue.` : `Closes #${p.issueNumber}.`,
-    );
+    parts.push(p.partOf ? `Part of ${p.partOf}. The PR of the main repository closes the issue.` : closesLine(p.issue));
   }
   parts.push(`Task page: ${p.taskUrl}`);
   if (p.draft) {

@@ -180,6 +180,44 @@ github:
       privateKeyEnv: FACTORY_APP_KEY    # the NAME of the variable with the private key (PEM, or PEM in base64)
 ```
 
+### Jira as the task source
+
+A repository with `jira` settings takes its tasks from Jira Cloud. The PRs and the reviews stay on GitHub.
+
+1. Make a Jira account for the factory (the bot) and an API token for it. Put the email and the token in two environment variables of the factory.
+2. Add the site and the repository settings in `factory.yaml`:
+
+```yaml
+jira:
+  sites:
+    example:
+      url: https://example.atlassian.net
+      emailEnv: FACTORY_JIRA_EMAIL      # the NAME of the variable with the email of the bot
+      tokenEnv: FACTORY_JIRA_TOKEN      # the NAME of the variable with the API token
+
+repositories:
+  - repo: your-name/your-repo
+    app: personal
+    jira:
+      site: example
+      project: PROJ                     # the Jira project key
+      group: factory-users              # the Jira group of the people who may start a task. Needed with authors: trusted
+      # filter: component = Backend     # optional JQL condition
+      # statuses: { trigger: AI-FACTORY, review: FOR REVIEW, merged: ACCEPTANCE }   # the defaults. merged: "" sets no status
+```
+
+3. Change the Jira workflow of the project:
+   - Add a condition on the transition to the trigger status, so that only the group can use it.
+   - Add a post function on this transition that assigns the issue to the bot account.
+   - Add a transition from the trigger status back to an earlier status. A person uses it to cancel a task before the PR.
+   - Add a transition from the review status to the trigger status. The factory uses it for the PR rounds.
+   - Give the transitions of the factory (trigger → review, review → trigger, review → merged) no required fields.
+4. Open the Repositories page. The row "Jira" checks the login, the project, the 3 statuses, and the 3 transitions. A transition with no issue in its source status gets a note, not an error.
+
+The factory adds a link to the task page on the issue. The labels `factory-needs-you` and `factory-failed` show the states that need a person. To color the cards, use a JQL rule such as `labels = factory-needs-you`.
+
+A cancelled task does not start again when a person moves the issue back. Use "Retry" on the task page.
+
 ### GitHub access: an App or a token
 
 Each repository selects its access to GitHub: `app` or `tokenEnv`.

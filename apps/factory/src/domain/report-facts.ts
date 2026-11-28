@@ -1,9 +1,11 @@
-import type { SpecApprovalKind, TaskState } from '@ai-factory/shared';
+import type { SpecApprovalKind, TaskState, TrackerKind } from '@ai-factory/shared';
 
 export interface FactTask {
   id: number;
   repo: string;
-  issueNumber: number;
+  tracker: TrackerKind;
+  issueKey: string;
+  issueNumber: number | null;
   title: string;
   state: TaskState;
   createdAt: Date;

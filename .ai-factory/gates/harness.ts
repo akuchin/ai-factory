@@ -433,8 +433,6 @@ export async function startTask(o: GateOptions): Promise<GateTask> {
     config,
     store,
     github,
-    tracker: github,
-    codeHost: github,
     mirror: new GitMirror(config.dataDir, processEnv, () => origin),
     pool: new RunnerPool(runners, store as never),
     agents,

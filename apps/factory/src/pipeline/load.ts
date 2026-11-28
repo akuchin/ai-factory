@@ -161,7 +161,7 @@ export function slugify(title: string): string {
   return (end > 0 ? cut.slice(0, end) : slug.slice(0, 40)) || 'task';
 }
 
-export function specPathFor(template: string, issueNumber: number, title: string, prefix = ''): string {
+export function specPathFor(template: string, issueKey: string | number, title: string, prefix = ''): string {
   const slug = prefix ? `${prefix}-${slugify(title)}` : slugify(title);
-  return template.replaceAll('{issue}', String(issueNumber)).replaceAll('{slug}', slug);
+  return template.replaceAll('{issue}', String(issueKey)).replaceAll('{slug}', slug);
 }

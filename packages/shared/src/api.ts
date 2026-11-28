@@ -1,3 +1,4 @@
+import type { TrackerKind } from './issue';
 import type { EpicDto, EpicPlan, EpicStory, StateLogEntryDto, StoryRefDto } from './epic';
 import type { Finding, Usage } from './events';
 import type { Pipeline, StepRole } from './pipeline';
@@ -21,7 +22,9 @@ export interface TaskDto {
   storyKey: string;
   storyPlan: { dependsOn: string[]; areas: string[]; skipped: boolean } | null;
   repo: string;
-  issueNumber: number;
+  tracker: TrackerKind;
+  issueKey: string;
+  issueNumber: number | null;
   title: string;
   issueUrl: string;
   workflowId: string;
@@ -203,7 +206,9 @@ interface PrReviewCommentDto extends TriageDto {
 export interface TaskStateDto {
   id: number;
   repo: string;
-  issueNumber: number;
+  tracker: TrackerKind;
+  issueKey: string;
+  issueNumber: number | null;
   state: TaskState;
   label: string;
   step: string | null;
@@ -228,7 +233,7 @@ export interface RunnerDto {
 export type CheckStatus = 'ok' | 'fail' | 'note' | 'unknown';
 
 export interface RepoCheck {
-  id: 'token_valid' | 'token_access' | 'label_exists' | 'config_folder' | 'with_access';
+  id: 'token_valid' | 'token_access' | 'label_exists' | 'jira' | 'config_folder' | 'with_access';
   title: string;
   status: CheckStatus;
   detail: string;
@@ -271,7 +276,9 @@ export interface TimeStats {
 export interface ReportTaskRef {
   taskId: number;
   repo: string;
-  issueNumber: number;
+  tracker: TrackerKind;
+  issueKey: string;
+  issueNumber: number | null;
   title: string;
 }
 

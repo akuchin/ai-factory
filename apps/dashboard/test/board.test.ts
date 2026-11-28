@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { matchesText } from '@ai-factory/shared';
+import { issueLabel, matchesText } from '@ai-factory/shared';
 import { boardLoader, pageCount, pageWindow, type FinishedQuery } from '../src/board';
 
 describe('pageWindow', () => {
@@ -23,7 +23,7 @@ describe('pageWindow', () => {
 });
 
 describe('matchesText', () => {
-  const t = { repo: 'org/Shop', issueNumber: 42, title: 'Add a Cart' };
+  const t = { repo: 'org/Shop', tracker: 'github' as const, issueKey: '42', title: 'Add a Cart' };
 
   it('matches a part of the repository, the issue number, or the title, in any case', () => {
     expect(matchesText(t, 'shop')).toBe(true);
@@ -32,6 +32,24 @@ describe('matchesText', () => {
     expect(matchesText(t, ' CART ')).toBe(true);
     expect(matchesText(t, '')).toBe(true);
     expect(matchesText(t, 'basket')).toBe(false);
+  });
+
+  it('matches the key of a Jira issue', () => {
+    const jira = { repo: 'org/Shop', tracker: 'jira' as const, issueKey: 'PROJ-123', title: 'Add a Cart' };
+    expect(matchesText(jira, 'proj-12')).toBe(true);
+    expect(matchesText(jira, 'shop#')).toBe(false);
+  });
+});
+
+describe('issueLabel', () => {
+  const gh = { repo: 'org/Shop', tracker: 'github' as const, issueKey: '12' };
+  const jira = { repo: 'org/Shop', tracker: 'jira' as const, issueKey: 'PROJ-123' };
+
+  it('gives the repository and the number for GitHub, and the key for Jira', () => {
+    expect(issueLabel(gh)).toBe('org/Shop#12');
+    expect(issueLabel(gh, false)).toBe('#12');
+    expect(issueLabel(jira)).toBe('PROJ-123');
+    expect(issueLabel(jira, false)).toBe('PROJ-123');
   });
 });
 

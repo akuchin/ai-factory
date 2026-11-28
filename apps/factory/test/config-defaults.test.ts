@@ -87,6 +87,7 @@ describe('factory.defaults.yaml', () => {
         'environments',
         'github',
         'gitAuthor',
+        'jira',
         'pipelineLimits',
         'repositories',
         'runners',

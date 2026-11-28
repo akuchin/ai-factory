@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   CANCELLABLE_STATES,
+  issueLabel,
   LEGACY_PIPELINE,
   NEEDS_PERSON_STATES,
   ERROR_SHOWN_STATES,
@@ -156,7 +157,7 @@ const wallMs = computed(() => {
       <div class="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted">
         <RouterLink to="/" class="text-primary hover:underline">Board</RouterLink> /
         <a :href="task.issueUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
-          >{{ task.repo }}#{{ task.issueNumber }}<template v-if="task.story"> (epic issue)</template></a
+          >{{ issueLabel(task) }}<template v-if="task.story"> (epic issue)</template></a
         >
         <UBadge v-if="task.kind === 'epic'" color="secondary" variant="subtle" label="epic" />
         <UBadge
@@ -170,7 +171,7 @@ const wallMs = computed(() => {
       <p v-if="task.story" class="mt-0.5 text-muted">
         Story <code>{{ task.story.key }}</code> of epic
         <RouterLink :to="`/tasks/${task.story.epicTaskId}#epic`" class="text-primary hover:underline">{{
-          task.story.epicTitle || `#${task.issueNumber}`
+          task.story.epicTitle || issueLabel(task, false)
         }}</RouterLink>
         · base branch <code>{{ task.story.baseBranch }}</code>
       </p>

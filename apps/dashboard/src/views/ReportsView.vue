@@ -6,6 +6,7 @@ import {
   REWORK_CAUSE_TITLES,
   SPEC_APPROVAL_KINDS,
   SPEC_APPROVAL_TITLES,
+  issueLabel,
   parsePeriod,
   type FlowReportDto,
   type ReportTaskRef,
@@ -71,7 +72,7 @@ void api
 const PERIOD_FIELD = { root: 'flex items-center gap-1.5', label: 'font-normal text-muted' };
 const durationOrDash = (v: number | null) => (v === null ? '—' : duration(v));
 const costOrDash = (v: number | null) => (v === null ? '—' : cost(v));
-const taskName = (t: ReportTaskRef) => (repo.value ? `#${t.issueNumber}` : `${t.repo}#${t.issueNumber}`);
+const taskName = (t: ReportTaskRef) => issueLabel(t, !repo.value);
 
 const logStartsLate = computed(() => {
   const r = report.value;

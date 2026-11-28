@@ -12,7 +12,11 @@ import { Redactor } from './events/log';
 import { LocalGitMirror } from './git/mirror';
 import { GitHubTokens } from './github/auth';
 import { GitHubPullRequestSource, selectPullRequestSource } from './github/pr-source';
-import { OctokitGitHubClient } from './github/github';
+import { GitHubAccess, GitHubCodeHost } from './github/github';
+import { GitHubTracker } from './github/tracker';
+import { JiraClient } from './jira/client';
+import { JiraTracker } from './jira/tracker';
+import { RepoTracker } from './tracker/by-repo';
 import { SimulatedPullRequestSource } from './github/simulated-pr';
 import { liveTranslator } from './translation/select';
 import type { Translator } from './translation/types';
@@ -89,11 +93,13 @@ async function main() {
   const store = await connectStore(config);
 
   const redactor = new Redactor(config.secretEnvNames);
-  const github = new OctokitGitHubClient(() => holder.current().github.write, tokens);
+  const access = new GitHubAccess(() => holder.current().github.write, tokens);
+  const tracker = new RepoTracker(new GitHubTracker(access), new JiraTracker(new JiraClient(config.github.write)));
+  const codeHost = new GitHubCodeHost(access);
   logAgents(config);
   const pullRequests = selectPullRequestSource(
     new SimulatedPullRequestSource(store),
-    new GitHubPullRequestSource(github),
+    new GitHubPullRequestSource(codeHost),
   );
   const mirror = new LocalGitMirror(config.dataDir, process.env, undefined, tokens);
   const { runners, pool, stoppedAtStart } = await startRunners({ config, holder, store });
@@ -107,7 +113,8 @@ async function main() {
   const { connection, temporal } = await connectTemporal(config);
   const worker = await createWorker(config, holder, {
     store,
-    github,
+    tracker,
+    codeHost,
     pullRequests,
     mirror,
     pool,
@@ -116,8 +123,8 @@ async function main() {
     translator,
   });
 
-  const poller = new Poller(holder, store, github, pullRequests, temporal);
-  const checker = new RepoChecker({ holder, store, github, agentNames: Object.keys(agents) });
+  const poller = new Poller(holder, store, tracker, pullRequests, temporal);
+  const checker = new RepoChecker({ holder, store, tracker, codeHost, agentNames: Object.keys(agents) });
   const http = await startHttp({ holder, store, temporal, translator, checker });
 
   const stopListeners = startListeners({ holder, store, checker, tokens, pool, redactor, runners });

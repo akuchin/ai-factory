@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
-import { RepoChecker } from '../src/repo-checker';
+import { diagnoseRepository, RepoChecker } from '../src/repo-checker';
 
 const config = {
   checkIntervalSeconds: 60,
@@ -17,7 +17,8 @@ function setup(opts: { check?: (repo: string) => Promise<unknown>; set?: () => P
   const checker = new RepoChecker({
     holder,
     store: { setRepoChecks } as never,
-    github: {} as never,
+    tracker: {} as never,
+    codeHost: {} as never,
     diagnose: check as never,
     agentNames: ['simulated'],
   });
@@ -124,7 +125,8 @@ describe('RepoChecker warning for authors: any', () => {
     const checker = new RepoChecker({
       holder,
       store: { setRepoChecks: vi.fn(async () => {}) } as never,
-      github: {} as never,
+      tracker: {} as never,
+      codeHost: {} as never,
       diagnose: diagnose as never,
       agentNames: [],
     });
@@ -149,5 +151,48 @@ describe('RepoChecker warning for authors: any', () => {
     await withMode('trusted', false).checker.checkAll();
     expect(warnings(spy)).toHaveLength(0);
     spy.mockRestore();
+  });
+});
+
+describe('diagnoseRepository with Jira', () => {
+  const codeHost = {
+    write: false,
+    missingEnv: () => null,
+    probeUser: async () => ({ ok: true, value: { login: 'bot' } }),
+    probeRepository: async () => ({ ok: true, value: { fullName: 'o/a', isPrivate: false, push: true } }),
+    probeConfigFolder: async () => ({ ok: true, value: { entries: null, read: async () => null } }),
+  } as never;
+  const target = (jira?: object) => ({
+    repo: 'o/a',
+    auth: { kind: 'token' as const, tokenEnv: 'T' },
+    label: 'factory',
+    authors: 'trusted' as const,
+    ...(jira ? { jira: jira as never } : {}),
+  });
+
+  it('shows the row "Jira" with the result of the tracker for a Jira repository', async () => {
+    const tracker = { probeTrigger: async () => ({ ok: true, value: { notes: ['No issue is in the status "A".'] } }) };
+    const checks = await diagnoseRepository({ tracker: tracker as never, codeHost }, target({ project: 'PROJ' }));
+    const row = checks.find((c) => c.id === 'jira');
+    expect(row).toMatchObject({ title: 'Jira', status: 'note' });
+    expect(row?.detail).toContain('No issue is in the status "A".');
+    expect(checks.some((c) => c.id === 'label_exists')).toBe(false);
+  });
+
+  it('shows the error of the tracker as a failure', async () => {
+    const tracker = {
+      probeTrigger: async () => ({ ok: false, status: undefined, message: 'jira.statuses.review "X" is bad' }),
+    };
+    const checks = await diagnoseRepository({ tracker: tracker as never, codeHost }, target({ project: 'PROJ' }));
+    expect(checks.find((c) => c.id === 'jira')).toMatchObject({
+      status: 'fail',
+      detail: 'jira.statuses.review "X" is bad',
+    });
+  });
+
+  it('keeps the row "label" for a GitHub repository', async () => {
+    const tracker = { probeTrigger: async () => ({ ok: true, value: null }) };
+    const checks = await diagnoseRepository({ tracker: tracker as never, codeHost }, target());
+    expect(checks.find((c) => c.id === 'label_exists')).toMatchObject({ status: 'ok', detail: 'Found.' });
   });
 });

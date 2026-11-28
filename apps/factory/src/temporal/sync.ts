@@ -49,10 +49,10 @@ export async function syncTaskBranch(allDeps: Deps, input: SyncTaskInput): Promi
 async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { config, store, github, mirror } = deps;
+  const { config, store, codeHost, mirror } = deps;
   const withBranches = await store.listTaskRepos(task.id);
   const branch = task.branch ?? withBranches[0]?.branch ?? null;
-  if (!github.write || !branch) {
+  if (!codeHost.write || !branch) {
     return { result: 'up_to_date', note: 'No sync with the base branch: no push.', check: null, repos: [] };
   }
 
