@@ -11,6 +11,7 @@ import {
   authErrors,
   openAccessErrors,
   databaseUrlErrors,
+  commitMessageErrors,
   environmentErrors,
   placeErrors,
   processSettings,
@@ -207,6 +208,7 @@ const FileSchema = z.object({
           runsOn: z.array(z.string().min(1)),
           environment: z.string().optional(),
           gitAuthor: GitAuthor.optional(),
+          commitMessage: z.object({ pattern: z.string().min(1).optional() }).strict(),
           agent: AgentIdSchema.optional(),
           jira: RepoJira.optional(),
           with: z.array(WithRepo),
@@ -401,6 +403,7 @@ export function parseConfigText(text: string, env: NodeJS.ProcessEnv = process.e
   const resolved = resolveRepositories(data);
   const errors = [
     ...environmentErrors(data),
+    ...commitMessageErrors(data),
     ...auth.errors,
     ...openAccessErrors(data),
     ...resolved.errors,

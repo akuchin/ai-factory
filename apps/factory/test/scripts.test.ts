@@ -50,6 +50,18 @@ describe('the container scripts in the input bundle', () => {
     for (const name of files) expect(/while .*read/.test(text(name))).toBe(name === 'lib.sh');
   });
 
+  it('has the commit message files only when the task has a pattern', () => {
+    const none = inputBundle(input(false), repo);
+    expect(none['in/commit-message.json']).toBeUndefined();
+    expect(none['in/hooks/commit-msg']).toBeUndefined();
+    const withPattern = { ...repo, commitMessage: { pattern: '^(A)', flags: 'i', prefix: 'A' } };
+    const b = inputBundle(input(false), withPattern);
+    expect(JSON.parse(dec.decode(b['in/commit-message.json']))).toEqual({ pattern: '^(A)', flags: 'i', prefix: 'A' });
+    expect(dec.decode(b['in/hooks/commit-msg'])).toBe(text('commit-msg'));
+    expect(agentInputs(b)).not.toContain('commit-message.json');
+    expect(agentInputs(b)).not.toContain('hooks/commit-msg');
+  });
+
   it('does not show the scripts to the agent', () => {
     const names = agentInputs(inputBundle(input(true), repo));
     for (const name of files) expect(names).not.toContain(name);

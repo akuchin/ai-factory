@@ -86,6 +86,7 @@ export function taskRow(o: Partial<Task> = {}): Task {
     prReviewId: null,
     githubWrite: null,
     gitAuthor: null,
+    commitMessage: null,
     prConflictBase: null,
     ...o,
   };

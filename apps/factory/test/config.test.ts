@@ -145,6 +145,18 @@ repositories:
     ).toThrow(/not correct/);
   });
 
+  it('checks the commit message pattern', () => {
+    const repo = (pattern: string) =>
+      `${base}\nrepositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n    commitMessage:\n      pattern: '${pattern}'\n`;
+    expect(load(repo('^(?i)(TECH|CI)\\b.*')).repositories[0]?.commitMessage.pattern).toBe('^(?i)(TECH|CI)\\b.*');
+    expect(() => load(repo('^TECH'))).toThrow(/repositories\[0\]\.commitMessage\.pattern.*no capture group/);
+    expect(() => load(repo('^(TECH'))).toThrow(/repositories\[0\]\.commitMessage\.pattern.*does not compile/);
+    expect(
+      load(`${base}\nrepositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n`).repositories[0]?.commitMessage
+        .pattern,
+    ).toBeUndefined();
+  });
+
   it('reads the "with" repositories with their defaults', () => {
     const config = load(`${base}
 repositories:

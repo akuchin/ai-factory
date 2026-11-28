@@ -161,6 +161,8 @@ repositories:
     gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
       name: Your Name
       email: you@example.com
+    commitMessage:                 # optional: the "commit message pattern" of the GitHub ruleset. No value: no check
+      pattern: '^\s*(?i)((([A-Z0-9]{2,10}-[0-9]{2,10})|TECH|CI)|(\[(TECH|CI)\])|(Merge|Revert)).*'
 
 environments:
   rust-tauri:
@@ -179,6 +181,8 @@ github:
       appIdEnv: FACTORY_APP_ID          # the NAME of the variable with the App ID
       privateKeyEnv: FACTORY_APP_KEY    # the NAME of the variable with the private key (PEM, or PEM in base64)
 ```
+
+With `commitMessage.pattern`, the factory puts the task prefix before each of its commit messages and PR titles that do not match, and it adds the prefix to the commits of the agent. The prefix is the Jira key, or group 1 of the match of the GitHub issue title (`TECH Bump node` gives `TECH`). The factory does not start an issue with a title that does not match: it writes one comment, and the task starts at the next poll after you change the title.
 
 ### Jira as the task source
 

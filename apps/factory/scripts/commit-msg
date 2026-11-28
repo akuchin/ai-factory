@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+const { readFileSync, writeFileSync } = require('node:fs');
+const file = process.argv[2];
+const { pattern, flags, prefix } = JSON.parse(readFileSync('/work/in/commit-message.json', 'utf8'));
+const message = readFileSync(file, 'utf8');
+const newline = message.indexOf('\n');
+const first = newline === -1 ? message : message.slice(0, newline);
+if (!new RegExp(pattern, flags).test(first)) writeFileSync(file, `${prefix} ${message}`);

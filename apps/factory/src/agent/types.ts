@@ -25,6 +25,7 @@ export interface RepositoryInput {
   branchTip: string | null;
   mainBranch?: string | null;
   gitAuthor: { name: string; email: string };
+  commitMessage?: { pattern: string; flags: string; prefix: string } | null;
   with: WithCheckoutInput[];
 }
 

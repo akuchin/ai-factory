@@ -256,6 +256,10 @@ defaults:
     # Empty: no runner matches, and the runs of the repository wait with "No runners".
     runsOn: []
     with: []
+    # The "commit message pattern" of the GitHub ruleset of the repository: copy it. Group 1 is the task prefix.
+    # Example: pattern: '^\s*(?i)(([A-Z0-9]{2,10}-[0-9]{2,10})|TECH|CI)\b.*'
+    # No pattern: the factory does not check or change the commit messages.
+    commitMessage: {}
     jira:
       statuses:
         # The workflow status that starts a task. The factory takes each issue in this status.

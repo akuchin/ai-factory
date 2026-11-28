@@ -11,6 +11,7 @@ checkout() {
   git config user.name "$FACTORY_GIT_NAME"
   git config user.email "$FACTORY_GIT_EMAIL"
   git remote add origin "$5"
+  if [ -f /work/in/commit-message.json ]; then git config core.hooksPath /work/in/hooks; fi
   if [ -n "$4" ]; then
     git fetch -q --no-tags "$2" "+refs/remotes/origin/$3:refs/remotes/origin/$3" "+refs/heads/$FACTORY_BRANCH:refs/heads/$FACTORY_BRANCH"
     git checkout -q "$FACTORY_BRANCH"

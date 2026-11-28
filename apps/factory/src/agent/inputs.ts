@@ -21,8 +21,9 @@ const SETUP_SCRIPT = readScript('setup.sh');
 const PREPARE_SCRIPT = readScript('prepare-run.sh');
 const FINISH_SCRIPT = readScript('finish.sh');
 const LIB_SCRIPT = readScript('lib.sh');
+const COMMIT_MSG_HOOK = readScript('commit-msg');
 
-export const EXECUTABLE_INPUTS = ['in/check.sh', 'in/prepare.sh'];
+export const EXECUTABLE_INPUTS = ['in/check.sh', 'in/prepare.sh', 'in/hooks/commit-msg'];
 
 export function secretsInstallScript(paths: string[]): string {
   const lines = paths.map((p, i) => `install -D -m 600 /work/in/secrets/${i} ${shQuote(p)}`);
@@ -71,6 +72,11 @@ export function inputBundle(agentInput: AgentInput, repo: RepositoryInput): File
     files['in/prepare.sh'] = enc.encode(input.prepare.script);
     files['in/prepare-run.sh'] = enc.encode(PREPARE_SCRIPT);
   }
+  if (repo.commitMessage) {
+    const { pattern, flags, prefix } = repo.commitMessage;
+    files['in/commit-message.json'] = enc.encode(JSON.stringify({ pattern, flags, prefix }, null, 2));
+    files['in/hooks/commit-msg'] = enc.encode(COMMIT_MSG_HOOK);
+  }
   if (repo.with.length) {
     const lines = repo.with.map((w) =>
       [w.path, w.repo, w.defaultBranch, w.branchTip ?? '-', w.branchTip ?? w.baseSha].join('\t'),
@@ -89,6 +95,8 @@ const SCRIPT_INPUTS = new Set([
   'prepare-run.sh',
   'lib.sh',
   'with.tsv',
+  'commit-message.json',
+  'hooks/commit-msg',
 ]);
 
 export function agentInputs(files: FileBundle): string[] {

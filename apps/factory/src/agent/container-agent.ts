@@ -169,6 +169,7 @@ export abstract class ContainerAgent implements Agent {
       extraInstructions: input.step.extraInstructions,
       splitCheck: withRoleFields(input).splitCheck ?? false,
       mergeBase: withRoleFields(input).mergeBase ?? false,
+      commitPrefix: repo.commitMessage?.prefix ?? '',
       with: repo.with.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
     });
     emit('factory', { type: 'log', level: 'info', text: `Prompt (${templates.join(', ')}):\n${prompt}` });

@@ -11,6 +11,7 @@ import {
   LABEL_TRACKED_STATES,
   type SpecApprovalKind,
 } from '@ai-factory/shared';
+import type { CommitMessage } from '../domain/commit-message';
 import type { GitAuthor, IssueRef, Task } from '../domain/task';
 import { firstRow } from './sql';
 import type { Changes } from './changes';
@@ -77,6 +78,7 @@ export interface TaskRow {
   pr_conflict_base: string | null;
   github_write: boolean | null;
   git_author: GitAuthor | null;
+  commit_message: CommitMessage | null;
   active_run_id: string | null;
   active_run_started_at: Date | null;
   active_run_waiting_for: string | null;
@@ -139,6 +141,7 @@ export function toTask(r: TaskRow): Task {
     prConflictBase: r.pr_conflict_base,
     githubWrite: r.github_write,
     gitAuthor: r.git_author,
+    commitMessage: r.commit_message,
   };
 }
 
@@ -207,11 +210,19 @@ export class TaskRepository {
     if ((rowCount ?? 0) > 0) await this.changes.notify('tasks');
   }
 
-  async saveTaskSettings(taskId: number, s: { githubWrite: boolean; gitAuthor: GitAuthor }): Promise<void> {
+  async saveTaskSettings(
+    taskId: number,
+    s: {
+      githubWrite: boolean;
+      gitAuthor: GitAuthor;
+      commitMessage?: CommitMessage | null;
+    },
+  ): Promise<void> {
     await this.pool.query(
-      `update tasks set github_write = coalesce(github_write, $2), git_author = coalesce(git_author, $3::jsonb)
+      `update tasks set github_write = coalesce(github_write, $2), git_author = coalesce(git_author, $3::jsonb),
+         commit_message = coalesce(commit_message, $4::jsonb)
        where id = $1`,
-      [taskId, s.githubWrite, JSON.stringify(s.gitAuthor)],
+      [taskId, s.githubWrite, JSON.stringify(s.gitAuthor), s.commitMessage ? JSON.stringify(s.commitMessage) : null],
     );
   }
 

@@ -1,9 +1,12 @@
 ---
 description: The contract of the code step. The branch, the commit rules, and the check.
-vars: [branch, defaultBranch, hasWith, hasCheck, isFixRound, round, hasPrReview, isMergeRound]
+vars: [branch, defaultBranch, hasWith, hasCheck, isFixRound, round, hasPrReview, isMergeRound, commitPrefix]
 ---
 You are on the branch {{branch}}. The base branch is origin/{{defaultBranch}}.
 - Commit your work on the branch with clear commit messages. Do not change the Git author. Do not add a Co-Authored-By line.
+{{#commitPrefix}}
+- The first line of each commit message starts with `{{commitPrefix}}`.
+{{/commitPrefix}}
 - Do not rewrite the commits of earlier runs.
 - Merge only origin/{{defaultBranch}} into the branch. Do not merge another branch, also when a project rule tells you to,
   unless the issue or the spec asks for it. The factory checks the merge with origin/{{defaultBranch}} and starts a

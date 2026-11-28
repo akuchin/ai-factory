@@ -8,6 +8,7 @@ import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import type { Config } from './config';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
+import { type CommitMessage, taskPrefix } from './domain/commit-message';
 import { type FollowedPr, workflowIdFor } from './domain/task';
 import type { Tracker } from './tracker/tracker';
 import { type PullRequestEnd, TRUSTED_ASSOCIATIONS, trustedAuthor } from './github/github';
@@ -20,6 +21,7 @@ import { startReloadTimer } from './reload-timer';
 import { errorMessage, log } from './util';
 
 export const ISSUE_REFUSAL = 'AI Factory: the factory does not take this issue.';
+export const ISSUE_TITLE_REFUSAL = 'AI Factory: the factory does not start this issue. The title has no task prefix.';
 
 export class Poller {
   private stopTimer: (() => void) | null = null;
@@ -27,6 +29,7 @@ export class Poller {
   private readonly noWorkflow = new Set<number>();
   private readonly untrusted = new Set<number>();
   private readonly refused = new Set<string>();
+  private readonly titleRefused = new Set<string>();
   private readonly cancelSignaled = new Set<number>();
   private readonly conflictSignaled = new Set<number>();
 
@@ -83,6 +86,13 @@ export class Poller {
         await this.refuseIssue(repo, issue.key, author);
         continue;
       }
+      const { pattern } = repo.commitMessage;
+      const prefix = pattern === undefined ? null : taskPrefix(issue, pattern);
+      if (pattern !== undefined && prefix === null) {
+        await this.refuseTitle(repo, issue.key, pattern);
+        continue;
+      }
+      const commitMessage: CommitMessage | null = pattern !== undefined && prefix !== null ? { pattern, prefix } : null;
       const workflowId = workflowIdFor({ repo: repo.repo, tracker: issue.tracker, key: issue.key });
       const task = await this.store.ensureTask(repo.repo, issue, workflowId, 'task');
       if (!task.labeledAt) await this.readLabelTime(repo, issue.key, task);
@@ -90,6 +100,7 @@ export class Poller {
       await this.store.saveTaskSettings(task.id, {
         githubWrite: config.github.write,
         gitAuthor: repo.gitAuthor ?? config.gitAuthor,
+        commitMessage,
       });
       try {
         await this.temporal.workflow.start(taskWorkflow, {
@@ -170,6 +181,31 @@ export class Poller {
       );
     } catch (err) {
       log('poller', `${id}: cannot write the refusal comment: ${errorMessage(err)}`);
+    }
+  }
+
+  private async refuseTitle(repo: Config['repositories'][number], key: string, pattern: string): Promise<void> {
+    const id = `${repo.repo}#${key}`;
+    if (this.titleRefused.has(id)) return;
+    this.titleRefused.add(id);
+    log(
+      'poller',
+      `${id}: the title has no task prefix that matches the commit message pattern. The task does not start.`,
+    );
+    if (!this.tracker.write) return;
+    try {
+      const issue = await this.tracker.issueSnapshot(repo, key);
+      if (issue.comments.some((c) => c.body.startsWith(ISSUE_TITLE_REFUSAL))) return;
+      await this.tracker.comment(
+        repo,
+        key,
+        `${ISSUE_TITLE_REFUSAL}\n\nThe repository needs a task prefix in each commit message. ` +
+          `The commit message pattern is:\n\n\`\`\`\n${pattern}\n\`\`\`\n\n` +
+          'Change the title so that it starts with a task prefix, for example `TECH Fix the login`, ' +
+          '`[CI] Fix the login`, or `ABC-12 Fix the login`. The factory starts the task at the next poll.',
+      );
+    } catch (err) {
+      log('poller', `${id}: cannot write the title comment: ${errorMessage(err)}`);
     }
   }
 

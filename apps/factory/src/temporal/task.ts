@@ -1,4 +1,5 @@
 import { ApplicationFailure } from '@temporalio/common';
+import { withPrefix } from '../domain/commit-message';
 import {
   type ApprovalUser,
   issueLabel,
@@ -108,7 +109,10 @@ export async function commitSpec(
         baseRef: originRef(baseBranch),
         path,
         content: latest.content.endsWith('\n') ? latest.content : `${latest.content}\n`,
-        message: `Add the approved ${what} v${input.version} for ${issueLabel(task, false)}${task.storyKey ? ` (${task.storyKey})` : ''}\n\nTask page: ${taskUrl(config, task.id)}`,
+        message: withPrefix(
+          `Add the approved ${what} v${input.version} for ${issueLabel(task, false)}${task.storyKey ? ` (${task.storyKey})` : ''}\n\nTask page: ${taskUrl(config, task.id)}`,
+          task.commitMessage,
+        ),
         author: taskSettings(deps, task).gitAuthor,
       })
     : await mirror.createBranch(repo.repo, branch, originRef(baseBranch));

@@ -1,4 +1,5 @@
 import { ApplicationFailure } from '@temporalio/common';
+import { withPrefix } from '../domain/commit-message';
 import {
   type ApprovalUser,
   issueLabel,
@@ -89,7 +90,10 @@ export async function startEpic(
           baseRef: originRef(defaultBranch),
           path,
           content: spec.content.endsWith('\n') ? spec.content : `${spec.content}\n`,
-          message: `Add the approved plan v${input.version} of the epic ${issueLabel(task, false)}\n\nEpic page: ${taskUrl(config, task.id)}`,
+          message: withPrefix(
+            `Add the approved plan v${input.version} of the epic ${issueLabel(task, false)}\n\nEpic page: ${taskUrl(config, task.id)}`,
+            task.commitMessage,
+          ),
           author: taskSettings(deps, task).gitAuthor,
         });
         await store.setTaskBranch(task.id, branch, head);
@@ -268,7 +272,7 @@ export async function mergeStory(allDeps: Deps, input: { taskId: number }): Prom
     if (ends.get(pr.settings.repo)?.mergedAt) continue;
     const r = await codeHost.mergePullRequest(pr.settings, pr.number, {
       method: (await keepsDefaultBranch(deps, task, pr.settings)) ? 'merge' : 'squash',
-      title: `${task.title} (#${pr.number})`,
+      title: withPrefix(`${task.title} (#${pr.number})`, task.commitMessage),
       message: `Story ${task.storyKey} of the epic ${issueLabel(task, false)}.\n\nTask page: ${taskUrl(config, task.id)}`,
     });
     if (!r.merged) return { merged: false, conflict: `${pr.settings.repo}#${pr.number}: ${r.reason}` };
@@ -315,7 +319,10 @@ export async function mergeStoryBranch(allDeps: Deps, input: { taskId: number })
       baseRef: originRef(task.baseBranch),
       branch,
       keepRef: originRef(defaultBranch),
-      message: `${task.title}\n\nStory ${task.storyKey} of the epic ${issueLabel(task, false)}.\nTask page: ${taskUrl(config, task.id)}`,
+      message: withPrefix(
+        `${task.title}\n\nStory ${task.storyKey} of the epic ${issueLabel(task, false)}.\nTask page: ${taskUrl(config, task.id)}`,
+        task.commitMessage,
+      ),
       author: taskSettings(deps, task).gitAuthor,
     });
     if ('conflict' in r) return { merged: false, conflict: `${t.settings.repo}: ${r.conflict}` };
