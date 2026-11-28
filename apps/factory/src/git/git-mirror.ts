@@ -40,6 +40,7 @@ export interface GitMirror {
   ): Promise<RemoteMerges>;
   keptParent(repo: string, c: { baseRef: string; branch: string; keepRef: string }): Promise<string | null>;
   tip(repo: string, branch: string): Promise<string | null>;
+  contains(repo: string, ancestorRef: string, branch: string): Promise<boolean>;
   bundle(repo: string, refs: string[]): Promise<Uint8Array>;
   importBranch(repo: string, bundle: Uint8Array, branch: string): Promise<string>;
   log(repo: string, base: string, branch: string): Promise<{ sha: string; subject: string }[]>;

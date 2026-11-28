@@ -1206,9 +1206,9 @@ describe('sync with the base branch before the push', () => {
     expect(syncs.map((x) => x.prRound)).toEqual([0, 0, 1, 1]);
   });
 
-  it('R9: a story has no sync', async () => {
+  it('R9: a story runs the sync after its checks and before its merge', async () => {
     const { syncs, result } = await runWorkflow({}, undefined, { story: true, autoMerge: false });
-    expect(syncs).toEqual([]);
+    expect(syncs).toHaveLength(1);
     expect(result.merged).toBe(true);
   });
 

@@ -2194,7 +2194,7 @@ Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE
 - A PR round with the conflict mark, a clean merge, and the route `reply` runs the check-only run one time. A passed check sets `checkedTips`, and the push follows with no second check. A failed check gives a fix round with the findings of that run (round 1, `pushReplies`), with no second check-only run before it.
 - `syncActivity()` has the timeout prepare limit + check limit + 600 seconds. The sync runs no agent, so it does not use `step.maxSeconds`.
 - The check gets `FACTORY_STEP` (`code` or `sync`), as the prepare script. A project check can then skip a gate that needs the outputs of an agent run.
-- A story (`input.story`) and the epic workflow have no sync of this kind.
+- A story (`input.story`) and the epic workflow have no sync of this kind. This is replaced by "One sync for a task, a story, and an epic" below.
 - The patches `task-push-sync`, `task-push-conflict`, `pr-conflict-round`, `pr-round-sync`, `empty-conflict-round`, and `epic-final-sync` are removed (2026-11-28). See the exception in "Replay test with recorded histories".
 
 ### Update branch of a person
@@ -2404,3 +2404,15 @@ Decisions of this story:
 - A Jira issue that moves to another project gets a new key. The factory sees a new issue.
 
 Later stage: one Jira site for many repositories. A router resolves the repository from the issue (for example by a component or a field). Only the config resolution changes, not `RepoTracker`.
+
+## One sync for a task, a story, and an epic
+Date: 2026-11-28. Source: epic #125, story `epic-sync`.
+
+- `syncWithBase()` in `temporal/sync.ts` is the one core: it merges the base into a branch in the mirror for all repositories, runs the check on a new merge, and moves a ref only if no repository has a conflict. `syncTaskBranch()` is the wrapper for a task or a story. `syncEpic()` in `temporal/epic.ts` is the wrapper for the epic branch (base: the default branch). `runCheckOnly()` takes an optional `branch`.
+- A story runs `syncPass()` after its code and checks, before the merge into the epic branch. The base is the epic branch. `checkedTips`, the conflict round, and the fix round are the same as for a usual task.
+- Two settings stay: `maxConflictRounds` for a usual task and `epic.maxConflictRounds` for a story. The story setting counts all conflict rounds of the story (sync and merge). This is open question q1 of the epic: a merge of the two settings is a later change.
+- The merge of a story (`mergeStory()`, `mergeStoryBranch()`) fetches the epic branch first. A story tip that does not contain the epic tip gives `{ merged: false, moved: true }` and changes nothing. The workflow runs the sync again, with no conflict round. Then the tree of the squash commit is the tree that the check passed (R4).
+- `syncEpic()` sets the local epic branch to the remote tip, uses the remote tips as `checkedTips` (only its own merge is checked), merges the default branch, runs the check-only run on a new merge, and pushes with a lease on the old remote tip only after a passed check. A failed check pushes nothing, and the epic is in `epic_blocked` with the key `sync`. A lease error is retried by the activity: the next attempt fetches again. The activity uses the time limits of `syncActivity()`.
+- The note of a conflict names the repository and the conflict files. "Resolve by agent" creates a sync story whose text has the same files or the findings of the failed check.
+- The final PR of an epic accepts the conflict signal (`followPr()` with `conflictRound = true`). It runs the epic sync. A problem gives `epic_blocked`; "Retry sync" runs the sync again, "Resolve by agent" runs a sync story and goes back to the final PR. `resolveConflicts()` accepts a task of kind `epic`.
+- The epic workflow has no `patched()` call. The recorded epic histories were recorded again (as for the story `sync-core`): deploy with no running epic.

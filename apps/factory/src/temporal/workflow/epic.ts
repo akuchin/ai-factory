@@ -5,6 +5,7 @@ import {
   startChild,
   WorkflowIdReusePolicy,
 } from '@temporalio/workflow';
+import type { EpicSyncResult } from '../epic';
 import { type ApprovalUser, type EpicPlan, readyStories, type ResolvedPipeline } from '@ai-factory/shared';
 import { type EpicActionMessage, cancelSignal, epicActionSignal } from '../signals';
 import { errorText } from '../error-text';
@@ -18,6 +19,7 @@ import {
   loadTaskPipeline,
   type Runtime,
   setState,
+  syncEpicActivity,
   TaskCancelled,
   waitFor,
 } from './runtime';
@@ -51,6 +53,7 @@ interface EpicState {
   blocked: Map<string, string>;
   syncNeeded: boolean;
   syncStories: number;
+  syncProblem: EpicSyncResult | null;
   lastNote: string;
 }
 
@@ -133,7 +136,13 @@ async function applyAction(st: EpicState, a: EpicActionMessage | null): Promise<
   } else if (a?.action === 'resolve_sync' && blocked.has('sync')) {
     blocked.delete('sync');
     st.syncStories++;
-    const ref = await guarded(w, 'sync', () => act.createSyncStory({ taskId, n: st.syncStories }));
+    const ref = await guarded(w, 'sync', () =>
+      act.createSyncStory({
+        taskId,
+        n: st.syncStories,
+        problem: st.syncProblem,
+      }),
+    );
     refs.set(ref.key, ref);
     startedKeys.add(ref.key);
     await launch(st, ref.key);
@@ -150,11 +159,37 @@ async function applyAction(st: EpicState, a: EpicActionMessage | null): Promise<
   }
 }
 
-async function syncEpicBranch(st: EpicState): Promise<void> {
-  const s = await guarded(st.w, 'sync', () => act.syncEpic({ taskId: st.taskId }));
-  if (s.conflict) {
-    st.blocked.set('sync', `The sync of the epic branch with the default branch has a conflict: ${s.conflict}`);
+const SYNC_PROBLEMS = ['conflict', 'check_failed'];
+
+async function runEpicSync(st: EpicState): Promise<EpicSyncResult> {
+  const { w, taskId, pipeline } = st;
+  return guarded(w, 'sync', () =>
+    syncEpicActivity(
+      pipeline.prepare,
+      pipeline.check,
+    )({
+      taskId,
+      step: pipeline.code,
+      check: pipeline.check,
+      round: w.rt.round,
+      prRound: w.rt.prRound,
+    }),
+  );
+}
+
+function syncProblemText(s: EpicSyncResult): string {
+  if (s.result === 'conflict') return `The sync of the epic branch with the default branch has a conflict: ${s.note}`;
+  const titles = s.findings.map((f) => `${f.title}${f.detail ? `: ${f.detail}` : ''}`).join('\n');
+  return `The check of the epic branch after the merge of the default branch failed. ${s.note}${titles ? `\n${titles}` : ''}`;
+}
+
+async function syncEpicBranch(st: EpicState): Promise<EpicSyncResult> {
+  const s = await runEpicSync(st);
+  if (SYNC_PROBLEMS.includes(s.result)) {
+    st.blocked.set('sync', syncProblemText(s));
+    st.syncProblem = s;
   }
+  return s;
 }
 
 async function scheduleStories(st: EpicState): Promise<'break' | 'continue' | 'wait'> {
@@ -232,23 +267,54 @@ async function runStories(st: EpicState): Promise<void> {
   }
 }
 
+async function finalSync(st: EpicState): Promise<void> {
+  const { w, blocked, refs } = st;
+  for (;;) {
+    const s = await syncEpicBranch(st);
+    if (!blocked.has('sync')) return;
+    st.action = null;
+    await setState(w, 'epic_blocked', 'sync', { error: syncProblemText(s) });
+    await waitFor(w, () => st.action?.action === 'retry_sync' || st.action?.action === 'resolve_sync');
+    const action = takeAction(st)?.action;
+    st.action = null;
+    blocked.delete('sync');
+    if (action === 'retry_sync') continue;
+    st.syncStories++;
+    const ref = await guarded(w, 'sync', () =>
+      act.createSyncStory({
+        taskId: st.taskId,
+        n: st.syncStories,
+        problem: st.syncProblem,
+      }),
+    );
+    refs.set(ref.key, ref);
+    st.startedKeys.add(ref.key);
+    await runStory(st, ref.key, `The story ${ref.key} merges the default branch into the epic branch.`);
+    return;
+  }
+}
+
 async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
   const { w, taskId, pipeline } = st;
   const { rt } = w;
   for (;;) {
     const pr = await guarded(w, 'pr', () => act.openEpicPr({ taskId, prRound: rt.prRound }));
-    const next = await followPr(w, pipeline, pr.note, pr.ended ? { kind: pr.ended } : null);
+    const next = await followPr(w, pipeline, pr.note, pr.ended ? { kind: pr.ended } : null, true);
     if ('end' in next) {
       if (next.end === 'merged') await act.cleanupEpic({ taskId });
       return { merged: next.end === 'merged', stories: st.plan.stories.length };
     }
-    if ('conflict' in next) continue;
+    if ('conflict' in next) {
+      await finalSync(st);
+      continue;
+    }
     await nextPrRound(w, pipeline, next.reviewIds);
     const prRound = rt.prRound;
     const reviewIds = next.reviewIds;
     await guarded(w, 'pr', () => act.startPrRound({ taskId, prRound, reviewIds }));
-    const sync = await guarded(w, 'sync', () => act.syncEpic({ taskId }));
-    const fix = await guarded(w, 'pr', () => act.createFixStory({ taskId, prRound, conflict: sync.conflict }));
+    const sync = await runEpicSync(st);
+    const problem = SYNC_PROBLEMS.includes(sync.result) ? syncProblemText(sync) : null;
+    const fix = await guarded(w, 'pr', () => act.createFixStory({ taskId, prRound, conflict: problem }));
     st.refs.set(fix.key, fix);
     await runStory(st, fix.key, `PR round ${prRound}: the story ${fix.key} fixes the review of the final PR.`);
   }
@@ -275,6 +341,7 @@ export async function runEpic(
     blocked: new Map(),
     syncNeeded: false,
     syncStories: 0,
+    syncProblem: null,
     lastNote: '',
   };
   setHandler(epicActionSignal, (a) => {

@@ -64,9 +64,9 @@ export async function prepareRepository(
   task: Task,
   emit: Emit,
   bases?: Record<string, BaseInfo>,
+  branch = branchOf(task),
 ): Promise<RepositoryInput> {
   const { mirror } = deps;
-  const branch = branchOf(task);
   const bundleFor = async (m: MirrorRepo) => {
     const base = bases?.[m.repo] ?? (await baseOf(mirror, m, task));
     const { baseBranch: defaultBranch, baseSha } = base;

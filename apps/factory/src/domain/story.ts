@@ -27,13 +27,14 @@ export function fixStory(prRound: number, remarks: string[], merge: string): Epi
   };
 }
 
-export function syncStory(n: number, defaultBranch: string): EpicStory {
+export function syncStory(n: number, defaultBranch: string, problem = ''): EpicStory {
   return {
     key: syncStoryKey(n),
     title: `Merge ${defaultBranch} into the epic branch`,
     body:
-      `The default branch ${defaultBranch} has a merge conflict with the epic branch. ${mergeDefaultText(defaultBranch)} ` +
-      'Make no other change. The spec is only this merge.',
+      `The sync of the epic branch with the default branch ${defaultBranch} failed. ${mergeDefaultText(defaultBranch)} ` +
+      'Make no other change. The spec is only this merge.' +
+      (problem ? `\n\nThe problem:\n${problem}` : ''),
     acceptance: [`The task branch contains origin/${defaultBranch}.`, 'The check of the project passes.'],
     dependsOn: [],
     areas: [],

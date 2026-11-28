@@ -14,6 +14,7 @@ export interface EpicLog {
 export interface FakeEpicOptions extends FakeTaskOptions {
   epicTaskId?: number;
   log?: EpicLog;
+  finalConflict?: boolean;
 }
 
 const story = (key: string, dependsOn: string[] = []) => ({
@@ -42,7 +43,7 @@ export function fakeEpicActivities(opts: FakeEpicOptions = {}): Scenario['activi
     const keyOf = new Map<number, string>();
     let storySeq = 0;
     let lastSyncAfterMerge = false;
-    let finalConflictDone = false;
+    let finalConflictDone = opts.finalConflict === false;
     const merge = (i: { taskId: number }) => {
       log.merges.push(keyOf.get(i.taskId) ?? '');
       lastSyncAfterMerge = log.merges.length === EPIC_PLAN.stories.length;
@@ -85,9 +86,9 @@ export function fakeEpicActivities(opts: FakeEpicOptions = {}): Scenario['activi
         log.syncs++;
         if (lastSyncAfterMerge && !finalConflictDone) {
           finalConflictDone = true;
-          return { conflict: 'main has a conflict' };
+          return { result: 'conflict', note: 'main has a conflict', repos: [], findings: [] };
         }
-        return { conflict: null };
+        return { result: 'merged', note: 'merged', repos: [], findings: [] };
       },
       async mergeStory(i: { taskId: number }) {
         return merge(i);

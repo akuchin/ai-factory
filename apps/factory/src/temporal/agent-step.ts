@@ -355,6 +355,7 @@ export async function runCheckOnly(
     round: number;
     prRound: number;
     bases?: Record<string, BaseInfo>;
+    branch?: string;
   },
 ): Promise<CheckResult> {
   const { config, store, agents } = deps;
@@ -395,7 +396,7 @@ export async function runCheckOnly(
     };
     let attempt: Omit<RunAttempt, 'baseSha'> = { result: null, checkResult: null, error: null };
     try {
-      const repository = await prepareRepository(deps, repo, task, emit, input.bases);
+      const repository = await prepareRepository(deps, repo, task, emit, input.bases, input.branch);
       const secrets = loadSecrets(deps, repo, step, agent, emit);
       const stored = (await store.getTaskExtra(taskId)).pipeline;
       const prepare = stored?.prepare ?? null;
@@ -419,7 +420,7 @@ export async function runCheckOnly(
           check,
           control,
           baseSha: repository.baseSha,
-          branch: branchOf(task),
+          branch: input.branch ?? branchOf(task),
         });
       });
     } catch (error) {

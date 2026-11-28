@@ -3,10 +3,14 @@ import {
   type ApprovalUser,
   issueLabel,
   type EpicPlan,
+  type Finding,
+  type PipelineCheck,
+  type ResolvedStep,
   planProblems,
   shortSha,
   TASK_STATE_INFO,
 } from '@ai-factory/shared';
+import { Context } from '@temporalio/activity';
 import { agentFor } from '../config';
 import { agentTraits } from '../agent/types';
 import { closesLine, type PrIssue } from '../github/pr';
@@ -19,8 +23,10 @@ import type { RepoSettings } from '../github/github';
 import { errorMessage, log } from '../util';
 import { type Deps, forTask, repoOf, requireTask, taskSettings, taskSpecPath, taskUrl } from './deps';
 import { answerReviews } from './pull-request';
+import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 import { publishStatus } from './status';
 import { summarySection } from './story';
+import { type SyncRepo, type SyncTarget, syncWithBase } from './sync';
 
 interface EpicStoryRef {
   key: string;
@@ -111,32 +117,117 @@ export async function startEpic(
   return { plan, stories };
 }
 
-export async function syncEpic(allDeps: Deps, input: { taskId: number }): Promise<{ conflict: string | null }> {
-  const task = await requireTask(allDeps.store, input.taskId);
-  const deps = forTask(allDeps, task);
-  const { mirror, codeHost } = deps;
-  if (!codeHost.write || !usesRepository(deps, task)) return { conflict: null };
-  const branch = epicBranchFor(task.issueKey);
-  const conflicts: string[] = [];
-  for (const t of targets(deps, task)) {
-    const { defaultBranch } = await mirror.fetch(t.settings);
-    if (!(await mirror.fetchBranch(t.settings, branch))) continue;
-    const r = await codeHost.mergeBranch(t.settings, {
-      base: branch,
-      head: defaultBranch,
-      message: `Merge ${defaultBranch} into ${branch}`,
-    });
-    if (r.result === 'conflict') conflicts.push(`${t.settings.repo}: ${defaultBranch} has a conflict with ${branch}`);
-    else if (r.result === 'merged')
-      log('epic', `task ${task.id}: merged ${defaultBranch} into ${branch} of ${t.settings.repo}.`);
-  }
-  return { conflict: conflicts.length ? `${conflicts.join('; ')}.` : null };
+export interface EpicSyncResult {
+  result: 'up_to_date' | 'merged' | 'conflict' | 'check_failed';
+  note: string;
+  repos: SyncRepo[];
+  findings: Finding[];
 }
 
-export async function mergeStory(
-  allDeps: Deps,
-  input: { taskId: number },
-): Promise<{ merged: true; note: string } | { merged: false; conflict: string }> {
+interface EpicSyncInput {
+  taskId: number;
+  step: ResolvedStep;
+  check: PipelineCheck | null;
+  round: number;
+  prRound: number;
+}
+
+export async function syncEpic(allDeps: Deps, input: EpicSyncInput): Promise<EpicSyncResult> {
+  const heartbeat = setInterval(() => Context.current().heartbeat(), HEARTBEAT_INTERVAL_MS);
+  try {
+    return await syncEpicBranch(allDeps, input);
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
+async function syncEpicBranch(allDeps: Deps, input: EpicSyncInput): Promise<EpicSyncResult> {
+  const task = await requireTask(allDeps.store, input.taskId);
+  const deps = forTask(allDeps, task);
+  const { mirror, store, codeHost } = deps;
+  const upToDate = (note: string): EpicSyncResult => ({
+    result: 'up_to_date',
+    note,
+    repos: [],
+    findings: [],
+  });
+  if (!codeHost.write || !usesRepository(deps, task)) return upToDate('No sync of the epic branch: no push.');
+  const branch = epicBranchFor(task.issueKey);
+  const remotes: Record<string, string> = {};
+  const syncTargets: SyncTarget[] = [];
+  for (const t of targets(deps, task)) {
+    const { defaultBranch, baseSha } = await mirror.fetch(t.settings);
+    const remote = await mirror.fetchBranch(t.settings, branch);
+    if (!remote) continue;
+    await mirror.setBranch(t.settings.repo, branch, remote);
+    remotes[t.settings.repo] = remote;
+    syncTargets.push({
+      settings: { repo: t.settings.repo, auth: t.settings.auth },
+      key: t.key,
+      base: { baseBranch: defaultBranch, baseSha, defaultBranch },
+    });
+  }
+  if (!syncTargets.length) return upToDate(`The epic branch ${branch} does not exist.`);
+
+  const synced = await syncWithBase(deps, task, {
+    step: input.step,
+    check: input.check,
+    round: input.round,
+    prRound: input.prRound,
+    checkedTips: remotes,
+    branch,
+    targets: syncTargets,
+    takeRemote: false,
+  });
+  if (synced.result === 'conflict')
+    return {
+      result: 'conflict',
+      note: synced.note,
+      repos: synced.repos,
+      findings: [],
+    };
+  if (synced.check && !synced.check.passed) {
+    const findings = synced.check.findings.filter((f) => f.severity === 'blocking');
+    return {
+      result: 'check_failed',
+      note: synced.note,
+      repos: synced.repos,
+      findings,
+    };
+  }
+  for (const t of syncTargets) {
+    const tip = synced.tips[t.settings.repo];
+    const remote = remotes[t.settings.repo];
+    if (!tip || tip === remote) continue;
+    const sha = await mirror.push(t.settings, branch, remote);
+    await store.setPushedSha(task.id, t.key, sha);
+    log('epic', `task ${task.id}: pushed ${branch} of ${t.settings.repo} as ${shortSha(sha)}.`);
+  }
+  return {
+    result: synced.result,
+    note: synced.note,
+    repos: synced.repos,
+    findings: [],
+  };
+}
+
+export type MergeStoryResult =
+  | { merged: true; note: string }
+  | { merged: false; conflict: string }
+  | { merged: false; moved: true };
+
+async function epicMoved(deps: Deps, task: Task, parts: { settings: RepoSettings }[]): Promise<boolean> {
+  const { mirror } = deps;
+  if (!task.baseBranch) return false;
+  for (const p of parts) {
+    const base = await mirror.fetchBranch(p.settings, task.baseBranch);
+    if (!base || !(await mirror.tip(p.settings.repo, branchOf(task)))) continue;
+    if (!(await mirror.contains(p.settings.repo, originRef(task.baseBranch), branchOf(task)))) return true;
+  }
+  return false;
+}
+
+export async function mergeStory(allDeps: Deps, input: { taskId: number }): Promise<MergeStoryResult> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
   const { config, store, codeHost } = deps;
@@ -154,10 +245,27 @@ export async function mergeStory(
     await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
     return { merged: true, note: 'Simulated merge into the epic branch.' };
   }
+  const ends = new Map<string, Awaited<ReturnType<typeof codeHost.pullRequestEnd>>>();
   for (const pr of prs) {
     const end = await codeHost.pullRequestEnd(pr.settings, pr.number);
-    if (end.mergedAt) continue;
-    if (!end.open) return { merged: false, conflict: `${pr.settings.repo}#${pr.number} is closed.` };
+    if (!end.mergedAt && !end.open)
+      return {
+        merged: false,
+        conflict: `${pr.settings.repo}#${pr.number} is closed.`,
+      };
+    ends.set(pr.settings.repo, end);
+  }
+  if (
+    await epicMoved(
+      deps,
+      task,
+      prs.filter((pr) => !ends.get(pr.settings.repo)?.mergedAt).map((pr) => ({ settings: pr.settings })),
+    )
+  ) {
+    return { merged: false, moved: true };
+  }
+  for (const pr of prs) {
+    if (ends.get(pr.settings.repo)?.mergedAt) continue;
     const r = await codeHost.mergePullRequest(pr.settings, pr.number, {
       method: (await keepsDefaultBranch(deps, task, pr.settings)) ? 'merge' : 'squash',
       title: `${task.title} (#${pr.number})`,
@@ -185,10 +293,7 @@ async function keepsDefaultBranch(deps: Deps, task: Task, settings: RepoSettings
   return kept !== null;
 }
 
-export async function mergeStoryBranch(
-  allDeps: Deps,
-  input: { taskId: number },
-): Promise<{ merged: true; note: string } | { merged: false; conflict: string }> {
+export async function mergeStoryBranch(allDeps: Deps, input: { taskId: number }): Promise<MergeStoryResult> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
   const { config, store, mirror, codeHost } = deps;
@@ -199,6 +304,7 @@ export async function mergeStoryBranch(
   const branch = branchOf(task);
   const withBranches = await store.listTaskRepos(task.id);
   const parts = targets(deps, task).filter((t) => t.key === null || withBranches.some((w) => w.repo === t.key));
+  if (await epicMoved(deps, task, parts)) return { merged: false, moved: true };
   const commits: { t: (typeof parts)[number]; base: string; sha: string }[] = [];
   for (const t of parts) {
     const { defaultBranch } = await mirror.fetch(t.settings);
@@ -404,17 +510,26 @@ export async function createFixStory(
   return ref;
 }
 
-export async function createSyncStory(deps: Deps, input: { taskId: number; n: number }): Promise<EpicStoryRef> {
+export async function createSyncStory(
+  deps: Deps,
+  input: { taskId: number; n: number; problem?: EpicSyncResult | null },
+): Promise<EpicStoryRef> {
   const { store, mirror } = deps;
   const task = await requireTask(store, input.taskId);
   const { defaultBranch } = await mirror.fetch(repoOf(deps.config, task.repo));
-  const story = syncStory(input.n, defaultBranch);
+  const story = syncStory(input.n, defaultBranch, syncProblemLines(input.problem ?? null));
   const [ref] = await store.upsertStories(task.id, [story], {
     baseBranch: epicBranchFor(task.issueKey),
     workflowId: (key) => storyWorkflowId(task.workflowId, key),
   });
   if (!ref) throw new Error('The sync story was not created.');
   return ref;
+}
+
+function syncProblemLines(problem: EpicSyncResult | null): string {
+  if (!problem) return '';
+  if (problem.result === 'conflict') return problem.note;
+  return [problem.note, ...problem.findings.map((f) => `- ${f.title}${f.detail ? `: ${f.detail}` : ''}`)].join('\n');
 }
 
 export async function skipStory(deps: Deps, input: { taskId: number; skipped: boolean }): Promise<void> {

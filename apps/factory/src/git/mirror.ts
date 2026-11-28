@@ -291,6 +291,14 @@ export class LocalGitMirror implements GitMirrorApi {
     }
   }
 
+  contains(repo: string, ancestorRef: string, branch: string): Promise<boolean> {
+    return this.serial(repo, async () => {
+      const dir = this.path(repo);
+      const ancestor = await this.git(dir, ['rev-parse', '--verify', ancestorRef]);
+      return this.isAncestor(dir, ancestor, `refs/heads/${branch}`);
+    });
+  }
+
   keptParent(repo: string, c: { baseRef: string; branch: string; keepRef: string }): Promise<string | null> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);

@@ -141,7 +141,7 @@ async function specStep(ctx: Ctx, mode: SpecMode, cycle: Cycle): Promise<TaskNex
 type Pass = 'continue' | 'break' | 'next';
 
 async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
-  const { w, input, pipeline } = ctx;
+  const { w, pipeline } = ctx;
   const { rt, taskId } = w;
   const c = s.c;
   const merging = c.mergeConflict !== null;
@@ -215,11 +215,11 @@ async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
       return 'continue';
     }
   }
-  return input.story ? 'break' : 'next';
+  return 'next';
 }
 
 async function syncPass(ctx: Ctx, s: Loop, firstSync: boolean): Promise<Pass> {
-  const { w, pipeline } = ctx;
+  const { w, input, pipeline } = ctx;
   const { rt } = w;
   const synced = await syncBranch(ctx, s.c.checkedTips);
   s.syncNote = synced.note;
@@ -235,15 +235,18 @@ async function syncPass(ctx: Ctx, s: Loop, firstSync: boolean): Promise<Pass> {
     }
   }
   if (synced.result === 'conflict') {
-    if (s.syncConflicts >= pipeline.maxConflictRounds) {
+    const maxConflictRounds = input.story ? pipeline.epic.maxConflictRounds : pipeline.maxConflictRounds;
+    const rounds = input.story ? s.c.conflictRounds : s.syncConflicts;
+    if (rounds >= maxConflictRounds) {
       await failUntilRetry(
         w,
         'sync',
-        `The task branch still has a conflict with the base branch after ${s.syncConflicts} conflict rounds: ` +
+        `The task branch still has a conflict with the base branch after ${rounds} conflict rounds: ` +
           `${synced.note}${emptyRoundNote(s.emptyConflictRound)} "Retry" gives one more conflict round.`,
       );
     }
     s.syncConflicts++;
+    if (input.story) s.c.conflictRounds++;
     s.c.mergeConflict = mergeBaseText(
       `The task branch has a conflict with the base branch: ${synced.note}`,
       'the base branch',
@@ -282,7 +285,7 @@ async function codeStep(
     syncConflicts: 0,
     noPush: false,
     emptyConflictRound: false,
-    conflictCycle: cycle.syncFirst ? new Map() : null,
+    conflictCycle: cycle.syncFirst && !ctx.input.story ? new Map() : null,
     syncRepos: null,
   };
   for (;;) {
@@ -324,6 +327,9 @@ async function publishStep(ctx: Ctx, cycle: Cycle, push: Push): Promise<TaskNext
     if (m.merged) {
       await setState(w, 'merged', null, { note: m.note });
       return { step: 'done', result: taskResult(w, { draft, openFindings }, true) };
+    }
+    if ('moved' in m) {
+      return { step: 'code', cycle: { ...cycle, syncFirst: true, mergeConflict: null, reviewPending: false } };
     }
     const maxConflictRounds = pipeline.epic.maxConflictRounds;
     if (cycle.conflictRounds >= maxConflictRounds) {

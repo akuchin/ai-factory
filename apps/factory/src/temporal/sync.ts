@@ -4,6 +4,7 @@ import { type MirrorRepo, originRef, type SyncPlan } from '../git/mirror';
 import { log } from '../util';
 import { runCheckOnly } from './agent-step';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
+import type { Task } from '../domain/task';
 import { type BaseInfo, baseOf, type Deps, forTask, repoOf, requireTask, taskSettings } from './deps';
 
 interface SyncTaskInput {
@@ -28,12 +29,6 @@ export interface SyncRepo {
   baseBranch: string;
   baseSha: string;
   conflictFiles: string[];
-}
-
-interface Target {
-  settings: MirrorRepo;
-  key: string | null;
-  base: BaseInfo;
 }
 
 const describe = (repo: string, multi: boolean, text: string) => (multi ? `${repo}: ${text}` : text);
@@ -62,19 +57,42 @@ async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult
     ...(task.branch ? [repo] : []),
     ...repo.with.filter((w) => withBranches.some((x) => x.repo === w.repo)),
   ];
-  const targets: Target[] = [];
+  const targets: SyncTarget[] = [];
   for (const s of settings) {
     const base = await baseOf(mirror, s, task);
     targets.push({ settings: { repo: s.repo, auth: s.auth }, key: s.repo === task.repo ? null : s.repo, base });
   }
+  return syncWithBase(deps, task, { ...input, branch, targets, takeRemote: true });
+}
+
+export interface SyncTarget {
+  settings: MirrorRepo;
+  key: string | null;
+  base: BaseInfo;
+}
+
+export interface SyncCore {
+  step: ResolvedStep;
+  check: PipelineCheck | null;
+  round: number;
+  prRound: number;
+  checkedTips: Record<string, string>;
+  branch: string;
+  targets: SyncTarget[];
+  takeRemote: boolean;
+}
+
+export async function syncWithBase(deps: Deps, task: Task, input: SyncCore): Promise<SyncTaskResult> {
+  const { store, mirror } = deps;
+  const { branch, targets } = input;
   const multi = targets.length > 1;
   const author = taskSettings(deps, task).gitAuthor;
-  const baseRef = (t: Target) => originRef(t.base.baseBranch);
-  const mergeMessage = (t: Target) => `Merge ${t.base.baseBranch} into ${branch}`;
+  const baseRef = (t: SyncTarget) => originRef(t.base.baseBranch);
+  const mergeMessage = (t: SyncTarget) => `Merge ${t.base.baseBranch} into ${branch}`;
 
   const took: string[] = [];
-  const takeConflicts = new Map<Target, string[]>();
-  for (const t of targets) {
+  const takeConflicts = new Map<SyncTarget, string[]>();
+  for (const t of input.takeRemote ? targets : []) {
     await mirror.fetchBranch(t.settings, branch);
     const taken = await mirror.takeRemoteMerges(t.settings.repo, {
       branch,
@@ -100,7 +118,7 @@ async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult
       }),
     })),
   );
-  const filesOf = (t: Target, r: SyncPlan) => takeConflicts.get(t) ?? (r.result === 'conflict' ? r.files : null);
+  const filesOf = (t: SyncTarget, r: SyncPlan) => takeConflicts.get(t) ?? (r.result === 'conflict' ? r.files : null);
   const repos: SyncRepo[] = plans.map(({ t, r }) => ({
     repo: t.settings.repo,
     baseBranch: t.base.baseBranch,
@@ -155,6 +173,7 @@ async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult
     round: input.round,
     prRound: input.prRound,
     bases,
+    branch,
   });
   const lead = merged.length ? note : `${note} The tip has no passed check.`;
   return {
