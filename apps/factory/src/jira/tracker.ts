@@ -47,31 +47,14 @@ export class JiraTracker implements Tracker {
     return events.filter((e) => !notAfter || e.at <= notAfter).at(-1) ?? null;
   }
 
-  private groupCheck(j: JiraSettings, authors: RepoSettings['authors']): (accountId: string) => Promise<boolean> {
-    const cache = new Map<string, Promise<boolean>>();
-    return (accountId) => {
-      if (authors === 'any') return Promise.resolve(true);
-      let known = cache.get(accountId);
-      if (!known) {
-        known = this.client
-          .userGroups(j, accountId)
-          .then((groups) => !!j.group && groups.some((g) => same(g, j.group ?? '')));
-        cache.set(accountId, known);
-      }
-      return known;
-    };
-  }
-
   async triggeredIssues(r: RepoSettings): Promise<TriggeredIssue[]> {
     const j = jiraOf(r);
     const filter = j.filter?.trim();
     const jql = `project = ${quote(j.project)} AND status = ${quote(j.statuses.trigger)}${filter ? ` AND (${filter})` : ''}`;
     const issues = await this.client.search(j, jql, ['summary']);
-    const inGroup = this.groupCheck(j, r.authors);
     const out: TriggeredIssue[] = [];
     for (const issue of issues) {
       const trigger = await this.lastTrigger(j, issue.key);
-      const trusted = r.authors === 'any' || (!!trigger?.user && (await inGroup(trigger.user.accountId)));
       out.push({
         tracker: 'jira' as const,
         key: issue.key,
@@ -79,7 +62,7 @@ export class JiraTracker implements Tracker {
         title: issue.fields.summary ?? '',
         url: `${j.url.replace(/\/+$/, '')}/browse/${issue.key}`,
         author: trigger?.user?.displayName ?? 'unknown',
-        trusted,
+        trusted: true,
       });
     }
     return out;
@@ -93,20 +76,11 @@ export class JiraTracker implements Tracker {
     const j = jiraOf(r);
     const issue = await this.client.issue(j, key);
     const comments = await this.client.comments(j, key);
-    const inGroup = this.groupCheck(j, r.authors);
-    const self = r.authors === 'trusted' ? (await this.client.myself(j)).accountId : null;
-    const shown: IssueSnapshot['comments'] = [];
-    for (const c of comments) {
-      const id = c.author?.accountId;
-      const trusted = r.authors === 'any' || (!!id && (id === self || (await inGroup(id))));
-      if (trusted) {
-        shown.push({
-          author: c.author?.displayName ?? 'unknown',
-          body: adfToMarkdown(c.body),
-          createdAt: c.created,
-        });
-      }
-    }
+    const shown: IssueSnapshot['comments'] = comments.map((c) => ({
+      author: c.author?.displayName ?? 'unknown',
+      body: adfToMarkdown(c.body),
+      createdAt: c.created,
+    }));
     return {
       repo: r.repo,
       number: Number(issue.id),
@@ -114,7 +88,7 @@ export class JiraTracker implements Tracker {
       body: adfToMarkdown(issue.fields.description),
       url: `${j.url.replace(/\/+$/, '')}/browse/${issue.key}`,
       comments: shown,
-      hiddenComments: comments.length - shown.length,
+      hiddenComments: 0,
       readAt: new Date().toISOString(),
     };
   }

@@ -201,13 +201,12 @@ repositories:
     jira:
       site: example
       project: PROJ                     # the Jira project key
-      group: factory-users              # the Jira group of the people who may start a task. Needed with authors: trusted
       # filter: component = Backend     # optional JQL condition
       # statuses: { trigger: AI-FACTORY, review: FOR REVIEW, merged: ACCEPTANCE }   # the defaults. merged: "" sets no status
 ```
 
 3. Change the Jira workflow of the project:
-   - Add a condition on the transition to the trigger status, so that only the group can use it.
+   - Add a condition on the transition to the trigger status, so that only the people who may start a task can use it. The factory does not check who moved the issue: it takes each issue in the trigger status, and all its comments.
    - Add a post function on this transition that assigns the issue to the bot account.
    - Add a transition from the trigger status back to an earlier status. A person uses it to cancel a task before the PR.
    - Add a transition from the review status to the trigger status. The factory uses it for the PR rounds.

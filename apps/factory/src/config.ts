@@ -56,7 +56,6 @@ const RepoJira = z
     site: AppName,
     project: JiraProject,
     filter: z.string().optional(),
-    group: z.string().min(1).optional(),
     statuses: z
       .object({
         trigger: z.string().min(1),

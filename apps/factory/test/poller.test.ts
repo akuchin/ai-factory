@@ -207,18 +207,6 @@ describe('Poller with Jira', () => {
     expect(store.markWorkflowStarted).not.toHaveBeenCalled();
   });
 
-  it('creates no task and no comment for an untrusted mover', async () => {
-    const { poller, store, github } = setup({ jira: true });
-    github.triggeredIssues.mockImplementation(async (r) =>
-      (r as { jira?: unknown }).jira ? [jiraIssue('PROJ-2', false)] : [],
-    );
-    await poller.pollAll();
-    await poller.pollAll();
-    expect(store.ensureTask).not.toHaveBeenCalled();
-    expect(github.comment).not.toHaveBeenCalled();
-    expect(github.issueSnapshot).not.toHaveBeenCalled();
-  });
-
   it('sends one cancel signal when a person moved the issue out before the PR', async () => {
     const noPr = [{ id: 8, key: 'PROJ-3', workflowId: 'task:jira:PROJ-3', since: new Date(0) }];
     const { poller, github, signals } = setup({ jira: true, noPr, movedOut: true });

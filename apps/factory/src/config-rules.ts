@@ -145,14 +145,10 @@ export function resolveRepositories(data: FileConfig): {
     if (jira.statuses.trigger.toLowerCase() === jira.statuses.review.toLowerCase()) {
       fail(`${key}.jira.statuses`, `${r.repo} has the same status "${jira.statuses.trigger}" for trigger and review.`);
     }
-    if (r.authors === 'trusted' && !jira.group) {
-      fail(`${key}.jira.group`, `${r.repo} has authors "trusted". Set "jira.group", or set authors "any".`);
-    }
     return {
       ...site,
       project: jira.project,
       ...(filter ? { filter } : {}),
-      ...(jira.group ? { group: jira.group } : {}),
       statuses: jira.statuses,
     };
   };

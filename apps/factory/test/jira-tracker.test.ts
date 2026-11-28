@@ -50,7 +50,6 @@ const jira: JiraSettings = {
   emailEnv: 'JIRA_EMAIL',
   tokenEnv: 'JIRA_TOKEN',
   project: 'PROJ',
-  group: 'factory-users',
   statuses: { trigger: 'AI-FACTORY', review: 'FOR REVIEW', merged: 'ACCEPTANCE' },
 };
 
@@ -88,7 +87,6 @@ describe('JiraTracker.triggeredIssues', () => {
       'POST /rest/api/3/search/jql': () => fixture(page++ === 0 ? 'search-1.json' : 'search-2.json'),
       'GET /rest/api/3/issue/PROJ-1/changelog': fixture('changelog.json'),
       'GET /rest/api/3/issue/PROJ-2/changelog': { values: [], isLast: true },
-      'GET /rest/api/3/user/groups': fixture('groups-member.json'),
     };
   };
 
@@ -115,7 +113,7 @@ describe('JiraTracker.triggeredIssues', () => {
         title: 'Second',
         url: 'https://example.atlassian.net/browse/PROJ-2',
         author: 'unknown',
-        trusted: false,
+        trusted: true,
       },
     ]);
   });
@@ -126,15 +124,9 @@ describe('JiraTracker.triggeredIssues', () => {
     expect(sent[0]?.body?.jql).toBe('project = "PROJ" AND status = "AI-FACTORY"');
   });
 
-  it('does not trust a person who is not in the group', async () => {
-    const routes = { ...searches(), 'GET /rest/api/3/user/groups': fixture('groups-other.json') };
-    const issues = await fakeJira(routes).tracker.triggeredIssues(settings());
-    expect(issues.map((i) => i.trusted)).toEqual([false, false]);
-  });
-
-  it('trusts each issue with authors: any and reads no groups', async () => {
+  it('trusts each issue with authors: trusted: Jira decides who can start a task', async () => {
     const { tracker, sent } = fakeJira(searches());
-    const issues = await tracker.triggeredIssues(settings({ authors: 'any' }, { group: undefined }));
+    const issues = await tracker.triggeredIssues(settings());
     expect(issues.map((i) => i.trusted)).toEqual([true, true]);
     expect(sent.some((s) => s.path.includes('/user/groups'))).toBe(false);
   });
@@ -281,29 +273,24 @@ describe('JiraTracker.issueSnapshot', () => {
   const routes: Routes = {
     ...issueRoutes(),
     'GET /rest/api/3/issue/PROJ-1/comment': fixture('comments.json'),
-    'GET /rest/api/3/myself': fixture('myself.json'),
-    'GET /rest/api/3/user/groups': (sent: Sent) =>
-      sent.path.includes('acc-1') ? fixture('groups-member.json') : fixture('groups-other.json'),
   };
 
-  it('hides the comments of people outside the group with authors: trusted', async () => {
-    const snap = await fakeJira(routes).tracker.issueSnapshot(settings(), 'PROJ-1');
-    expect(snap).toMatchObject({
-      title: 'Add a login',
-      body: 'Make it work.',
-      url: 'https://example.atlassian.net/browse/PROJ-1',
-      hiddenComments: 1,
-    });
-    expect(snap.comments).toEqual([
-      { author: 'Ann Lee', body: 'Use OAuth.', createdAt: '2026-01-05T10:00:00.000+0000' },
-      { author: 'Factory', body: 'Spec ready.', createdAt: '2026-01-05T12:00:00.000+0000' },
-    ]);
-  });
-
-  it('shows all comments with authors: any', async () => {
-    const snap = await fakeJira(routes).tracker.issueSnapshot(settings({ authors: 'any' }), 'PROJ-1');
-    expect(snap.comments).toHaveLength(3);
-    expect(snap.hiddenComments).toBe(0);
+  it('shows all comments with authors: trusted and with authors: any', async () => {
+    for (const authors of ['trusted', 'any'] as const) {
+      const snap = await fakeJira(routes).tracker.issueSnapshot(settings({ authors }), 'PROJ-1');
+      expect(snap).toMatchObject({
+        title: 'Add a login',
+        body: 'Make it work.',
+        url: 'https://example.atlassian.net/browse/PROJ-1',
+        hiddenComments: 0,
+      });
+      expect(snap.comments).toHaveLength(3);
+      expect(snap.comments[0]).toEqual({
+        author: 'Ann Lee',
+        body: 'Use OAuth.',
+        createdAt: '2026-01-05T10:00:00.000+0000',
+      });
+    }
   });
 });
 

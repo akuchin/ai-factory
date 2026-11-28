@@ -154,10 +154,6 @@ export class Poller {
     const id = `${repo.repo}#${key}`;
     if (this.refused.has(id)) return;
     this.refused.add(id);
-    if (repo.jira) {
-      log('poller', `${id}: the factory does not take the issue: ${author} is not in the Jira group.`);
-      return;
-    }
     log(
       'poller',
       `${id}: the factory does not take the issue of ${author}. It takes only issues of ${TRUSTED_ASSOCIATIONS.join(', ')}.`,

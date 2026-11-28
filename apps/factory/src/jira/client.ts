@@ -177,15 +177,6 @@ export class JiraClient {
     });
   }
 
-  async userGroups(site: JiraSite, accountId: string): Promise<string[]> {
-    const groups = await this.request<{ name: string }[]>(
-      site,
-      'GET',
-      `/rest/api/3/user/groups?accountId=${encodeURIComponent(accountId)}`,
-    );
-    return groups.map((g) => g.name);
-  }
-
   myself(site: JiraSite): Promise<JiraUser> {
     return this.request(site, 'GET', '/rest/api/3/myself');
   }

@@ -2347,10 +2347,10 @@ Date: 2026-11-27. The story `jira-wiring` connects `JiraTracker`. See "Jira as a
 
 - `JiraTracker` (`jira/tracker.ts`) implements `Tracker`. It uses `JiraClient` (`jira/client.ts`, Jira Cloud REST API v3, Basic authentication with an email and an API token from environment variables) and our own ADF converter (`jira/adf.ts`).
 - The identity is the issue key (`PROJ-123`), not the numeric Jira issue ID. `JiraClient` uses the key in the URLs. `triggeredIssues()` gives `number: null`.
-- The settings are `jira.sites.<name>` (`url`, `emailEnv`, `tokenEnv`) and `repositories[].jira` (`site`, `project`, `filter`, `group`, `statuses.trigger|review|merged`). `RepoSettings.jira` has the resolved value.
+- The settings are `jira.sites.<name>` (`url`, `emailEnv`, `tokenEnv`) and `repositories[].jira` (`site`, `project`, `filter`, `statuses.trigger|review|merged`). `RepoSettings.jira` has the resolved value.
 - The defaults of `statuses` are in `defaults.repository.jira` of `factory.defaults.yaml`. They apply only to a repository that has `jira`. Without this rule each repository would become a Jira repository. `merged: ""` means no status change after the merge.
-- A check refuses: an unknown site, the same site, project (no difference of case), and filter in two repositories, the same trigger and review status (no difference of case), and `authors: trusted` with no `group`.
-- The key `group` is new. With `authors: trusted`, a person is trusted when the person who moved the issue to the trigger status is in this Jira group. The author of a comment is trusted when in the group, or when it is the factory account.
+- A check refuses: an unknown site, the same site, project (no difference of case), and filter in two repositories, and the same trigger and review status (no difference of case).
+- The factory does not check the person in Jira. It takes each issue in the trigger status and all its comments. See "Jira as a task source".
 - The start person and time are the last changelog item that sets `status` to the trigger status. The tracker keeps no state: `comment()` reads the changelog again.
 - The statuses of the task: `pr-ready` and `merged` are transitions to the review and merged status. `done` changes no status. The transition is found by the name of its target status, so the factory needs no transition IDs. `working` moves an issue in the review status back to the trigger status (a PR round). `needs-you` and `failed` are the labels `factory-needs-you` and `factory-failed`. Each `setStatus` removes the other label.
 - Each factory comment starts with a mention of the person who started the task, because Jira sends no mail for a comment of the account that the person did not mention.
@@ -2366,7 +2366,9 @@ Decisions of the epic:
 
 - A repository with `jira` settings takes its tasks from Jira Cloud. A repository with no `jira` settings uses GitHub. PRs, reviews, and branches stay on GitHub for all repositories.
 - The trigger is a Jira status (`jira.statuses.trigger`). The factory polls with JQL. A status is a visible, permission-controlled action, and a webhook needs a public address. This matches the rule "The factory polls".
-- Trust is a Jira group (`jira.group`): the person who moved the issue to the trigger status must be in it. A Jira workflow condition on the transition limits who can start a task.
+- Jira decides who can start a task: a condition on the transition to the trigger status. The factory takes each issue in the trigger status and all its comments, with no check of the person. `authors` of a Jira repository applies only to the PR reviews and the review threads on GitHub. Date: 2026-11-28.
+  - Reason: Jira needs a login, and the project permissions and the workflow condition already control who can start a task and who can write a comment. A second list of people in `factory.yaml` must be kept the same as the Jira group by hand.
+  - Before this date, the key `jira.group` gave a Jira group, and with `authors: trusted` the factory checked the person of the transition and the authors of the comments. A `factory.yaml` with `jira.group` now fails the config check (the schema is strict).
 - The factory uses the status of the issue for the review and merged states, and two labels (`factory-needs-you`, `factory-failed`) for the other states. A Jira status for each factory status would change the workflow of the team.
 - Each task page link is a remote link on the issue.
 

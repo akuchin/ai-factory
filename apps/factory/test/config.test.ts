@@ -608,7 +608,7 @@ describe('Jira settings', () => {
   };
 
   it('accepts a Jira site and a repository with Jira, and fills the default statuses', () => {
-    const r = parse(repo(', filter: component = Backend, group: factory-users'));
+    const r = parse(repo(', filter: component = Backend'));
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     expect(r.config.repositories[0]?.jira).toEqual({
       url: 'https://example.atlassian.net',
@@ -616,7 +616,6 @@ describe('Jira settings', () => {
       tokenEnv: 'JIRA_TOKEN',
       project: 'PROJ',
       filter: 'component = Backend',
-      group: 'factory-users',
       statuses: { trigger: 'AI-FACTORY', review: 'FOR REVIEW', merged: 'ACCEPTANCE' },
     });
   });
@@ -668,9 +667,9 @@ describe('Jira settings', () => {
     expect(keys(repo(', statuses: { review: ai-factory }'))).toEqual(['repositories.0.jira.statuses']);
   });
 
-  it('needs a group with authors: trusted', () => {
-    expect(keys(repo('', 'trusted'))).toEqual(['repositories.0.jira.group']);
-    expect(keys(repo(', group: g', 'trusted'))).toEqual([]);
+  it('refuses the removed key group, and needs no group with authors: trusted', () => {
+    expect(keys(repo('', 'trusted'))).toEqual([]);
+    expect(keys(repo(', group: g', 'trusted'))).toEqual(['repositories.0.jira']);
   });
 
   function oneRepo() {

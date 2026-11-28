@@ -721,4 +721,5 @@ Date: 2026-11-27. Source: epic #121, story `jira-wiring`. The selected design is
 - A Jira status for each factory status. Not selected: it changes the workflow of the team. The factory uses 3 statuses and 2 labels.
 - The "Flagged" field for "needs you". Not selected: a label is simple, and a JQL query or a card color can use it.
 - Jira settings in each repository with no named site. Not selected: the same URL and the same credentials would repeat in each repository. Named sites (`jira.sites`) prepare a later router.
+- A Jira group in `factory.yaml` (`jira.group`) and a check of the person of the transition and of the comment authors. Used from 2026-11-27 to 2026-11-28, then removed. Reason: the workflow condition and the project permissions in Jira already control it, and the group in `factory.yaml` must be kept the same as Jira by hand. The check also needs one more API call for each person.
 - The Jira workflow API for the transition check. Not selected: it needs an administrator account. The check reads the transitions of a real issue.
