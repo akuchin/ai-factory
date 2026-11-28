@@ -89,6 +89,9 @@ export function fakeTaskActivities(opts: FakeTaskOptions = {}): Scenario['activi
         return { note: 'replies' };
       },
       async recordDecision() {},
+      async syncTaskBranch() {
+        return { result: 'up_to_date', note: 'The base branch has no new commits.', check: null, repos: [], tips: {} };
+      },
       async openPullRequest(i: { draft: boolean }) {
         return { note: i.draft ? 'draft' : 'pr' };
       },

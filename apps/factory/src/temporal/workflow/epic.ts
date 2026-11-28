@@ -1,7 +1,6 @@
 import {
   getExternalWorkflowHandle,
   ParentClosePolicy,
-  patched,
   setHandler,
   startChild,
   WorkflowIdReusePolicy,
@@ -11,7 +10,7 @@ import { type EpicActionMessage, cancelSignal, epicActionSignal } from '../signa
 import { errorText } from '../error-text';
 import type { SpecRun } from '../step-roles';
 import { followPr, nextPrRound } from './follow-pr';
-import { act, EPIC_FINAL_SYNC_PATCH } from './options';
+import { act } from './options';
 import {
   cancelled,
   createRuntime,
@@ -162,7 +161,7 @@ async function scheduleStories(st: EpicState): Promise<'break' | 'continue' | 'w
   const { w, plan, done, running, blocked } = st;
   const total = plan.stories.length;
   if (plan.stories.every((s) => done.has(s.key)) && running.size === 0 && !blocked.has('sync')) {
-    if (!st.syncNeeded || !patched(EPIC_FINAL_SYNC_PATCH)) return 'break';
+    if (!st.syncNeeded) return 'break';
     st.syncNeeded = false;
     await syncEpicBranch(st);
     if (!blocked.has('sync')) return 'break';
@@ -248,8 +247,8 @@ async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
     const prRound = rt.prRound;
     const reviewIds = next.reviewIds;
     await guarded(w, 'pr', () => act.startPrRound({ taskId, prRound, reviewIds }));
-    const sync = patched(EPIC_FINAL_SYNC_PATCH) ? await guarded(w, 'sync', () => act.syncEpic({ taskId })) : null;
-    const fix = await guarded(w, 'pr', () => act.createFixStory({ taskId, prRound, conflict: sync?.conflict ?? null }));
+    const sync = await guarded(w, 'sync', () => act.syncEpic({ taskId }));
+    const fix = await guarded(w, 'pr', () => act.createFixStory({ taskId, prRound, conflict: sync.conflict }));
     st.refs.set(fix.key, fix);
     await runStory(st, fix.key, `PR round ${prRound}: the story ${fix.key} fixes the review of the final PR.`);
   }

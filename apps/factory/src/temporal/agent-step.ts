@@ -30,6 +30,7 @@ import {
 } from './agent-input';
 import { runCheck } from './check';
 import {
+  type BaseInfo,
   type CheckResult,
   type CodeStepResult,
   type Deps,
@@ -44,7 +45,7 @@ import {
 import { isCodeInput } from './step-roles';
 import { taskIssue } from './story';
 import { classifyAbort, makeFinish, type RunControl, startControl } from './run-control';
-import { keepsWork, persistResult, readEvidence, type SavedResult } from './step-result';
+import { keepsWork, persistResult, readEvidence, type SavedResult, taskTips } from './step-result';
 
 interface RunAttempt {
   result: AgentResult | null;
@@ -337,7 +338,9 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
       usage: result.usage,
       evidence: readEvidence(deps, result, step.role),
     });
-    return stepResult(step, result, saved, attempt.checkResult, agentTraits(agent).usesRepository);
+    const { usesRepository } = agentTraits(agent);
+    const stepped = stepResult(step, result, saved, attempt.checkResult, usesRepository);
+    return step.role === 'code' && usesRepository ? { ...stepped, tips: await taskTips(deps, task, repo) } : stepped;
   } finally {
     control.dispose();
   }
@@ -345,7 +348,14 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
 
 export async function runCheckOnly(
   deps: Deps,
-  input: { taskId: number; step: ResolvedStep; check: PipelineCheck; round: number; prRound: number },
+  input: {
+    taskId: number;
+    step: ResolvedStep;
+    check: PipelineCheck;
+    round: number;
+    prRound: number;
+    bases?: Record<string, BaseInfo>;
+  },
 ): Promise<CheckResult> {
   const { config, store, agents } = deps;
   const ctx = Context.current();
@@ -385,7 +395,7 @@ export async function runCheckOnly(
     };
     let attempt: Omit<RunAttempt, 'baseSha'> = { result: null, checkResult: null, error: null };
     try {
-      const repository = await prepareRepository(deps, repo, task, emit);
+      const repository = await prepareRepository(deps, repo, task, emit, input.bases);
       const secrets = loadSecrets(deps, repo, step, agent, emit);
       const stored = (await store.getTaskExtra(taskId)).pipeline;
       const prepare = stored?.prepare ?? null;

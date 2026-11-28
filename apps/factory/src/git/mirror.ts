@@ -12,11 +12,16 @@ function conflictFiles(stdout: string): string[] {
   return (stdout.split('\n\n')[0] ?? '').split('\n').slice(1).filter(Boolean);
 }
 
-export type SyncResult = { base: string } & (
-  | { result: 'up_to_date'; checkedMerge?: true }
+export type SyncPlan = { base: string; tip: string } & (
+  | { result: 'up_to_date' }
+  | { result: 'unchecked' }
   | { result: 'merged'; sha: string }
   | { result: 'conflict'; files: string[] }
 );
+
+export type RemoteMerges =
+  | { result: 'none' | 'moved' | 'merged' | 'foreign' }
+  | { result: 'conflict'; files: string[] };
 
 export interface MirrorRepo {
   repo: string;
@@ -181,48 +186,99 @@ export class LocalGitMirror implements GitMirrorApi {
     });
   }
 
-  syncWithBase(
+  planSync(
     repo: string,
     c: {
       baseRef: string;
       branch: string;
       message: string;
       author: { name: string; email: string };
-      dryRun?: boolean;
-      checkedMerges?: readonly string[];
+      checkedTip?: string;
     },
-  ): Promise<SyncResult> {
+  ): Promise<SyncPlan> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
-      const ref = `refs/heads/${c.branch}`;
       const base = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
-      const tip = await this.git(dir, ['rev-parse', '--verify', ref]);
+      const tip = await this.git(dir, ['rev-parse', '--verify', `refs/heads/${c.branch}`]);
       if (await this.isAncestor(dir, base, tip)) {
-        const [parents, message] = await Promise.all([
-          this.git(dir, ['rev-list', '--parents', '-n', '1', tip]),
-          this.git(dir, ['log', '-1', '--format=%B', tip]),
-        ]);
-        const ids = parents.split(' ').slice(1);
-        if (ids.length === 2 && ids[1] === base && message === c.message.trim()) {
-          if (c.checkedMerges?.includes(tip)) return { result: 'up_to_date', checkedMerge: true, base };
-          return { result: 'merged', sha: tip, base };
-        }
-        return { result: 'up_to_date', base };
+        return { result: tip === c.checkedTip ? 'up_to_date' : 'unchecked', base, tip };
       }
-      let tree: string;
-      try {
-        const out = await this.git(dir, ['merge-tree', '--write-tree', '--name-only', tip, base]);
-        tree = out.split('\n')[0] ?? '';
-      } catch (err) {
-        if (err instanceof GitError && err.exitCode === 1)
-          return { result: 'conflict', files: conflictFiles(err.stdout), base };
-        throw err;
-      }
-      const who = authorEnv(c.author);
-      const sha = await this.git(dir, ['commit-tree', tree, '-p', tip, '-p', base, '-F', '-'], who, `${c.message}\n`);
-      if (!c.dryRun) await this.git(dir, ['update-ref', ref, sha, tip]);
-      return { result: 'merged', sha, base };
+      const merge = await this.mergeCommit(dir, tip, base, c.message, c.author);
+      return 'conflict' in merge
+        ? { result: 'conflict', files: merge.conflict, base, tip }
+        : { result: 'merged', sha: merge.sha, base, tip };
     });
+  }
+
+  moveBranch(repo: string, branch: string, sha: string, oldTip: string): Promise<void> {
+    return this.serial(repo, async () => {
+      await this.git(this.path(repo), ['update-ref', `refs/heads/${branch}`, sha, oldTip]);
+    });
+  }
+
+  takeRemoteMerges(
+    repo: string,
+    c: {
+      branch: string;
+      remoteRef: string;
+      pushed: string | null;
+      baseRef: string;
+      message: string;
+      author: { name: string; email: string };
+    },
+  ): Promise<RemoteMerges> {
+    return this.serial(repo, async () => {
+      const dir = this.path(repo);
+      const remote = await this.revIfExists(dir, c.remoteRef);
+      const { pushed } = c;
+      if (!remote || !pushed || remote === pushed) return { result: 'none' };
+      const known = await this.revIfExists(dir, `${pushed}^{commit}`);
+      if (!known || !(await this.isAncestor(dir, pushed, remote))) return { result: 'foreign' };
+      const base = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
+      const listed = await this.git(dir, ['rev-list', '--parents', remote, `^${pushed}`, `^${base}`]);
+      for (const line of listed.split('\n').filter(Boolean)) {
+        const parents = line.split(' ').slice(1);
+        const second = parents[1];
+        if (parents.length !== 2 || !second || !(await this.isAncestor(dir, second, base)))
+          return { result: 'foreign' };
+      }
+      const ref = `refs/heads/${c.branch}`;
+      const tip = await this.git(dir, ['rev-parse', '--verify', ref]);
+      if (await this.isAncestor(dir, remote, tip)) return { result: 'none' };
+      if (tip === pushed) {
+        await this.git(dir, ['update-ref', ref, remote, tip]);
+        return { result: 'moved' };
+      }
+      if (!(await this.isAncestor(dir, pushed, tip))) return { result: 'foreign' };
+      const merge = await this.mergeCommit(dir, tip, remote, c.message, c.author);
+      if ('conflict' in merge) return { result: 'conflict', files: merge.conflict };
+      await this.git(dir, ['update-ref', ref, merge.sha, tip]);
+      return { result: 'merged' };
+    });
+  }
+
+  private async mergeCommit(
+    dir: string,
+    tip: string,
+    other: string,
+    message: string,
+    author: { name: string; email: string },
+  ): Promise<{ sha: string } | { conflict: string[] }> {
+    let tree: string;
+    try {
+      const out = await this.git(dir, ['merge-tree', '--write-tree', '--name-only', tip, other]);
+      tree = out.split('\n')[0] ?? '';
+    } catch (err) {
+      if (err instanceof GitError && err.exitCode === 1) return { conflict: conflictFiles(err.stdout) };
+      throw err;
+    }
+    const sha = await this.git(
+      dir,
+      ['commit-tree', tree, '-p', tip, '-p', other, '-F', '-'],
+      authorEnv(author),
+      `${message}\n`,
+    );
+    return { sha };
   }
 
   private async isAncestor(dir: string, a: string, b: string): Promise<boolean> {

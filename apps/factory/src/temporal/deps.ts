@@ -43,6 +43,7 @@ export interface PlanStepResult extends SpecStepResult {
 export interface CodeStepResult extends StepResultBase {
   checkFailed?: boolean;
   noCommits?: boolean;
+  tips?: Record<string, string>;
 }
 
 export interface TriageStepResult extends StepResultBase {
@@ -95,11 +96,13 @@ export interface Deps {
 
 export type CheckResult = { passed: boolean; findings: Finding[] };
 
-export async function baseOf(
-  mirror: GitMirror,
-  m: MirrorRepo,
-  task: Pick<Task, 'baseBranch'>,
-): Promise<{ baseBranch: string; baseSha: string; defaultBranch: string }> {
+export interface BaseInfo {
+  baseBranch: string;
+  baseSha: string;
+  defaultBranch: string;
+}
+
+export async function baseOf(mirror: GitMirror, m: MirrorRepo, task: Pick<Task, 'baseBranch'>): Promise<BaseInfo> {
   const { defaultBranch, baseSha } = await mirror.fetch(m);
   if (!task.baseBranch) return { baseBranch: defaultBranch, baseSha, defaultBranch };
   const sha = await mirror.fetchBranch(m, task.baseBranch);

@@ -6,7 +6,16 @@ import type { PrReviewInput, PrTestCase } from '../domain/pr';
 import type { Task } from '../domain/task';
 import { type MirrorRepo, originRef } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
-import { baseOf, dec, type Deps, type SpecMode, type StepInput, storedCheck, taskSettings } from './deps';
+import {
+  type BaseInfo,
+  baseOf,
+  dec,
+  type Deps,
+  type SpecMode,
+  type StepInput,
+  storedCheck,
+  taskSettings,
+} from './deps';
 import { isCodeInput, isPlanInput, isSpecInput } from './step-roles';
 
 export const specModeOf = (input: StepInput): SpecMode | undefined => (isSpecInput(input) ? input.specMode : undefined);
@@ -54,11 +63,12 @@ export async function prepareRepository(
   repo: RepoConfig,
   task: Task,
   emit: Emit,
+  bases?: Record<string, BaseInfo>,
 ): Promise<RepositoryInput> {
   const { mirror } = deps;
   const branch = branchOf(task);
   const bundleFor = async (m: MirrorRepo) => {
-    const base = await baseOf(mirror, m, task);
+    const base = bases?.[m.repo] ?? (await baseOf(mirror, m, task));
     const { baseBranch: defaultBranch, baseSha } = base;
     const tip = await mirror.tip(m.repo, branch);
     const extra = defaultBranch !== base.defaultBranch ? [originRef(base.defaultBranch)] : [];

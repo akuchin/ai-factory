@@ -1,4 +1,4 @@
-import { patched, setHandler } from '@temporalio/workflow';
+import { setHandler } from '@temporalio/workflow';
 import type { Finding, PrRoute, ResolvedPipeline, SpecProblemAction } from '@ai-factory/shared';
 import { emptyRoundNote, mergeBaseText } from '../../domain/story';
 import { resolveProblemSignal } from '../signals';
@@ -6,7 +6,7 @@ import type { SpecMode } from '../activities';
 import type { SyncRepo, SyncTaskResult } from '../sync';
 import { runEpic } from './epic';
 import { followPr, nextPrRound, publishPr, triagePrRound } from './follow-pr';
-import { act, EMPTY_CONFLICT_ROUND_PATCH, PR_ROUND_SYNC_PATCH, PUSH_CONFLICT_PATCH, PUSH_SYNC_PATCH } from './options';
+import { act } from './options';
 import {
   cancelled,
   createRuntime,
@@ -46,6 +46,7 @@ interface Cycle {
   readonly conflictRounds: number;
   readonly syncFirst: boolean;
   readonly pushReplies: boolean;
+  readonly checkedTips: Readonly<Record<string, string>>;
 }
 
 interface Push {
@@ -55,6 +56,7 @@ interface Push {
   noPush: boolean;
   emptyConflictRound: boolean;
   conflictCycle: Map<string, SyncRepo> | null;
+  repos: SyncRepo[] | null;
 }
 
 interface PrState {
@@ -66,7 +68,7 @@ interface PrState {
 
 type TaskNext =
   | { step: 'spec'; mode: SpecMode; cycle: Cycle }
-  | { step: 'code'; cycle: Cycle }
+  | { step: 'code'; cycle: Cycle; start?: { findings: Finding[]; round: number } }
   | { step: 'publish'; cycle: Cycle; push: Push }
   | { step: 'pr_rounds'; cycle: Cycle; pr: PrState }
   | { step: 'done'; result: TaskWorkflowResult };
@@ -94,7 +96,7 @@ interface Loop {
   noPush: boolean;
   emptyConflictRound: boolean;
   conflictCycle: Map<string, SyncRepo> | null;
-  checkedMerges: string[];
+  syncRepos: SyncRepo[] | null;
 }
 
 const withStop = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -108,12 +110,12 @@ const taskResult = (w: Runtime, p: { draft: boolean; openFindings: number }, mer
   prRounds: w.rt.prRound,
 });
 
-async function syncBranch({ w, pipeline }: Ctx, checkedMerges: string[]) {
+async function syncBranch({ w, pipeline }: Ctx, checkedTips: Readonly<Record<string, string>>) {
   const { rt, taskId } = w;
   await setState(w, 'coding', 'sync');
   const synced = await guarded(w, 'sync', () =>
     syncActivity(
-      pipeline.code,
+      pipeline.prepare,
       pipeline.check,
     )({
       taskId,
@@ -121,7 +123,7 @@ async function syncBranch({ w, pipeline }: Ctx, checkedMerges: string[]) {
       check: pipeline.check,
       round: rt.round,
       prRound: rt.prRound,
-      checkedMerges,
+      checkedTips,
     }),
   );
   if (rt.cancelRequested) throw new TaskCancelled();
@@ -175,9 +177,11 @@ async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
   }
   c.reviewPending = false;
   c.mergeConflict = null;
+  s.syncRepos = null;
+  if (pipeline.check && !code.checkFailed && code.tips) c.checkedTips = code.tips;
   // why: The conflict is still there: the merge or the sync finds it again with no cost of review and QA.
-  // A person can also fix the branch by hand. Then the merge or the sync is clean.
-  s.emptyConflictRound = merging && code.noCommits === true && patched(EMPTY_CONFLICT_ROUND_PATCH);
+  // A person can also merge the base branch on GitHub. Then the merge or the sync is clean.
+  s.emptyConflictRound = merging && code.noCommits === true;
 
   if (!s.emptyConflictRound) {
     const gate = code.findings.filter((f) => f.severity === 'blocking');
@@ -211,14 +215,15 @@ async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
       return 'continue';
     }
   }
-  return input.story || !patched(PUSH_SYNC_PATCH) ? 'break' : 'next';
+  return input.story ? 'break' : 'next';
 }
 
 async function syncPass(ctx: Ctx, s: Loop, firstSync: boolean): Promise<Pass> {
   const { w, pipeline } = ctx;
   const { rt } = w;
-  const synced = await syncBranch(ctx, s.checkedMerges);
+  const synced = await syncBranch(ctx, s.c.checkedTips);
   s.syncNote = synced.note;
+  s.syncRepos = synced.repos;
   if (s.conflictCycle) {
     for (const r of synced.repos) {
       const had = s.conflictCycle.get(r.repo)?.conflictFiles ?? [];
@@ -229,7 +234,7 @@ async function syncPass(ctx: Ctx, s: Loop, firstSync: boolean): Promise<Pass> {
       return 'break';
     }
   }
-  if (synced.result === 'conflict' && patched(PUSH_CONFLICT_PATCH)) {
+  if (synced.result === 'conflict') {
     if (s.syncConflicts >= pipeline.maxConflictRounds) {
       await failUntilRetry(
         w,
@@ -246,8 +251,8 @@ async function syncPass(ctx: Ctx, s: Loop, firstSync: boolean): Promise<Pass> {
     s.findings = [];
     return 'continue';
   }
+  if (synced.check?.passed) s.c.checkedTips = synced.tips;
   if (!synced.check || synced.check.passed) return 'break';
-  s.checkedMerges.push(...(synced.merges ?? []));
   if (rt.round >= pipeline.maxFixRounds) {
     await failUntilRetry(
       w,
@@ -261,11 +266,15 @@ async function syncPass(ctx: Ctx, s: Loop, firstSync: boolean): Promise<Pass> {
   return 'continue';
 }
 
-async function codeStep(ctx: Ctx, cycle: Cycle): Promise<TaskNext> {
-  ctx.w.rt.round = 0;
+async function codeStep(
+  ctx: Ctx,
+  cycle: Cycle,
+  start: { findings: Finding[]; round: number } = { findings: [], round: 0 },
+): Promise<TaskNext> {
+  ctx.w.rt.round = start.round;
   const s: Loop = {
     c: { ...cycle },
-    findings: [],
+    findings: start.findings,
     allFindings: [],
     draft: false,
     changeSpec: false,
@@ -274,7 +283,7 @@ async function codeStep(ctx: Ctx, cycle: Cycle): Promise<TaskNext> {
     noPush: false,
     emptyConflictRound: false,
     conflictCycle: cycle.syncFirst ? new Map() : null,
-    checkedMerges: [],
+    syncRepos: null,
   };
   for (;;) {
     const firstSync = s.c.syncFirst;
@@ -287,11 +296,11 @@ async function codeStep(ctx: Ctx, cycle: Cycle): Promise<TaskNext> {
     if ((await syncPass(ctx, s, firstSync)) === 'break') break;
   }
   if (s.changeSpec) return { step: 'spec', mode: 'problem', cycle: { ...s.c, reviewPending: false } };
-  const { draft, allFindings: findings, syncNote, noPush, emptyConflictRound, conflictCycle } = s;
+  const { draft, allFindings: findings, syncNote, noPush, emptyConflictRound, conflictCycle, syncRepos: repos } = s;
   return {
     step: 'publish',
     cycle: { ...s.c },
-    push: { draft, findings, syncNote, noPush, emptyConflictRound, conflictCycle },
+    push: { draft, findings, syncNote, noPush, emptyConflictRound, conflictCycle, repos },
   };
 }
 
@@ -304,7 +313,7 @@ async function publishStep(ctx: Ctx, cycle: Cycle, push: Push): Promise<TaskNext
   const pr =
     noPr || noPush
       ? { note: push.syncNote ?? '', ended: undefined }
-      : await publishPr(w, draft, push.findings, push.syncNote);
+      : await publishPr(w, draft, push.findings, push.syncNote, push.repos);
   if (push.conflictCycle && !noPush && !pr.ended && !cycle.pushReplies) {
     const repos = [...push.conflictCycle.values()];
     await guarded(w, 'pr', () => act.finishConflictRound({ taskId, repos }));
@@ -345,8 +354,9 @@ async function prRoundsStep(ctx: Ctx, cycle: Cycle, pr: PrState): Promise<TaskNe
   const { w, input, pipeline } = ctx;
   const { rt, taskId } = w;
   let { note, ended } = pr;
-  let route: Exclude<PrRoute, 'reply'> | 'conflict' | 'push_replies';
+  let route: Exclude<PrRoute, 'reply'> | 'conflict' | 'push_replies' | 'fix_check';
   let roundSync: SyncTaskResult | null = null;
+  let checkedTips = cycle.checkedTips;
   for (;;) {
     const next = await followPr(w, pipeline, note, ended ? { kind: ended } : null, !input.story);
     if ('end' in next) return { step: 'done', result: taskResult(w, pr, next.end === 'merged') };
@@ -360,9 +370,10 @@ async function prRoundsStep(ctx: Ctx, cycle: Cycle, pr: PrState): Promise<TaskNe
     const prRound = rt.prRound;
     const started = await guarded(w, 'pr', () => act.startPrRound({ taskId, prRound, reviewIds }));
     roundSync = null;
-    if (!input.story && started.conflictMark && patched(PR_ROUND_SYNC_PATCH)) {
-      const sync = await syncBranch(ctx, []);
+    if (!input.story && started.conflictMark) {
+      const sync = await syncBranch(ctx, checkedTips);
       roundSync = sync;
+      if (sync.check?.passed) checkedTips = sync.tips;
       await guarded(w, 'pr', () => act.savePrRoundSync({ taskId, prRound, sync }));
     }
     const r = await triagePrRound(w, pipeline, started.override);
@@ -371,15 +382,27 @@ async function prRoundsStep(ctx: Ctx, cycle: Cycle, pr: PrState): Promise<TaskNe
       break;
     }
     if (roundSync?.result === 'merged') {
-      route = 'push_replies';
+      route = roundSync.check && !roundSync.check.passed ? 'fix_check' : 'push_replies';
       break;
     }
     const answered = await guarded(w, 'pr', () => act.answerPrRound({ taskId, prRound }));
     note = answered.note;
     ended = answered.ended;
   }
+  if (route === 'fix_check') {
+    const findings = roundSync?.check?.findings.filter((f) => f.severity === 'blocking') ?? [];
+    const next = {
+      ...cycle,
+      checkedTips,
+      reviewPending: false,
+      mergeConflict: null,
+      syncFirst: false,
+      pushReplies: true,
+    };
+    return { step: 'code', cycle: next, start: { findings, round: 1 } };
+  }
   if (route === 'conflict' || route === 'push_replies') {
-    const next = { ...cycle, reviewPending: false, mergeConflict: null, syncFirst: true };
+    const next = { ...cycle, checkedTips, reviewPending: false, mergeConflict: null, syncFirst: true };
     return { step: 'code', cycle: { ...next, pushReplies: route === 'push_replies' } };
   }
   // why: The sync before the triage does not count against maxConflictRounds: the round counts against maxPrRounds.
@@ -387,7 +410,7 @@ async function prRoundsStep(ctx: Ctx, cycle: Cycle, pr: PrState): Promise<TaskNe
     roundSync?.result === 'conflict'
       ? mergeBaseText(`The task branch has a conflict with the base branch: ${roundSync.note}`, 'the base branch')
       : null;
-  const after = { ...cycle, mergeConflict, reviewPending: true };
+  const after = { ...cycle, checkedTips, mergeConflict, reviewPending: true };
   return route === 'spec' ? { step: 'spec', mode: 'pr_feedback', cycle: after } : { step: 'code', cycle: after };
 }
 
@@ -396,7 +419,7 @@ function runStep(ctx: Ctx, next: Exclude<TaskNext, { step: 'done' }>): Promise<T
     case 'spec':
       return specStep(ctx, next.mode, next.cycle);
     case 'code':
-      return codeStep(ctx, next.cycle);
+      return codeStep(ctx, next.cycle, next.start);
     case 'publish':
       return publishStep(ctx, next.cycle, next.push);
     case 'pr_rounds':
@@ -451,6 +474,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       conflictRounds: 0,
       syncFirst: false,
       pushReplies: false,
+      checkedTips: {},
     };
     return await runSteps(
       { w, input, pipeline, specPipeline, decision: { peek, clear } },

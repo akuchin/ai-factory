@@ -59,9 +59,12 @@ export function agentStep(step: ResolvedStep, check: Pipeline['check']) {
   }).runAgentStep;
 }
 
-export function syncActivity(step: ResolvedStep, check: Pipeline['check']) {
+export const syncTimeout = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
+  ((prepare?.maxSeconds ?? 0) + (check?.maxSeconds ?? 0) + 600) * 1000;
+
+export function syncActivity(prepare: Pipeline['prepare'], check: Pipeline['check']) {
   return proxyActivities<Activities>({
-    startToCloseTimeout: `${step.maxSeconds + (check?.maxSeconds ?? 0) + 600} seconds`,
+    startToCloseTimeout: syncTimeout(prepare, check),
     heartbeatTimeout: HEARTBEAT_TIMEOUT,
     cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
     retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },

@@ -168,6 +168,16 @@ async function saveTriage(
   return route;
 }
 
+export async function taskTips({ mirror }: Deps, task: Task, repo: RepoConfig): Promise<Record<string, string>> {
+  const branch = branchOf(task);
+  const tips: Record<string, string> = {};
+  for (const m of [repo, ...repo.with]) {
+    const tip = await mirror.tip(m.repo, branch);
+    if (tip) tips[m.repo] = tip;
+  }
+  return tips;
+}
+
 async function importBranches(
   { mirror, store }: Deps,
   task: Task,
