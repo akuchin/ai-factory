@@ -52,7 +52,10 @@ describe('SimulatedTracker', () => {
     statusLabel: null,
     githubWrite: null,
   };
-  const config = { repositories: [{ repo: 'o/a', label: 'factory' }], publicUrl: 'http://x' } as unknown as Config;
+  const config = {
+    repositories: [{ repo: 'o/a', label: 'factory', commitMessage: {} }],
+    publicUrl: 'http://x',
+  } as unknown as Config;
   const deps = (tracker: SimulatedTracker) => ({
     config,
     tracker,
@@ -99,7 +102,7 @@ describe('Poller with SimulatedTracker', () => {
       pollIntervalSeconds: 30,
       temporal: { taskQueue: 'q' },
       github: { write: true },
-      repositories: [{ repo: 'o/a', label: 'factory', authors: 'trusted' }],
+      repositories: [{ repo: 'o/a', label: 'factory', authors: 'trusted', commitMessage: {} }],
     } as unknown as Config;
     const poller = new Poller(
       new ConfigHolder(cfg),
@@ -173,7 +176,10 @@ describe('RepoTracker', () => {
 });
 
 describe('publishStatus for merged', () => {
-  const config = { repositories: [{ repo: 'o/a', label: 'factory' }], publicUrl: 'http://x' } as unknown as Config;
+  const config = {
+    repositories: [{ repo: 'o/a', label: 'factory', commitMessage: {} }],
+    publicUrl: 'http://x',
+  } as unknown as Config;
   const run = async (state: 'merged' | 'pr_closed' | 'cancelled', statusLabel: string | null) => {
     const tracker = new SimulatedTracker([], true);
     const task = { id: 1, kind: 'task', repo: 'o/a', issueKey: 'P-1', tracker: 'jira', statusLabel, githubWrite: null };

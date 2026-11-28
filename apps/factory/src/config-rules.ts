@@ -10,6 +10,7 @@ import {
   type WithRepoConfig,
   WithPath,
 } from './config';
+import { patternGroups } from './domain/commit-message';
 import type { GitHubAuth } from './github/auth';
 import type { JiraSettings } from './jira/settings';
 import { mergePipeline, PipelineError } from './pipeline/load';
@@ -194,6 +195,21 @@ export function resolveRepositories(data: FileConfig): {
       });
   });
   return { repositories, errors };
+}
+
+export function commitMessageErrors(data: FileConfig): ConfigError[] {
+  return data.repositories.flatMap((r, i): ConfigError[] => {
+    const { pattern } = r.commitMessage;
+    if (pattern === undefined) return [];
+    const key = `repositories[${i}].commitMessage.pattern`;
+    try {
+      return patternGroups(pattern) < 1
+        ? [{ key, message: `${r.repo} has a pattern with no capture group. Group 1 is the task prefix.` }]
+        : [];
+    } catch (err) {
+      return [{ key, message: `${r.repo} has a pattern that does not compile: ${(err as Error).message}` }];
+    }
+  });
 }
 
 export function placeErrors(repositories: { index: number; repo: RepoConfig }[]): ConfigError[] {

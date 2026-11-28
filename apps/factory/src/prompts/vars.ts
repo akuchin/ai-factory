@@ -14,6 +14,7 @@ export interface PromptContext {
   with?: { repo: string; path: string; defaultBranch: string }[];
   splitCheck?: boolean;
   mergeBase?: boolean;
+  commitPrefix?: string;
 }
 
 const WithRepo = z.object({
@@ -52,6 +53,9 @@ export const PromptVars = z.strictObject({
     .describe(
       'Code step: a conflict round. The branch has a merge conflict with the base branch, and the agent merges it first.',
     ),
+  commitPrefix: z
+    .string()
+    .describe('The task prefix that each commit message must start with. Empty if the repository has no pattern.'),
   with: z.array(WithRepo).describe('The more repositories of the task. Each item has repo, path, and defaultBranch.'),
 });
 export type PromptVars = z.infer<typeof PromptVars>;
@@ -78,6 +82,7 @@ export function toVars(c: PromptContext): PromptVars {
     hasWith: withRepos.length > 0,
     isSplitCheck: c.splitCheck ?? false,
     isMergeRound: c.mergeBase ?? false,
+    commitPrefix: c.commitPrefix ?? '',
     with: withRepos.map((w) => ({ repo: w.repo, path: w.path, defaultBranch: w.defaultBranch })),
   });
 }

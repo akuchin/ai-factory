@@ -27,7 +27,7 @@ describe('the issue key in the names', () => {
 
   it('starts the PR title of a Jira task with the key', () => {
     expect(prTitle(github)).toBe('Title');
-    expect(prTitle(jira)).toBe('PROJ-123: Title');
+    expect(prTitle(jira)).toBe('PROJ-123 Title');
   });
 
   it('uses the key in the spec path', () => {

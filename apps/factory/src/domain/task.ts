@@ -1,3 +1,4 @@
+import { type CommitMessage, withPrefix } from './commit-message';
 import type { EpicStory, TaskKind, TaskState, TrackerKind, WithPrDto } from '@ai-factory/shared';
 
 export interface IssueRef {
@@ -30,8 +31,8 @@ export function githubIssueNumber(task: {
 export const workflowIdFor = (ref: { repo: string; tracker: TrackerKind; key: string }) =>
   ref.tracker === 'jira' ? `task:jira:${ref.key}` : `task:${ref.repo}#${ref.key}`;
 
-export const prTitle = (task: Pick<Task, 'tracker' | 'issueKey' | 'title'>) =>
-  task.tracker === 'jira' ? `${task.issueKey}: ${task.title}` : task.title;
+export const prTitle = (task: Pick<Task, 'tracker' | 'issueKey' | 'title'> & Partial<Pick<Task, 'commitMessage'>>) =>
+  withPrefix(task.tracker === 'jira' ? `${task.issueKey} ${task.title}` : task.title, task.commitMessage);
 
 export interface TriggeredIssue extends IssueRef {
   author: string;
@@ -89,6 +90,7 @@ export interface Task {
   prReviewId: number | null;
   githubWrite: boolean | null;
   gitAuthor: GitAuthor | null;
+  commitMessage: CommitMessage | null;
   prConflictBase: string | null;
 }
 

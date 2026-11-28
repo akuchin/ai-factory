@@ -2363,7 +2363,7 @@ The problem: a task was identified by the GitHub issue number. A tracker with te
 - `IssueRef` has `tracker`, `key`, and `number | null`. `Task` has `tracker`, `issueKey`, and `issueNumber | null`. `githubIssueRef()` makes a GitHub reference. `githubIssueNumber(task)` gives the number of a GitHub task and throws for a Jira task. The `Tracker` interface and the label sync keep the number until the story "Jira tasks end to end" changes them to the key.
 - `workflowIdFor()` (in `domain/task.ts`) gives `task:<repo>#<key>` for GitHub and `task:jira:<key>` for Jira. The workflow inputs carry only `taskId`, so no replay rule changes.
 - `branchFor`, `branchOf`, and `epicBranchFor` use the key: `factory/<key>`, `factory/<key>-<story>`, and `factory/epic-<key>`. Commit messages and the `{issue}` part of the spec path use the key too.
-- `prTitle()` gives the title for GitHub and `<key>: <title>` for Jira. The task PR, the story PR, and the epic PR use it.
+- `prTitle()` gives the title for GitHub and `<key> <title>` for Jira (no colon, so the title matches a commit message pattern; see "Commit message pattern"). The task PR, the story PR, and the epic PR use it.
 - The PR body of a Jira task has `Issue: [<key>](<issue URL>).` in place of `Closes #<number>.`. The lines of a story and of a partner PR use `issueLabel()` (`owner/repo#12` or `PROJ-123`).
 - The API gives `tracker`, `issueKey`, and `issueNumber | null`. The dashboard and the text search use `issueLabel()` from `packages/shared`.
 
@@ -2430,3 +2430,17 @@ Date: 2026-11-28. Source: epic #125, story `epic-sync`.
 - The note of a conflict names the repository and the conflict files. "Resolve by agent" creates a sync story whose text has the same files or the findings of the failed check.
 - The final PR of an epic accepts the conflict signal (`followPr()` with `conflictRound = true`). It runs the epic sync. A problem gives `epic_blocked`; "Retry sync" runs the sync again, "Resolve by agent" runs a sync story and goes back to the final PR. `resolveConflicts()` accepts a task of kind `epic`.
 - The epic workflow has no `patched()` call. The recorded epic histories were recorded again (as for the story `sync-core`): deploy with no running epic.
+
+## Commit message pattern
+
+Date: 2026-11-28 (issue #128). The problem: a GitHub ruleset can refuse each commit whose message does not start with a task tag. The factory did not know the rule, so a push failed or a person could not merge a PR.
+
+- `repositories[].commitMessage.pattern` is the pattern of the ruleset, as a person copies it. `defaults.repository` has `commitMessage: {}`: with no pattern the factory does not check or change a message. The code has no default.
+- `compilePattern()` (`domain/commit-message.ts`) removes each `(?i)` and adds the flag `i`. The config check refuses a pattern that does not compile and a pattern with no capture group. The error key is `repositories[<n>].commitMessage.pattern`.
+- The task prefix is the Jira key (if it matches), or group 1 of the match of the GitHub issue title (`taskPrefix()`).
+- The poller does not start a task with no prefix. It writes one comment that starts with `ISSUE_TITLE_REFUSAL`, and no second comment if the marker is already on the issue. After the title changes, the next poll starts the task.
+- The poller saves `{ pattern, prefix }` once in `tasks.commit_message` (migration `0026_task_commit_message.sql`, `coalesce` as `git_author`). A story copies it from its epic. Old tasks have null. A later change of the title or of the setting does not change a running task. The activities read only this column, so no replay rule changes.
+- `withPrefix(message, commitMessage)` puts `<prefix> ` before the first line if it does not match. The spec commit, the plan commit, the story squash commits, the story merge title, the base merge commits, and each PR title (task, story, epic) use it. The epic PR of a GitHub task is `TECH Epic: <title>`.
+- The agent container gets `in/commit-message.json` and the Node script `in/hooks/commit-msg` only when the task has a pattern. `setup.sh` sets `core.hooksPath` to `/work/in/hooks` in each checkout, and `prepare-run.sh` sets it again after `prepare.sh` (a tool such as husky can change it). The hook replaces project hooks in the container. `code.md` tells the prefix through the variable `commitPrefix`.
+- After the import of the main repository bundle, each new commit must match. A commit that does not match gives the blocking finding "Commit messages do not match the pattern", and the factory does not push. The factory does not rewrite agent commits. Partner repositories get the hook and no check.
+- Not done: reading the ruleset from the GitHub API, other ruleset rules (author email, branch name).

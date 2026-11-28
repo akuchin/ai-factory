@@ -16,6 +16,7 @@ import {
 import { parseQuestions } from '../agent/questions';
 import type { AgentResult } from '../agent/types';
 import type { RepoConfig } from '../config';
+import { matchesPattern } from '../domain/commit-message';
 import { branchOf } from '../domain/branches';
 import type { TriageResult } from '../domain/pr';
 import type { Task } from '../domain/task';
@@ -47,6 +48,18 @@ function protectedFinding(bad: string[]): Finding {
   };
 }
 
+function commitFinding(bad: { sha: string; subject: string }[], pattern: string): Finding {
+  const list = bad.map((c) => `${shortSha(c.sha)} "${c.subject}"`).join(', ');
+  return {
+    source: 'factory',
+    severity: 'blocking',
+    title: 'Commit messages do not match the pattern',
+    detail:
+      `These commits do not match the commit message pattern of the repository: ${list}. ` +
+      `The pattern is: ${pattern}. Start the first line of each commit message with the task prefix.`,
+  };
+}
+
 function splitBlocksSafe(markdown: string) {
   try {
     return splitBlocks(markdown);
@@ -74,9 +87,14 @@ export async function persistResult(
   const { store } = deps;
   const { task, step, result, emit } = p;
   const findings = [...result.findings];
-  const bad = keepsWork(result) ? await importBranches(deps, task, p.repo, result, emit) : [];
-  if (bad.length) {
-    const f = protectedFinding(bad);
+  const imported = keepsWork(result) ? await importBranches(deps, task, p.repo, result, emit) : null;
+  const added = [
+    ...(imported?.protectedFiles.length ? [protectedFinding(imported.protectedFiles)] : []),
+    ...(imported?.badCommits.length && task.commitMessage
+      ? [commitFinding(imported.badCommits, task.commitMessage.pattern)]
+      : []),
+  ];
+  for (const f of added) {
     findings.push(f);
     emit('factory', { type: 'finding', finding: f });
   }
@@ -184,13 +202,14 @@ async function importBranches(
   repo: RepoConfig,
   result: AgentResult,
   emit: Emit,
-): Promise<string[]> {
+): Promise<{ protectedFiles: string[]; badCommits: { sha: string; subject: string }[] }> {
   const branch = branchOf(task);
   const targets: { m: MirrorRepo; prefix: string; bundle: Uint8Array | undefined; main: boolean }[] = [
     { m: repo, prefix: '', bundle: result.branchBundle, main: true },
     ...repo.with.map((w) => ({ m: w, prefix: `${w.path}/`, bundle: result.withBundles?.[w.repo], main: false })),
   ];
   const bad: string[] = [];
+  let badCommits: { sha: string; subject: string }[] = [];
   for (const x of targets) {
     if (!x.bundle) continue;
     const head = await mirror.importBranch(x.m.repo, x.bundle, branch);
@@ -204,8 +223,13 @@ async function importBranches(
     const { baseBranch } = await baseOf(mirror, x.m, task);
     const changed = await mirror.changedFiles(x.m.repo, originRef(baseBranch), branch);
     bad.push(...changed.filter((f) => PROTECTED_DIRS.some((p) => f.startsWith(p))).map((f) => `${x.prefix}${f}`));
+    if (x.main && task.commitMessage) {
+      const { pattern } = task.commitMessage;
+      const commits = await mirror.log(x.m.repo, originRef(baseBranch), branch);
+      badCommits = commits.filter((c) => !matchesPattern(c.subject, pattern));
+    }
   }
-  return bad;
+  return { protectedFiles: bad, badCommits };
 }
 
 async function saveSpecOutput(

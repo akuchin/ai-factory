@@ -25,5 +25,17 @@ guard() {
 guard_with() {
   guard "/work/repo/$1"
 }
+# hook_path <folder>
+hook_path() {
+  git -C "$1" config core.hooksPath /work/in/hooks
+}
+# hook_path_with <path> ...
+hook_path_with() {
+  hook_path "/work/repo/$1"
+}
+if [ -f /work/in/commit-message.json ]; then
+  hook_path /work/repo
+  each_with hook_path_with
+fi
 guard /work/repo
 each_with guard_with

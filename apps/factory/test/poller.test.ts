@@ -4,7 +4,7 @@ import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import { type FollowedPr, githubIssueRef } from '../src/domain/task';
 import type { PrReview, PullRequestEnd } from '../src/github/github';
-import { ISSUE_REFUSAL, nextConflictBase, Poller } from '../src/poller';
+import { ISSUE_REFUSAL, ISSUE_TITLE_REFUSAL, nextConflictBase, Poller } from '../src/poller';
 import { GitHubPullRequestSource, selectPullRequestSource } from '../src/github/pr-source';
 import { SimulatedPullRequestSource } from '../src/github/simulated-pr';
 import { trackerStatusOf } from '../src/tracker/tracker';
@@ -17,8 +17,8 @@ const config = {
   temporal: { taskQueue: 'q' },
   github: { write: true },
   repositories: [
-    { repo: 'o/a', label: 'factory' },
-    { repo: 'o/b', label: 'factory' },
+    { repo: 'o/a', label: 'factory', commitMessage: {} },
+    { repo: 'o/b', label: 'factory', commitMessage: {} },
   ],
 } as unknown as Config;
 
@@ -295,10 +295,14 @@ describe('Poller', () => {
       ...config,
       github: { write: false },
       gitAuthor: author,
-      repositories: [{ repo: 'o/a', label: 'factory' }],
+      repositories: [{ repo: 'o/a', label: 'factory', commitMessage: {} }],
     } as unknown as Config);
     await poller.pollAll();
-    expect(store.saveTaskSettings).toHaveBeenCalledWith(5, { githubWrite: false, gitAuthor: author });
+    expect(store.saveTaskSettings).toHaveBeenCalledWith(5, {
+      githubWrite: false,
+      gitAuthor: author,
+      commitMessage: null,
+    });
     expect(order.slice(0, 2)).toEqual(['save', 'start']);
   });
 
@@ -316,6 +320,41 @@ describe('Poller', () => {
       expect.objectContaining({ repo: 'o/a' }),
       '8',
       expect.stringMatching(/^AI Factory: the factory does not take this issue\. The author `stranger`/),
+    );
+  });
+
+  it('starts no task for a title with no task prefix, asks once, and starts it after the title is fixed', async () => {
+    const { poller, github, store, holder } = setup();
+    const pattern = '^\\s*(?i)(TECH|CI|[A-Z]+-\\d+)\\b.*';
+    await holder.replace({
+      ...config,
+      repositories: [{ repo: 'o/a', label: 'factory', commitMessage: { pattern } }],
+    } as unknown as Config);
+    const start = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } }).temporal
+      .workflow.start;
+    github.triggeredIssues.mockResolvedValue([
+      { ...githubIssueRef(9, 'Fix the login', 'u'), author: 'owner', trusted: true },
+    ] as never);
+    await poller.pollAll();
+    await poller.pollAll();
+    expect(store.ensureTask).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(github.comment).toHaveBeenCalledTimes(1);
+    expect(github.comment).toHaveBeenCalledWith(
+      expect.objectContaining({ repo: 'o/a' }),
+      '9',
+      expect.stringContaining(ISSUE_TITLE_REFUSAL),
+    );
+    expect((github.comment.mock.calls[0] as unknown[])[2]).toContain('Change the title');
+    github.triggeredIssues.mockResolvedValue([
+      { ...githubIssueRef(9, 'TECH Fix the login', 'u'), author: 'owner', trusted: true },
+    ] as never);
+    store.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
+    await poller.pollAll();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(store.saveTaskSettings).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({ commitMessage: { pattern, prefix: 'TECH' } }),
     );
   });
 
@@ -444,7 +483,7 @@ describe('Poller', () => {
         final: true,
       });
       expect(merged.github.setStatus).toHaveBeenCalledWith(
-        { repo: 'o/a', label: 'factory' },
+        { repo: 'o/a', label: 'factory', commitMessage: {} },
         '7',
         trackerStatusOf('merged'),
       );

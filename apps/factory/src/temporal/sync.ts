@@ -1,4 +1,5 @@
 import { Context } from '@temporalio/activity';
+import { withPrefix } from '../domain/commit-message';
 import type { Finding, PipelineCheck, ResolvedStep } from '@ai-factory/shared';
 import { type MirrorRepo, originRef, type SyncPlan } from '../git/mirror';
 import { log } from '../util';
@@ -88,7 +89,7 @@ export async function syncWithBase(deps: Deps, task: Task, input: SyncCore): Pro
   const multi = targets.length > 1;
   const author = taskSettings(deps, task).gitAuthor;
   const baseRef = (t: SyncTarget) => originRef(t.base.baseBranch);
-  const mergeMessage = (t: SyncTarget) => `Merge ${t.base.baseBranch} into ${branch}`;
+  const mergeMessage = (t: SyncTarget) => withPrefix(`Merge ${t.base.baseBranch} into ${branch}`, task.commitMessage);
 
   const took: string[] = [];
   const takeConflicts = new Map<SyncTarget, string[]>();
@@ -99,7 +100,7 @@ export async function syncWithBase(deps: Deps, task: Task, input: SyncCore): Pro
       remoteRef: originRef(branch),
       pushed: await store.pushedSha(task.id, t.key),
       baseRef: baseRef(t),
-      message: `Merge ${branch} into ${branch}`,
+      message: withPrefix(`Merge ${branch} into ${branch}`, task.commitMessage),
       author,
     });
     if (taken.result === 'moved' || taken.result === 'merged') took.push(t.base.baseBranch);

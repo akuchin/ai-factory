@@ -1,6 +1,7 @@
 import { type Emit, type PipelineCheck, type PipelineStep, shortSha, writesSpec } from '@ai-factory/shared';
 import { type Agent, type AgentInput, agentTraits, type RepositoryInput, type WithCheckoutInput } from '../agent/types';
 import type { RepoConfig } from '../config';
+import { compilePattern } from '../domain/commit-message';
 import { branchOf } from '../domain/branches';
 import type { PrReviewInput, PrTestCase } from '../domain/pr';
 import type { Task } from '../domain/task';
@@ -106,6 +107,13 @@ export async function prepareRepository(
     branchTip: main.tip,
     mainBranch: main.mainBranch,
     gitAuthor: taskSettings(deps, task).gitAuthor,
+    commitMessage: task.commitMessage
+      ? {
+          pattern: compilePattern(task.commitMessage.pattern).source,
+          flags: compilePattern(task.commitMessage.pattern).flags,
+          prefix: task.commitMessage.prefix,
+        }
+      : null,
     with: withCheckouts,
   };
 }

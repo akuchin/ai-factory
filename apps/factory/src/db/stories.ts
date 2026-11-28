@@ -29,8 +29,8 @@ export class StoryRepository {
       for (const s of stories) {
         const { rows } = await client.query<{ id: number; workflow_id: string }>(
           `insert into tasks (repo, tracker, issue_key, issue_number, title, issue_url, workflow_id, state, kind, epic_id, story_key,
-             story, base_branch, workflow_started, label_present, github_write, git_author)
-           select $1::text, $10::text, $11::text, $2::int, $3::text, $4::text, $5::text, 'queued', 'story', $6::int, $7::text, $8::jsonb, $9::text, true, true, e.github_write, e.git_author
+             story, base_branch, workflow_started, label_present, github_write, git_author, commit_message)
+           select $1::text, $10::text, $11::text, $2::int, $3::text, $4::text, $5::text, 'queued', 'story', $6::int, $7::text, $8::jsonb, $9::text, true, true, e.github_write, e.git_author, e.commit_message
            from tasks e where e.id = $6
            on conflict (repo, tracker, issue_key, story_key) do update
              set title = excluded.title, story = excluded.story, updated_at = now()
