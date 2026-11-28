@@ -32,6 +32,12 @@ describe('resolvePipeline', () => {
     });
   });
 
+  it('sets commitSpec to true when it is absent and keeps false', () => {
+    const p = full();
+    expect(resolvePipeline({ ...p, commitSpec: undefined }).commitSpec).toBe(true);
+    expect(resolvePipeline({ ...p, commitSpec: false }).commitSpec).toBe(false);
+  });
+
   it('keeps a saved commitStorySpecs value', () => {
     const p = full();
     expect(resolvePipeline({ ...p, epic: { ...p.epic!, commitStorySpecs: false } }).epic.commitStorySpecs).toBe(false);

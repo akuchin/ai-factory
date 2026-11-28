@@ -63,6 +63,7 @@ const Settings = z.object({
     .min(1)
     .refine((p) => !p.startsWith('/') && !p.split('/').includes('..'), 'use a relative path in the repository')
     .refine((p) => !isReservedTopDir(p), 'the agents must not change this folder'),
+  commitSpec: z.boolean(),
   maxFixRounds: z.number().int().min(0).max(10),
   maxSpecChanges: z.number().int().min(0).max(10),
   maxPrRounds: z.number().int().min(0).max(10),

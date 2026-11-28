@@ -39,6 +39,7 @@ export interface Pipeline {
   specApproval: SpecApprovalMode;
   questionTimeoutMinutes?: number;
   specPath: string;
+  commitSpec?: boolean;
   maxSpecChanges: number;
   maxPrRounds?: number;
   prClosedDays?: number;
@@ -112,6 +113,7 @@ export interface ResolvedPipeline
     | 'maxPrRounds'
     | 'prClosedDays'
     | 'maxConflictRounds'
+    | 'commitSpec'
   > {
   spec: ResolvedStep;
   code: ResolvedStep;
@@ -123,6 +125,7 @@ export interface ResolvedPipeline
   maxPrRounds: number;
   prClosedDays: number;
   maxConflictRounds: number;
+  commitSpec: boolean;
 }
 
 export const resolveStep = (s: PipelineStep): ResolvedStep => ({ ...s, model: s.model ?? LEGACY_PIPELINE.model });
@@ -144,6 +147,7 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
     questionTimeoutMinutes: p.questionTimeoutMinutes ?? LEGACY_PIPELINE.questionTimeoutMinutes,
     maxPrRounds: p.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds,
     prClosedDays: p.prClosedDays ?? LEGACY_PIPELINE.prClosedDays,
+    commitSpec: p.commitSpec ?? true,
     maxConflictRounds: p.maxConflictRounds ?? LEGACY_PIPELINE.epic.maxConflictRounds,
   };
 }

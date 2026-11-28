@@ -117,6 +117,30 @@ describe('commitSpec and openPullRequest', () => {
       expect(git(e.mirrorPath, 'rev-parse', `refs/heads/${e.task.branch}`).trim()).toBe(code);
     });
 
+    const withCommitSpec = async (commitSpec: boolean | undefined, kind: 'story' | 'task', stories?: boolean) => {
+      const out = await storyEnv(stories, kind);
+      const pipeline = { ...storyPipeline(stories), commitSpec } as Pipeline;
+      out.e.extra.pipeline = pipeline;
+      return out;
+    };
+
+    it.each([
+      ['a usual task', 'task', undefined],
+      ['a story with commitStorySpecs true', 'story', true],
+    ] as const)('S4: commitSpec false makes no spec commit for %s', async (_n, kind, stories) => {
+      const { e, tip } = await withCommitSpec(false, kind, stories);
+      const { path, sha } = await e.activities.commitSpec({ taskId: 1, version: 1 });
+      expect(sha).toBe(tip);
+      expect(files(e, e.task.branch!)).not.toContain(path);
+      expect(e.approved).toEqual([{ version: 1, path, sha: tip }]);
+    });
+
+    it.each([true, undefined])('S5: commitSpec %s commits the spec of a usual task', async (setting) => {
+      const { e } = await withCommitSpec(setting, 'task');
+      const { path } = await e.activities.commitSpec({ taskId: 1, version: 1 });
+      expect(files(e, e.task.branch!)).toContain(path);
+    });
+
     it.each([
       ['a story with commitStorySpecs true', true, 'story'],
       ['a usual task', false, 'task'],

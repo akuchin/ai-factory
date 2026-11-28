@@ -98,6 +98,7 @@ export function toPipeline(
     specApproval: m.specApproval,
     questionTimeoutMinutes: m.questionTimeoutMinutes,
     specPath: m.specPath,
+    commitSpec: m.commitSpec,
     maxSpecChanges: m.maxSpecChanges,
     maxPrRounds: m.maxPrRounds,
     prClosedDays: m.prClosedDays,
