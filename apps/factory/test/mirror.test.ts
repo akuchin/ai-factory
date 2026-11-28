@@ -155,70 +155,129 @@ describe('GitMirror', () => {
     ).toBeNull();
   });
 
-  describe('syncWithBase', () => {
+  describe('planSync', () => {
     const dir = () => mirror.path(R.repo);
     const file = (branch: string, baseRef: string, path: string, content: string) =>
       mirror.commitFile(R.repo, { branch, baseRef, path, content, message: `${branch}: ${path}`, author });
-    const sync = (n: number, dryRun = false, checkedMerges?: string[]) =>
-      mirror.syncWithBase(R.repo, {
+    const plan = (n: number, checkedTip?: string, message = `Merge main into factory/${n}`) =>
+      mirror.planSync(R.repo, {
         baseRef: `refs/remotes/origin/main-${n}`,
         branch: `factory/${n}`,
-        message: `Merge main into factory/${n}`,
+        message,
         author,
-        dryRun,
-        checkedMerges,
+        checkedTip,
       });
     const commits = () => g(dir(), 'rev-list', '--all', '--count');
 
-    it('T8: the base has no new commits: up_to_date, no ref change, no new commit', async () => {
+    it('the base is in the branch: the checked tip gives up_to_date, another tip gives unchecked', async () => {
       const b = await file('main-20', 'refs/remotes/origin/main', 'base.txt', 'b\n');
       g(dir(), 'update-ref', 'refs/remotes/origin/main-20', b);
       const tip = await file('factory/20', 'refs/remotes/origin/main-20', 'task.txt', 't\n');
       const before = commits();
-      expect(await sync(20)).toEqual({ result: 'up_to_date', base: b });
-      expect(await mirror.tip(R.repo, 'factory/20')).toBe(tip);
+      expect(await plan(20, tip)).toEqual({ result: 'up_to_date', base: b, tip });
+      expect(await plan(20)).toEqual({ result: 'unchecked', base: b, tip });
+      expect(await plan(20, '0'.repeat(40))).toEqual({ result: 'unchecked', base: b, tip });
       expect(commits()).toBe(before);
     });
 
-    it('T9: a clean merge has two parents and the files of both sides; a second call gives the same sha', async () => {
-      await file('factory/21', 'refs/remotes/origin/main', 'task.txt', 't\n');
-      const tip = await mirror.tip(R.repo, 'factory/21');
+    it('a new base gives a merge with two parents; the plan moves no ref and does not read a message', async () => {
+      const tip = await file('factory/21', 'refs/remotes/origin/main', 'task.txt', 't\n');
       const b = await file('main-21', 'refs/remotes/origin/main', 'base.txt', 'b\n');
       g(dir(), 'update-ref', 'refs/remotes/origin/main-21', b);
-
-      const dry = await sync(21, true);
-      expect(dry.result).toBe('merged');
-      expect(await mirror.tip(R.repo, 'factory/21')).toBe(tip);
-
-      const r = await sync(21);
+      const r = await plan(21);
       if (r.result !== 'merged') throw new Error(r.result);
-      expect(await mirror.tip(R.repo, 'factory/21')).toBe(r.sha);
+      expect(await mirror.tip(R.repo, 'factory/21')).toBe(tip);
       expect(g(dir(), 'rev-list', '--parents', '-n', '1', r.sha).split(' ').slice(1)).toEqual([tip, b]);
       expect(g(dir(), 'ls-tree', '--name-only', r.sha).split('\n')).toEqual(['base.txt', 'task.txt']);
       expect(g(dir(), 'log', '-1', '--format=%an <%ae> %cn <%ce>', r.sha)).toBe('T <t@example.com> T <t@example.com>');
 
-      expect(await sync(21)).toEqual({ result: 'merged', sha: r.sha, base: b });
-      expect(await mirror.tip(R.repo, 'factory/21')).toBe(r.sha);
+      await mirror.moveBranch(R.repo, 'factory/21', r.sha, tip);
+      const other = await plan(21, undefined, 'Another message');
+      expect(other).toEqual({ result: 'unchecked', base: b, tip: r.sha });
+      expect(await plan(21, r.sha)).toEqual({ result: 'up_to_date', base: b, tip: r.sha });
     });
 
-    it('T9b: a tip that is a merge which a code run checked gives up_to_date, an unknown merge still gives merged', async () => {
-      await file('factory/23', 'refs/remotes/origin/main', 'task.txt', 't\n');
-      const b = await file('main-23', 'refs/remotes/origin/main', 'base.txt', 'b\n');
-      g(dir(), 'update-ref', 'refs/remotes/origin/main-23', b);
-      const r = await sync(23);
-      if (r.result !== 'merged') throw new Error(r.result);
-
-      expect(await sync(23, false, ['0'.repeat(40)])).toEqual({ result: 'merged', sha: r.sha, base: b });
-      expect(await sync(23, true, [r.sha])).toEqual({ result: 'up_to_date', checkedMerge: true, base: b });
-      expect(await mirror.tip(R.repo, 'factory/23')).toBe(r.sha);
+    it('moveBranch fails when the old tip is wrong', async () => {
+      const tip = await file('factory/24', 'refs/remotes/origin/main', 'task.txt', 't\n');
+      await expect(mirror.moveBranch(R.repo, 'factory/24', tip, '1'.repeat(40))).rejects.toThrow();
+      expect(await mirror.tip(R.repo, 'factory/24')).toBe(tip);
     });
 
-    it('T10: a conflict gives the files and does not move the ref', async () => {
+    it('a conflict gives the files and does not move the ref', async () => {
       const tip = await file('factory/22', 'refs/remotes/origin/main', 'same.txt', 'task\n');
       const b = await file('main-22', 'refs/remotes/origin/main', 'same.txt', 'base\n');
       g(dir(), 'update-ref', 'refs/remotes/origin/main-22', b);
-      expect(await sync(22)).toEqual({ result: 'conflict', files: ['same.txt'], base: b });
+      expect(await plan(22)).toEqual({ result: 'conflict', files: ['same.txt'], base: b, tip });
       expect(await mirror.tip(R.repo, 'factory/22')).toBe(tip);
+    });
+  });
+
+  describe('takeRemoteMerges', () => {
+    const dir = () => mirror.path(R.repo);
+    const file = (branch: string, baseRef: string, path: string, content: string) =>
+      mirror.commitFile(R.repo, { branch, baseRef, path, content, message: `${branch}: ${path}`, author });
+    const take = (n: number, pushed: string | null) =>
+      mirror.takeRemoteMerges(R.repo, {
+        branch: `factory/${n}`,
+        remoteRef: `refs/remotes/origin/factory/${n}`,
+        pushed,
+        baseRef: `refs/remotes/origin/main-${n}`,
+        message: `Merge origin into factory/${n}`,
+        author,
+      });
+    async function setup(n: number) {
+      const pushed = await file(`factory/${n}`, 'refs/remotes/origin/main', 'task.txt', 't\n');
+      const b = await file(`main-${n}`, 'refs/remotes/origin/main', 'base.txt', 'b\n');
+      g(dir(), 'update-ref', `refs/remotes/origin/main-${n}`, b);
+      const tree = g(dir(), 'merge-tree', '--write-tree', pushed, b);
+      const remote = g(
+        dir(),
+        '-c',
+        'user.name=T',
+        '-c',
+        'user.email=t@example.com',
+        'commit-tree',
+        tree,
+        '-p',
+        pushed,
+        '-p',
+        b,
+        '-m',
+        'Merge branch main into task',
+      );
+      g(dir(), 'update-ref', `refs/remotes/origin/factory/${n}`, remote);
+      return { pushed, b, remote };
+    }
+
+    it('a merge of the base on GitHub: the mirror at the pushed tip moves to it', async () => {
+      const { pushed, remote } = await setup(30);
+      expect(await take(30, pushed)).toEqual({ result: 'moved' });
+      expect(await mirror.tip(R.repo, 'factory/30')).toBe(remote);
+      expect(await take(30, pushed)).toEqual({ result: 'none' });
+    });
+
+    it('local commits and a remote merge: the mirror makes a merge commit', async () => {
+      const { pushed, remote } = await setup(31);
+      const local = await file('factory/31', 'refs/remotes/origin/main', 'local.txt', 'l\n');
+      expect(await take(31, pushed)).toEqual({ result: 'merged' });
+      const tip = (await mirror.tip(R.repo, 'factory/31')) ?? '';
+      expect(g(dir(), 'rev-list', '--parents', '-n', '1', tip).split(' ').slice(1)).toEqual([local, remote]);
+    });
+
+    it('a normal commit of a person is foreign', async () => {
+      const pushed = await file('factory/32', 'refs/remotes/origin/main', 'task.txt', 't\n');
+      g(dir(), 'update-ref', 'refs/remotes/origin/main-32', pushed);
+      const person = await file('person-32', 'refs/heads/factory/32', 'p.txt', 'p\n');
+      g(dir(), 'update-ref', 'refs/remotes/origin/factory/32', person);
+      expect(await take(32, pushed)).toEqual({ result: 'foreign' });
+      expect(await mirror.tip(R.repo, 'factory/32')).toBe(pushed);
+    });
+
+    it('no pushed sha or the same tip: none', async () => {
+      const { pushed } = await setup(33);
+      expect(await take(33, null)).toEqual({ result: 'none' });
+      g(dir(), 'update-ref', 'refs/remotes/origin/factory/33', pushed);
+      expect(await take(33, pushed)).toEqual({ result: 'none' });
     });
   });
 });

@@ -2,10 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
 import type { Agent, AgentInput, AgentResult } from '../src/agent/types';
 import { SimulatedRunner } from '../src/runner/simulated';
+import type { EpicSyncResult } from '../src/temporal/epic';
 import type { SyncTaskResult } from '../src/temporal/sync';
 import { activityEnv, recordingGitHub } from './helpers/activities-env';
 import { defaultPipeline } from './helpers/defaults';
@@ -103,9 +104,9 @@ describe('syncTaskBranch', () => {
     e: Env,
     step: ReturnType<typeof defaultPipeline>['code'],
     check: PipelineCheck | null,
-    checkedMerges?: string[],
+    checkedTips: Record<string, string> = {},
   ): Promise<SyncTaskResult> =>
-    e.env.run(e.activities.syncTaskBranch, { taskId: 1, step, check, round: 0, prRound: 0, checkedMerges });
+    e.env.run(e.activities.syncTaskBranch, { taskId: 1, step, check, round: 0, prRound: 0, checkedTips });
 
   it('R2/R6: a clean merge runs the check once on the merge commit with no agent', async () => {
     const { e, agent, checks, step } = await setup();
@@ -119,28 +120,89 @@ describe('syncTaskBranch', () => {
     expect(git(e.mirrorPath, 'rev-list', '--parents', '-n', '1', merged).split(' ').slice(1)).toEqual([tip, base]);
     expect(checks).toHaveLength(1);
     expect(checks[0]?.env.FACTORY_STEP).toBe('sync');
-    expect(r.merges).toEqual([merged]);
+    expect(r.tips).toEqual({ 'test/demo': merged });
     expect(agent.runs).toBe(0);
     expect(agent.inputs).toHaveLength(1);
     expect(agent.inputs[0]?.repository?.branchTip).toBe(merged);
     expect(e.runs.map((x) => [x.step, x.state])).toEqual([['sync', 'succeeded']]);
   });
 
-  it('R8: the merge of the last sync, checked by a code run, gives up_to_date and no check', async () => {
+  it('R5: a retry after the ref moved runs the check; the checked tip gives up_to_date and no check', async () => {
     const { e, checks, step } = await setup({ exitCode: 1 });
     await taskCommit(e, 'test/demo', 'task.txt', 't');
     baseCommit(e.origin, 'base.txt', 'b');
     const first = await sync(e, step, CHECK);
     expect(first.result).toBe('merged');
-    expect(await sync(e, step, CHECK)).toMatchObject({ result: 'merged' });
 
-    const r = await sync(e, step, CHECK, first.merges);
-    expect(r).toMatchObject({
+    const retry = await sync(e, step, CHECK);
+    expect(retry).toMatchObject({
       result: 'up_to_date',
-      note: 'The base branch has no new commits after the last merge. A code run checked the merge.',
-      check: null,
+      note: 'The base branch has no new commits. The tip has no passed check. The check failed.',
     });
+    expect(retry.check?.passed).toBe(false);
     expect(checks).toHaveLength(2);
+
+    const r = await sync(e, step, CHECK, first.tips);
+    expect(r).toMatchObject({ result: 'up_to_date', note: 'The base branch has no new commits.', check: null });
+    expect(checks).toHaveLength(2);
+  });
+
+  it('R11: the base is fetched one time, also with the check-only run', async () => {
+    const { e, step } = await setup();
+    await taskCommit(e, 'test/demo', 'task.txt', 't');
+    baseCommit(e.origin, 'base.txt', 'b');
+    const fetch = vi.spyOn(e.mirror, 'fetch');
+    await sync(e, step, CHECK);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('R6: merge-tree runs one time for each repository', async () => {
+    const { e, step } = await setup({ withRepos: ['test/extra'] });
+    await taskCommit(e, 'test/demo', 'task.txt', 't');
+    baseCommit(e.origin, 'base.txt', 'b');
+    const extraTip = await taskCommit(e, 'test/extra', 'task.txt', 't');
+    e.taskRepos.push({ repo: 'test/extra', branch: 'factory/1', headSha: extraTip, prNumber: null, prUrl: null });
+    baseCommit(e.origins.get('test/extra') ?? '', 'base.txt', 'b');
+    const plan = vi.spyOn(e.mirror, 'planSync');
+    const r = await sync(e, step, null);
+    expect(r.result).toBe('merged');
+    expect(plan).toHaveBeenCalledTimes(2);
+  });
+
+  it('Update branch on GitHub: the sync takes the merge and runs the check', async () => {
+    const { e, checks, step } = await setup();
+    const pushed = await taskCommit(e, 'test/demo', 'task.txt', 't');
+    git(e.mirrorPath, 'push', '-q', e.origin, `${pushed}:refs/heads/factory/1`);
+    e.store.setPushedSha(1, null, pushed);
+    const base = baseCommit(e.origin, 'base.txt', 'b');
+    work = work ?? mkdtempSync(join(tmpdir(), 'sync-work-'));
+    const clone = join(work, 'ub');
+    execFileSync('git', ['clone', '-q', e.origin, clone]);
+    git(clone, 'checkout', '-q', 'factory/1');
+    git(
+      clone,
+      '-c',
+      'user.name=P',
+      '-c',
+      'user.email=p@example.com',
+      'merge',
+      '-q',
+      '--no-ff',
+      '-m',
+      'Merge branch main',
+      'origin/main',
+    );
+    git(clone, 'push', '-q', 'origin', 'factory/1');
+    const remote = git(clone, 'rev-parse', 'HEAD');
+
+    const r = await sync(e, step, CHECK, { 'test/demo': pushed });
+    expect(r.result).toBe('up_to_date');
+    expect(r.note).toBe(
+      'The base branch has no new commits. Took the merge of main from GitHub. The tip has no passed check. The check passed.',
+    );
+    expect(git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')).toBe(remote);
+    expect(r.repos[0]?.baseSha).toBe(base);
+    expect(checks).toHaveLength(1);
   });
 
   it('R6: an agent without prepareForCheck gets run() once', async () => {
@@ -174,7 +236,7 @@ describe('syncTaskBranch', () => {
       note: 'Merged main with no conflict.',
       check: null,
       repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: base, conflictFiles: [] }],
-      merges: [git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')],
+      tips: { 'test/demo': git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1') },
     });
     expect(agent.inputs).toHaveLength(0);
     expect(checks).toHaveLength(0);
@@ -184,7 +246,7 @@ describe('syncTaskBranch', () => {
   it('the base branch has no new commits: no change and no check', async () => {
     const { e, agent, step } = await setup();
     const tip = await taskCommit(e, 'test/demo', 'task.txt', 't');
-    const r = await sync(e, step, CHECK);
+    const r = await sync(e, step, CHECK, { 'test/demo': tip });
     expect(r).toMatchObject({ result: 'up_to_date', note: 'The base branch has no new commits.', check: null });
     expect(git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')).toBe(tip);
     expect(agent.inputs).toHaveLength(0);
@@ -215,5 +277,138 @@ describe('syncTaskBranch', () => {
     const r = await sync(e, step, CHECK);
     expect(r.result).toBe('up_to_date');
     expect(r.check).toBeNull();
+  });
+});
+
+describe('syncEpic and the merge of a story', () => {
+  const EPIC = 'factory/epic-1';
+  let env: Env | null = null;
+  let work: string | null = null;
+  afterEach(() => {
+    env?.cleanup();
+    if (work) rmSync(work, { recursive: true, force: true });
+    env = null;
+    work = null;
+  });
+
+  async function setup(o: { withRepos?: string[]; exitCode?: number } = {}) {
+    const agent = new CheckOnlyAgent();
+    const { runner, checks } = checkRunner(o.exitCode ?? 0);
+    const { github } = recordingGitHub();
+    const pipeline = { ...defaultPipeline('check-only') };
+    const e = await activityEnv({
+      agents: { 'check-only': agent, simulated: agent },
+      runner,
+      github,
+      withRepos: o.withRepos,
+      pipeline,
+    });
+    env = e;
+    const mergeBranch = vi.fn();
+    Object.assign(github, { mergeBranch });
+    return { e, checks, step: pipeline.code, mergeBranch };
+  }
+
+  function commit(origin: string, branch: string, path: string, content: string, from = 'main') {
+    work = work ?? mkdtempSync(join(tmpdir(), 'epic-sync-work-'));
+    const dir = join(work, String(Math.random()).slice(2));
+    execFileSync('git', ['clone', '-q', origin, dir]);
+    git(dir, 'checkout', '-q', '-B', branch, `origin/${from}`);
+    execFileSync('sh', ['-c', `printf '%s' "$2" > "$1"`, 'sh', join(dir, path), content]);
+    git(dir, 'add', '-A');
+    git(dir, '-c', 'user.name=P', '-c', 'user.email=p@example.com', 'commit', '-q', '-m', `Change: ${path}`);
+    git(dir, 'push', '-q', '-f', 'origin', `HEAD:refs/heads/${branch}`);
+    return git(dir, 'rev-parse', 'HEAD');
+  }
+
+  const originTip = (e: Env, repo: string, branch: string) =>
+    git(e.origins.get(repo) ?? e.origin, 'rev-parse', `refs/heads/${branch}`);
+
+  const syncEpic = (
+    e: Env,
+    step: ReturnType<typeof defaultPipeline>['code'],
+    check: PipelineCheck | null,
+  ): Promise<EpicSyncResult> => e.env.run(e.activities.syncEpic, { taskId: 1, step, check, round: 0, prRound: 0 });
+
+  it('R5, R7: a new merge is checked, then pushed with no GitHub merge', async () => {
+    const { e, checks, step, mergeBranch } = await setup();
+    const epicTip = commit(e.origin, EPIC, 'epic.txt', 'e');
+    commit(e.origin, 'main', 'base.txt', 'b');
+    const r = await syncEpic(e, step, CHECK);
+    expect(r.result).toBe('merged');
+    expect(checks).toHaveLength(1);
+    expect(checks[0]?.env.FACTORY_STEP).toBe('sync');
+    const pushed = originTip(e, 'test/demo', EPIC);
+    expect(pushed).not.toBe(epicTip);
+    expect(git(e.origin, 'rev-list', '--parents', '-n', '1', pushed).split(' ')[1]).toBe(epicTip);
+    expect(mergeBranch).not.toHaveBeenCalled();
+  });
+
+  it('R8: an epic branch that has the default branch gives up_to_date and no check', async () => {
+    const { e, checks, step } = await setup();
+    commit(e.origin, EPIC, 'epic.txt', 'e');
+    const r = await syncEpic(e, step, CHECK);
+    expect(r).toMatchObject({ result: 'up_to_date', findings: [] });
+    expect(checks).toHaveLength(0);
+  });
+
+  it('R7: a failed check pushes nothing and gives the blocking findings', async () => {
+    const { e, step } = await setup({ exitCode: 1 });
+    const epicTip = commit(e.origin, EPIC, 'epic.txt', 'e');
+    commit(e.origin, 'main', 'base.txt', 'b');
+    const r = await syncEpic(e, step, CHECK);
+    expect(r.result).toBe('check_failed');
+    expect(r.findings[0]).toMatchObject({ severity: 'blocking', title: 'The check failed with exit code 1' });
+    expect(originTip(e, 'test/demo', EPIC)).toBe(epicTip);
+  });
+
+  it('R6: a conflict in a with repository moves and pushes no repository and names the files', async () => {
+    const { e, checks, step } = await setup({ withRepos: ['test/extra'] });
+    const extra = e.origins.get('test/extra') ?? '';
+    const mainTip = commit(e.origin, EPIC, 'epic.txt', 'e');
+    commit(e.origin, 'main', 'base.txt', 'b');
+    const extraTip = commit(extra, EPIC, 'same.txt', 'epic');
+    commit(extra, 'main', 'same.txt', 'main');
+    const r = await syncEpic(e, step, CHECK);
+    expect(r.result).toBe('conflict');
+    expect(r.note).toBe('test/extra: conflict with main in same.txt.');
+    expect(r.repos.map((x) => [x.repo, x.conflictFiles])).toEqual([
+      ['test/demo', []],
+      ['test/extra', ['same.txt']],
+    ]);
+    expect(originTip(e, 'test/demo', EPIC)).toBe(mainTip);
+    expect(originTip(e, 'test/extra', EPIC)).toBe(extraTip);
+    expect(checks).toHaveLength(0);
+  });
+
+  it('R3, R4: the merge of a story needs the epic tip; the new commit has the tree of the story tip', async () => {
+    const { e } = await setup();
+    e.task.baseBranch = EPIC;
+    e.task.branch = 'factory/1';
+    const epicTip = commit(e.origin, EPIC, 'epic.txt', 'e');
+    const storyTip = commit(e.origin, 'factory/1', 'story.txt', 's', EPIC);
+    await e.mirror.fetch({ repo: 'test/demo', auth: { kind: 'token', tokenEnv: 'TEST_GITHUB_TOKEN' } });
+    await e.mirror.fetchBranch(
+      { repo: 'test/demo', auth: { kind: 'token', tokenEnv: 'TEST_GITHUB_TOKEN' } },
+      'factory/1',
+    );
+    await e.mirror.setBranch('test/demo', 'factory/1', storyTip);
+    const other = commit(e.origin, EPIC, 'other.txt', 'o');
+    const moved = await e.env.run(e.activities.mergeStoryBranch, { taskId: 1 });
+    expect(moved).toEqual({ merged: false, moved: true });
+    expect(originTip(e, 'test/demo', EPIC)).toBe(other);
+
+    await e.mirror.setBranch('test/demo', 'factory/1', other);
+    const next = commit(e.origin, 'factory/2', 'story.txt', 's', EPIC);
+    await e.mirror.fetchBranch(
+      { repo: 'test/demo', auth: { kind: 'token', tokenEnv: 'TEST_GITHUB_TOKEN' } },
+      'factory/2',
+    );
+    await e.mirror.setBranch('test/demo', 'factory/1', next);
+    const merged = await e.env.run(e.activities.mergeStoryBranch, { taskId: 1 });
+    expect(merged).toMatchObject({ merged: true });
+    const pushed = originTip(e, 'test/demo', EPIC);
+    expect(git(e.origin, 'rev-parse', `${pushed}^{tree}`)).toBe(git(e.origin, 'rev-parse', `${next}^{tree}`));
+    expect(epicTip).not.toBe(other);
   });
 });

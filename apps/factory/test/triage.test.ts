@@ -130,6 +130,7 @@ describe('the triage step', () => {
         note: 'Merged main with no conflict. The check failed.',
         check: { passed: false, findings: [] },
         repos: [{ repo: 'o/r', baseBranch: 'main', baseSha: 'a'.repeat(40), conflictFiles: [] }],
+        tips: {},
       },
     });
     expect(saved).toEqual([
@@ -150,6 +151,7 @@ describe('the triage step', () => {
         note: 'x',
         check: null,
         repos: [{ repo: 'o/r', baseBranch: 'main', baseSha: 'b', conflictFiles: ['a.ts'] }],
+        tips: {},
       }),
     ).toMatchObject({ result: 'no_new_commits', check: 'none', repos: [{ files: ['a.ts'] }] });
   });

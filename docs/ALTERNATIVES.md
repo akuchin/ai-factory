@@ -727,3 +727,8 @@ Date: 2026-11-27. Source: epic #121, story `jira-wiring`. The selected design is
 - Jira settings in each repository with no named site. Not selected: the same URL and the same credentials would repeat in each repository. Named sites (`jira.sites`) prepare a later router.
 - A Jira group in `factory.yaml` (`jira.group`) and a check of the person of the transition and of the comment authors. Used from 2026-11-27 to 2026-11-28, then removed. Reason: the workflow condition and the project permissions in Jira already control it, and the group in `factory.yaml` must be kept the same as Jira by hand. The check also needs one more API call for each person.
 - The Jira workflow API for the transition check. Not selected: it needs an administrator account. The check reads the transitions of a real issue.
+
+## GitHub merges API for the epic sync
+Date: 2026-11-28. Source: epic #125, story `epic-sync`. The selected design is in "One sync for a task, a story, and an epic" in `docs/DECISIONS.md`.
+
+- The GitHub merges API (`codeHost.mergeBranch()`) to merge the default branch into the epic branch. Not selected: it pushes before any check, so a broken merge goes to the epic branch. It is not atomic for the `with` repositories: one repository can merge and the next can have a conflict. It gives no list of conflict files. The mirror sync has none of these problems.

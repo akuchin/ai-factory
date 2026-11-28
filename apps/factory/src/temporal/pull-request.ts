@@ -5,7 +5,7 @@ import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
 import { prTitle, type Task } from '../domain/task';
-import { baseOf, commitsSpec, type Deps, forTask, repoOf, requireTask, taskUrl } from './deps';
+import { baseOf, commitsSpec, type Deps, forTask, repoOf, requireTask, taskSettings, taskUrl } from './deps';
 import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from './status';
 import type { SyncRepo } from './sync';
@@ -38,21 +38,34 @@ interface PushTarget {
 type Prepared = PushTarget & { conflict: string | null };
 
 async function preparePush(
-  { mirror, store }: Deps,
+  deps: Deps,
   task: Task,
   settings: RepoSettings,
   key: string | null,
   branch: string,
   overwrite: boolean,
+  synced: SyncRepo | undefined,
 ): Promise<Prepared> {
+  const { mirror, store } = deps;
   const taskId = task.id;
-  const { baseBranch: defaultBranch } = await baseOf(mirror, settings, task);
+  const defaultBranch = synced?.baseBranch ?? (await baseOf(mirror, settings, task)).baseBranch;
+  const pushed = overwrite ? null : await store.pushedSha(taskId, key);
+  const remote = overwrite ? null : await mirror.fetchBranch(settings, branch);
+  const taken =
+    pushed !== null && remote !== null && remote !== pushed
+      ? await mirror.takeRemoteMerges(settings.repo, {
+          branch,
+          remoteRef: originRef(branch),
+          pushed,
+          baseRef: originRef(defaultBranch),
+          message: `Merge ${branch} into ${branch}`,
+          author: taskSettings(deps, task).gitAuthor,
+        })
+      : null;
   const commits = await mirror.log(settings.repo, originRef(defaultBranch), branch);
   const base = { settings, key, defaultBranch, commits };
   if (overwrite) return { ...base, conflict: null };
-  const pushed = await store.pushedSha(taskId, key);
-  const remote = await mirror.remoteSha(settings, branch);
-  if (pushed !== null && remote !== null && remote !== pushed) {
+  if (pushed !== null && remote !== null && taken && (taken.result === 'foreign' || taken.result === 'conflict')) {
     return {
       ...base,
       conflict: `${settings.repo}: ${branch} is at ${shortSha(remote)}, the last push of the factory is ${shortSha(pushed)}`,
@@ -198,7 +211,14 @@ async function announcePullRequests(
 
 export async function openPullRequest(
   allDeps: Deps,
-  input: { taskId: number; draft: boolean; findings: Finding[]; prRound?: number; overwrite?: boolean },
+  input: {
+    taskId: number;
+    draft: boolean;
+    findings: Finding[];
+    prRound?: number;
+    overwrite?: boolean;
+    repos?: SyncRepo[];
+  },
 ): Promise<{ note: string; conflict?: string; ended?: 'merged' | 'closed' }> {
   const prRound = input.prRound ?? 0;
   const blocking = input.findings.filter((f) => f.severity === 'blocking').length;
@@ -252,9 +272,29 @@ export async function openPullRequest(
   for (const w of repo.with) {
     if (!withBranches.some((x) => x.repo === w.repo)) continue;
     const settings = { repo: w.repo, auth: w.auth, label: repo.label, authors: repo.authors };
-    withTargets.push(await preparePush(deps, task, settings, w.repo, branch, overwrite));
+    withTargets.push(
+      await preparePush(
+        deps,
+        task,
+        settings,
+        w.repo,
+        branch,
+        overwrite,
+        input.repos?.find((r) => r.repo === w.repo),
+      ),
+    );
   }
-  const mainTarget = task.branch ? await preparePush(deps, task, repo, null, task.branch, overwrite) : null;
+  const mainTarget = task.branch
+    ? await preparePush(
+        deps,
+        task,
+        repo,
+        null,
+        task.branch,
+        overwrite,
+        input.repos?.find((r) => r.repo === task.repo),
+      )
+    : null;
   const conflicts = [...withTargets, ...(mainTarget ? [mainTarget] : [])].flatMap((t) =>
     t.conflict ? [t.conflict] : [],
   );

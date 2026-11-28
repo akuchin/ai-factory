@@ -232,6 +232,7 @@ function memoryStore(
         .map((c) => ({ id: c.id, reply: c.reply })),
     markPrReplied: async (_id, _round, id) => void replied.push(id),
     setPrEnd: async () => undefined,
+    setMergedSha: async () => undefined,
     getTask: async () => ({ ...task }),
     getTaskExtra: async () => ({ specChanges: 0, ...extra }),
     setTaskPipeline: async (_id, pipeline) => {

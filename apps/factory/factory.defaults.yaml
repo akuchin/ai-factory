@@ -300,7 +300,7 @@ pipeline:
   maxSpecChanges: 3
   maxPrRounds: 3
   # The code runs that resolve a merge conflict with the base branch before the push of a usual task.
-  # A story of an epic uses epic.maxConflictRounds.
+  # A story of an epic uses epic.maxConflictRounds for all its conflict rounds.
   maxConflictRounds: 2
   # The conflict round of a PR that waits in pr_ready. button: a person clicks "Resolve conflicts".
   # auto: the factory starts the round when it sees the conflict.
@@ -325,6 +325,8 @@ pipeline:
     maxParallelStories: 3
     # The person approves the plan, so each story approves its spec automatically.
     storySpecApproval: auto
+    # The code runs that resolve a conflict of a story with the epic branch: a conflict of the sync before
+    # the merge and a conflict at the merge. The count is for the whole story.
     maxConflictRounds: 2
     # on_problem: a PR only when a person must decide. always: a PR for each story.
     storyPr: on_problem

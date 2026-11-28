@@ -11,6 +11,7 @@ import {
   type EpicActionMessage as EpicAction,
   epicActionSignal,
   prEventSignal,
+  resolveConflictSignal,
 } from '../src/temporal/signals';
 import { epicWorkflow, taskWorkflow } from '../src/temporal/workflows';
 import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
@@ -47,6 +48,9 @@ interface Opts {
   asTask?: boolean;
   syncConflicts?: number;
   syncConflictCalls?: number[];
+  movedMerges?: Record<string, number>;
+  storySyncConflicts?: number;
+  syncCheckFails?: number;
 }
 
 async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
@@ -67,6 +71,10 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
   let planVersion = 0;
   const specVersions: Record<number, number> = {};
   const mergeConflicts = { ...opts.mergeConflicts };
+  const movedMerges = { ...opts.movedMerges };
+  const storySyncs: number[] = [];
+  let storySyncConflicts = opts.storySyncConflicts ?? 0;
+  let syncCheckFails = opts.syncCheckFails ?? 0;
   let syncConflicts = opts.syncConflicts ?? 0;
   const plans: Record<number, EpicPlan> = {};
   const keyOf = new Map<number, string>();
@@ -83,6 +91,10 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
 
   const merge = (i: { taskId: number }) => {
     const key = keyOf.get(i.taskId) ?? '';
+    if ((movedMerges[key] ?? 0) > 0) {
+      movedMerges[key] = (movedMerges[key] ?? 0) - 1;
+      return { merged: false as const, moved: true as const };
+    }
     if ((mergeConflicts[key] ?? 0) > 0) {
       mergeConflicts[key] = (mergeConflicts[key] ?? 0) - 1;
       return { merged: false as const, conflict: 'conflict' };
@@ -137,15 +149,53 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       },
       async syncEpic() {
         syncs.push(Date.now());
-        if (opts.syncConflictCalls?.includes(syncs.length)) return { conflict: 'main has a conflict' };
-        if (syncConflicts > 0) {
-          syncConflicts--;
-          return { conflict: 'main has a conflict' };
+        if (opts.syncConflictCalls?.includes(syncs.length) || syncConflicts > 0) {
+          if (syncConflicts > 0) syncConflicts--;
+          return {
+            result: 'conflict',
+            note: 'main has a conflict',
+            repos: [],
+            findings: [],
+          };
         }
-        return { conflict: null };
+        if (syncCheckFails > 0) {
+          syncCheckFails--;
+          const findings = [
+            {
+              source: 'check',
+              severity: 'blocking',
+              title: 'Tests fail',
+              detail: 'x',
+            },
+          ];
+          return {
+            result: 'check_failed',
+            note: 'merged',
+            repos: [],
+            findings,
+          };
+        }
+        return { result: 'merged', note: 'merged', repos: [], findings: [] };
       },
-      async syncTaskBranch() {
-        return { result: 'up_to_date', note: 'The base branch has no new commits.', check: null, repos: [] };
+      async syncTaskBranch(i: { taskId: number }) {
+        storySyncs.push(i.taskId);
+        if (storySyncConflicts > 0) {
+          storySyncConflicts--;
+          return {
+            result: 'conflict',
+            note: 'conflict in a.ts',
+            check: null,
+            repos: [],
+            tips: {},
+          };
+        }
+        return {
+          result: 'up_to_date',
+          note: 'The base branch has no new commits.',
+          check: null,
+          repos: [],
+          tips: {},
+        };
       },
       async openPullRequest(i: { taskId: number }) {
         prsOpened.push(i.taskId);
@@ -215,6 +265,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       approve: (version) => handle.signal(approveSpecSignal, { version }),
       cancel: () => handle.signal(cancelSignal),
       merged: () => handle.signal(prEventSignal, { kind: 'merged' }),
+      conflict: () => handle.signal(resolveConflictSignal, { source: 'person' }),
       review: (id) => handle.signal(prEventSignal, { kind: 'review', reviewIds: [id] }),
       cancelStory: async (key) => {
         await env.client.workflow.getHandle(`wf-${taskQueue}/${key}`).signal(cancelSignal);
@@ -238,6 +289,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     epicStates: epicStates().map((s) => s.state),
     calls,
     syncs,
+    storySyncs,
     epicPrs,
     fixes,
     fixConflicts,
@@ -256,6 +308,7 @@ interface Driver {
   cancel: () => Promise<void>;
   merged: () => Promise<void>;
   review: (id: number) => Promise<void>;
+  conflict: () => Promise<void>;
   cancelStory: (key: string) => Promise<void>;
   waitEpic: (s: TaskState, n?: number) => Promise<void>;
   waitStory: (key: string, s: TaskState) => Promise<void>;
@@ -323,6 +376,91 @@ describe('epic workflow', () => {
     expect(r.order).toEqual(['a']);
   }, 60_000);
 
+  it('E3a: a story runs the sync with the epic branch before its merge', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
+    expect(r.storySyncs).toEqual([r.ids.get('a')]);
+  }, 60_000);
+
+  it('E3b: a sync conflict of a story counts against epic.maxConflictRounds', async () => {
+    const plan = { stories: [story('a')] };
+    const epic = { ...DEFAULT_EPIC, maxConflictRounds: 1 };
+    const r = await runEpic({ plan, storySyncConflicts: 2, pipeline: { epic } }, async (h) => {
+      await h.waitStory('a', 'failed');
+      await h.cancelStory('a');
+      await h.waitEpic('epic_blocked');
+      await h.cancel();
+    });
+    const codes = r.calls.filter((c) => c.step.role === 'code');
+    expect(codes).toHaveLength(2);
+    expect(codes[1]?.mergeBase).toBe(true);
+    expect(r.storySyncs).toHaveLength(2);
+    expect(r.order).toEqual([]);
+  }, 60_000);
+
+  it('E3c: a moved epic branch makes the story sync again with no conflict round', async () => {
+    const plan = { stories: [story('a')] };
+    const epic = { ...DEFAULT_EPIC, maxConflictRounds: 0 };
+    const r = await runEpic({ plan, movedMerges: { a: 2 }, pipeline: { epic } }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
+    expect(r.storySyncs).toHaveLength(3);
+    expect(r.calls.filter((c) => c.step.role === 'code')).toHaveLength(1);
+    expect(r.order).toEqual(['a']);
+  }, 60_000);
+
+  it('E4a: a conflict signal of the final PR runs the epic sync, and the PR waits again', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.conflict();
+      await h.waitEpic('pr_ready', 2);
+      await h.merged();
+    });
+    expect(r.syncs).toHaveLength(2);
+    expect(r.epicPrs).toEqual([0, 0]);
+    expect(r.result.merged).toBe(true);
+  }, 60_000);
+
+  it('E4b: a conflict of the epic sync of the final PR blocks the epic, and "retry_sync" syncs again', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan, syncConflictCalls: [2] }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.conflict();
+      await h.waitEpic('epic_blocked');
+      await h.epic({ action: 'retry_sync' });
+      await h.waitEpic('pr_ready', 2);
+      await h.merged();
+    });
+    expect(r.syncs).toHaveLength(3);
+    expect(r.result.merged).toBe(true);
+  }, 60_000);
+
+  it('E4c: a failed check of the epic sync blocks the final PR, and "resolve_sync" runs a sync story', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.conflict();
+      await h.waitEpic('pr_ready', 2);
+      await h.merged();
+    });
+    expect(r.syncs).toHaveLength(2);
+    const failed = await runEpic({ plan, syncConflictCalls: [2] }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.conflict();
+      await h.waitEpic('epic_blocked');
+      await h.epic({ action: 'resolve_sync' });
+      await h.waitEpic('pr_ready', 2);
+      await h.merged();
+    });
+    expect(failed.order).toEqual(['a', 'sync-1']);
+    expect(failed.epicPrs).toEqual([0, 0]);
+  }, 60_000);
+
   it('E4: a cancelled story blocks the epic until "skip", and the dependent story starts', async () => {
     const plan = { stories: [story('a'), story('b', ['a'])] };
     const r = await runEpic({ plan, cancelStory: 'a' }, async (h) => {
@@ -386,7 +524,9 @@ describe('epic workflow', () => {
       await h.merged();
     });
     expect(r.syncs.length).toBe(2);
-    expect(r.fixConflicts).toEqual(['main has a conflict']);
+    expect(r.fixConflicts).toEqual([
+      'The sync of the epic branch with the default branch has a conflict: main has a conflict',
+    ]);
     expect(r.order).toEqual(['a', 'fix-1']);
   }, 60_000);
 

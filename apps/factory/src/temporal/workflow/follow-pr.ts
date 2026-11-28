@@ -1,7 +1,8 @@
 import { patched } from '@temporalio/workflow';
 import type { Finding, PrRoute, PrRouteOverride, ResolvedPipeline } from '@ai-factory/shared';
 import type { PrEvent } from '../signals';
-import { act, PR_CONFLICT_ROUND_PATCH, TRIAGE_PATCH } from './options';
+import type { SyncRepo } from '../sync';
+import { act, TRIAGE_PATCH } from './options';
 import { failUntilRetry, guarded, type Runtime, runTriage, setState, takePrEvent, waitFor, waitRetry } from './runtime';
 
 export async function triagePrRound(
@@ -14,12 +15,18 @@ export async function triagePrRound(
   return (await runTriage(w, pipeline.triage)).prRoute;
 }
 
-export async function publishPr(w: Runtime, draft: boolean, findings: Finding[], syncNote: string | null = null) {
+export async function publishPr(
+  w: Runtime,
+  draft: boolean,
+  findings: Finding[],
+  syncNote: string | null = null,
+  repos: SyncRepo[] | null = null,
+) {
   const { taskId } = w;
   let overwrite = false;
   for (;;) {
     const pr = await guarded(w, 'pr', () =>
-      act.openPullRequest({ taskId, draft, findings, prRound: w.rt.prRound, overwrite }),
+      act.openPullRequest({ taskId, draft, findings, prRound: w.rt.prRound, overwrite, ...(repos ? { repos } : {}) }),
     );
     if (!pr.conflict) return syncNote ? { ...pr, note: `${syncNote} ${pr.note}` } : pr;
     await setState(w, 'failed', 'pr', { error: pr.conflict });
@@ -50,8 +57,7 @@ export async function followPr(
       rt.prEvent = null;
       if (!e) {
         rt.conflictRequest = null;
-        // why: patched() must not run in the wait condition.
-        if (patched(PR_CONFLICT_ROUND_PATCH)) return { conflict: true };
+        return { conflict: true };
       }
       continue;
     }

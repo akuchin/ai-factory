@@ -6,11 +6,11 @@ const repos = (conflictFiles: string[]) => [
   { repo: 'test/demo', baseBranch: 'main', baseSha: 'c'.repeat(40), conflictFiles },
 ];
 const syncs: SyncTaskResult[] = [
-  { result: 'up_to_date', note: 'The base branch has no new commits.', check: null, repos: repos([]) },
-  { result: 'conflict', note: 'conflict with main in a.txt.', check: null, repos: repos(['a.txt']) },
-  { result: 'merged', note: 'Merged main with no conflict.', check: null, repos: repos([]) },
-  { result: 'merged', note: 'Merged main with no conflict.', check: null, repos: repos([]) },
-  { result: 'merged', note: 'Merged main with no conflict.', check: null, repos: repos([]) },
+  { result: 'up_to_date', note: 'The base branch has no new commits.', check: null, repos: repos([]), tips: {} },
+  { result: 'conflict', note: 'conflict with main in a.txt.', check: null, repos: repos(['a.txt']), tips: {} },
+  { result: 'merged', note: 'Merged main with no conflict.', check: null, repos: repos([]), tips: {} },
+  { result: 'merged', note: 'Merged main with no conflict.', check: null, repos: repos([]), tips: {} },
+  { result: 'merged', note: 'Merged main with no conflict.', check: null, repos: repos([]), tips: {} },
 ];
 let sync = 0;
 let saved = 0;
@@ -19,7 +19,6 @@ const scenario: Scenario = {
   name: 'task-pr-round-sync',
   workflow: 'taskWorkflow',
   input: { taskId: 1 },
-  patches: ['pr-round-sync'],
   activities: (states) => {
     sync = 0;
     saved = 0;

@@ -1,4 +1,4 @@
-import type { MirrorRepo, SyncResult } from './mirror';
+import type { MirrorRepo, RemoteMerges, SyncPlan } from './mirror';
 
 export interface GitMirror {
   path(repo: string): string;
@@ -16,19 +16,31 @@ export interface GitMirror {
       keepRef?: string;
     },
   ): Promise<{ sha: string } | { conflict: string }>;
-  syncWithBase(
+  planSync(
     repo: string,
     c: {
       baseRef: string;
       branch: string;
       message: string;
       author: { name: string; email: string };
-      dryRun?: boolean;
-      checkedMerges?: readonly string[];
+      checkedTip?: string;
     },
-  ): Promise<SyncResult>;
+  ): Promise<SyncPlan>;
+  moveBranch(repo: string, branch: string, sha: string, oldTip: string): Promise<void>;
+  takeRemoteMerges(
+    repo: string,
+    c: {
+      branch: string;
+      remoteRef: string;
+      pushed: string | null;
+      baseRef: string;
+      message: string;
+      author: { name: string; email: string };
+    },
+  ): Promise<RemoteMerges>;
   keptParent(repo: string, c: { baseRef: string; branch: string; keepRef: string }): Promise<string | null>;
   tip(repo: string, branch: string): Promise<string | null>;
+  contains(repo: string, ancestorRef: string, branch: string): Promise<boolean>;
   bundle(repo: string, refs: string[]): Promise<Uint8Array>;
   importBranch(repo: string, bundle: Uint8Array, branch: string): Promise<string>;
   log(repo: string, base: string, branch: string): Promise<{ sha: string; subject: string }[]>;

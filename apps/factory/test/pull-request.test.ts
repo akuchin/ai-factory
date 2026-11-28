@@ -396,6 +396,26 @@ describe('openPullRequest after a push of a person and in a PR round', () => {
     expect(git(e.origin, 'rev-parse', 'refs/heads/factory/1').trim()).toBe(e.branches[0]!.head);
   });
 
+  it('R10: takes "Update branch" of a person: no conflict, and the push keeps the merge', async () => {
+    const { github, calls } = recordingGitHub();
+    const e = await ready(github);
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    const clone = `${e.origin}-update`;
+    const who = ['-c', 'user.name=P', '-c', 'user.email=p@example.com'];
+    execFileSync('git', ['clone', '-q', e.origin, clone]);
+    execFileSync('git', ['-C', clone, ...who, 'commit', '-q', '--allow-empty', '-m', 'Base moves']);
+    execFileSync('git', ['-C', clone, 'push', '-q', 'origin', 'HEAD:main']);
+    execFileSync('git', ['-C', clone, 'checkout', '-q', 'factory/1']);
+    execFileSync('git', ['-C', clone, ...who, 'merge', '-q', '--no-ff', '-m', 'Merge branch main', 'origin/main']);
+    execFileSync('git', ['-C', clone, 'push', '-q', 'origin', 'factory/1']);
+    const merge = git(clone, 'rev-parse', 'HEAD').trim();
+
+    const r = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(r.conflict).toBeUndefined();
+    expect(calls.upsertPullRequest).toHaveLength(2);
+    expect(git(e.origin, 'rev-parse', 'refs/heads/factory/1').trim()).toBe(merge);
+  });
+
   it('P2: pushes again with no check when the remote branch is at the last push', async () => {
     const { github, calls } = recordingGitHub();
     const e = await ready(github);
