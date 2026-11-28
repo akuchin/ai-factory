@@ -58,6 +58,12 @@ describe('protected folders and secret names in the pipeline file', () => {
 });
 
 describe('pipeline layers', () => {
+  it('commitSpec is true by default, a layer sets it, and a string is refused', async () => {
+    expect((await buildPipeline('version: 1\n', opts)).commitSpec).toBe(true);
+    expect((await buildPipeline('version: 1\ncommitSpec: false\n', opts)).commitSpec).toBe(false);
+    await expect(buildPipeline('version: 1\ncommitSpec: "no"\n', opts)).rejects.toThrow();
+  });
+
   it('commitStorySpecs is false by default, a layer sets it, and a string is refused', async () => {
     expect((await buildPipeline('version: 1\n', opts)).epic?.commitStorySpecs).toBe(false);
     const on = await buildPipeline('version: 1\nepic:\n  commitStorySpecs: true\n', opts);
