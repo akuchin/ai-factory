@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { adfToMarkdown, markdownToAdf } from '../src/jira/adf';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/jira/${name}`, import.meta.url), 'utf8');
@@ -56,7 +56,7 @@ describe('markdownToAdf', () => {
       'paragraph',
     ]);
     expect(doc.content[2]?.attrs).toEqual({ order: 3 });
-    expect(doc.content[3]?.attrs).toBeUndefined();
+    expect(doc.content[3]?.attrs).toEqual({ language: 'text' });
     const marks = doc.content[5]?.content?.flatMap((n) => n.marks?.map((m) => m.type) ?? []);
     expect(marks).toEqual(['code', 'link']);
   });
@@ -70,8 +70,67 @@ describe('markdownToAdf', () => {
     expect(markdownToAdf('')).toEqual({ type: 'doc', version: 1, content: [] });
   });
 
-  it('keeps a line break in a paragraph', () => {
-    const types = markdownToAdf('one\ntwo').content[0]?.content?.map((n) => n.type);
-    expect(types).toEqual(['text', 'hardBreak', 'text']);
+  it('keeps a line break in a paragraph and in a blockquote', () => {
+    const types = (n?: { content?: { type: string }[] }) => n?.content?.map((c) => c.type);
+    expect(types(markdownToAdf('one\ntwo').content[0])).toEqual(['text', 'hardBreak', 'text']);
+    const quote = markdownToAdf('> one\n> two').content[0]?.content?.[0];
+    expect(types(quote)).toEqual(['text', 'hardBreak', 'text']);
+  });
+
+  it('adds no extra nodes to a list, a heading, and a table', () => {
+    const doc = markdownToAdf('# H\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |');
+    expect(JSON.stringify(doc)).not.toContain('hardBreak');
+    expect(JSON.stringify(doc)).not.toMatch(/"text":"[^"]* "/);
+  });
+
+  it('gives a table, strike, a task list, and an image', () => {
+    const doc = markdownToAdf('| x | y |\n|---|---|\n| 1 | 2 |\n\n~~s~~\n\n- [ ] t\n- [x] d\n\n![i](https://x/y.png)');
+    expect(doc.content.map((n) => n.type)).toEqual(['table', 'paragraph', 'taskList', 'mediaSingle']);
+    expect(doc.content[1]?.content?.[0]?.marks?.[0]?.type).toBe('strike');
+    expect(doc.content[2]?.content?.map((n) => n.attrs?.state)).toEqual(['TODO', 'DONE']);
+  });
+
+  it('gives no empty text node', () => {
+    const json = JSON.stringify(markdownToAdf('~~s~~ ![i](https://x/y.png)'));
+    expect(json).not.toContain('"text":""');
+  });
+
+  it('does not put raw ADF in the document', () => {
+    const doc = markdownToAdf('a\n\n<adf>{"type":"rule"}</adf>\n\nb');
+    expect(JSON.stringify(doc)).not.toContain('"type":"rule"}]');
+    expect(doc.content.some((n) => n.type === 'rule')).toBe(false);
+    expect(adfToMarkdown(doc)).toContain('<adf>{"type":"rule"}</adf>');
+  });
+
+  it('does not throw for ADF with JSON that is not valid', () => {
+    const doc = markdownToAdf('<adf>\n{not json\n</adf>');
+    expect(adfToMarkdown(doc)).toContain('<adf>');
+    expect(adfToMarkdown(doc)).toContain('{not json');
+  });
+
+  it('keeps other HTML as text with no marker', () => {
+    const doc = markdownToAdf('<details>x</details> and <b>y</b>');
+    expect(adfToMarkdown(doc)).toBe('<details>x</details> and <b>y</b>');
+    expect(JSON.stringify(doc)).not.toContain('​');
+  });
+
+  it('keeps the text of a code block', () => {
+    const doc = markdownToAdf('```\nx<y <b>\n```');
+    expect(doc.content[0]?.content?.[0]?.text).toBe('x<y <b>');
+  });
+});
+
+describe('markdownToAdf when the library throws', () => {
+  it('gives plain-text paragraphs with the source text', async () => {
+    vi.resetModules();
+    vi.doMock('marklassian', () => ({
+      markdownToAdf: () => {
+        throw new Error('boom');
+      },
+    }));
+    const { markdownToAdf: wrapped } = await import('../src/jira/adf');
+    const doc = wrapped('one\n\ntwo <b>');
+    expect(doc.content.map((n) => n.content?.[0]?.text)).toEqual(['one', undefined, 'two <b>']);
+    vi.doUnmock('marklassian');
   });
 });

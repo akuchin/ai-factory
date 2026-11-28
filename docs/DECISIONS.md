@@ -2345,7 +2345,7 @@ The problem: a task was identified by the GitHub issue number. A tracker with te
 
 Date: 2026-11-27. The story `jira-wiring` connects `JiraTracker`. See "Jira as a task source".
 
-- `JiraTracker` (`jira/tracker.ts`) implements `Tracker`. It uses `JiraClient` (`jira/client.ts`, Jira Cloud REST API v3, Basic authentication with an email and an API token from environment variables) and our own ADF converter (`jira/adf.ts`).
+- `JiraTracker` (`jira/tracker.ts`) implements `Tracker`. It uses `JiraClient` (`jira/client.ts`, Jira Cloud REST API v3, Basic authentication with an email and an API token from environment variables) and the ADF module `jira/adf.ts`: our own converter for ADF to Markdown, and the library `marklassian` for Markdown to ADF.
 - The identity is the issue key (`PROJ-123`), not the numeric Jira issue ID. `JiraClient` uses the key in the URLs. `triggeredIssues()` gives `number: null`.
 - The settings are `jira.sites.<name>` (`url`, `emailEnv`, `tokenEnv`) and `repositories[].jira` (`site`, `project`, `filter`, `statuses.trigger|review|merged`). `RepoSettings.jira` has the resolved value.
 - The defaults of `statuses` are in `defaults.repository.jira` of `factory.defaults.yaml`. They apply only to a repository that has `jira`. Without this rule each repository would become a Jira repository. `merged: ""` means no status change after the merge.
@@ -2356,6 +2356,10 @@ Date: 2026-11-27. The story `jira-wiring` connects `JiraTracker`. See "Jira as a
 - Each factory comment starts with a mention of the person who started the task, because Jira sends no mail for a comment of the account that the person did not mention.
 - `linkTask()` posts a remote link with the `globalId` `ai-factory:<url>`. Jira updates the link with the same `globalId`, so a second call adds no link.
 - The converter handles the nodes that the factory needs. An unknown node gives the text of its children.
+- Markdown to ADF uses `marklassian` 1.3.0 (exact version), so that factory comments get tables, strikethrough, task lists, and images. `adfToMarkdown` stays our own converter: no good library does this direction.
+- `markdownToAdf` in `jira/adf.ts` is a thin wrapper. Pre-step: a marker (U+200B) after each `<` that starts an HTML tag, outside code fences. `marklassian` puts the JSON of a block `<adf>…</adf>` in the document with no check, and drops all other HTML. With the marker, the HTML stays visible text and nobody can put raw ADF in a comment. A `\` at the end of a line that continues a paragraph keeps a single line break as `hardBreak` (the library makes a space; the error details of the factory need the line breaks).
+- Post-step: remove the marker, and remove each text node with an empty `text` (Jira refuses it). If the library throws, the wrapper gives one plain-text paragraph for each line of the source. A comment is never lost.
+- Why a marker and not `\<` or `&lt;`: `\<` stays literal in a code span, and `&lt;` shows as `&lt;` in the text node.
 
 
 ## Jira as a task source

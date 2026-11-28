@@ -247,6 +247,15 @@ describe('JiraTracker.comment and linkTask', () => {
     expect(body.content[1]?.type).toBe('paragraph');
   });
 
+  it('posts a table after the mention and no raw ADF node', async () => {
+    const { tracker, writes } = fakeJira({ ...changelog, 'POST /rest/api/3/issue/PROJ-1/comment': {} });
+    await tracker.comment(settings(), 'PROJ-1', '| a | b |\n|---|---|\n| 1 | 2 |\n\n<adf>{"type":"rule"}</adf>');
+    const body = writes()[0]?.body?.body as { content: { type: string }[] };
+    expect(body.content[0]?.type).toBe('paragraph');
+    expect(body.content[1]?.type).toBe('table');
+    expect(body.content.some((n) => n.type === 'rule')).toBe(false);
+  });
+
   it('posts a comment with no mention when there is no trigger person', async () => {
     const routes = {
       'GET /rest/api/3/issue/PROJ-1/changelog': { values: [], isLast: true },
