@@ -14,8 +14,10 @@ const approver = computed(() => canApprove(me.value, props.task.repo));
 const emit = defineEmits<{ changed: [] }>();
 
 const instruction = ref('');
-const { busy, error, run } = useAsyncAction();
-const pending = ref<ResolveAction | null>(null);
+const { busy, isPending, error, run } = useAsyncAction({
+  revision: () => props.task,
+  refresh: () => emit('changed'),
+});
 
 const waiting = computed(() => props.task.state === 'needs_spec_change');
 const open = computed(() => (waiting.value ? (props.task.problems.at(-1) ?? null) : null));
@@ -30,13 +32,11 @@ const ACTION: Record<SpecProblemAction, string> = {
 };
 
 async function resolve(action: ResolveAction) {
-  pending.value = action;
-  const ok = await run(() =>
-    api.resolveProblem(props.task.id, action, action === 'continue' ? instruction.value.trim() : undefined),
+  const ok = await run(
+    () => api.resolveProblem(props.task.id, action, action === 'continue' ? instruction.value.trim() : undefined),
+    action,
   );
-  if (!ok) return;
-  instruction.value = '';
-  emit('changed');
+  if (ok) instruction.value = '';
 }
 </script>
 
@@ -63,7 +63,7 @@ async function resolve(action: ResolveAction) {
           <UButton
             label="Change the spec"
             :disabled="busy || atLimit"
-            :loading="busy && pending === 'change_spec'"
+            :loading="isPending('change_spec')"
             @click="resolve('change_spec')"
           />
           <span class="text-xs text-muted">
@@ -88,7 +88,7 @@ async function resolve(action: ResolveAction) {
               variant="outline"
               label="Continue with this instruction"
               :disabled="busy || !instruction.trim()"
-              :loading="busy && pending === 'continue'"
+              :loading="isPending('continue')"
               @click="resolve('continue')"
             />
             <span class="text-xs text-muted">The PR shows the instruction in "Differences from the spec".</span>

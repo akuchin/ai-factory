@@ -7,6 +7,7 @@ const props = defineProps<{
   spec: SpecVersionDto;
   editable: boolean;
   busy: boolean;
+  sending?: boolean;
   translations?: Translations | null;
 }>();
 const tr = (text: string) => translated(text, props.translations ?? null);
@@ -101,6 +102,7 @@ const answerText = (a: SpecAnswer, options: string[]) =>
     <div v-if="editable" class="flex flex-wrap items-center gap-2">
       <UButton
         :disabled="busy || missingOwn"
+        :loading="sending"
         :label="allRecommended ? `Accept the answers and approve v${spec.version}` : 'Send the answers'"
         @click="send"
       />

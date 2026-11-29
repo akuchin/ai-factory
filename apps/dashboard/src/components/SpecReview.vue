@@ -47,7 +47,10 @@ const generalDraft = ref('');
 const staged = ref<{ key: string; english: string | null; error: string | null } | null>(null);
 const englishText = ref('');
 const translatingComment = ref(false);
-const { busy, error, run: runAction } = useAsyncAction();
+const { busy, isPending, error, run } = useAsyncAction({
+  revision: () => props.task,
+  refresh: () => emit('changed'),
+});
 
 const me = useMe();
 const approver = computed(() => canApprove(me.value, props.task.repo));
@@ -161,10 +164,6 @@ function blockClass(blockId: string, index: number) {
   return [tone, { 'mask-[linear-gradient(to_bottom,black_40%,transparent)]': fade }];
 }
 
-async function run(fn: () => Promise<unknown>) {
-  if (await runAction(fn)) emit('changed');
-}
-
 function openComposer(blockId: string) {
   composer.value = composer.value === blockId ? null : blockId;
   draft.value = '';
@@ -183,7 +182,7 @@ const saveComment = (
     text.value = '';
     staged.value = null;
     if (blockId) composer.value = null;
-  });
+  }, `comment:${blockId}`);
 
 const addComment = async (blockId: string, text: Ref<string>) => {
   const original = text.value.trim();
@@ -214,8 +213,8 @@ const saveEnglishOnSpec = () => saveEnglish('', generalDraft);
 const saveEnglishOnBlock = (blockId: string) => saveEnglish(blockId, draft);
 const saveUntranslatedOnSpec = () => saveUntranslated('', generalDraft);
 const saveUntranslatedOnBlock = (blockId: string) => saveUntranslated(blockId, draft);
-const removeComment = (c: SpecCommentDto) => run(() => api.removeComment(props.task.id, c.id));
-const resolveComment = (c: SpecCommentDto) => run(() => api.resolveComment(props.task.id, c.id));
+const removeComment = (c: SpecCommentDto) => run(() => api.removeComment(props.task.id, c.id), `remove:${c.id}`);
+const resolveComment = (c: SpecCommentDto) => run(() => api.resolveComment(props.task.id, c.id), `resolve:${c.id}`);
 const editedRepos = ref<string[] | null>(null);
 watch(
   () => latest.value?.version,
@@ -229,13 +228,13 @@ const approve = () => {
   const version = current.value?.version;
   if (version === undefined) return;
   const repos = repoChoice.value ? checkedPaths(rows.value) : undefined;
-  return run(() => api.approveSpec(props.task.id, version, repos));
+  return run(() => api.approveSpec(props.task.id, version, repos), 'approve');
 };
-const requestChanges = () => run(() => api.requestChanges(props.task.id));
+const requestChanges = () => run(() => api.requestChanges(props.task.id), 'requestChanges');
 const sendAnswers = (answers: AnswerQuestionsRequest['answers']) => {
   const version = current.value?.version;
   if (version === undefined) return;
-  return run(() => api.answerQuestions(props.task.id, { version, answers }));
+  return run(() => api.answerQuestions(props.task.id, { version, answers }), 'answers');
 };
 
 const APPROVED_BY: Record<SpecApprovalKind, string> = {
@@ -318,9 +317,15 @@ const viewTabs = computed(() => [
           variant="outline"
           :disabled="busy || openCount === 0"
           :label="openCount ? `Request changes (${openCount})` : 'Request changes'"
+          :loading="isPending('requestChanges')"
           @click="requestChanges"
         />
-        <UButton :disabled="busy" :label="`Approve v${current?.version}`" @click="approve" />
+        <UButton
+          :disabled="busy"
+          :loading="isPending('approve')"
+          :label="`Approve v${current?.version}`"
+          @click="approve"
+        />
       </template>
     </div>
 
@@ -370,6 +375,7 @@ const viewTabs = computed(() => [
       :translations="translations"
       :editable="reviewing"
       :busy="busy"
+      :sending="isPending('answers')"
       @send="sendAnswers"
     />
 
@@ -393,6 +399,7 @@ const viewTabs = computed(() => [
             variant="outline"
             label="Resolve"
             :disabled="busy"
+            :loading="isPending(`resolve:${c.id}`)"
             @click="resolveComment(c)"
           />
         </div>
@@ -433,6 +440,8 @@ const viewTabs = computed(() => [
           :can-remove="c.state === 'open' && reviewing && canRemoveComment(me, task.repo, c.mine)"
           :can-resolve="c.state === 'answered' && inReview"
           :busy="busy"
+          :removing="isPending(`remove:${c.id}`)"
+          :resolving="isPending(`resolve:${c.id}`)"
           :translations="translations"
           :lang="lang"
           @remove="removeComment(c)"
@@ -458,9 +467,16 @@ const viewTabs = computed(() => [
                 v-if="stagedFor('')?.english !== null"
                 label="Save"
                 :disabled="busy || !englishText.trim()"
+                :loading="isPending('comment:')"
                 @click="saveEnglishOnSpec()"
               />
-              <UButton v-else label="Save untranslated" :disabled="busy" @click="saveUntranslatedOnSpec()" />
+              <UButton
+                v-else
+                label="Save untranslated"
+                :disabled="busy"
+                :loading="isPending('comment:')"
+                @click="saveUntranslatedOnSpec()"
+              />
               <UButton color="neutral" variant="outline" label="Back" @click="staged = null" />
             </div>
           </div>
@@ -468,7 +484,7 @@ const viewTabs = computed(() => [
             <UButton
               label="Add comment"
               :disabled="busy || translatingComment || !generalDraft.trim()"
-              :loading="translatingComment && staged === null"
+              :loading="(translatingComment && staged === null) || isPending('comment:')"
               @click="commentOnSpec()"
             />
             <span class="flex items-center gap-0.5"><UKbd value="⌘" /><UKbd value="Enter" /></span>
@@ -514,6 +530,8 @@ const viewTabs = computed(() => [
           :can-remove="c.state === 'open' && reviewing && canRemoveComment(me, task.repo, c.mine)"
           :can-resolve="c.state === 'answered' && inReview"
           :busy="busy"
+          :removing="isPending(`remove:${c.id}`)"
+          :resolving="isPending(`resolve:${c.id}`)"
           :translations="translations"
           :lang="lang"
           @remove="removeComment(c)"
@@ -539,9 +557,16 @@ const viewTabs = computed(() => [
                 v-if="stagedFor(b.id)?.english !== null"
                 label="Save"
                 :disabled="busy || !englishText.trim()"
+                :loading="isPending(`comment:${b.id}`)"
                 @click="saveEnglishOnBlock(b.id)"
               />
-              <UButton v-else label="Save untranslated" :disabled="busy" @click="saveUntranslatedOnBlock(b.id)" />
+              <UButton
+                v-else
+                label="Save untranslated"
+                :disabled="busy"
+                :loading="isPending(`comment:${b.id}`)"
+                @click="saveUntranslatedOnBlock(b.id)"
+              />
               <UButton color="neutral" variant="outline" label="Back" @click="staged = null" />
             </div>
           </div>
@@ -549,7 +574,7 @@ const viewTabs = computed(() => [
             <UButton
               label="Add comment"
               :disabled="busy || translatingComment || !draft.trim()"
-              :loading="translatingComment && staged === null"
+              :loading="(translatingComment && staged === null) || isPending(`comment:${b.id}`)"
               @click="commentOnBlock(b.id)"
             />
             <UButton

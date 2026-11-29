@@ -45,7 +45,10 @@ const showTimeline = computed(
 const TIMELINE_KEY = 'task.timeline';
 const timelineOpen = ref(readStored(TIMELINE_KEY) === 'open');
 watch(timelineOpen, (open) => writeStored(TIMELINE_KEY, open ? 'open' : 'closed'));
-const { busy, error, run, load } = useAsyncAction();
+const { busy, isPending, error, run, load } = useAsyncAction({
+  revision: () => task.value,
+  refresh: () => refresh(),
+});
 const liveUsage = ref<Usage | null>(null);
 const temporalLink = ref<string | null>(null);
 const now = useNow();
@@ -101,13 +104,12 @@ async function act(action: 'stop' | 'retry' | 'cancel' | 'resolveConflicts') {
   if (!task.value) return;
   confirmCancel.value = false;
   const id = task.value.id;
-  const ok = await run(() => {
+  await run(() => {
     if (action === 'stop') return api.stop(id);
     if (action === 'retry') return api.retry(id);
     if (action === 'resolveConflicts') return api.resolveConflicts(id);
     return api.cancel(id);
-  });
-  if (ok) await refresh();
+  }, action);
 }
 
 const me = useMe();
@@ -202,6 +204,7 @@ const wallMs = computed(() => {
               label="Stop"
               class="flex-1 justify-center"
               :disabled="busy"
+              :loading="isPending('stop')"
               @click="act('stop')"
             />
             <UButton
@@ -210,6 +213,7 @@ const wallMs = computed(() => {
               label="Retry"
               class="flex-1 justify-center"
               :disabled="busy"
+              :loading="isPending('retry')"
               @click="act('retry')"
             />
             <UButton
@@ -218,6 +222,7 @@ const wallMs = computed(() => {
               label="Resolve conflicts"
               class="flex-1 justify-center"
               :disabled="busy"
+              :loading="isPending('resolveConflicts')"
               @click="act('resolveConflicts')"
             />
             <UButton
@@ -228,6 +233,7 @@ const wallMs = computed(() => {
               label="Cancel"
               class="flex-1 justify-center"
               :disabled="busy"
+              :loading="isPending('cancel')"
               @click="confirmCancel = true"
             />
           </div>

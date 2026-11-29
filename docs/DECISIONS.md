@@ -1758,6 +1758,15 @@ Date: 2026-11-23. Issue: #92.
 - A change between the first load and the stream connection shows at the next change. This is accepted.
 - `changeStream` in `api.ts` is the plain function of `useChanges`, so that tests can count its reloads.
 
+## Dashboard: a button waits for the result of its action
+
+Date: 2026-11-29. The problem: most actions (approve, request changes, answers, stop, retry, epic and problem actions) send a Temporal signal. The HTTP answer comes before the workflow changes the task. The button became active again, and the page showed no change for some seconds.
+
+- `useAsyncAction({ revision, refresh })`: after a successful action, `run` calls `refresh` and keeps `busy` until the JSON of `revision()` changes, or for `SETTLE_MS` (15 seconds). A failed action does not wait.
+- `run(fn, name)` sets `pending`. The pressed button shows a spinner (`isPending(name)`). The other action buttons of the component stay disabled.
+- The task page and its panels use the task as the revision. The board uses the list of live tasks.
+- An unrelated change of the task (for example a run update) can stop the wait early. This is accepted: the button then is as before.
+
 ## GitHub App access
 
 Date: 2026-11-17. Status: decision.

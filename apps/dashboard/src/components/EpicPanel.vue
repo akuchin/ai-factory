@@ -20,7 +20,10 @@ const emit = defineEmits<{ changed: [] }>();
 const me = useMe();
 const approver = computed(() => canApprove(me.value, props.task.repo));
 const reason = ref('');
-const { busy, error, run } = useAsyncAction();
+const { busy, error, run } = useAsyncAction({
+  revision: () => props.task,
+  refresh: () => emit('changed'),
+});
 
 const blocked = computed(() => props.task.state === 'epic_blocked');
 const canReplan = computed(() => blocked.value || props.task.state === 'stories_running');
@@ -78,7 +81,6 @@ async function send() {
   const ok = await run(() => api.epicAction(props.task.id, action, { key, instruction }));
   if (!ok) return;
   if (action === 'replan') reason.value = '';
-  emit('changed');
 }
 </script>
 
