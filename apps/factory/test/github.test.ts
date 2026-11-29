@@ -225,3 +225,35 @@ describe('GitHubTracker trusted authors', () => {
     ]);
   });
 });
+
+describe('GitHubCodeHost bootstrap calls', () => {
+  const R = { repo: 'org/a', auth: { kind: 'token', env: 'X' }, label: 'f', authors: 'trusted' } as never;
+  const make = async () => {
+    const { GitHubAccess, GitHubCodeHost } = await import('../src/github/github');
+    const { GitHubTokens } = await import('../src/github/auth');
+    return new GitHubCodeHost(new GitHubAccess(true, new GitHubTokens({})));
+  };
+
+  it('R6: refuses a branch that is not a factory branch', async () => {
+    const host = await make();
+    await expect(host.resetBranch(R, { branch: 'main', sha: 'a' })).rejects.toThrow(/only its own branches/);
+    await expect(
+      host.commitFiles(R, { branch: 'main', message: 'm', author: { name: 'a', email: 'a@b.c' }, files: [] }),
+    ).rejects.toThrow(/only its own branches/);
+  });
+
+  it('R5: findOpenPullRequest sends the head filter', async () => {
+    const host = await make();
+    const seen: unknown[] = [];
+    (host as unknown as { client: unknown }).client = () => ({
+      pulls: {
+        list: async (o: unknown) => {
+          seen.push(o);
+          return { data: [{ number: 4, html_url: 'https://x/4' }] };
+        },
+      },
+    });
+    expect(await host.findOpenPullRequest(R, 'ai-factory/bootstrap')).toEqual({ number: 4, url: 'https://x/4' });
+    expect(seen).toEqual([{ owner: 'org', repo: 'a', state: 'open', head: 'org:ai-factory/bootstrap', per_page: 1 }]);
+  });
+});

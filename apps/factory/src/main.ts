@@ -12,6 +12,7 @@ import { Redactor } from './events/log';
 import { LocalGitMirror } from './git/mirror';
 import { GitHubTokens } from './github/auth';
 import { GitHubPullRequestSource, selectPullRequestSource } from './github/pr-source';
+import { RepositoryBootstrap } from './bootstrap/bootstrap';
 import { GitHubAccess, GitHubCodeHost } from './github/github';
 import { GitHubTracker } from './github/tracker';
 import { JiraClient } from './jira/client';
@@ -70,8 +71,9 @@ function startHttp(o: {
   temporal: Client;
   translator: Translator | null;
   checker: RepoChecker;
+  bootstrap: RepositoryBootstrap;
 }) {
-  const { holder, store, temporal, translator, checker } = o;
+  const { holder, store, temporal, translator, checker, bootstrap } = o;
   const settings = new SettingsService({ holder, path: resolve(process.env.FACTORY_CONFIG ?? 'factory.yaml') });
   return startHttpServer({
     holder,
@@ -80,6 +82,7 @@ function startHttp(o: {
     translator,
     recheckRepositories: () => checker.checkAll(),
     settings,
+    bootstrap,
     env: process.env,
   });
 }
@@ -125,7 +128,14 @@ async function main() {
 
   const poller = new Poller(holder, store, tracker, pullRequests, temporal);
   const checker = new RepoChecker({ holder, store, tracker, codeHost, agentNames: Object.keys(agents) });
-  const http = await startHttp({ holder, store, temporal, translator, checker });
+  const http = await startHttp({
+    holder,
+    store,
+    temporal,
+    translator,
+    checker,
+    bootstrap: new RepositoryBootstrap(codeHost),
+  });
 
   const stopListeners = startListeners({ holder, store, checker, tokens, pool, redactor, runners });
   checker.start();

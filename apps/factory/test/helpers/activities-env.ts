@@ -471,7 +471,11 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const baseGitHub = fakeGitHub({
     write: false,
     issueSnapshot: async () => ({ ...issue }),
-    defaultBranchReader: async () => ({ sha: git(work, 'rev-parse', 'HEAD').trim(), read: async () => null }),
+    defaultBranchReader: async () => ({
+      branch: 'main',
+      sha: git(work, 'rev-parse', 'HEAD').trim(),
+      read: async () => null,
+    }),
   });
   const github = asGitHub({ ...baseGitHub, ...opts.github });
   const mem = memoryStore(

@@ -1,0 +1,32 @@
+# The pipeline of this repository for AI Factory. Each key is optional: a key that you delete keeps the factory default.
+# The factory reads this file only from the default branch. docs/PIPELINE.md of AI Factory tells about each key.
+version: 1
+# manual: a person approves each spec. auto: the factory approves each spec. questions: auto, but it waits for the answers to open questions.
+specApproval: manual
+# In minutes. After this time with no answer, the factory takes the recommended options. 0: no limit.
+questionTimeoutMinutes: 180
+# The path of the spec file in the repository. {issue} and {slug} are replaced.
+specPath: docs/specs/{issue}-{slug}.md
+# false: the factory commits no spec and no plan file.
+commitSpec: true
+# The code runs that fix a failed check or a review finding. A number from 0 to 10.
+maxFixRounds: 3
+# The changes of the spec that a person can ask for. A number from 0 to 10.
+maxSpecChanges: 3
+# The code runs after the review of the PR. A number from 0 to 10.
+maxPrRounds: 3
+# To prepare the workspace before each run (for example to install the dependencies),
+# add a "prepare" key here with the same keys as "check": prepare: { run: "your command", maxMinutes: 15 }
+check:
+  # The script that the factory runs after each code run. Complete .ai-factory/check.sh before you merge.
+  run: .ai-factory/check.sh
+  # The time limit of the check in minutes.
+  maxMinutes: 40
+steps:
+  code:
+    # The time limit of one run in minutes, and its cost limit in US dollars.
+    maxMinutes: 60
+    maxCostUsd: 5
+  review:
+    maxMinutes: 30
+    maxCostUsd: 2

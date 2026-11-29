@@ -211,6 +211,20 @@ The parts of the factory do not keep a copy of the configuration. They read it f
 - A new task uses the current `github.write`. A task that runs keeps the value of its start. See "Settings page and reload of factory.yaml".
 - These values stay as read at the start: the runners, the Temporal settings, the listen address, the data folder, the database URL, the login providers.
 
+### Bootstrap PR of `.ai-factory/`
+
+A new repository has no `.ai-factory/` folder. An admin can ask the factory to open a PR that adds a start version.
+
+- The templates are two files in the factory source: `apps/factory/templates/ai-factory/pipeline.yaml` and `check.sh`. The image contains them with the source. The code has no text of them.
+- `POST /api/repositories/:owner/:name/bootstrap` starts it. `GET` on the same path gives the open PR or `null`. Only an admin can use them. The body can have an `item`: an unsaved `repositories[]` item, that the factory resolves with `parseConfigText` as after a save. The file does not change.
+- The factory uses the access and the Git author of the repository, so the PR has the same author as the other PRs of the factory. It needs `github.write: true`, else the answer is `409`.
+- The branch is fixed: `ai-factory/bootstrap`. It is outside the `factory/` task branches, so the cleanup of task branches never touches it. `GitHubCodeHost` writes only to this branch and to factory branches.
+- One open bootstrap PR at most. A second request returns the open PR. The calls for one repository run one after the other in the process. A branch that stays after a closed PR is reset to the tip of the default branch.
+- The factory never merges the PR. It never replaces files: if the default branch has `.ai-factory/pipeline.yaml`, the answer is `409`.
+- The template `check.sh` exits with code 1 until the owner completes it, so that an incomplete check never passes.
+- The repository check on the "Repositories" page stays red until the owner merges the PR, because a task reads `.ai-factory/` only from the default branch.
+- The commit message is the PR title, with no task prefix, because no task exists.
+
 ### Settings page and reload of factory.yaml
 
 `parseConfigText(text, env, path)` in `config.ts` checks a settings text with the same steps as the start of the factory. It gives the config, or the list of all errors. Each error has a key: the path of the value in the file (`repositories.2.label`). The key is empty for an error of the whole file. `loadConfig()` reads the file, calls it, and throws one error with a line for each error.

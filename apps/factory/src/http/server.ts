@@ -6,6 +6,7 @@ import type { Client } from '@temporalio/client';
 import type { ApprovalUser, UiConfigDto } from '@ai-factory/shared';
 import { createCommentCommands } from '../commands/comment-commands';
 import { createTaskCommands } from '../commands/task-commands';
+import type { RepositoryBootstrap } from '../bootstrap/bootstrap';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import { createReportQueries } from '../queries/reports';
@@ -18,6 +19,7 @@ import { registerSettingsRoutes } from './settings';
 import { type ChangeSource, ChangeHub } from './change-hub';
 import { parseId } from './params';
 import type { RouteContext } from './routes/context';
+import { register as registerBootstrap } from './routes/bootstrap';
 import { register as registerComments } from './routes/comments';
 import { register as registerEpic } from './routes/epic';
 import { register as registerReports } from './routes/reports';
@@ -38,6 +40,7 @@ interface ServerDeps {
   translator?: Translator | null;
   recheckRepositories: () => Promise<void>;
   settings: SettingsService;
+  bootstrap?: RepositoryBootstrap;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -124,6 +127,9 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   registerRunners(app, ctx);
 
   registerSettingsRoutes(app, { holder, settings: deps.settings, requestUser });
+  if (deps.bootstrap) {
+    registerBootstrap(app, { holder, settings: deps.settings, bootstrap: deps.bootstrap, requestUser });
+  }
 
   if (existsSync(startConfig.dashboardDir)) {
     await app.register(fastifyStatic, { root: startConfig.dashboardDir, wildcard: false });

@@ -5,6 +5,7 @@ import type { OAuth2Server } from 'oauth2-mock-server';
 import { ZERO_USAGE, type EpicStory } from '@ai-factory/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Client } from '@temporalio/client';
+import type { RepositoryBootstrap } from '../src/bootstrap/bootstrap';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import type { Task } from '../src/domain/task';
@@ -158,6 +159,10 @@ describe('route access', () => {
       } as unknown as Client,
       recheckRepositories: async () => void rechecks++,
       settings: settingsStub as unknown as SettingsService,
+      bootstrap: {
+        openPullRequest: async () => ({ kind: 'write_off' }),
+        openPullRequestOf: async () => null,
+      } as unknown as RepositoryBootstrap,
       changes: { subscribe: () => () => undefined },
     });
     for (const [name, r] of Object.entries(USERS)) {
@@ -288,6 +293,15 @@ describe('route access', () => {
     expect(settingsCalls).toEqual([]);
     for (const [method, url, body] of calls) expect((await as('admin', method, url, body)).statusCode).toBe(200);
     expect(settingsCalls).toEqual(['read', 'validate', 'reload', 'save', 'history', 'historyFile']);
+  });
+
+  it('R7, R16: lets only an admin use the bootstrap', async () => {
+    for (const user of ['nobody', 'viewer', 'approver'] as const) {
+      expect((await as(user, 'POST', '/api/repositories/org/a/bootstrap')).statusCode).toBe(403);
+      expect((await as(user, 'GET', '/api/repositories/org/a/bootstrap')).statusCode).toBe(403);
+    }
+    expect((await as('admin', 'POST', '/api/repositories/org/a/bootstrap')).statusCode).toBe(409);
+    expect((await as('admin', 'GET', '/api/repositories/org/a/bootstrap')).json()).toEqual({ pr: null });
   });
 
   it('T7: lets only an admin recheck', async () => {
