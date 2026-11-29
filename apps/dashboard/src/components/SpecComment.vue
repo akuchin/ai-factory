@@ -10,6 +10,8 @@ defineProps<{
   canRemove: boolean;
   canResolve: boolean;
   busy: boolean;
+  removing?: boolean;
+  resolving?: boolean;
   translations?: Translations | null;
   lang: SpecLang;
 }>();
@@ -42,6 +44,7 @@ const STATE_COLOR: Record<SpecCommentState, 'warning' | 'info' | 'success'> = {
         variant="outline"
         label="Remove"
         :disabled="busy"
+        :loading="removing"
         @click="$emit('remove')"
       />
       <UButton
@@ -51,6 +54,7 @@ const STATE_COLOR: Record<SpecCommentState, 'warning' | 'info' | 'success'> = {
         variant="outline"
         label="Resolve"
         :disabled="busy"
+        :loading="resolving"
         @click="$emit('resolve')"
       />
     </div>

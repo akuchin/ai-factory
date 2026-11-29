@@ -82,7 +82,7 @@ const repoModel = computed({
 
 const live = ref<TaskDto[]>([]);
 const finished = ref<FinishedTasksDto>({ tasks: [], done: 0, cancelled: 0, total: 0 });
-const { busy, error, run, load } = useAsyncAction();
+const { busy, error, run, load } = useAsyncAction({ revision: () => live.value });
 const actingId = ref<number | null>(null);
 const now = useNow();
 

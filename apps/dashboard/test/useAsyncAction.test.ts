@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { nextTick, ref } from 'vue';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAsyncAction } from '../src/composables/useAsyncAction';
 
 describe('useAsyncAction', () => {
@@ -41,5 +42,69 @@ describe('useAsyncAction', () => {
     ).toBe(false);
     expect(error.value).toBe('bad');
     expect(busy.value).toBe(false);
+  });
+
+  describe('with a revision', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('stays busy until the revision changes, and calls refresh after the action', async () => {
+      const task = ref({ state: 'spec_review' });
+      const refresh = vi.fn();
+      const { busy, isPending, run } = useAsyncAction({ revision: () => task.value, refresh });
+      const done = run(async () => {}, 'approve');
+      await Promise.resolve();
+      await nextTick();
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(busy.value).toBe(true);
+      expect(isPending('approve')).toBe(true);
+      expect(isPending('requestChanges')).toBe(false);
+
+      task.value = { state: 'spec_review' };
+      await nextTick();
+      expect(busy.value).toBe(true);
+
+      task.value = { state: 'coding' };
+      expect(await done).toBe(true);
+      expect(busy.value).toBe(false);
+      expect(isPending('approve')).toBe(false);
+    });
+
+    it('stops to wait after the timeout when the revision does not change', async () => {
+      vi.useFakeTimers();
+      const task = ref({ state: 'spec_review' });
+      const { busy, run } = useAsyncAction({ revision: () => task.value, settleMs: 1000 });
+      const done = run(async () => {});
+      await vi.advanceTimersByTimeAsync(999);
+      expect(busy.value).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await done).toBe(true);
+      expect(busy.value).toBe(false);
+    });
+
+    it('does not wait and does not refresh after a failed action', async () => {
+      const task = ref({ state: 'spec_review' });
+      const refresh = vi.fn();
+      const { busy, error, run } = useAsyncAction({ revision: () => task.value, refresh });
+      expect(
+        await run(async () => {
+          throw new Error('boom');
+        }),
+      ).toBe(false);
+      expect(refresh).not.toHaveBeenCalled();
+      expect(busy.value).toBe(false);
+      expect(error.value).toBe('boom');
+    });
+
+    it('does not wait when the revision changed during the request', async () => {
+      const task = ref({ state: 'spec_review' });
+      const { run } = useAsyncAction({ revision: () => task.value });
+      expect(
+        await run(async () => {
+          task.value = { state: 'coding' };
+        }),
+      ).toBe(true);
+    });
   });
 });
