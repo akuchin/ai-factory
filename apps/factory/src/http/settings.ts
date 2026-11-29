@@ -1,23 +1,33 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ConfigHolder } from '../config-holder';
+import { settingsJsonSchema } from '../settings/json-schema';
 import type { SettingsService } from '../settings/service';
 import { can, type User } from './access';
 import { SettingsSaveBody, SettingsTextBody } from './bodies';
+
+export function adminGuard(holder: ConfigHolder, requestUser: (req: FastifyRequest) => User, what = 'the settings') {
+  return (req: FastifyRequest, reply: FastifyReply): boolean => {
+    if (can(requestUser(req), 'admin', null, holder.current())) return true;
+    void reply.code(403).send({ error: `Only an admin can use ${what}.` });
+    return false;
+  };
+}
 
 export function registerSettingsRoutes(
   app: FastifyInstance,
   deps: { holder: ConfigHolder; settings: SettingsService; requestUser: (req: FastifyRequest) => User },
 ) {
   const { holder, settings, requestUser } = deps;
-  const admin = (req: FastifyRequest, reply: FastifyReply) => {
-    if (can(requestUser(req), 'admin', null, holder.current())) return true;
-    void reply.code(403).send({ error: 'Only an admin can use the settings.' });
-    return false;
-  };
+  const admin = adminGuard(holder, requestUser);
 
   app.get('/api/settings', async (req, reply) => {
     if (!admin(req, reply)) return reply;
     return settings.readFile();
+  });
+
+  app.get('/api/settings/schema', async (req, reply) => {
+    if (!admin(req, reply)) return reply;
+    return settingsJsonSchema();
   });
 
   app.post('/api/settings/validate', async (req, reply) => {

@@ -1,5 +1,6 @@
 import type { Task } from './task';
 
+export const BOOTSTRAP_BRANCH = 'ai-factory/bootstrap';
 export const BRANCH_PREFIX = 'factory/';
 
 export const branchFor = (issueKey: string) => `${BRANCH_PREFIX}${issueKey}`;

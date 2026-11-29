@@ -4,11 +4,13 @@ import { onBeforeRouteLeave } from 'vue-router';
 import type { SettingsCheckDto, SettingsHistoryItemDto } from '@ai-factory/shared';
 import { api } from '../api';
 import { isAdmin } from '../auth';
+import ConflictAlert from '../components/ConflictAlert.vue';
+import DiffView from '../components/DiffView.vue';
 import YamlEditor from '../components/YamlEditor.vue';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useMe } from '../composables/useMe';
 import { ago } from '../format';
-import { diffRows, errorLines } from '../settings';
+import { errorLines } from '../settings';
 
 const me = useMe();
 const { busy, error, run, load } = useAsyncAction();
@@ -23,17 +25,17 @@ const report = ref<{ title: string; applied?: boolean; check: SettingsCheckDto }
 const confirm = ref<SettingsCheckDto | null>(null);
 const notice = ref<string | null>(null);
 const conflict = ref(false);
+const fileSchema = ref<Record<string, unknown> | null>(null);
 
 const dirty = computed(() => text.value !== loadedText.value);
-const rows = computed(() => (confirm.value ? diffRows(loadedText.value, text.value) : []));
-const ROW = {
-  add: { sign: '+ ', class: 'bg-success/10 text-success' },
-  remove: { sign: '- ', class: 'bg-error/10 text-error' },
-  same: { sign: '  ', class: 'text-muted' },
-};
 
 async function loadFile() {
-  const [file, list] = await Promise.all([api.settings(), api.settingsHistory()]);
+  const [file, list, schema] = await Promise.all([
+    api.settings(),
+    api.settingsHistory(),
+    api.settingsSchema().catch(() => null),
+  ]);
+  fileSchema.value = schema?.file ?? null;
   loadedText.value = file.text;
   loadedHash.value = file.hash;
   text.value = file.text;
@@ -144,17 +146,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload));
       the keys that need one.
     </p>
     <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-3" />
-    <UAlert
-      v-if="conflict"
-      color="error"
-      variant="subtle"
-      title="The file changed after you loaded it."
-      class="mb-3"
-      :actions="[
-        { label: 'Load the new file', color: 'error', variant: 'outline', disabled: busy, onClick: loadNewFile },
-      ]"
-    />
-    <YamlEditor v-model="text" />
+    <ConflictAlert v-if="conflict" :busy="busy" class="mb-3" @load="loadNewFile" />
+    <YamlEditor v-model="text" :schema="fileSchema ?? undefined" />
     <div class="my-2.5 flex flex-wrap items-center gap-2">
       <UButton color="neutral" variant="outline" :disabled="busy" label="Check" @click="check" />
       <UButton :disabled="busy" label="Save and apply" @click="save" />
@@ -203,14 +196,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload));
           <p v-if="confirm.restart.length" class="mb-3">
             Needs a restart: <code v-for="k in confirm.restart" :key="k">{{ k }} </code>
           </p>
-          <div class="font-mono text-[12.5px]">
-            <pre
-              v-for="(r, i) in rows"
-              :key="i"
-              class="px-2 break-all whitespace-pre-wrap"
-              :class="ROW[r.kind].class"
-            >{{ ROW[r.kind].sign }}{{ r.text }}</pre>
-          </div>
+          <DiffView :before="loadedText" :after="text" />
         </template>
       </template>
       <template #footer>

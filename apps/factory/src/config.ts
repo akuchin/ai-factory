@@ -160,45 +160,67 @@ const AgentSettings = z
   })
   .strict();
 
-const FileSchema = z.object({
-  publicUrl: z.string().url(),
-  authProviders: z.array(AuthProvider),
-  admins: Roles,
-  gitAuthor: GitAuthor,
-  pollIntervalSeconds: z.number().int().min(5),
-  checkIntervalSeconds: z.number().int().min(30),
-  agent: AgentIdSchema,
-  claude: AgentSettings,
-  copilot: AgentSettings,
+export const FileSchema = z.object({
+  publicUrl: z.string().url().describe('The address that the browser uses.'),
+  authProviders: z.array(AuthProvider).describe('The login providers (OIDC). No provider: no login.'),
+  admins: Roles.describe('The roles with all rights on all repositories.'),
+  gitAuthor: GitAuthor.describe('The Git author of the commits of the agents.'),
+  pollIntervalSeconds: z.number().int().min(5).describe('The time between two reads of the trackers, in seconds.'),
+  checkIntervalSeconds: z
+    .number()
+    .int()
+    .min(30)
+    .describe('The time between two checks of the repositories, in seconds.'),
+  agent: AgentIdSchema.describe('The agent of all steps: simulated, claude-code, or copilot-cli.'),
+  claude: AgentSettings.describe('The settings of the Claude Code agent: models, credentials, and image.'),
+  copilot: AgentSettings.describe('The settings of the Copilot CLI agent: models, credentials, and image.'),
   github: z
     .object({
       write: z.boolean(),
       apps: z.record(AppName, z.object({ appIdEnv: EnvName, privateKeyEnv: EnvName }).strict()),
     })
-    .strict(),
-  jira: z.object({ sites: z.record(AppName, JiraSiteSchema) }).strict(),
-  secrets: z.record(
-    SecretName,
-    z.union([z.object({ file: z.string().min(1) }).strict(), z.object({ env: EnvName }).strict()]),
-  ),
-  environments: z.record(
-    z.string().regex(/^[a-z0-9-]+$/),
-    z
-      .object({
-        image: z.string().min(1),
-        volumes: z.array(
-          z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') }),
-        ),
-        files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()),
-        env: z.record(EnvName, SecretName),
-        docker: z.boolean(),
-      })
-      .strict(),
-  ),
-  simulation: z.object({ stepSeconds: z.number().min(1) }).strict(),
-  epicPlan: z.object({ maxStories: z.number().int().min(1) }).strict(),
-  settingsHistory: z.number().int().min(0),
-  reports: z.object({ defaultFrom: z.string().min(1) }).strict(),
+    .strict()
+    .describe('The GitHub access: write mode and the GitHub Apps.'),
+  jira: z
+    .object({ sites: z.record(AppName, JiraSiteSchema) })
+    .strict()
+    .describe('The Jira Cloud sites by name.'),
+  secrets: z
+    .record(SecretName, z.union([z.object({ file: z.string().min(1) }).strict(), z.object({ env: EnvName }).strict()]))
+    .describe('The project secrets by name. Each one has a file or an env source.'),
+  environments: z
+    .record(
+      z.string().regex(/^[a-z0-9-]+$/),
+      z
+        .object({
+          image: z.string().min(1),
+          volumes: z.array(
+            z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') }),
+          ),
+          files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()),
+          env: z.record(EnvName, SecretName),
+          docker: z.boolean(),
+        })
+        .strict(),
+    )
+    .describe('The environment templates by name.'),
+  simulation: z
+    .object({ stepSeconds: z.number().min(1) })
+    .strict()
+    .describe('The settings of the simulated agent.'),
+  epicPlan: z
+    .object({ maxStories: z.number().int().min(1) })
+    .strict()
+    .describe('The limit of the plan of an epic.'),
+  settingsHistory: z
+    .number()
+    .int()
+    .min(0)
+    .describe('The number of old versions of factory.yaml that the settings page keeps.'),
+  reports: z
+    .object({ defaultFrom: z.string().min(1) })
+    .strict()
+    .describe('The settings of the reports page.'),
   translation: z
     .object({
       languages: Languages,
@@ -207,33 +229,47 @@ const FileSchema = z.object({
       maxCostUsd: z.number().positive(),
       maxSeconds: z.number().int().positive(),
     })
-    .strict(),
-  pipeline: PipelineLayer,
-  pipelineLimits: PipelineLimits,
+    .strict()
+    .describe('The translation of specs and replies to the review languages.'),
+  pipeline: PipelineLayer.describe('The pipeline settings of each repository.'),
+  pipelineLimits: PipelineLimits.describe('The highest values of the pipeline settings of each repository.'),
   repositories: z
     .array(
       z
         .object({
-          repo: RepoName,
-          tokenEnv: EnvName.optional(),
-          app: AppName.optional(),
-          label: z.string().min(1),
-          authors: AuthorsMode,
-          runsOn: z.array(z.string().min(1)),
-          environment: z.string().optional(),
-          gitAuthor: GitAuthor.optional(),
-          commitMessage: z.object({ pattern: z.string().min(1).optional() }).strict(),
-          agent: AgentIdSchema.optional(),
-          jira: RepoJira.optional(),
-          with: z.array(WithRepo),
-          access: z.object({ viewers: Roles, approvers: Roles }).strict(),
-          pipeline: PipelineLayer.optional(),
-          pipelineLimits: PipelineLimits,
-          translation: z.object({ languages: Languages }).strict().optional(),
+          repo: RepoName.describe('The GitHub repository as owner/name.'),
+          tokenEnv: EnvName.optional().describe(
+            'The environment variable with a fine-grained token of this repository.',
+          ),
+          app: AppName.optional().describe('The name of a GitHub App in github.apps.'),
+          label: z.string().min(1).describe('The label that starts a task.'),
+          authors: AuthorsMode.describe('trusted: only trusted authors start a task. any: all authors.'),
+          runsOn: z.array(z.string().min(1)).describe('The runner labels that a run of this repository can use.'),
+          environment: z.string().optional().describe('The name of an environment template.'),
+          gitAuthor: GitAuthor.optional().describe('The Git author of this repository.'),
+          commitMessage: z
+            .object({ pattern: z.string().min(1).optional() })
+            .strict()
+            .describe('The commit message rule of this repository.'),
+          agent: AgentIdSchema.optional().describe('The agent of this repository.'),
+          jira: RepoJira.optional().describe('The Jira project that gives the tasks of this repository.'),
+          with: z.array(WithRepo).describe('More repositories of a task.'),
+          access: z
+            .object({ viewers: Roles, approvers: Roles })
+            .strict()
+            .describe('The roles that can view and approve.'),
+          pipeline: PipelineLayer.optional().describe('The pipeline settings of this repository.'),
+          pipelineLimits: PipelineLimits.describe('The highest pipeline values of this repository.'),
+          translation: z
+            .object({ languages: Languages })
+            .strict()
+            .optional()
+            .describe('The review languages of this repository.'),
         })
         .strict(),
     )
-    .min(1, 'add at least one repository'),
+    .min(1, 'add at least one repository')
+    .describe('The target repositories.'),
   runners: z
     .array(
       z.object({
@@ -246,11 +282,15 @@ const FileSchema = z.object({
         power: PowerSchema.optional(),
       }),
     )
-    .min(1),
-  temporal: z.object({ namespace: z.string(), taskQueue: z.string(), uiUrl: z.string().url() }).strict(),
+    .min(1)
+    .describe('The runners that execute the runs.'),
+  temporal: z
+    .object({ namespace: z.string(), taskQueue: z.string(), uiUrl: z.string().url() })
+    .strict()
+    .describe('The connection settings of Temporal.'),
 });
 
-const ItemDefaults = z
+export const ItemDefaults = z
   .object({
     repository: z.record(z.string(), z.unknown()),
     environment: z.record(z.string(), z.unknown()),
@@ -409,6 +449,11 @@ function parseLayers(text: string): { data: FileConfig } | { errors: ConfigError
     return { errors: parsed.error.issues.map((i) => ({ key: issueKey(i.path), message: i.message })) };
   }
   return { data: parsed.data };
+}
+
+export function resolvedRepositoryItems(text: string): unknown[] {
+  const layered = withItemDefaults(mergeLayers(readYaml(DEFAULTS_PATH), parse(text)));
+  return 'value' in layered ? (asList(asMap(layered.value)?.repositories) ?? []) : [];
 }
 
 export function parseConfigText(text: string, env: NodeJS.ProcessEnv = process.env): ParsedConfig {

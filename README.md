@@ -184,6 +184,18 @@ github:
 
 With `commitMessage.pattern`, the factory puts the task prefix before each of its commit messages and PR titles that do not match, and it adds the prefix to the commits of the agent. The prefix is the Jira key, or group 1 of the match of the GitHub issue title (`TECH Bump node` gives `TECH`). The factory does not start an issue with a title that does not match: it writes one comment, and the task starts at the next poll after you change the title.
 
+#### Add a repository from the dashboard
+
+An admin can add, change, copy, and remove a repository on the **Repositories** page, with no edit of the whole file. A user who is not an admin sees no button.
+
+1. Select **Add repository**.
+2. **Access**: select a GitHub App from `github.apps` and the repositories of its installations. The dialog links to the settings of each installation, to add a repository to the App on GitHub. Or give the name of the token variable (`tokenEnv`) and the `owner/name`. Give the name of the variable, never the token.
+3. **Checks**: the dialog checks each repository before the save. **Create label** and **Bootstrap `.ai-factory/`** (a PR with a start `.ai-factory/` folder) need `github.write: true`.
+4. **Fields**: set the label, the runner labels, the agent, the environment, the authors, and the access lists. The tab **Advanced YAML** shows the same item as YAML.
+5. **Preview**: read the diff, the errors, and the keys that need a restart. **Save** writes the file as the Settings page does: the comments stay, the old file goes to the history, and a change of the file by another person gives a conflict message.
+
+On a card, **Edit**, **Duplicate**, **Remove**, and **Export** work on one repository. **Remove** is not possible while the repository has unfinished tasks. **Export** and **Import** copy items as YAML (`repositories.yaml`): "As written" keeps the text of the file, "Resolved" adds the defaults. **Import** shows the state of each item (`new`, `changed`, `identical`, or an error) and lets you choose to add, replace, or skip it before the preview.
+
 ### Jira as the task source
 
 A repository with `jira` settings takes its tasks from Jira Cloud. The PRs and the reviews stay on GitHub.

@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { CheckStatus, RepositoryDto, RunnerDto } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { isAdmin } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { ago } from '../format';
+import BootstrapButton from '../components/repositories/BootstrapButton.vue';
+import ExportDialog from '../components/repositories/ExportDialog.vue';
+import ImportDialog from '../components/repositories/ImportDialog.vue';
+import RemoveDialog from '../components/repositories/RemoveDialog.vue';
+import RepositoryDialog, { type DialogMode } from '../components/repositories/RepositoryDialog.vue';
+import { factoryFacts, type Item, runnerLabels, schemaEnum } from '../repositories';
 
 const me = useMe();
 const repos = ref<RepositoryDto[]>([]);
@@ -17,6 +23,47 @@ const refresh = () =>
     [repos.value, runners.value] = await Promise.all([api.repositories(), api.runners()]);
   });
 useChanges(['repositories', 'runners'], refresh);
+const fileText = ref('');
+const schema = ref<Record<string, unknown> | null>(null);
+const facts = computed(() => factoryFacts(fileText.value));
+const agents = computed(() => schemaEnum(schema.value, 'agent'));
+const labels = computed(() => runnerLabels(runners.value));
+
+const loadFile = async () => {
+  const [file, schemas] = await Promise.all([api.settings(), api.settingsSchema().catch(() => null)]);
+  fileText.value = file.text;
+  schema.value = schemas?.repository ?? null;
+};
+const reloadFile = async () => {
+  fileText.value = (await api.settings()).text;
+};
+
+watch(
+  () => isAdmin(me.value),
+  (admin) => {
+    if (admin) void load(loadFile);
+  },
+  { immediate: true },
+);
+
+type Dialog =
+  | { kind: 'repository'; mode: DialogMode; item?: Item }
+  | { kind: 'remove'; repo: string }
+  | { kind: 'export'; repo?: string }
+  | { kind: 'import' };
+const dialog = ref<Dialog | null>(null);
+
+const itemOf = (repo: string): Item | undefined => facts.value.items.find((i) => i.repo === repo);
+const openItem = (mode: DialogMode, repo: string) => {
+  const item = itemOf(repo);
+  if (item) dialog.value = { kind: 'repository', mode, item };
+};
+
+async function saved() {
+  dialog.value = null;
+  await Promise.all([refresh(), load(reloadFile)]);
+}
+
 const matching = (r: RepositoryDto) => runners.value.filter((x) => r.runners.includes(x.name));
 
 async function recheck() {
@@ -40,15 +87,31 @@ const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
 <template>
   <div class="mb-4 flex flex-wrap items-baseline justify-between gap-3">
     <h1 class="text-xl font-semibold">Repositories</h1>
-    <UButton
-      v-if="isAdmin(me)"
-      color="neutral"
-      variant="outline"
-      icon="i-lucide-refresh-cw"
-      :loading="checking"
-      :label="checking ? 'Checking…' : 'Check again'"
-      @click="recheck"
-    />
+    <div v-if="isAdmin(me)" class="flex flex-wrap gap-2">
+      <UButton icon="i-lucide-plus" label="Add repository" @click="dialog = { kind: 'repository', mode: 'add' }" />
+      <UButton
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-download"
+        label="Export"
+        @click="dialog = { kind: 'export' }"
+      />
+      <UButton
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-upload"
+        label="Import"
+        @click="dialog = { kind: 'import' }"
+      />
+      <UButton
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-refresh-cw"
+        :loading="checking"
+        :label="checking ? 'Checking…' : 'Check again'"
+        @click="recheck"
+      />
+    </div>
   </div>
   <p class="mb-4 text-muted">
     The list comes from <code>factory.yaml</code>. Tokens and App keys stay in environment variables.
@@ -98,9 +161,56 @@ const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
       </li>
       <li v-if="r.checks.length === 0" class="text-muted">No check results yet.</li>
     </ul>
+    <div v-if="isAdmin(me)" class="flex flex-wrap items-center gap-2">
+      <UButton size="xs" color="neutral" variant="outline" label="Edit" @click="openItem('edit', r.repo)" />
+      <UButton size="xs" color="neutral" variant="outline" label="Duplicate" @click="openItem('duplicate', r.repo)" />
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="outline"
+        label="Export"
+        @click="dialog = { kind: 'export', repo: r.repo }"
+      />
+      <UButton
+        size="xs"
+        color="error"
+        variant="outline"
+        label="Remove"
+        @click="dialog = { kind: 'remove', repo: r.repo }"
+      />
+      <BootstrapButton :repo="r.repo" :checks="r.checks" :write="facts.write" />
+    </div>
     <div class="text-xs text-muted">
       Checked {{ ago(r.checkedAt) }} · polled {{ ago(r.lastPollAt) }}
       <span v-if="r.lastPollError" class="text-error"> · poll error: {{ r.lastPollError }}</span>
     </div>
   </UCard>
+  <template v-if="isAdmin(me) && dialog">
+    <RepositoryDialog
+      v-if="dialog.kind === 'repository'"
+      :mode="dialog.mode"
+      :item="dialog.item"
+      :facts="facts"
+      :agents="agents"
+      :runner-labels="labels"
+      :schema="schema"
+      :reload="reloadFile"
+      @close="dialog = null"
+      @saved="saved"
+    />
+    <RemoveDialog
+      v-else-if="dialog.kind === 'remove'"
+      :repo="dialog.repo"
+      :reload="reloadFile"
+      @close="dialog = null"
+      @saved="saved"
+    />
+    <ExportDialog
+      v-else-if="dialog.kind === 'export'"
+      :all="repos.map((r) => r.repo)"
+      :selected="dialog.repo ? [dialog.repo] : undefined"
+      @close="dialog = null"
+    />
+    <ImportDialog v-else :file-text="fileText" :reload="reloadFile" @close="dialog = null" @saved="saved" />
+  </template>
 </template>

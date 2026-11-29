@@ -30,7 +30,11 @@ describe('refreshScripts', () => {
     const e = await activityEnv({
       pipeline: stored,
       github: {
-        defaultBranchReader: async () => ({ sha: 'a'.repeat(40), read: async (path: string) => files[path] ?? null }),
+        defaultBranchReader: async () => ({
+          branch: 'main',
+          sha: 'a'.repeat(40),
+          read: async (path: string) => files[path] ?? null,
+        }),
       },
     });
     env = e;

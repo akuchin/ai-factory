@@ -1,9 +1,9 @@
 import { Octokit } from '@octokit/rest';
 import type { AuthorsMode } from '../config';
-import { isFactoryBranch } from '../domain/branches';
+import { BOOTSTRAP_BRANCH, isFactoryBranch } from '../domain/branches';
 import { errorMessage, httpStatus } from '../util';
-import { type GitHubAuth, GitHubTokens } from './auth';
-import type { CodeHost, Probe } from './code-host';
+import { type GitHubAuth, GitHubTokens, type InstallationRepositories } from './auth';
+import type { CodeHost, CommitFile, GitAuthor, Probe } from './code-host';
 import type { JiraSettings } from '../jira/settings';
 import { fetchWithTimeout } from './fetch';
 
@@ -17,6 +17,12 @@ export interface RepoSettings {
   jira?: JiraSettings;
 }
 
+const refuseOtherBranch = (branch: string) => {
+  if (branch !== BOOTSTRAP_BRANCH && !isFactoryBranch(branch)) {
+    throw new Error(`The factory writes only its own branches, not ${branch}.`);
+  }
+};
+
 const ALLOWED_WRITES = new Set([
   'POST /repos/{owner}/{repo}/labels',
   'POST /repos/{owner}/{repo}/issues/{issue_number}/labels',
@@ -29,6 +35,11 @@ const ALLOWED_WRITES = new Set([
   'PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge',
   'POST /repos/{owner}/{repo}/merges',
   'DELETE /repos/{owner}/{repo}/git/refs/{ref}',
+  'POST /repos/{owner}/{repo}/git/refs',
+  'PATCH /repos/{owner}/{repo}/git/refs/{ref}',
+  'POST /repos/{owner}/{repo}/git/blobs',
+  'POST /repos/{owner}/{repo}/git/trees',
+  'POST /repos/{owner}/{repo}/git/commits',
 ]);
 
 export function isGraphqlQuery(query: unknown): boolean {
@@ -259,13 +270,16 @@ export class GitHubCodeHost implements CodeHost {
     }));
   }
 
-  async defaultBranchReader(r: RepoSettings): Promise<{ sha: string; read: (path: string) => Promise<string | null> }> {
+  async defaultBranchReader(
+    r: RepoSettings,
+  ): Promise<{ branch: string; sha: string; read: (path: string) => Promise<string | null> }> {
     const gh = this.client(r);
     const where = this.split(r.repo);
     const { data: repo } = await gh.repos.get(where);
     const { data: branch } = await gh.repos.getBranch({ ...where, branch: repo.default_branch });
     const sha = branch.commit.sha;
     return {
+      branch: repo.default_branch,
       sha,
       read: async (path) => {
         try {
@@ -320,6 +334,65 @@ export class GitHubCodeHost implements CodeHost {
     return { number: data.number, url: data.html_url, created: true };
   }
 
+  async findOpenPullRequest(r: RepoSettings, head: string): Promise<{ number: number; url: string } | null> {
+    const { owner, repo } = this.split(r.repo);
+    const { data } = await this.client(r).pulls.list({
+      owner,
+      repo,
+      state: 'open',
+      head: `${owner}:${head}`,
+      per_page: 1,
+    });
+    const pr = data[0];
+    return pr ? { number: pr.number, url: pr.html_url } : null;
+  }
+
+  async resetBranch(r: RepoSettings, o: { branch: string; sha: string }): Promise<void> {
+    refuseOtherBranch(o.branch);
+    const gh = this.client(r);
+    const where = this.split(r.repo);
+    try {
+      await gh.git.getRef({ ...where, ref: `heads/${o.branch}` });
+    } catch (err) {
+      if (httpStatus(err) !== 404) throw err;
+      await gh.git.createRef({ ...where, ref: `refs/heads/${o.branch}`, sha: o.sha });
+      return;
+    }
+    await gh.git.updateRef({ ...where, ref: `heads/${o.branch}`, sha: o.sha, force: true });
+  }
+
+  async commitFiles(
+    r: RepoSettings,
+    o: { branch: string; message: string; author: GitAuthor; files: CommitFile[] },
+  ): Promise<string> {
+    refuseOtherBranch(o.branch);
+    const gh = this.client(r);
+    const where = this.split(r.repo);
+    const { data: ref } = await gh.git.getRef({ ...where, ref: `heads/${o.branch}` });
+    const { data: parent } = await gh.git.getCommit({ ...where, commit_sha: ref.object.sha });
+    const tree = await Promise.all(
+      o.files.map(async (f) => {
+        const { data: blob } = await gh.git.createBlob({ ...where, content: f.content, encoding: 'utf-8' });
+        return {
+          path: f.path,
+          mode: f.executable ? ('100755' as const) : ('100644' as const),
+          type: 'blob' as const,
+          sha: blob.sha,
+        };
+      }),
+    );
+    const { data: newTree } = await gh.git.createTree({ ...where, base_tree: parent.tree.sha, tree });
+    const { data: commit } = await gh.git.createCommit({
+      ...where,
+      message: o.message,
+      tree: newTree.sha,
+      parents: [parent.sha],
+      author: o.author,
+    });
+    await gh.git.updateRef({ ...where, ref: `heads/${o.branch}`, sha: commit.sha });
+    return commit.sha;
+  }
+
   async mergePullRequest(
     r: RepoSettings,
     number: number,
@@ -339,6 +412,29 @@ export class GitHubCodeHost implements CodeHost {
       if (status === 405 || status === 409) return { merged: false, reason: errorMessage(err) };
       throw err;
     }
+  }
+
+  async createLabel(r: RepoSettings, name: string): Promise<{ created: boolean }> {
+    try {
+      await this.client(r).issues.createLabel({
+        ...this.split(r.repo),
+        name,
+        color: '0e8a16',
+        description: 'AI Factory: start a task',
+      });
+      return { created: true };
+    } catch (err) {
+      if (
+        httpStatus(err) === 422 &&
+        /already_exists/.test(JSON.stringify((err as { response?: { data?: unknown } }).response?.data))
+      )
+        return { created: false };
+      throw err;
+    }
+  }
+
+  listInstallationRepositories(auth: Extract<GitHubAuth, { kind: 'app' }>): Promise<InstallationRepositories[]> {
+    return this.tokens.installationRepositories(auth);
   }
 
   async deleteBranch(r: RepoSettings, branch: string): Promise<void> {

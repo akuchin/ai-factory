@@ -187,7 +187,6 @@ The first version reads its settings from a local YAML file and from environment
 - The file contains the name and the email of the Git author. The agent uses them for its commits. This setting stays until the corporate version.
 - The file contains the public address of the dashboard.
 - The dashboard has a "Repositories" page. It shows each repository and the result of four checks: the token is valid, the token has access, the `factory` label exists, and the `.ai-factory/` folder exists.
-- A form to add repositories and tokens in the dashboard comes later. It needs safe storage for secrets.
 
 Example:
 
@@ -210,6 +209,20 @@ The parts of the factory do not keep a copy of the configuration. They read it f
 - After a swap, the factory updates the repository rows and checks only the new and the changed repositories.
 - A new task uses the current `github.write`. A task that runs keeps the value of its start. See "Settings page and reload of factory.yaml".
 - These values stay as read at the start: the runners, the Temporal settings, the listen address, the data folder, the database URL, the login providers.
+
+### Bootstrap PR of `.ai-factory/`
+
+A new repository has no `.ai-factory/` folder. An admin can ask the factory to open a PR that adds a start version.
+
+- The templates are two files in the factory source: `apps/factory/templates/ai-factory/pipeline.yaml` and `check.sh`. The image contains them with the source. The code has no text of them.
+- `POST /api/repositories/:owner/:name/bootstrap` starts it. `GET` on the same path gives the open PR or `null`. Only an admin can use them. The body can have an `item`: an unsaved `repositories[]` item, that the factory resolves with `parseConfigText` as after a save. The file does not change.
+- The factory uses the access and the Git author of the repository, so the PR has the same author as the other PRs of the factory. It needs `github.write: true`, else the answer is `409`.
+- The branch is fixed: `ai-factory/bootstrap`. It is outside the `factory/` task branches, so the cleanup of task branches never touches it. `GitHubCodeHost` writes only to this branch and to factory branches.
+- One open bootstrap PR at most. A second request returns the open PR. The calls for one repository run one after the other in the process. A branch that stays after a closed PR is reset to the tip of the default branch.
+- The factory never merges the PR. It never replaces files: if the default branch has `.ai-factory/pipeline.yaml`, the answer is `409`.
+- The template `check.sh` exits with code 1 until the owner completes it, so that an incomplete check never passes.
+- The repository check on the "Repositories" page stays red until the owner merges the PR, because a task reads `.ai-factory/` only from the default branch.
+- The commit message is the PR title, with no task prefix, because no task exists.
 
 ### Settings page and reload of factory.yaml
 
@@ -244,6 +257,18 @@ Settings page (story `settings-page`):
 - `api.saveSettings()` and `api.reloadSettings()` give the `200` and `422` bodies as data and a `409` as a conflict result with the new hash. The editor text stays until the person clicks "Load the new file".
 - "Load into editor" for a saved copy does not change the loaded hash, so its save is a normal save.
 - The page warns before it is left with a text that is not saved.
+
+Repository edits (epic #135, story `repo-edit-api`):
+
+- One write path: each repository change goes through `PUT /api/settings` with the file hash. The endpoints under `/api/settings/repositories/` only prepare a text. They write nothing.
+- `apps/factory/src/settings/repositories.ts` changes only the items of `repositories`. For a block list, it changes the text of the file and keeps each other byte, so the comments, the key order, and the style of the other items stay. For a missing, empty, or flow list, it uses `parseDocument()` of the `yaml` library and writes the tree. A replace drops the comments inside the old item. The comment above it stays.
+- The match of `repo` names does not use the letter case.
+- No `enabled` key: to stop a repository, remove it. The `history/` copies keep the old settings. A remove of a repository with tasks that are not finished is not done: the preview gives `refused` with the tasks.
+- Export is "as written" (the items as they are in the file, with comments) or "resolved" (after the merge with `factory.defaults.yaml`, `defaults.repository`, and `pipelineLimits`, with `withItemDefaults()`).
+- Import gives a state for each item: `identical` (deep-equal to the item as written), `changed`, `new`, or `error`. A `runsOn` label that no runner of `runners` has is an error. The import writes nothing.
+- The list of App installations uses a short-lived token for all repositories of an installation, only for this list. The factory does not keep it and does not give it to the caller.
+- The check of an unsaved item uses `checkRepository()` of `repo-checker.ts`, as the background checks do, and stores nothing.
+- All these endpoints are only for an admin, also for an approver of the repository. The dashboard never asks for or shows the value of a secret. The diff is made on the server with the `diff` library, so the preview and the import rows use the same code.
 
 - A task keeps `github.write` and its Git author from the start of its workflow until it ends. The poller saves the two values in the columns `github_write` and `git_author` of the task row before it starts the workflow. A saved value does not change: a second start after an error keeps the first value. A story copies the values of its epic, because its commits go to the epic branch.
 - Reason: a change of the settings page in the middle of a task could push half of the work to GitHub or change the author inside one branch. The row gives the same values at each retry and replay, so the result of a task does not depend on later changes. The workflow code does not read the configuration.
@@ -2473,3 +2498,13 @@ Date: 2026-11-28 (issue #128). The problem: a GitHub ruleset can refuse each com
 - The agent container gets `in/commit-message.json` and the Node script `in/hooks/commit-msg` only when the task has a pattern. `setup.sh` sets `core.hooksPath` to `/work/in/hooks` in each checkout, and `prepare-run.sh` sets it again after `prepare.sh` (a tool such as husky can change it). The hook replaces project hooks in the container. `code.md` tells the prefix through the variable `commitPrefix`.
 - After the import of the main repository bundle, each new commit must match. A commit that does not match gives the blocking finding "Commit messages do not match the pattern", and the factory does not push. The factory does not rewrite agent commits. Partner repositories get the hook and no check.
 - Not done: reading the ruleset from the GitHub API, other ruleset rules (author email, branch name).
+
+## JSON Schema in the YAML editor
+Date: 2026-11-29. Source: epic #135, story `yaml-json-schema`.
+
+- `GET /api/settings/schema` (admin only, as the other settings endpoints) returns `{ file, repository }`. `settingsJsonSchema()` (`settings/json-schema.ts`) converts `FileSchema` one time with `z.toJSONSchema()` (`io: 'input'`, `unrepresentable: 'any'`, draft 2020-12) and keeps the result. The answer always comes from the running code.
+- The schemas are "layer" schemas. `FileSchema` parses the merged file (defaults, user file, item defaults), but the admin writes only the changed keys. So a key is not in `required` when `factory.defaults.yaml` has this key at the same place (for an item: `defaults.repository`, `defaults.runner`, `defaults.power`, `defaults.environment`, `defaults.authProvider`, and the top-level `pipelineLimits`). A key with the default `null` stays required when its schema does not accept `null`. The `minItems` stays. The top level of `FileSchema` stays not strict, so the editor does not mark an unknown top-level key.
+- `file` has a property `defaults` with the item schemas and no `required`. `repository` is the schema of one item of `repositories[]` for the later repository dialog.
+- The editor extension is our own code: `yaml-schema.ts` (pure functions for the key path, completion, hover, and diagnostics) and `yaml-schema-extension.ts` (CodeMirror glue). The check uses `yaml` (`parseDocument`, node ranges) and Ajv 2020. The extension loads with a dynamic `import()` only when a schema is set.
+- The editor check is a help. It does not know the rules across keys. The server check stays the authority, and "Save and apply" still reports its errors. If the schema load fails, the editor works with no schema.
+- A `.describe()` text of each top-level key and each repository key is the text of the hover and the completion. A test fails for a key with no text.

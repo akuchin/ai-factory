@@ -101,4 +101,48 @@ describe('GitHubTokens', () => {
       'APP_KEY does not contain a private key in PEM format or in base64.',
     );
   });
+
+  it('T11: lists the repositories of all installations, all pages, and keeps no token', async () => {
+    const page = (n: number, size: number, prefix: string) =>
+      Array.from({ length: size }, (_, i) => ({ full_name: `${prefix}/r${n}-${i}`, private: i % 2 === 0 }));
+    const requests: string[] = [];
+    const fetchFn = (async (url: string | URL | Request, init: RequestInit = {}) => {
+      const path = String(url).replace('https://api.test', '');
+      const auth = String((init.headers as Record<string, string>).authorization);
+      requests.push(`${init.method ?? 'GET'} ${path} ${auth.includes('ghs_') ? 'installation' : 'jwt'}`);
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+      const inst = (id: number) => ({
+        id,
+        html_url: `https://github.com/settings/installations/${id}`,
+        account: { login: `o${id}` },
+      });
+      if (path === '/app/installations?per_page=100&page=1')
+        return json(Array.from({ length: 100 }, (_, i) => inst(i === 0 ? 1 : 1000 + i)));
+      if (path === '/app/installations?per_page=100&page=2') return json([inst(2)]);
+      if (path.endsWith('/access_tokens'))
+        return json({ token: `ghs_${path}`, expires_at: '2030-01-01T00:00:00Z' }, 201);
+      if (auth.includes('/app/installations/1/')) {
+        if (path.endsWith('page=1')) return json({ repositories: page(1, 100, 'o1') });
+        return json({ repositories: page(2, 1, 'o1') });
+      }
+      if (path.startsWith('/installation/repositories')) return json({ repositories: [] });
+      return json({ message: `unexpected ${path}` }, 500);
+    }) as typeof fetch;
+    const tokens = new GitHubTokens(
+      { APP_ID: '5796736', APP_KEY: Buffer.from(PEM).toString('base64') },
+      fetchFn,
+      Date.now,
+      'https://api.test',
+    );
+    const list = await tokens.installationRepositories(APP as Extract<GitHubAuth, { kind: 'app' }>);
+    expect(list).toHaveLength(101);
+    expect(list[0]).toMatchObject({ id: 1, account: 'o1', settingsUrl: 'https://github.com/settings/installations/1' });
+    expect(list[0]?.repositories).toHaveLength(101);
+    expect(list[0]?.repositories[0]).toEqual({ repo: 'o1/r1-0', private: true });
+    expect(list.at(-1)).toMatchObject({ id: 2 });
+    expect(JSON.stringify(list)).not.toContain('ghs_');
+    expect(
+      requests.filter((r) => r.includes('/installation/repositories')).every((r) => r.endsWith('installation')),
+    ).toBe(true);
+  });
 });

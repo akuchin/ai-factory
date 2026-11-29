@@ -1,7 +1,10 @@
-import type { GitHubAuth } from './auth';
+import type { GitHubAuth, InstallationRepositories } from './auth';
 import type { PrReview, PullRequestEnd, RepoSettings, ReviewThread } from './github';
 
 export type Probe<T> = { ok: true; value: T } | { ok: false; status: number | undefined; message: string };
+
+export type GitAuthor = { name: string; email: string };
+export type CommitFile = { path: string; content: string; executable: boolean };
 
 type RepoRef = { repo: string; auth: GitHubAuth };
 
@@ -13,7 +16,15 @@ export interface CodeHost {
   listReviews(r: RepoSettings, number: number): Promise<PrReview[]>;
   reviewThreads(r: RepoSettings, number: number): Promise<ReviewThread[]>;
   repositoryDescription(r: RepoSettings): Promise<string | null>;
-  defaultBranchReader(r: RepoSettings): Promise<{ sha: string; read: (path: string) => Promise<string | null> }>;
+  defaultBranchReader(
+    r: RepoSettings,
+  ): Promise<{ branch: string; sha: string; read: (path: string) => Promise<string | null> }>;
+  findOpenPullRequest(r: RepoSettings, head: string): Promise<{ number: number; url: string } | null>;
+  resetBranch(r: RepoSettings, o: { branch: string; sha: string }): Promise<void>;
+  commitFiles(
+    r: RepoSettings,
+    o: { branch: string; message: string; author: GitAuthor; files: CommitFile[] },
+  ): Promise<string>;
 
   commentOnPullRequest(r: RepoSettings, number: number, body: string): Promise<void>;
   replyToReviewComment(r: RepoSettings, number: number, commentId: number, body: string): Promise<void>;
@@ -27,6 +38,8 @@ export interface CodeHost {
     number: number,
     o: { method: 'squash' | 'merge'; title: string; message: string },
   ): Promise<{ merged: true; sha: string } | { merged: false; reason: string }>;
+  createLabel(r: RepoSettings, name: string): Promise<{ created: boolean }>;
+  listInstallationRepositories(auth: Extract<GitHubAuth, { kind: 'app' }>): Promise<InstallationRepositories[]>;
   deleteBranch(r: RepoSettings, branch: string): Promise<void>;
   mergeBranch(
     r: RepoSettings,

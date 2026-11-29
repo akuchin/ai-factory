@@ -757,3 +757,19 @@ Date: 2026-11-29. Source: issue #133. The selected design is in "Shallow history
 - `--shallow-since`. Not selected: a date does not give the common commit of the refs, and the depth is not exact.
 - `git clone --bare` of the mirror. Not selected: it keeps only `refs/heads/*`, not the names `refs/remotes/origin/*` that `setup.sh` fetches.
 - A mirror cache on each runner. Not selected: it needs a state and a sync on each runner. It is a larger change and is out of scope.
+
+## Repository edits in the dashboard
+Date: 2026-11-29. Source: epic #135, story `repo-edit-api`. The selected design is in "Repository edits" in `docs/DECISIONS.md`.
+
+- An `enabled` key on a repository. Not selected: the history of `factory.yaml` is enough, and a second "off" state needs rules for the tasks.
+- Secret values in the dashboard (a token field). Not selected: there is no safe storage for secrets, and a new variable needs a restart of Docker Compose.
+- A second write endpoint for repositories. Not selected: two paths for the same file need two conflict rules.
+- A diff only in the dashboard. Not selected: the preview answer is also for the import rows.
+- `doc.toString()` for each edit. Not selected: it writes the flow lists again (`[ a ]` in place of `[a]`), so untouched lines can change. A text edit of the changed items keeps all other bytes.
+
+## JSON Schema in the YAML editor
+Date: 2026-11-29. Source: epic #135, story `yaml-json-schema`. The selected design is in "JSON Schema in the YAML editor" in `docs/DECISIONS.md`.
+
+- `codemirror-json-schema` 0.8.1. Not selected: it depends on `shiki`, `markdown-it` 14 (the dashboard has 15), and `json-schema-library`. It adds much code to the editor chunk, and its version is 0.x.
+- `monaco-yaml` and `yaml-language-server`. Not selected: Monaco is already rejected for the Settings page editor, and a language server in a web worker is too large for one page.
+- A schema file made at build time. Not selected: the dashboard build must then run after a factory step, and the file can differ from the running factory.
