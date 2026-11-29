@@ -186,3 +186,72 @@ describe('changeStream', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('repository editing calls', () => {
+  beforeEach(() => vi.resetModules());
+
+  async function call(run: (api: typeof import('../src/api').api) => Promise<unknown>) {
+    const fetchMock = vi.fn().mockResolvedValue(reply(200, {}));
+    vi.stubGlobal('fetch', fetchMock);
+    const { api } = await import('../src/api');
+    await run(api);
+    const [path, init] = fetchMock.mock.calls[0] as [string, { method: string; body?: string }];
+    return { path, method: init.method, body: init.body ? JSON.parse(init.body) : undefined };
+  }
+
+  it('previews a change', async () => {
+    expect(await call((a) => a.repositoryPreview({ op: 'remove', items: ['o/n'] }))).toEqual({
+      path: '/api/settings/repositories/preview',
+      method: 'POST',
+      body: { op: 'remove', items: ['o/n'] },
+    });
+  });
+
+  it('lists the installations of an App', async () => {
+    expect(await call((a) => a.installations('my app'))).toMatchObject({
+      path: '/api/settings/repositories/installations?app=my%20app',
+      method: 'GET',
+    });
+  });
+
+  it('checks an item and makes its label', async () => {
+    const item = { repo: 'o/n' };
+    expect(await call((a) => a.checkRepository(item))).toEqual({
+      path: '/api/settings/repositories/check',
+      method: 'POST',
+      body: { item },
+    });
+    expect(await call((a) => a.createLabel(item))).toEqual({
+      path: '/api/settings/repositories/label',
+      method: 'POST',
+      body: { item },
+    });
+  });
+
+  it('exports and imports', async () => {
+    expect(await call((a) => a.exportRepositories('resolved', ['o/n']))).toEqual({
+      path: '/api/settings/repositories/export',
+      method: 'POST',
+      body: { repos: ['o/n'], mode: 'resolved' },
+    });
+    expect((await call((a) => a.exportRepositories('written'))).body).toEqual({ mode: 'written' });
+    expect(await call((a) => a.importRepositories('x'))).toEqual({
+      path: '/api/settings/repositories/import',
+      method: 'POST',
+      body: { text: 'x' },
+    });
+  });
+
+  it('opens and reads the bootstrap PR', async () => {
+    expect(await call((a) => a.bootstrap('o/n', { repo: 'o/n' }))).toEqual({
+      path: '/api/repositories/o/n/bootstrap',
+      method: 'POST',
+      body: { item: { repo: 'o/n' } },
+    });
+    expect((await call((a) => a.bootstrap('o/n'))).body).toEqual({});
+    expect(await call((a) => a.bootstrapPr('o/n'))).toMatchObject({
+      path: '/api/repositories/o/n/bootstrap',
+      method: 'GET',
+    });
+  });
+});

@@ -27,3 +27,21 @@ export function diffRows(before: string, after: string): DiffRow[] {
     return lines.map((text) => ({ kind, text }));
   });
 }
+
+export function patchRows(patch: string): DiffRow[] {
+  const lines = patch.split('\n');
+  const body = lines.slice(
+    Math.max(
+      0,
+      lines.findIndex((line) => line.startsWith('@@')),
+    ),
+  );
+  return body
+    .filter((line) => line !== '' && !line.startsWith('\\'))
+    .map((line) => {
+      if (line.startsWith('@@')) return { kind: 'same' as const, text: line };
+      if (line.startsWith('+')) return { kind: 'add' as const, text: line.slice(1) };
+      if (line.startsWith('-')) return { kind: 'remove' as const, text: line.slice(1) };
+      return { kind: 'same' as const, text: line.slice(1) };
+    });
+}

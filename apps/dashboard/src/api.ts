@@ -2,7 +2,13 @@ import type {
   AnswerQuestionsRequest,
   FinishedGroup,
   FinishedTasksDto,
+  CandidateCheckDto,
   FlowReportDto,
+  InstallationListDto,
+  LabelResultDto,
+  RepositoryExportDto,
+  RepositoryImportDto,
+  RepositoryPreviewDto,
   NewCommentRequest,
   MeDto,
   OkDto,
@@ -62,6 +68,18 @@ async function settingsWrite<T>(method: string, path: string, body?: unknown): P
   throw new Error((answer as { error?: string }).error ?? `${res.status} ${res.statusText}`);
 }
 
+export type PreviewRequest = { op: 'add' | 'replace'; items: object[] } | { op: 'remove'; items: string[] };
+export interface BootstrapPr {
+  number: number;
+  url: string;
+}
+export interface BootstrapResult {
+  created: boolean;
+  pr: BootstrapPr;
+}
+const bootstrapPath = (repo: string) =>
+  `/api/repositories/${repo.split('/').map(encodeURIComponent).join('/')}/bootstrap`;
+
 export const api = {
   providers: () => request<{ id: string; name: string }[]>('GET', '/api/auth/providers'),
   me: () => request<MeDto>('GET', '/api/me'),
@@ -115,6 +133,19 @@ export const api = {
   settingsHistory: () => request<SettingsHistoryItemDto[]>('GET', '/api/settings/history'),
   settingsHistoryFile: (name: string) =>
     request<SettingsHistoryFileDto>('GET', `/api/settings/history/${encodeURIComponent(name)}`),
+  repositoryPreview: (body: PreviewRequest) =>
+    request<RepositoryPreviewDto>('POST', '/api/settings/repositories/preview', body),
+  installations: (app: string) =>
+    request<InstallationListDto>('GET', `/api/settings/repositories/installations?app=${encodeURIComponent(app)}`),
+  checkRepository: (item: object) => request<CandidateCheckDto>('POST', '/api/settings/repositories/check', { item }),
+  createLabel: (item: object) => request<LabelResultDto>('POST', '/api/settings/repositories/label', { item }),
+  exportRepositories: (mode: 'written' | 'resolved', repos?: string[]) =>
+    request<RepositoryExportDto>('POST', '/api/settings/repositories/export', repos ? { repos, mode } : { mode }),
+  importRepositories: (text: string) =>
+    request<RepositoryImportDto>('POST', '/api/settings/repositories/import', { text }),
+  bootstrap: (repo: string, item?: object) =>
+    request<BootstrapResult>('POST', bootstrapPath(repo), item ? { item } : {}),
+  bootstrapPr: (repo: string) => request<{ pr: BootstrapPr | null }>('GET', bootstrapPath(repo)),
   flowReport: (q: { repo: string | null; from: string | null; to: string }) =>
     request<FlowReportDto>(
       'GET',
