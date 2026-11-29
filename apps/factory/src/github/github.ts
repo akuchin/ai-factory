@@ -2,7 +2,7 @@ import { Octokit } from '@octokit/rest';
 import type { AuthorsMode } from '../config';
 import { BOOTSTRAP_BRANCH, isFactoryBranch } from '../domain/branches';
 import { errorMessage, httpStatus } from '../util';
-import { type GitHubAuth, GitHubTokens } from './auth';
+import { type GitHubAuth, GitHubTokens, type InstallationRepositories } from './auth';
 import type { CodeHost, CommitFile, GitAuthor, Probe } from './code-host';
 import type { JiraSettings } from '../jira/settings';
 import { fetchWithTimeout } from './fetch';
@@ -412,6 +412,29 @@ export class GitHubCodeHost implements CodeHost {
       if (status === 405 || status === 409) return { merged: false, reason: errorMessage(err) };
       throw err;
     }
+  }
+
+  async createLabel(r: RepoSettings, name: string): Promise<{ created: boolean }> {
+    try {
+      await this.client(r).issues.createLabel({
+        ...this.split(r.repo),
+        name,
+        color: '0e8a16',
+        description: 'AI Factory: start a task',
+      });
+      return { created: true };
+    } catch (err) {
+      if (
+        httpStatus(err) === 422 &&
+        /already_exists/.test(JSON.stringify((err as { response?: { data?: unknown } }).response?.data))
+      )
+        return { created: false };
+      throw err;
+    }
+  }
+
+  listInstallationRepositories(auth: Extract<GitHubAuth, { kind: 'app' }>): Promise<InstallationRepositories[]> {
+    return this.tokens.installationRepositories(auth);
   }
 
   async deleteBranch(r: RepoSettings, branch: string): Promise<void> {

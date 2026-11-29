@@ -13,8 +13,10 @@ import { createReportQueries } from '../queries/reports';
 import { createRepositoryQueries } from '../queries/repositories';
 import type { Task } from '../domain/task';
 import { type Action, type User, NONE_USER, authMode, can } from './access';
+import type { RepositoryEditor } from '../settings/repository-editor';
 import type { SettingsService } from '../settings/service';
 import { requestUser, setupAuth } from './auth';
+import { registerSettingsRepositoryRoutes } from './settings-repositories';
 import { registerSettingsRoutes } from './settings';
 import { type ChangeSource, ChangeHub } from './change-hub';
 import { parseId } from './params';
@@ -40,6 +42,7 @@ interface ServerDeps {
   translator?: Translator | null;
   recheckRepositories: () => Promise<void>;
   settings: SettingsService;
+  editor?: RepositoryEditor;
   bootstrap?: RepositoryBootstrap;
   env?: NodeJS.ProcessEnv;
 }
@@ -127,6 +130,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   registerRunners(app, ctx);
 
   registerSettingsRoutes(app, { holder, settings: deps.settings, requestUser });
+  if (deps.editor) registerSettingsRepositoryRoutes(app, { holder, editor: deps.editor, requestUser });
   if (deps.bootstrap) {
     registerBootstrap(app, { holder, settings: deps.settings, bootstrap: deps.bootstrap, requestUser });
   }

@@ -302,6 +302,9 @@ importers:
       '@temporalio/workflow':
         specifier: ^1.25.0
         version: 1.25.0(long@5.3.2)(protobufjs@8.8.1)
+      diff:
+        specifier: 9.0.0
+        version: 9.0.0
       fastify:
         specifier: ^5.12.8
         version: 5.12.8

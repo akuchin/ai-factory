@@ -18,10 +18,13 @@ import { GitHubTracker } from './github/tracker';
 import { JiraClient } from './jira/client';
 import { JiraTracker } from './jira/tracker';
 import { RepoTracker } from './tracker/by-repo';
+import type { Tracker } from './tracker/tracker';
+import type { CodeHost } from './github/code-host';
 import { SimulatedPullRequestSource } from './github/simulated-pr';
 import { liveTranslator } from './translation/select';
 import type { Translator } from './translation/types';
 import { startHttpServer } from './http/server';
+import { RepositoryEditor } from './settings/repository-editor';
 import { SettingsService } from './settings/service';
 import { PromptService } from './prompts/service';
 import { Poller } from './poller';
@@ -71,6 +74,9 @@ function startHttp(o: {
   temporal: Client;
   translator: Translator | null;
   checker: RepoChecker;
+  tracker: Tracker;
+  codeHost: CodeHost;
+  agentNames: string[];
   bootstrap: RepositoryBootstrap;
 }) {
   const { holder, store, temporal, translator, checker, bootstrap } = o;
@@ -82,6 +88,15 @@ function startHttp(o: {
     translator,
     recheckRepositories: () => checker.checkAll(),
     settings,
+    editor: new RepositoryEditor({
+      settings,
+      holder,
+      store,
+      tracker: o.tracker,
+      codeHost: o.codeHost,
+      agentNames: o.agentNames,
+      env: process.env,
+    }),
     bootstrap,
     env: process.env,
   });
@@ -134,6 +149,9 @@ async function main() {
     temporal,
     translator,
     checker,
+    tracker,
+    codeHost,
+    agentNames: Object.keys(agents),
     bootstrap: new RepositoryBootstrap(codeHost),
   });
 

@@ -1,5 +1,5 @@
 import type { RepoCheck } from '@ai-factory/shared';
-import { type AuthorsMode, pipelineLayers } from './config';
+import { type AuthorsMode, type Config, pipelineLayers } from './config';
 import { envNotSetMessage } from './env';
 import { startReloadTimer } from './reload-timer';
 import type { ConfigHolder } from './config-holder';
@@ -69,29 +69,15 @@ export class RepoChecker {
   }
 
   private async run(only?: string[]): Promise<void> {
-    const { store, tracker, codeHost, agentNames, diagnose = diagnoseRepository } = this.deps;
+    const { store, tracker, codeHost, agentNames, diagnose } = this.deps;
     const config = this.deps.holder.current();
     for (const r of config.repositories) {
       if (only && !only.includes(r.repo)) continue;
       try {
         await store.setRepoChecks(
           r.repo,
-          await diagnose(
-            { tracker, codeHost },
-            r,
-            async (text, read) => {
-              const built = await tryBuildPipeline(text, {
-                layers: pipelineLayers(config, r),
-                limits: r.pipelineLimits,
-                agents: agentNames,
-                readFile: read,
-                source: 'check',
-                grantedSecrets: grantedSecrets(config, r),
-              });
-              return built.ok ? null : built.error;
-            },
-            r.with,
-            (isPrivate) => this.warnPublicAny(r.repo, r.authors, isPrivate),
+          await checkRepository({ tracker, codeHost, agentNames, diagnose }, config, r, (isPrivate) =>
+            this.warnPublicAny(r.repo, r.authors, isPrivate),
           ),
         );
       } catch (err) {
@@ -99,6 +85,32 @@ export class RepoChecker {
       }
     }
   }
+}
+
+export function checkRepository(
+  deps: { tracker: Tracker; codeHost: CodeHost; agentNames: string[]; diagnose?: typeof diagnoseRepository },
+  config: Config,
+  r: Config['repositories'][number],
+  onVisibility?: (isPrivate: boolean) => void,
+): Promise<RepoCheck[]> {
+  const { tracker, codeHost, agentNames, diagnose = diagnoseRepository } = deps;
+  return diagnose(
+    { tracker, codeHost },
+    r,
+    async (text, read) => {
+      const built = await tryBuildPipeline(text, {
+        layers: pipelineLayers(config, r),
+        limits: r.pipelineLimits,
+        agents: agentNames,
+        readFile: read,
+        source: 'check',
+        grantedSecrets: grantedSecrets(config, r),
+      });
+      return built.ok ? null : built.error;
+    },
+    r.with,
+    onVisibility,
+  );
 }
 
 type RepoRef = { repo: string; auth: GitHubAuth };

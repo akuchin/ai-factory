@@ -187,7 +187,6 @@ The first version reads its settings from a local YAML file and from environment
 - The file contains the name and the email of the Git author. The agent uses them for its commits. This setting stays until the corporate version.
 - The file contains the public address of the dashboard.
 - The dashboard has a "Repositories" page. It shows each repository and the result of four checks: the token is valid, the token has access, the `factory` label exists, and the `.ai-factory/` folder exists.
-- A form to add repositories and tokens in the dashboard comes later. It needs safe storage for secrets.
 
 Example:
 
@@ -258,6 +257,18 @@ Settings page (story `settings-page`):
 - `api.saveSettings()` and `api.reloadSettings()` give the `200` and `422` bodies as data and a `409` as a conflict result with the new hash. The editor text stays until the person clicks "Load the new file".
 - "Load into editor" for a saved copy does not change the loaded hash, so its save is a normal save.
 - The page warns before it is left with a text that is not saved.
+
+Repository edits (epic #135, story `repo-edit-api`):
+
+- One write path: each repository change goes through `PUT /api/settings` with the file hash. The endpoints under `/api/settings/repositories/` only prepare a text. They write nothing.
+- `apps/factory/src/settings/repositories.ts` changes only the items of `repositories`. For a block list, it changes the text of the file and keeps each other byte, so the comments, the key order, and the style of the other items stay. For a missing, empty, or flow list, it uses `parseDocument()` of the `yaml` library and writes the tree. A replace drops the comments inside the old item. The comment above it stays.
+- The match of `repo` names does not use the letter case.
+- No `enabled` key: to stop a repository, remove it. The `history/` copies keep the old settings. A remove of a repository with tasks that are not finished is not done: the preview gives `refused` with the tasks.
+- Export is "as written" (the items as they are in the file, with comments) or "resolved" (after the merge with `factory.defaults.yaml`, `defaults.repository`, and `pipelineLimits`, with `withItemDefaults()`).
+- Import gives a state for each item: `identical` (deep-equal to the item as written), `changed`, `new`, or `error`. A `runsOn` label that no runner of `runners` has is an error. The import writes nothing.
+- The list of App installations uses a short-lived token for all repositories of an installation, only for this list. The factory does not keep it and does not give it to the caller.
+- The check of an unsaved item uses `checkRepository()` of `repo-checker.ts`, as the background checks do, and stores nothing.
+- All these endpoints are only for an admin, also for an approver of the repository. The dashboard never asks for or shows the value of a secret. The diff is made on the server with the `diff` library, so the preview and the import rows use the same code.
 
 - A task keeps `github.write` and its Git author from the start of its workflow until it ends. The poller saves the two values in the columns `github_write` and `git_author` of the task row before it starts the workflow. A saved value does not change: a second start after an error keeps the first value. A story copies the values of its epic, because its commits go to the epic branch.
 - Reason: a change of the settings page in the middle of a task could push half of the work to GitHub or change the author inside one branch. The row gives the same values at each retry and replay, so the result of a task does not depend on later changes. The workflow code does not read the configuration.

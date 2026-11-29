@@ -451,6 +451,11 @@ function parseLayers(text: string): { data: FileConfig } | { errors: ConfigError
   return { data: parsed.data };
 }
 
+export function resolvedRepositoryItems(text: string): unknown[] {
+  const layered = withItemDefaults(mergeLayers(readYaml(DEFAULTS_PATH), parse(text)));
+  return 'value' in layered ? (asList(asMap(layered.value)?.repositories) ?? []) : [];
+}
+
 export function parseConfigText(text: string, env: NodeJS.ProcessEnv = process.env): ParsedConfig {
   const layers = parseLayers(text);
   if ('errors' in layers) return { ok: false, errors: layers.errors };

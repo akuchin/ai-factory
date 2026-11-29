@@ -56,3 +56,29 @@ export const FinishedTasksQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(0).max(FINISHED_PAGE_MAX),
 });
+
+const RepositoryItem = z.object({ repo: z.string().min(1) }).passthrough();
+const uniqueRepos = (names: string[]) => new Set(names.map((n) => n.toLowerCase())).size === names.length;
+
+export const RepositoryPreviewBody = z.discriminatedUnion('op', [
+  z.object({
+    op: z.enum(['add', 'replace']),
+    items: z
+      .array(RepositoryItem)
+      .min(1)
+      .refine((items) => uniqueRepos(items.map((i) => i.repo)), 'repo names must not repeat'),
+  }),
+  z.object({
+    op: z.literal('remove'),
+    items: z.array(z.string().min(1)).min(1).refine(uniqueRepos, 'repo names must not repeat'),
+  }),
+]);
+
+export const RepositoryItemBody = z.object({ item: RepositoryItem });
+
+export const RepositoryExportBody = z.object({
+  repos: z.array(z.string().min(1)).optional(),
+  mode: z.enum(['written', 'resolved']),
+});
+
+export const RepositoryImportBody = z.object({ text: z.string().max(1_000_000) });

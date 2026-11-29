@@ -33,6 +33,15 @@ interface InstallationInfo {
   permissions: Record<string, string>;
 }
 
+export interface InstallationRepositories {
+  id: number;
+  account: string;
+  settingsUrl: string;
+  repositories: { repo: string; private: boolean }[];
+}
+
+const PAGE_SIZE = 100;
+
 export const TOKEN_REFRESH_MARGIN_MS = 10 * 60_000;
 
 export class GitHubTokens {
@@ -87,6 +96,49 @@ export class GitHubTokens {
     return info;
   }
 
+  async installationRepositories(auth: Extract<GitHubAuth, { kind: 'app' }>): Promise<InstallationRepositories[]> {
+    const installations = await this.pages<{ id: number; html_url: string; account: { login: string } | null }>(
+      '/app/installations',
+      (path) => this.request(auth, 'GET', path),
+    );
+    const result: InstallationRepositories[] = [];
+    for (const inst of installations) {
+      const { token } = await this.request<{ token: string }>(
+        auth,
+        'POST',
+        `/app/installations/${inst.id}/access_tokens`,
+        {},
+      );
+      const repositories = await this.pages<{ full_name: string; private: boolean }>(
+        '/installation/repositories',
+        (path) =>
+          this.request<{ repositories: { full_name: string; private: boolean }[] }>(
+            auth,
+            'GET',
+            path,
+            undefined,
+            token,
+          ).then((r) => r.repositories),
+      );
+      result.push({
+        id: inst.id,
+        account: inst.account?.login ?? '',
+        settingsUrl: inst.html_url,
+        repositories: repositories.map((r) => ({ repo: r.full_name, private: r.private })),
+      });
+    }
+    return result;
+  }
+
+  private async pages<T>(path: string, get: (path: string) => Promise<T[]>): Promise<T[]> {
+    const all: T[] = [];
+    for (let page = 1; ; page++) {
+      const items = await get(`${path}?per_page=${PAGE_SIZE}&page=${page}`);
+      all.push(...items);
+      if (items.length < PAGE_SIZE) return all;
+    }
+  }
+
   private async createToken(repo: string, auth: Extract<GitHubAuth, { kind: 'app' }>) {
     const inst = await this.installation(repo, auth);
     try {
@@ -108,11 +160,12 @@ export class GitHubTokens {
     method: 'GET' | 'POST',
     path: string,
     body?: unknown,
+    bearer?: string,
   ): Promise<T> {
     const res = await this.fetchFn(`${this.apiUrl}${path}`, {
       method,
       headers: {
-        authorization: `Bearer ${this.jwt(auth)}`,
+        authorization: `Bearer ${bearer ?? this.jwt(auth)}`,
         accept: 'application/vnd.github+json',
         'user-agent': 'ai-factory',
         'x-github-api-version': '2022-11-28',

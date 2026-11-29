@@ -10,6 +10,7 @@ import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import type { Task } from '../src/domain/task';
 import { Redactor, RunEventLog } from '../src/events/log';
+import type { RepositoryEditor } from '../src/settings/repository-editor';
 import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';
 import { login, provider, startServer } from './helpers/oidc';
@@ -63,6 +64,16 @@ describe('route access', () => {
       return { name: 'x', text: '' };
     },
   };
+  const editorCalls: string[] = [];
+  const editorStub = Object.fromEntries(
+    ['preview', 'installations', 'check', 'label', 'export', 'import'].map((name) => [
+      name,
+      async () => {
+        editorCalls.push(name);
+        return {};
+      },
+    ]),
+  );
   let app: Awaited<ReturnType<typeof buildHttpApp>>;
 
   const tasks: Task[] = [
@@ -159,6 +170,7 @@ describe('route access', () => {
       } as unknown as Client,
       recheckRepositories: async () => void rechecks++,
       settings: settingsStub as unknown as SettingsService,
+      editor: editorStub as unknown as RepositoryEditor,
       bootstrap: {
         openPullRequest: async () => ({ kind: 'write_off' }),
         openPullRequestOf: async () => null,
@@ -293,6 +305,26 @@ describe('route access', () => {
     expect(settingsCalls).toEqual([]);
     for (const [method, url, body] of calls) expect((await as('admin', method, url, body)).statusCode).toBe(200);
     expect(settingsCalls).toEqual(['read', 'validate', 'reload', 'save', 'history', 'historyFile']);
+  });
+
+  it('lets only an admin use the repository edits', async () => {
+    const item = { item: { repo: 'org/a' } };
+    const calls = [
+      ['POST', '/api/settings/repositories/preview', { op: 'remove', items: ['org/a'] }],
+      ['GET', '/api/settings/repositories/installations?app=x', undefined],
+      ['POST', '/api/settings/repositories/check', item],
+      ['POST', '/api/settings/repositories/label', item],
+      ['POST', '/api/settings/repositories/export', { mode: 'written' }],
+      ['POST', '/api/settings/repositories/import', { text: 'repo: a/b' }],
+    ] as const;
+    for (const [method, url, body] of calls) {
+      for (const user of ['nobody', 'viewer', 'approver'] as const) {
+        expect((await as(user, method, url, body)).statusCode).toBe(403);
+      }
+    }
+    expect(editorCalls).toEqual([]);
+    for (const [method, url, body] of calls) expect((await as('admin', method, url, body)).statusCode).toBe(200);
+    expect(editorCalls).toEqual(['preview', 'installations', 'check', 'label', 'export', 'import']);
   });
 
   it('gives the settings schema only to an admin', async () => {
