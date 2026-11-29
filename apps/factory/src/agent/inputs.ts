@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { FileBundle } from '../runner/types';
 import { shQuote } from './shell';
-import { type AgentInput, type RepositoryInput, withRoleFields } from './types';
+import { type AgentInput, type ShallowInfo, type RepositoryInput, withRoleFields } from './types';
 
 const enc = new TextEncoder();
 
@@ -42,6 +42,9 @@ export function issueMarkdown(issue: IssueSnapshot): string {
   return `# ${issue.title}\n\nIssue: ${issue.url}\n\n${issue.body}\n${commentsBlock}`;
 }
 
+const checkoutFile = (base: string, c: { shallow?: ShallowInfo }): string =>
+  `${base}${c.shallow ? '.git.tar' : '.bundle'}`;
+
 export function inputBundle(agentInput: AgentInput, repo: RepositoryInput): FileBundle {
   const input = withRoleFields(agentInput);
   const files: FileBundle = {
@@ -49,8 +52,8 @@ export function inputBundle(agentInput: AgentInput, repo: RepositoryInput): File
     'in/setup.sh': enc.encode(SETUP_SCRIPT),
     'in/finish.sh': enc.encode(FINISH_SCRIPT),
     'in/lib.sh': enc.encode(LIB_SCRIPT),
-    'in/repo.bundle': repo.bundle,
   };
+  files[checkoutFile('in/repo', repo)] = repo.bundle;
   if (input.spec !== null) files['in/spec.md'] = enc.encode(input.spec);
   if (input.checkpoint) files['in/notes.md'] = input.checkpoint;
   if (input.findings.length) files['in/findings.json'] = enc.encode(JSON.stringify(input.findings, null, 2));
@@ -82,7 +85,7 @@ export function inputBundle(agentInput: AgentInput, repo: RepositoryInput): File
       [w.path, w.repo, w.defaultBranch, w.branchTip ?? '-', w.branchTip ?? w.baseSha].join('\t'),
     );
     files['in/with.tsv'] = enc.encode(`${lines.join('\n')}\n`);
-    for (const w of repo.with) files[`in/with/${w.path}.bundle`] = w.bundle;
+    for (const w of repo.with) files[checkoutFile(`in/with/${w.path}`, w)] = w.bundle;
   }
   return files;
 }
@@ -92,6 +95,7 @@ const SCRIPT_INPUTS = new Set([
   'setup.sh',
   'finish.sh',
   'repo.bundle',
+  'repo.git.tar',
   'prepare-run.sh',
   'lib.sh',
   'with.tsv',

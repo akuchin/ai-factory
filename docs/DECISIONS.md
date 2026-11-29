@@ -1049,6 +1049,13 @@ The Akamai workspace has a wrapper repository and three project repositories. A 
 - A `needs_repos` run keeps no commits and no notes, as a `failed` run. The restarted run starts from the same branch. Reason: the agent must ask before it changes code. The run state is `failed`, and the run row has `needed_repos`.
 - When another step of the phase fails at the same time, the phase fails as before, and the factory still adds the repositories, so that a retry gets them. The added repositories stay in the task.
 
+### Shallow history in the container
+- Shallow history (2026-11-29). The pipeline setting `history` has the values `full` (default) and `shallow`. With `shallow`, each repository of a run gets only the commits from the root up to the ref tips. The factory mirror keeps the full history. A stored pipeline with no `history` acts as `full`.
+- The root is `git merge-base --octopus` of the base, the task branch (if it exists), the default branch of a story, and, for a spec or plan run, the last spec base (if it is in the mirror). All refs meet in the root, so a merge, `git diff origin/<base>...HEAD`, and the return of new commits work. `finish.sh`, `importBranch()`, and the PR step do not change.
+- The delivery is a shallow bare repository: `git init --bare` and `git fetch --depth <count of root..ref + 1> file://<mirror>` for each ref, with the mirror ref names. `pack-refs --all` and `packTar()` make `in/repo.git.tar`. `setup.sh` unpacks it to a temporary folder and fetches the same refs with `--update-shallow`. Reason: Git cannot pack a shallow history in a bundle, and the `file://` URL is necessary because Git ignores `--depth` for a plain path.
+- When there is no common root, or no ref gets a smaller history, the run gets the full bundle and the log line `Full history: <reason>.`. The prompt tells the agent about the shallow history only when a checkout is shallow.
+- Risk: a build that reads old history or tags (for example `git describe`) can fail. The container gets no tags in both modes.
+
 ### Preparation of the workspace
 
 Date: 2026-11-13.

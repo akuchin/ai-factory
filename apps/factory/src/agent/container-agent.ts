@@ -17,7 +17,7 @@ import { AgentRunSession, makeLog } from './run-session';
 import { shQuote } from './shell';
 import { MAX_ERROR_TEXT, MAX_TEXT } from './text';
 import type { PromptService } from '../prompts/service';
-import { writesSpec } from '@ai-factory/shared';
+import { shortSha, writesSpec } from '@ai-factory/shared';
 import type { Finding } from '@ai-factory/shared';
 import {
   type Agent,
@@ -37,6 +37,11 @@ export interface ContainerAgentSettings {
   models: Record<ModelTier, string>;
   credentialEnv: string[];
   image: string;
+}
+
+function shallowRootOf(repo: RepositoryInput): string {
+  const shallow = repo.shallow ?? repo.with.find((w) => w.shallow)?.shallow;
+  return shallow ? shortSha(shallow.root) : '';
 }
 
 export abstract class ContainerAgent implements Agent {
@@ -177,6 +182,7 @@ export abstract class ContainerAgent implements Agent {
       splitCheck: withRoleFields(input).splitCheck ?? false,
       mergeBase: withRoleFields(input).mergeBase ?? false,
       commitPrefix: repo.commitMessage?.prefix ?? '',
+      shallowRoot: shallowRootOf(repo),
       selectsRepos: input.withSelection === 'spec' && writesSpec(input.step.role),
       asksRepos:
         input.withSelection === 'spec' &&

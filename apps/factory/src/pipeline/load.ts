@@ -100,6 +100,7 @@ export function toPipeline(
     specPath: m.specPath,
     commitSpec: m.commitSpec,
     withSelection: m.withSelection,
+    history: m.history,
     maxSpecChanges: m.maxSpecChanges,
     maxPrRounds: m.maxPrRounds,
     prClosedDays: m.prClosedDays,

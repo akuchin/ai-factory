@@ -17,8 +17,14 @@ import type { StepSecrets } from '../secrets';
 
 export const SYNC_STEP = 'sync';
 
+export interface ShallowInfo {
+  root: string;
+  commits: number;
+}
+
 export interface RepositoryInput {
   bundle: Uint8Array;
+  shallow?: ShallowInfo;
   defaultBranch: string;
   baseSha: string;
   branch: string;
@@ -34,6 +40,7 @@ export interface WithCheckoutInput {
   repo: string;
   path: string;
   bundle: Uint8Array;
+  shallow?: ShallowInfo;
   defaultBranch: string;
   baseSha: string;
   branchTip: string | null;

@@ -1,10 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { type GitHubAuth, GitHubTokens } from '../github/auth';
 import type { GitMirror as GitMirrorApi } from './git-mirror';
 import { type ProcessResult, runProcess } from '../process';
+import { packTar } from '../runner/tar';
+import type { FileBundle } from '../runner/types';
+
+export type ShallowResult =
+  | { kind: 'shallow'; tar: Uint8Array; root: string; commits: number }
+  | { kind: 'full'; bundle: Uint8Array; reason: string };
+
+async function readTree(root: string, dir = root): Promise<FileBundle> {
+  const files: FileBundle = {};
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    const full = join(dir, e.name);
+    if (e.isDirectory()) Object.assign(files, await readTree(root, full));
+    else files[relative(root, full)] = new Uint8Array(await readFile(full));
+  }
+  return files;
+}
 
 export const originRef = (branch: string) => `refs/remotes/origin/${branch}`;
 
@@ -358,6 +374,60 @@ export class LocalGitMirror implements GitMirrorApi {
         return new Uint8Array(await readFile(file));
       } finally {
         await rm(file, { force: true });
+      }
+    });
+  }
+
+  shallowRepository(repo: string, refs: string[], extraCommits: string[] = []): Promise<ShallowResult> {
+    return this.serial(repo, async () => {
+      const dir = this.path(repo);
+      const full = async (reason: string): Promise<ShallowResult> => {
+        const file = join(dir, `tmp-${randomUUID()}.bundle`);
+        try {
+          await this.git(dir, ['bundle', 'create', '--quiet', file, ...refs]);
+          return { kind: 'full', bundle: new Uint8Array(await readFile(file)), reason };
+        } finally {
+          await rm(file, { force: true });
+        }
+      };
+      const tips = await Promise.all(refs.map((r) => this.git(dir, ['rev-parse', '--verify', `${r}^{commit}`])));
+      const known: string[] = [];
+      for (const sha of extraCommits) if (await this.revIfExists(dir, `${sha}^{commit}`)) known.push(sha);
+      let root: string;
+      try {
+        root = await this.git(dir, ['merge-base', '--octopus', ...tips, ...known]);
+      } catch (err) {
+        if (err instanceof GitError && err.exitCode === 1) return full('no common commit of the refs');
+        throw err;
+      }
+      const depths = await Promise.all(
+        refs.map(async (r) => ({
+          ref: r,
+          depth: Number(await this.git(dir, ['rev-list', '--count', `${root}..${r}`])) + 1,
+          all: Number(await this.git(dir, ['rev-list', '--count', r])),
+        })),
+      );
+      if (depths.every((d) => d.depth >= d.all)) return full('the short history is not smaller');
+      const temp = join(dir, `tmp-${randomUUID()}.shallow`);
+      try {
+        await this.git(dir, ['init', '--bare', '--quiet', '--template=', temp]);
+        for (const d of depths)
+          await this.git(temp, [
+            '-c',
+            'fetch.unpackLimit=1',
+            'fetch',
+            '--quiet',
+            '--no-tags',
+            '--depth',
+            String(d.depth),
+            `file://${dir}`,
+            `+${d.ref}:${d.ref}`,
+          ]);
+        await this.git(temp, ['pack-refs', '--all']);
+        const commits = Number(await this.git(temp, ['rev-list', '--count', '--all']));
+        return { kind: 'shallow', tar: packTar(await readTree(temp)), root, commits };
+      } finally {
+        await rm(temp, { recursive: true, force: true });
       }
     });
   }

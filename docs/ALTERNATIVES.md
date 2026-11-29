@@ -746,3 +746,14 @@ Date: 2026-11-28. Source: issue #127. The selected design is in "Spec commit swi
 
 - `specCommit: file | pr | none`, with the spec in a collapsed block of the PR description. Not selected: the PR description has a size limit, and a large plan does not fit.
 - `specCommit: all | plans | none` in place of `epic.commitStorySpecs`. Not selected: the schema is strict, and old `factory.yaml` and `pipeline.yaml` files with `commitStorySpecs` would fail.
+
+## Shallow history in the container
+Date: 2026-11-29. Source: issue #133. The selected design is in "Shallow history in the container" in `docs/DECISIONS.md`.
+
+- `git fetch --depth 1`. Not selected: `git merge origin/<base>` and `git diff origin/<base>...HEAD` need the common commit of the task branch and the base.
+- `git archive` of the last commit. Not selected: it has no Git history, so the agent cannot commit, merge, or return a bundle.
+- A partial clone (`--filter=blob:none`). Not selected: the container has no remote, and the agent would need the blobs later.
+- A bundle of a shallow clone. Not selected: Git cannot make a bundle from a shallow repository.
+- `--shallow-since`. Not selected: a date does not give the common commit of the refs, and the depth is not exact.
+- `git clone --bare` of the mirror. Not selected: it keeps only `refs/heads/*`, not the names `refs/remotes/origin/*` that `setup.sh` fetches.
+- A mirror cache on each runner. Not selected: it needs a state and a sync on each runner. It is a larger change and is out of scope.

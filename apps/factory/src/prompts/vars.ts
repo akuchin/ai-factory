@@ -18,6 +18,7 @@ export interface PromptContext {
   splitCheck?: boolean;
   mergeBase?: boolean;
   commitPrefix?: string;
+  shallowRoot?: string;
 }
 
 const WithRepo = z.object({
@@ -71,6 +72,12 @@ export const PromptVars = z.strictObject({
   commitPrefix: z
     .string()
     .describe('The task prefix that each commit message must start with. Empty if the repository has no pattern.'),
+  isShallow: z.boolean().describe('The history of the repositories is shallow (pipeline setting history: shallow).'),
+  shallowRoot: z
+    .string()
+    .describe(
+      'The first 7 characters of the oldest commit of the first shallow repository. Empty if isShallow is false.',
+    ),
   with: z
     .array(WithRepo)
     .describe('The more repositories of the task. Each item has repo, path, defaultBranch, and description.'),
@@ -110,6 +117,8 @@ export function toVars(c: PromptContext): PromptVars {
     isSplitCheck: c.splitCheck ?? false,
     isMergeRound: c.mergeBase ?? false,
     commitPrefix: c.commitPrefix ?? '',
+    isShallow: Boolean(c.shallowRoot),
+    shallowRoot: c.shallowRoot ?? '',
     with: withRepos.map((w) => ({
       repo: w.repo,
       path: w.path,
