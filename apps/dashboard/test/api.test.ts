@@ -75,6 +75,14 @@ describe('settings', () => {
   beforeEach(() => vi.resetModules());
   const check = { errors: [{ key: 'a', message: 'bad' }], changed: [], restart: [], missingEnv: [] };
 
+  it('reads the settings schema', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply(200, { file: {}, repository: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { api } = await import('../src/api');
+    expect(await api.settingsSchema()).toEqual({ file: {}, repository: {} });
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/settings/schema');
+  });
+
   it('sends the text and the hash with PUT', async () => {
     const fetchMock = vi.fn().mockResolvedValue(reply(200, { ...check, errors: [], applied: true, hash: 'h2' }));
     vi.stubGlobal('fetch', fetchMock);

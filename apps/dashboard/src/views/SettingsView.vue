@@ -23,6 +23,7 @@ const report = ref<{ title: string; applied?: boolean; check: SettingsCheckDto }
 const confirm = ref<SettingsCheckDto | null>(null);
 const notice = ref<string | null>(null);
 const conflict = ref(false);
+const fileSchema = ref<Record<string, unknown> | null>(null);
 
 const dirty = computed(() => text.value !== loadedText.value);
 const rows = computed(() => (confirm.value ? diffRows(loadedText.value, text.value) : []));
@@ -33,7 +34,12 @@ const ROW = {
 };
 
 async function loadFile() {
-  const [file, list] = await Promise.all([api.settings(), api.settingsHistory()]);
+  const [file, list, schema] = await Promise.all([
+    api.settings(),
+    api.settingsHistory(),
+    api.settingsSchema().catch(() => null),
+  ]);
+  fileSchema.value = schema?.file ?? null;
   loadedText.value = file.text;
   loadedHash.value = file.hash;
   text.value = file.text;
@@ -154,7 +160,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload));
         { label: 'Load the new file', color: 'error', variant: 'outline', disabled: busy, onClick: loadNewFile },
       ]"
     />
-    <YamlEditor v-model="text" />
+    <YamlEditor v-model="text" :schema="fileSchema ?? undefined" />
     <div class="my-2.5 flex flex-wrap items-center gap-2">
       <UButton color="neutral" variant="outline" :disabled="busy" label="Check" @click="check" />
       <UButton :disabled="busy" label="Save and apply" @click="save" />

@@ -33,3 +33,8 @@ export interface SettingsHistoryFileDto {
   name: string;
   text: string;
 }
+
+export interface SettingsSchemaDto {
+  file: Record<string, unknown>;
+  repository: Record<string, unknown>;
+}

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ConfigHolder } from '../config-holder';
+import { settingsJsonSchema } from '../settings/json-schema';
 import type { SettingsService } from '../settings/service';
 import { can, type User } from './access';
 import { SettingsSaveBody, SettingsTextBody } from './bodies';
@@ -18,6 +19,11 @@ export function registerSettingsRoutes(
   app.get('/api/settings', async (req, reply) => {
     if (!admin(req, reply)) return reply;
     return settings.readFile();
+  });
+
+  app.get('/api/settings/schema', async (req, reply) => {
+    if (!admin(req, reply)) return reply;
+    return settingsJsonSchema();
   });
 
   app.post('/api/settings/validate', async (req, reply) => {

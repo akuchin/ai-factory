@@ -295,6 +295,15 @@ describe('route access', () => {
     expect(settingsCalls).toEqual(['read', 'validate', 'reload', 'save', 'history', 'historyFile']);
   });
 
+  it('gives the settings schema only to an admin', async () => {
+    for (const user of ['nobody', 'viewer', 'approver'] as const) {
+      expect((await as(user, 'GET', '/api/settings/schema')).statusCode).toBe(403);
+    }
+    const ok = await as('admin', 'GET', '/api/settings/schema');
+    expect(ok.statusCode).toBe(200);
+    expect(Object.keys(JSON.parse(ok.body))).toEqual(['file', 'repository']);
+  });
+
   it('R7, R16: lets only an admin use the bootstrap', async () => {
     for (const user of ['nobody', 'viewer', 'approver'] as const) {
       expect((await as(user, 'POST', '/api/repositories/org/a/bootstrap')).statusCode).toBe(403);

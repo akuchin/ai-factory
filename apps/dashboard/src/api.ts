@@ -12,6 +12,7 @@ import type {
   SettingsFileDto,
   SettingsHistoryFileDto,
   SettingsHistoryItemDto,
+  SettingsSchemaDto,
   SettingsReloadDto,
   SettingsSaveDto,
   SettingsCheckDto,
@@ -110,6 +111,7 @@ export const api = {
   validateSettings: (text: string) => request<SettingsCheckDto>('POST', '/api/settings/validate', { text }),
   saveSettings: (text: string, hash: string) => settingsWrite<SettingsSaveDto>('PUT', '/api/settings', { text, hash }),
   reloadSettings: () => settingsWrite<SettingsReloadDto>('POST', '/api/settings/reload'),
+  settingsSchema: () => request<SettingsSchemaDto>('GET', '/api/settings/schema'),
   settingsHistory: () => request<SettingsHistoryItemDto[]>('GET', '/api/settings/history'),
   settingsHistoryFile: (name: string) =>
     request<SettingsHistoryFileDto>('GET', `/api/settings/history/${encodeURIComponent(name)}`),
