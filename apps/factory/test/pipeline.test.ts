@@ -58,6 +58,12 @@ describe('protected folders and secret names in the pipeline file', () => {
 });
 
 describe('pipeline layers', () => {
+  it('withSelection is all by default and a layer sets spec', async () => {
+    expect((await buildPipeline('version: 1\n', opts)).withSelection).toBe('all');
+    expect((await buildPipeline('version: 1\nwithSelection: spec\n', opts)).withSelection).toBe('spec');
+    await expect(buildPipeline('version: 1\nwithSelection: some\n', opts)).rejects.toThrow();
+  });
+
   it('commitSpec is true by default, a layer sets it, and a string is refused', async () => {
     expect((await buildPipeline('version: 1\n', opts)).commitSpec).toBe(true);
     expect((await buildPipeline('version: 1\ncommitSpec: false\n', opts)).commitSpec).toBe(false);

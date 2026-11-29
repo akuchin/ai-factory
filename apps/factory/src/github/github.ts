@@ -170,8 +170,20 @@ export class GitHubAccess {
   }
 }
 
+const DESCRIPTION_TTL_MS = 10 * 60 * 1000;
+const descriptionCache = new Map<string, { value: string | null; at: number }>();
+
 export class GitHubCodeHost implements CodeHost {
   constructor(private readonly access: GitHubAccess) {}
+
+  async repositoryDescription(r: RepoSettings): Promise<string | null> {
+    const hit = descriptionCache.get(r.repo);
+    if (hit && Date.now() - hit.at < DESCRIPTION_TTL_MS) return hit.value;
+    const { data } = await this.client(r).repos.get(this.split(r.repo));
+    const value = data.description?.trim() || null;
+    descriptionCache.set(r.repo, { value, at: Date.now() });
+    return value;
+  }
 
   withWrite(write: boolean): CodeHost {
     return new GitHubCodeHost(this.access.withWrite(write));

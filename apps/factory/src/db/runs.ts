@@ -39,6 +39,7 @@ export interface RunRow {
   error: string | null;
   findings: Finding[];
   evidence: string | null;
+  needed_repos: string[] | null;
   log_path: string;
   cost_usd: number;
   input_tokens: number;
@@ -67,6 +68,7 @@ export function toRun(r: RunRow): RunDto {
     error: r.error,
     findings: r.findings,
     evidence: r.evidence ?? null,
+    neededRepos: r.needed_repos ?? null,
     usage: {
       costUsd: r.cost_usd,
       inputTokens: r.input_tokens,
@@ -157,12 +159,13 @@ export class RunRepository {
       durationMs: number;
       evidence?: string;
       model?: string;
+      neededRepos?: string[];
     },
   ): Promise<void> {
     await transaction(this.pool, async (client) => {
       const { rows } = await client.query<{ task_id: number }>(
         `update runs set state = $2, summary = $3, error = $4, findings = $5, cost_usd = $6, input_tokens = $7,
-           output_tokens = $8, cache_read_tokens = $9, evidence = $10, model = coalesce($11, model), finished_at = now()
+           output_tokens = $8, cache_read_tokens = $9, evidence = $10, model = coalesce($11, model), needed_repos = $12, finished_at = now()
          where id = $1 and state = 'running' returning task_id`,
         [
           runId,
@@ -176,6 +179,7 @@ export class RunRepository {
           f.usage.cacheReadTokens,
           f.evidence ?? null,
           f.model ?? null,
+          f.neededRepos ? JSON.stringify(f.neededRepos) : null,
         ],
       );
       if (rows[0]) {

@@ -167,7 +167,14 @@ export function resolveRepositories(data: FileConfig): {
     const withRepos: WithRepoConfig[] = [];
     r.with.forEach((w, j) => {
       const wAuth = resolveAuth(`${key}.with.${j}`, w.repo, w) ?? auth;
-      if (wAuth) withRepos.push({ repo: w.repo, path: w.path ?? w.repo.split('/')[1] ?? '', auth: wAuth });
+      if (wAuth)
+        withRepos.push({
+          repo: w.repo,
+          path: w.path ?? w.repo.split('/')[1] ?? '',
+          description: w.description ?? null,
+          always: w.always === true,
+          auth: wAuth,
+        });
     });
     const withKey = `${key}.with`;
     for (const w of withRepos) {

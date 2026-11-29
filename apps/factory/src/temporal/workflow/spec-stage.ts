@@ -20,7 +20,7 @@ export function formatMinutes(m: number): string {
 export async function specStage(
   w: Runtime,
   options: SpecStageOptions,
-): Promise<{ version: number; by: SpecApprovalKind; user: ApprovalUser | null }> {
+): Promise<{ version: number; by: SpecApprovalKind; user: ApprovalUser | null; repos: string[] | null }> {
   const { rt, taskId } = w;
   const { pipeline } = options;
   const step = options.step ?? pipeline.spec;
@@ -40,14 +40,16 @@ export async function specStage(
       continue;
     }
     autoFix = false;
-    if (pipeline.specApproval === 'auto') return { version, by: 'auto', user: null };
+    if (pipeline.specApproval === 'auto') return { version, by: 'auto', user: null, repos: null };
     const questionsMode = pipeline.specApproval === 'questions';
     // why: A version with a Mermaid error after the automatic run waits for a person.
     const clean = r.mermaidErrors === 0;
-    if (questionsMode && clean && r.openQuestions === 0) return { version, by: 'no_questions', user: null };
+    if (questionsMode && clean && r.openQuestions === 0)
+      return { version, by: 'no_questions', user: null, repos: null };
 
     rt.approved = null;
     rt.approvedUser = null;
+    rt.approvedRepos = null;
     rt.changesRequested = false;
     rt.reviewVersion = version;
     const { openQuestions } = r;
@@ -68,12 +70,13 @@ export async function specStage(
     const reviewed = () => rt.approved !== null || rt.changesRequested;
     if (timed && !(await waitFor(w, reviewed, timeoutMinutes * 60_000))) {
       const { accepted } = await act.acceptRecommended({ taskId, version });
-      if (accepted) return { version, by: 'timeout', user: null };
+      if (accepted) return { version, by: 'timeout', user: null, repos: null };
       await waitFor(w, reviewed);
     } else if (!timed) {
       await waitFor(w, reviewed);
     }
-    if (rt.approved !== null) return { version: rt.approved, by: 'person', user: rt.approvedUser };
+    if (rt.approved !== null)
+      return { version: rt.approved, by: 'person', user: rt.approvedUser, repos: rt.approvedRepos };
     mode = 'revise';
   }
 }

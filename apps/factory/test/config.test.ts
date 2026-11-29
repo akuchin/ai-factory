@@ -167,8 +167,20 @@ repositories:
       - { repo: org/sandboxes, path: sbx, tokenEnv: SBX_TOKEN }
 `);
     expect(config.repositories[0]?.with).toEqual([
-      { repo: 'org/tools', path: 'tools', auth: { kind: 'token', tokenEnv: 'MAIN_TOKEN' } },
-      { repo: 'org/sandboxes', path: 'sbx', auth: { kind: 'token', tokenEnv: 'SBX_TOKEN' } },
+      {
+        repo: 'org/tools',
+        path: 'tools',
+        description: null,
+        always: false,
+        auth: { kind: 'token', tokenEnv: 'MAIN_TOKEN' },
+      },
+      {
+        repo: 'org/sandboxes',
+        path: 'sbx',
+        description: null,
+        always: false,
+        auth: { kind: 'token', tokenEnv: 'SBX_TOKEN' },
+      },
     ]);
     expect(config.secretEnvNames).toEqual(expect.arrayContaining(['MAIN_TOKEN', 'SBX_TOKEN']));
   });
@@ -234,6 +246,35 @@ repositories:
     with: ${list}
 `),
     ).toThrow(error);
+  });
+
+  it('reads description and always of a with repository', () => {
+    const config = load(`${base}
+repositories:
+  - repo: org/main
+    tokenEnv: MAIN_TOKEN
+    with:
+      - org/a
+      - { repo: org/b, path: bee }
+      - { repo: org/c, description: Shared types, always: true }
+`);
+    expect(config.repositories[0]?.with.map((w) => [w.path, w.description, w.always])).toEqual([
+      ['a', null, false],
+      ['bee', null, false],
+      ['c', 'Shared types', true],
+    ]);
+  });
+
+  it('rejects an empty description of a with repository', () => {
+    expect(() =>
+      load(`${base}
+repositories:
+  - repo: org/main
+    tokenEnv: MAIN_TOKEN
+    with:
+      - { repo: org/a, description: "" }
+`),
+    ).toThrow();
   });
 
   it('rejects a repository that is in two places', () => {

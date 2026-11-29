@@ -4,7 +4,8 @@ import type { ApprovalUser, EpicAction, SpecProblemAction } from '@ai-factory/sh
 export const stopSignal = defineSignal('stop');
 export const retrySignal = defineSignal('retry');
 export const cancelSignal = defineSignal('cancel');
-export const approveSpecSignal = defineSignal<[{ version: number; user?: ApprovalUser }]>('approveSpec');
+export const approveSpecSignal =
+  defineSignal<[{ version: number; user?: ApprovalUser; repos?: string[] }]>('approveSpec');
 export const requestChangesSignal = defineSignal('requestChanges');
 export const resolveProblemSignal =
   defineSignal<[{ action: Exclude<SpecProblemAction, 'cancel'>; instruction: string | null }]>('resolveProblem');

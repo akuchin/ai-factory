@@ -121,7 +121,7 @@ function specCommands({ store, temporal }: TaskCommandsDeps) {
   return {
     async approveSpec(
       task: Task,
-      input: { version: number },
+      input: { version: number; repos?: string[] },
       approval: { user?: ApprovalUser },
     ): Promise<CommandResult> {
       const wrong = precheck('approveSpec', task);
@@ -130,7 +130,11 @@ function specCommands({ store, temporal }: TaskCommandsDeps) {
       if (!latest || latest.version !== input.version) {
         return conflict(`Only the last version (v${latest?.version ?? 0}) can be approved. Reload the page.`);
       }
-      await signal(task).signal(approveSpecSignal, { version: input.version, ...approval });
+      await signal(task).signal(approveSpecSignal, {
+        version: input.version,
+        ...approval,
+        ...(input.repos ? { repos: input.repos } : {}),
+      });
       return { ok: true };
     },
 

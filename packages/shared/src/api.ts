@@ -1,7 +1,7 @@
 import type { TrackerKind } from './issue';
 import type { EpicDto, EpicPlan, EpicStory, StateLogEntryDto, StoryRefDto } from './epic';
 import type { Finding, Usage } from './events';
-import type { Pipeline, StepRole } from './pipeline';
+import type { Pipeline, StepRole, WithSelection } from './pipeline';
 import type {
   MermaidError,
   SpecAnswer,
@@ -72,6 +72,7 @@ export interface WithPrDto {
 }
 
 export interface RunDto {
+  neededRepos: string[] | null;
   id: string;
   taskId: number;
   step: string;
@@ -125,6 +126,7 @@ export interface SpecVersionDto {
   questions: SpecQuestion[] | null;
   answers: SpecAnswer[];
   plan: EpicPlan | null;
+  repos: string[] | null;
 }
 
 export interface SpecProblemDto {
@@ -145,6 +147,13 @@ export interface TaskRepoDto {
   prUrl: string | null;
 }
 
+export interface WithChoiceDto {
+  repo: string;
+  path: string;
+  always: boolean;
+  hasBranch: boolean;
+}
+
 export interface TaskDetailDto extends TaskDto {
   withRepos: TaskRepoDto[];
   runs: RunDto[];
@@ -156,6 +165,9 @@ export interface TaskDetailDto extends TaskDto {
   problems: SpecProblemDto[];
   pipeline: Pipeline | null;
   specChanges: number;
+  withSelection: WithSelection;
+  withChoices: WithChoiceDto[];
+  selectedRepos: string[] | null;
   approvedSpec: {
     version: number;
     path: string;

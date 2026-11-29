@@ -2,7 +2,7 @@ export type SimKey = 'plan' | 'spec' | 'code' | 'review' | 'qa' | 'check' | 'pr'
 interface SimOutcomes {
   plan: 'task' | 'epic' | 'bigplan';
   spec: 'ok' | 'questions' | 'mermaid' | 'fail';
-  code: 'ok' | 'fail' | 'blocked';
+  code: 'ok' | 'fail' | 'blocked' | 'needs_repos';
   review: 'approve' | 'changes';
   qa: 'approve' | 'changes';
   check: 'ok' | 'fail';
@@ -21,7 +21,7 @@ interface KeySpec {
 const KEYS: { [K in SimKey]: KeySpec } = {
   plan: { outcomes: ['task', 'epic', 'bigplan'], aliases: {}, default: 'task' },
   spec: { outcomes: ['ok', 'questions', 'mermaid', 'fail'], aliases: {}, default: 'ok' },
-  code: { outcomes: ['ok', 'fail', 'blocked'], aliases: {}, default: 'ok' },
+  code: { outcomes: ['ok', 'fail', 'blocked', 'needs_repos'], aliases: {}, default: 'ok' },
   review: { outcomes: ['approve', 'changes'], aliases: { ok: 'approve' }, default: 'approve' },
   qa: { outcomes: ['approve', 'changes'], aliases: { ok: 'approve' }, default: 'approve' },
   check: { outcomes: ['ok', 'fail'], aliases: {}, default: 'ok' },
@@ -37,6 +37,7 @@ const MARKERS: { name: string; key: SimKey; items: string[]; tail: string | null
   { name: 'questions', key: 'spec', items: ['questions'], tail: 'ok' },
   { name: 'mermaid', key: 'spec', items: ['mermaid'], tail: 'ok' },
   { name: 'blocked', key: 'code', items: ['blocked'], tail: null },
+  { name: 'needsrepos', key: 'code', items: ['needs_repos'], tail: 'ok' },
   { name: 'fail', key: 'code', items: ['fail'], tail: 'ok' },
   { name: 'review', key: 'review', items: ['changes'], tail: 'approve' },
   { name: 'loop', key: 'review', items: [], tail: 'changes' },

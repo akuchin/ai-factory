@@ -10,6 +10,7 @@ type CheckRunOptions = {
   branch: string;
   round: number;
   step: string;
+  withPaths: string[];
   signal: AbortSignal;
   emit: Emit;
 };
@@ -60,6 +61,7 @@ function execCheck(
         FACTORY_BRANCH: o.branch,
         FACTORY_ROUND: String(o.round),
         FACTORY_STEP: o.step,
+        FACTORY_WITH: o.withPaths.join(' '),
       },
     },
   );

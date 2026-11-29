@@ -49,6 +49,16 @@ function authorEnv(author: { name: string; email: string }): NodeJS.ProcessEnv {
   };
 }
 
+export async function tipIfMirrored(mirror: GitMirrorApi, repo: string, branch: string): Promise<string | null> {
+  try {
+    return await mirror.tip(repo, branch);
+  } catch (err) {
+    // why: A mirror that was never fetched has no folder. Git then cannot start in it, and the exit code is null.
+    if (err instanceof GitError && err.exitCode === null) return null;
+    throw err;
+  }
+}
+
 export class LocalGitMirror implements GitMirrorApi {
   private readonly locks = new Map<string, Promise<unknown>>();
 

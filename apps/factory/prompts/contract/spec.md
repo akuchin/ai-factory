@@ -1,6 +1,6 @@
 ---
 description: The contract of the spec step. The result files of the spec step.
-vars: [hasComments, hasWith, hasSpecBase, specBaseShort, defaultBranch, hasPrReview]
+vars: [hasComments, hasWith, selectsRepos, hasSpecBase, specBaseShort, defaultBranch, hasPrReview]
 ---
 Output:
 - /work/out/spec.md: the full spec in Markdown. You can add Mermaid diagrams in ```mermaid blocks.
@@ -49,6 +49,12 @@ Output:
 {{#hasWith}}
 - Examine the repositories that the issue touches. In the spec, write which repository each change goes to.
 {{/hasWith}}
+{{#selectsRepos}}
+- /work/out/repos.json: the repositories that the task needs: a JSON array of the `path` values of the more repositories
+  above, for example ["api", "web"]. The main repository is always in the task. Write the repositories that the task
+  changes or must read. The later runs get only these repositories, the repositories that are always in a run, and the
+  repositories that already have commits of the task. Write no file if the task needs all repositories.
+{{/selectsRepos}}
 - Do not change the code. Do not commit.
 {{#hasSpecBase}}
 - The base branch moved after the last spec version. Examine only the changes: git diff {{specBaseShort}} origin/{{defaultBranch}}

@@ -18,6 +18,7 @@ import { canApprove, canRemoveComment } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { errorText, time } from '../format';
+import { checkedPaths, repoRows, showsRepoChoice, toggleRepo } from '../repoChoice';
 import { readSpecLang, writeSpecLang, type SpecLang } from '../storage';
 import { blockView, translated, type Translations } from '../translation';
 import MarkdownBlock from './MarkdownBlock.vue';
@@ -215,10 +216,20 @@ const saveUntranslatedOnSpec = () => saveUntranslated('', generalDraft);
 const saveUntranslatedOnBlock = (blockId: string) => saveUntranslated(blockId, draft);
 const removeComment = (c: SpecCommentDto) => run(() => api.removeComment(props.task.id, c.id));
 const resolveComment = (c: SpecCommentDto) => run(() => api.resolveComment(props.task.id, c.id));
+const editedRepos = ref<string[] | null>(null);
+watch(
+  () => latest.value?.version,
+  () => {
+    editedRepos.value = null;
+  },
+);
+const repoChoice = computed(() => reviewing.value && showsRepoChoice(props.task));
+const rows = computed(() => repoRows(props.task.withChoices, current.value, editedRepos.value));
 const approve = () => {
   const version = current.value?.version;
   if (version === undefined) return;
-  return run(() => api.approveSpec(props.task.id, version));
+  const repos = repoChoice.value ? checkedPaths(rows.value) : undefined;
+  return run(() => api.approveSpec(props.task.id, version, repos));
 };
 const requestChanges = () => run(() => api.requestChanges(props.task.id));
 const sendAnswers = (answers: AnswerQuestionsRequest['answers']) => {
@@ -313,6 +324,20 @@ const viewTabs = computed(() => [
       </template>
     </div>
 
+    <fieldset v-if="repoChoice && approver" class="flex flex-col gap-1 text-sm" :disabled="busy">
+      <legend class="text-xs text-muted">Repositories for the next runs</legend>
+      <label v-for="row in rows" :key="row.path" class="flex items-center gap-2">
+        <input
+          type="checkbox"
+          :checked="row.checked"
+          :disabled="row.locked"
+          @change="editedRepos = toggleRepo(rows, row.path)"
+        >
+        <code>{{ row.path }}</code>
+        <span class="text-muted">{{ row.repo }}</span>
+        <span v-if="row.locked" class="text-xs text-muted">always in the runs</span>
+      </label>
+    </fieldset>
     <UAlert v-if="error" color="error" variant="subtle" :title="error" />
     <p v-if="approved" class="text-xs text-muted">
       Approved v{{ approved.version

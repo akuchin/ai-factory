@@ -1,11 +1,19 @@
-import { type Emit, type PipelineCheck, type PipelineStep, shortSha, writesSpec } from '@ai-factory/shared';
+import {
+  type Emit,
+  type PipelineCheck,
+  type PipelineStep,
+  resolvePipeline,
+  type WithSelection,
+  shortSha,
+  writesSpec,
+} from '@ai-factory/shared';
 import { type Agent, type AgentInput, agentTraits, type RepositoryInput, type WithCheckoutInput } from '../agent/types';
-import type { RepoConfig } from '../config';
+import type { RepoConfig, WithRepoConfig } from '../config';
 import { compilePattern } from '../domain/commit-message';
 import { branchOf } from '../domain/branches';
 import type { PrReviewInput, PrTestCase } from '../domain/pr';
 import type { Task } from '../domain/task';
-import { type MirrorRepo, originRef } from '../git/mirror';
+import { type MirrorRepo, originRef, tipIfMirrored } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
 import {
   type BaseInfo,
@@ -23,6 +31,7 @@ export const specModeOf = (input: StepInput): SpecMode | undefined => (isSpecInp
 
 const instructionOf = (input: StepInput): string | null =>
   (isCodeInput(input) || isPlanInput(input) ? input.instruction : null) ?? null;
+import { errorMessage } from '../util';
 import { retryCommentTranslations } from '../translation/comments';
 import { prTestCases } from './pr-review';
 import { type EpicContext, epicContext } from './story';
@@ -48,6 +57,7 @@ interface CollectedInputs {
   prReview: PrReviewInput | null;
   prTests: PrTestCase[];
   epic: EpicContext | null;
+  withSelection: WithSelection;
 }
 
 function describeCheckout(
@@ -59,15 +69,48 @@ function describeCheckout(
   return `${f.defaultBranch} at ${shortSha(f.baseSha)}, branch ${branch} ${tip}. Bundle: ${mb} MB.`;
 }
 
+export type RepositoryScope = 'all' | 'selected';
+
+async function descriptionOf(
+  deps: Deps,
+  task: Task,
+  repo: RepoConfig,
+  w: WithRepoConfig,
+  emit: Emit,
+): Promise<string | null> {
+  if (w.description) return w.description;
+  try {
+    return await taskSettings(deps, task).codeHost.repositoryDescription({
+      repo: w.repo,
+      auth: w.auth,
+      label: repo.label,
+      authors: repo.authors,
+    });
+  } catch (err) {
+    emit('factory', {
+      type: 'log',
+      level: 'warn',
+      text: `Cannot read the GitHub description of ${w.repo}: ${errorMessage(err)}`,
+    });
+    return null;
+  }
+}
+
 export async function prepareRepository(
   deps: Deps,
   repo: RepoConfig,
   task: Task,
   emit: Emit,
-  bases?: Record<string, BaseInfo>,
-  branch = branchOf(task),
+  bases: Record<string, BaseInfo> | undefined,
+  branch: string | undefined,
+  scope: RepositoryScope,
 ): Promise<RepositoryInput> {
-  const { mirror } = deps;
+  const { mirror, store } = deps;
+  branch ??= branchOf(task);
+  const extra = await store.getTaskExtra(task.id);
+  const selected = scope === 'selected' ? extra.withRepos : null;
+  const describes =
+    scope === 'all' && extra.pipeline !== null && resolvePipeline(extra.pipeline).withSelection === 'spec';
   const bundleFor = async (m: MirrorRepo) => {
     const base = bases?.[m.repo] ?? (await baseOf(mirror, m, task));
     const { baseBranch: defaultBranch, baseSha } = base;
@@ -82,7 +125,17 @@ export async function prepareRepository(
   };
   const main = await bundleFor(repo);
   const withCheckouts: WithCheckoutInput[] = [];
+  const missingWith: NonNullable<RepositoryInput['missingWith']> = [];
   for (const w of repo.with) {
+    if (selected && !w.always && !selected.includes(w.path) && !(await tipIfMirrored(mirror, w.repo, branch))) {
+      emit('factory', {
+        type: 'log',
+        level: 'info',
+        text: `With ${w.repo} (${w.path}) is not in this run: not selected.`,
+      });
+      missingWith.push({ repo: w.repo, path: w.path, description: await descriptionOf(deps, task, repo, w, emit) });
+      continue;
+    }
     const f = await bundleFor(w);
     withCheckouts.push({
       repo: w.repo,
@@ -91,6 +144,7 @@ export async function prepareRepository(
       defaultBranch: f.defaultBranch,
       baseSha: f.baseSha,
       branchTip: f.tip,
+      description: describes ? await descriptionOf(deps, task, repo, w, emit) : (w.description ?? null),
     });
     emit('factory', {
       type: 'log',
@@ -115,6 +169,7 @@ export async function prepareRepository(
         }
       : null,
     with: withCheckouts,
+    missingWith,
   };
 }
 
@@ -172,7 +227,8 @@ export async function collectInputs(
   const prReview = wantsReview && prRound ? await store.prReviewInput(taskId, prRound) : null;
   const prTests = step.role === 'qa' && prRound ? prTestCases(await store.prReviewInput(taskId, prRound)) : [];
   const epic = step.role === 'triage' ? null : await epicContext(deps, run.task);
-  return { checkpoint, spec, comments, problem, specBase, check, prepare, prReview, prTests, epic };
+  const withSelection = stored ? resolvePipeline(stored).withSelection : 'all';
+  return { checkpoint, spec, comments, problem, specBase, check, prepare, prReview, prTests, epic, withSelection };
 }
 
 export function describeInput(parts: string[]): string {
@@ -235,5 +291,6 @@ export function buildAgentInput(
     ...(isCodeInput(run.input) && run.input.mergeBase ? { mergeBase: true } : {}),
     secrets,
     repository,
+    withSelection: c.withSelection,
   };
 }

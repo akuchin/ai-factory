@@ -102,6 +102,7 @@ export function specVersionRow(o: Partial<SpecVersionDto> & { version: number })
     questions: [],
     answers: [],
     plan: null,
+    repos: null,
     ...o,
   };
 }
@@ -146,6 +147,7 @@ export function runRow(o: Partial<RunDto> = {}): RunDto {
     error: null,
     findings: [],
     evidence: null,
+    neededRepos: null,
     usage: ZERO_USAGE,
     startedAt: '2026-01-01T00:00:00.000Z',
     finishedAt: null,

@@ -207,7 +207,12 @@ describe('the task workflow with a sim block', () => {
     await env?.teardown();
   });
 
-  async function runTask(body: string) {
+  interface TaskOpts {
+    until?: 'pr_ready' | 'failed';
+    override?: (input: AnyStepInput, calls: number) => StepResult | null;
+  }
+
+  async function runTask(body: string, opts: TaskOpts = {}) {
     const pipeline = {
       ...defaultPipeline('simulated'),
       specApproval: 'auto' as const,
@@ -216,6 +221,9 @@ describe('the task workflow with a sim block', () => {
     const calls: { step: string; round: number }[] = [];
     const earlier: Record<string, AgentInput['previousOutcomes']> = {};
     const states: string[] = [];
+    const errors: string[] = [];
+    const added: string[][] = [];
+    const stepCalls: Record<string, number> = {};
     const prs: { draft: boolean }[] = [];
     let specVersion = 0;
     const taskQueue = `sim-${Math.random().toString(36).slice(2)}`;
@@ -226,8 +234,12 @@ describe('the task workflow with a sim block', () => {
       taskQueue,
       workflowsPath: fileURLToPath(new URL('../src/temporal/workflows.ts', import.meta.url)),
       activities: {
-        async recordState(s: { state: string }) {
+        async recordState(s: { state: string; error?: string }) {
           states.push(s.state);
+          if (s.error) errors.push(s.error);
+        },
+        async addTaskWithRepos(i: { repos: string[] }) {
+          added.push(i.repos);
         },
         async loadPipeline() {
           return { ok: true, pipeline };
@@ -257,6 +269,9 @@ describe('the task workflow with a sim block', () => {
         },
         async runAgentStep(input: AnyStepInput): Promise<StepResult> {
           calls.push({ step: input.step.name, round: input.round });
+          stepCalls[input.step.name] = (stepCalls[input.step.name] ?? 0) + 1;
+          const overridden = opts.override?.(input, stepCalls[input.step.name] ?? 0);
+          if (overridden) return overridden;
           const prev = earlier[input.step.name] ?? [];
           earlier[input.step.name] = prev;
           const runner = new SimulatedRunner('sim', 'local', 1);
@@ -282,12 +297,13 @@ describe('the task workflow with a sim block', () => {
             },
             { runner, workspace: ws, emit: () => undefined, signal: new AbortController().signal },
           );
-          if (r.outcome !== 'blocked') prev.push(r.outcome);
+          if (r.outcome !== 'blocked') prev.push(r.outcome === 'needs_repos' ? 'failed' : r.outcome);
           return {
             step: input.step.name,
             outcome: r.outcome,
             summary: r.summary,
             findings: r.findings,
+            ...(r.outcome === 'needs_repos' ? { neededRepos: ['lib'] } : {}),
             ...(input.step.role === 'spec' && r.outcome === 'succeeded'
               ? { specVersion: ++specVersion, mermaidErrors: 0 }
               : {}),
@@ -302,11 +318,16 @@ describe('the task workflow with a sim block', () => {
         workflowId: `wf-${taskQueue}`,
         args: [{ taskId: 1 }],
       });
-      for (let i = 0; i < 400 && states.at(-1) !== 'pr_ready'; i++) await new Promise((r) => setTimeout(r, 25));
+      const until = opts.until ?? 'pr_ready';
+      for (let i = 0; i < 400 && states.at(-1) !== until; i++) await new Promise((r) => setTimeout(r, 25));
+      if (until === 'failed') {
+        await handle.terminate();
+        return null;
+      }
       await handle.signal(prEventSignal, { kind: 'merged' });
       return handle.result();
     });
-    return { result, calls, states, prs, pipeline };
+    return { result, calls, states, prs, pipeline, errors, added };
   }
 
   const rounds = (calls: { step: string; round: number }[], step: string) =>
@@ -327,5 +348,64 @@ describe('the task workflow with a sim block', () => {
     expect(rounds(calls, 'code')).toEqual(Array.from({ length: max + 1 }, (_, i) => i));
     expect(prs).toEqual([{ draft: true }]);
     expect(result).toMatchObject({ draft: true, rounds: max });
+  });
+
+  const asking = (step: string, repos = ['lib']): StepResult => ({
+    step,
+    outcome: 'needs_repos',
+    summary: 'Needs repositories.',
+    findings: [],
+    neededRepos: repos,
+  });
+  const failing = (step: string): StepResult => ({
+    step,
+    outcome: 'failed',
+    summary: 'The QA run failed.',
+    error: 'QA broke.',
+    findings: [],
+  });
+
+  it('needs_repos: the code step runs again in the same round and the task goes on', async () => {
+    const { calls, states, added, result } = await runTask(block('code: [needs_repos, ok]'));
+    expect(rounds(calls, 'code')).toEqual([0, 0]);
+    expect(rounds(calls, 'review')).toEqual([0]);
+    expect(added).toEqual([['lib']]);
+    expect(states).not.toContain('failed');
+    expect(result).toMatchObject({ rounds: 0, merged: true });
+  });
+
+  it('needs_repos: a second request of the same pass fails the task', async () => {
+    const { errors, calls, added } = await runTask(block('code: [needs_repos, needs_repos]'), { until: 'failed' });
+    expect(rounds(calls, 'code')).toEqual([0, 0]);
+    expect(added).toEqual([['lib']]);
+    expect(errors.at(-1)).toBe(
+      'code: the agent asked again for repositories (lib) after a restart. Only one restart is permitted for each run.',
+    );
+  });
+
+  it('needs_repos: review asks and QA succeeds: only review runs again', async () => {
+    const { calls, added } = await runTask(block('code: ok'), {
+      override: (input, n) => {
+        if (input.step.role === 'review' && n === 1) return asking(input.step.name);
+        return null;
+      },
+    });
+    expect(calls.filter((c) => c.step === 'review')).toHaveLength(2);
+    expect(calls.filter((c) => c.step === 'qa')).toHaveLength(1);
+    expect(added).toEqual([['lib']]);
+  });
+
+  it('needs_repos: review asks and QA fails: the phase fails and the repositories are added', async () => {
+    const { calls, added, errors } = await runTask(block('code: ok'), {
+      until: 'failed',
+      override: (input) => {
+        if (input.step.role === 'review') return asking(input.step.name);
+        if (input.step.role === 'qa') return failing(input.step.name);
+        return null;
+      },
+    });
+    expect(calls.filter((c) => c.step === 'review')).toHaveLength(1);
+    expect(added).toEqual([['lib']]);
+    expect(errors.at(-1)).toContain('QA broke.');
   });
 });

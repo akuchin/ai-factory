@@ -238,6 +238,14 @@ Date: 2026-11-13.
 - One task for each project repository, with no `with`. Not selected for the Akamai workspace: the issues are in different places, and a change of a property and an EdgeWorker needs two tasks.
 - A different branch name in each `with` repository, for example with the name of the main repository. Not selected now: one branch name is easier to read and to find. The factory refuses a repository in two places instead. If two main repositories need the same `with` repository, this can change.
 
+## Selection of the `with` repositories
+
+Date: 2026-11-28.
+
+- A checkout on demand in the container: all bundles are copied, and a script makes a checkout when the agent asks. Not selected: it does not make the copy to the runner smaller, and `prepare` and the tools expect all checkouts.
+- A fetch of a repository in the middle of a run. Not selected: the container has no channel to the factory (a remote runner cannot connect to a factory behind a NAT), and a read token in the container breaks the rule "no token in the container".
+- `description` in `.ai-factory/` of the main repository. Not selected: the list `with` is in `factory.yaml`, and the description must be next to it.
+
 ## Preparation of the workspace
 
 Date: 2026-11-13.

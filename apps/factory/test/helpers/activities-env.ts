@@ -150,6 +150,7 @@ function memoryStore(
   save: { delayMs?: number; fails?: boolean } = {},
   extra: {
     pipeline: Pipeline | null;
+    withRepos?: string[] | null;
     approvedSpec: {
       version: number;
       path: string;
@@ -170,6 +171,7 @@ function memoryStore(
     content: string;
     mermaidErrors: MermaidError[];
     questions?: SpecQuestion[] | null;
+    repos?: string[] | null;
   }[] = [];
   const comments: { body: string; blockId: string }[] = [];
   const problems: string[] = [];
@@ -234,7 +236,10 @@ function memoryStore(
     setPrEnd: async () => undefined,
     setMergedSha: async () => undefined,
     getTask: async () => ({ ...task }),
-    getTaskExtra: async () => ({ specChanges: 0, ...extra }),
+    getTaskExtra: async () => ({ specChanges: 0, withRepos: null, ...extra }),
+    setTaskWithRepos: async (_id, repos) => {
+      extra.withRepos = repos;
+    },
     setTaskPipeline: async (_id, pipeline) => {
       extra.pipeline = pipeline;
     },
@@ -260,6 +265,10 @@ function memoryStore(
     setRunWaitingFor: async (_id, text) => void waitingFor.push(text),
     latestCheckpoint: async () => null,
     listSpecVersions: async () => specs.map((s) => specVersionRow(s)),
+    getSpecVersion: async (_id, version) => {
+      const s = specs.find((x) => x.version === version);
+      return s ? specVersionRow(s) : null;
+    },
     openComments: async () => [],
     markCommentsSent: async () => undefined,
     latestProblem: async () => null,
@@ -271,6 +280,7 @@ function memoryStore(
         content,
         mermaidErrors: x.mermaidErrors ?? [],
         questions: x.questions ?? null,
+        repos: x.repos ?? null,
       });
       return specs.length;
     },
@@ -356,7 +366,8 @@ type GitHubFake =
   | 'requestReviewers'
   | 'pullRequestEnd'
   | 'issueSnapshot'
-  | 'defaultBranchReader';
+  | 'defaultBranchReader'
+  | 'repositoryDescription';
 
 export interface GitHubCalls {
   setStatusLabel: unknown[][];

@@ -112,6 +112,17 @@ export class SimulatedAgent implements Agent {
     }
 
     const attempt = attemptIndex(input);
+    if (input.step.role === 'code' && simOutcome(script, 'code', attempt) === 'needs_repos') {
+      return {
+        outcome: 'needs_repos',
+        summary: 'The code needs the repository lib.',
+        error: 'The agent asks for repositories (sim:needsrepos).',
+        checkpoint: null,
+        outputs: { 'out/repos.json': enc.encode('["lib"]') },
+        findings: [],
+        usage,
+      };
+    }
     const failNow =
       (input.step.role === 'code' && simOutcome(script, 'code', attempt) === 'fail') ||
       (input.step.role === 'spec' && simOutcome(script, 'spec', attempt) === 'fail');

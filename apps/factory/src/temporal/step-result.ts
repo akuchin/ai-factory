@@ -20,7 +20,7 @@ import { matchesPattern } from '../domain/commit-message';
 import { branchOf } from '../domain/branches';
 import type { TriageResult } from '../domain/pr';
 import type { Task } from '../domain/task';
-import { type MirrorRepo, originRef } from '../git/mirror';
+import { type MirrorRepo, originRef, tipIfMirrored } from '../git/mirror';
 import { checkMermaid } from '../pipeline/mermaid';
 import { errorMessage } from '../util';
 import { baseOf, type CheckResult, dec, type Deps, enc } from './deps';
@@ -114,6 +114,7 @@ export async function persistResult(
       baseSha: p.baseSha,
       replies: result.replies ?? [],
       plan: result.plan ?? null,
+      repos: result.repos ?? null,
       emit,
     });
   }
@@ -190,7 +191,7 @@ export async function taskTips({ mirror }: Deps, task: Task, repo: RepoConfig): 
   const branch = branchOf(task);
   const tips: Record<string, string> = {};
   for (const m of [repo, ...repo.with]) {
-    const tip = await mirror.tip(m.repo, branch);
+    const tip = await tipIfMirrored(mirror, m.repo, branch);
     if (tip) tips[m.repo] = tip;
   }
   return tips;
@@ -242,6 +243,7 @@ async function saveSpecOutput(
     baseSha: string | null;
     replies: { id: number; reply: string }[];
     plan?: EpicPlan | null;
+    repos?: string[] | null;
     emit: Emit;
   },
 ): Promise<Omit<SavedResult, 'findings'> & { specVersion: number }> {
@@ -261,7 +263,13 @@ async function saveSpecOutput(
   } catch (err) {
     emit('factory', { type: 'log', level: 'warn', text: `Cannot check the Mermaid diagrams: ${errorMessage(err)}` });
   }
-  const specVersion = await store.saveSpec(taskId, runId, content, { baseSha, mermaidErrors, questions, plan: o.plan });
+  const specVersion = await store.saveSpec(taskId, runId, content, {
+    baseSha,
+    mermaidErrors,
+    questions,
+    plan: o.plan,
+    repos: o.repos,
+  });
   await store.applyReplies(runId, specVersion, new Map(replies.map((r) => [r.id, r.reply])));
   for (const e of mermaidErrors) {
     const block = splitBlocksSafe(content).find((b) => b.id === e.blockId);

@@ -16,7 +16,7 @@ export const NewCommentBody = z.object({
 
 export const TranslateCommentBody = z.object({ text: z.string().max(MAX_TEXT), lang: z.string() });
 
-export const ApproveSpecBody = z.object({ version: Version });
+export const ApproveSpecBody = z.object({ version: Version, repos: z.array(z.string().min(1)).max(50).optional() });
 
 export const AnswerQuestionsBody = z.object({
   version: Version,

@@ -9,7 +9,7 @@ import {
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
-import type { EpicPlan } from '@ai-factory/shared';
+import type { EpicPlan, WithSelection } from '@ai-factory/shared';
 import type { IssueSnapshot } from '../domain/issue';
 import type { PrReviewInput, PrTestCase, TriageResult } from '../domain/pr';
 import type { FileBundle, Runner, Workspace } from '../runner/types';
@@ -27,6 +27,7 @@ export interface RepositoryInput {
   gitAuthor: { name: string; email: string };
   commitMessage?: { pattern: string; flags: string; prefix: string } | null;
   with: WithCheckoutInput[];
+  missingWith?: { repo: string; path: string; description: string | null }[];
 }
 
 export interface WithCheckoutInput {
@@ -36,6 +37,7 @@ export interface WithCheckoutInput {
   defaultBranch: string;
   baseSha: string;
   branchTip: string | null;
+  description?: string | null;
 }
 
 export interface BaseAgentInput {
@@ -54,6 +56,7 @@ export interface BaseAgentInput {
   prepare: { script: string; source: string; maxSeconds: number } | null;
   secrets?: StepSecrets;
   repository?: RepositoryInput;
+  withSelection?: WithSelection;
 }
 
 export interface SpecAgentInput extends BaseAgentInput {
@@ -108,6 +111,8 @@ export interface AgentResult {
   problem?: string;
   triage?: TriageResult;
   plan?: EpicPlan;
+  repos?: string[] | null;
+  neededRepos?: string[];
 }
 
 export function failedResult(

@@ -23,7 +23,7 @@ export interface Finding {
   line?: number;
 }
 
-export const RUN_OUTCOMES = ['succeeded', 'failed', 'blocked', 'cancelled'] as const;
+export const RUN_OUTCOMES = ['succeeded', 'failed', 'blocked', 'cancelled', 'needs_repos'] as const;
 export type RunOutcome = (typeof RUN_OUTCOMES)[number];
 
 export type EventBody =

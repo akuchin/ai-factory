@@ -2,15 +2,25 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import { type PipelineCheck, type PipelineStep, type ResolvedStep, resolveStep, ZERO_USAGE } from '@ai-factory/shared';
+import {
+  type PipelineCheck,
+  type PipelineStep,
+  type ResolvedStep,
+  resolvePipeline,
+  resolveStep,
+  writesSpec,
+  ZERO_USAGE,
+} from '@ai-factory/shared';
 import {
   type Agent,
   type AgentContext,
   type AgentInput,
   type AgentResult,
   agentTraits,
+  failedResult,
   SYNC_STEP,
 } from '../agent/types';
+import { checkNeededRepos } from '../agent/contract';
 import { STOPPED_RUN_ERROR } from '../db/runs';
 import { branchOf } from '../domain/branches';
 import { type Redactor, RunEventLog, runLogPath } from '../events/log';
@@ -51,6 +61,7 @@ interface RunAttempt {
   result: AgentResult | null;
   checkResult: CheckResult | null;
   baseSha: string | null;
+  runPaths?: string[];
   error: unknown;
 }
 
@@ -139,6 +150,7 @@ async function executeInWorkspace(o: {
           branch: o.branch,
           round: agentInput.round,
           step: agentInput.step.name === SYNC_STEP ? SYNC_STEP : agentInput.step.role,
+          withPaths: (agentInput.repository?.with ?? []).map((w) => w.path),
           signal,
           emit,
         });
@@ -163,10 +175,22 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
   const { input, task, repo, agent, base } = run;
   const { emit } = control;
   let baseSha: string | null = null;
+  let runPaths: string[] = [];
   let attempt: Omit<RunAttempt, 'baseSha'> = { result: null, checkResult: null, error: null };
   try {
-    const repository = agentTraits(agent).usesRepository ? await prepareRepository(deps, repo, task, emit) : undefined;
+    const repository = agentTraits(agent).usesRepository
+      ? await prepareRepository(
+          deps,
+          repo,
+          task,
+          emit,
+          undefined,
+          undefined,
+          writesSpec(base.step.role) ? 'all' : 'selected',
+        )
+      : undefined;
     baseSha = repository?.baseSha ?? null;
+    runPaths = (repository?.with ?? []).map((w) => w.path);
     const secrets = loadSecrets(deps, repo, base.step, agent, emit);
     attempt = await withRunnerSlot(deps, ctx, run, control, async (runner, lease) => {
       await deps.store.setRunRunner(base.runId, runner.name);
@@ -209,9 +233,9 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
       return outcome;
     });
   } catch (error) {
-    return { ...attempt, baseSha, error };
+    return { ...attempt, baseSha, runPaths, error };
   }
-  return { ...attempt, baseSha };
+  return { ...attempt, baseSha, runPaths };
 }
 
 function stepResult(
@@ -227,6 +251,7 @@ function stepResult(
     summary: result.summary,
     findings: saved.findings,
     error: result.error,
+    ...(result.neededRepos ? { neededRepos: result.neededRepos } : {}),
   };
   switch (step.role) {
     case 'spec':
@@ -256,6 +281,43 @@ function stepResult(
     default:
       return common;
   }
+}
+
+async function checkAsk(
+  deps: Deps,
+  o: {
+    task: Awaited<ReturnType<typeof requireTask>>;
+    repo: ReturnType<typeof repoOf>;
+    step: ResolvedStep;
+    runId: string;
+    result: AgentResult;
+    runPaths: string[];
+    control: RunControl;
+  },
+): Promise<AgentResult> {
+  const { result } = o;
+  if (result.outcome !== 'needs_repos') return result;
+  const stored = (await deps.store.getTaskExtra(o.task.id)).pipeline;
+  const checked = checkNeededRepos(result.outputs['out/repos.json'], {
+    role: o.step.role,
+    withSelection: stored ? resolvePipeline(stored).withSelection : 'all',
+    withPaths: o.repo.with.map((w) => w.path),
+    runPaths: o.runPaths,
+  });
+  if (!checked.ok)
+    return {
+      ...failedResult(checked.error, {
+        usage: result.usage,
+        outputs: result.outputs,
+        model: result.model,
+      }),
+    };
+  o.control.emit('factory', {
+    type: 'log',
+    level: 'info',
+    text: `The agent asks for the repositories ${checked.repos.join(', ')}. The factory adds them to the task and starts the run again.`,
+  });
+  return { ...result, neededRepos: checked.repos };
 }
 
 export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepResult> {
@@ -305,7 +367,15 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
     const finish = makeFinish(store, runId, control, Date.now() - started, attempt.result?.model);
     const verdict = await classifyAbort(step, control, attempt.error, attempt.result, finish);
     if ('done' in verdict) return verdict.done;
-    const { result } = verdict;
+    const result = await checkAsk(deps, {
+      task,
+      repo,
+      step,
+      runId,
+      result: verdict.result,
+      runPaths: attempt.runPaths ?? [],
+      control,
+    });
 
     let saved: SavedResult;
     try {
@@ -334,6 +404,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
     await finish(result.outcome === 'succeeded' ? 'succeeded' : 'failed', result.outcome, {
       summary: result.summary,
       error: result.error,
+      ...(result.neededRepos ? { neededRepos: result.neededRepos } : {}),
       findings: saved.findings,
       usage: result.usage,
       evidence: readEvidence(deps, result, step.role),
@@ -396,7 +467,7 @@ export async function runCheckOnly(
     };
     let attempt: Omit<RunAttempt, 'baseSha'> = { result: null, checkResult: null, error: null };
     try {
-      const repository = await prepareRepository(deps, repo, task, emit, input.bases, input.branch);
+      const repository = await prepareRepository(deps, repo, task, emit, input.bases, input.branch, 'selected');
       const secrets = loadSecrets(deps, repo, step, agent, emit);
       const stored = (await store.getTaskExtra(taskId)).pipeline;
       const prepare = stored?.prepare ?? null;

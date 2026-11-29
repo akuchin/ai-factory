@@ -24,6 +24,7 @@ export interface SpecVersionRow {
   questions: SpecQuestion[] | null;
   answers: SpecAnswer[];
   plan: EpicPlan | null;
+  repos: string[] | null;
 }
 
 export function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
@@ -37,6 +38,7 @@ export function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
     questions: r.questions,
     answers: r.answers,
     plan: r.plan ?? null,
+    repos: r.repos ?? null,
   };
 }
 
@@ -85,11 +87,12 @@ export class SpecRepository {
       mermaidErrors?: MermaidError[];
       questions?: SpecQuestion[] | null;
       plan?: EpicPlan | null;
+      repos?: string[] | null;
     } = {},
   ): Promise<number> {
     const { rows } = await this.pool.query<{ version: number }>(
-      `insert into spec_versions (task_id, version, run_id, content, base_sha, mermaid_errors, questions, plan)
-       select $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5, $6, $7 from spec_versions where task_id = $1
+      `insert into spec_versions (task_id, version, run_id, content, base_sha, mermaid_errors, questions, plan, repos)
+       select $1, coalesce(max(version), 0) + 1, $2, $3, $4, $5, $6, $7, $8 from spec_versions where task_id = $1
        returning version`,
       [
         taskId,
@@ -99,6 +102,7 @@ export class SpecRepository {
         JSON.stringify(extra.mermaidErrors ?? []),
         extra.questions ? JSON.stringify(extra.questions) : null,
         extra.plan ? JSON.stringify(extra.plan) : null,
+        extra.repos ? JSON.stringify(extra.repos) : null,
       ],
     );
     await this.changes.notify('tasks');

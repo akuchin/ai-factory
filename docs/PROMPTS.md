@@ -105,11 +105,14 @@ To add a variable, add it to `PromptVars` and `toVars()`, then update this table
 | `hasSpecBase` | Spec step: the base branch moved after the last spec version. |
 | `specBaseShort` | Spec step: the first 12 characters of the commit of the last spec version. Empty if hasSpecBase is false. |
 | `secretList` | The paths and the variable names of the project secrets, separated by ", ". Never the values. |
+| `selectsRepos` | Spec step and plan step with withSelection "spec": the agent writes out/repos.json. |
+| `asksRepos` | Code, review, QA, and triage step with withSelection "spec" and a missing repository: the agent may ask. |
+| `missingWith` | The more repositories that are not in this run. Each item has repo, path, and description. |
 | `hasWith` | The task has more repositories. |
 | `isSplitCheck` | Plan step: the task is not an epic yet. One story keeps it a task, more stories make it an epic. |
 | `isMergeRound` | Code step: a conflict round. The branch has a merge conflict with the base branch, and the agent merges it first. |
 | `commitPrefix` | The task prefix that each commit message must start with. Empty if the repository has no pattern. |
-| `with` | The more repositories of the task. Each item has repo, path, and defaultBranch. |
+| `with` | The more repositories of the task. Each item has repo, path, defaultBranch, and description. |
 
 ## Versions
 

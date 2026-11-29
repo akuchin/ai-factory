@@ -1,4 +1,4 @@
-import { setHandler } from '@temporalio/workflow';
+import { patched, setHandler } from '@temporalio/workflow';
 import type { Finding, PrRoute, ResolvedPipeline, SpecProblemAction } from '@ai-factory/shared';
 import { emptyRoundNote, mergeBaseText } from '../../domain/story';
 import { resolveProblemSignal } from '../signals';
@@ -6,7 +6,7 @@ import type { SpecMode } from '../activities';
 import type { SyncRepo, SyncTaskResult } from '../sync';
 import { runEpic } from './epic';
 import { followPr, nextPrRound, publishPr, triagePrRound } from './follow-pr';
-import { act } from './options';
+import { act, WITH_SELECTION_PATCH } from './options';
 import {
   cancelled,
   createRuntime,
@@ -133,8 +133,16 @@ async function syncBranch({ w, pipeline }: Ctx, checkedTips: Readonly<Record<str
 
 async function specStep(ctx: Ctx, mode: SpecMode, cycle: Cycle): Promise<TaskNext> {
   const { w } = ctx;
-  const { version, by, user } = await specStage(w, { pipeline: ctx.specPipeline, mode });
-  await guarded(w, 'spec', () => act.commitSpec({ taskId: w.taskId, version, by, user }));
+  const { version, by, user, repos } = await specStage(w, { pipeline: ctx.specPipeline, mode });
+  await guarded(w, 'spec', () =>
+    act.commitSpec({
+      taskId: w.taskId,
+      version,
+      by,
+      user,
+      ...(patched(WITH_SELECTION_PATCH) && repos ? { repos } : {}),
+    }),
+  );
   return { step: 'code', cycle };
 }
 

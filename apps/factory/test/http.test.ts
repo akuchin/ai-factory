@@ -57,7 +57,12 @@ const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: s
     listPrRounds: () => wait([]),
     stateLog: () => wait(new Map()),
     getTaskExtra: () =>
-      wait({ pipeline: { ...defaultPipeline('simulated'), maxSpecChanges: 2 }, specChanges: 2, approvedSpec: null }),
+      wait({
+        pipeline: { ...defaultPipeline('simulated'), maxSpecChanges: 2 },
+        specChanges: 2,
+        withRepos: null,
+        approvedSpec: null,
+      }),
     getSpecVersion: async (_id, v) => (v === 2 ? specVersionRow({ version: 2, content: '## Goal\n\nx\n' }) : null),
     addComment: async (c) => commentRow({ id: 9, ...c }),
     openComments: async () => [commentRow()],
@@ -116,7 +121,12 @@ function setup(
         { name: 'r2', labels: [] },
       ],
       repositories: [
-        { repo: 'a/b', runsOn: ['java'], auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' } },
+        {
+          repo: 'a/b',
+          runsOn: ['java'],
+          with: [{ repo: 'a/api', path: 'api', description: null, always: false }],
+          auth: { kind: 'token', tokenEnv: 'FACTORY_TEST_TOKEN_X' },
+        },
         {
           repo: 'a/none',
           runsOn: [],
@@ -420,6 +430,17 @@ describe('task routes', () => {
     });
   });
 
+  it('sends the repositories of an approval and refuses an unknown path', async () => {
+    const { app, signals } = setup();
+    const a = await app;
+    const bad = await post(a, '/api/tasks/1/spec/approve', { version: 2, repos: ['db'] });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error).toContain('The correct paths: api');
+    expect(signals).toEqual([]);
+    expect((await post(a, '/api/tasks/1/spec/approve', { version: 2, repos: ['api'] })).statusCode).toBe(200);
+    expect(signals).toEqual([{ name: 'approveSpec', arg: { version: 2, repos: ['api'] } }]);
+  });
+
   it('checks the version to approve (R7)', async () => {
     const { app, signals } = setup();
     const a = await app;
@@ -462,6 +483,9 @@ describe('task routes', () => {
       expect.arrayContaining([
         'id',
         'withRepos',
+        'withSelection',
+        'withChoices',
+        'selectedRepos',
         'runs',
         'checkpointVersion',
         'spec',

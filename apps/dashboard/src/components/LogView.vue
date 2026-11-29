@@ -209,7 +209,8 @@ function kind(e: RunEvent): string {
 .finished-cancelled .text {
   color: var(--log-warn);
 }
-.usage .text {
+.usage .text,
+.finished-needs_repos .text {
   color: var(--log-usage);
 }
 .finding .text {

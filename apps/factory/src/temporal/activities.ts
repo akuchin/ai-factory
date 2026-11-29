@@ -4,7 +4,15 @@ import { syncTaskBranch } from './sync';
 import { translateSpec } from './translate';
 import { savePrRoundSync, startPrRound } from './pr-review';
 import { answerPrRound, finishConflictRound, openPullRequest } from './pull-request';
-import { acceptRecommended, commitSpec, loadPipeline, recordDecision, recordState, refreshScripts } from './task';
+import {
+  acceptRecommended,
+  addTaskWithRepos,
+  commitSpec,
+  loadPipeline,
+  recordDecision,
+  recordState,
+  refreshScripts,
+} from './task';
 import {
   cleanupEpic,
   createFixStory,
@@ -38,6 +46,7 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
     recordState: (input: Parameters<typeof recordState>[1]) => recordState(deps, input),
     loadPipeline: (input: { taskId: number }) => loadPipeline(deps, input),
     refreshScripts: (input: { taskId: number }) => refreshScripts(deps, input),
+    addTaskWithRepos: (input: Parameters<typeof addTaskWithRepos>[1]) => addTaskWithRepos(deps, input),
     commitSpec: (input: Parameters<typeof commitSpec>[1]) => commitSpec(deps, input),
     acceptRecommended: (input: Parameters<typeof acceptRecommended>[1]) => acceptRecommended(deps, input),
     recordDecision: (input: Parameters<typeof recordDecision>[1]) => recordDecision(deps, input),
