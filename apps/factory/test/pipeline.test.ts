@@ -58,6 +58,12 @@ describe('protected folders and secret names in the pipeline file', () => {
 });
 
 describe('pipeline layers', () => {
+  it('history is full by default and a layer sets shallow', async () => {
+    expect((await buildPipeline('version: 1\n', opts)).history).toBe('full');
+    expect((await buildPipeline('version: 1\nhistory: shallow\n', opts)).history).toBe('shallow');
+    await expect(buildPipeline('version: 1\nhistory: some\n', opts)).rejects.toThrow();
+  });
+
   it('withSelection is all by default and a layer sets spec', async () => {
     expect((await buildPipeline('version: 1\n', opts)).withSelection).toBe('all');
     expect((await buildPipeline('version: 1\nwithSelection: spec\n', opts)).withSelection).toBe('spec');

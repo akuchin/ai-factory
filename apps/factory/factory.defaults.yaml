@@ -307,6 +307,9 @@ pipeline:
   commitSpec: true
   # all: each run gets all "with" repositories. spec: the spec agent selects them and a person can change the list.
   withSelection: all
+  # full: each run gets the full Git history. shallow: only the commits from the common commit of the run refs.
+  # A build that reads old history or tags (for example "git describe") can fail with shallow.
+  history: full
   maxFixRounds: 3
   maxSpecChanges: 3
   maxPrRounds: 3

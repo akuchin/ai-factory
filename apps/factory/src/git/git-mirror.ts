@@ -1,4 +1,4 @@
-import type { MirrorRepo, RemoteMerges, SyncPlan } from './mirror';
+import type { MirrorRepo, RemoteMerges, ShallowResult, SyncPlan } from './mirror';
 
 export interface GitMirror {
   path(repo: string): string;
@@ -42,6 +42,7 @@ export interface GitMirror {
   tip(repo: string, branch: string): Promise<string | null>;
   contains(repo: string, ancestorRef: string, branch: string): Promise<boolean>;
   bundle(repo: string, refs: string[]): Promise<Uint8Array>;
+  shallowRepository(repo: string, refs: string[], extraCommits?: string[]): Promise<ShallowResult>;
   importBranch(repo: string, bundle: Uint8Array, branch: string): Promise<string>;
   log(repo: string, base: string, branch: string): Promise<{ sha: string; subject: string }[]>;
   commitFile(

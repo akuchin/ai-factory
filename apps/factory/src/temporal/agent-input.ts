@@ -7,7 +7,14 @@ import {
   shortSha,
   writesSpec,
 } from '@ai-factory/shared';
-import { type Agent, type AgentInput, agentTraits, type RepositoryInput, type WithCheckoutInput } from '../agent/types';
+import {
+  type Agent,
+  type AgentInput,
+  agentTraits,
+  type ShallowInfo,
+  type RepositoryInput,
+  type WithCheckoutInput,
+} from '../agent/types';
 import type { RepoConfig, WithRepoConfig } from '../config';
 import { compilePattern } from '../domain/commit-message';
 import { branchOf } from '../domain/branches';
@@ -60,13 +67,16 @@ interface CollectedInputs {
   withSelection: WithSelection;
 }
 
-function describeCheckout(
-  f: { defaultBranch: string; baseSha: string; tip: string | null; bundle: Uint8Array },
+export function describeCheckout(
+  f: { defaultBranch: string; baseSha: string; tip: string | null; bundle: Uint8Array; shallow?: ShallowInfo },
   branch: string,
 ): string {
   const tip = f.tip ? `at ${shortSha(f.tip)}` : '(new)';
   const mb = (f.bundle.length / 1024 / 1024).toFixed(1);
-  return `${f.defaultBranch} at ${shortSha(f.baseSha)}, branch ${branch} ${tip}. Bundle: ${mb} MB.`;
+  const head = `${f.defaultBranch} at ${shortSha(f.baseSha)}, branch ${branch} ${tip}.`;
+  if (f.shallow)
+    return `${head} Shallow from ${shortSha(f.shallow.root)} (${f.shallow.commits} commits). Size: ${mb} MB.`;
+  return `${head} Bundle: ${mb} MB.`;
 }
 
 export type RepositoryScope = 'all' | 'selected';
@@ -111,17 +121,27 @@ export async function prepareRepository(
   const selected = scope === 'selected' ? extra.withRepos : null;
   const describes =
     scope === 'all' && extra.pipeline !== null && resolvePipeline(extra.pipeline).withSelection === 'spec';
+  const pipeline = extra.pipeline === null ? null : resolvePipeline(extra.pipeline);
+  const shallow = pipeline?.history === 'shallow';
+  const specBaseSha =
+    shallow && scope === 'all' ? ((await store.listSpecVersions(task.id)).at(-1)?.baseSha ?? null) : null;
   const bundleFor = async (m: MirrorRepo) => {
     const base = bases?.[m.repo] ?? (await baseOf(mirror, m, task));
     const { baseBranch: defaultBranch, baseSha } = base;
     const tip = await mirror.tip(m.repo, branch);
     const extra = defaultBranch !== base.defaultBranch ? [originRef(base.defaultBranch)] : [];
-    const bundle = await mirror.bundle(m.repo, [
-      originRef(defaultBranch),
-      ...extra,
-      ...(tip ? [`refs/heads/${branch}`] : []),
-    ]);
-    return { defaultBranch, baseSha, tip, bundle, mainBranch: extra.length ? base.defaultBranch : null };
+    const refs = [originRef(defaultBranch), ...extra, ...(tip ? [`refs/heads/${branch}`] : [])];
+    const mainBranch = extra.length ? base.defaultBranch : null;
+    if (!shallow) {
+      return { defaultBranch, baseSha, tip, bundle: await mirror.bundle(m.repo, refs), mainBranch };
+    }
+    const r = await mirror.shallowRepository(m.repo, refs, specBaseSha ? [specBaseSha] : []);
+    if (r.kind === 'full') {
+      emit('factory', { type: 'log', level: 'info', text: `${m.repo}: Full history: ${r.reason}.` });
+      return { defaultBranch, baseSha, tip, bundle: r.bundle, mainBranch };
+    }
+    const shallowInfo = { root: r.root, commits: r.commits };
+    return { defaultBranch, baseSha, tip, bundle: r.tar, shallow: shallowInfo, mainBranch };
   };
   const main = await bundleFor(repo);
   const withCheckouts: WithCheckoutInput[] = [];
@@ -141,6 +161,7 @@ export async function prepareRepository(
       repo: w.repo,
       path: w.path,
       bundle: f.bundle,
+      ...(f.shallow ? { shallow: f.shallow } : {}),
       defaultBranch: f.defaultBranch,
       baseSha: f.baseSha,
       branchTip: f.tip,
@@ -155,6 +176,7 @@ export async function prepareRepository(
   emit('factory', { type: 'log', level: 'info', text: `Repository: ${describeCheckout(main, branch)}` });
   return {
     bundle: main.bundle,
+    ...(main.shallow ? { shallow: main.shallow } : {}),
     defaultBranch: main.defaultBranch,
     baseSha: main.baseSha,
     branch,

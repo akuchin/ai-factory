@@ -87,6 +87,7 @@ repositories:
 | `specPath` | A relative path | `docs/specs/{issue}-{slug}.md` | The path of the spec file in the repository. See [specPath](#specpath). |
 | `commitSpec` | `true`, `false` | `true` | `false`: the factory commits no spec file and no epic plan file, for each kind of task. The spec stays in the factory database and on the task page, and the agents get it as `in/spec.md`. The PR shows the spec version and the task page link. A task that started before this setting has `true`. |
 | `withSelection` | `all`, `spec` | `all` | `all`: each run gets all `with` repositories. `spec`: the spec and plan agents get all of them and write `out/repos.json`, a JSON array of `path` values. The factory stores the list with the spec version. A person can change it with checkboxes at the approval. The later runs get the approved list, the repositories with `always: true`, and the repositories that already have commits of the task. A run with no list (no file) gets all repositories. See [Repository selection](#repository-selection). A task that started before this setting has `all`. |
+| `history` | `full`, `shallow` | `full` | `full`: each run gets the full Git history of each repository. `shallow`: each run gets only the commits from the newest commit that all refs of the run share (the base branch, the task branch, the default branch of a story, and for a spec or plan run the last spec base) up to the branch tips. Merge, `git diff origin/<base>...HEAD`, and the return of new commits work. `git log` and `git blame` show no older commits, and the container has no tags. A build that reads old history or tags (for example `git describe`) can fail with `shallow`. When there is no shared commit, or the short history is not smaller, the run gets the full history and the log has `Full history: <reason>.`. A task that started before this setting has `full`. |
 | `maxFixRounds` | An integer from 0 to 10 | `3` | The maximum number of fix rounds. A fix round is one more code run after a blocking finding. See [Round limits](#round-limits). |
 | `maxSpecChanges` | An integer from 0 to 10 | `3` | The maximum number of spec changes after the code agent reports a blocking problem in the spec. After the last change, only **Continue** or **Cancel** is possible. |
 | `maxPrRounds` | An integer from 0 to 10 | `3` | The maximum number of PR rounds. A PR round starts after a "Request changes" review of the PR. See [PR rounds](#pr-rounds). |
@@ -361,6 +362,7 @@ specApproval: manual            # manual: a person approves each spec. auto: no 
 specPath: docs/specs/{issue}-{slug}.md
 commitSpec: true                # false: no spec and no plan file in the repository
 withSelection: all              # spec: the spec agent selects the with repositories
+history: full                   # shallow: the runs get only the recent commits that the task needs
 maxFixRounds: 3                 # code runs after blocking findings
 maxSpecChanges: 3
 maxPrRounds: 3                  # rounds after a "Request changes" review of the PR

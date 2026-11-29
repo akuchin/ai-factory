@@ -3,6 +3,7 @@ import {
   PR_CONFLICT_MODES,
   SPEC_APPROVAL_MODES,
   STORY_PR_MODES,
+  HISTORY_MODES,
   WITH_SELECTIONS,
 } from '@ai-factory/shared';
 import { z } from 'zod';
@@ -71,6 +72,7 @@ const Settings = z.object({
     .refine((p) => !isReservedTopDir(p), 'the agents must not change this folder'),
   commitSpec: z.boolean(),
   withSelection: z.enum(WITH_SELECTIONS),
+  history: z.enum(HISTORY_MODES),
   maxFixRounds: z.number().int().min(0).max(10),
   maxSpecChanges: z.number().int().min(0).max(10),
   maxPrRounds: z.number().int().min(0).max(10),

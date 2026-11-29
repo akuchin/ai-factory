@@ -89,6 +89,14 @@ describe('the merge conflict rules', () => {
   const codeRules = ['git merge origin/main', 'Never rebase'];
   const ownRole = 'Your role: our own reviewer.';
 
+  it('has the shallow history block only with a shallow root', () => {
+    const c = cases['code first run']!;
+    expect(render(c)).not.toContain('history is shallow');
+    const shallow = render({ ...c, shallowRoot: 'abc1234' });
+    expect(shallow).toContain('history is shallow: it starts at the commit abc1234');
+    expect(shallow).toContain('git fetch --unshallow');
+  });
+
   it('has no "conflict" in the definition of the kind "spec"', () => {
     const specLines = render(cases.triage!)
       .split('\n')
