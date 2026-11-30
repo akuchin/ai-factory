@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { EpicStoryDto } from '@ai-factory/shared';
+import { type EpicStoryDto, shortSha } from '@ai-factory/shared';
 
 const props = defineProps<{ story: Pick<EpicStoryDto, 'prUrl' | 'prNumber' | 'mergedSha'>; repo: string }>();
 
 const target = computed(() => {
   const { mergedSha, prUrl, prNumber } = props.story;
   if (mergedSha)
-    return { href: `https://github.com/${props.repo}/commit/${mergedSha}`, text: `Commit ${mergedSha.slice(0, 7)}` };
+    return { href: `https://github.com/${props.repo}/commit/${mergedSha}`, text: `Commit ${shortSha(mergedSha)}` };
   if (prUrl) return { href: prUrl, text: `Pull request #${prNumber}` };
   return null;
 });
