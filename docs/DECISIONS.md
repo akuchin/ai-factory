@@ -1694,7 +1694,8 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 
 - The workflow `.github/workflows/docs.yml` builds the VitePress site of `docs/site` and pushes the image `ghcr.io/akuchin/ai-factory/docs` (`latest` and `sha-<commit>`). Date: 2026-11-30.
 - It runs on each push to `master` that changes `docs/`, the root `README.md`, `pnpm-lock.yaml`, or the workflow, and on a manual start.
-- The image is nginx with the built site at `/` on port 80. `docs/site/nginx.conf` serves `/page` from `page.html`, because the site uses `cleanUrls`.
+- The image is nginx with the site under `/docs/` on port 80 (`DOCS_BASE=/docs/`). The proxy sends `/docs` of the factory host to the image, so the site and the dashboard use one host and one certificate. `/` of the image redirects to `/docs/`.
+- `docs/site/nginx.conf` serves `/page` from `page.html`, because the site uses `cleanUrls`. It gives relative redirects, because nginx in the image does not know the external host and scheme.
 - The workflow builds the site before `docker build`, with the full git history, because `lastUpdated` reads the dates of the pages from git. `.dockerignore` of the root excludes `.git`.
 - The image is for `linux/amd64` and `linux/arm64`. It has no compiled code, so the build needs no emulation.
 - A person starts the site with a service in `compose.override.yaml`.

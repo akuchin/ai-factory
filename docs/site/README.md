@@ -12,7 +12,7 @@ The pages in `guide/`, `reference/`, and `architecture/details.md` include the f
 
 ## Image
 
-The workflow `.github/workflows/docs.yml` pushes the image `ghcr.io/akuchin/ai-factory/docs` on each change of the documents in `master`. The image is nginx with the site on port 80. To start it with the factory, add a service to `compose.override.yaml`:
+The workflow `.github/workflows/docs.yml` pushes the image `ghcr.io/akuchin/ai-factory/docs` on each change of the documents in `master`. The image is nginx with the site under `/docs/` on port 80, so a proxy can send the path `/docs` of the factory host to it. To start it with the factory, add a service to `compose.override.yaml`:
 
 ```yaml
 services:
@@ -26,7 +26,7 @@ services:
 To build the image on this computer:
 
 ```bash
-pnpm docs:build
+DOCS_BASE=/docs/ pnpm docs:build
 docker build -t ai-factory-docs docs/site
 ```
 
