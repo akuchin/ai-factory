@@ -1,0 +1,154 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "AI Factory: what starts or moves a task",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "public/arch/triggers.html",
+    "feedback_links": false,
+    "legend": {
+      "entries": {
+        "external": {
+          "label": "Person decides (HITL)"
+        },
+        "backend": {
+          "label": "Factory (automation)"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "src",
+      "label": "Sources"
+    },
+    {
+      "id": "fac",
+      "label": "Factory"
+    }
+  ],
+  "mainPath": ["gh", "poller", "wf", "runs"],
+  "nodes": [
+    {
+      "id": "gh",
+      "lane": "src",
+      "col": 0,
+      "type": "external",
+      "label": "GitHub issue",
+      "sublabel": "label factory",
+      "tag": "HITL",
+      "yOffset": -2
+    },
+    {
+      "id": "jira",
+      "lane": "src",
+      "col": 1,
+      "type": "external",
+      "label": "Jira issue",
+      "sublabel": "status AI-FACTORY",
+      "tag": "HITL",
+      "yOffset": -2
+    },
+    {
+      "id": "prr",
+      "lane": "src",
+      "col": 2,
+      "type": "external",
+      "label": "PR review",
+      "sublabel": "Request changes",
+      "tag": "HITL",
+      "yOffset": -2
+    },
+    {
+      "id": "dash",
+      "lane": "src",
+      "col": 3,
+      "type": "external",
+      "label": "Dashboard",
+      "sublabel": "approve, retry, cancel",
+      "tag": "HITL",
+      "yOffset": -2
+    },
+    {
+      "id": "poller",
+      "lane": "fac",
+      "col": 1,
+      "type": "backend",
+      "label": "Poller",
+      "sublabel": "every 30 s"
+    },
+    {
+      "id": "api",
+      "lane": "fac",
+      "col": 3,
+      "type": "backend",
+      "label": "HTTP API"
+    },
+    {
+      "id": "wf",
+      "lane": "fac",
+      "col": 4,
+      "type": "backend",
+      "label": "Task workflow",
+      "sublabel": "Temporal"
+    },
+    {
+      "id": "runs",
+      "lane": "fac",
+      "col": 5,
+      "type": "backend",
+      "label": "Agent runs",
+      "sublabel": "on a runner"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "gh",
+      "to": "poller",
+      "label": "new issue",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e2",
+      "from": "jira",
+      "to": "poller",
+      "label": "new issue",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e3",
+      "from": "prr",
+      "to": "poller",
+      "label": "PR round",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e4",
+      "from": "dash",
+      "to": "api",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e5",
+      "from": "poller",
+      "to": "wf",
+      "label": "start or signal",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e6",
+      "from": "api",
+      "to": "wf",
+      "label": "signal",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e7",
+      "from": "wf",
+      "to": "runs",
+      "variant": "emphasis"
+    }
+  ]
+}

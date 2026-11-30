@@ -773,3 +773,9 @@ Date: 2026-11-29. Source: epic #135, story `yaml-json-schema`. The selected desi
 - `codemirror-json-schema` 0.8.1. Not selected: it depends on `shiki`, `markdown-it` 14 (the dashboard has 15), and `json-schema-library`. It adds much code to the editor chunk, and its version is 0.x.
 - `monaco-yaml` and `yaml-language-server`. Not selected: Monaco is already rejected for the Settings page editor, and a language server in a web worker is too large for one page.
 - A schema file made at build time. Not selected: the dashboard build must then run after a factory step, and the file can differ from the running factory.
+
+## Fonts of the documentation site
+Date: 2026-11-30.
+
+- Google Fonts (`fonts.googleapis.com`). Not selected: the browser of each reader sends its IP address to Google. Courts in the EU decided that this needs the consent of the reader.
+- Font files copied by hand into `docs/site/public/`. Not selected: an update needs manual work, and each file needs its own `@font-face`. The `@fontsource` packages give the same files with a fixed version.

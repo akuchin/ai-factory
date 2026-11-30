@@ -1690,6 +1690,17 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The runner `ubuntu-24.04` has Docker and shellcheck, so the Docker tests and `scripts.test.ts` run.
 - A task of the factory cannot change `.github/workflows/`. The gate `protected-files.gate.ts` checks this.
 
+## Documentation site on GitHub Pages
+
+- The workflow `.github/workflows/docs.yml` builds the VitePress site of `docs/site` and deploys it to GitHub Pages. Date: 2026-11-30.
+- It runs on each push to `master` that changes `docs/`, the root `README.md`, `pnpm-lock.yaml`, or the workflow, and on a manual start.
+- `DOCS_BASE` comes from `actions/configure-pages` (`/ai-factory/` for a project site). A custom domain gives an empty base path, and then the site is at `/`.
+- The checkout gets the full history, because `lastUpdated` reads the dates of the pages from git.
+- Pages must use the source "GitHub Actions" in the settings of the repository.
+- The site keeps its fonts (IBM Plex Sans, Sans Condensed, and Mono) on the site. The packages `@fontsource/ibm-plex-*` supply them, and the theme imports only the weights that the styles use. The browser of a reader does not send requests to Google Fonts, so the reader does not send an IP address to a third party.
+- The theme extends `vitepress/theme-without-fonts`, because the site does not use the font Inter of the default theme.
+- The SVG diagrams in `docs/site/public/arch/` contain subsets of JetBrains Mono. Its license, SIL Open Font License 1.1, permits a subset in a document. The subsets keep the copyright and license fields.
+
 ## Alternatives considered
 
 The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the author examined and did not select. It contains the reason for each one.

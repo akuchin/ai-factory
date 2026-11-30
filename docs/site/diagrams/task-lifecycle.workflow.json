@@ -1,0 +1,271 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "AI Factory: from issue to merge",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "public/arch/task-lifecycle.html",
+    "feedback_links": false,
+    "legend": {
+      "entries": {
+        "security": {
+          "label": "Person decides (HITL)"
+        },
+        "backend": {
+          "label": "Agent run in a container"
+        },
+        "external": {
+          "label": "Tracker issue"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "person",
+      "label": "Person (HITL)"
+    },
+    {
+      "id": "agent",
+      "label": "Agents"
+    },
+    {
+      "id": "gate",
+      "label": "Checkpoints (HITL)"
+    }
+  ],
+  "phases": [
+    {
+      "id": "p-plan",
+      "label": "Issue + plan",
+      "fromCol": 0,
+      "toCol": 1,
+      "variant": "dashed"
+    },
+    {
+      "id": "p-spec",
+      "label": "Spec",
+      "fromCol": 2,
+      "toCol": 2,
+      "variant": "emphasis"
+    },
+    {
+      "id": "p-code",
+      "label": "Code + checks",
+      "fromCol": 3,
+      "toCol": 4
+    },
+    {
+      "id": "p-pr",
+      "label": "PR",
+      "fromCol": 5,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": ["issue", "plan", "spec", "approve", "code", "review", "pr"],
+  "nodes": [
+    {
+      "id": "issue",
+      "lane": "person",
+      "col": 0,
+      "type": "external",
+      "label": "Issue",
+      "sublabel": "label factory or Jira status"
+    },
+    {
+      "id": "approveplan",
+      "lane": "gate",
+      "col": 1,
+      "type": "security",
+      "label": "Approve plan",
+      "sublabel": "epic only, always",
+      "icon": "person"
+    },
+    {
+      "id": "approve",
+      "lane": "gate",
+      "col": 3,
+      "type": "security",
+      "label": "Approve spec",
+      "sublabel": "comments, answers",
+      "icon": "person"
+    },
+    {
+      "id": "wrongspec",
+      "lane": "gate",
+      "col": 4,
+      "type": "security",
+      "label": "Spec is wrong",
+      "sublabel": "change spec or continue",
+      "icon": "person"
+    },
+    {
+      "id": "pr",
+      "lane": "person",
+      "col": 5,
+      "type": "security",
+      "label": "Pull request",
+      "sublabel": "merge or request changes",
+      "icon": "person"
+    },
+    {
+      "id": "plan",
+      "lane": "agent",
+      "col": 1,
+      "type": "backend",
+      "label": "Plan",
+      "sublabel": "split into stories"
+    },
+    {
+      "id": "spec",
+      "lane": "agent",
+      "col": 2,
+      "type": "backend",
+      "label": "Spec",
+      "sublabel": "spec + open questions"
+    },
+    {
+      "id": "code",
+      "lane": "agent",
+      "col": 3,
+      "type": "backend",
+      "label": "Code",
+      "sublabel": "commits + check script"
+    },
+    {
+      "id": "review",
+      "lane": "agent",
+      "col": 4,
+      "type": "backend",
+      "label": "Review + QA",
+      "sublabel": "run in parallel"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-start",
+      "from": "issue",
+      "to": "plan",
+      "label": "poll",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-one",
+      "from": "plan",
+      "to": "spec",
+      "label": "one story",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-epic",
+      "from": "plan",
+      "to": "approveplan",
+      "label": "more stories",
+      "variant": "security",
+      "role": "branch"
+    },
+    {
+      "id": "e-each",
+      "from": "approveplan",
+      "to": "spec",
+      "label": "each story",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "bottom"
+    },
+    {
+      "id": "e-ask",
+      "from": "spec",
+      "to": "approve",
+      "label": "specApproval: manual or open questions",
+      "variant": "security"
+    },
+    {
+      "id": "e-auto",
+      "from": "spec",
+      "to": "code",
+      "label": "auto",
+      "variant": "emphasis",
+      "role": "branch"
+    },
+    {
+      "id": "e-ok",
+      "from": "approve",
+      "to": "code",
+      "label": "approve or timeout",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-blocked",
+      "from": "code",
+      "to": "wrongspec",
+      "label": "blocked",
+      "variant": "security",
+      "role": "branch"
+    },
+    {
+      "id": "e-continue",
+      "from": "wrongspec",
+      "to": "code",
+      "label": "continue",
+      "variant": "dashed",
+      "role": "return"
+    },
+    {
+      "id": "e-change",
+      "from": "wrongspec",
+      "to": "spec",
+      "label": "change spec",
+      "variant": "dashed",
+      "role": "return"
+    },
+    {
+      "id": "e-checks",
+      "from": "code",
+      "to": "review",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-fix",
+      "from": "review",
+      "to": "code",
+      "label": "fix round",
+      "variant": "dashed",
+      "role": "return",
+      "fromSide": "top",
+      "toSide": "top"
+    },
+    {
+      "id": "e-pr",
+      "from": "review",
+      "to": "pr",
+      "label": "no blockers",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "When a person is needed",
+      "items": [
+        "Approve plan: always, for an epic",
+        "Approve spec: specApproval manual, or questions with open questions",
+        "Spec is wrong: the code agent reports a problem in the spec",
+        "Pull request: Request changes starts a PR round",
+        "Retry or Cancel: a task in failed or stopped"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "What runs with no person",
+      "items": [
+        "One story: the task continues as usual",
+        "Stories of an epic: storySpecApproval auto by default",
+        "Fix rounds up to maxFixRounds, then a draft PR",
+        "Merge of origin/base before each push"
+      ]
+    }
+  ]
+}

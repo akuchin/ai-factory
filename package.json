@@ -22,6 +22,8 @@
     "tunnel:down": "sh infra/ssh_tunnel.sh down",
     "tunnel:status": "sh infra/ssh_tunnel.sh status",
     "dev:dashboard": "pnpm --filter @ai-factory/dashboard dev",
+    "docs:dev": "pnpm --filter @ai-factory/docs-site dev",
+    "docs:build": "pnpm --filter @ai-factory/docs-site build",
     "sim:seed": "pnpm --filter @ai-factory/factory sim:seed",
     "build": "pnpm --filter @ai-factory/dashboard build",
     "typecheck": "pnpm -r typecheck",

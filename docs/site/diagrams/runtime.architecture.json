@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "AI Factory: where the work runs",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "public/arch/runtime.html",
+    "feedback_links": false
+  },
+  "layout": {
+    "mode": "grid",
+    "cols": 3,
+    "cellW": 240,
+    "cellH": 72,
+    "gapX": 170,
+    "gapY": 90
+  },
+  "components": [
+    {
+      "id": "person",
+      "type": "external",
+      "label": "Person",
+      "sublabel": "dashboard",
+      "row": 0,
+      "col": 0,
+      "size": [240, 60]
+    },
+    {
+      "id": "github",
+      "type": "external",
+      "label": "GitHub",
+      "sublabel": "main + with repos",
+      "row": 0,
+      "col": 1,
+      "size": [240, 60]
+    },
+    {
+      "id": "jira",
+      "type": "external",
+      "label": "Jira",
+      "sublabel": "optional tracker",
+      "row": 0,
+      "col": 2,
+      "size": [240, 60]
+    },
+    {
+      "id": "temporal",
+      "type": "backend",
+      "label": "Temporal server",
+      "sublabel": "workflow history, task queue",
+      "row": 1,
+      "col": 0,
+      "size": [240, 60]
+    },
+    {
+      "id": "factory",
+      "type": "backend",
+      "label": "Factory",
+      "sublabel": "Node.js: dashboard, Temporal worker",
+      "row": 1,
+      "col": 1,
+      "size": [240, 60]
+    },
+    {
+      "id": "mirrors",
+      "type": "database",
+      "label": "Git mirrors",
+      "sublabel": "bare repos",
+      "row": 1,
+      "col": 2,
+      "size": [240, 60]
+    },
+    {
+      "id": "pg",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "factory and Temporal data",
+      "row": 2,
+      "col": 0,
+      "size": [240, 60]
+    },
+    {
+      "id": "runner",
+      "type": "cloud",
+      "label": "Runner",
+      "sublabel": "local, ssh://, Azure VM",
+      "row": 2,
+      "col": 1,
+      "size": [240, 60]
+    },
+    {
+      "id": "model",
+      "type": "external",
+      "label": "Model API",
+      "sublabel": "Anthropic, Copilot",
+      "row": 3,
+      "col": 0,
+      "size": [240, 60]
+    },
+    {
+      "id": "container",
+      "type": "backend",
+      "label": "Agent container",
+      "sublabel": "Claude Code or Copilot CLI",
+      "tag": "no GitHub token",
+      "row": 3,
+      "col": 1,
+      "size": [240, 72]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Factory container",
+      "wraps": ["factory", "mirrors"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "c1",
+      "from": "person",
+      "to": "factory",
+      "label": "HTTP",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c2",
+      "from": "factory",
+      "to": "github",
+      "label": "poll, push, PR",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "c3",
+      "from": "factory",
+      "to": "jira",
+      "label": "poll, status",
+      "fromSide": "top",
+      "toSide": "left"
+    },
+    {
+      "id": "c10",
+      "from": "factory",
+      "to": "temporal",
+      "label": "gRPC: workflows, activities",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "c4",
+      "from": "factory",
+      "to": "pg",
+      "label": "SQL",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "c11",
+      "from": "temporal",
+      "to": "pg",
+      "label": "SQL"
+    },
+    {
+      "id": "c5",
+      "from": "factory",
+      "to": "mirrors",
+      "label": "git"
+    },
+    {
+      "id": "c6",
+      "from": "factory",
+      "to": "runner",
+      "label": "docker CLI",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c7",
+      "from": "runner",
+      "to": "container",
+      "label": "one per run",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c8",
+      "from": "mirrors",
+      "to": "container",
+      "label": "git bundle",
+      "variant": "dashed"
+    },
+    {
+      "id": "c9",
+      "from": "container",
+      "to": "model",
+      "label": "model calls",
+      "fromSide": "left",
+      "toSide": "right"
+    }
+  ]
+}

@@ -10,3 +10,4 @@ compose.override.yaml
 .DS_Store
 *.log
 factory-data*.tar
+docs/site/.vitepress/cache/

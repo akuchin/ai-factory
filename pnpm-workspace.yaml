@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - docs/site
 allowBuilds:
   esbuild: true
   "@swc/core": true

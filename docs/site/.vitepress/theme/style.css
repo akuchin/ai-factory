@@ -1,0 +1,212 @@
+:root {
+  --vp-font-family-base: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+  --af-font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", ui-sans-serif, sans-serif;
+
+  --vp-c-brand-1: #3451d1;
+  --vp-c-brand-2: #22379e;
+  --vp-c-brand-3: #3b5bdb;
+  --vp-c-brand-soft: rgba(52, 81, 209, 0.1);
+  --vp-button-brand-text: #fff;
+
+  --vp-c-text-1: #151823;
+  --vp-c-text-2: #3a4050;
+  --vp-c-text-3: #565d6e;
+  --vp-c-bg: #fff;
+  --vp-c-bg-alt: #f4f5f8;
+  --vp-c-bg-soft: #f4f5f8;
+  --vp-c-divider: #d5d8e0;
+  --vp-c-border: #b9becb;
+  --vp-c-gutter: #e3e6ee;
+
+  --vp-home-hero-name-color: var(--vp-c-text-1);
+  --vp-nav-logo-height: 28px;
+
+  --af-grid: #e3e6ee;
+  --af-person-soft: #eff4ff;
+  --hitl: #2563eb;
+}
+
+.dark {
+  --vp-c-brand-1: #91a7ff;
+  --vp-c-brand-2: #b4c3ff;
+  --vp-c-brand-3: #3b5bdb;
+  --vp-c-brand-soft: rgba(145, 167, 255, 0.14);
+  --vp-button-brand-text: #0e1018;
+
+  --vp-c-text-1: #e7e9f0;
+  --vp-c-text-2: #b8bdcc;
+  --vp-c-text-3: #9aa0b2;
+  --vp-c-bg: #0e1018;
+  --vp-c-bg-alt: #151823;
+  --vp-c-bg-soft: #151823;
+  --vp-c-divider: #262a38;
+  --vp-c-border: #3a4050;
+  --vp-c-gutter: #0e1018;
+
+  --af-grid: #1c2030;
+  --af-person-soft: rgba(122, 162, 255, 0.14);
+  --hitl: #7aa2ff;
+}
+
+.VPNavBarTitle .title {
+  font-family: var(--af-font-display);
+  font-weight: 700;
+  font-size: 20px;
+  gap: 10px;
+}
+
+.vp-doc h1,
+.vp-doc h2,
+.vp-doc h3 {
+  font-family: var(--af-font-display);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.vp-doc h1 {
+  font-size: 44px;
+  line-height: 1.05;
+}
+
+.vp-doc h2 {
+  font-size: 28px;
+  border-top: 1px solid var(--vp-c-text-1);
+}
+
+.vp-doc table {
+  font-size: 15px;
+}
+
+.vp-doc th {
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--vp-c-text-3);
+}
+
+.VPSidebarItem.level-0 > .item > .text,
+.VPSidebar .group .title .text {
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vp-c-text-3);
+}
+
+.VPSidebarItem.is-active > .item {
+  box-shadow: inset 2px 0 0 var(--vp-c-brand-1);
+  padding-left: 10px;
+  margin-left: -12px;
+}
+
+.arch-diagram {
+  margin: 24px 0;
+  padding: 0;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  overflow: hidden;
+  background-color: var(--vp-c-bg-alt);
+  background-image:
+    linear-gradient(var(--af-grid) 1px, transparent 1px), linear-gradient(90deg, var(--af-grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.arch-diagram > a {
+  display: block;
+  padding: 12px;
+}
+
+.arch-diagram img {
+  width: 100%;
+  height: auto;
+}
+
+.arch-diagram figcaption {
+  margin: 0;
+  padding: 8px 14px;
+  border-top: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+  text-align: right;
+}
+
+.only-dark,
+.dark .only-light {
+  display: none;
+}
+
+.dark .only-dark {
+  display: block;
+}
+
+.hitl {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--af-person-soft);
+  color: var(--hitl);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mermaid-diagram {
+  margin: 24px 0;
+  padding: 20px;
+  overflow-x: auto;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  background: var(--vp-c-bg);
+  text-align: center;
+  font-family: var(--vp-font-family-base);
+  font-size: 15px;
+}
+
+.mermaid-diagram:empty {
+  min-height: 120px;
+  background: var(--vp-c-bg-alt);
+}
+
+.mermaid-diagram svg {
+  height: auto;
+}
+
+.mermaid-diagram.is-wide {
+  cursor: zoom-in;
+}
+
+.mermaid-diagram.is-expanded {
+  cursor: zoom-out;
+  text-align: left;
+}
+
+.mermaid-diagram.is-expanded svg {
+  /* biome-ignore lint/complexity/noImportantStyles: Mermaid writes max-width in the style attribute of the SVG. */
+  max-width: none !important;
+}
+
+.vp-doc .mermaid-diagram p,
+.vp-doc .mermaid-diagram span {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.mermaid-diagram.is-error {
+  white-space: pre;
+  text-align: left;
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+  color: var(--vp-c-text-2);
+}
+
+.mermaid-sandbox {
+  position: absolute;
+  top: 0;
+  left: -100000px;
+  width: 8000px;
+  font-family: var(--vp-font-family-base);
+  font-size: 15px;
+  visibility: hidden;
+}

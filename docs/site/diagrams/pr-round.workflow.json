@@ -1,0 +1,148 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "AI Factory: PR round",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "public/arch/pr-round.html",
+    "feedback_links": false,
+    "legend": {
+      "entries": {
+        "external": {
+          "label": "Tracker and GitHub"
+        },
+        "backend": {
+          "label": "Agent run in a container"
+        },
+        "security": {
+          "label": "Person decides (HITL)"
+        },
+        "messagebus": {
+          "label": "Factory"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "person",
+      "label": "Person (HITL)"
+    },
+    {
+      "id": "agent",
+      "label": "Agents"
+    },
+    {
+      "id": "gh",
+      "label": "GitHub"
+    }
+  ],
+  "mainPath": ["req", "triage", "code", "review", "push"],
+  "nodes": [
+    {
+      "id": "req",
+      "lane": "person",
+      "col": 0,
+      "type": "security",
+      "label": "Request changes",
+      "sublabel": "review on the PR",
+      "icon": "person"
+    },
+    {
+      "id": "triage",
+      "lane": "agent",
+      "col": 1,
+      "type": "backend",
+      "label": "Triage",
+      "sublabel": "kind of each remark"
+    },
+    {
+      "id": "spec",
+      "lane": "agent",
+      "col": 2,
+      "type": "backend",
+      "label": "New spec",
+      "sublabel": "specApproval applies"
+    },
+    {
+      "id": "code",
+      "lane": "agent",
+      "col": 3,
+      "type": "backend",
+      "label": "Code"
+    },
+    {
+      "id": "review",
+      "lane": "agent",
+      "col": 4,
+      "type": "backend",
+      "label": "Review + QA"
+    },
+    {
+      "id": "reply",
+      "lane": "gh",
+      "col": 2,
+      "type": "external",
+      "label": "Replies",
+      "sublabel": "in the threads"
+    },
+    {
+      "id": "push",
+      "lane": "gh",
+      "col": 5,
+      "type": "external",
+      "label": "Push",
+      "sublabel": "same PR + replies"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "req",
+      "to": "triage",
+      "variant": "security"
+    },
+    {
+      "id": "e2",
+      "from": "triage",
+      "to": "spec",
+      "label": "spec",
+      "variant": "default"
+    },
+    {
+      "id": "e3",
+      "from": "spec",
+      "to": "code",
+      "variant": "default"
+    },
+    {
+      "id": "e4",
+      "from": "triage",
+      "to": "code",
+      "label": "code or test",
+      "variant": "emphasis",
+      "role": "branch"
+    },
+    {
+      "id": "e5",
+      "from": "triage",
+      "to": "reply",
+      "label": "no change",
+      "variant": "dashed"
+    },
+    {
+      "id": "e6",
+      "from": "code",
+      "to": "review",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e7",
+      "from": "review",
+      "to": "push",
+      "label": "no blockers",
+      "variant": "emphasis"
+    }
+  ]
+}
