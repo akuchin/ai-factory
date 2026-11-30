@@ -185,7 +185,7 @@ describe('commitSpec and openPullRequest', () => {
     expect(calls.upsertPullRequest).toHaveLength(1);
     expect(calls.upsertPullRequest[0]).toMatchObject({ head: 'factory/1', base: 'main', draft: true });
     expect(calls.upsertPullRequest[0]!.body).toContain('Add the approved spec v1 for #1');
-    expect(e.prs).toEqual([{ number: 7, url: 'https://github.com/test/demo/pull/7' }]);
+    expect(e.prs).toEqual([{ number: 7, url: 'https://github.com/test/demo/pull/7', prRepo: null }]);
     expect(calls.setStatusLabel[0]![2]).toBe(TASK_STATE_INFO.pr_ready.label);
     expect(calls.comment).toHaveLength(1);
     expect(calls.comment[0]![2]).toContain('https://github.com/test/demo/pull/7');
@@ -325,7 +325,7 @@ describe('PRs in more than one repository', () => {
     expect(calls.upsertPullRequest[1]!.body).toContain('## Related pull requests');
     expect(calls.upsertPullRequest[1]!.body).toContain('test/extra#7: https://github.com/test/extra/pull/7');
     expect(env.repoPrs).toEqual([{ repo: 'test/extra', number: 7, url: 'https://github.com/test/extra/pull/7' }]);
-    expect(env.prs).toEqual([{ number: 8, url: 'https://github.com/test/demo/pull/8' }]);
+    expect(env.prs).toEqual([{ number: 8, url: 'https://github.com/test/demo/pull/8', prRepo: null }]);
     expect(r.note).toMatch(/^PR test\/demo#8, test\/extra#7\./);
     expect(git(env.origins.get('test/extra')!, 'rev-parse', 'refs/heads/factory/1').trim()).toBe(
       env.taskRepos[0]!.headSha,
@@ -366,6 +366,149 @@ describe('PRs in more than one repository', () => {
     expect(body).toContain('in each changed repository');
     expect(body).toContain('- test/demo: https://github.com/test/demo/pull/8');
     expect(body).toContain('- test/extra: https://github.com/test/extra/pull/7');
+  });
+});
+
+describe('a lead PR in a with repository', () => {
+  let env: Env | null = null;
+  afterEach(() => env?.cleanup());
+  const MAIN = 'test/demo';
+  const BASE = 'refs/remotes/origin/main';
+  const author = { name: 'Test', email: 'test@example.com' };
+  const settings = (repo: string) => ({
+    repo,
+    auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' },
+    label: 'factory',
+  });
+
+  const changed = async (e: Env, repo: string) => {
+    await e.mirror.fetch(settings(repo));
+    const head = await e.mirror.commitFile(repo, {
+      branch: 'factory/1',
+      baseRef: BASE,
+      path: 'extra.txt',
+      content: 'extra\n',
+      message: `Change ${repo}`,
+      author,
+    });
+    e.taskRepos.push({ repo, branch: 'factory/1', headSha: head, prNumber: null, prUrl: null });
+  };
+
+  const emptyMainBranch = async (e: Env) => {
+    await e.mirror.fetch(settings(MAIN));
+    git(e.mirrorPath, 'branch', 'factory/1', BASE);
+    e.task.branch = 'factory/1';
+  };
+
+  const setup = async (withRepos: string[], o: { created?: boolean } = {}) => {
+    const { github, calls } = recordingGitHub(o);
+    env = await activityEnv({
+      agents: { 'git-edit': new GitEditAgent({}) },
+      pipeline: defaultPipeline('git-edit'),
+      withRepos,
+      github,
+    });
+    await emptyMainBranch(env);
+    return { e: env, calls };
+  };
+
+  it('R1, R3: opens no main PR, makes the with PR the lead PR, and goes to pr_ready', async () => {
+    const { e, calls } = await setup(['test/extra']);
+    await changed(e, 'test/extra');
+    const r = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(calls.upsertPullRequest.map((p) => p.repo)).toEqual(['test/extra']);
+    expect(git(e.origin, 'branch', '--list', 'factory/1').trim()).toBe('');
+    expect(e.prs).toEqual([{ number: 7, url: 'https://github.com/test/extra/pull/7', prRepo: 'test/extra' }]);
+    expect(r.note).toMatch(/^PR test\/extra#7\./);
+    expect(calls.setStatusLabel.map((a) => a[2])).toEqual([TASK_STATE_INFO.pr_ready.label]);
+  });
+
+  it('R4, R5: the lead body closes the issue and the other with PR is opened first', async () => {
+    const { e, calls } = await setup(['test/extra', 'test/more']);
+    await changed(e, 'test/extra');
+    await changed(e, 'test/more');
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(calls.upsertPullRequest.map((p) => p.repo)).toEqual(['test/more', 'test/extra']);
+    const [other, lead] = calls.upsertPullRequest;
+    expect(other!.body).toContain('Part of test/demo#1.');
+    expect(other!.body).not.toContain('closes the issue');
+    expect(lead!.body).toContain('Closes test/demo#1.');
+    expect(lead!.body).not.toContain('Part of');
+    expect(lead!.body).toContain('test/more#7: https://github.com/test/more/pull/7');
+    expect(e.prs.at(-1)).toMatchObject({ number: 8, prRepo: 'test/extra' });
+  });
+
+  it('R2: a main PR with commits stays the lead PR', async () => {
+    const { e, calls } = await setup(['test/extra']);
+    await changed(e, 'test/extra');
+    git(e.mirrorPath, 'update-ref', '-d', 'refs/heads/factory/1');
+    e.specs.push({ version: 1, content: '# Spec', mermaidErrors: [] });
+    await e.activities.commitSpec({ taskId: 1, version: 1 });
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(calls.upsertPullRequest.map((p) => p.repo)).toEqual(['test/extra', MAIN]);
+    expect(calls.upsertPullRequest[0]!.body).toContain('The PR of the main repository closes the issue.');
+    expect(e.prs.at(-1)).toMatchObject({ prRepo: null });
+  });
+
+  it('R10, R11: a PR round answers in the lead PR repository', async () => {
+    const { e, calls } = await setup(['test/extra'], { created: false });
+    await changed(e, 'test/extra');
+    e.task.prNumber = 7;
+    e.task.prRepo = 'test/extra';
+    e.prReviews.push({
+      id: 50,
+      prRound: 1,
+      author: 'alice',
+      body: 'Please fix',
+      url: null,
+      submittedAt: null,
+      kind: null,
+      kindReason: null,
+      reply: null,
+      comments: [
+        {
+          id: 101,
+          path: 'a.ts',
+          line: 1,
+          author: 'alice',
+          body: 'x',
+          earlier: false,
+          reply: 'Done.',
+          repliedAt: null,
+          kind: null,
+          kindReason: null,
+        },
+      ],
+    });
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [], prRound: 1 });
+    const repoOfCall = (c: unknown[]) => (c[0] as { repo: string }).repo;
+    expect(calls.pullRequestEnd.map((c) => [repoOfCall(c), c[1]])).toEqual([['test/extra', 7]]);
+    expect(calls.replyToReviewComment.map((c) => [repoOfCall(c), c[1], c[2]])).toEqual([['test/extra', 7, 101]]);
+    expect(calls.comment.map((c) => [repoOfCall(c), c[1]])).toEqual([['test/extra', 7]]);
+    expect(calls.requestReviewers.map((c) => [repoOfCall(c), c[1]])).toEqual([['test/extra', 7]]);
+  });
+
+  it('R13: mergeStory checks a with lead PR one time and does not check the main repository', async () => {
+    const { e, calls } = await setup(['test/extra']);
+    await changed(e, 'test/extra');
+    e.taskRepos[0]!.prNumber = 7;
+    e.task.prNumber = 7;
+    e.task.prRepo = 'test/extra';
+    e.task.baseBranch = null;
+    await e.activities.mergeStory({ taskId: 1 }).catch(() => undefined);
+    const ends = calls.pullRequestEnd.map((c) => [(c[0] as { repo: string }).repo, c[1]]);
+    expect(ends).toEqual([['test/extra', 7]]);
+  });
+
+  it('R12: the conflict round does not comment on the main repository', async () => {
+    const { e, calls } = await setup(['test/extra']);
+    e.task.prNumber = 7;
+    e.task.prRepo = 'test/extra';
+    await e.activities.finishConflictRound({
+      taskId: 1,
+      repos: [{ repo: MAIN, baseBranch: 'main', baseSha: 'abcdef1234567890', conflictFiles: [] }],
+    });
+    expect(calls.comment).toEqual([]);
   });
 });
 

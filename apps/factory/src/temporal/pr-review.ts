@@ -1,7 +1,7 @@
 import { type PrRouteOverride, routeOverride } from '@ai-factory/shared';
 import type { PrReviewInput, PrRoundSync, PrTestCase } from '../domain/pr';
 import { log } from '../util';
-import { type Deps, repoOf, requireTask } from './deps';
+import { type Deps, leadRepoOf, requireTask } from './deps';
 import type { SyncTaskResult } from './sync';
 
 export const UNKNOWN_AUTHOR = 'unknown';
@@ -17,7 +17,7 @@ export async function startPrRound(
   input: { taskId: number; prRound: number; reviewIds: number[] },
 ): Promise<{ reviewers: string[]; comments: number; override: PrRouteOverride | null; conflictMark: boolean }> {
   const task = await requireTask(store, input.taskId);
-  const round = await pullRequests.round(repoOf(config, task.repo), task, input.reviewIds);
+  const round = await pullRequests.round(leadRepoOf(config, task), task, input.reviewIds);
   const known = new Set(round.reviews.map((r) => r.id));
   for (const id of input.reviewIds) {
     if (!known.has(id)) round.reviews.push({ id, author: UNKNOWN_AUTHOR, body: '', url: null, submittedAt: null });

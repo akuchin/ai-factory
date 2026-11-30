@@ -295,3 +295,17 @@ describe('Store public methods', () => {
     expect(typeof Store.connect).toBe('function');
   });
 });
+
+describe('Store lead PR repository', () => {
+  it('setTaskPr writes pr_repo and listFollowedPrs reads it', async () => {
+    const w = fake();
+    await w.store.setTaskPr(1, 7, 'https://github.com/o/x/pull/7', 'o/x');
+    expect(w.calls[0]?.text).toContain('pr_repo = $4');
+    expect(w.calls[0]?.values).toEqual([1, 7, 'https://github.com/o/x/pull/7', 'o/x']);
+    const plain = fake();
+    await plain.store.setTaskPr(1, 7, 'u');
+    expect(plain.calls[0]?.values?.[3]).toBeNull();
+    const r = fake({ rows: [{ id: 1, pr_number: 7, pr_repo: 'o/x', state: 'pr_ready', workflow_id: 'w' }] });
+    expect((await r.store.listFollowedPrs('o/a'))[0]).toMatchObject({ prNumber: 7, prRepo: 'o/x' });
+  });
+});

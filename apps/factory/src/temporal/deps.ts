@@ -10,6 +10,7 @@ import {
 } from '@ai-factory/shared';
 import type { Agent } from '../agent/types';
 import { type Config, pipelineLayers } from '../config';
+import type { RepoSettings } from '../github/github';
 import type { Store } from '../db/store';
 import { mergePipeline, specPathFor } from '../pipeline/load';
 import type { Task } from '../domain/task';
@@ -121,6 +122,18 @@ export function repoOf(config: Config, repo: string) {
   if (!r) throw ApplicationFailure.nonRetryable(`The repository ${repo} is not in factory.yaml.`);
   return r;
 }
+
+export function leadSettings(main: ReturnType<typeof repoOf>, prRepo: string | null): RepoSettings {
+  if (prRepo === null || prRepo === main.repo) return main;
+  const w = main.with.find((x) => x.repo === prRepo);
+  return { repo: prRepo, auth: w?.auth ?? main.auth, label: main.label, authors: main.authors };
+}
+
+export const leadIsMain = (task: Pick<Task, 'repo' | 'prRepo'>): boolean =>
+  task.prRepo === null || task.prRepo === task.repo;
+
+export const leadRepoOf = (config: Config, task: Pick<Task, 'repo' | 'prRepo'>): RepoSettings =>
+  leadSettings(repoOf(config, task.repo), task.prRepo);
 
 export const taskTracker = (tracker: Tracker, task: Task): Tracker =>
   typeof task.githubWrite === 'boolean' ? tracker.withWrite(task.githubWrite) : tracker;

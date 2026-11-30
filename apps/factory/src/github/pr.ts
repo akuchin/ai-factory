@@ -29,6 +29,8 @@ export const closesLine = (i: PrIssue) =>
 interface PrBodyInput {
   issue: PrIssue;
   partOf?: string;
+  closes?: string;
+  mainCloses?: boolean;
   story?: { key: string; epicUrl: string };
   related?: { repo: string; number: number; url: string }[];
   taskUrl: string;
@@ -162,6 +164,12 @@ const APPROVAL_TEXT: Record<SpecApprovalKind, string> = {
 
 const escapeMarkdown = (text: string): string => text.replace(/\s+/g, ' ').replace(/[`*_[\]<>\\]/g, '\\$&');
 
+function openingLine(p: PrBodyInput): string {
+  if (p.closes && p.issue.tracker !== 'jira') return `Closes ${p.closes}.`;
+  if (p.closes || !p.partOf) return closesLine(p.issue);
+  return `Part of ${p.partOf}.${p.mainCloses ? ' The PR of the main repository closes the issue.' : ''}`;
+}
+
 export function prBody(p: PrBodyInput): string {
   const blocking = p.findings.filter((f) => f.severity === 'blocking');
   const notes = p.findings.filter((f) => f.severity !== 'blocking');
@@ -173,7 +181,7 @@ export function prBody(p: PrBodyInput): string {
         `Epic page: ${p.story.epicUrl}`,
     );
   } else {
-    parts.push(p.partOf ? `Part of ${p.partOf}. The PR of the main repository closes the issue.` : closesLine(p.issue));
+    parts.push(openingLine(p));
   }
   parts.push(`Task page: ${p.taskUrl}`);
   if (p.draft) {

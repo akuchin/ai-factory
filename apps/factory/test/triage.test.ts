@@ -159,7 +159,7 @@ describe('the triage step', () => {
   it('R3: startPrRound returns the conflict mark of the task', async () => {
     const mark = async (prConflictBase: string | null) => {
       const store = {
-        getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prConflictBase }),
+        getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prRepo: null, prConflictBase }),
         lastIssueBody: async () => 'sim:prreply',
         startPrRound: async () => undefined,
       };

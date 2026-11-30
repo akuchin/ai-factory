@@ -5,7 +5,19 @@ import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
 import { prTitle, type Task } from '../domain/task';
-import { baseOf, commitsSpec, type Deps, forTask, repoOf, requireTask, taskSettings, taskUrl } from './deps';
+import {
+  baseOf,
+  commitsSpec,
+  type Deps,
+  forTask,
+  leadIsMain,
+  leadRepoOf,
+  leadSettings,
+  repoOf,
+  requireTask,
+  taskSettings,
+  taskUrl,
+} from './deps';
 import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from './status';
 import type { SyncRepo } from './sync';
@@ -97,9 +109,10 @@ export async function answerReviews(
   task: Task,
   pr: number,
   p: { prRound: number; draft: boolean; summaries: string[] },
+  leadRepo?: RepoSettings,
 ): Promise<void> {
   const { config, store, codeHost } = forTask(allDeps, task);
-  const repo = repoOf(config, task.repo);
+  const repo = leadRepo ?? leadRepoOf(config, task);
   const round = (await store.listPrReviews(task.id)).filter((r) => r.prRound === p.prRound);
   const reviews = round.filter((r) => r.author !== UNKNOWN_AUTHOR);
   const reviewers = [...new Set(reviews.map((r) => r.author))];
@@ -163,8 +176,7 @@ export async function answerPrRound(
     await publishStatus(deps, input.taskId, 'pr_ready');
     return { note };
   }
-  const repo = repoOf(config, task.repo);
-  const end = await codeHost.pullRequestEnd(repo, task.prNumber);
+  const end = await codeHost.pullRequestEnd(leadRepoOf(config, task), task.prNumber);
   if (!end.open) {
     await store.setPrEnd(task.id, end);
     const ended = end.mergedAt ? 'merged' : 'closed';
@@ -241,7 +253,7 @@ export async function openPullRequest(
 
   const repo = repoOf(config, task.repo);
   if (prRound > 0 && task.prNumber !== null) {
-    const end = await codeHost.pullRequestEnd(repo, task.prNumber);
+    const end = await codeHost.pullRequestEnd(leadRepoOf(config, task), task.prNumber);
     if (!end.open) {
       await store.setPrEnd(task.id, end);
       const ended = end.mergedAt ? 'merged' : 'closed';
@@ -306,43 +318,58 @@ export async function openPullRequest(
     return { note: conflict, conflict };
   }
 
+  const evidence = prEvidence(runs);
+  const mainChanged = mainTarget !== null && task.branch !== null && mainTarget.commits.length > 0;
+  const withChanged = withTargets.filter((t) => t.commits.length && t.key !== null);
+  const leadWith = mainChanged ? null : (withChanged[0] ?? null);
   const opened: { repo: string; number: number; url: string; created: boolean }[] = [];
-  for (const t of withTargets) {
-    if (!t.commits.length || t.key === null) continue;
+  const openWith = async (t: Prepared, extra: Partial<Parameters<typeof prBody>[0]>) => {
     const pr = await pushAndUpsert(deps, task.id, t, branch, {
       title: prTitle(task),
       draft: input.draft,
-      body: (commits) => prBody({ ...common, partOf: issueLabel(task), findings: [], commits }),
+      body: (commits) => prBody({ ...common, partOf: issueLabel(task), findings: [], commits, ...extra }),
     });
-    await store.setTaskRepoPr(task.id, t.key, pr.number, pr.url);
-    opened.push({ repo: t.key, ...pr });
+    await store.setTaskRepoPr(task.id, t.key ?? '', pr.number, pr.url);
+    return { repo: t.key ?? '', ...pr };
+  };
+  for (const t of withChanged) {
+    if (t === leadWith) continue;
+    opened.push(await openWith(t, { mainCloses: mainChanged }));
   }
-
-  const evidence = prEvidence(runs);
   const related = opened.map((o) => ({ repo: o.repo, number: o.number, url: o.url }));
-  const main =
-    mainTarget && task.branch
-      ? await pushAndUpsert(deps, task.id, mainTarget, task.branch, {
-          title: prTitle(task),
-          draft: input.draft,
-          body: (commits) => prBody({ ...common, findings: input.findings, commits, evidence, related }),
-        })
-      : null;
-  const first = main ?? opened[0];
-  if (!first) {
+  let main: { number: number; url: string; created: boolean } | null = null;
+  let lead: { repo: string; number: number; url: string; created: boolean } | undefined;
+  if (mainChanged && mainTarget && task.branch) {
+    main = await pushAndUpsert(deps, task.id, mainTarget, task.branch, {
+      title: prTitle(task),
+      draft: input.draft,
+      body: (commits) => prBody({ ...common, findings: input.findings, commits, evidence, related }),
+    });
+    lead = { repo: task.repo, ...main };
+  } else if (leadWith) {
+    lead = await openWith(leadWith, {
+      closes: issueLabel(task),
+      findings: input.findings,
+      evidence,
+      related,
+    });
+    opened.push(lead);
+  }
+  if (!lead) {
     const note = 'No PR: the task branches have no new commits.';
     log('pr', `task ${task.id}: ${note}`);
     await publishStatus(deps, input.taskId, 'pr_ready');
     return { note };
   }
-  await store.setTaskPr(task.id, first.number, first.url);
+  const leadRepo = leadSettings(repo, lead.repo === task.repo ? null : lead.repo);
+  await store.setTaskPr(task.id, lead.number, lead.url, lead.repo === task.repo ? null : lead.repo);
   const all = [...(main ? [{ repo: task.repo, ...main }] : []), ...opened];
   await announcePullRequests(deps, task, all, input.draft);
   if (prRound > 0) {
     const summaries = runs
       .filter((r) => r.role === 'code' && r.step !== SYNC_STEP && r.state === 'succeeded' && r.prRound === prRound)
       .map((r) => r.summary ?? '');
-    await answerReviews(deps, task, first.number, { prRound, draft: input.draft, summaries });
+    await answerReviews(deps, task, lead.number, { prRound, draft: input.draft, summaries }, leadRepo);
   }
   const prs = all.map((x) => `${x.repo}#${x.number}`).join(', ');
   const open = input.draft ? blocking : 0;
@@ -374,9 +401,9 @@ export async function finishConflictRound(allDeps: Deps, input: { taskId: number
     let pr: number | null = null;
     if (r.repo === task.repo) {
       settings = main;
-      pr = task.prNumber;
+      pr = leadIsMain(task) ? task.prNumber : null;
     } else if (w) {
-      settings = { repo: w.repo, auth: w.auth, label: main.label, authors: main.authors };
+      settings = leadSettings(main, w.repo);
       pr = withRepos.find((x) => x.repo === r.repo)?.prNumber ?? null;
     }
     if (!codeHost.write || !settings || pr === null) {

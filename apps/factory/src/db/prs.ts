@@ -65,12 +65,11 @@ export class PrRepository {
     }));
   }
 
-  async setTaskPr(taskId: number, prNumber: number, prUrl: string): Promise<void> {
-    await this.pool.query('update tasks set pr_number = $2, pr_url = $3, updated_at = now() where id = $1', [
-      taskId,
-      prNumber,
-      prUrl,
-    ]);
+  async setTaskPr(taskId: number, prNumber: number, prUrl: string, prRepo: string | null = null): Promise<void> {
+    await this.pool.query(
+      'update tasks set pr_number = $2, pr_url = $3, pr_repo = $4, updated_at = now() where id = $1',
+      [taskId, prNumber, prUrl, prRepo],
+    );
     await this.changes.notify('tasks');
   }
 
@@ -78,13 +77,14 @@ export class PrRepository {
     const { rows } = await this.pool.query<{
       id: number;
       pr_number: number | null;
+      pr_repo: string | null;
       state: TaskState;
       workflow_id: string;
       pr_review_id: number | null;
       pr_conflict_base: string | null;
       base_branch: string | null;
     }>(
-      `select id, pr_number, state, workflow_id, pr_review_id, pr_conflict_base, base_branch from tasks
+      `select id, pr_number, pr_repo, state, workflow_id, pr_review_id, pr_conflict_base, base_branch from tasks
        where repo = $1 and state = any($2)
          and (pr_closed_at is null
            or (state = 'pr_closed'
@@ -95,6 +95,7 @@ export class PrRepository {
     return rows.map((r) => ({
       taskId: r.id,
       prNumber: r.pr_number,
+      prRepo: r.pr_repo,
       state: r.state,
       workflowId: r.workflow_id,
       prReviewId: r.pr_review_id,
