@@ -10,6 +10,26 @@ DOCS_BASE=/docs/ pnpm docs:build    # for a site under /docs/ behind a proxy
 
 The pages in `guide/`, `reference/`, and `architecture/details.md` include the files of `docs/` and the root `README.md`. Edit those files, not the pages.
 
+## Image
+
+The workflow `.github/workflows/docs.yml` pushes the image `ghcr.io/akuchin/ai-factory/docs` on each change of the documents in `master`. The image is nginx with the site on port 80. To start it with the factory, add a service to `compose.override.yaml`:
+
+```yaml
+services:
+  docs:
+    image: ghcr.io/akuchin/ai-factory/docs:latest
+    ports:
+      - "127.0.0.1:8081:80"
+    restart: unless-stopped
+```
+
+To build the image on this computer:
+
+```bash
+pnpm docs:build
+docker build -t ai-factory-docs docs/site
+```
+
 ## Diagrams
 
 The diagrams use [Archify](https://github.com/tt-a1i/archify).
