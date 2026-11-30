@@ -13,7 +13,7 @@ import { type FollowedPr, workflowIdFor } from './domain/task';
 import type { Tracker } from './tracker/tracker';
 import { type PullRequestEnd, TRUSTED_ASSOCIATIONS, trustedAuthor } from './github/github';
 import type { PullRequestSource } from './github/pr-source';
-import { taskUrl } from './temporal/deps';
+import { leadSettings, taskUrl } from './temporal/deps';
 import { publishStatus } from './temporal/status';
 import { type PrEvent, cancelSignal, prEventSignal, resolveConflictSignal } from './temporal/signals';
 import { taskWorkflow } from './temporal/workflows';
@@ -231,15 +231,22 @@ export class Poller {
         if (found.end)
           await this.store.setPrEnd(pr.taskId, { mergedAt: found.end.mergedAt, closedAt: found.end.closedAt });
         if (found.event.kind !== 'review')
-          log('poller', `${repo.repo}: PR #${pr.prNumber} of task ${pr.taskId}: ${found.event.kind}`);
+          log(
+            'poller',
+            `${leadSettings(repo, pr.prRepo).repo}: PR #${pr.prNumber} of task ${pr.taskId}: ${found.event.kind}`,
+          );
       } catch (err) {
-        log('poller', `${repo.repo}: PR #${pr.prNumber ?? 'simulated'} of task ${pr.taskId}: ${errorMessage(err)}`);
+        log(
+          'poller',
+          `${leadSettings(repo, pr.prRepo).repo}: PR #${pr.prNumber ?? 'simulated'} of task ${pr.taskId}: ${errorMessage(err)}`,
+        );
       }
     }
   }
 
   private async prEvent(repo: Config['repositories'][number], pr: FollowedPr): Promise<FoundPrEvent | null> {
-    const watched = await this.pullRequests.watch(repo, pr);
+    const lead = leadSettings(repo, pr.prRepo);
+    const watched = await this.pullRequests.watch(lead, pr);
     if (!watched) return null;
     const { end } = watched;
     if (end.mergedAt) return { event: { kind: 'merged' }, end };
@@ -249,13 +256,13 @@ export class Poller {
     const fresh = (await watched.reviews()).filter(
       (r) => r.state === 'CHANGES_REQUESTED' && r.id > (pr.prReviewId ?? 0),
     );
-    const accepted = (r: { association: string }) => trustedAuthor(repo.authors, r.association, undefined);
+    const accepted = (r: { association: string }) => trustedAuthor(lead.authors, r.association, undefined);
     for (const r of fresh) {
       if (accepted(r) || this.untrusted.has(r.id)) continue;
       this.untrusted.add(r.id);
       log(
         'poller',
-        `${repo.repo}: PR #${pr.prNumber}: the factory ignores the review of ${r.author} (${r.association}). ` +
+        `${lead.repo}: PR #${pr.prNumber}: the factory ignores the review of ${r.author} (${r.association}). ` +
           `It takes only ${TRUSTED_ASSOCIATIONS.join(', ')}.`,
       );
     }

@@ -81,6 +81,7 @@ export interface Task {
   headSha: string | null;
   prNumber: number | null;
   prUrl: string | null;
+  prRepo: string | null;
   withPrs: WithPrDto[];
   statusLabel: string | null;
   labeledAt: Date | null;
@@ -97,6 +98,7 @@ export interface Task {
 export interface FollowedPr {
   taskId: number;
   prNumber: number | null;
+  prRepo: string | null;
   state: TaskState;
   workflowId: string;
   prReviewId: number | null;

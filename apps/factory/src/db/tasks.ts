@@ -69,6 +69,7 @@ export interface TaskRow {
   head_sha: string | null;
   pr_number: number | null;
   pr_url: string | null;
+  pr_repo: string | null;
   status_label: string | null;
   labeled_at: Date | null;
   pr_merged_at: Date | null;
@@ -131,6 +132,7 @@ export function toTask(r: TaskRow): Task {
     headSha: r.head_sha,
     prNumber: r.pr_number,
     prUrl: r.pr_url,
+    prRepo: r.pr_repo,
     withPrs: r.with_prs ?? [],
     statusLabel: r.status_label,
     labeledAt: r.labeled_at,

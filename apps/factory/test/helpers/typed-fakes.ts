@@ -77,6 +77,7 @@ export function taskRow(o: Partial<Task> = {}): Task {
     headSha: null,
     prNumber: null,
     prUrl: null,
+    prRepo: null,
     withPrs: [],
     statusLabel: null,
     labeledAt: null,

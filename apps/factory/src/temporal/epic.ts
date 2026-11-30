@@ -22,7 +22,19 @@ import { fixStory, fixStoryKey, isFollowUpStory, mergeDefaultText, syncStory } f
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { errorMessage, log } from '../util';
-import { type Deps, commitsSpec, forTask, repoOf, requireTask, taskSettings, taskSpecPath, taskUrl } from './deps';
+import {
+  type Deps,
+  commitsSpec,
+  forTask,
+  leadIsMain,
+  leadRepoOf,
+  leadSettings,
+  repoOf,
+  requireTask,
+  taskSettings,
+  taskSpecPath,
+  taskUrl,
+} from './deps';
 import { answerReviews } from './pull-request';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 import { publishStatus } from './status';
@@ -240,11 +252,9 @@ export async function mergeStory(allDeps: Deps, input: { taskId: number }): Prom
   const prs = [
     ...(await store.listTaskRepos(task.id)).flatMap((r) => {
       const w = repo.with.find((x) => x.repo === r.repo);
-      return w && r.prNumber !== null
-        ? [{ settings: { repo: w.repo, auth: w.auth, label: repo.label, authors: repo.authors }, number: r.prNumber }]
-        : [];
+      return w && r.prNumber !== null ? [{ settings: leadSettings(repo, w.repo), number: r.prNumber }] : [];
     }),
-    ...(task.prNumber !== null ? [{ settings: repo as RepoSettings, number: task.prNumber }] : []),
+    ...(task.prNumber !== null && leadIsMain(task) ? [{ settings: repo as RepoSettings, number: task.prNumber }] : []),
   ];
   if (!codeHost.write || !prs.length) {
     await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
@@ -422,7 +432,7 @@ export async function openEpicPr(
   }
   const repo = repoOf(config, task.repo);
   if (input.prRound > 0 && task.prNumber !== null) {
-    const end = await codeHost.pullRequestEnd(repo, task.prNumber);
+    const end = await codeHost.pullRequestEnd(leadRepoOf(config, task), task.prNumber);
     if (!end.open) {
       await store.setPrEnd(task.id, end);
       const ended = end.mergedAt ? 'merged' : 'closed';

@@ -17,7 +17,7 @@ const config = {
   temporal: { taskQueue: 'q' },
   github: { write: true },
   repositories: [
-    { repo: 'o/a', label: 'factory', commitMessage: {} },
+    { repo: 'o/a', label: 'factory', commitMessage: {}, with: [] },
     { repo: 'o/b', label: 'factory', commitMessage: {} },
   ],
 } as unknown as Config;
@@ -141,6 +141,7 @@ function setup(
 const followed = (o: Partial<FollowedPr> = {}): FollowedPr => ({
   taskId: 5,
   prNumber: 9,
+  prRepo: null,
   state: 'pr_ready',
   workflowId: 'task:o/a#5',
   prReviewId: null,
@@ -393,6 +394,32 @@ describe('Poller', () => {
       expect(signals).toEqual([{ workflowId: 'task:o/a#5', event: { kind: 'merged' } }]);
     });
 
+    it('follows the lead PR in a with repository with its settings', async () => {
+      const mergedAt = new Date('2026-11-17T10:00:00Z');
+      const merged = setup({
+        followed: [followed({ prRepo: 'o/x' })],
+        end: { open: false, mergedAt, closedAt: mergedAt },
+      });
+      await merged.poller.pollAll();
+      expect((merged.github.pullRequestEnd.mock.calls as unknown[][])[0]?.[0]).toMatchObject({
+        repo: 'o/x',
+        label: 'factory',
+      });
+      expect(merged.signals.map((s) => s.event)).toEqual([{ kind: 'merged' }]);
+      const closed = setup({
+        followed: [followed({ prRepo: 'o/x' })],
+        end: { open: false, mergedAt: null, closedAt: mergedAt },
+      });
+      await closed.poller.pollAll();
+      expect(closed.signals.map((s) => s.event)).toEqual([{ kind: 'closed' }]);
+    });
+
+    it('follows a PR with no prRepo in the main repository', async () => {
+      const t = setup({ followed: [followed()] });
+      await t.poller.pollAll();
+      expect((t.github.pullRequestEnd.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ repo: 'o/a' });
+    });
+
     it('P2: sends a close for pr_ready and a reopen for pr_closed', async () => {
       const closedAt = new Date();
       const closed = setup({ followed: [followed()], end: { open: false, mergedAt: null, closedAt } });
@@ -483,7 +510,7 @@ describe('Poller', () => {
         final: true,
       });
       expect(merged.github.setStatus).toHaveBeenCalledWith(
-        { repo: 'o/a', label: 'factory', commitMessage: {} },
+        { repo: 'o/a', label: 'factory', commitMessage: {}, with: [] },
         '7',
         trackerStatusOf('merged'),
       );

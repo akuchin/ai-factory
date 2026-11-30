@@ -11,7 +11,8 @@ const links = computed(() => {
   const t = props.task;
   const many = t.withPrs.length > 0 && (t.prUrl !== null || t.withPrs.length > 1);
   const all: { key: string; url: string; text: string; title: string }[] = [];
-  if (t.prUrl && t.prNumber !== null) {
+  const leadInWith = t.prRepo !== null && t.prRepo !== t.repo;
+  if (t.prUrl && t.prNumber !== null && !leadInWith) {
     all.push({
       key: t.repo,
       url: t.prUrl,

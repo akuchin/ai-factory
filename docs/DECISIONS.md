@@ -1055,6 +1055,10 @@ The Akamai workspace has a wrapper repository and three project repositories. A 
 - The factory keeps a mirror of each repository. The container gets a bundle of each repository and no token. After a code run, the factory takes a bundle from each repository with new commits.
 - The protected folders `.ai-factory/` and `.github/workflows/` apply in each repository.
 - The PR step opens a PR in each repository with new commits. The PR of the main repository closes the issue and lists the other PRs. The other PRs say "Part of <main>#<issue>".
+- The main repository gets a PR only when its task branch has new commits, the same as a `with` repository. With `commitSpec: false`, a task can change only a `with` repository. A PR with no commits fails at GitHub with "No commits between ...".
+- The lead PR of a task is the PR that closes the issue and that the factory follows. It is the main PR when there is one. Else it is the first `with` PR with new commits (order of `repo.with`). Each PR step selects it again.
+- `tasks.pr_repo` holds the repository of the lead PR. `null` means `task.repo`. The poller, the PR rounds, the review replies, the conflict round, the story merge, and the end check use this repository with `tasks.pr_number`. A task that started before this change has `null` and works as before.
+- A lead PR in a `with` repository closes the issue with `Closes <owner/repo>#<issue>.` (Jira: the usual `Issue:` line). The factory opens the other `with` PRs before it, so its body lists them. If a later round adds commits to the main repository, the main PR becomes the lead PR.
 - The database keeps the branch and the PR of each `with` repository in `task_repos`. The task page shows them.
 - The board shows all PRs of a task: the PR of the main repository and the PRs of the `with` repositories. When a task has more than one PR, each link has the repository name, for example `edge-terraform#587`.
 - A repository can be in one place only. Two places give two tasks with the same branch name in one mirror.

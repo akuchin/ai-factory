@@ -49,6 +49,7 @@ export interface TaskDto {
   headSha: string | null;
   prNumber: number | null;
   prUrl: string | null;
+  prRepo: string | null;
   withPrs: WithPrDto[];
   statusLabel: string | null;
   labeledAt: string | null;

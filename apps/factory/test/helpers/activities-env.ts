@@ -179,7 +179,7 @@ function memoryStore(
   const branches: { branch: string; head: string }[] = [];
   const approved: { version: number; path: string; sha: string }[] = [];
   const approvers: { by: string | null | undefined; user: ApprovalUser | null | undefined }[] = [];
-  const prs: { number: number; url: string }[] = [];
+  const prs: { number: number; url: string; prRepo: string | null }[] = [];
   const repoPrs: { repo: string; number: number; url: string }[] = [];
   const statusLabels: string[] = [];
   const taskRepos: TaskRepoDto[] = [];
@@ -251,7 +251,7 @@ function memoryStore(
     listTaskRepos: async () => taskRepos,
     listRuns: async () => [],
     listProblems: async () => [],
-    setTaskPr: async (_id, number, url) => void prs.push({ number, url }),
+    setTaskPr: async (_id, number, url, prRepo = null) => void prs.push({ number, url, prRepo }),
     setStatusLabel: async (_id, label) => void statusLabels.push(label),
     setTaskRepoPr: async (_id, repo, number, url) => void repoPrs.push({ repo, number, url }),
     markInterrupted: async () => [],
@@ -374,6 +374,7 @@ export interface GitHubCalls {
   comment: unknown[][];
   replyToReviewComment: unknown[][];
   requestReviewers: unknown[][];
+  pullRequestEnd: unknown[][];
   upsertPullRequest: { repo: string; head: string; base: string; title: string; body: string; draft: boolean }[];
 }
 
@@ -384,6 +385,7 @@ export function recordingGitHub(o: { created?: boolean } = {}) {
     upsertPullRequest: [],
     replyToReviewComment: [],
     requestReviewers: [],
+    pullRequestEnd: [],
   };
   const make = (
     write: boolean,
@@ -395,6 +397,7 @@ export function recordingGitHub(o: { created?: boolean } = {}) {
     | 'comment'
     | 'replyToReviewComment'
     | 'requestReviewers'
+    | 'pullRequestEnd'
     | 'upsertPullRequest'
   > =>
     fakeGitHub({
@@ -404,6 +407,17 @@ export function recordingGitHub(o: { created?: boolean } = {}) {
       comment: async (...a) => void calls.comment.push(a),
       replyToReviewComment: async (...a) => void calls.replyToReviewComment.push(a),
       requestReviewers: async (...a) => void calls.requestReviewers.push(a),
+      pullRequestEnd: async (...a) => {
+        calls.pullRequestEnd.push(a);
+        return {
+          open: true,
+          mergedAt: null,
+          closedAt: null,
+          mergeable: true,
+          mergeableState: 'clean',
+          baseRef: 'main',
+        };
+      },
       upsertPullRequest: async (r, pr) => {
         calls.upsertPullRequest.push({ repo: r.repo, ...pr });
         const number = 6 + calls.upsertPullRequest.length;
