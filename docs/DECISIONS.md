@@ -2522,6 +2522,7 @@ Date: 2026-11-28 (issue #128). The problem: a GitHub ruleset can refuse each com
 - The agent container gets `in/commit-message.json` and the Node script `in/hooks/commit-msg` only when the task has a pattern. `setup.sh` sets `core.hooksPath` to `/work/in/hooks` in each checkout, and `prepare-run.sh` sets it again after `prepare.sh` (a tool such as husky can change it). The hook replaces project hooks in the container. `code.md` tells the prefix through the variable `commitPrefix`.
 - After the import of the main repository bundle, each new commit must match. A commit that does not match gives the blocking finding "Commit messages do not match the pattern", and the factory does not push. The factory does not rewrite agent commits. Partner repositories get the hook and no check.
 - Not done: reading the ruleset from the GitHub API, other ruleset rules (author email, branch name).
+- Update 2026-12-01: a Jira task with no pattern also gives `commitPrefix`: the issue key. The PR title starts with the key, so the commit messages start with it too. `commitPrefix()` (`domain/task.ts`) gives the pattern prefix, else the Jira key, else nothing. `RepositoryInput.commitPrefix` carries it to the prompt. With no pattern, the agent gets no hook and the factory does not check the commits.
 
 ## JSON Schema in the YAML editor
 Date: 2026-11-29. Source: epic #135, story `yaml-json-schema`.

@@ -19,7 +19,7 @@ import type { RepoConfig, WithRepoConfig } from '../config';
 import { compilePattern } from '../domain/commit-message';
 import { branchOf } from '../domain/branches';
 import type { PrReviewInput, PrTestCase } from '../domain/pr';
-import type { Task } from '../domain/task';
+import { commitPrefix, type Task } from '../domain/task';
 import { type MirrorRepo, originRef, tipIfMirrored } from '../git/mirror';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
 import {
@@ -190,6 +190,7 @@ export async function prepareRepository(
           prefix: task.commitMessage.prefix,
         }
       : null,
+    commitPrefix: commitPrefix(task),
     with: withCheckouts,
     missingWith,
   };

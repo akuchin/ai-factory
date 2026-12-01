@@ -111,7 +111,7 @@ To add a variable, add it to `PromptVars` and `toVars()`, then update this table
 | `hasWith` | The task has more repositories. |
 | `isSplitCheck` | Plan step: the task is not an epic yet. One story keeps it a task, more stories make it an epic. |
 | `isMergeRound` | Code step: a conflict round. The branch has a merge conflict with the base branch, and the agent merges it first. |
-| `commitPrefix` | The task prefix that each commit message must start with. Empty if the repository has no pattern. |
+| `commitPrefix` | The task prefix that each commit message must start with. With no pattern: the issue key for a Jira task, and empty for a GitHub task. |
 | `isShallow` | The history of the repositories is shallow (pipeline setting history: shallow). |
 | `shallowRoot` | The first 7 characters of the oldest commit of the first shallow repository. Empty if isShallow is false. |
 | `with` | The more repositories of the task. Each item has repo, path, defaultBranch, and description. |

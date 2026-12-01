@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { compilePattern, patternGroups, taskPrefix, withPrefix } from '../src/domain/commit-message';
-import { prTitle } from '../src/domain/task';
+import { commitPrefix, prTitle } from '../src/domain/task';
 
 const PATTERN =
   '^\\s*(?i)((([A-Z0-9]{2,10}-[0-9]{2,10})|Initial|TECH|CI)|(\\[(([A-Z0-9]{2,10}-[0-9]{2,10})|TECH|CI)\\])|(Merge|Revert)).*';
@@ -46,6 +46,14 @@ describe('commit message pattern', () => {
     expect(prTitle(jira)).toBe('PROJ-7 Title');
     expect(prTitle(github)).toBe('Title');
     expect(prTitle({ ...github, title: 'Epic: Title', commitMessage: commit })).toBe('TECH Epic: Title');
+  });
+
+  it('gives the agent the Jira key as the commit prefix also with no pattern', () => {
+    const jira = { tracker: 'jira' as const, issueKey: 'PROJ-7' };
+    const github = { tracker: 'github' as const, issueKey: '3' };
+    expect(commitPrefix({ ...jira, commitMessage: null })).toBe('PROJ-7');
+    expect(commitPrefix({ ...github, commitMessage: null })).toBeNull();
+    expect(commitPrefix({ ...github, commitMessage: commit })).toBe('TECH');
   });
 });
 

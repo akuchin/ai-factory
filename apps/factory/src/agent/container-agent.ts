@@ -181,7 +181,7 @@ export abstract class ContainerAgent implements Agent {
       extraInstructions: input.step.extraInstructions,
       splitCheck: withRoleFields(input).splitCheck ?? false,
       mergeBase: withRoleFields(input).mergeBase ?? false,
-      commitPrefix: repo.commitMessage?.prefix ?? '',
+      commitPrefix: repo.commitPrefix ?? '',
       shallowRoot: shallowRootOf(repo),
       selectsRepos: input.withSelection === 'spec' && writesSpec(input.step.role),
       asksRepos:

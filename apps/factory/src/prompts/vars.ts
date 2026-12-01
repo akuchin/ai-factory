@@ -71,7 +71,9 @@ export const PromptVars = z.strictObject({
     ),
   commitPrefix: z
     .string()
-    .describe('The task prefix that each commit message must start with. Empty if the repository has no pattern.'),
+    .describe(
+      'The task prefix that each commit message must start with. With no pattern: the issue key for a Jira task, and empty for a GitHub task.',
+    ),
   isShallow: z.boolean().describe('The history of the repositories is shallow (pipeline setting history: shallow).'),
   shallowRoot: z
     .string()

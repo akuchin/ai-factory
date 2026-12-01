@@ -34,6 +34,9 @@ export const workflowIdFor = (ref: { repo: string; tracker: TrackerKind; key: st
 export const prTitle = (task: Pick<Task, 'tracker' | 'issueKey' | 'title'> & Partial<Pick<Task, 'commitMessage'>>) =>
   withPrefix(task.tracker === 'jira' ? `${task.issueKey} ${task.title}` : task.title, task.commitMessage);
 
+export const commitPrefix = (task: Pick<Task, 'tracker' | 'issueKey' | 'commitMessage'>): string | null =>
+  task.commitMessage?.prefix ?? (task.tracker === 'jira' ? task.issueKey : null);
+
 export interface TriggeredIssue extends IssueRef {
   author: string;
   trusted: boolean;
