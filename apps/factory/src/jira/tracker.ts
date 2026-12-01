@@ -18,6 +18,11 @@ interface TriggerEvent {
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const quote = (v: string) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
+function issuesIn(j: JiraSettings, status: string): string {
+  const filter = j.filter?.trim();
+  return `project = ${quote(j.project)} AND status = ${quote(status)}${filter ? ` AND (${filter})` : ''}`;
+}
+
 function jiraOf(r: RepoSettings): JiraSettings {
   if (!r.jira) throw new Error(`The repository ${r.repo} has no Jira settings.`);
   return r.jira;
@@ -49,9 +54,7 @@ export class JiraTracker implements Tracker {
 
   async triggeredIssues(r: RepoSettings): Promise<TriggeredIssue[]> {
     const j = jiraOf(r);
-    const filter = j.filter?.trim();
-    const jql = `project = ${quote(j.project)} AND status = ${quote(j.statuses.trigger)}${filter ? ` AND (${filter})` : ''}`;
-    const issues = await this.client.search(j, jql, ['summary']);
+    const issues = await this.client.search(j, issuesIn(j, j.statuses.trigger), ['summary']);
     const out: TriggeredIssue[] = [];
     for (const issue of issues) {
       const trigger = await this.lastTrigger(j, issue.key);
@@ -153,8 +156,7 @@ export class JiraTracker implements Tracker {
   }
 
   private async checkTransition(j: JiraSettings, from: string, to: string): Promise<string | null> {
-    const jql = `project = ${quote(j.project)} AND status = ${quote(from)}`;
-    const [issue] = await this.client.search(j, jql, ['summary'], 1);
+    const [issue] = await this.client.search(j, issuesIn(j, from), ['summary'], 1);
     if (!issue) return `No issue is in the status "${from}". The transition to "${to}" is not checked.`;
     const transitions = await this.client.transitions(j, issue.key, { fields: true });
     const found = transitions.find((t) => same(t.to?.name ?? '', to));

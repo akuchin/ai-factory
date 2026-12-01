@@ -217,7 +217,7 @@ repositories:
     jira:
       site: example
       project: PROJ                     # the Jira project key
-      # filter: component = Backend     # optional JQL condition
+      # filter: issuetype = "AI-Factory"   # optional JQL condition. The poll and the check of the transitions use only these issues
       # statuses: { trigger: AI-FACTORY, review: FOR REVIEW, merged: ACCEPTANCE }   # the defaults. merged: "" sets no status
 ```
 

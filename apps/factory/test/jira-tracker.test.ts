@@ -367,6 +367,16 @@ describe('JiraTracker.probeTrigger', () => {
     expect(sent.filter((s) => s.path === '/rest/api/3/search/jql').map((s) => s.body?.maxResults)).toEqual([1, 1, 1]);
   });
 
+  it('looks for the sample issue of a transition only in the issues of the filter', async () => {
+    const { tracker, sent } = fakeJira(withIssues());
+    await tracker.probeTrigger(settings({}, { filter: 'issuetype = "AI-Factory"' }));
+    expect(sent.filter((s) => s.path === '/rest/api/3/search/jql').map((s) => s.body?.jql)).toEqual([
+      'project = "PROJ" AND status = "AI-FACTORY" AND (issuetype = "AI-Factory")',
+      'project = "PROJ" AND status = "FOR REVIEW" AND (issuetype = "AI-Factory")',
+      'project = "PROJ" AND status = "FOR REVIEW" AND (issuetype = "AI-Factory")',
+    ]);
+  });
+
   it('gives a note for each transition with no issue in the source status', async () => {
     const probe = await fakeJira({ ...ok, 'POST /rest/api/3/search/jql': { issues: [] } }).tracker.probeTrigger(
       settings(),
