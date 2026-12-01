@@ -153,7 +153,7 @@ export function storyWait(story: StoryView, stories: StoryView[]): StoryWait | n
 }
 
 export function shortAreas(areas: string[]): string {
-  const names = areas.map((a) => a.replace(/\/+$/, '').split('/').pop() || a);
+  const names = areas.map((a) => a.split('/').filter(Boolean).pop() || a);
   const shown = [...new Set(names)];
   return shown.length > 2 ? `${shown.slice(0, 2).join(', ')} +${shown.length - 2}` : shown.join(', ');
 }

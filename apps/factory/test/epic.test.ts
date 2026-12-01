@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { areasOverlap, type EpicPlan, planGraph, planProblems, readyStories, storyWait } from '@ai-factory/shared';
+import {
+  areasOverlap,
+  type EpicPlan,
+  planGraph,
+  planProblems,
+  readyStories,
+  shortAreas,
+  storyWait,
+} from '@ai-factory/shared';
 import { defaultPipeline } from './helpers/defaults';
 import type { Pipeline } from '@ai-factory/shared';
 import { commitsSpec } from '../src/temporal/deps';
@@ -216,5 +224,44 @@ describe('epic texts', () => {
     expect(branchOf({ issueKey: '7', storyKey: 'api' })).toBe('factory/7-api');
     expect(branchOf({ issueKey: '7', storyKey: '' })).toBe('factory/7');
     expect(specPathFor('docs/specs/{issue}-{slug}.md', 7, 'Big work', 'epic')).toBe('docs/specs/7-epic-big-work.md');
+  });
+
+  it('ET5: shortAreas gives the last part of each path', () => {
+    expect(shortAreas(['src/api/'])).toBe('api');
+    expect(shortAreas(['src/api'])).toBe('api');
+    expect(shortAreas(['/'])).toBe('/');
+    expect(shortAreas(['///'])).toBe('///');
+    expect(shortAreas(['a//b'])).toBe('b');
+    expect(shortAreas(['a/b//'])).toBe('b');
+    expect(shortAreas(['x/a', 'x/b', 'x/c'])).toBe('a, b +1');
+  });
+
+  it('ET6: shortAreas is fast on a long text with many slashes', () => {
+    const slashes = '/'.repeat(100_000);
+    const start = performance.now();
+    expect(shortAreas([`${slashes}x${slashes}`])).toBe('x');
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('ET7: the story title escapes backslash and pipe, so a row has three columns', () => {
+    const story = (key: string, title: string) => ({
+      key,
+      title,
+      prUrl: null,
+      commitUrl: null,
+      taskUrl: `http://f/tasks/${key}`,
+      skipped: true,
+    });
+    const body = epicPrBody({
+      issue: { repo: 'o/r', tracker: 'github', issueKey: '7', issueUrl: 'u' },
+      taskUrl: 'http://f/tasks/3',
+      planSummary: 'The plan.',
+      stories: [story('a', 'A | B'), story('b', 'C \\| D')],
+    });
+    expect(body).toContain('| A \\| B |');
+    expect(body).toContain('| C \\\\\\| D |');
+    const rows = body.split('\n').filter((l) => l.startsWith('| [`'));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row.match(/(?<!\\)(?:\\\\)*\|/g)).toHaveLength(4);
   });
 });
