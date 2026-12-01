@@ -1,0 +1,39 @@
+{
+  "name": "@ai-factory/mcp",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "description": "MCP server that gives coding agents read access to AI Factory: tasks, one task with its log, and the state of the factory.",
+  "type": "module",
+  "bin": {
+    "ai-factory-mcp": "dist/main.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@ai-factory/shared": "workspace:*",
+    "@types/node": "^26.6.11",
+    "esbuild": "0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
