@@ -398,7 +398,7 @@ export function epicPrBody(p: {
     return s.commitUrl ? `[commit](${s.commitUrl})` : 'not merged';
   };
   const rows = p.stories.map(
-    (s) => `| [\`${s.key}\`](${s.taskUrl}) | ${s.title.replace(/\|/g, '\\|')} | ${where(s)} |`,
+    (s) => `| [\`${s.key}\`](${s.taskUrl}) | ${s.title.replace(/[\\|]/g, '\\$&')} | ${where(s)} |`,
   );
   return [
     closesLine(p.issue),
