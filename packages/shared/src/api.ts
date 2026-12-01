@@ -417,3 +417,28 @@ export interface SpecTranslationDto {
 
 export const EPIC_ACTIONS = ['skip', 'restart', 'retry_sync', 'resolve_sync', 'replan'] as const;
 export type EpicAction = (typeof EPIC_ACTIONS)[number];
+
+export interface ApiTokenDto {
+  id: string;
+  name: string;
+  prefix: string;
+  repos: string[];
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  expired: boolean;
+}
+
+export interface ApiTokenListDto {
+  tokens: ApiTokenDto[];
+  dayChoices: number[];
+  maxPerUser: number;
+}
+
+export interface NewApiTokenDto extends ApiTokenDto {
+  token: string;
+}
+
+export interface AdminApiTokenDto extends ApiTokenDto {
+  owner: { providerId: string; sub: string; name: string };
+}

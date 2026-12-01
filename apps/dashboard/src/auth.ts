@@ -50,3 +50,5 @@ export const isAdmin = (me: MeDto | null): boolean => me?.admin === true;
 
 export const canRemoveComment = (me: MeDto | null, repo: string, mine: boolean): boolean =>
   me !== null && (canApprove(me, repo) || mine);
+
+export const usesApiTokens = (me: MeDto | null): boolean => me?.mode === 'oidc';

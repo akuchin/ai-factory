@@ -4,7 +4,7 @@ import type { DropdownMenuItem } from '@nuxt/ui';
 import { useToast } from '@nuxt/ui/composables';
 import { computed } from 'vue';
 import { api } from '../api';
-import { isAdmin } from '../auth';
+import { isAdmin, usesApiTokens } from '../auth';
 import { THEMES, useTheme } from '../composables/useTheme';
 import { errorText } from '../format';
 
@@ -32,6 +32,7 @@ const items = computed<DropdownMenuItem[][]>(() => {
   }
   const links: DropdownMenuItem[] = [];
   if (isAdmin(props.me)) links.push({ label: 'Settings', icon: 'i-lucide-settings', to: '/settings' });
+  if (usesApiTokens(props.me)) links.push({ label: 'API tokens', icon: 'i-lucide-key-round', to: '/tokens' });
   if (props.temporalUi) {
     links.push({
       label: 'Temporal',

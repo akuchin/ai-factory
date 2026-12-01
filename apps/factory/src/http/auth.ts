@@ -5,9 +5,17 @@ import { dirname, resolve } from 'node:path';
 import { type JWTPayload, createLocalJWKSet, errors as joseErrors, jwtVerify } from 'jose';
 import * as oidc from 'openid-client';
 import type { MeDto } from '@ai-factory/shared';
+import type { ApiTokenRepository } from '../db/api-tokens';
 import { type Config, configFilePath } from '../config';
 import { errorMessage } from '../util';
 import { type User, NONE_USER, authMode, can, rolesFrom } from './access';
+import { isExpired, tokenHash, tokenKey, tokenUserOf } from './api-tokens';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    tokenUser: User | null;
+  }
+}
 
 declare module '@fastify/secure-session' {
   interface SessionData {
@@ -27,10 +35,16 @@ export function safeReturnTo(value: unknown): string {
 }
 
 export function requestUser(req: FastifyRequest): User {
+  if (req.tokenUser) return req.tokenUser;
   if (!req.session) return NONE_USER;
   const user = req.session.get('user');
   if (!user) throw Object.assign(new Error('Log in first.'), { statusCode: 401 });
   return user;
+}
+
+export function sessionUser(req: FastifyRequest): User {
+  if (req.tokenUser) throw Object.assign(new Error('Log in to manage API tokens.'), { statusCode: 401 });
+  return requestUser(req);
 }
 
 type Providers = Config['authProviders'];
@@ -97,11 +111,31 @@ async function registerSession(app: FastifyInstance, config: Config, publicUrl: 
   });
 }
 
-function registerOriginHook(app: FastifyInstance, publicUrl: string): void {
+const BEARER = /^Bearer\s+(\S+)\s*$/i;
+const SESSION_COOKIE = /(?:^|;\s*)factory_session=/;
+
+function registerOriginHook(app: FastifyInstance, publicUrl: string, tokens: ApiTokenRepository, key: Buffer): void {
   const origin = new URL(publicUrl).origin;
+  app.decorateRequest('tokenUser', null);
   app.addHook('onRequest', async (req, reply) => {
     const path = req.url.split('?')[0] ?? '';
     if (!path.startsWith('/api/')) return;
+    const bearer =
+      path === '/api/health' || path.startsWith('/api/auth/') ? null : BEARER.exec(req.headers.authorization ?? '');
+    if (bearer) {
+      if (SESSION_COOKIE.test(req.headers.cookie ?? '')) {
+        return reply.code(400).send({ error: 'Send an API token or a session cookie, not both.' });
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return reply.code(403).send({ error: 'An API token can only read.' });
+      }
+      const row = await tokens.findByHash(tokenHash(key, bearer[1] as string));
+      if (!row) return reply.code(401).send({ error: 'The API token is unknown or revoked.' });
+      if (isExpired(row)) return reply.code(401).send({ error: 'The API token is expired.' });
+      await tokens.touch(row.id);
+      req.tokenUser = tokenUserOf(row);
+      return;
+    }
     if ((req.method === 'POST' || req.method === 'DELETE') && req.headers.origin !== origin) {
       return reply.code(403).send({ error: 'The Origin of the request is not the public URL of the factory.' });
     }
@@ -200,13 +234,14 @@ function pickClaim(sources: unknown[], key: string): string | null {
   return null;
 }
 
-function startSession(
+async function startSession(
   app: FastifyInstance,
+  tokens: ApiTokenRepository,
   req: FastifyRequest,
   provider: Provider,
   sub: string,
   sources: unknown[],
-): string | null {
+): Promise<string | null> {
   const user: User = {
     providerId: provider.id,
     sub,
@@ -219,10 +254,11 @@ function startSession(
     req.session.delete();
     return 'The user has too many roles for the session cookie.';
   }
+  await tokens.updateOwner({ providerId: user.providerId, sub: user.sub }, user.name, user.roles);
   return null;
 }
 
-function registerCallback(app: FastifyInstance, targets: Targets, publicUrl: string): void {
+function registerCallback(app: FastifyInstance, tokens: ApiTokenRepository, targets: Targets, publicUrl: string): void {
   app.get('/api/auth/callback/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const target = targets.get(id);
@@ -235,18 +271,18 @@ function registerCallback(app: FastifyInstance, targets: Targets, publicUrl: str
     if (!login || login.providerId !== id || (req.query as { error?: string }).error) {
       return reply.code(400).send({ error: RELOGIN });
     }
-    let tokens: oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers;
+    let grant: oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers;
     let idClaims: oidc.IDToken | undefined;
     try {
       const current = new URL(
         `${publicUrl}/api/auth/callback/${id}${req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''}`,
       );
-      tokens = await oidc.authorizationCodeGrant(target.client, current, {
+      grant = await oidc.authorizationCodeGrant(target.client, current, {
         pkceCodeVerifier: login.verifier,
         expectedState: login.state,
         expectedNonce: login.nonce,
       });
-      idClaims = tokens.claims();
+      idClaims = grant.claims();
     } catch {
       return reply.code(400).send({ error: RELOGIN });
     }
@@ -255,12 +291,12 @@ function registerCallback(app: FastifyInstance, targets: Targets, publicUrl: str
     let userinfo: oidc.UserInfoResponse | null = null;
     if (target.client.serverMetadata().userinfo_endpoint) {
       try {
-        userinfo = await oidc.fetchUserInfo(target.client, tokens.access_token, idClaims.sub);
+        userinfo = await oidc.fetchUserInfo(target.client, grant.access_token, idClaims.sub);
       } catch (err) {
         return reply.code(502).send({ error: `The provider did not give the user information: ${errorMessage(err)}` });
       }
     }
-    const tooBig = startSession(app, req, target.provider, idClaims.sub, [idClaims, userinfo]);
+    const tooBig = await startSession(app, tokens, req, target.provider, idClaims.sub, [idClaims, userinfo]);
     if (tooBig) return reply.code(400).send({ error: tooBig });
     return reply.redirect(login.returnTo);
   });
@@ -304,7 +340,7 @@ async function checkIdToken(
   return payload;
 }
 
-function registerToken(app: FastifyInstance, targets: Targets): void {
+function registerToken(app: FastifyInstance, tokens: ApiTokenRepository, targets: Targets): void {
   app.post('/api/auth/token/:id', async (req, reply) => {
     const { id } = req.params as { id: string };
     const target = targets.get(id);
@@ -321,7 +357,7 @@ function registerToken(app: FastifyInstance, targets: Targets): void {
       const reason = err instanceof joseErrors.JOSEError ? tokenFailure(err) : errorMessage(err);
       return reply.code(400).send({ error: reason });
     }
-    const tooBig = startSession(app, req, target.provider, claims.sub as string, [claims]);
+    const tooBig = await startSession(app, tokens, req, target.provider, claims.sub as string, [claims]);
     if (tooBig) return reply.code(400).send({ error: tooBig });
     return { returnTo: login.returnTo };
   });
@@ -351,7 +387,11 @@ function registerMe(app: FastifyInstance, config: Config, mode: 'oidc'): void {
   });
 }
 
-export async function setupAuth(app: FastifyInstance, config: Config): Promise<void> {
+export async function setupAuth(
+  app: FastifyInstance,
+  config: Config,
+  tokens: ApiTokenRepository,
+): Promise<Buffer | null> {
   const providers = config.authProviders ?? [];
   const mode = authMode({ authProviders: providers });
   const publicUrl = config.publicUrl.replace(/\/+$/, '');
@@ -368,15 +408,17 @@ export async function setupAuth(app: FastifyInstance, config: Config): Promise<v
         repos: Object.fromEntries(config.repositories.map((r) => [r.repo, 'approver' as const])),
       }),
     );
-    return;
+    return null;
   }
 
   const targets = await prepareProviders(providers);
   await registerSession(app, config, publicUrl);
-  registerOriginHook(app, publicUrl);
+  const key = tokenKey(config.sessionKey ?? '');
+  registerOriginHook(app, publicUrl, tokens, key);
   registerLogin(app, targets, publicUrl);
-  registerCallback(app, targets, publicUrl);
-  registerToken(app, targets);
+  registerCallback(app, tokens, targets, publicUrl);
+  registerToken(app, tokens, targets);
   registerLogout(app);
   registerMe(app, config, mode);
+  return key;
 }

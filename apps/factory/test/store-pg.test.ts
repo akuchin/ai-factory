@@ -1,3 +1,4 @@
+import type { NewApiToken } from '../src/db/api-tokens';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -849,6 +850,73 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const all = [A, B, 'board/hidden'];
       expect(ids(await db.store.finishedTasks(filter({ repos: all, repo: 'board/hidden' }), page))).toEqual([hidden]);
       expect(await db.store.taskRepos()).toEqual(expect.arrayContaining(all));
+    });
+  });
+
+  describe('API tokens', () => {
+    const tokens = () => db.store.apiTokens;
+    const owner = { providerId: 'kc', sub: 'pg-user' };
+    const token = (n: string, o: Partial<NewApiToken> = {}): NewApiToken => ({
+      ...owner,
+      userName: 'Zed_100%',
+      name: n,
+      prefix: `aif_${n}`,
+      secretHash: `hash-${n}`,
+      repos: ['org/a'],
+      roles: ['r1'],
+      days: 7,
+      ...o,
+    });
+
+    it('AK1: creates, finds, lists, counts, regenerates, and removes', async () => {
+      const id = '00000000-0000-4000-8000-0000000000a1';
+      const row = await tokens().create(id, token('one'));
+      expect(row.expires_at.getTime()).toBeGreaterThan(Date.now());
+      expect((await tokens().findByHash('hash-one'))?.id).toBe(id);
+      expect(await tokens().findByHash('nothing')).toBeNull();
+      expect(await tokens().countByOwner(owner)).toBe(1);
+      expect((await tokens().listByOwner(owner)).map((r) => r.id)).toEqual([id]);
+      const again = await tokens().regenerate(id, owner, {
+        prefix: 'aif_new',
+        secretHash: 'hash-new',
+        days: 30,
+        userName: 'New',
+        roles: ['r2'],
+      });
+      expect(again).toMatchObject({ prefix: 'aif_new', roles: ['r2'], last_used_at: null });
+      expect(await tokens().findByHash('hash-one')).toBeNull();
+      expect(await tokens().regenerate(id, { providerId: 'kc', sub: 'other' }, again as never)).toBeNull();
+      expect(await tokens().remove(id)).toBe(true);
+      expect(await tokens().remove(id)).toBe(false);
+    });
+
+    it('AK2: touches one time in one minute', async () => {
+      const id = '00000000-0000-4000-8000-0000000000a2';
+      await tokens().create(id, token('two'));
+      await tokens().touch(id);
+      const first = (await tokens().get(id))?.last_used_at;
+      expect(first).toBeInstanceOf(Date);
+      await tokens().touch(id);
+      expect((await tokens().get(id))?.last_used_at).toEqual(first);
+    });
+
+    it('AK3: filters the list with an escaped ilike and the repository', async () => {
+      await tokens().create('00000000-0000-4000-8000-0000000000a3', token('three', { repos: ['org/b'] }));
+      await tokens().create(
+        '00000000-0000-4000-8000-0000000000a4',
+        token('four', { userName: 'Zed1000', sub: 'pg-other' }),
+      );
+      const names = async (f: { user?: string; repo?: string }) =>
+        (await tokens().listAll(f)).filter((r) => r.name === 'three' || r.name === 'four').map((r) => r.name);
+      expect(await names({ user: 'zed_100%' })).toEqual(['three']);
+      expect(await names({ user: 'ZED' })).toHaveLength(2);
+      expect(await names({ repo: 'org/b' })).toEqual(['three']);
+    });
+
+    it('AK4: updates the roles and the name of the owner', async () => {
+      await tokens().updateOwner(owner, 'Changed', ['r9']);
+      const row = await tokens().findByHash('hash-three');
+      expect(row).toMatchObject({ user_name: 'Changed', roles: ['r9'], repos: ['org/b'] });
     });
   });
 

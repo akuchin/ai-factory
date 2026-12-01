@@ -1,0 +1,161 @@
+import { createHmac, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { ZodError } from 'zod';
+import type { AdminApiTokenDto, ApiTokenDto, ApiTokenListDto, NewApiTokenDto } from '@ai-factory/shared';
+import type { ConfigHolder } from '../config-holder';
+import type { ApiTokenRepository, ApiTokenRow } from '../db/api-tokens';
+import { type User, can } from './access';
+import { CreateApiTokenBody, RegenerateApiTokenBody } from './bodies';
+import { sessionUser } from './auth';
+
+const PREFIX_LENGTH = 12;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function tokenKey(sessionKeyHex: string): Buffer {
+  return Buffer.from(
+    hkdfSync('sha256', Buffer.from(sessionKeyHex, 'hex'), Buffer.alloc(0), 'ai-factory api tokens', 32),
+  );
+}
+
+export function newTokenValue(): string {
+  return `aif_${randomBytes(32).toString('base64url')}`;
+}
+
+export function tokenHash(key: Buffer, value: string): string {
+  return createHmac('sha256', key).update(value).digest('hex');
+}
+
+export function tokenPrefix(value: string): string {
+  return value.slice(0, PREFIX_LENGTH);
+}
+
+export function tokenUserOf(row: ApiTokenRow): User {
+  return {
+    providerId: row.provider_id,
+    sub: row.sub,
+    name: row.user_name,
+    email: null,
+    roles: row.roles,
+    tokenRepos: row.repos,
+  };
+}
+
+export const isExpired = (row: Pick<ApiTokenRow, 'expires_at'>) => row.expires_at.getTime() <= Date.now();
+
+export function toDto(row: ApiTokenRow): ApiTokenDto {
+  return {
+    id: row.id,
+    name: row.name,
+    prefix: row.prefix,
+    repos: row.repos,
+    createdAt: row.created_at.toISOString(),
+    expiresAt: row.expires_at.toISOString(),
+    lastUsedAt: row.last_used_at?.toISOString() ?? null,
+    expired: isExpired(row),
+  };
+}
+
+interface Deps {
+  holder: ConfigHolder;
+  tokens: ApiTokenRepository;
+  key: Buffer;
+  badBody: (reply: FastifyReply, error: ZodError) => FastifyReply;
+}
+
+export function registerApiTokenRoutes(app: FastifyInstance, deps: Deps): void {
+  const { holder, tokens, key, badBody } = deps;
+  const notFound = (reply: FastifyReply) => reply.code(404).send({ error: 'Token not found.' });
+  const owner = (user: User) => ({ providerId: user.providerId, sub: user.sub });
+  const idOf = (req: FastifyRequest) => {
+    const id = (req.params as { id: string }).id;
+    return UUID.test(id) ? id : null;
+  };
+
+  app.get('/api/tokens', async (req): Promise<ApiTokenListDto> => {
+    const user = sessionUser(req);
+    const { dayChoices, maxPerUser } = holder.current().apiTokens;
+    const rows = await tokens.listByOwner(owner(user));
+    return { tokens: rows.map(toDto), dayChoices, maxPerUser };
+  });
+
+  app.post('/api/tokens', async (req, reply) => {
+    const user = sessionUser(req);
+    const config = holder.current();
+    const body = CreateApiTokenBody.safeParse(req.body ?? {});
+    if (!body.success) return badBody(reply, body.error);
+    const { name, days } = body.data;
+    if (!config.apiTokens.dayChoices.includes(days)) {
+      return reply
+        .code(400)
+        .send({ error: `The lifetime must be one of: ${config.apiTokens.dayChoices.join(', ')} days.` });
+    }
+    const repos = [...new Set(body.data.repos)];
+    const bad = repos.find((r) => !config.repositories.some((c) => c.repo === r) || !can(user, 'view', r, config));
+    if (bad !== undefined) return reply.code(400).send({ error: `You cannot select the repository ${bad}.` });
+    if ((await tokens.countByOwner(owner(user))) >= config.apiTokens.maxPerUser) {
+      return reply
+        .code(409)
+        .send({ error: `You have the most API tokens (${config.apiTokens.maxPerUser}). Delete one first.` });
+    }
+    const value = newTokenValue();
+    const row = await tokens.create(randomUUID(), {
+      ...owner(user),
+      userName: user.name,
+      name,
+      prefix: tokenPrefix(value),
+      secretHash: tokenHash(key, value),
+      repos,
+      roles: user.roles,
+      days,
+    });
+    const dto: NewApiTokenDto = { ...toDto(row), token: value };
+    return reply.code(201).send(dto);
+  });
+
+  app.post('/api/tokens/:id/regenerate', async (req, reply) => {
+    const user = sessionUser(req);
+    const id = idOf(req);
+    if (id === null) return notFound(reply);
+    const body = RegenerateApiTokenBody.safeParse(req.body ?? {});
+    if (!body.success) return badBody(reply, body.error);
+    const { dayChoices } = holder.current().apiTokens;
+    if (!dayChoices.includes(body.data.days)) {
+      return reply.code(400).send({ error: `The lifetime must be one of: ${dayChoices.join(', ')} days.` });
+    }
+    const value = newTokenValue();
+    const row = await tokens.regenerate(id, owner(user), {
+      prefix: tokenPrefix(value),
+      secretHash: tokenHash(key, value),
+      days: body.data.days,
+      userName: user.name,
+      roles: user.roles,
+    });
+    if (!row) return notFound(reply);
+    const dto: NewApiTokenDto = { ...toDto(row), token: value };
+    return dto;
+  });
+
+  app.delete('/api/tokens/:id', async (req, reply) => {
+    const user = sessionUser(req);
+    const id = idOf(req);
+    if (id === null) return notFound(reply);
+    const row = await tokens.get(id);
+    const mine = row?.provider_id === user.providerId && row.sub === user.sub;
+    if (!row || !(mine || can(user, 'admin', null, holder.current()))) return notFound(reply);
+    await tokens.remove(id);
+    return reply.code(204).send();
+  });
+
+  app.get('/api/admin/tokens', async (req, reply): Promise<AdminApiTokenDto[] | FastifyReply> => {
+    const user = sessionUser(req);
+    if (!can(user, 'admin', null, holder.current())) {
+      return reply.code(403).send({ error: 'Only an admin can list all API tokens.' });
+    }
+    const query = req.query as { user?: string; repo?: string };
+    const rows = await tokens.listAll({ user: query.user, repo: query.repo });
+    return rows.map((row) => ({
+      ...toDto(row),
+      owner: { providerId: row.provider_id, sub: row.sub, name: row.user_name },
+    }));
+  });
+}

@@ -229,6 +229,12 @@ reports:
   # The start of the period of the reports page when the URL has no "from". The same text forms as the "from" field.
   defaultFrom: -30 days
 
+apiTokens:
+  # The lifetimes in days that a user can choose for a new API token.
+  dayChoices: [7, 30, 90]
+  # The most API tokens of one user. An expired token counts until the user deletes it.
+  maxPerUser: 10
+
 # The translation of specs and replies to the review languages. The simulated translator does not use level, glossary, and the limits.
 translation:
   # The review languages besides English, as two-letter lowercase codes (for example [ru, it]). A repository can replace this list. Empty: only English.
