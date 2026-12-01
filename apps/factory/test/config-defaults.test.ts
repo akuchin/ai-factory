@@ -50,6 +50,14 @@ describe('factory.defaults.yaml', () => {
     expect(config.pipeline.steps?.code).toEqual({ model: 'base', maxMinutes: 60, maxCostUsd: 5 });
   });
 
+  it('has the API token settings, and the schema rejects a bad value', () => {
+    expect(load(minimal).apiTokens).toEqual({ dayChoices: [7, 30, 90], maxPerUser: 10 });
+    const set = (v: string) => `${minimal}apiTokens:\n  dayChoices: ${v}\n`;
+    expect(load(set('[1, 3650]')).apiTokens.dayChoices).toEqual([1, 3650]);
+    for (const bad of ['[]', '[0]', '[3651]', '[1.5]']) expect(() => load(set(bad)), bad).toThrow(/dayChoices/);
+    expect(() => load(`${minimal}apiTokens:\n  maxPerUser: 0\n`)).toThrow(/maxPerUser/);
+  });
+
   it('takes authors: any and rejects an unknown value of authors', () => {
     const withAuthors = (v: string) => minimal.replace('tokenEnv: ONE_TOKEN', `tokenEnv: ONE_TOKEN, authors: ${v}`);
     expect(load(withAuthors('any')).repositories[0]?.authors).toBe('any');

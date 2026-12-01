@@ -221,6 +221,16 @@ export const FileSchema = z.object({
     .object({ defaultFrom: z.string().min(1) })
     .strict()
     .describe('The settings of the reports page.'),
+  apiTokens: z
+    .object({
+      dayChoices: z
+        .array(z.number().int().min(1).max(3650))
+        .min(1)
+        .describe('The lifetimes in days that a user can choose for an API token.'),
+      maxPerUser: z.number().int().min(1).describe('The most API tokens of one user. Expired tokens count.'),
+    })
+    .strict()
+    .describe('The settings of the read-only API tokens (the oidc mode only).'),
   translation: z
     .object({
       languages: Languages,

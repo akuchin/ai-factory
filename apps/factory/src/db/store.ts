@@ -9,6 +9,7 @@ import { CommentRepository } from './comments';
 import { PrRepository } from './prs';
 import { ReportRepository } from './reports';
 import { RunnerRepository } from './runners';
+import { ApiTokenRepository } from './api-tokens';
 
 export class Store {
   readonly changes: Changes;
@@ -21,6 +22,7 @@ export class Store {
   readonly prs: PrRepository;
   readonly reports: ReportRepository;
   readonly runners: RunnerRepository;
+  readonly apiTokens: ApiTokenRepository;
 
   constructor(readonly pool: pg.Pool) {
     this.changes = new Changes(pool);
@@ -33,6 +35,7 @@ export class Store {
     this.prs = new PrRepository(pool, this.changes);
     this.reports = new ReportRepository(pool, this.changes);
     this.runners = new RunnerRepository(pool, this.changes);
+    this.apiTokens = new ApiTokenRepository(pool);
   }
 
   static connect(url: string): Store {

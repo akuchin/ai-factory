@@ -1,3 +1,4 @@
+import { api } from './api';
 import { createRouter, createWebHistory, type RouterHistory } from 'vue-router';
 
 export function createAppRouter(history: RouterHistory = createWebHistory()) {
@@ -19,6 +20,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       },
       { path: '/login', component: () => import('./views/LoginView.vue'), meta: { title: 'Log in', public: true } },
       { path: '/reports', component: () => import('./views/ReportsView.vue'), meta: { title: 'Reports' } },
+      {
+        path: '/tokens',
+        component: () => import('./views/TokensView.vue'),
+        meta: { title: 'API tokens' },
+        beforeEnter: async () => ((await api.me()).mode === 'oidc' ? true : '/'),
+      },
       { path: '/settings', component: () => import('./views/SettingsView.vue'), meta: { title: 'Settings' } },
     ],
   });

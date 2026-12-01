@@ -1,4 +1,5 @@
 import { type RepositoryDto, type RunDto, type RunnerDto, type SpecVersionDto, ZERO_USAGE } from '@ai-factory/shared';
+import type { ApiTokenRepository, ApiTokenRow, NewApiToken, Owner, Regenerated } from '../../src/db/api-tokens';
 import type { StoredComment } from '../../src/db/comments';
 import type { Store } from '../../src/db/store';
 import type { Task } from '../../src/domain/task';
@@ -19,7 +20,92 @@ export type GitHubClient = Omit<CodeHost, 'withWrite' | 'commentOnPullRequest'> 
 export const fakeGitHub = <K extends keyof GitHubClient>(methods: Pick<GitHubClient, K>): Pick<GitHubClient, K> =>
   methods;
 
-export const asStore = (fake: Partial<Pick<Store, keyof Store>>): Store => fake as unknown as Store;
+export class MemoryApiTokens implements Pick<ApiTokenRepository, keyof ApiTokenRepository> {
+  rows: ApiTokenRow[] = [];
+  touches = 0;
+
+  async findByHash(secretHash: string) {
+    return this.rows.find((r) => r.secret_hash === secretHash) ?? null;
+  }
+
+  async touch(id: string) {
+    const row = this.rows.find((r) => r.id === id);
+    if (row && (!row.last_used_at || row.last_used_at.getTime() < Date.now() - 60_000)) {
+      row.last_used_at = new Date();
+      this.touches++;
+    }
+  }
+
+  async listByOwner(owner: Owner) {
+    return this.rows
+      .filter((r) => r.provider_id === owner.providerId && r.sub === owner.sub)
+      .sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+  }
+
+  async countByOwner(owner: Owner) {
+    return (await this.listByOwner(owner)).length;
+  }
+
+  async create(id: string, t: NewApiToken) {
+    const row: ApiTokenRow = {
+      id,
+      provider_id: t.providerId,
+      sub: t.sub,
+      user_name: t.userName,
+      name: t.name,
+      prefix: t.prefix,
+      secret_hash: t.secretHash,
+      repos: t.repos,
+      roles: t.roles,
+      created_at: new Date(),
+      expires_at: new Date(Date.now() + t.days * 86_400_000),
+      last_used_at: null,
+    };
+    this.rows.push(row);
+    return row;
+  }
+
+  async regenerate(id: string, owner: Owner, r: Regenerated) {
+    const row = this.rows.find((x) => x.id === id && x.provider_id === owner.providerId && x.sub === owner.sub);
+    if (!row) return null;
+    Object.assign(row, {
+      prefix: r.prefix,
+      secret_hash: r.secretHash,
+      expires_at: new Date(Date.now() + r.days * 86_400_000),
+      last_used_at: null,
+      user_name: r.userName,
+      roles: r.roles,
+    });
+    return row;
+  }
+
+  async get(id: string) {
+    return this.rows.find((r) => r.id === id) ?? null;
+  }
+
+  async remove(id: string) {
+    const before = this.rows.length;
+    this.rows = this.rows.filter((r) => r.id !== id);
+    return this.rows.length < before;
+  }
+
+  async listAll(filter: { user?: string; repo?: string }) {
+    return this.rows.filter(
+      (r) =>
+        (!filter.user || r.user_name.toLowerCase().includes(filter.user.toLowerCase())) &&
+        (!filter.repo || r.repos.includes(filter.repo)),
+    );
+  }
+
+  async updateOwner(owner: Owner, userName: string, roles: string[]) {
+    for (const r of this.rows) {
+      if (r.provider_id === owner.providerId && r.sub === owner.sub) Object.assign(r, { user_name: userName, roles });
+    }
+  }
+}
+
+export const asStore = (fake: Partial<Pick<Store, keyof Store>>): Store =>
+  ({ apiTokens: new MemoryApiTokens(), ...fake }) as unknown as Store;
 export const asGitHub = (fake: Partial<Pick<GitHubClient, keyof GitHubClient>>): GitHubClient =>
   fake as unknown as GitHubClient;
 

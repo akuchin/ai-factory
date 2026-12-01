@@ -1,5 +1,8 @@
 import type {
+  AdminApiTokenDto,
   AnswerQuestionsRequest,
+  ApiTokenListDto,
+  NewApiTokenDto,
   FinishedGroup,
   FinishedTasksDto,
   CandidateCheckDto,
@@ -123,6 +126,17 @@ export const api = {
   epicAction: (id: number, action: EpicAction, o: { key?: string; instruction?: string } = {}) =>
     request<OkDto>('POST', `/api/tasks/${id}/epic/action`, { action, ...o }),
   runners: () => request<RunnerDto[]>('GET', '/api/runners'),
+  apiTokens: () => request<ApiTokenListDto>('GET', '/api/tokens'),
+  createApiToken: (body: { name: string; days: number; repos: string[] }) =>
+    request<NewApiTokenDto>('POST', '/api/tokens', body),
+  regenerateApiToken: (id: string, days: number) =>
+    request<NewApiTokenDto>('POST', `/api/tokens/${id}/regenerate`, { days }),
+  deleteApiToken: (id: string) => request<OkDto>('DELETE', `/api/tokens/${id}`),
+  adminApiTokens: (user: string, repo: string) =>
+    request<AdminApiTokenDto[]>(
+      'GET',
+      `/api/admin/tokens?user=${encodeURIComponent(user)}&repo=${encodeURIComponent(repo)}`,
+    ),
   repositories: () => request<RepositoryDto[]>('GET', '/api/repositories'),
   recheck: () => request<OkDto>('POST', '/api/repositories/recheck'),
   settings: () => request<SettingsFileDto>('GET', '/api/settings'),

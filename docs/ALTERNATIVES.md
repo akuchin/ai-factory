@@ -786,3 +786,13 @@ Date: 2026-12-01. The selected design is in "CodeQL scan" in `docs/DECISIONS.md`
 - The CodeQL default setup of GitHub. Used from 2026-11-30 to 2026-12-01, then replaced. Reason: it has no `paths-ignore`, so each generation of the archify diagrams gives the same false alerts again.
 - `paths-ignore` in a file in `.github/codeql/`. Not selected: this folder is not in `PROTECTED_DIRS`, so a task of the factory could hide its code from the scan.
 - A fix of the archify pages by hand. Not selected: the next generation removes the fix.
+
+## API tokens
+Date: 2026-12-01. The selected design is in "API tokens" in `docs/DECISIONS.md`.
+
+- Encryption of the token value, to show it again later. Not selected: a copy of the database and the key would give each token. A hash gives no usable token, and a user can regenerate a lost token.
+- Plain SHA-256 of the value. Not selected: a token has 256 bits of randomness, so a slow hash is not needed, but a keyed hash gives nothing usable to a person who has only the database, and costs nothing.
+- A separate secret `FACTORY_TOKEN_KEY`. Not selected: it is one more secret to set and to keep. `FACTORY_SESSION_KEY` is already required in the `oidc` mode, and HKDF gives a different key for the tokens.
+- A signed token (JWT) with no table. Not selected: the factory could not revoke one token, could not show the list or the last use, and could not change the roles at a login.
+- A slow hash (bcrypt or argon2). Not selected: the value is random with 256 bits, so a guess is not possible, and a slow hash adds a delay to each API request.
+- The roles from the provider at each request. Not selected: the factory has no refresh token and no call to the provider between logins, and a tool has no browser for a login. The token keeps the roles of the last login.

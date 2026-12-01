@@ -1,6 +1,13 @@
 import type { Config } from '../config';
 
-export type User = { providerId: string; sub: string; name: string; email: string | null; roles: string[] };
+export type User = {
+  providerId: string;
+  sub: string;
+  name: string;
+  email: string | null;
+  roles: string[];
+  tokenRepos?: string[];
+};
 
 export const NONE_USER: User = { providerId: 'none', sub: 'none', name: 'you', email: null, roles: [] };
 
@@ -33,6 +40,9 @@ export function can(
   config: Pick<Config, 'admins' | 'repositories'>,
 ): boolean {
   if (user === NONE_USER || user.providerId === NONE_USER.providerId) return true;
+  if (user.tokenRepos) {
+    if (action !== 'view' || repo === null || !user.tokenRepos.includes(repo)) return false;
+  }
   const has = (roles: string[]) => user.roles.some((r) => roles.includes(r));
   if (has(config.admins)) return true;
   if (action === 'admin' || repo === null) return false;

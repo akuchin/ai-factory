@@ -116,3 +116,14 @@ describe('rights', () => {
     ]);
   });
 });
+
+describe('usesApiTokens', () => {
+  const me = (mode: MeDto['mode']): MeDto => ({ mode, user: null, admin: false, repos: {} });
+
+  it('shows the API tokens only in the oidc mode', async () => {
+    const { usesApiTokens } = await import('../src/auth');
+    expect(usesApiTokens(me('oidc'))).toBe(true);
+    expect(usesApiTokens(me('none'))).toBe(false);
+    expect(usesApiTokens(null)).toBe(false);
+  });
+});
