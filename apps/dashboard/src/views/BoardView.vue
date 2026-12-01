@@ -381,7 +381,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
     <UTable
       :data="tableRowLinks"
       :columns="columns"
-      :get-row-id="(r) => String(r.t.id)"
+      :get-row-id="(r: TableLine) => String(r.t.id)"
       empty="No tasks."
       :ui="{
         base: 'w-full min-w-[1000px]',
