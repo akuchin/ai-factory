@@ -7,12 +7,13 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-
-updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
     groups:
-      actions:
+      npm:
         patterns: ["*"]
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
