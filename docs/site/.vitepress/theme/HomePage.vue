@@ -537,6 +537,10 @@ const commands = [
   text-decoration: none;
 }
 
+.af-dry-text a {
+  color: #91a7ff;
+}
+
 .af-parts-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
@@ -655,10 +659,6 @@ const commands = [
   font-size: 16px;
   line-height: 1.55;
   color: #b8bdcc;
-}
-
-.af-dry-text a {
-  color: #91a7ff;
 }
 
 .af-dry-code {

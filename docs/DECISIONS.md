@@ -1738,7 +1738,7 @@ The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the auth
 
 Date: 2026-11-16. Issue: #11.
 
-- The repository uses Biome 2.6.8 (exact version, root `devDependencies`) as the only linter and formatter. The settings are in `biome.json`.
+- The repository uses Biome 2.6.9 (exact version, root `devDependencies`) as the only linter and formatter. The settings are in `biome.json`.
   - Commands: `pnpm lint` runs `biome check .` (lint and format check). `pnpm format` runs `biome format --write .`.
   - Scope: `.ts`, `.mjs`, `.vue`, `.json`, and `.css` files. Biome does not touch Markdown, YAML, HTML, and the prompt files, because their exact text is part of the behavior. `.ai-factory/`, `.github/`, `node_modules/`, `dist/`, `pnpm-lock.yaml`, and the files of `.gitignore` are excluded.
   - Format: line width 120, 2 spaces, single quotes, semicolons, trailing commas `all`, LF. This is the style that the code already had.
@@ -2531,3 +2531,9 @@ Date: 2026-11-29. Source: epic #135, story `yaml-json-schema`.
 - The editor extension is our own code: `yaml-schema.ts` (pure functions for the key path, completion, hover, and diagnostics) and `yaml-schema-extension.ts` (CodeMirror glue). The check uses `yaml` (`parseDocument`, node ranges) and Ajv 2020. The extension loads with a dynamic `import()` only when a schema is set.
 - The editor check is a help. It does not know the rules across keys. The server check stays the authority, and "Save and apply" still reports its errors. If the schema load fails, the editor works with no schema.
 - A `.describe()` text of each top-level key and each repository key is the text of the hover and the completion. A test fails for a key with no text.
+
+## Dependabot
+Date: 2026-12-01. Source: PR #151.
+
+- `.github/dependabot.yml` has two entries: `github-actions` (group `actions`) and `npm` (group `npm`). Each entry makes one weekly PR for all its updates.
+- Dependabot does not propose a major version of `typescript`. TypeScript 7 has no `typescript/lib/tsc`, and `vue-tsc` needs it, so `pnpm -r typecheck` fails for `apps/dashboard`. Remove the `ignore` when `vue-tsc` supports TypeScript 7.
