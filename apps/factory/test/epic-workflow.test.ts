@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
-import { DefaultLogger, Runtime, Worker } from '@temporalio/worker';
+import { Worker } from '@temporalio/worker';
+import { installTestRuntime } from './helpers/temporal-runtime';
 import type { EpicPlan, Pipeline, TaskState } from '@ai-factory/shared';
 import type { StepResult } from '../src/temporal/activities';
 import type { AnyStepInput } from './helpers/step-types';
@@ -19,7 +20,7 @@ import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
 let env: TestWorkflowEnvironment;
 
 beforeAll(async () => {
-  Runtime.install({ logger: new DefaultLogger('WARN') });
+  installTestRuntime();
   env = await TestWorkflowEnvironment.createTimeSkipping();
 }, 120_000);
 

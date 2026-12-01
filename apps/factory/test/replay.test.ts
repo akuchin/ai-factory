@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { historyFromJSON } from '@temporalio/common/lib/proto-utils';
-import { DefaultLogger, Runtime, Worker } from '@temporalio/worker';
+import { Worker } from '@temporalio/worker';
+import { installTestRuntime } from './helpers/temporal-runtime';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 const historyDir = fileURLToPath(new URL('./histories/', import.meta.url));
@@ -11,7 +12,7 @@ const files = readdirSync(historyDir)
   .sort();
 
 beforeAll(() => {
-  Runtime.install({ logger: new DefaultLogger('WARN') });
+  installTestRuntime();
 });
 
 describe('replay of the recorded histories', () => {

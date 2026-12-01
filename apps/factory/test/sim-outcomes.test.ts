@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
-import { DefaultLogger, Runtime, Worker } from '@temporalio/worker';
+import { Worker } from '@temporalio/worker';
+import { installTestRuntime } from './helpers/temporal-runtime';
 import { prRoute, type TriageKind } from '@ai-factory/shared';
 import { SimulatedAgent } from '../src/agent/simulated';
 import type { AgentInput, AgentResult, CodeAgentInput } from '../src/agent/types';
@@ -199,7 +200,7 @@ describe('the task workflow with a sim block', () => {
   let env: TestWorkflowEnvironment;
 
   beforeAll(async () => {
-    Runtime.install({ logger: new DefaultLogger('WARN') });
+    installTestRuntime();
     env = await TestWorkflowEnvironment.createTimeSkipping();
   }, 120_000);
 
