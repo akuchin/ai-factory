@@ -779,3 +779,10 @@ Date: 2026-11-30.
 
 - Google Fonts (`fonts.googleapis.com`). Not selected: the browser of each reader sends its IP address to Google. Courts in the EU decided that this needs the consent of the reader.
 - Font files copied by hand into `docs/site/public/`. Not selected: an update needs manual work, and each file needs its own `@font-face`. The `@fontsource` packages give the same files with a fixed version.
+
+## CodeQL scan
+Date: 2026-12-01. The selected design is in "CodeQL scan" in `docs/DECISIONS.md`.
+
+- The CodeQL default setup of GitHub. Used from 2026-11-30 to 2026-12-01, then replaced. Reason: it has no `paths-ignore`, so each generation of the archify diagrams gives the same false alerts again.
+- `paths-ignore` in a file in `.github/codeql/`. Not selected: this folder is not in `PROTECTED_DIRS`, so a task of the factory could hide its code from the scan.
+- A fix of the archify pages by hand. Not selected: the next generation removes the fix.

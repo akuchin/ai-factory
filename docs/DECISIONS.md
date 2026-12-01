@@ -1700,6 +1700,15 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The image is for `linux/amd64` and `linux/arm64`. It has no compiled code, so the build needs no emulation.
 - A person starts the site with a service in `compose.override.yaml`.
 
+## CodeQL scan
+
+- The workflow `.github/workflows/codeql.yml` runs CodeQL (advanced setup) on each pull request, on each push to `master`, one time each week, and on a manual start. Date: 2026-12-01.
+- It scans the languages `actions` and `javascript-typescript` with `build-mode: none`.
+- It does not scan `docs/site/public/arch` and `**/test/**`. The diagrams in `docs/site/public/arch` are generated archify pages: each link goes through `isSafeRelativeHtmlHref`, but CodeQL does not see this check, and a manual fix goes away at the next generation. The test code does not run in the factory.
+- The list of these paths is in the workflow, not in a separate config file. A task of the factory cannot change `.github/workflows/` (`PROTECTED_DIRS`), so a task cannot hide its own code from the scan.
+- The CodeQL default setup of the repository is off, because GitHub does not accept the results of an advanced setup while the default setup is on.
+- An alert that is not a real problem is dismissed in GitHub with a reason and a comment.
+
 ## Alternatives considered
 
 The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the author examined and did not select. It contains the reason for each one.

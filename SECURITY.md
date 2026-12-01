@@ -20,6 +20,7 @@ AI Factory starts coding agents with the permissions of a person. Read these poi
 - **The factory container has the Docker socket of the host.** An admin of the dashboard can get root on the host through a runner or an image. With no login (`authProviders` is empty), each visitor of the dashboard is an admin. Thus the factory starts with no login only when `publicUrl` is a loopback address. Keep the ports on `127.0.0.1`, as in `compose.yaml`.
 - **`docker: true` gives the run a privileged Docker daemon.** An agent can then get root on the runner host. Use it only for trusted repositories, on a runner host that keeps no other secrets.
 - **Change the PostgreSQL password** (`POSTGRES_PASSWORD`) on a host that other people can use. The default is `factory-local`.
+- **CodeQL scans the code** on each pull request and each push to `master` (`.github/workflows/codeql.yml`). It does not scan `docs/site/public/arch` (generated diagrams) and `**/test/**`. The list of these paths is in the workflow, so a task of the factory cannot change it. See "CodeQL scan" in `docs/DECISIONS.md`.
 
 ## Known gaps
 
