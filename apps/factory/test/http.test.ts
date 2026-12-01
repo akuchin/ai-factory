@@ -494,8 +494,19 @@ describe('task routes', () => {
         'problems',
         'pipeline',
         'specChanges',
+        'attention',
       ]),
     );
+  });
+
+  it('gives attention in the task detail', async () => {
+    const running = await setup({ task: { state: 'coding' } }).app;
+    expect((await running.inject({ method: 'GET', url: '/api/tasks/1' })).json().attention).toBeNull();
+    const failed = await setup({ task: { state: 'failed', error: 'boom' } }).app;
+    expect((await failed.inject({ method: 'GET', url: '/api/tasks/1' })).json().attention).toEqual({
+      reason: 'failed',
+      details: ['boom'],
+    });
   });
 });
 

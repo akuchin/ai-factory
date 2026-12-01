@@ -2558,3 +2558,13 @@ Date: 2026-12-01. Source: issue #153.
 - `last_used_at` changes at most one time each minute (one `update ... where`). Reason: no write for each request.
 - Settings: `apiTokens.dayChoices` (`[7, 30, 90]`) and `apiTokens.maxPerUser` (`10`), only in `factory.defaults.yaml`.
 - The dashboard has the page `/tokens` ("My tokens", and "All tokens" for an admin) and the menu item "API tokens". The value shows one time in a dialog, and closing the dialog clears it.
+
+## Task status and attention
+
+- `packages/shared/src/task-status.ts` maps each task state to one of four statuses: `active`, `waiting_human`, `failed`, `done`. The map is a `Record<TaskState, TaskStatus>`, so a new state with no status is a type error. A test checks it too.
+- `attention` is one pure function in the factory (`apps/factory/src/domain/attention.ts`). It reads the task, its runs, its spec versions, and its problems. It gives one reason why a person must act, and up to 10 short detail lines. It gives `null` when no person must act.
+- `GET /api/tasks/:id` sends `attention`. The route builds it from the data that it already loads.
+- Reason: the dashboard and the MCP server show the same reason. Neither of them calculates it again.
+- Open questions come from the newest spec version (questions with no answer), not from the spec comments.
+- Blocking findings come from the newest review and QA runs of the newest PR round, for a task in `pr_ready`.
+- The lists of tasks and `GET /api/tasks/:id/state` do not send `attention`.

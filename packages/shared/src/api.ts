@@ -155,7 +155,36 @@ export interface WithChoiceDto {
   hasBranch: boolean;
 }
 
+export const ATTENTION_REASONS = [
+  'failed',
+  'blocking_findings',
+  'spec_review',
+  'spec_questions',
+  'needs_spec_change',
+  'epic_blocked',
+  'stopped',
+  'pr_review',
+] as const;
+export type AttentionReason = (typeof ATTENTION_REASONS)[number];
+
+export interface AttentionDto {
+  reason: AttentionReason;
+  details: string[];
+}
+
+export const ATTENTION_TITLES: Record<AttentionReason, string> = {
+  failed: 'The task failed',
+  blocking_findings: 'The PR has blocking findings',
+  spec_review: 'The spec waits for approval',
+  spec_questions: 'Spec has open questions',
+  needs_spec_change: 'The spec has a blocking problem',
+  epic_blocked: 'The epic is blocked',
+  stopped: 'The task is stopped',
+  pr_review: 'The PR waits for review',
+};
+
 export interface TaskDetailDto extends TaskDto {
+  attention: AttentionDto | null;
   withRepos: TaskRepoDto[];
   runs: RunDto[];
   checkpointVersion: number;

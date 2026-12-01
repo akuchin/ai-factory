@@ -10,3 +10,4 @@ export * from './epic';
 export * from './settings';
 export * from './board';
 export * from './issue';
+export * from './task-status';
