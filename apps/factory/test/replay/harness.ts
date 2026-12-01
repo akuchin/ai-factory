@@ -4,7 +4,8 @@ import { Context } from '@temporalio/activity';
 import { CancelledFailure, defaultPayloadConverter, type SignalDefinition } from '@temporalio/common';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import type { WorkflowHandle } from '@temporalio/client';
-import { DefaultLogger, Runtime, Worker } from '@temporalio/worker';
+import { Worker } from '@temporalio/worker';
+import { installTestRuntime } from '../helpers/temporal-runtime';
 import { storyWorkflowId } from '../../src/temporal/epic';
 import type { StepResult } from '../../src/temporal/activities';
 import type { TaskWorkflowInput } from '../../src/temporal/workflows';
@@ -111,18 +112,13 @@ export function fakeTaskActivities(opts: FakeTaskOptions = {}): Scenario['activi
   };
 }
 
-let runtimeInstalled = false;
-
 export interface RecordedHistory {
   name: string;
   history: Awaited<ReturnType<WorkflowHandle['fetchHistory']>>;
 }
 
 export async function recordScenario(scenario: Scenario): Promise<RecordedHistory[]> {
-  if (!runtimeInstalled) {
-    Runtime.install({ logger: new DefaultLogger('WARN') });
-    runtimeInstalled = true;
-  }
+  installTestRuntime();
   const env = await TestWorkflowEnvironment.createTimeSkipping();
   try {
     const states: StateEntry[] = [];
