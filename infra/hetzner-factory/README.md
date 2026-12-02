@@ -126,7 +126,7 @@ repositories:
 
 ## Update
 
-The workflow `Factory image` pushes the tag `latest` after each green CI run on `master`. To deploy it:
+The workflow `Factory image` pushes the tag `latest` after each green CI run on `master`. `autodeploy.py` deploys it (see "Automatic deploy"). A manual deploy with no script:
 
 ```sh
 cd ~/ai-factory
@@ -135,6 +135,68 @@ docker compose up -d --wait
 ```
 
 Copy `compose.yaml` and `compose.override.yaml` again when they change. Before a deploy, read "Deployment" in `docs/DECISIONS.md`: some versions need a finish of the active tasks first.
+
+## Automatic deploy
+
+`autodeploy.py` deploys a new factory image. cron of the user `factory` starts it. It is one Python file with only the standard library: Ubuntu 24.04 has Python 3. The server pulls the image, so GitHub has no SSH access to the server.
+
+`deploy`, every 5 minutes:
+
+1. It reads the digest of the tag `latest` in GHCR. If the running container has this digest, it stops.
+2. It pulls the image by digest. The local tag `latest` does not change yet.
+3. It runs the preflight of the new image with the files of the server (see "Preflight of a factory image" in `docs/DECISIONS.md`). If the preflight fails, the old container continues.
+4. It tags the new image as `latest` and runs `docker compose up -d --no-deps --wait factory`. Then 3 probes, with 20 seconds between them, check that the container is healthy, did not restart, and that `/api/health` answers.
+5. If the start or a probe fails, it tags the old image as `latest` again and starts it.
+
+- The local tag `latest` is always the deployed image. Thus a manual `docker compose up -d` does not start a failed image.
+- A failed digest goes to a list in `~/ai-factory/.autodeploy/state.json`. The script does not try it again. The next image, or `deploy --force`, removes the block.
+- An image with a bigger `ai-factory.deploy-epoch` than the running image (a commit with `Deploy: manual`) is not deployed.
+- A deploy changes only the service `factory`. A change of `compose.yaml` stays manual.
+- `FACTORY_IMAGE` with a tag that is not `latest` stops the automatic deploy.
+
+`check`, every 5 minutes, 2 minutes after `deploy`, pings healthchecks.io. healthchecks.io sends the messages. The ping is `/fail` when:
+
+- the container does not run, is not healthy, or `/api/health` does not answer;
+- the last deploy of the newest image failed, or needs a manual deploy. This is immediate;
+- the newest image waits for a deploy for more than `--stale-after` seconds (default 3600), for example because of `autodeploy.pause` or a stopped cron;
+- the script cannot read GHCR for more than `--stale-after` seconds, for example because the token expired.
+
+When the server or cron stops, no ping comes, and healthchecks.io sends a message after its grace time. While a deploy runs, `check` does not check the container.
+
+Setup:
+
+1. Copy the script:
+
+   ```sh
+   scp infra/hetzner-factory/autodeploy.py factory@<server-ip>:ai-factory/infra/
+   ```
+
+2. In healthchecks.io, make a check with the period 5 minutes and the grace time 15 minutes. Connect your notification channel to it (for example Telegram). Copy its ping URL.
+3. On the server, run `crontab -e` and add these lines. Write the ping URL of step 2 in `HC_PING_URL`:
+
+   ```text
+   PATH=/usr/bin:/bin
+   HC_PING_URL=https://hc-ping.com/<uuid>
+   */5 * * * * python3 /home/factory/ai-factory/infra/autodeploy.py deploy 2>&1 | systemd-cat -t ai-factory-deploy
+   2-59/5 * * * * python3 /home/factory/ai-factory/infra/autodeploy.py check 2>&1 | systemd-cat -t ai-factory-check
+   ```
+
+   `check --stale-after <seconds>` changes the time that a new image can wait for a deploy before the ping is `/fail` (default 3600).
+
+4. Make a test: `python3 ~/ai-factory/infra/autodeploy.py check`. The check in healthchecks.io must become green.
+
+Commands on the server:
+
+| Command | Result |
+|---|---|
+| `python3 ~/ai-factory/infra/autodeploy.py status` | The last deploy, the failed images, and the running revision. |
+| `journalctl -t ai-factory-deploy -n 50` | The log of the deploys. |
+| `touch ~/ai-factory/autodeploy.pause` | Stops the automatic deploy. Remove the file to start it again. |
+| `python3 ~/ai-factory/infra/autodeploy.py deploy --force` | Deploys the newest image now, also a failed image, a paused deploy, or a `Deploy: manual` release. |
+
+A release that needs a finish of the active tasks has a commit with the trailer `Deploy: manual`. The script does not deploy it, and healthchecks.io reports it. Finish or cancel the active tasks, then run `deploy --force`.
+
+When a preflight fails because of `config/factory.yaml` or the variables of the server, correct them. The script does not try the same image again. Run `deploy --force`.
 
 ## Notes
 

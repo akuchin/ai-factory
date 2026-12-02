@@ -1638,7 +1638,7 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 
 ### Deployment
 
-- Only a person deploys a new version of the factory. The factory does not restart itself.
+- The factory does not restart itself. A script of the host in `infra/` can deploy a new image. Otherwise, a person deploys.
 - A merged PR changes the code, not the running factory. The person runs `pnpm run up` after the merge. `pnpm up` is the pnpm command `update`.
 
 ### No mark on PRs for rule files
@@ -2191,7 +2191,7 @@ Date: 2026-11-19. Status: decision.
 - Only `linux/amd64`. Reason: the server is x86_64. A Mac builds the image from the source with `pnpm run up`.
 - The package is private, as the repository. The server logs in to GHCR with a classic token with only `read:packages`. GHCR does not accept a fine-grained token.
 - In `compose.yaml`, the service `factory` has `image` (`FACTORY_IMAGE`, default `ghcr.io/akuchin/ai-factory/factory:latest`) and `build: .`. `pnpm run up` builds. A host with no source runs `docker compose pull` and `docker compose up -d --wait`. Compose pulls a missing image and does not build it.
-- The deploy stays manual (see "Deployment"). The server does not pull a new image itself.
+- A host can deploy a new image itself with a script in `infra/`.
 - The scripts and the files of PostgreSQL and Temporal are inline in `configs` of `compose.yaml`, not in `infra/temporal` and `infra/postgres`. Reason: a host needs only one file. Compose replaces variables in the content, so `$$` in a script is one `$`.
 - `POSTGRES_DB: factory` replaces `init.sql`. Temporal makes its two databases in `temporal-setup`.
 
@@ -2586,3 +2586,14 @@ Date: 2026-12-01. Source: issue #158.
 - `@ai-factory/shared` has the version `0.0.0`, because `pnpm pack` must resolve `workspace:*` of the dev dependency.
 - Publication: npmjs.com with trusted publishing (OIDC, provenance, no long-lived npm token: `publishConfig.provenance`), and the image on GHCR (`ghcr.io/akuchin/ai-factory/mcp`). The image installs the packed tarball, so it tests the npm package. The workflow is not in this change, because workflow files are protected. A person adds it. On a tag it must: run `pnpm install`, run the tests, run `pnpm --filter @ai-factory/mcp publish` with `id-token: write`, and build and push the image as `factory-image.yml` does.
 - Compose: the service `mcp` listens on `127.0.0.1:${FACTORY_MCP_PORT:-8090}` only, has no mount and no secret, and starts after the factory is healthy. For remote access a person puts a reverse proxy with TLS in front of `/mcp` and sets `MCP_ALLOWED_ORIGINS`.
+
+
+## Preflight of a factory image
+
+Date: 2026-12-02. Status: decision.
+
+- `src/check.ts` of the factory is a preflight: `docker compose run --rm --no-deps factory node --import tsx src/check.ts`. It loads `factory.yaml` and the variables, connects to PostgreSQL (`select 1`) and to Temporal (`describeNamespace`), and stops. Exit code 0 means that the image can start with this configuration.
+- The preflight does no migration and starts no Temporal worker, no poller, and no cleanup of runs or workspaces. Reason: it runs next to the factory that works, and two factories at the same time run the same tasks.
+- A missing token variable is a warning, as at the start of the factory.
+- A release that needs the finish of the active tasks (see "Deployment of stage 3") has a commit with the trailer `Deploy: manual`. The workflow `Factory image` counts these commits in the history and writes the count to the image label `ai-factory.deploy-epoch`. A deploy script must not deploy an image with a bigger count than the running image without a person. A count, not a flag, because a later commit without the trailer must not hide an earlier one.
+- The factory sends no messages about a deploy and about its own health. The deploy scripts and the monitoring of a host are in `infra/`. Reason: a factory that does not start cannot report it.

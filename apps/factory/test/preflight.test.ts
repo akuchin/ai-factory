@@ -1,0 +1,54 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { type PreflightDeps, preflight } from '../src/startup/preflight';
+
+const yaml = `
+publicUrl: http://localhost:8080
+gitAuthor: { name: Factory, email: factory@example.com }
+agent: simulated
+repositories:
+  - repo: org/one
+    tokenEnv: ONE_TOKEN
+`;
+
+function configEnv(text: string): NodeJS.ProcessEnv {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-preflight-'));
+  const path = join(dir, 'factory.yaml');
+  writeFileSync(path, text);
+  return { FACTORY_CONFIG: path, FACTORY_DATABASE_URL: 'postgres://x' };
+}
+
+const up: PreflightDeps = { postgres: async () => {}, temporal: async () => {} };
+
+describe('preflight', () => {
+  it('passes when the configuration loads and both services answer', async () => {
+    const result = await preflight({ ...configEnv(yaml), ONE_TOKEN: 't' }, up);
+    expect(result.ok).toBe(true);
+    expect(result.lines).toEqual(['Configuration: OK (1 repositories).', 'PostgreSQL: OK.', 'Temporal: OK.']);
+  });
+
+  it('fails on a configuration error and does not connect to the services', async () => {
+    let connected = false;
+    const spy = async () => {
+      connected = true;
+    };
+    const result = await preflight(configEnv('repositories: 5\n'), { postgres: spy, temporal: spy });
+    expect(result.ok).toBe(false);
+    expect(result.lines[0]).toMatch(/^Configuration: /);
+    expect(connected).toBe(false);
+  });
+
+  it('fails when a service does not answer, and only warns about a missing token', async () => {
+    const result = await preflight(configEnv(yaml), {
+      ...up,
+      temporal: async () => {
+        throw new Error('connection refused');
+      },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.lines).toContain('Warning: ONE_TOKEN is not set. org/one cannot be polled.');
+    expect(result.lines).toContain('Temporal: connection refused');
+  });
+});
