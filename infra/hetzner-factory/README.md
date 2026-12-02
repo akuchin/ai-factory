@@ -146,7 +146,7 @@ repositories:
 
 ## Update
 
-The workflow `Factory image` pushes the tag `latest` after each green CI run on `master`. `autodeploy.py` deploys it (see "Automatic deploy"). A manual deploy with no script:
+The workflow `App images` pushes the tag `latest` after each green CI run on `master` (see "Releases" in `docs/DECISIONS.md`). `autodeploy.py` deploys it (see "Automatic deploy"). A manual deploy with no script:
 
 ```sh
 cd ~/ai-factory
@@ -170,14 +170,13 @@ Copy `compose.yaml` and `compose.override.yaml` again when they change. Before a
 
 - The local tag `latest` is always the deployed image. Thus a manual `docker compose up -d` does not start a failed image.
 - A failed digest goes to a list in `~/ai-factory/.autodeploy/state.json`. The script does not try it again. The next image, or `deploy --force`, removes the block.
-- An image with a bigger `ai-factory.deploy-epoch` than the running image (a commit with `Deploy: manual`) is not deployed.
 - A deploy changes only the service `factory`. A change of `compose.yaml` stays manual.
 - `FACTORY_IMAGE` with a tag that is not `latest` stops the automatic deploy.
 
 `check`, every 5 minutes, 2 minutes after `deploy`, pings healthchecks.io. healthchecks.io sends the messages. The ping is `/fail` when:
 
 - the container does not run, is not healthy, or `/api/health` does not answer;
-- the last deploy of the newest image failed, or needs a manual deploy. This is immediate;
+- the last deploy of the newest image failed. This is immediate;
 - the newest image waits for a deploy for more than `--stale-after` seconds (default 3600), for example because of `autodeploy.pause` or a stopped cron;
 - the script cannot read GHCR for more than `--stale-after` seconds, for example because the token expired.
 
@@ -212,9 +211,9 @@ Commands on the server:
 | `python3 ~/ai-factory/infra/autodeploy.py status` | The last deploy, the failed images, and the running revision. |
 | `journalctl -t ai-factory-deploy -n 50` | The log of the deploys. |
 | `touch ~/ai-factory/autodeploy.pause` | Stops the automatic deploy. Remove the file to start it again. |
-| `python3 ~/ai-factory/infra/autodeploy.py deploy --force` | Deploys the newest image now, also a failed image, a paused deploy, or a `Deploy: manual` release. |
+| `python3 ~/ai-factory/infra/autodeploy.py deploy --force` | Deploys the newest image now, also a failed image or a paused deploy. |
 
-A release that needs a finish of the active tasks has a commit with the trailer `Deploy: manual`. The script does not deploy it, and healthchecks.io reports it. Finish or cancel the active tasks, then run `deploy --force`.
+Before the merge of a change that old workflows cannot replay, run `touch ~/ai-factory/autodeploy.pause`. Finish or cancel the active tasks, then remove the file.
 
 When a preflight fails because of `config/factory.yaml` or the variables of the server, correct them. The script does not try the same image again. Run `deploy --force`.
 

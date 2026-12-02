@@ -1,8 +1,11 @@
 {
-  "name": "@ai-factory/mcp",
-  "version": "0.1.0",
+  "name": "@kuca.dev/ai-factory-mcp",
+  "version": "0.0.0",
   "license": "Apache-2.0",
   "description": "MCP server that gives coding agents read access to AI Factory: tasks, one task with its log, and the state of the factory.",
+  "repository": {
+    "url": "git+https://github.com/akuchin/ai-factory.git"
+  },
   "type": "module",
   "bin": {
     "ai-factory-mcp": "dist/main.js"

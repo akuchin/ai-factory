@@ -32,7 +32,7 @@ describe('package', () => {
     const help = execFileSync(bin, ['--help'], { cwd: dest, encoding: 'utf8' });
     expect(help).toContain('Usage: ai-factory-mcp');
     expect(help).toContain('FACTORY_URL');
-    const main = readFileSync(join(dest, 'node_modules', '@ai-factory', 'mcp', 'dist', 'main.js'), 'utf8');
+    const main = readFileSync(join(dest, 'node_modules', '@kuca.dev', 'ai-factory-mcp', 'dist', 'main.js'), 'utf8');
     expect(main.startsWith('#!/usr/bin/env node')).toBe(true);
     expect(main).not.toContain('@ai-factory/shared');
   }, 180_000);

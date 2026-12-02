@@ -22,13 +22,12 @@ from pathlib import Path
 
 SERVICE = "factory"
 HEALTH_URL = "http://127.0.0.1:8080/api/health"
-EPOCH_LABEL = "ai-factory.deploy-epoch"
 REVISION_LABEL = "org.opencontainers.image.revision"
 PROBES = 3
 PROBE_INTERVAL_S = 20
 UP_TIMEOUT_S = 240
 MAX_FAILED = 20
-BAD_RESULTS = ("check-failed", "rolled-back", "rollback-failed", "manual")
+BAD_RESULTS = ("check-failed", "rolled-back", "rollback-failed")
 
 # The folder with compose.yaml. The default is ~/ai-factory.
 PROJECT_DIR = Path(os.environ.get("AUTODEPLOY_DIR", Path.home() / "ai-factory"))
@@ -133,14 +132,9 @@ def container():
 def image_info(ref):
     i = json.loads(run(["docker", "image", "inspect", ref]))[0]
     labels = (i.get("Config") or {}).get("Labels") or {}
-    try:
-        epoch = int(labels.get(EPOCH_LABEL) or 0)
-    except ValueError:
-        epoch = 0
     return {
         "digests": {d.partition("@")[2] for d in i.get("RepoDigests") or []},
         "revision": labels.get(REVISION_LABEL, "unknown")[:12],
-        "epoch": epoch,
     }
 
 
@@ -216,12 +210,6 @@ def deploy(force):
     run(["docker", "pull", "-q", ref], timeout=900)
     new = image_info(ref)
     revision = new["revision"]
-    if current_info and new["epoch"] > current_info["epoch"] and not force:
-        last = state.get("last") or {}
-        if last.get("digest") != digest or last.get("result") != "manual":
-            record(state, "manual", digest, revision, "A commit has the trailer 'Deploy: manual'. Finish the active tasks, then run 'autodeploy.py deploy --force'.")
-        return 0
-
     log(f"New image {ref} ({revision}).")
     try:
         out = compose(
@@ -332,7 +320,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
     d = sub.add_parser("deploy")
-    d.add_argument("--force", action="store_true", help="ignore the pause, a failed image, and 'Deploy: manual'")
+    d.add_argument("--force", action="store_true", help="ignore the pause and a failed image")
     c = sub.add_parser("check")
     c.add_argument("--stale-after", type=int, default=3600, help="seconds that a new version can wait (default 3600)")
     sub.add_parser("status")

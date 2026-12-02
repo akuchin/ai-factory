@@ -555,14 +555,14 @@ If the code agent finds a blocking problem in the spec, the task waits in **Need
 
 ### MCP server
 
-The MCP server `@ai-factory/mcp` lets a coding agent (Claude Code, Copilot CLI, Cursor) read the factory. It has three read-only tools: `factory_tasks` (list), `factory_task` (one task, by id, issue key, `owner/repo#42`, or PR URL, with the spec, the runs, and the log), and `factory_status` (queue, runners, repositories, flow). Ask the agent "why did PROJ-123 fail?".
+The MCP server `@kuca.dev/ai-factory-mcp` lets a coding agent (Claude Code, Copilot CLI, Cursor) read the factory. It has three read-only tools: `factory_tasks` (list), `factory_task` (one task, by id, issue key, `owner/repo#42`, or PR URL, with the spec, the runs, and the log), and `factory_status` (queue, runners, repositories, flow). Ask the agent "why did PROJ-123 fail?".
 
 It calls the API of the factory with your token. In the `oidc` mode, make a token on the page "API tokens" of the dashboard. In the `none` mode, the factory does not check the token.
 
 With stdio, the agent starts the server:
 
 ```sh
-claude mcp add ai-factory --env FACTORY_URL=http://127.0.0.1:8080 --env FACTORY_TOKEN=aif_... -- npx -y @ai-factory/mcp
+claude mcp add ai-factory --env FACTORY_URL=http://127.0.0.1:8080 --env FACTORY_TOKEN=aif_... -- npx -y @kuca.dev/ai-factory-mcp
 ```
 
 With HTTP, `pnpm run up` starts the service `mcp` on `127.0.0.1:8090`. It needs the token in each request:
@@ -709,7 +709,7 @@ pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running
 | `apps/factory/src/pipeline` | `pipeline.yaml` validation and the Mermaid check |
 | `apps/factory/src/github` | GitHub access and the PR description |
 | `apps/dashboard` | The Vue dashboard |
-| `apps/mcp` | The MCP server `@ai-factory/mcp` (stdio and HTTP) |
+| `apps/mcp` | The MCP server `@kuca.dev/ai-factory-mcp` (stdio and HTTP) |
 | `packages/shared` | Task states, the event format, the API types, and the spec blocks |
 | `packages/mermaid-check` | The `mermaid-check` command for the agent image and the factory |
 | `infra` | The data move and the local HTTPS scripts |

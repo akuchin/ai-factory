@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository }}
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          version="${TAG#v}"
+          for app in factory mcp; do
+            if ! docker buildx imagetools inspect "$REGISTRY/$app:sha-$GITHUB_SHA" > /dev/null; then
+              echo "No image $app:sha-$GITHUB_SHA. Only a commit of master with a green CI run has it. Wait for the workflow App images, then re-run this job."
+              exit 1
+            fi
+          done
+          for app in factory mcp; do
+            docker buildx imagetools create -t "$REGISTRY/$app:$version" "$REGISTRY/$app:sha-$GITHUB_SHA"
+          done
+
+  mcp-npm:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile --filter '@kuca.dev/ai-factory-mcp...'
+      - run: pnpm --filter @kuca.dev/ai-factory-mcp pkg set "version=${TAG#v}"
+      - run: pnpm --filter @kuca.dev/ai-factory-mcp pack --pack-destination "$RUNNER_TEMP/pack"
+      - run: npm publish "$RUNNER_TEMP"/pack/*.tgz --access public

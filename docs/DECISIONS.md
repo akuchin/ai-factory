@@ -239,7 +239,7 @@ A change that old workflows cannot replay:
 - Examples: the removal of a patch, or a change of the workflow with no patch.
 - Deploy condition: no running `taskWorkflow` or `epicWorkflow`. Finish or cancel all active tasks before the deploy.
 - The histories that the change makes wrong are removed, and the histories that do not replay are recorded again.
-- The commit has the trailer `Deploy: manual`. The workflow `Factory image` counts these commits and writes the count to the image label `ai-factory.deploy-epoch`. A deploy script must not deploy an image with a bigger count than the running image without a person. See "Preflight of a factory image".
+- The image has no mark for such a change. A person stops the automatic deploy of the host before the merge and starts it again after the active tasks finish.
 
 ### Deployment
 
@@ -2121,8 +2121,8 @@ Dashboard:
 
 ### MCP server
 
-- `apps/mcp` is a separate application and package (`@ai-factory/mcp`). It is not a route inside the factory. It calls the read API of the factory with the token of the user, so the factory keeps all access checks. It imports nothing from `apps/factory`. A test checks this.
-- Two transports in one program: `ai-factory-mcp` is stdio (the agent starts it with `npx -y @ai-factory/mcp`), and `ai-factory-mcp --http` is Streamable HTTP for remote agents.
+- `apps/mcp` is a separate application and package (`@kuca.dev/ai-factory-mcp`). It is not a route inside the factory. It calls the read API of the factory with the token of the user, so the factory keeps all access checks. It imports nothing from `apps/factory`. A test checks this.
+- Two transports in one program: `ai-factory-mcp` is stdio (the agent starts it with `npx -y @kuca.dev/ai-factory-mcp`), and `ai-factory-mcp --http` is Streamable HTTP for remote agents.
 - The HTTP mode is stateless: `POST /mcp` only, no session id, a new MCP server and transport for each request, JSON answers (no SSE). `GET /mcp` and `DELETE /mcp` give `405`. `GET /health` gives `200` with no factory call. A restart breaks nothing.
 - The token goes through. The HTTP mode needs an `Authorization` header (`401` with no header) and sends it to the factory with no change. It sends no other header of the client, and it has no token and no task data of its own. The stdio mode uses `FACTORY_TOKEN` (optional). Reason: the server has no access rule of its own, so it cannot give more than the token gives. In the `none` auth mode, the factory does not check the token, and only the local address protects the server.
 - The `Origin` header: a request with no `Origin` (a CLI client) passes. A request with an `Origin` passes only when it is in `MCP_ALLOWED_ORIGINS` (exact values). The check is before the MCP SDK sees the request. Reason: a web page in a browser must not call a local server.
@@ -2138,7 +2138,9 @@ Dashboard:
 - The package bundles `@ai-factory/shared` (esbuild, one file `dist/main.js`). `@modelcontextprotocol/sdk` and `zod` are the only runtime dependencies. Reason: `@ai-factory/shared` is private and TypeScript source, and `npx` must work with no other setup. The reasons against a bundle of the factory (see "Factory image in the registry") do not apply: this program has no `import.meta.url` paths and no Temporal worker.
 - The settings are in one module (`apps/mcp/src/settings.ts`): `FACTORY_URL`, `FACTORY_TOKEN`, `MCP_HOST` (`127.0.0.1`), `MCP_PORT` (`8090`), `MCP_ALLOWED_ORIGINS`. The program cannot read `factory.defaults.yaml`, because it is a separate package that runs outside the factory.
 - `@ai-factory/shared` has the version `0.0.0`, because `pnpm pack` must resolve `workspace:*` of the dev dependency.
-- Publication: npmjs.com with trusted publishing (OIDC, provenance, no long-lived npm token: `publishConfig.provenance`), and the image on GHCR (`ghcr.io/akuchin/ai-factory/mcp`). The image installs the packed tarball, so it tests the npm package. A person adds the publish workflow, because workflow files are protected. On a tag it must run `pnpm install`, run the tests, run `pnpm --filter @ai-factory/mcp publish` with `id-token: write`, and build and push the image as `factory-image.yml` does.
+- Publication: see "Releases". The release publishes `@kuca.dev/ai-factory-mcp` to npmjs.com with the release version. `version` in `apps/mcp/package.json` stays `0.0.0`, and the workflow sets the version before `pnpm pack`. The server gives the version of its `package.json` to the MCP client (`serverInfo`): the release version from npm, and `0.0.0` in the image, because the release does not build the image again.
+- npm uses trusted publishing (OIDC, `id-token: write`, provenance from `publishConfig.provenance`), with no long-lived npm token. The workflow publishes the tarball of `pnpm pack` with `npm publish`. Reason: the npm CLI does the OIDC exchange, and `pnpm pack` resolves `workspace:*`. Provenance needs `repository.url` in `apps/mcp/package.json` to be the GitHub repository.
+- Setup on npmjs.com, one time: the npm organization `kuca.dev` (scope `@kuca.dev`) belongs to the owner, and the package has a trusted publisher with the repository `akuchin/ai-factory` and the workflow `release.yml`.
 - Compose: the service `mcp` listens on `127.0.0.1:${FACTORY_MCP_PORT:-8090}` only, has no mount and no secret, and starts after the factory is healthy. For remote access, a person puts a reverse proxy with TLS in front of `/mcp` and sets `MCP_ALLOWED_ORIGINS`.
 
 ### HTTP input checks
@@ -2341,8 +2343,7 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The run stage runs as root.
   - Reason: the container has the Docker socket of the host, and access to this socket gives root access to the host. The user `node` does not make the host safer.
   - With the user `node`, a `factory-data` volume of root gives `EACCES` on `mkdir /data/runs/<id>`, and the mounted folders need the owner 1000.
-- The workflow `Factory image` (`.github/workflows/factory-image.yml`) builds the image from `Dockerfile` and pushes it to `ghcr.io/akuchin/ai-factory/factory` with the tags `latest` and `sha-<commit>`.
-- It starts after a green run of `CI` for a push to `master` (`workflow_run`), or on a manual start. Reason: an image with failed tests must not get the tag `latest`.
+- The workflow `App images` builds the image from `Dockerfile` and pushes it to `ghcr.io/akuchin/ai-factory/factory` with the tags `latest` and `sha-<commit>`. A release adds the tag `<version>`. See "Releases".
 - Only `linux/amd64`. Reason: the hosts are x86_64. A Mac builds the image from the source with `pnpm run up`.
 - A host logs in to GHCR with a classic token with only `read:packages`. GHCR does not accept a fine-grained token.
 - In `compose.yaml`, the service `factory` has `image` (`FACTORY_IMAGE`, default `ghcr.io/akuchin/ai-factory/factory:latest`) and `build: .`.
@@ -2352,6 +2353,20 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The scripts and the files of PostgreSQL and Temporal are inline in `configs` of `compose.yaml`. Reason: a host needs only one file. Compose replaces variables in the content, so `$$` in a script is one `$`.
 - `POSTGRES_DB: factory` makes the database of the factory. Temporal makes its two databases in the service `temporal-setup`.
 
+### Releases
+
+- The workflow `App images` (`.github/workflows/app-images.yml`) builds the image of each application (`factory` from `Dockerfile`, `mcp` from `apps/mcp/Dockerfile`) for `linux/amd64` after each green run of `CI` for a push to `master` (`workflow_run`). It pushes the tags `latest` and `sha-<commit>` and the label `org.opencontainers.image.revision`. A manual start runs only on `master`. Reason: an image with failed tests or from another branch must not get the tag `latest`.
+- Thus an image `sha-<commit>` exists only for a commit of `master` with a green CI run. Reason: a person commits to `master` with no PR, so a commit of `master` is not always a checked commit.
+- A release is a git tag `v<version>` on a commit of `master`. A person makes it with "Create release" on GitHub (or pushes the tag). The tag starts the workflow `Release` (`.github/workflows/release.yml`).
+- A release builds no image. It gives the version to the images that `App images` built for the commit of the tag. Reason: the release then has the same bytes that passed the tests and that the automatic deploy runs.
+- The job `images` stops when `factory:sha-<commit>` or `mcp:sha-<commit>` does not exist: the commit is not on `master`, its CI run failed, or `App images` did not finish yet. In the last case, re-run the job after `App images`.
+- The version is the tag with no `v`, for example `v1.0.0` gives `1.0.0`. The person selects it. It must be valid for npm (three numbers), because `@kuca.dev/ai-factory-mcp` gets the same version.
+- One version for the whole repository. The images of all applications and the npm package of one release have the same version. Reason: the MCP server is a client of the API of the factory, so the same number tells which versions work together. A release thus can publish an MCP package with no change.
+- The jobs:
+  - `images` checks the images and adds the tag `<version>` to `factory:sha-<commit>` and `mcp:sha-<commit>` (`docker buildx imagetools create`).
+  - `mcp-npm` starts after `images` and publishes `@kuca.dev/ai-factory-mcp` from the commit of the tag (see "MCP server").
+- The workflow makes no GitHub Release and no tag. The person makes them.
+
 ### Preflight of a factory image
 
 - `src/check.ts` of the factory is a preflight: `docker compose run --rm --no-deps factory node --import tsx src/check.ts`.
@@ -2359,10 +2374,6 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
   - Exit code 0 means that the image can start with this configuration.
 - The preflight does no migration. It starts no Temporal worker, no poller, and no cleanup of runs or workspaces. Reason: it runs next to the factory that works, and two factories at the same time run the same tasks.
 - A missing token variable is a warning, as at the start of the factory.
-- A release that needs the finish of the active tasks (workflow code that is not compatible with the running workflows) has a commit with the trailer `Deploy: manual`.
-  - The workflow `Factory image` counts these commits in the history and writes the count to the image label `ai-factory.deploy-epoch`.
-  - A deploy script must not deploy an image with a bigger count than the running image without a person.
-  - A count, not a flag. Reason: a later commit without the trailer must not hide an earlier one.
 - The factory sends no messages about a deploy and about its own health. The deploy scripts and the monitoring of a host are in `infra/`. Reason: a factory that does not start cannot report it.
 
 ### Linter and formatter
