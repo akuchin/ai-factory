@@ -583,6 +583,8 @@ A repository can configure its pipeline in `.ai-factory/pipeline.yaml`: the spec
 
 [docs/PIPELINE.md](docs/PIPELINE.md) gives the default pipeline, all settings with their limits, the settings that you cannot change, and an example.
 
+The skill `ai-factory-setup` writes `.ai-factory/` for a local folder: ask the agent "set up .ai-factory in <path>". It finds the build and check commands, runs them, moves the project rules of other agent tools to `extraInstructions`, and asks you about the trade-offs.
+
 The agent container gets no GitHub token. The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the branch `factory/<issue number>` itself.
 
 Do not push to the branch `factory/<issue number>`. The factory owns it and pushes it with `--force`. The next push of the factory removes your commits with no warning. To ask for a change, write a comment in the dashboard or a comment on the PR.

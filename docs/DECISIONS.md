@@ -1144,6 +1144,8 @@ A new repository has no `.ai-factory/` folder. An admin can ask the factory to o
 - The template `check.sh` exits with code 1 until the owner completes it, so that an incomplete check never passes.
 - The repository check on the "Repositories" page stays red until the owner merges the PR, because a task reads `.ai-factory/` only from the default branch.
 - The commit message is the PR title, with no task prefix, because no task exists.
+- The skill `ai-factory-setup` (`.agents/skills/ai-factory-setup/`) writes a complete `.ai-factory/` in a local folder. An agent on the machine of the owner finds the build and check commands, runs them in a clean copy, reads the rule files of all agent tools, and asks the owner about the trade-offs. Reason: the template of the bootstrap PR cannot know the commands of a project, and the factory agents read only `CLAUDE.md` or `AGENTS.md`, so the rules in other tool files go to `extraInstructions` or to these files.
+- The script of the skill validates `pipeline.yaml` with the schema and `factory.defaults.yaml` of the factory source, so the skill and the factory accept the same files.
 
 ### Repository transfer
 
