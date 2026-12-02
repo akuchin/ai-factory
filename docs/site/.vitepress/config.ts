@@ -74,7 +74,6 @@ export default defineConfig({
             { text: 'Pipeline configuration', link: '/reference/pipeline' },
             { text: 'Prompts', link: '/reference/prompts' },
             { text: 'Decisions', link: '/reference/decisions' },
-            { text: 'Alternatives', link: '/reference/alternatives' },
           ],
         },
       ],

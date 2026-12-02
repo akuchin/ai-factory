@@ -14,15 +14,14 @@ steps:
   spec:
     secrets: []
     extraInstructions: |
-      Read CLAUDE.md, docs/DECISIONS.md, docs/ALTERNATIVES.md, and docs/ARCHITECTURE.md before you write the spec.
-      Do not propose a tool or an approach that docs/ALTERNATIVES.md rejects, unless you give a new reason.
+      Read CLAUDE.md, docs/DECISIONS.md, and docs/ARCHITECTURE.md before you write the spec.
       If the spec changes a decision of docs/DECISIONS.md, write it in the Summary.
       Write the spec in Simplified Technical English.
   code:
     secrets: []
     extraInstructions: |
-      Read CLAUDE.md, docs/DECISIONS.md, and docs/ALTERNATIVES.md before you change the code.
-      Record each new decision in docs/DECISIONS.md. Record each rejected tool or approach in docs/ALTERNATIVES.md.
+      Read CLAUDE.md and docs/DECISIONS.md before you change the code.
+      Record each new decision in docs/DECISIONS.md.
       Write the documents in Simplified Technical English.
       Run "/work/in/check.sh" before each commit. It runs the gate tests, the type check, and the tests.
       Do not change files in .ai-factory/. The gate tests in .ai-factory/gates/ belong to a person.

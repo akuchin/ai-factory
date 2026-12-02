@@ -7,7 +7,6 @@ Status: stage 3. Claude Code and Copilot CLI run in Docker containers, on this h
 ## Read first
 
 - `docs/DECISIONS.md` contains all design decisions and open questions. Read it before you propose a change.
-- `docs/ALTERNATIVES.md` contains the tools and the approaches that were not selected, with the reasons. Read it before you propose a tool.
 
 ## Rules for agents
 
@@ -15,7 +14,7 @@ Status: stage 3. Claude Code and Copilot CLI run in Docker containers, on this h
 - Skills stay in `.agents/skills/`. `.claude/skills` is a symbolic link to that folder.
 - Write documents in Simplified Technical English.
 - Record each new decision in `docs/DECISIONS.md`.
-- Record each tool or approach that was examined and not selected in `docs/ALTERNATIVES.md`. Do not add it to `docs/DECISIONS.md`.
+- Do not write a list of the tools and the approaches that were not selected, in any document.
 - Do not write comments in the code of `apps/*/src`, `packages/*/src`, and `apps/*/test`. Use a name, a type, or a test in place of a comment. `apps/factory/test/no-comments.test.ts` fails for each comment that is not permitted.
   - Permitted: a tool directive (`biome-ignore`, `@ts-expect-error`, `#!`) and a comment that starts with `why:`.
   - A `why:` comment tells only a constraint of an external system, a Temporal replay rule, a race, or a non-obvious limit. Example: `// why: GitHub gives 404, not 403, for a private repository with no access.`

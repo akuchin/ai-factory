@@ -716,7 +716,6 @@ pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running
 | `docs/ARCHITECTURE.md` | The parts of the factory, the data flows, and the life of a task, with diagrams |
 | `docs/PIPELINE.md` | The settings of `.ai-factory/pipeline.yaml` |
 | `docs/DECISIONS.md` | Design decisions and open questions |
-| `docs/ALTERNATIVES.md` | Tools and approaches that were not selected |
 
 ## License
 

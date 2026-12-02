@@ -252,7 +252,7 @@ Save (`PUT /api/settings`, story `settings-save`):
 Settings page (story `settings-page`):
 
 - The page is `SettingsView.vue` at `/settings`. Only an admin sees the menu link. For a person who is not an admin, the page shows a message and calls no settings endpoint.
-- The editor is CodeMirror 6 with `@codemirror/lang-yaml`. `YamlEditor.vue` loads it with a dynamic `import()`, so the other pages do not get larger. See "Settings page editor" in `docs/ALTERNATIVES.md`.
+- The editor is CodeMirror 6 with `@codemirror/lang-yaml`. `YamlEditor.vue` loads it with a dynamic `import()`, so the other pages do not get larger.
 - "Save and apply" validates first. It shows the errors, a line diff with the loaded text, and the restart keys. A text with errors cannot be confirmed. The save sends the hash of the last load.
 - `api.saveSettings()` and `api.reloadSettings()` give the `200` and `422` bodies as data and a `409` as a conflict result with the new hash. The editor text stays until the person clicks "Load the new file".
 - "Load into editor" for a saved copy does not change the loaded hash, so its save is a normal save.
@@ -1155,7 +1155,7 @@ Decided on 2026-11-16. The author tested Copilot CLI 1.0.112 in `factory/agent-b
 
 ## Stage 3 decisions
 
-Date: 2026-11-13. Status: decision. The author approved the plan of stage 3. The alternatives that the author did not select are in `docs/ALTERNATIVES.md`.
+Date: 2026-11-13. Status: decision. The author approved the plan of stage 3.
 
 ### Pipeline file
 
@@ -1708,10 +1708,6 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The list of these paths is in the workflow, not in a separate config file. A task of the factory cannot change `.github/workflows/` (`PROTECTED_DIRS`), so a task cannot hide its own code from the scan.
 - The CodeQL default setup of the repository is off, because GitHub does not accept the results of an advanced setup while the default setup is on.
 - An alert that is not a real problem is dismissed in GitHub with a reason and a comment.
-
-## Alternatives considered
-
-The file `docs/ALTERNATIVES.md` lists the tools and the approaches that the author examined and did not select. It contains the reason for each one.
 
 ## Container scripts are files
 
@@ -2468,7 +2464,7 @@ Date: 2026-11-27. The story `jira-wiring` connects `JiraTracker`. See "Jira as a
 
 ## Jira as a task source
 
-Date: 2026-11-27. Source: epic #121, story `jira-wiring`. The rejected options are in "Jira trigger" in `docs/ALTERNATIVES.md`.
+Date: 2026-11-27. Source: epic #121, story `jira-wiring`.
 
 Decisions of the epic:
 
