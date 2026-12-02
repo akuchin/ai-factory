@@ -2549,8 +2549,7 @@ The rule "read `.ai-factory/` only from the default branch" blocks a test before
 
 ### Status badge
 
-- The factory has the task state API `GET /api/tasks/:id/state`. A status badge in GitHub needs a public address, because GitHub loads badge images through its own servers.
-- Proposed: a second, read-only port returns only the task state and the badge image. Only this port is public (for example through ngrok). The dashboard stays on the local address. The code has no badge and no second port.
+- The factory has the task state API `GET /api/tasks/:id/state`. GitHub loads badge images through its own servers, with no login. A status badge thus needs a route with no login on the public domain of the factory that gives only the state image of a task. The code has no badge.
 
 ### Scale
 
