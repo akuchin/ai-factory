@@ -2,7 +2,6 @@
 set -eu
 # shellcheck source=lib.sh
 . /work/in/lib.sh
-# collect <folder> <start commit> <bundle> <base branch>
 collect() {
   if [ ! -d "$1/.git" ]; then
     echo "The checkout $1 does not exist any more." >&2
@@ -15,10 +14,7 @@ collect() {
     echo "Committed the changes that the agent left in $1."
   fi
   tip=$(git rev-parse "refs/heads/$FACTORY_BRANCH")
-  # The commits must not name a co-author. A merge of the base branch brings commits of other people:
-  # a rewrite of them gives new SHAs, and GitHub then does not see the base branch in the task branch.
   base="refs/remotes/origin/$4"
-  # A sync story of an epic merges the default branch too. Its commits are not the work of the agent.
   main="$base"
   if [ "$1" = /work/repo ] && [ -n "${FACTORY_MAIN:-}" ]; then
     main="refs/remotes/origin/$FACTORY_MAIN"
@@ -36,7 +32,6 @@ collect() {
   echo "New commits on $FACTORY_BRANCH in $1:"
   git log --format='%h %s' "$2..$tip"
 }
-# collect_with <path> <owner/name> <base branch> <branch tip or empty> <start commit>
 collect_with() {
   collect "/work/repo/$1" "$5" "/work/out/with/$1.bundle" "$3"
 }

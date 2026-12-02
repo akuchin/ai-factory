@@ -3,9 +3,7 @@ set -eu
 # shellcheck source=lib.sh
 . /work/in/lib.sh
 cd /work/repo
-# The script is executable: its "#!" line selects the interpreter, for example bash.
 /work/in/prepare.sh
-# guard <folder>
 guard() {
   cd "$1"
   changed=$(git status --porcelain --untracked-files=no)
@@ -21,15 +19,12 @@ guard() {
     printf '%s\n' "$new" | sed 's/^/  /'
   fi
 }
-# guard_with <path> ...
 guard_with() {
   guard "/work/repo/$1"
 }
-# hook_path <folder>
 hook_path() {
   git -C "$1" config core.hooksPath /work/in/hooks
 }
-# hook_path_with <path> ...
 hook_path_with() {
   hook_path "/work/repo/$1"
 }

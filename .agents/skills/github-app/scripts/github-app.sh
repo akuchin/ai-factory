@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 #   github-app.sh save <pem-file> <app-id> [ID_ENV] [KEY_ENV]   saves the App ID and the key, adds them to compose.override.yaml
 #   github-app.sh check <owner/repo> [ID_ENV] [KEY_ENV]         checks the key, the installation, and a token
-#
-# The defaults are FACTORY_APP_ID and FACTORY_APP_KEY. The script never prints the key or a token.
+# The defaults of ID_ENV and KEY_ENV are FACTORY_APP_ID and FACTORY_APP_KEY.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
@@ -31,7 +30,6 @@ save)
   openssl pkey -in "$pem" -noout 2>/dev/null || die "$pem is not a private key"
   touch "$MISE"
   grep -q '^\[env\]' "$MISE" || printf '[env]\n' >> "$MISE"
-  # The key goes through the environment, not the arguments.
   KEY="$(base64 < "$pem" | tr -d '\n')" APP_ID="$app_id" ID_ENV="$id_env" KEY_ENV="$key_env" python3 - "$MISE" <<'PY'
 import os, re, sys
 p = sys.argv[1]

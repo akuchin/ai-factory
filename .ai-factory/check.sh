@@ -1,20 +1,10 @@
 #!/bin/sh
-# The check of the AI Factory repository. See "Dogfooding" in docs/DECISIONS.md.
-#
-# The factory runs its copy of this file from the default branch, in /work/repo with the task branch.
 # A person can also run it from the repository: sh .ai-factory/check.sh
-#
-# 1. The gate files must be the same as on the default branch.
-# 2. The gate tests. This file gives the runner, the config, the files, and the options.
-#    It does not use the package.json scripts or a test runner config of the branch.
-# 3. The linter, the type check and the normal tests of the repository.
-#    A lint warning fails the check too: the code has none, so a new one cannot collect.
 set -eu
 
 cd "$(git rev-parse --show-toplevel)"
 
 GATES_DIR=.ai-factory/gates
-# Each gate file. A missing file stops the check.
 GATES="spec-approval round-limit protected-files blocked stale-approval"
 VITEST=apps/factory/node_modules/.bin/vitest
 BIOME=node_modules/.bin/biome
@@ -57,7 +47,6 @@ trap 'rm -f "$report"' EXIT
   --outputFile.json "$report" \
   $files
 
-# The runner must report each gate file, and no skipped or failed test.
 node -e '
 const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
 const want = process.argv.slice(2);

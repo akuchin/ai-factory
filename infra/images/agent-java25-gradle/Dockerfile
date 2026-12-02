@@ -1,21 +1,10 @@
 # syntax=docker/dockerfile:1
-# An agent image for Java projects with Gradle, for example your-org/catalog-api:
-#   Azul Zulu JDK 25         the JDK of the build and the tests. The factory makes no native image: CI makes it.
-#   mongod                   a local MongoDB. Not necessary with "docker: true" of the template: then the tests
-#                            start MongoDB with Testcontainers, as in CI. It stays for the old prepare scripts.
-# Gradle is not in the image: the project uses its Gradle wrapper. Micronaut, Log4j 2, the MongoDB driver,
-# and Lombok are Gradle dependencies. Gradle keeps them in /cache/gradle: the runner keeps it in a volume.
-#
-# The image contains only public tools: no code of the private repositories and no secrets.
-# Build: pnpm images
 ARG BASE=ghcr.io/akuchin/ai-factory/agent-base:1
 FROM ${BASE}
 ARG TARGETARCH
-# The Zulu release and the SHA-256 sums of its archives: https://api.azul.com/metadata/v1/zulu/packages/
 ARG ZULU_RELEASE=zulu25.38.109-ca-jdk25.0.5.0.3
 ARG ZULU_SHA256_ARM64=6d773a4ed04d54eca6f0b8aa9d8829cdf7f5661024b6ac48ea155ab6b4ec9721
 ARG ZULU_SHA256_AMD64=bb633b566fd501911a850d604d7d3abdfee657a88f2bbacb12e5ebc34727356f
-# MongoDB has no Debian 12 build for arm64. The Ubuntu 22.04 build works on Debian 12 (glibc 2.35 <= 2.36).
 ARG MONGODB_VERSION=8.0.38
 USER root
 
@@ -32,7 +21,6 @@ RUN case "${TARGETARCH}" in \
  && tar -xzf "${file}" -C /opt/java/zulu --strip-components=1 \
  && rm -f "/tmp/${file}"
 
-# Only mongod. It needs libcurl4.
 RUN case "${TARGETARCH}" in arm64) arch=aarch64 ;; amd64) arch=x86_64 ;; *) echo "unsupported: ${TARGETARCH}"; exit 1 ;; esac \
  && apt-get update \
  && apt-get install -y --no-install-recommends libcurl4 \
@@ -46,7 +34,6 @@ RUN case "${TARGETARCH}" in arm64) arch=aarch64 ;; amd64) arch=x86_64 ;; *) echo
  && rm -rf "/tmp/${name}" "/tmp/${name}.tgz" \
  && mongod --version
 
-# No MONGODB_URI: the tests get MongoDB as in CI (Testcontainers with the Docker daemon of the run).
 ENV JAVA_HOME=/opt/java/zulu \
     PATH=/opt/java/zulu/bin:$PATH \
     GRADLE_USER_HOME=/cache/gradle

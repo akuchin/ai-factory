@@ -1,4 +1,3 @@
-# See "Agent images in the registry" in docs/DECISIONS.md.
 name: Images
 
 on:
@@ -10,7 +9,6 @@ on:
       - .github/workflows/images.yml
   workflow_dispatch:
 
-# A cancelled run can push only a part of the images. The next run then has an old base for its comparison.
 concurrency:
   group: images
   cancel-in-progress: false
@@ -32,8 +30,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A change of the base image or of this workflow builds all images: the project images start FROM the base.
-      # workflow_dispatch and a push with no previous commit (a new branch, a force push) also build all.
       - id: diff
         env:
           BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
@@ -71,7 +67,6 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
-      # arm64 builds in QEMU. The images compile nothing, so the emulation is slow but acceptable.
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
@@ -79,7 +74,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The build context is the repository root, for packages/mermaid-check.
       - uses: docker/build-push-action@v7
         with:
           context: .
@@ -95,7 +89,6 @@ jobs:
 
   project:
     needs: [changes, base]
-    # "base" is skipped when the base image did not change. Then the project images use the base from the registry.
     if: >-
       !cancelled() && needs.changes.outputs.children != '[]' &&
       (needs.base.result == 'success' || needs.base.result == 'skipped')
@@ -110,7 +103,6 @@ jobs:
         image: ${{ fromJSON(needs.changes.outputs.children) }}
     steps:
       - uses: actions/checkout@v7
-      # arm64 builds in QEMU. The images compile nothing, so the emulation is slow but acceptable.
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4

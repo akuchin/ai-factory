@@ -41,6 +41,5 @@ files:
   prepare.sh: >-
     the preparation of the project. The factory ran it before your run: the tools and dependencies are ready.
     Do not run it again.
-# The prompt has this line only if the step gets secrets.
 secrets: >-
   Project secrets: {{secretList}}. The tools of the project use them. Do not print, copy, or commit their values.

@@ -1,11 +1,8 @@
 #!/bin/sh
-# SSH tunnel to the dashboard and the Temporal UI of a factory on a server.
 #   pnpm tunnel:up | pnpm tunnel:down | pnpm tunnel:status
 #   TUNNEL_SSH_HOST=factory@203.0.113.10       the server, or a Host of ~/.ssh/config. Required.
 #   TUNNEL_DASHBOARD_PORT=18080                local port of the dashboard
 #   TUNNEL_TEMPORAL_PORT=18233                 local port of the Temporal UI
-# The local ports are not 8080 and 8233, so a local test factory can run at the same time.
-# ssh -f forks, so the script controls the tunnel through a control socket and not a PID.
 set -eu
 cd "$(dirname "$0")/.."
 

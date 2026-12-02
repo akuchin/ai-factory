@@ -225,7 +225,6 @@
   code {
     font-size: 0.9em;
   }
-  /* Preflight makes each svg a block. An icon in a line of text must stay in the line. */
   svg.iconify {
     display: inline-block;
     vertical-align: -0.125em;

@@ -1,10 +1,8 @@
-# Build: pnpm images. The build context is the repository root, for the mermaid-check command.
 FROM node:24.22.2-bookworm
 
 ARG CLAUDE_CODE_VERSION=2.1.323
 ARG COPILOT_CLI_VERSION=1.0.112
 
-# Not root: Claude Code refuses to skip permission checks as root.
 RUN usermod -l agent -d /home/agent -m node && groupmod -n agent node \
  && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git jq ripgrep procps \
@@ -13,7 +11,6 @@ RUN usermod -l agent -d /home/agent -m node && groupmod -n agent node \
  && npm cache clean --force \
  && mkdir -p /work /cache && chown agent:agent /work /cache
 
-# mermaid-check: the spec agent checks its Mermaid diagrams. The factory runs the same script after the run.
 ARG MERMAID_VERSION=11.17.2
 ARG JSDOM_VERSION=30.1.3
 ARG MARKDOWN_IT_VERSION=15.0.3
@@ -30,5 +27,4 @@ ENV DISABLE_AUTOUPDATER=1 \
 
 USER agent
 WORKDIR /work
-# The runner starts the container with this command and runs each step with "docker exec".
 CMD ["sleep", "infinity"]

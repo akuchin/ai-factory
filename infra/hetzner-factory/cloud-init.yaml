@@ -8,7 +8,6 @@ packages:
   - python3-systemd
   - unattended-upgrades
 
-# Hetzner puts the SSH keys of the server into the default user (root). Without "default", no user gets them.
 users:
   - default
   - name: factory
@@ -22,7 +21,6 @@ swap:
   maxsize: 4G
 
 write_files:
-  # sshd uses the first value it reads, and this file comes before 50-cloud-init.conf.
   - path: /etc/ssh/sshd_config.d/50-ai-factory.conf
     content: |
       PasswordAuthentication no
@@ -48,7 +46,6 @@ write_files:
       vm.swappiness = 10
 
 runcmd:
-  # Copy the keys before the restart of sshd: after it, root cannot log in.
   - install -d -m 0700 -o factory -g factory /home/factory/.ssh
   - install -m 0600 -o factory -g factory /root/.ssh/authorized_keys /home/factory/.ssh/authorized_keys
   - sysctl --system

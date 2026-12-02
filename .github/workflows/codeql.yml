@@ -1,4 +1,3 @@
-# See "CodeQL scan" in docs/DECISIONS.md.
 name: CodeQL
 
 on:
@@ -34,7 +33,6 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          # Paths that CodeQL does not scan. Keep this list in the workflow: a factory task cannot change .github/workflows/.
           config: |
             paths-ignore:
               - docs/site/public/arch

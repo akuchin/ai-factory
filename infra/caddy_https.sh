@@ -1,12 +1,9 @@
 #!/bin/sh
-# HTTPS for the dashboard on this host: Caddy on 80 and 443 -> localhost:8080, for the host of publicUrl in factory.yaml.
 #   pnpm caddy:https:start | pnpm caddy:https:stop | pnpm caddy:https:status
 # For a factory on a server behind an SSH tunnel (ssh -L 18080:127.0.0.1:8080), while factory.yaml of this host
 # is a local test configuration:
 #   CADDY_HTTPS_HOST=factory.example.com CADDY_HTTPS_TARGET=localhost:18080 pnpm caddy:https:start
 # The host must point to 127.0.0.1 in /etc/hosts. Ports 80 and 443 must be free.
-# --internal-certs: without it, Caddy asks Let's Encrypt for a public certificate, and that fails for a local host.
-# "caddy reverse-proxy" has no admin endpoint and no background mode, so the script keeps a PID file.
 set -eu
 cd "$(dirname "$0")/.."
 

@@ -31,7 +31,6 @@ RUN pnpm install --frozen-lockfile --prod --filter @ai-factory/factory...
 COPY . .
 COPY --from=build /app/apps/dashboard/dist apps/dashboard/dist
 
-# The factory runs the TypeScript source with tsx: see "Factory image in the registry" in docs/DECISIONS.md.
 WORKDIR /app/apps/factory
 ENV NODE_ENV=production
 EXPOSE 8080

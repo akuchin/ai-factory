@@ -1,4 +1,3 @@
-# See "Documentation site image" in docs/DECISIONS.md.
 name: Docs image
 
 on:
@@ -26,12 +25,10 @@ jobs:
       contents: read
       packages: write
     steps:
-      # lastUpdated in the VitePress config reads the dates from the git history.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      # pnpm takes its version from "packageManager" in package.json.
       - uses: pnpm/action-setup@v6
 
       - uses: actions/setup-node@v7
@@ -41,7 +38,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile --filter @ai-factory/docs-site...
 
-      # The site is under /docs/: the proxy sends this path of the factory host to the image.
       - run: pnpm docs:build
         env:
           DOCS_BASE: /docs/
@@ -54,7 +50,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The image has no compiled code, so one build serves the x86_64 server and an arm64 laptop.
       - uses: docker/build-push-action@v7
         with:
           context: docs/site

@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 #   repo-token.sh open <owner/repo> [ENV_NAME] [DAYS]   checks the repository and opens the pre-filled form
 #   repo-token.sh save <owner/repo> [ENV_NAME]          waits for the token in the clipboard, checks it, saves it
-#
-# GitHub has no API that makes a fine-grained token. The form gets all values from the URL,
-# except the repository: a person selects it and clicks "Generate token".
-# The script never prints the token.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
@@ -47,7 +43,6 @@ open)
   [[ "$days" =~ ^([1-9][0-9]?|[12][0-9][0-9]|3[0-5][0-9]|36[0-6]|none)$ ]] || die "DAYS must be 1 to 366 or none"
   command -v gh >/dev/null || die "gh is not installed"
 
-  # The browser must use the same GitHub account as gh.
   account=""
   for a in $(gh auth status --json hosts --jq '.hosts["github.com"][].login' 2>/dev/null); do
     if GH_TOKEN="$(gh auth token --user "$a" 2>/dev/null)" gh api "repos/$repo" --silent 2>/dev/null; then account="$a"; break; fi
@@ -75,10 +70,7 @@ save)
   command -v pbpaste >/dev/null || die "pbpaste is not available (this script is for macOS)"
   echo "Waiting up to ${WAIT_SECONDS}s for a new github_pat_ token in the clipboard..."
   token=""
-  # The token never goes to the output.
   api() { curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "https://api.github.com/$1"; }
-  # A token that cannot see the repository is not the token of this repository (for example a token of
-  # another repository that the user copies at the same time). The script ignores it and waits.
   seen=" "
   for ((i = 0; i < WAIT_SECONDS; i += 2)); do
     c="$(pbpaste 2>/dev/null | tr -d '[:space:]' || true)"
@@ -102,7 +94,6 @@ save)
   others="$(curl -sS -H "Authorization: Bearer $token" "https://api.github.com/user/repos?per_page=100&affiliation=owner,collaborator,organization_member" | jq -r --arg r "$repo" '[.[].full_name | select(. != $r)] | length' 2>/dev/null || echo "?")"
   [[ "$others" == 0 ]] || echo "WARNING: the token can see $others more repositories. Select 'Only select repositories' with only $repo."
 
-  # The token goes through the environment, not the arguments.
   touch "$MISE"
   grep -q '^\[env\]' "$MISE" || printf '[env]\n' >> "$MISE"
   TOKEN="$token" ENV_NAME="$env_name" python3 - "$MISE" <<'PY'
@@ -116,7 +107,6 @@ PY
   chmod 600 "$MISE"
   echo "saved:           $env_name in mise.local.toml"
 
-  # compose.override.yaml: the factory container gets the variable only from the compose files.
   ensure_override
   if grep -q "^[[:space:]]*${env_name}:" "$COMPOSE" "$BASE_COMPOSE"; then
     echo "compose files:   $env_name is already there"
