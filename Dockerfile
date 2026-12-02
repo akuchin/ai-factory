@@ -5,6 +5,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/factory/package.json apps/factory/
 COPY apps/dashboard/package.json apps/dashboard/
+COPY apps/mcp/package.json apps/mcp/
 COPY packages/shared/package.json packages/shared/
 COPY packages/mermaid-check/package.json packages/mermaid-check/
 RUN pnpm install --frozen-lockfile
@@ -22,6 +23,7 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/factory/package.json apps/factory/
 COPY apps/dashboard/package.json apps/dashboard/
+COPY apps/mcp/package.json apps/mcp/
 COPY packages/shared/package.json packages/shared/
 COPY packages/mermaid-check/package.json packages/mermaid-check/
 RUN pnpm install --frozen-lockfile --prod --filter @ai-factory/factory...

@@ -14,6 +14,7 @@ import { toTaskDto } from '../dto';
 import { epicDetail, storyDetail } from '../epic';
 import { FinishedTasksQuery, ResolveProblemBody } from '../bodies';
 import { repoLanguages } from '../../config';
+import { taskAttention } from '../../domain/attention';
 import { iso } from '../../util';
 import { requestUser } from '../auth';
 import { type RouteContext, sendResult } from './context';
@@ -94,7 +95,7 @@ function registerReads(
         always: w.always,
         hasBranch: withRepos.some((x) => x.repo === w.repo),
       }));
-      const detail: TaskDetailDto = {
+      const base = {
         ...toTaskDto(task),
         withRepos,
         runs,
@@ -114,6 +115,7 @@ function registerReads(
         story,
         history: log.get(task.id) ?? [],
       };
+      const detail: TaskDetailDto = { ...base, attention: taskAttention(base) };
       return detail;
     }),
   );

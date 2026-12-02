@@ -21,6 +21,7 @@ import { useNow } from '../composables/useNow';
 import { cost, taskWorkMs } from '../format';
 import StateBadge from '../components/StateBadge.vue';
 import AgentIcon from '../components/AgentIcon.vue';
+import AttentionBlock from '../components/AttentionBlock.vue';
 import TaskStatusCard from '../components/TaskStatusCard.vue';
 import RunPanel from '../components/RunPanel.vue';
 import SpecReview from '../components/SpecReview.vue';
@@ -178,6 +179,8 @@ const wallMs = computed(() => {
         · base branch <code>{{ task.story.baseBranch }}</code>
       </p>
     </div>
+
+    <AttentionBlock :attention="task.attention" class="mb-4" />
 
     <div class="flex flex-wrap items-start gap-4">
       <aside

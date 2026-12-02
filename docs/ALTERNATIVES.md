@@ -796,3 +796,14 @@ Date: 2026-12-01. The selected design is in "API tokens" in `docs/DECISIONS.md`.
 - A signed token (JWT) with no table. Not selected: the factory could not revoke one token, could not show the list or the last use, and could not change the roles at a login.
 - A slow hash (bcrypt or argon2). Not selected: the value is random with 256 bits, so a guess is not possible, and a slow hash adds a delay to each API request.
 - The roles from the provider at each request. Not selected: the factory has no refresh token and no call to the provider between logins, and a tool has no browser for a login. The token keeps the roles of the last login.
+
+## MCP server
+Date: 2026-12-01. The selected design is in "MCP server" in `docs/DECISIONS.md`.
+
+- `/mcp` inside the factory. Not selected: the factory would get the MCP SDK and a second access model, and the release of the tool would depend on the factory. A separate program can only do what the token of the user can do, and `npx` needs a small package.
+- One tool for each endpoint. Not selected: the descriptions of 15 tools cost many tokens in each conversation, and the model must know the internal API. Three tools with `include` fit about 1500 tokens.
+- Code mode (the agent writes code against the API). Not selected: it needs a sandbox for the code, and it makes the tool harder to review and to limit to read access.
+- MCP resources and subscriptions. Not selected: many clients use only tools, and a subscription needs a session, which the stateless HTTP mode does not have.
+- The deprecated HTTP+SSE transport. Not selected: Streamable HTTP replaces it, and it needs a session.
+- GitHub Packages for npm. Not selected: a user needs a token and a registry setting to install the package. npmjs.com works with `npx` and no setup.
+- OAuth for remote connectors (claude.ai). Not selected for now: the factory has no OAuth server for tools, and the API tokens give the access. It is a known gap in `SECURITY.md`.

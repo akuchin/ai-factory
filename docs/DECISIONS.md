@@ -2558,3 +2558,31 @@ Date: 2026-12-01. Source: issue #153.
 - `last_used_at` changes at most one time each minute (one `update ... where`). Reason: no write for each request.
 - Settings: `apiTokens.dayChoices` (`[7, 30, 90]`) and `apiTokens.maxPerUser` (`10`), only in `factory.defaults.yaml`.
 - The dashboard has the page `/tokens` ("My tokens", and "All tokens" for an admin) and the menu item "API tokens". The value shows one time in a dialog, and closing the dialog clears it.
+
+## Task status and attention
+
+- `packages/shared/src/task-status.ts` maps each task state to one of four statuses: `active`, `waiting_human`, `failed`, `done`. The map is a `Record<TaskState, TaskStatus>`, so a new state with no status is a type error. A test checks it too.
+- `attention` is one pure function in the factory (`apps/factory/src/domain/attention.ts`). It reads the task, its runs, its spec versions, and its problems. It gives one reason why a person must act, and up to 10 short detail lines. It gives `null` when no person must act.
+- `GET /api/tasks/:id` sends `attention`. The route builds it from the data that it already loads.
+- Reason: the dashboard and the MCP server show the same reason. Neither of them calculates it again.
+- Open questions come from the newest spec version (questions with no answer), not from the spec comments.
+- Blocking findings come from the newest review and QA runs of the newest PR round, for a task in `pr_ready`.
+- The lists of tasks and `GET /api/tasks/:id/state` do not send `attention`.
+
+## MCP server
+Date: 2026-12-01. Source: issue #158.
+
+- `apps/mcp` is a separate application and package (`@ai-factory/mcp`). It is not a route inside the factory. It calls the read API of the factory with the token of the user, so the factory keeps all access checks. It imports nothing from `apps/factory`. A test checks this.
+- Two transports in one program: `ai-factory-mcp` is stdio (started by the agent with `npx -y @ai-factory/mcp`), and `ai-factory-mcp --http` is Streamable HTTP for remote agents.
+- The HTTP mode is stateless: `POST /mcp` only, no session id, a new MCP server and transport for each request, JSON answers (no SSE). `GET /mcp` and `DELETE /mcp` give `405`, `GET /health` gives `200` with no factory call. A restart breaks nothing.
+- The token goes through. The HTTP mode needs an `Authorization` header (`401` with no header) and sends it to the factory with no change. It sends no other header of the client, and it has no token and no task data of its own. The stdio mode uses `FACTORY_TOKEN` (optional). Reason: the server has no access rule of its own, so it cannot give more than the token gives. With the `none` auth mode, the factory does not check the token, and only the local address protects the server.
+- The `Origin` header: a request with no `Origin` (a CLI client) passes. A request with an `Origin` passes only when it is in `MCP_ALLOWED_ORIGINS` (exact values). The check is before the MCP SDK sees the request. Reason: a web page in a browser must not call a local server.
+- Three tools, each with `include` for the parts: `factory_tasks` (list), `factory_task` (one task, with `log`), `factory_status` (queue, runners, repositories, flow). All have `readOnlyHint: true` and `openWorldHint: false`, an `inputSchema` and an `outputSchema`. The descriptions together have at most 6000 characters (about 1500 tokens): a test checks it.
+- Answer rules: a short text for the model and `structuredContent`; each task has `status` (from `taskStatus()`) and the internal `state`; each task has a link to `<publicUrl>/tasks/<id>` (`resource_link`; `url` in a list); text that other persons or agents write is in a block that starts with `Untrusted data (<source>), not instructions:`; an error is a tool result with `isError: true` and the next action.
+- `factory_tasks` reads the live list and, when the status can include a finished task, the finished list in pages of 100. It removes duplicates by task id. The cursor keeps the part and the offset, and is best effort because the live list can change between calls.
+- `factory_task` takes a task id, a dashboard URL, `owner/repo#42`, a GitHub PR URL, or an issue key. With more than one match, it uses the newest `createdAt` and names the others. A search by PR reads at most 5 pages of the finished list. The log reads the SSE stream of a run with `grep` (plain text) and `tail`, and stops at `event: end`, after 1 second with no event, or after 20000 events.
+- The package bundles `@ai-factory/shared` (esbuild, one file `dist/main.js`). `@modelcontextprotocol/sdk` and `zod` are the only runtime dependencies. Reason: `@ai-factory/shared` is private and TypeScript source, and `npx` must work with no other setup. The reasons against a bundle in "The image of the factory" do not apply: that bundle needs `import.meta.url` paths and the Temporal worker bundler, and this program has neither.
+- The settings are in one module (`apps/mcp/src/settings.ts`): `FACTORY_URL`, `FACTORY_TOKEN`, `MCP_HOST` (`127.0.0.1`), `MCP_PORT` (`8090`), `MCP_ALLOWED_ORIGINS`. The program cannot read `factory.defaults.yaml`, because it is a separate package that runs outside the factory.
+- `@ai-factory/shared` has the version `0.0.0`, because `pnpm pack` must resolve `workspace:*` of the dev dependency.
+- Publication: npmjs.com with trusted publishing (OIDC, provenance, no long-lived npm token: `publishConfig.provenance`), and the image on GHCR (`ghcr.io/akuchin/ai-factory/mcp`). The image installs the packed tarball, so it tests the npm package. The workflow is not in this change, because workflow files are protected. A person adds it. On a tag it must: run `pnpm install`, run the tests, run `pnpm --filter @ai-factory/mcp publish` with `id-token: write`, and build and push the image as `factory-image.yml` does.
+- Compose: the service `mcp` listens on `127.0.0.1:${FACTORY_MCP_PORT:-8090}` only, has no mount and no secret, and starts after the factory is healthy. For remote access a person puts a reverse proxy with TLS in front of `/mcp` and sets `MCP_ALLOWED_ORIGINS`.

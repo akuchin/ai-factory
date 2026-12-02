@@ -443,7 +443,7 @@ Steps:
 pnpm run up
 ```
 
-This command starts PostgreSQL, Temporal, the Temporal UI, and the factory. All ports use `127.0.0.1`.
+This command starts PostgreSQL, Temporal, the Temporal UI, the factory, and the MCP server. All ports use `127.0.0.1`.
 
 | Address | Service |
 |---|---|
@@ -451,6 +451,7 @@ This command starts PostgreSQL, Temporal, the Temporal UI, and the factory. All 
 | http://localhost:8233 | Temporal UI |
 | `127.0.0.1:7233` | Temporal server |
 | `127.0.0.1:5432` | PostgreSQL. Set `FACTORY_PG_PORT` to use a different port. |
+| `127.0.0.1:8090` | MCP server over HTTP. Set `FACTORY_MCP_PORT` to use a different port. See "MCP server". |
 
 Other commands:
 
@@ -551,6 +552,26 @@ An epic that started with the label `factory-epic` before this change shows that
 If a story ends with no merge, or the default branch has a conflict with the epic branch, the epic waits in **Epic blocked**. Select **Restart**, **Skip**, **Retry sync**, **Resolve by agent**, or **Replan** on the epic page. See [docs/PIPELINE.md](docs/PIPELINE.md#epics).
 
 If the code agent finds a blocking problem in the spec, the task waits in **Needs spec change**. Select **Change the spec** or **Continue** with an instruction. **Cancel** ends a task in each state that is not final. The branch stays.
+
+### MCP server
+
+The MCP server `@ai-factory/mcp` lets a coding agent (Claude Code, Copilot CLI, Cursor) read the factory. It has three read-only tools: `factory_tasks` (list), `factory_task` (one task, by id, issue key, `owner/repo#42`, or PR URL, with the spec, the runs, and the log), and `factory_status` (queue, runners, repositories, flow). Ask the agent "why did PROJ-123 fail?".
+
+It calls the API of the factory with your token. In the `oidc` mode, make a token on the page "API tokens" of the dashboard. In the `none` mode, the factory does not check the token.
+
+With stdio, the agent starts the server:
+
+```sh
+claude mcp add ai-factory --env FACTORY_URL=http://127.0.0.1:8080 --env FACTORY_TOKEN=aif_... -- npx -y @ai-factory/mcp
+```
+
+With HTTP, `pnpm run up` starts the service `mcp` on `127.0.0.1:8090`. It needs the token in each request:
+
+```sh
+claude mcp add --transport http ai-factory http://127.0.0.1:8090/mcp --header "Authorization: Bearer aif_..."
+```
+
+For remote access, put a reverse proxy with TLS in front of `/mcp`, and set `MCP_ALLOWED_ORIGINS` (a comma list of origins) in `compose.override.yaml`. A request with no `Origin` header (a CLI client) always passes this check. `ai-factory-mcp --help` shows all environment variables. See "MCP server" in `docs/DECISIONS.md` and `SECURITY.md`.
 
 ### Settings page
 
@@ -686,6 +707,7 @@ pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running
 | `apps/factory/src/pipeline` | `pipeline.yaml` validation and the Mermaid check |
 | `apps/factory/src/github` | GitHub access and the PR description |
 | `apps/dashboard` | The Vue dashboard |
+| `apps/mcp` | The MCP server `@ai-factory/mcp` (stdio and HTTP) |
 | `packages/shared` | Task states, the event format, the API types, and the spec blocks |
 | `packages/mermaid-check` | The `mermaid-check` command for the agent image and the factory |
 | `infra` | The data move and the local HTTPS scripts |
