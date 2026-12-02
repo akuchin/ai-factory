@@ -154,7 +154,7 @@ docker compose pull
 docker compose up -d --wait
 ```
 
-Copy `compose.yaml` and `compose.override.yaml` again when they change. Before a deploy, read "Deployment" in `docs/DECISIONS.md`: some versions need a finish of the active tasks first.
+Copy `compose.yaml` and `compose.override.yaml` again when they change. Before a deploy, read "Workflow versions and replay" in `docs/DECISIONS.md`: some versions need a finish of the active tasks first.
 
 ## Automatic deploy
 

@@ -13,7 +13,7 @@ Status: stage 3. Claude Code and Copilot CLI run in Docker containers, on this h
 - This file is the source of the rules. `CLAUDE.md` is a symbolic link to this file.
 - Skills stay in `.agents/skills/`. `.claude/skills` is a symbolic link to that folder.
 - Write documents in Simplified Technical English.
-- Record each new decision in `docs/DECISIONS.md`.
+- Record each new decision in `docs/DECISIONS.md`. Write only the decisions that are true now, with their reasons. Change a decision in its place. Do not write dates, statuses, stages, issue numbers, or history in it.
 - Do not write a list of the tools and the approaches that were not selected, in any document.
 - Do not write comments in the code of `apps/*/src`, `packages/*/src`, and `apps/*/test`. Use a name, a type, or a test in place of a comment. `apps/factory/test/no-comments.test.ts` fails for each comment that is not permitted.
   - Permitted: a tool directive (`biome-ignore`, `@ts-expect-error`, `#!`) and a comment that starts with `why:`.
