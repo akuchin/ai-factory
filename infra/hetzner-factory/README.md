@@ -11,6 +11,26 @@ The file makes:
 - The folders `~/.ai-factory/secrets`, `ssh`, and `azure` with the permissions 700. `compose.yaml` mounts them.
 - The folder `~/ai-factory` for `compose.yaml`, `config/factory.yaml`, `.env`, and `infra/migrate_data.sh`.
 
+## Design
+
+- The factory, PostgreSQL, Temporal, and the Temporal UI move from the Mac of the author to one Hetzner Cloud server. The runners stay on Azure VMs.
+- The server type is CX23 (2 vCPU, 4 GB) or CX33 (4 vCPU, 8 GB), with Ubuntu 24.04. Reason: the agents do not run on this host. In idle mode, the services use approximately 1.5 to 2 GB.
+- `infra/hetzner-factory/cloud-init.yaml` prepares the server: the user `factory`, Docker with Compose, a swap file of 4 GB, `fail2ban`, and `unattended-upgrades`. A person makes the server in the Hetzner Console. No Terraform: there is only one server, and the server does not change.
+- The server has no clone of the repository. It has only `compose.yaml`, `compose.override.yaml`, `factory.yaml`, `.env`, and `infra/migrate_data.sh`. The factory image comes from GHCR (see "Factory image in the registry" in `docs/DECISIONS.md`).
+- The swap file is for the peaks on CX23, for example `pg_dumpall` or many open workflows.
+- The server has no Azure managed identity. The factory logs in to Azure with the federated credential (see "Runners on demand" in `docs/DECISIONS.md`). The code does not change.
+- The runners accept SSH only from the IPv4 address of the server (`ssh_allowed_cidrs`).
+- The Hetzner Firewall allows only inbound TCP 22. The dashboard and the Temporal UI stay on `127.0.0.1`. A person opens them through an SSH tunnel.
+- The variables are in `.env` next to `compose.yaml`, with the permissions 600. Reason: the server has no mise.
+
+### Local test factory next to the server
+
+- A local factory does not use the databases of the server. Reason: its Temporal worker takes the workflows from the same task queue, and two factories run the same tasks.
+- The local factory has its own volumes, the simulated agent and runner, `github.write: false`, and the label `factory-dev`. The label keeps it away from the issues of the server.
+- The SSH tunnel to the server uses the local ports 18080 and 18233. The local factory keeps 8080 and 8233.
+- `pnpm tunnel:up`, `tunnel:down`, and `tunnel:status` (`infra/ssh_tunnel.sh`) run the tunnel in the background. `TUNNEL_SSH_HOST` is required. `TUNNEL_DASHBOARD_PORT` and `TUNNEL_TEMPORAL_PORT` change the local ports. The script controls `ssh` through a control socket, because `ssh -f` forks and its PID is not known.
+- `infra/caddy_https.sh` reads `CADDY_HTTPS_HOST` and `CADDY_HTTPS_TARGET`. With them, Caddy sends the `https://` host of the server to the tunnel, and the local `factory.yaml` can have another `publicUrl`.
+
 ## Server
 
 | Setting | Value |

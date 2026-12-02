@@ -2166,42 +2166,18 @@ Date: 2026-11-19. Status: decision.
 - The settings of the factory itself keep their units, for example `pollIntervalSeconds` and `power.idleMinutes`. The unit is in the name of each key.
 - The defaults are 40 minutes for `check` and 15 minutes for `prepare` (2026-11-19). Before, they were 15 and 10 minutes. Reason: the longest check of a target repository was 40 minutes (`akuchin/dataz`, `akuchin/kknow`). With the higher defaults, the repositories removed their own time limits.
 
-## Factory host on Hetzner Cloud
-
-Date: 2026-11-19. Status: decision.
-
-- The factory, PostgreSQL, Temporal, and the Temporal UI move from the Mac of the author to one Hetzner Cloud server. The runners stay on Azure VMs.
-- The server type is CX23 (2 vCPU, 4 GB) or CX33 (4 vCPU, 8 GB), with Ubuntu 24.04. Reason: the agents do not run on this host. In idle mode, the services use approximately 1.5 to 2 GB.
-- `infra/hetzner-factory/cloud-init.yaml` prepares the server: the user `factory`, Docker with Compose, a swap file of 4 GB, `fail2ban`, and `unattended-upgrades`. A person makes the server in the Hetzner Console. No Terraform: there is only one server, and the server does not change.
-- The server has no clone of the repository. It has only `compose.yaml`, `compose.override.yaml`, `factory.yaml`, `.env`, and `infra/migrate_data.sh`. The factory image comes from GHCR (see "Factory image in the registry").
-- The swap file is for the peaks on CX23, for example `pg_dumpall` or many open workflows.
-- The server has no Azure managed identity. The factory logs in to Azure with the federated credential (see "Runners on demand"). The code does not change.
-- The runners accept SSH only from the IPv4 address of the server (`ssh_allowed_cidrs`).
-- The Hetzner Firewall allows only inbound TCP 22. The dashboard and the Temporal UI stay on `127.0.0.1`. A person opens them through an SSH tunnel.
-- The variables are in `.env` next to `compose.yaml`, with the permissions 600. Reason: the server has no mise.
-
-### Factory image in the registry
+## Factory image in the registry
 
 - The workflow `Factory image` builds the image of the factory from `Dockerfile` and pushes it to `ghcr.io/akuchin/ai-factory/factory` with the tags `latest` and `sha-<commit>`.
 - It starts after a green run of `CI` for a push to `master` (`workflow_run`). Reason: an image with failed tests must not get the tag `latest`.
-- Only `linux/amd64`. Reason: the server is x86_64. A Mac builds the image from the source with `pnpm run up`.
-- The package is private, as the repository. The server logs in to GHCR with a classic token with only `read:packages`. GHCR does not accept a fine-grained token.
+- Only `linux/amd64`. Reason: the hosts are x86_64. A Mac builds the image from the source with `pnpm run up`.
+- The package is private, as the repository. A host logs in to GHCR with a classic token with only `read:packages`. GHCR does not accept a fine-grained token.
 - In `compose.yaml`, the service `factory` has `image` (`FACTORY_IMAGE`, default `ghcr.io/akuchin/ai-factory/factory:latest`) and `build: .`. `pnpm run up` builds. A host with no source runs `docker compose pull` and `docker compose up -d --wait`. Compose pulls a missing image and does not build it.
 - A host can deploy a new image itself with a script in `infra/`.
 - The scripts and the files of PostgreSQL and Temporal are inline in `configs` of `compose.yaml`, not in `infra/temporal` and `infra/postgres`. Reason: a host needs only one file. Compose replaces variables in the content, so `$$` in a script is one `$`.
 - `POSTGRES_DB: factory` replaces `init.sql`. Temporal makes its two databases in `temporal-setup`.
 
-### Local test factory next to the server
-
-Date: 2026-11-19.
-
-- A local factory does not use the databases of the server. Reason: its Temporal worker takes the workflows from the same task queue, and two factories run the same tasks.
-- The local factory has its own volumes, the simulated agent and runner, `github.write: false`, and the label `factory-dev`. The label keeps it away from the issues of the server.
-- The SSH tunnel to the server uses the local ports 18080 and 18233. The local factory keeps 8080 and 8233.
-- `pnpm tunnel:up`, `tunnel:down`, and `tunnel:status` (`infra/ssh_tunnel.sh`) run the tunnel in the background. `TUNNEL_SSH_HOST` is required. `TUNNEL_DASHBOARD_PORT` and `TUNNEL_TEMPORAL_PORT` change the local ports. The script controls `ssh` through a control socket, because `ssh -f` forks and its PID is not known.
-- `infra/caddy_https.sh` reads `CADDY_HTTPS_HOST` and `CADDY_HTTPS_TARGET`. With them, Caddy sends the `https://` host of the server to the tunnel, and the local `factory.yaml` can have another `publicUrl`.
-
-### Seed command for simulation issues
+## Seed command for simulation issues
 
 Date: 2026-11-19.
 
@@ -2211,7 +2187,7 @@ Date: 2026-11-19.
 - The default label is `factory-dev`, the label of the local test factory. It is a constant of the script, not a factory setting. The command does not make the label.
 - The command runs `gh issue create` with the account of the person. Reason: the factory token has no write use for issues, and a developer command must not need the factory config. The command does not read the factory token.
 
-### Domain module
+## Domain module
 
 Date: 2026-11-19.
 
@@ -2221,7 +2197,7 @@ Date: 2026-11-19.
 - `test/domain-imports.test.ts` reads the import lines and checks these rules.
 - The move changes no type, no field, and no function body.
 
-### Step types by role
+## Step types by role
 
 Date: 2026-11-19.
 
@@ -2229,7 +2205,7 @@ Date: 2026-11-19.
 - No role field is stored. The stored JSON and the Temporal history do not change. The workflow knows the role from the step that it starts, and the typed run functions (`runSpec`, `runPlan`, `runCode`, `runTriage`) use one type assertion each.
 - The role fields stay optional in the stored types. The fallback values (0, 0, `null`, 1, `false`, `'code'`) are in the readers of `temporal/step-roles.ts`, in one place. The workflow reads plain values.
 
-### Replay test with recorded histories
+## Replay test with recorded histories
 
 Date: 2026-11-20.
 
@@ -2240,7 +2216,7 @@ Date: 2026-11-20.
 - A person records after the commit of a workflow change that adds a `patched()`, and for a new scenario.
 - A scenario can name the patches that its history must contain (`patches`). The record script refuses a history with no marker of such a patch. Reason: a change of a scenario or of the default fake activities can move the task off the patched path with no visible error.
 
-### Route modules
+## Route modules
 
 Date: 2026-11-20.
 
@@ -2251,7 +2227,7 @@ Date: 2026-11-20.
 - The route `POST /api/tasks/:id/problem/resolve` is in `tasks.ts`: there is no module for problems.
 - The move changes no URL, body, reply, status code, or signal call.
 
-### TaskCommands
+## TaskCommands
 
 Date: 2026-11-20.
 
@@ -2263,7 +2239,7 @@ Date: 2026-11-20.
 - `RouteContext` has the new field `commands`. The deps of `createServer` do not change.
 - The change gives no visible change of URL, body, reply, status code, or error text.
 
-### Sync with the base branch before each push
+## Sync with the base branch before each push
 
 Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`. This is part A of epic #58.
 
@@ -2284,7 +2260,7 @@ Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE
 - A story (`input.story`) and the epic workflow have no sync of this kind. This is replaced by "One sync for a task, a story, and an epic" below.
 - The patches `task-push-sync`, `task-push-conflict`, `pr-conflict-round`, `pr-round-sync`, `empty-conflict-round`, and `epic-final-sync` are removed (2026-11-28). See the exception in "Replay test with recorded histories".
 
-### Update branch of a person
+## Update branch of a person
 
 Date: 2026-11-28. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`.
 
@@ -2293,7 +2269,7 @@ Date: 2026-11-28. The rules are in "Sync with the base branch" in `docs/PIPELINE
 - The sync fetches the remote task branch before the merge (`GitMirror.takeRemoteMerges()`). If the mirror tip is `pushed`, the mirror ref moves to `remote` (compare-and-swap). If the mirror tip has new commits over `pushed`, the mirror makes a merge commit of `remote` into the task branch. A conflict is a sync conflict with the usual conflict round. The tip is then not a checked tip, so the check runs.
 - `preparePush()` uses the same rule before the lease check, for a push with no sync before it. When `remote` is an ancestor of the local tip, the lease is `remote` and the push has no conflict. The push contains the merge of the person.
 
-### PR conflict mark
+## PR conflict mark
 
 Date: 2026-11-20.
 
@@ -2306,7 +2282,7 @@ Date: 2026-11-20.
 - `toTaskDto()` sends the mark only in `pr_ready`, so an old mark never shows on a task in another state. The board card and the task page show "Conflict with <base>".
 - The simulated PR uses the key `merge` (`clean` or `dirty`) of the `sim` script and the marker `sim:conflict`. The base is `tasks.base_branch`, or `main` when it is null: the poller does not read the default branch.
 
-### Conflict round of a waiting PR
+## Conflict round of a waiting PR
 
 Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`. This extends the decision "PR conflict mark".
 
@@ -2320,7 +2296,7 @@ Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE
 - `SyncTaskResult.repos` gives the base SHA and the conflict files of each repository. The activity reads the base SHA, so the workflow stays deterministic.
 - A story of an epic and the epic workflow do not get the round.
 
-### Route of a conflict review
+## Route of a conflict review
 
 Date: 2026-11-20. The rules are in "PR rounds" and "Triage of the PR review" in `docs/PIPELINE.md`. This extends the decision "Conflict round of a waiting PR".
 
@@ -2332,7 +2308,7 @@ Date: 2026-11-20. The rules are in "PR rounds" and "Triage of the PR review" in 
 - A clean merge with the route `reply`: the round continues as the conflict round of a waiting PR (the sync first, no code run before it), and the push of the PR round posts the replies. Reason: with no push, the merge commit stays in the mirror and GitHub still shows the conflict. The round writes no comment of a conflict round, because the comment of the PR round covers it. The poller clears the mark when GitHub reports no conflict.
 - A story of an epic has no such sync.
 
-### Conflict round rule in the code contract
+## Conflict round rule in the code contract
 
 Date: 2026-11-20. The rules are in "Sync with the base branch" in `docs/PIPELINE.md`.
 
