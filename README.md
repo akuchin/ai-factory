@@ -114,7 +114,7 @@ For real agents, continue with [Configure](#configure).
 
    `agent-base` is the base image: Node.js, Git, Claude Code, Copilot CLI, and `mermaid-check`. The other images are examples of project images. They start from the base image and add the tools of one project:
 
-   - `agent-node`: pnpm and shellcheck for Node.js projects, for example this repository.
+   - `agent-node`: pnpm, shellcheck, and Helm for Node.js projects, for example this repository.
    - `agent-java25-gradle`: Azul Zulu JDK 25 and `mongod` for Java projects with Gradle.
    - `agent-rust-tauri`: Rust, pnpm, and the Tauri libraries for a Tauri application.
    - `agent-rust-gpui`: Rust, the GPUI libraries (X11, Wayland, Vulkan, fonts), and the `docker` client.

@@ -65,3 +65,29 @@ echo "== 3. The linter, the type check and the normal tests"
 "$BIOME" ci --error-on-warnings .
 pnpm -r typecheck
 pnpm -r test
+
+echo "== 4. The Helm chart"
+CHART=charts/ai-factory
+if [ ! -f "$CHART/Chart.yaml" ]; then
+  echo "$CHART does not exist. The step is skipped."
+  exit 0
+fi
+command -v helm >/dev/null || { echo "helm is not installed. Install it from https://helm.sh/docs/intro/install/."; exit 1; }
+work=$(mktemp -d)
+trap 'rm -f "$report"; rm -rf "$work"' EXIT
+export HELM_CONFIG_HOME="$work/config" HELM_CACHE_HOME="$work/cache" HELM_DATA_HOME="$work/data"
+cp -R "$CHART" "$work/chart"
+n=0
+for url in $(sed -n 's/^[[:space:]]*repository:[[:space:]]*["'\'']\{0,1\}\(https\{0,1\}:\/\/[^"'\'' ]*\).*/\1/p' "$CHART/Chart.yaml" | sort -u); do
+  n=$((n + 1))
+  helm repo add "dep$n" "$url" >/dev/null
+done
+helm dependency build "$work/chart"
+helm lint "$work/chart"
+values=$(ls "$CHART"/ci/*-values.yaml 2>/dev/null || true)
+[ -n "$values" ] || { echo "No file $CHART/ci/*-values.yaml. Add one for each install case."; exit 1; }
+for v in $values; do
+  echo "helm template with $v"
+  helm lint "$work/chart" -f "$v"
+  helm template factory "$work/chart" -f "$v" >/dev/null
+done
