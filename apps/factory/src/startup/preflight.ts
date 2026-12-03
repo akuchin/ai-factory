@@ -1,8 +1,10 @@
+import { existsSync } from 'node:fs';
 import { Connection } from '@temporalio/client';
 import { type Config, loadConfig } from '../config';
 import { Store } from '../db/store';
 import { GitHubTokens } from '../github/auth';
 import { errorMessage } from '../util';
+import { dockerEndpointProblems } from './docker-endpoint';
 
 export type PreflightResult = { ok: boolean; lines: string[] };
 
@@ -45,6 +47,10 @@ export async function preflight(env: NodeJS.ProcessEnv, deps: PreflightDeps = li
     if (missing) lines.push(`Warning: ${missing} is not set. ${r.repo} cannot be polled.`);
   }
   let ok = true;
+  for (const problem of dockerEndpointProblems(config, env, existsSync)) {
+    ok = false;
+    lines.push(`Docker: ${problem}`);
+  }
   const checks = [
     ['PostgreSQL', deps.postgres],
     ['Temporal', deps.temporal],

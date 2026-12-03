@@ -1,0 +1,47 @@
+image:
+  repository: ghcr.io/akuchin/ai-factory/factory
+  # Empty: the appVersion of the chart.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The text of factory.yaml. Use this or existingConfigMap (a ConfigMap with the key factory.yaml).
+config: ""
+existingConfigMap: ""
+
+# A Secret that you make. Its keys become environment variables: FACTORY_APP_ID, FACTORY_APP_KEY,
+# CLAUDE_CODE_OAUTH_TOKEN, COPILOT_OAUTH_TOKEN, AZURE_*, the tokenEnv variables, and the project secrets.
+existingSecret: ""
+extraEnv: []
+extraEnvFrom: []
+
+sessionKey:
+  # A Secret with the key FACTORY_SESSION_KEY. Empty: the chart makes a random key and keeps it on upgrade.
+  existingSecret: ""
+
+# The names of Secrets that you make. Empty: no volume.
+secrets:
+  # id_ed25519 and known_hosts, mounted at /ssh
+  ssh: ""
+  # config.json of "docker login", mounted at /docker
+  docker: ""
+  # federation.key, mounted at /azure
+  azure: ""
+  # the project secret files, mounted at /secrets
+  files: ""
+
+# DOCKER_HOST of the factory, for example ssh://factory@runner.example.com. Empty: not set.
+dockerHost: ""
+
+persistence:
+  size: 5Gi
+  storageClass: ""
+  existingClaim: ""
+
+readOnlyRootFilesystem: true
+terminationGracePeriodSeconds: 15
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}

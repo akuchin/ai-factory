@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mcp
+description: The MCP server of AI Factory.
+type: application
+version: 0.0.0
+appVersion: 0.0.0

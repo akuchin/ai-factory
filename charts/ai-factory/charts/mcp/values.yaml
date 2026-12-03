@@ -1,0 +1,21 @@
+image:
+  repository: ghcr.io/akuchin/ai-factory/mcp
+  # Empty: the appVersion of the chart.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# A comma list of origins that can call /mcp from a browser. Empty: only requests with no Origin header pass.
+allowedOrigins: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  tls: []
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

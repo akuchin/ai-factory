@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "factory.name" . }}-ssh
+  labels:
+    {{- include "factory.labels" . | nindent 4 }}
+data:
+  ai-factory.conf: |
+    Host *
+      IdentityFile /ssh/id_ed25519
+      IdentitiesOnly yes
+      UserKnownHostsFile /ssh/known_hosts
+      StrictHostKeyChecking yes
+      BatchMode yes
+      ConnectTimeout 10
+      ServerAliveInterval 15

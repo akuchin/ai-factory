@@ -1,0 +1,158 @@
+{{- $db := include "factory.database" . | fromYaml }}
+{{- $secretVolumes := dict "ssh" "/ssh" "docker" "/docker" "azure" "/azure" "files" "/secrets" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "factory.name" . }}
+  labels:
+    {{- include "factory.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "factory.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "factory.labels" . | nindent 8 }}
+      annotations:
+        {{- if not .Values.existingConfigMap }}
+        checksum/config: {{ .Values.config | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: factory
+          image: {{ include "factory.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: {{ .Values.readOnlyRootFilesystem }}
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: HOME
+              value: /tmp
+            - name: FACTORY_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $db.secret }}
+                  key: {{ $db.key }}
+            - name: FACTORY_DATABASE_URL
+              value: postgres://{{ $db.user }}:$(FACTORY_DB_PASSWORD)@{{ $db.host }}:{{ $db.port }}/{{ $db.database }}
+            - name: TEMPORAL_ADDRESS
+              value: {{ include "factory.temporalAddress" . | quote }}
+            - name: FACTORY_SESSION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "factory.sessionSecret" . }}
+                  key: FACTORY_SESSION_KEY
+            - name: FACTORY_LISTEN_HOST
+              value: 0.0.0.0
+            - name: FACTORY_PORT
+              value: "8080"
+            - name: FACTORY_CONFIG
+              value: /config/factory.yaml
+            - name: FACTORY_DATA_DIR
+              value: /data
+            - name: FACTORY_DASHBOARD_DIR
+              value: /app/apps/dashboard/dist
+            - name: DOCKER_CONFIG
+              value: /docker
+            - name: AZURE_FEDERATION_KEY_FILE
+              value: /azure/federation.key
+            {{- with .Values.dockerHost }}
+            - name: DOCKER_HOST
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if or .Values.existingSecret .Values.extraEnvFrom }}
+          envFrom:
+            {{- if .Values.existingSecret }}
+            - secretRef:
+                name: {{ .Values.existingSecret }}
+            {{- end }}
+            {{- with .Values.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+          startupProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+            - name: ssh-config
+              mountPath: /etc/ssh/ssh_config.d/ai-factory.conf
+              subPath: ai-factory.conf
+              readOnly: true
+            {{- range $key, $path := $secretVolumes }}
+            {{- if get $.Values.secrets $key }}
+            - { name: secrets-{{ $key }}, mountPath: {{ $path }}, readOnly: true }
+            {{- end }}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ default (printf "%s-config" (include "factory.name" .)) .Values.existingConfigMap }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" (include "factory.name" .)) .Values.persistence.existingClaim }}
+        - name: tmp
+          emptyDir: {}
+        - name: ssh-config
+          configMap:
+            name: {{ include "factory.name" . }}-ssh
+        {{- range $key, $path := $secretVolumes }}
+        {{- if get $.Values.secrets $key }}
+        - name: secrets-{{ $key }}
+          secret:
+            secretName: {{ get $.Values.secrets $key }}
+            defaultMode: 0440
+        {{- end }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
