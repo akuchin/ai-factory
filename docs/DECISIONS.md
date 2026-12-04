@@ -221,6 +221,7 @@ Patches (`patched()`) in `apps/factory/src/temporal/workflow/`. The names are in
 - `spec-translation` (`spec-stage.ts`): guards the activity `translateSpec` after the state `spec_review`. See "Spec translation".
 - `with-selection` (`task.ts`): the signal `approveSpec` passes `repos` to `commitSpec`. Reason: a history from before it schedules no activity after "Retry". See "Tasks in more than one repository".
 - `retry-scripts` (`runtime.ts`): guards the activity `refreshScripts` after "Retry". See "Pipeline limits and time units".
+- `round-scripts` (`runtime.ts`): guards the activity `refreshScripts` at the start of a round. See "Configuration defaults and layers".
 - `needs-repos` (`runtime.ts`): guards the restart of a step that asks for more repositories (`addTaskWithRepos`). See "Tasks in more than one repository".
 - `epicWorkflow` has no `patched()` call.
 - Removed patches: `task-push-sync`, `task-push-conflict`, `pr-conflict-round`, `pr-round-sync`, `empty-conflict-round`, and `epic-final-sync`. `apps/factory/test/sync-patches.test.ts` fails if a workflow file has one of these names again.
@@ -555,7 +556,7 @@ flowchart LR
 - The check runs in the same container as the agent, so the build output of the agent stays and the check is fast.
 - The check script and the prepare script are executable files in the container. The factory runs them directly, so the `#!` line selects the interpreter, for example `#!/usr/bin/env bash`. A script with no `#!` line runs with `sh`.
   - Reason: `sh` is dash in the images. A bash script that runs with `sh` fails, for example `set: Illegal option -o pipefail`. Bash is the usual language of these scripts.
-- "Retry" reads `check` and `prepare` from the default branch again. See "Configuration defaults and layers".
+- "Retry" and each new round read `check` and `prepare` from the default branch again. See "Configuration defaults and layers".
 
 Contract of the script:
 
@@ -1610,7 +1611,7 @@ Where the project documents its secrets:
 - `pipeline.yaml` can set `prepare`: a script or one command. The factory runs it in each run, after the repositories are ready and before the agent starts.
 - Reason: with no script, the agent decides itself how to install the dependencies, so two runs can have different workspaces. The script makes the workspace the same in each run.
 - The preparation runs in all steps. Review and QA can run the tests, so they need the same workspace. The script can read `FACTORY_STEP` to skip work. In a check-only run after a sync, `FACTORY_STEP` is `sync`.
-- The factory uses its copy of the script from the default branch, as for the check. A PR cannot change the commands. "Retry" reads the script again. See "Configuration defaults and layers".
+- The factory uses its copy of the script from the default branch, as for the check. A PR cannot change the commands. "Retry" and each new round read the script again. See "Configuration defaults and layers".
 - The script is an executable file in the container. The `#!` line selects the interpreter. A script with no `#!` line runs with `sh`.
 - The preparation gets no GitHub token and no model token. It gets the project secrets of the step. Reason: a project can need them, for example to remove the old resources of its tools.
 - The preparation must not change a file that Git tracks. The new files that Git does not ignore go to `.git/info/exclude`.
@@ -1822,7 +1823,11 @@ Settings of a running task:
 - A layer can set `check.maxMinutes` with no `run`. Then a higher layer that sets only `run` gets this time limit. In `.ai-factory/pipeline.yaml`, `check` and `prepare` must have `run`.
 - After the merge, the schema `MergedPipeline` must find each key. A test checks that `factory.defaults.yaml` alone gives a full pipeline.
 - The task keeps the merged pipeline in the database and in the Temporal history. A change of `factory.yaml` does not change a task that runs.
-- Exception: "Retry" reads `check` and `prepare` again. After the retry signal, `waitRetry()` runs the activity `refreshScripts`. It builds the pipeline of the default branch again and writes only `check` and `prepare` into `tasks.pipeline`. The activities take the text of the check from `tasks.pipeline` (`storedCheck()`), and the text of `prepare` too. The pipeline in the workflow decides only whether a check runs. The Temporal patch `retry-scripts` guards the activity. An error of the refresh keeps the task in `failed` with the error.
+- Exception: "Retry" and each new round read `check` and `prepare` again. `waitRetry()` runs the activity `refreshScripts` with `when: 'retry'`. `refreshRoundScripts()` runs it with `when: 'round'` at the start of each pass of the loop of `codeStep` (a code run or a sync: a fix round, a round after "continue" to `blocked`, the code step after a spec change, a PR round) and in `prRoundsStep` before the sync of the round. The activity builds the pipeline of the default branch again and writes only `check` and `prepare` into `tasks.pipeline`. The activities take the text of the check from `tasks.pipeline` (`storedCheck()`), and the text of `prepare` too. The pipeline in the workflow decides only whether a check runs. The Temporal patches `retry-scripts` and `round-scripts` guard the calls.
+  - Each stored script that comes from a file keeps `sha`, the short commit of the default branch at the read. `scriptRef()` gives `<path>@<sha>`. The log texts and the task page show it. `source` of the pipeline stays the commit of the other settings.
+  - An error of the refresh at "Retry" keeps the task in `failed` with the error. An error at a round does not change the state: the round uses the stored scripts, the factory log gets the error, and the next code run gets it as `scriptsNote` and writes it to its run log as a warning.
+  - The activity returns `changed`: the text of `check` or `prepare` is different from the stored text. Then the workflow forgets `checkedTips`, so the next sync runs the new check. Reason: a branch tip that passed the old check is not checked by the new one.
+  - The sync of the epic branch keeps its scripts. A check that appears in a task that started with no check does not run in that task.
   - Reason: a task that failed on a wrong project check must get the fixed script with no new task. The other settings stay, because a change of a limit or of a step in a running task is not expected.
 - `LEGACY_PIPELINE` in `packages/shared/src/pipeline.ts` keeps the values for a task with a saved pipeline that has no value for a setting, for example a task with no `maxPrRounds`. The workflow cannot read the configuration, because a replay must give the same result. Do not change these values. The dashboard uses them for the same tasks.
 - `resolvePipeline()` and `resolveStep()` in `packages/shared/src/pipeline.ts` are the only code that reads `LEGACY_PIPELINE` for the workflow and the agent step. The workflow calls `resolvePipeline()` one time, in `loadTaskPipeline()`, and uses `ResolvedPipeline` after that. The activity `loadPipeline` and the stored data do not change, so a replay gives the same result and no `patched()` is necessary. `runAgentStep` calls `resolveStep()` because a retry of an old activity reads its old input with no `model`. A missing `epic.autoSplit` becomes `false`, not the `true` of `LEGACY_PIPELINE`: the workflow did not split such a task. The dashboard keeps its own fallbacks.

@@ -25,8 +25,11 @@ export interface PipelineStep {
 export interface PipelineCheck {
   script: string;
   source: string;
+  sha?: string;
   maxSeconds: number;
 }
+
+export const scriptRef = (c: Pick<PipelineCheck, 'source' | 'sha'>) => (c.sha ? `${c.source}@${c.sha}` : c.source);
 
 export interface Pipeline {
   spec: PipelineStep;

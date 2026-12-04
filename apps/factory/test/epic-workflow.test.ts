@@ -116,7 +116,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
         return { ok: true, pipeline };
       },
       async refreshScripts() {
-        return { ok: true };
+        return { ok: true, changed: false };
       },
       async runAgentStep(input: AnyStepInput): Promise<StepResult> {
         calls.push(input);

@@ -246,7 +246,7 @@ describe('the task workflow with a sim block', () => {
           return { ok: true, pipeline };
         },
         async refreshScripts() {
-          return { ok: true };
+          return { ok: true, changed: false };
         },
         async commitSpec() {
           return { path: 'docs/specs/1-t.md', sha: 'abc' };

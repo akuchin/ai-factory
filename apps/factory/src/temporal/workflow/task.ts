@@ -15,6 +15,7 @@ import {
   loadTaskPipeline,
   phase,
   type Runtime,
+  refreshRoundScripts,
   runCode,
   runPlan,
   setState,
@@ -47,6 +48,7 @@ interface Cycle {
   readonly syncFirst: boolean;
   readonly pushReplies: boolean;
   readonly checkedTips: Readonly<Record<string, string>>;
+  readonly scriptsNote?: string | null;
 }
 
 interface Push {
@@ -97,6 +99,7 @@ interface Loop {
   emptyConflictRound: boolean;
   conflictCycle: Map<string, SyncRepo> | null;
   syncRepos: SyncRepo[] | null;
+  scriptsNote: string | null;
 }
 
 const withStop = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -159,7 +162,9 @@ async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
     check: pipeline.check,
     prReview: c.reviewPending,
     mergeBase: merging,
+    scriptsNote: s.scriptsNote,
   });
+  s.scriptsNote = null;
   if (code.outcome === 'blocked') {
     ctx.decision.clear();
     await setState(w, 'needs_spec_change', 'code', {
@@ -283,8 +288,9 @@ async function codeStep(
   start: { findings: Finding[]; round: number } = { findings: [], round: 0 },
 ): Promise<TaskNext> {
   ctx.w.rt.round = start.round;
+  const { scriptsNote: carriedNote, ...plain } = cycle;
   const s: Loop = {
-    c: { ...cycle },
+    c: { ...plain },
     findings: start.findings,
     allFindings: [],
     draft: false,
@@ -295,8 +301,12 @@ async function codeStep(
     emptyConflictRound: false,
     conflictCycle: cycle.syncFirst && !ctx.input.story ? new Map() : null,
     syncRepos: null,
+    scriptsNote: carriedNote ?? null,
   };
   for (;;) {
+    const refreshed = await refreshRoundScripts(ctx.w);
+    if (refreshed.changed) s.c.checkedTips = {};
+    if (refreshed.note) s.scriptsNote = refreshed.note;
     const firstSync = s.c.syncFirst;
     if (!firstSync) {
       const pass = await codePass(ctx, s);
@@ -371,6 +381,7 @@ async function prRoundsStep(ctx: Ctx, cycle: Cycle, pr: PrState): Promise<TaskNe
   let route: Exclude<PrRoute, 'reply'> | 'conflict' | 'push_replies' | 'fix_check';
   let roundSync: SyncTaskResult | null = null;
   let checkedTips = cycle.checkedTips;
+  let scriptsNote: string | null = null;
   for (;;) {
     const next = await followPr(w, pipeline, note, ended ? { kind: ended } : null, !input.story);
     if ('end' in next) return { step: 'done', result: taskResult(w, pr, next.end === 'merged') };
@@ -385,6 +396,9 @@ async function prRoundsStep(ctx: Ctx, cycle: Cycle, pr: PrState): Promise<TaskNe
     const started = await guarded(w, 'pr', () => act.startPrRound({ taskId, prRound, reviewIds }));
     roundSync = null;
     if (!input.story && started.conflictMark) {
+      const refreshed = await refreshRoundScripts(w);
+      if (refreshed.changed) checkedTips = {};
+      if (refreshed.note) scriptsNote = refreshed.note;
       const sync = await syncBranch(ctx, checkedTips);
       roundSync = sync;
       if (sync.check?.passed) checkedTips = sync.tips;
@@ -424,7 +438,7 @@ async function prRoundsStep(ctx: Ctx, cycle: Cycle, pr: PrState): Promise<TaskNe
     roundSync?.result === 'conflict'
       ? mergeBaseText(`The task branch has a conflict with the base branch: ${roundSync.note}`, 'the base branch')
       : null;
-  const after = { ...cycle, checkedTips, mergeConflict, reviewPending: true };
+  const after = { ...cycle, checkedTips, mergeConflict, reviewPending: true, scriptsNote };
   return route === 'spec' ? { step: 'spec', mode: 'pr_feedback', cycle: after } : { step: 'code', cycle: after };
 }
 

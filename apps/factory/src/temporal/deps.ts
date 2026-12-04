@@ -79,6 +79,7 @@ export interface CodeStepInput extends BaseStepInput {
   check?: PipelineCheck | null;
   prReview?: boolean;
   mergeBase?: boolean;
+  scriptsNote?: string | null;
 }
 
 export type StepInput = SpecStepInput | PlanStepInput | CodeStepInput | BaseStepInput;

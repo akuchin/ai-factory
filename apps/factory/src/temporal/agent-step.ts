@@ -205,6 +205,8 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
         modelTier: run.modelTier,
         model: run.model,
       });
+      const note = isCodeInput(input) && input.scriptsNote;
+      if (note) emit('factory', { type: 'log', level: 'warn', text: note });
       const inputs = await collectInputs(deps, run, baseSha, emit);
       emit('factory', { type: 'log', level: 'info', text: describeInput(inputParts(inputs, input)) });
       const environment = repo.environment ? deps.config.environments[repo.environment] : undefined;
@@ -305,13 +307,7 @@ async function checkAsk(
     runPaths: o.runPaths,
   });
   if (!checked.ok)
-    return {
-      ...failedResult(checked.error, {
-        usage: result.usage,
-        outputs: result.outputs,
-        model: result.model,
-      }),
-    };
+    return failedResult(checked.error, { usage: result.usage, outputs: result.outputs, model: result.model });
   o.control.emit('factory', {
     type: 'log',
     level: 'info',
