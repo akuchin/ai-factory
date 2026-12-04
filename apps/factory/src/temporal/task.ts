@@ -55,6 +55,10 @@ async function buildPipeline({ config, store, codeHost, agents }: Deps, taskId: 
 }
 
 export async function loadPipeline(deps: Deps, input: { taskId: number }): Promise<Built> {
+  const task = await requireTask(deps.store, input.taskId);
+  if (!deps.config.repositories.some((r) => r.repo === task.repo)) {
+    return { ok: false, error: `The repository ${task.repo} is not in factory.yaml.` };
+  }
   const built = await buildPipeline(deps, input.taskId);
   if (!built.ok) return built;
   await deps.store.setTaskPipeline(input.taskId, built.pipeline);

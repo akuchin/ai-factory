@@ -14,9 +14,9 @@ export async function publishStatus(
   if (!task || task.kind === 'story') return;
   const tracker = taskTracker(deps.tracker, task);
   if (!tracker.write) return;
-  const repo = repoOf(config, task.repo);
   const label = TASK_STATE_INFO[state].label;
   try {
+    const repo = repoOf(config, task.repo);
     if (task.statusLabel !== label || state === 'merged') {
       await tracker.setStatus(repo, task.issueKey, trackerStatusOf(state));
       await store.setStatusLabel(taskId, label);
