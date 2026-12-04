@@ -242,6 +242,12 @@ describe('GitHubCodeHost bootstrap calls', () => {
     ).rejects.toThrow(/only its own branches/);
   });
 
+  it('deletes only a branch under the branch prefix of the task', async () => {
+    const host = await make();
+    await expect(host.deleteBranch(R, 'main', 'factory')).rejects.toThrow(/only its own branches/);
+    await expect(host.deleteBranch(R, 'factory/ng/12', 'ai-factory')).rejects.toThrow(/only its own branches/);
+  });
+
   it('R5: findOpenPullRequest sends the head filter', async () => {
     const host = await make();
     const seen: unknown[] = [];

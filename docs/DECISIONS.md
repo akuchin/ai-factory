@@ -1166,7 +1166,7 @@ sequenceDiagram
 
 - The factory keeps a bare Git mirror of each target repository in `<dataDir>/repos/`. The mirror is in the factory data volume. It is not shared with a container.
 - The token goes to Git as an HTTP header in an environment variable. It is not in the arguments, the remote address, or a file.
-- The task branch is `factory/<key>` (see "Issue key in the task identity"). It stays in the mirror until the PR step. The next runs of the task get it in the bundle.
+- The task branch is `<branchPrefix>/<key>`, by default `factory/<key>` (see "Issue key in the task identity"). It stays in the mirror until the PR step. The next runs of the task get it in the bundle.
 - If the agent leaves changes that it did not commit, the factory script commits them with a clear message. The work does not go away.
 - Commits and PRs have no co-author line and no other attribution. The factory starts Claude Code with empty `attribution` settings. The finish script (`scripts/finish.sh`) removes a `Co-Authored-By` line from the new commits if one is there. It does not change the commits of the base branch that a merge brings into the task branch.
   - Reason: a GitHub squash merge has a `Co-authored-by` line, and a rewrite gives copies with new SHAs, so the PR still conflicts with the base branch.
@@ -1196,10 +1196,12 @@ A task can change more than one repository. Example: a wrapper repository and it
 - All repositories of a task can change. There is no list "only for reading".
 - Each repository in `with` is a checkout in `/work/repo/<path>`. This is the layout of the `install.sh` of the wrapper, so its tools find the other checkouts with no settings.
 - The factory writes `/<path>/` in `.git/info/exclude` of the main checkout. The main repository never takes the files of a checkout.
-- The task branch has the same name in all repositories: `factory/<key>`.
+- The task branch has the same name in all repositories: `<branchPrefix>/<key>`. `branchPrefix` is a setting of the main repository. The default is `factory`.
 - The factory keeps a mirror of each repository. The container gets a bundle of each repository and no token. After a code run, the factory takes a bundle from each repository with new commits.
 - The protected folders `.ai-factory/` and `.github/workflows/` apply in each repository. See "Protected files".
-- A repository can be in one place only. Two places give two tasks with the same branch name in one mirror.
+- A repository can be in more than one place only with a different `branchPrefix` in each place. The prefix of a `with` repository is the prefix of its main repository. Reason: two places with the same prefix give two tasks with the same branch name in one mirror.
+- `branchPrefix` has parts separated by `/`. A part has lowercase letters, digits, `_`, and `-`, starts with a letter, and does not start with `epic-`. Reason: a part cannot be an issue key (`12`, `PROJ-1`, `epic-12`), so the prefixes `factory` and `factory/ng` can share a mirror: Git cannot keep a branch and a folder with the same name.
+- The task row keeps the prefix in `branch_prefix` at its first insert. A story copies the prefix of its epic. Reason: a change of `factory.yaml` does not move the branch of a task that exists, and the workflow replay gets the same branch name.
 
 #### PRs of the repositories
 
@@ -1316,7 +1318,7 @@ A tracker with text keys (Jira, for example `PROJ-123`) gives tasks, so a task i
 - `IssueRef` has `tracker`, `key`, and `number | null`. `Task` has `tracker`, `issueKey`, and `issueNumber | null`. `githubIssueRef()` makes a GitHub reference.
 - `githubIssueNumber(task)` gives the number of a GitHub task and throws for a Jira task. Only the code that GitHub alone uses calls it: code host calls, `Closes #n`, and the epic story text.
 - `workflowIdFor()` (in `domain/task.ts`) gives `task:<repo>#<key>` for GitHub and `task:jira:<key>` for Jira. The workflow inputs carry only `taskId`, so no replay rule depends on the key.
-- `branchFor`, `branchOf`, and `epicBranchFor` use the key: `factory/<key>`, `factory/<key>-<story>`, and `factory/epic-<key>`. Commit messages and the `{issue}` part of the spec path use the key too.
+- `branchFor`, `branchOf`, and `epicBranchFor` use the key: `<branchPrefix>/<key>`, `<branchPrefix>/<key>-<story>`, and `<branchPrefix>/epic-<key>`. Commit messages and the `{issue}` part of the spec path use the key too.
 - `prTitle()` gives the title for GitHub and `<key> <title>` for Jira (no colon, so the title matches a commit message pattern; see "Commit message pattern"). The task PR, the story PR, and the epic PR use it.
 - The PR body of a Jira task has `Issue: [<key>](<issue URL>).` in place of `Closes #<number>.`. The lines of a story and of a partner PR use `issueLabel()` (`owner/repo#12` or `PROJ-123`).
 - The API gives `tracker`, `issueKey`, and `issueNumber | null`. The dashboard and the text search use `issueLabel()` from `packages/shared`.

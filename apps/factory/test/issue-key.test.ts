@@ -4,8 +4,22 @@ import { githubIssueNumber, githubIssueRef, prTitle, workflowIdFor } from '../sr
 import { closesLine, prBody } from '../src/github/pr';
 import { specPathFor } from '../src/pipeline/load';
 
-const github = { repo: 'o/r', tracker: 'github' as const, issueKey: '12', issueNumber: 12, title: 'Title' };
-const jira = { repo: 'o/r', tracker: 'jira' as const, issueKey: 'PROJ-123', issueNumber: null, title: 'Title' };
+const github = {
+  repo: 'o/r',
+  tracker: 'github' as const,
+  issueKey: '12',
+  issueNumber: 12,
+  title: 'Title',
+  branchPrefix: 'factory',
+};
+const jira = {
+  repo: 'o/r',
+  tracker: 'jira' as const,
+  issueKey: 'PROJ-123',
+  issueNumber: null,
+  title: 'Title',
+  branchPrefix: 'factory',
+};
 
 describe('the issue key in the names', () => {
   it('makes the workflow ID of both trackers', () => {
@@ -14,15 +28,22 @@ describe('the issue key in the names', () => {
   });
 
   it('makes the branches of a GitHub task as before', () => {
-    expect(branchFor('12')).toBe('factory/12');
+    expect(branchFor(github)).toBe('factory/12');
     expect(branchOf({ ...github, storyKey: 's1' })).toBe('factory/12-s1');
-    expect(epicBranchFor('12')).toBe('factory/epic-12');
+    expect(epicBranchFor(github)).toBe('factory/epic-12');
+  });
+
+  it('starts the branches with the branch prefix of the task', () => {
+    const prefixed = { ...github, branchPrefix: 'team/ng' };
+    expect(branchFor(prefixed)).toBe('team/ng/12');
+    expect(branchOf({ ...prefixed, storyKey: 's1' })).toBe('team/ng/12-s1');
+    expect(epicBranchFor(prefixed)).toBe('team/ng/epic-12');
   });
 
   it('makes the branches of a Jira task from the key', () => {
     expect(branchOf({ ...jira, storyKey: '' })).toBe('factory/PROJ-123');
     expect(branchOf({ ...jira, storyKey: 's1' })).toBe('factory/PROJ-123-s1');
-    expect(epicBranchFor('PROJ-123')).toBe('factory/epic-PROJ-123');
+    expect(epicBranchFor(jira)).toBe('factory/epic-PROJ-123');
   });
 
   it('starts the PR title of a Jira task with the key', () => {

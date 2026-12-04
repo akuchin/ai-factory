@@ -287,7 +287,59 @@ repositories:
   - repo: org/tools
     tokenEnv: MAIN_TOKEN
 `),
-    ).toThrow(/org\/tools is in "with" of org\/main and also a repository/);
+    ).toThrow(/org\/tools is in "with" of org\/main and also a repository. Both give the branches factory\/<issue>/);
+  });
+
+  it('accepts a repository in two places with different branch prefixes', () => {
+    const c = load(`${base}
+repositories:
+  - repo: org/main
+    tokenEnv: MAIN_TOKEN
+    branchPrefix: factory/ng
+    with: [org/tools]
+  - repo: org/tools
+    tokenEnv: MAIN_TOKEN
+`);
+    expect(c.repositories.map((r) => r.branchPrefix)).toEqual(['factory/ng', 'factory']);
+  });
+
+  it('rejects a repository in two places with the same branch prefix', () => {
+    expect(() =>
+      load(`${base}
+repositories:
+  - repo: org/main
+    tokenEnv: MAIN_TOKEN
+    branchPrefix: ai-factory
+    with: [org/tools]
+  - repo: org/tools
+    tokenEnv: MAIN_TOKEN
+    branchPrefix: ai-factory
+`),
+    ).toThrow(/Both give the branches ai-factory\/<issue>/);
+  });
+
+  it.each(['12', 'factory/12', 'Factory', 'factory/', '/factory', 'a//b', 'factory/epic-1', 'a..b'])(
+    'rejects the branch prefix %s',
+    (prefix) => {
+      expect(() =>
+        load(`${base}
+repositories:
+  - repo: org/main
+    tokenEnv: MAIN_TOKEN
+    branchPrefix: "${prefix}"
+`),
+      ).toThrow();
+    },
+  );
+
+  it.each(['factory', 'factory/ng', 'ai-factory', 'whatever/any'])('accepts the branch prefix %s', (prefix) => {
+    const c = load(`${base}
+repositories:
+  - repo: org/main
+    tokenEnv: MAIN_TOKEN
+    branchPrefix: "${prefix}"
+`);
+    expect(c.repositories[0]?.branchPrefix).toBe(prefix);
   });
 
   it('rejects an environment that does not exist', () => {

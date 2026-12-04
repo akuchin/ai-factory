@@ -94,7 +94,7 @@ export class Poller {
       }
       const commitMessage: CommitMessage | null = pattern !== undefined && prefix !== null ? { pattern, prefix } : null;
       const workflowId = workflowIdFor({ repo: repo.repo, tracker: issue.tracker, key: issue.key });
-      const task = await this.store.ensureTask(repo.repo, issue, workflowId, 'task');
+      const task = await this.store.ensureTask(repo.repo, issue, workflowId, 'task', repo.branchPrefix);
       if (!task.labeledAt) await this.readLabelTime(repo, issue.key, task);
       if (task.workflowStarted) continue;
       await this.store.saveTaskSettings(task.id, {

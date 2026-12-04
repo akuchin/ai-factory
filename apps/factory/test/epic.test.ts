@@ -220,9 +220,9 @@ describe('epic texts', () => {
   });
 
   it('ET4: the branches and the spec paths of an epic and a story are different', () => {
-    expect(epicBranchFor('7')).toBe('factory/epic-7');
-    expect(branchOf({ issueKey: '7', storyKey: 'api' })).toBe('factory/7-api');
-    expect(branchOf({ issueKey: '7', storyKey: '' })).toBe('factory/7');
+    expect(epicBranchFor({ issueKey: '7', branchPrefix: 'factory' })).toBe('factory/epic-7');
+    expect(branchOf({ issueKey: '7', storyKey: 'api', branchPrefix: 'factory' })).toBe('factory/7-api');
+    expect(branchOf({ issueKey: '7', storyKey: '', branchPrefix: 'factory' })).toBe('factory/7');
     expect(specPathFor('docs/specs/{issue}-{slug}.md', 7, 'Big work', 'epic')).toBe('docs/specs/7-epic-big-work.md');
   });
 

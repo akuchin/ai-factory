@@ -80,6 +80,7 @@ export interface TaskRow {
   github_write: boolean | null;
   git_author: GitAuthor | null;
   commit_message: CommitMessage | null;
+  branch_prefix: string;
   active_run_id: string | null;
   active_run_started_at: Date | null;
   active_run_waiting_for: string | null;
@@ -144,6 +145,7 @@ export function toTask(r: TaskRow): Task {
     githubWrite: r.github_write,
     gitAuthor: r.git_author,
     commitMessage: r.commit_message,
+    branchPrefix: r.branch_prefix,
   };
 }
 
@@ -176,7 +178,8 @@ export class TaskRepository {
     repo: string,
     issue: IssueRef,
     workflowId: string,
-    kind: Exclude<TaskKind, 'story'> = 'task',
+    kind: Exclude<TaskKind, 'story'>,
+    branchPrefix: string,
   ): Promise<{ id: number; kind: TaskKind; workflowStarted: boolean; createdAt: Date; labeledAt: Date | null }> {
     const answer = (r: EnsuredTaskRow) => ({
       id: r.id,
@@ -197,11 +200,11 @@ export class TaskRepository {
       return answer(existing.rows[0]);
     }
     const { rows } = await this.pool.query<EnsuredTaskRow>(
-      `insert into tasks (repo, tracker, issue_key, issue_number, title, issue_url, workflow_id, state, kind)
-       values ($1, $2, $3, $4, $5, $6, $7, 'queued', $8)
+      `insert into tasks (repo, tracker, issue_key, issue_number, title, issue_url, workflow_id, state, kind, branch_prefix)
+       values ($1, $2, $3, $4, $5, $6, $7, 'queued', $8, $9)
        on conflict (repo, tracker, issue_key, story_key) do update set title = excluded.title
        returning id, kind, workflow_started, created_at, labeled_at`,
-      [repo, issue.tracker, issue.key, issue.number, issue.title, issue.url, workflowId, kind],
+      [repo, issue.tracker, issue.key, issue.number, issue.title, issue.url, workflowId, kind, branchPrefix],
     );
     await this.changes.notify('tasks');
     return answer(firstRow(rows, 'Insert of a task'));

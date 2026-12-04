@@ -161,6 +161,7 @@ repositories:
     gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
       name: Your Name
       email: you@example.com
+    branchPrefix: factory/tools    # the task branches are factory/tools/<issue>. Default: factory
     commitMessage:                 # optional: the "commit message pattern" of the GitHub ruleset. No value: no check
       pattern: '^\s*(?i)((([A-Z0-9]{2,10}-[0-9]{2,10})|TECH|CI)|(\[(TECH|CI)\])|(Merge|Revert)).*'
 
@@ -295,10 +296,10 @@ repositories:
         always: true                             # optional: each run gets it, also with pipeline.withSelection: spec
 ```
 
-- Each repository in `with` is a separate Git checkout in `/work/repo/<path>`, on the same task branch `factory/<issue>`.
+- Each repository in `with` is a separate Git checkout in `/work/repo/<path>`, on the same task branch `<branchPrefix>/<issue>` of the main repository. The default `branchPrefix` is `factory`.
 - The main repository ignores these folders. The factory writes them in `.git/info/exclude` of the main checkout.
 - The factory opens a PR in each repository that has new commits. The PR of the main repository closes the issue and lists the other PRs.
-- A repository can be in one place only: in `repositories` or in one `with` list. Two places give two tasks with the same branch name.
+- A repository can be in `repositories` and in a `with` list, or in two `with` lists, only when each place has a different `branchPrefix`. Two places with the same prefix give two tasks with the same branch name. Example: set `branchPrefix: factory/edge` on `your-org/edge-tools`, and `your-org/edge-workers` can also be a repository of its own with the default `factory`. A change of `branchPrefix` applies only to new tasks.
 - The access of each repository needs the same permissions as the access of the main repository. A repository of another owner needs its own App or a token.
 - The check of the pipeline runs in `/work/repo`. The file `/work/in/with.tsv` lists the checkouts: path, repository, base branch, branch tip, and start commit.
 

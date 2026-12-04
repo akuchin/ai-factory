@@ -64,7 +64,7 @@ export async function epicContext(deps: Deps, task: Task): Promise<EpicContext |
       issue: githubIssueNumber(epic),
       title: epic.title,
       url: taskUrl(deps.config, epic.id),
-      branch: epicBranchFor(epic.issueKey),
+      branch: epicBranchFor(epic),
     },
     story: task.kind === 'story' ? task.storyKey : null,
     stories: rows,

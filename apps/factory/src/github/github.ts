@@ -1,6 +1,6 @@
 import { Octokit } from '@octokit/rest';
 import type { AuthorsMode } from '../config';
-import { BOOTSTRAP_BRANCH, isFactoryBranch } from '../domain/branches';
+import { BOOTSTRAP_BRANCH, isTaskBranch } from '../domain/branches';
 import { errorMessage, httpStatus } from '../util';
 import { type GitHubAuth, GitHubTokens, type InstallationRepositories } from './auth';
 import type { CodeHost, CommitFile, GitAuthor, Probe } from './code-host';
@@ -18,7 +18,7 @@ export interface RepoSettings {
 }
 
 const refuseOtherBranch = (branch: string) => {
-  if (branch !== BOOTSTRAP_BRANCH && !isFactoryBranch(branch)) {
+  if (branch !== BOOTSTRAP_BRANCH) {
     throw new Error(`The factory writes only its own branches, not ${branch}.`);
   }
 };
@@ -437,8 +437,9 @@ export class GitHubCodeHost implements CodeHost {
     return this.tokens.installationRepositories(auth);
   }
 
-  async deleteBranch(r: RepoSettings, branch: string): Promise<void> {
-    if (!isFactoryBranch(branch)) throw new Error(`The factory deletes only its own branches, not ${branch}.`);
+  async deleteBranch(r: RepoSettings, branch: string, branchPrefix: string): Promise<void> {
+    if (!isTaskBranch(branch, branchPrefix))
+      throw new Error(`The factory deletes only its own branches, not ${branch}.`);
     try {
       await this.client(r).git.deleteRef({ ...this.split(r.repo), ref: `heads/${branch}` });
     } catch (err) {

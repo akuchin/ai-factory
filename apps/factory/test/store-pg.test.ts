@@ -17,6 +17,8 @@ const newTask = async (title = 'Task') => {
     REPO,
     githubIssueRef(number, title, `https://github.com/${REPO}/issues/${number}`),
     `wf-${number}`,
+    'task',
+    'factory',
   );
   return { ...t, number };
 };
@@ -92,7 +94,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
 
     it('keeps a Jira task row with a null number and syncs it by key', async () => {
       const jira = { tracker: 'jira' as const, key: 'PROJ-7', number: null, title: 'J', url: 'u' };
-      const t = await db.store.ensureTask(REPO, jira, 'task:jira:PROJ-7');
+      const t = await db.store.ensureTask(REPO, jira, 'task:jira:PROJ-7', 'task', 'factory');
       await set(t.id, 'coding', null);
       await db.store.syncLabelPresence(REPO, 'github', []);
       expect(await labelPresent(t.id)).toBe(true);
@@ -188,11 +190,11 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('R20: the first call creates a queued task, the second gives the same ID and a new title with no sequence value', async () => {
       const number = nextIssue++;
       const issue = githubIssueRef(number, 'First title', `https://github.com/${REPO}/issues/${number}`);
-      const a = await db.store.ensureTask(REPO, issue, `wf-${number}`);
+      const a = await db.store.ensureTask(REPO, issue, `wf-${number}`, 'task', 'factory');
       expect(a.workflowStarted).toBe(false);
       expect((await db.store.getTask(a.id))!.state).toBe('queued');
 
-      const b = await db.store.ensureTask(REPO, { ...issue, title: 'Second title' }, `wf-${number}`);
+      const b = await db.store.ensureTask(REPO, { ...issue, title: 'Second title' }, `wf-${number}`, 'task', 'factory');
       expect(b.id).toBe(a.id);
       expect((await db.store.getTask(a.id))!.title).toBe('Second title');
 
@@ -205,11 +207,11 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       try {
         const number = nextIssue++;
         const issue = githubIssueRef(number, 'T', `https://github.com/${REPO}/issues/${number}`);
-        await db.store.ensureTask(REPO, issue, `wf-${number}`);
+        await db.store.ensureTask(REPO, issue, `wf-${number}`, 'task', 'factory');
         expect(spy).toHaveBeenCalledTimes(1);
-        await db.store.ensureTask(REPO, issue, `wf-${number}`);
+        await db.store.ensureTask(REPO, issue, `wf-${number}`, 'task', 'factory');
         expect(spy).toHaveBeenCalledTimes(1);
-        await db.store.ensureTask(REPO, { ...issue, title: 'New' }, `wf-${number}`);
+        await db.store.ensureTask(REPO, { ...issue, title: 'New' }, `wf-${number}`, 'task', 'factory');
         expect(spy).toHaveBeenCalledTimes(2);
       } finally {
         spy.mockRestore();
@@ -374,8 +376,8 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         title: 'J',
         url: 'https://j/browse/P',
       };
-      const a = await db.store.ensureTask(REPO, jira, `task:jira:${jira.key}`, 'epic');
-      const b = await db.store.ensureTask(REPO, { ...jira, title: 'J2' }, `task:jira:${jira.key}`, 'epic');
+      const a = await db.store.ensureTask(REPO, jira, `task:jira:${jira.key}`, 'epic', 'factory');
+      const b = await db.store.ensureTask(REPO, { ...jira, title: 'J2' }, `task:jira:${jira.key}`, 'epic', 'factory');
       expect(b.id).toBe(a.id);
       expect(await db.store.getTask(a.id)).toMatchObject({
         tracker: 'jira',
@@ -675,6 +677,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         githubIssueRef(number, 'Epic', `https://github.com/${REPO}/issues/${number}`),
         `wf-${number}`,
         'epic',
+        'factory',
       );
       return { ...t, number };
     };
@@ -692,7 +695,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         ['b', 'Story b', 'story', epic.number, o.baseBranch],
       ]);
       expect(stories[0]?.workflowId).toBe(`wf-${epic.number}/a`);
-      const same = await db.store.ensureTask(REPO, githubIssueRef(epic.number, 'Epic', ''), 'x');
+      const same = await db.store.ensureTask(REPO, githubIssueRef(epic.number, 'Epic', ''), 'x', 'task', 'factory');
       expect(same.id).toBe(epic.id);
     });
 
@@ -712,6 +715,20 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         workflowId: (k: string) => `wf-${bare.number}/${k}`,
       });
       expect(await db.store.getTask(b!.taskId)).toMatchObject({ githubWrite: null, gitAuthor: null });
+    });
+
+    it('keeps the branch prefix of the first insert, and a story copies the one of its epic', async () => {
+      const number = nextIssue++;
+      const ref = githubIssueRef(number, 'Epic', '');
+      const epic = await db.store.ensureTask(REPO, ref, `wf-${number}`, 'epic', 'nextgen');
+      await db.store.ensureTask(REPO, ref, `wf-${number}`, 'epic', 'other');
+      expect(await db.store.getTask(epic.id)).toMatchObject({ branchPrefix: 'nextgen' });
+      const [a] = await db.store.upsertStories(epic.id, [story('a')], {
+        baseBranch: `nextgen/epic-${number}`,
+        workflowId: (k: string) => `wf-${number}/${k}`,
+      });
+      expect(await db.store.getTask(a!.taskId)).toMatchObject({ branchPrefix: 'nextgen' });
+      expect(await db.store.getTask((await newTask()).id)).toMatchObject({ branchPrefix: 'factory' });
     });
 
     it('EP2: keeps the text of a story that started, and removes only a story with no runs', async () => {
@@ -748,6 +765,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         githubIssueRef(number, title, `u/${number}`),
         `wf-${repo}-${number}`,
         kind,
+        'factory',
       );
       await set(t.id, state, null);
       return t.id;

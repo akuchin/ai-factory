@@ -95,6 +95,7 @@ export interface Task {
   githubWrite: boolean | null;
   gitAuthor: GitAuthor | null;
   commitMessage: CommitMessage | null;
+  branchPrefix: string;
   prConflictBase: string | null;
 }
 

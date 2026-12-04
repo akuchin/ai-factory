@@ -120,7 +120,7 @@ export async function commitSpec(
   }
   const repo = repoOf(config, task.repo);
   const { baseBranch } = await baseOf(mirror, repo, task);
-  const branch = task.kind === 'epic' ? epicBranchFor(task.issueKey) : branchOf(task);
+  const branch = task.kind === 'epic' ? epicBranchFor(task) : branchOf(task);
   const what = task.kind === 'epic' ? 'plan' : 'spec';
   const sha = commitsSpec(task, pipeline)
     ? await mirror.commitFile(repo.repo, {

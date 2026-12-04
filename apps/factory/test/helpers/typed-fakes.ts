@@ -174,6 +174,7 @@ export function taskRow(o: Partial<Task> = {}): Task {
     githubWrite: null,
     gitAuthor: null,
     commitMessage: null,
+    branchPrefix: 'factory',
     prConflictBase: null,
     ...o,
   };

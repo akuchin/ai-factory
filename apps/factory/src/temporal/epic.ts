@@ -78,7 +78,7 @@ export async function startEpic(
   const problems = planProblems(plan, config.epicPlan.maxStories);
   if (problems.length) throw ApplicationFailure.nonRetryable(`Plan v${input.version}: ${problems.join(' ')}`);
 
-  const branch = epicBranchFor(task.issueKey);
+  const branch = epicBranchFor(task);
   const { pipeline } = await store.getTaskExtra(task.id);
   const path = taskSpecPath(config, task, pipeline, 'epic');
   if (!usesRepository(deps, task)) {
@@ -169,7 +169,7 @@ async function syncEpicBranch(allDeps: Deps, input: EpicSyncInput): Promise<Epic
     findings: [],
   });
   if (!codeHost.write || !usesRepository(deps, task)) return upToDate('No sync of the epic branch: no push.');
-  const branch = epicBranchFor(task.issueKey);
+  const branch = epicBranchFor(task);
   const remotes: Record<string, string> = {};
   const syncTargets: SyncTarget[] = [];
   for (const t of targets(deps, task)) {
@@ -355,7 +355,7 @@ export async function mergeStoryBranch(allDeps: Deps, input: { taskId: number })
 
 async function deleteQuietly(deps: Deps, task: Task, settings: RepoSettings, branch: string): Promise<void> {
   try {
-    await deps.codeHost.deleteBranch(settings, branch);
+    await deps.codeHost.deleteBranch(settings, branch, task.branchPrefix);
   } catch (err) {
     log('github', `task ${task.id}: cannot delete ${branch} of ${settings.repo}: ${errorMessage(err)}`);
   }
@@ -368,7 +368,7 @@ export async function cleanupEpic(allDeps: Deps, input: { taskId: number }): Pro
   if (!codeHost.write || !usesRepository(deps, task)) return;
   const stories = await store.listStories(task.id);
   for (const t of targets(deps, task)) {
-    await deleteQuietly(deps, task, t.settings, epicBranchFor(task.issueKey));
+    await deleteQuietly(deps, task, t.settings, epicBranchFor(task));
     for (const s of stories) {
       if (s.prNumber !== null || s.withPrs.some((p) => p.repo === t.settings.repo)) {
         await deleteQuietly(deps, task, t.settings, branchOf(s));
@@ -416,7 +416,7 @@ export async function openEpicPr(
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
   const { config, store, mirror, codeHost } = deps;
-  const branch = epicBranchFor(task.issueKey);
+  const branch = epicBranchFor(task);
   const stories: EpicPrStory[] = (await store.listStories(task.id)).map((s) => ({
     key: s.storyKey,
     title: s.title,
@@ -521,7 +521,7 @@ export async function createFixStory(
   ];
   const story = fixStory(input.prRound, remarks, merge);
   const [ref] = await store.upsertStories(task.id, [story], {
-    baseBranch: epicBranchFor(task.issueKey),
+    baseBranch: epicBranchFor(task),
     workflowId: (key) => storyWorkflowId(task.workflowId, key),
   });
   if (!ref) throw new Error('The fix story was not created.');
@@ -537,7 +537,7 @@ export async function createSyncStory(
   const { defaultBranch } = await mirror.fetch(repoOf(deps.config, task.repo));
   const story = syncStory(input.n, defaultBranch, syncProblemLines(input.problem ?? null));
   const [ref] = await store.upsertStories(task.id, [story], {
-    baseBranch: epicBranchFor(task.issueKey),
+    baseBranch: epicBranchFor(task),
     workflowId: (key) => storyWorkflowId(task.workflowId, key),
   });
   if (!ref) throw new Error('The sync story was not created.');

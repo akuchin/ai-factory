@@ -17,8 +17,8 @@ const config = {
   temporal: { taskQueue: 'q' },
   github: { write: true },
   repositories: [
-    { repo: 'o/a', label: 'factory', commitMessage: {}, with: [] },
-    { repo: 'o/b', label: 'factory', commitMessage: {} },
+    { repo: 'o/a', label: 'factory', branchPrefix: 'factory', commitMessage: {}, with: [] },
+    { repo: 'o/b', label: 'factory', branchPrefix: 'factory', commitMessage: {} },
   ],
 } as unknown as Config;
 
@@ -35,6 +35,7 @@ function setup(
     jira?: boolean;
     noPr?: { id: number; key: string; workflowId: string; since: Date }[];
     movedOut?: boolean;
+    branchPrefix?: string;
   } = {},
 ) {
   const store = {
@@ -122,6 +123,7 @@ function setup(
     repositories: config.repositories.map((r) => ({
       ...r,
       ...(opts.authors ? { authors: opts.authors } : {}),
+      ...(opts.branchPrefix ? { branchPrefix: opts.branchPrefix } : {}),
       ...(opts.jira && r.repo === 'o/a' ? { jira: { project: 'PROJ' } } : {}),
     })),
   } as unknown as Config);
@@ -252,6 +254,14 @@ describe('Poller', () => {
     poller.stop();
   });
 
+  it('gives the new task the branch prefix of the repository', async () => {
+    const { poller, github, store } = setup({ branchPrefix: 'factory/ng' });
+    github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true }] as never);
+    store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
+    await poller.pollAll();
+    expect(store.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task', 'factory/ng');
+  });
+
   it('starts a task for each issue with the label and never asks for another label', async () => {
     const { poller, github, store } = setup();
     github.triggeredIssues.mockImplementation((async (r: { label: string }) =>
@@ -261,7 +271,7 @@ describe('Poller', () => {
       .temporal;
     await poller.pollAll();
     for (const c of github.triggeredIssues.mock.calls) expect(c[0]).toMatchObject({ label: 'factory' });
-    expect(store.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task');
+    expect(store.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task', 'factory');
     expect(workflow.start).toHaveBeenCalledWith(taskWorkflow, expect.objectContaining({ workflowId: 'task:o/a#5' }));
     expect(store.ensureTask).not.toHaveBeenCalledWith(
       'o/a',
@@ -510,7 +520,7 @@ describe('Poller', () => {
         final: true,
       });
       expect(merged.github.setStatus).toHaveBeenCalledWith(
-        { repo: 'o/a', label: 'factory', commitMessage: {}, with: [] },
+        { repo: 'o/a', label: 'factory', branchPrefix: 'factory', commitMessage: {}, with: [] },
         '7',
         trackerStatusOf('merged'),
       );

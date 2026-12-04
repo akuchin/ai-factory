@@ -1,13 +1,14 @@
 import type { Task } from './task';
 
 export const BOOTSTRAP_BRANCH = 'ai-factory/bootstrap';
-export const BRANCH_PREFIX = 'factory/';
 
-export const branchFor = (issueKey: string) => `${BRANCH_PREFIX}${issueKey}`;
+type BranchKey = Pick<Task, 'issueKey' | 'branchPrefix'>;
 
-export const branchOf = (task: Pick<Task, 'issueKey' | 'storyKey'>) =>
-  task.storyKey ? `${BRANCH_PREFIX}${task.issueKey}-${task.storyKey}` : branchFor(task.issueKey);
+export const branchFor = (t: BranchKey) => `${t.branchPrefix}/${t.issueKey}`;
 
-export const epicBranchFor = (issueKey: string) => `${BRANCH_PREFIX}epic-${issueKey}`;
+export const branchOf = (task: BranchKey & Pick<Task, 'storyKey'>) =>
+  task.storyKey ? `${task.branchPrefix}/${task.issueKey}-${task.storyKey}` : branchFor(task);
 
-export const isFactoryBranch = (branch: string) => branch.startsWith(BRANCH_PREFIX);
+export const epicBranchFor = (t: BranchKey) => `${t.branchPrefix}/epic-${t.issueKey}`;
+
+export const isTaskBranch = (branch: string, branchPrefix: string) => branch.startsWith(`${branchPrefix}/`);

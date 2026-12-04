@@ -40,7 +40,7 @@ export interface CodeHost {
   ): Promise<{ merged: true; sha: string } | { merged: false; reason: string }>;
   createLabel(r: RepoSettings, name: string): Promise<{ created: boolean }>;
   listInstallationRepositories(auth: Extract<GitHubAuth, { kind: 'app' }>): Promise<InstallationRepositories[]>;
-  deleteBranch(r: RepoSettings, branch: string): Promise<void>;
+  deleteBranch(r: RepoSettings, branch: string, branchPrefix: string): Promise<void>;
   mergeBranch(
     r: RepoSettings,
     o: { base: string; head: string; message: string },

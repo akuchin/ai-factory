@@ -170,6 +170,9 @@ environments: {}
 #     access:
 #       viewers: edge-readers
 #       approvers: [edge-leads]
+#     # The task branches of this repository and of its "with" repositories: factory/edge/<issue>.
+#     # A repository can be in two places only with a different branchPrefix.
+#     branchPrefix: factory/edge
 #     # More repositories of a task: checkouts in /work/repo/<name>. A PR in each changed repository.
 #     with:
 #       - your-org/edge-terraform
@@ -264,6 +267,9 @@ defaults:
     authors: trusted
     # Empty: no runner matches, and the runs of the repository wait with "No runners".
     runsOn: []
+    # The task branches are <branchPrefix>/<issue>. Examples: factory/ng, ai-factory, team/bots.
+    # Parts of lowercase letters, digits, "_", and "-", with a letter first, separated by "/".
+    branchPrefix: factory
     with: []
     # The "commit message pattern" of the GitHub ruleset of the repository: copy it. Group 1 is the task prefix.
     # Example: pattern: '^\s*(?i)(([A-Z0-9]{2,10}-[0-9]{2,10})|TECH|CI)\b.*'

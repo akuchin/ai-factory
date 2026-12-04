@@ -223,17 +223,19 @@ export function placeErrors(repositories: { index: number; repo: RepoConfig }[])
   const errors: ConfigError[] = [];
   const places = new Map<string, string>();
   for (const { index, repo: r } of repositories) {
+    const prefix = r.branchPrefix;
     for (const [name, where] of [
       [r.repo, 'a repository'],
       ...r.with.map((w) => [w.repo, `in "with" of ${r.repo}`]),
     ] as [string, string][]) {
-      const first = places.get(name);
+      const place = `${name.toLowerCase()} ${prefix}`;
+      const first = places.get(place);
       if (first)
         errors.push({
           key: `repositories.${index}`,
-          message: `${name} is ${first} and also ${where}. Use each repository in one place only.`,
+          message: `${name} is ${first} and also ${where}. Both give the branches ${prefix}/<issue>. Set a different "branchPrefix" on one of them, or use the repository in one place only.`,
         });
-      places.set(name, where);
+      places.set(place, where);
     }
   }
   return errors;

@@ -33,6 +33,14 @@ export const WithPath = z
   .string()
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'use one folder name')
   .refine((p) => p !== '.git' && !isReservedTopDir(p), 'this folder name is reserved');
+const BranchPrefix = z
+  .string()
+  .max(60)
+  .regex(
+    /^[a-z][a-z0-9_-]*(\/[a-z][a-z0-9_-]*)*$/,
+    'use parts of lowercase letters, digits, "_", and "-", with a letter first, separated by "/"',
+  )
+  .refine((p) => !p.split('/').some((part) => part.startsWith('epic-')), 'a part cannot start with "epic-"');
 export const AuthorsMode = z.enum(['trusted', 'any']);
 export type AuthorsMode = z.infer<typeof AuthorsMode>;
 
@@ -257,6 +265,9 @@ export const FileSchema = z.object({
           runsOn: z.array(z.string().min(1)).describe('The runner labels that a run of this repository can use.'),
           environment: z.string().optional().describe('The name of an environment template.'),
           gitAuthor: GitAuthor.optional().describe('The Git author of this repository.'),
+          branchPrefix: BranchPrefix.describe(
+            'The task branches of this repository and of its "with" repositories: <branchPrefix>/<issue>.',
+          ),
           commitMessage: z
             .object({ pattern: z.string().min(1).optional() })
             .strict()
