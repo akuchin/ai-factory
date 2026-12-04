@@ -36,8 +36,15 @@ type LegacyGithubDeps = Omit<Deps, 'tracker' | 'codeHost'> &
     github?: Deps['tracker'] & Deps['codeHost'];
   };
 
-function withTrackerAndCodeHost({ github, ...rest }: LegacyGithubDeps): Deps {
-  return { ...rest, tracker: rest.tracker ?? github, codeHost: rest.codeHost ?? github } as Deps;
+function withTrackerAndCodeHost(input: LegacyGithubDeps): Deps {
+  const { github, ...descriptors } = Object.getOwnPropertyDescriptors(input);
+  // why: a spread reads the "config" getter once. The worker then keeps the config of its start,
+  // and a repository that a reload of factory.yaml adds stays unknown to the activities.
+  return Object.defineProperties({} as Deps, {
+    ...descriptors,
+    tracker: { value: input.tracker ?? input.github, enumerable: true },
+    codeHost: { value: input.codeHost ?? input.github, enumerable: true },
+  });
 }
 
 export function createActivities(input: Deps | LegacyGithubDeps) {
