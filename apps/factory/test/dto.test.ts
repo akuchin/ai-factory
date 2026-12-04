@@ -17,6 +17,10 @@ describe('toTaskDto', () => {
     expect(toTaskDto(taskRow({ kind: 'epic' })).storyPlan).toBeNull();
   });
 
+  it('R2: keeps totalCostUsd', () => {
+    expect(toTaskDto(taskRow({ costUsd: 1, totalCostUsd: 3 }))).toMatchObject({ costUsd: 1, totalCostUsd: 3 });
+  });
+
   it('sends the conflict mark only in pr_ready', () => {
     expect(toTaskDto(taskRow({ state: 'pr_ready', prConflictBase: 'main' })).prConflictBase).toBe('main');
     expect(toTaskDto(taskRow({ state: 'merged', prConflictBase: 'main' })).prConflictBase).toBeNull();

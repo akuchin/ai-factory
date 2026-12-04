@@ -44,7 +44,7 @@ const FINDING = z.object({
 });
 
 const output = {
-  task: TASK_ITEM.extend({ costUsd: z.number(), error: z.string().nullable() }),
+  task: TASK_ITEM.extend({ costUsd: z.number(), ownCostUsd: z.number(), error: z.string().nullable() }),
   otherMatches: z.array(z.number()).optional(),
   attention: z
     .object({ reason: z.string(), title: z.string(), details: z.array(z.string()) })
@@ -187,7 +187,7 @@ export function registerTask(server: McpServer, client: FactoryClient): void {
         const parts = new Set<Part>(args.include);
         const item = taskItem(detail, base);
         const structured: Record<string, unknown> = {
-          task: { ...item, costUsd: detail.costUsd, error: detail.error },
+          task: { ...item, costUsd: detail.totalCostUsd, ownCostUsd: detail.costUsd, error: detail.error },
         };
         const text: string[] = [];
         const head = `#${detail.id} ${detail.issueKey} (${detail.repo}) status=${item.status} state=${detail.state} ${item.url}`;
@@ -224,7 +224,7 @@ function summary(d: TaskDetailDto, out: Structured, text: string[]): void {
     : null;
   out.attention = attention;
   const facts = [
-    `kind=${d.kind} step=${d.step ?? '-'} round=${d.round} cost=${usd(d.costUsd)}`,
+    `kind=${d.kind} step=${d.step ?? '-'} round=${d.round} cost=${usd(d.totalCostUsd)}${d.kind === 'epic' ? ` own=${usd(d.costUsd)}` : ''}`,
     d.prUrl ? `PR ${d.prUrl}` : 'No PR',
   ];
   const data = [`Title: ${d.title}`];

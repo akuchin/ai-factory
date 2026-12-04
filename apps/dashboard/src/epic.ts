@@ -35,13 +35,15 @@ export function depDone(key: string, stories: WaitView[]): boolean {
 }
 
 export function epicProgress(epic: EpicDto) {
-  const all = [...epic.stories, ...epic.fixStories];
   return {
     done: epic.stories.filter((s) => isDone(s.skipped, s.state)).length,
     skipped: epic.stories.filter((s) => s.skipped).length,
     total: epic.stories.length,
-    costUsd: all.reduce((sum, s) => sum + s.costUsd, 0),
   };
+}
+
+export function epicCost(t: Pick<TaskDto, 'costUsd' | 'totalCostUsd'>) {
+  return { epicRunsUsd: t.costUsd, storiesUsd: t.totalCostUsd - t.costUsd, totalUsd: t.totalCostUsd };
 }
 
 export const syncBlocked = (t: Pick<TaskDto, 'step' | 'error'>) =>

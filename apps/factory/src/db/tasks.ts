@@ -13,11 +13,12 @@ import {
 } from '@ai-factory/shared';
 import type { CommitMessage } from '../domain/commit-message';
 import type { GitAuthor, IssueRef, Task } from '../domain/task';
+import { totalCostSql } from './cost';
 import { firstRow } from './sql';
 import type { Changes } from './changes';
 
 export const TASK_SELECT = `
-  select t.*,
+  select t.*, ${totalCostSql('t')} as total_cost_usd,
     a.id as active_run_id, a.started_at as active_run_started_at, a.waiting_for as active_run_waiting_for, s.state as step_state,
     coalesce(w.prs, '[]'::jsonb) as with_prs
   from tasks t
@@ -59,6 +60,7 @@ export interface TaskRow {
   error: string | null;
   label_present: boolean;
   cost_usd: number;
+  total_cost_usd: number;
   run_ms: number;
   input_tokens: number;
   output_tokens: number;
@@ -120,6 +122,7 @@ export function toTask(r: TaskRow): Task {
     error: r.error,
     labelPresent: r.label_present,
     costUsd: r.cost_usd,
+    totalCostUsd: r.total_cost_usd,
     runMs: r.run_ms,
     inputTokens: r.input_tokens,
     outputTokens: r.output_tokens,

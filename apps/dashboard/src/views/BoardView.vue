@@ -478,7 +478,7 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
           },
         }"
         >{{
-          t.costUsd ? cost(t.costUsd) : '—'
+          t.totalCostUsd ? cost(t.totalCostUsd) : '—'
         }}</template
       >
       <template

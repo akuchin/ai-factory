@@ -6,7 +6,7 @@ import { api } from '../api';
 import { canApprove } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
-import { type EpicAction, depDone, endedWithoutMerge, epicProgress, syncBlocked, waitText } from '../epic';
+import { type EpicAction, depDone, endedWithoutMerge, epicCost, epicProgress, syncBlocked, waitText } from '../epic';
 import { cost } from '../format';
 import { readStored, writeStored } from '../storage';
 import EpicGraph from './EpicGraph.vue';
@@ -29,6 +29,7 @@ const blocked = computed(() => props.task.state === 'epic_blocked');
 const canReplan = computed(() => blocked.value || props.task.state === 'stories_running');
 const sync = computed(() => blocked.value && syncBlocked(props.task));
 const progress = computed(() => epicProgress(props.epic));
+const totals = computed(() => epicCost(props.task));
 const VIEW_KEY = 'epic.view';
 const view = ref(readStored(VIEW_KEY) === 'timeline' ? 'timeline' : 'plan');
 watch(view, (v) => writeStored(VIEW_KEY, v));
@@ -97,7 +98,8 @@ async function send() {
         >
           · {{ progress.skipped }} skipped</template
         >
-        · plan v{{ epic.planVersion }} · stories cost {{ cost(progress.costUsd) }}
+        · plan v{{ epic.planVersion }} · cost {{ cost(totals.totalUsd) }} (epic runs {{ cost(totals.epicRunsUsd) }} ·
+        stories {{ cost(totals.storiesUsd) }})
       </span>
       <UTabs
         v-if="epic.plan"

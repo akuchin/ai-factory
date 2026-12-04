@@ -33,6 +33,8 @@ beforeAll(async () => {
     ] as never,
   });
   fake.data.details[11] = detail(11);
+  fake.data.details[14] = detail(14, { kind: 'epic', costUsd: 0.5, totalCostUsd: 3.5 });
+  fake.data.live.push(task(14, { issueKey: '77', issueNumber: 77, repo: 'acme/app', kind: 'epic', state: 'coding' }));
   fake.data.details[12] = detail(12, { state: 'pr_ready', prNumber: 9 });
   fake.data.details[13] = detail(13, { state: 'merged' });
   client = await connect(fake.url);
@@ -56,6 +58,13 @@ describe('factory_task', () => {
     expect(idOf(r)).toBe(11);
     expect(r.structuredContent?.otherMatches).toEqual([10]);
     expect(r.text).toContain('#10');
+  });
+
+  it('gives the total cost of an epic and the cost of its own runs', async () => {
+    const r = await call(client, 'factory_task', { ref: '14' });
+    expect(r.structuredContent?.task).toMatchObject({ costUsd: 3.5, ownCostUsd: 0.5 });
+    expect(r.text).toContain('cost=$3.50');
+    expect(r.text).toContain('own=$0.50');
   });
 
   it('gives an error for an unknown ref', async () => {

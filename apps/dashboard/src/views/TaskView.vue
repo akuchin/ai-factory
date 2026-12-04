@@ -144,7 +144,7 @@ const totalCost = computed(() => {
   const t = task.value;
   if (!t) return 0;
   const live = activeRun.value && selectedRun.value === activeRun.value.id ? (liveUsage.value?.costUsd ?? 0) : 0;
-  return t.costUsd + live;
+  return t.totalCostUsd + live;
 });
 const wallMs = computed(() => {
   const t = task.value;

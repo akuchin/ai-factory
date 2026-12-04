@@ -71,6 +71,7 @@ export interface Task {
   error: string | null;
   labelPresent: boolean;
   costUsd: number;
+  totalCostUsd: number;
   runMs: number;
   inputTokens: number;
   outputTokens: number;

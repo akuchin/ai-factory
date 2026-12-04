@@ -6,6 +6,7 @@ import {
   epicChip,
   epicMark,
   storyLabel,
+  epicCost,
   epicProgress,
   syncBlocked,
   waitText,
@@ -41,8 +42,14 @@ describe('endedWithoutMerge', () => {
   });
 });
 
+describe('epicCost', () => {
+  it('splits the total into the epic runs and all stories, also the failed, cancelled, and older-plan ones', () => {
+    expect(epicCost({ costUsd: 1, totalCostUsd: 31 })).toEqual({ epicRunsUsd: 1, storiesUsd: 30, totalUsd: 31 });
+  });
+});
+
 describe('epicProgress', () => {
-  it('counts the merged and the skipped plan stories, and adds the cost of the fix stories', () => {
+  it('counts the merged and the skipped plan stories', () => {
     const epic: EpicDto = {
       plan: null,
       planVersion: 1,
@@ -54,7 +61,7 @@ describe('epicProgress', () => {
       ],
       fixStories: [story('fix-1', { state: 'merged', costUsd: 0.25 })],
     };
-    expect(epicProgress(epic)).toEqual({ done: 2, skipped: 1, total: 3, costUsd: 1.75 });
+    expect(epicProgress(epic)).toEqual({ done: 2, skipped: 1, total: 3 });
   });
 
   it('counts a skipped story as done, so 5 merged and 1 skipped give 6/6', () => {
