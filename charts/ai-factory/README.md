@@ -35,7 +35,19 @@ Temporal and PostgreSQL are public charts. Each of them can be off.
        - host: factory.example.com
    ```
 
-3. Run `helm dependency build charts/ai-factory`, then `helm install factory charts/ai-factory -f values.yaml`.
+3. Install the chart of a release from the registry:
+
+   ```sh
+   helm install factory oci://ghcr.io/akuchin/ai-factory/charts/ai-factory --version <version> -f values.yaml
+   ```
+
+   Or install the chart from this repository:
+
+   ```sh
+   helm repo add temporal https://go.temporal.io/helm-charts
+   helm dependency build charts/ai-factory
+   helm install factory charts/ai-factory -f values.yaml
+   ```
 
 The image tag is the `appVersion` of the chart. A chart of a release has the version of the release. For another tag, set `factory.image.tag` and `mcp.image.tag`.
 The chart needs one release in one namespace: the services of PostgreSQL and Temporal have fixed names (`ai-factory-postgresql`, `ai-factory-temporal-frontend`).

@@ -17,3 +17,10 @@ updates:
     ignore:
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+  - package-ecosystem: helm
+    directory: /charts/ai-factory
+    schedule:
+      interval: weekly
+    groups:
+      charts:
+        patterns: ["*"]

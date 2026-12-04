@@ -41,6 +41,30 @@ jobs:
             docker buildx imagetools create -t "$REGISTRY/$app:$version" "$REGISTRY/$app:sha-$GITHUB_SHA"
           done
 
+  chart:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          version="${TAG#v}"
+          export version
+          for f in charts/ai-factory/Chart.yaml charts/ai-factory/charts/factory/Chart.yaml charts/ai-factory/charts/mcp/Chart.yaml; do
+            yq -i '.version = strenv(version) | .appVersion = strenv(version)' "$f"
+          done
+          yq -i '(.dependencies[] | select(.name == "factory" or .name == "mcp") | .version) = strenv(version)' charts/ai-factory/Chart.yaml
+          helm repo add temporal https://go.temporal.io/helm-charts
+          helm dependency update charts/ai-factory
+          helm package charts/ai-factory --destination "$RUNNER_TEMP/chart"
+          echo "$GITHUB_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          helm push "$RUNNER_TEMP/chart/ai-factory-$version.tgz" "oci://$REGISTRY/charts"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
   mcp-npm:
     needs: images
     runs-on: ubuntu-24.04

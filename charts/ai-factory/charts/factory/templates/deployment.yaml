@@ -51,6 +51,8 @@ spec:
           env:
             - name: HOME
               value: /tmp
+            - name: SWC_NATIVE_BINDING_CACHE_SKIP_SECURITY_CHECK
+              value: "1"
             - name: FACTORY_DB_PASSWORD
               valueFrom:
                 secretKeyRef:

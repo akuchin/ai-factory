@@ -30,6 +30,8 @@ mcp:
 temporal:
   enabled: true
   fullnameOverride: ai-factory-temporal
+  schema:
+    useHelmHooks: false
   server:
     dynamicConfig:
       limit.maxIDLength:
@@ -69,6 +71,7 @@ temporal:
               manageSchema: true
       namespaces:
         create: true
+        useHelmHooks: false
         namespace:
           - name: default
             retention: 30d
@@ -94,6 +97,12 @@ postgresql:
     username: factory
     database: factory
   primary:
+    # Keep max_connections above the sum of maxConns of the Temporal services (default 160).
+    extendedConfiguration: |
+      max_connections = 300
+    resources:
+      requests: { cpu: 250m, memory: 256Mi }
+      limits: { memory: 1Gi }
     initdb:
       scripts:
         temporal.sql: |
