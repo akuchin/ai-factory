@@ -28,3 +28,4 @@ updates:
       - dependency-name: factory
       - dependency-name: mcp
       - dependency-name: postgresql
+      - dependency-name: "docker.io/bitnamilegacy/*"
