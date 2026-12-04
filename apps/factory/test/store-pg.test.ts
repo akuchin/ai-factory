@@ -717,6 +717,38 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(await db.store.getTask(b!.taskId)).toMatchObject({ githubWrite: null, gitAuthor: null });
     });
 
+    it('gives the total cost of an epic with all its stories, the same as the report', async () => {
+      const epic = await newEpic();
+      const o = { baseBranch: `factory/epic-${epic.number}`, workflowId: (k: string) => `wf-${epic.number}/${k}` };
+      const stories = await db.store.upsertStories(
+        epic.id,
+        ['a', 'b', 'c', 'old'].map((k) => story(k)),
+        o,
+      );
+      const costs: [string, number][] = [
+        ['merged', 2],
+        ['failed', 4],
+        ['cancelled', 8],
+        ['merged', 16],
+      ];
+      for (const [i, [state, usd]] of costs.entries()) {
+        await db.pool.query('update tasks set state = $1, cost_usd = $2 where id = $3', [
+          state,
+          usd,
+          stories[i]!.taskId,
+        ]);
+      }
+      await db.pool.query(`update tasks set cost_usd = 1, pr_merged_at = now() where id = $1`, [epic.id]);
+      await db.pool.query(`update tasks set story_key = 'removed' where id = $1`, [stories[3]!.taskId]);
+      const total = 31;
+      expect((await db.store.getTask(epic.id))!.totalCostUsd).toBe(total);
+      expect((await db.store.getTask(epic.id))!.costUsd).toBe(1);
+      expect((await db.store.getTask(stories[1]!.taskId))!).toMatchObject({ costUsd: 4, totalCostUsd: 4 });
+      expect((await db.store.listLiveTasks([REPO])).find((t) => t.id === epic.id)!.totalCostUsd).toBe(total);
+      const facts = await db.store.flowFacts([REPO], new Date(Date.now() - 3600_000), new Date(Date.now() + 3600_000));
+      expect(facts.tasks.find((t) => t.id === epic.id)!.costUsd).toBe(total);
+    });
+
     it('keeps the branch prefix of the first insert, and a story copies the one of its epic', async () => {
       const number = nextIssue++;
       const ref = githubIssueRef(number, 'Epic', '');

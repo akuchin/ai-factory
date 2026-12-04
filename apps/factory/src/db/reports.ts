@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import type { TaskState, SpecApprovalKind, TrackerKind } from '@ai-factory/shared';
 import type { FactTask, StateLogRow } from '../domain/report-facts';
+import { totalCostSql } from './cost';
 import { firstRow } from './sql';
 import type { Changes } from './changes';
 
@@ -35,7 +36,7 @@ export class ReportRepository {
     }>(
       `select t.id, t.repo, t.tracker, t.issue_key, t.issue_number, t.title, t.state, t.created_at, t.labeled_at,
          t.pr_number, t.pr_url, t.pr_merged_at, t.pr_closed_at, t.pr_round, t.approved_spec_by,
-         t.cost_usd + coalesce((select sum(s.cost_usd) from tasks s where s.epic_id = t.id), 0) as cost_usd
+         ${totalCostSql('t')} as cost_usd
        from tasks t
        where ($1::text[] is null or t.repo = any($1)) and t.kind <> 'story'
          and (t.state = 'spec_review'

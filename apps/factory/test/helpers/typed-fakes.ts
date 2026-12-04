@@ -150,6 +150,7 @@ export function taskRow(o: Partial<Task> = {}): Task {
     error: null,
     labelPresent: true,
     costUsd: 0,
+    totalCostUsd: 0,
     runMs: 0,
     inputTokens: 0,
     outputTokens: 0,

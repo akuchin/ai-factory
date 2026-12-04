@@ -43,6 +43,7 @@ export const task = (id: number, over: Partial<TaskDto> = {}): TaskDto =>
     note: null,
     error: null,
     costUsd: 1.5,
+    totalCostUsd: 1.5,
     prUrl: null,
     prNumber: null,
     prRepo: null,

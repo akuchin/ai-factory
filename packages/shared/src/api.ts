@@ -36,6 +36,7 @@ export interface TaskDto {
   error: string | null;
   labelPresent: boolean;
   costUsd: number;
+  totalCostUsd: number;
   runMs: number;
   inputTokens: number;
   outputTokens: number;
