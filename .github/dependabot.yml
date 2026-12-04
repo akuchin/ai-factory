@@ -24,3 +24,6 @@ updates:
     groups:
       charts:
         patterns: ["*"]
+    ignore:
+      - dependency-name: factory
+      - dependency-name: mcp
