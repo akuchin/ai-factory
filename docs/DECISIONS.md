@@ -1394,6 +1394,7 @@ A runner is a machine that executes agent tasks.
 - The factory starts one container for each run.
 - The code has a `Runner` interface. The real implementation is the Docker runner. The simulated runner is for tests.
 - The Docker runner has a host setting. The value is `local` (the local Docker) or `ssh://user@host`. Docker uses the same commands for the two values.
+- `local` needs a Docker socket in the factory container: the path of `DOCKER_HOST` when it starts with `unix://`, else `/var/run/docker.sock`. A `DOCKER_HOST` that is not a socket makes `local` wrong, because `local` must not go to a remote host by accident. See "Kubernetes install".
 - A remote host needs only Docker and an SSH account that can use Docker.
 - Rule: the factory does not share its own folders with a container. It copies the input to the container and copies the result from the container. Reason: the code is the same for the local host and for a remote host.
 - A runner can start and stop its VM on demand. See "Runners on demand".
@@ -2334,14 +2335,32 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The image is for `linux/amd64` and `linux/arm64`. It has no compiled code, so the build needs no emulation.
 - A person starts the site with a service in `compose.override.yaml`.
 
+### Kubernetes install
+
+- The folder `charts/ai-factory` is an umbrella Helm chart. It has the own subcharts `factory` and `mcp` (`file://`), and the public charts of Temporal (`go.temporal.io/helm-charts`) and PostgreSQL (the Bitnami OCI chart). The versions of the public charts are fixed in `Chart.yaml` and `Chart.lock`. Reason: an install must give the same result each time, and the images of Temporal must be the server version of `compose.yaml`.
+- The umbrella chart and each own chart have the same `version` and `appVersion`. A release sets them from the tag. The image tag is `appVersion`, unless `image.tag` is set.
+- The images are the same as in Compose. Fixed names (`ai-factory-postgresql`, `ai-factory-temporal`) let the factory find the services, because a value file cannot use a template. Thus one release in one namespace.
+- The settings of the umbrella chart that the subcharts read are in `global` (`global.externalDatabase`, `global.externalTemporal`). A subchart cannot read the values of its parent. The umbrella chart checks the combinations (`templates/validate.yaml`), and the Ingress of the dashboard is in the umbrella chart, so it can compare its host with `publicUrl`.
+- The PostgreSQL chart uses the images `bitnamilegacy/*` with fixed tags. Reason: Bitnami removed the free versioned images from `bitnami/*`. These legacy images get no security updates (see `SECURITY.md`, "Known gaps"). An operator can set another image or an external database.
+- The factory pod has no Docker socket. Thus the runners are `ssh://` hosts only, and the CLI translator uses `DOCKER_HOST` (`factory.dockerHost`, an `ssh://` host). Reason: access to a Docker socket gives root access to the node, and a Kubernetes install is for a team that shares the cluster.
+- At the start the factory checks the Docker endpoint (`startup/docker-endpoint.ts`): a `local` runner needs a socket, and the CLI translator (agent `claude-code` or `copilot-cli`, with review languages) needs a socket or a remote `DOCKER_HOST`. A problem stops the start with a message that names the setting. The preflight shows the same problems. Reason: with no check, a wrong setting fails only at the first run or translation.
+- The factory is one replica with the strategy `Recreate`. Reason: the factory keeps files in `/data` (a `ReadWriteOnce` volume), and a second factory would start the same runs. The volume stays on `helm uninstall`.
+- The pod runs as the user 1000 with `fsGroup: 1000`, with no privilege escalation, no capabilities, and a read-only root file system (`/tmp` is an `emptyDir`). Reason: no socket, so no need for root.
+- The secret files (`/ssh`, `/docker`, `/azure`, `/secrets`) come from `Secret` objects with the mode `0440`. Reason: a `Secret` file is owned by root, and the group 1000 reads it through `fsGroup`. SSH accepts a key that the group reads when the key is not owned by the user.
+- The secret environment variables come only from `Secret` objects that the operator makes. The chart makes one secret: `FACTORY_SESSION_KEY` (random, kept on upgrade). The database password comes from the PostgreSQL secret or from `externalDatabase.existingSecret`, as a `secretKeyRef`.
+- The factory reads no Temporal namespace setting, so a Temporal that the operator runs needs the namespace `default`.
+- `factory.yaml` is a `ConfigMap`, so a save from the settings page fails. The operator changes `factory.config` and runs `helm upgrade`.
+- With `temporal.enabled` and `postgresql.enabled: false`, the operator sets the data stores of Temporal (`temporal.server.config.persistence.datastores`). Reason: a subchart cannot read `global.externalDatabase` in its values.
+
 ### Factory image in the registry
 
 - `Dockerfile` has two stages:
   - The build stage installs all dependencies and builds the dashboard.
   - The run stage has the production dependencies (with the frozen lock file), the source, and the dashboard build.
 - The factory runs the TypeScript source with `node --import tsx`, so `tsx` is a production dependency. Reason: the code uses paths from `import.meta.url`, and the Temporal worker bundles the workflow code itself, so a bundle of the factory does not work with no extra changes.
-- The run stage runs as root.
+- The run stage runs as root in Compose.
   - Reason: the container has the Docker socket of the host, and access to this socket gives root access to the host. The user `node` does not make the host safer.
+  - The Kubernetes install runs the same image as the user 1000. See "Kubernetes install".
   - With the user `node`, a `factory-data` volume of root gives `EACCES` on `mkdir /data/runs/<id>`, and the mounted folders need the owner 1000.
 - The workflow `App images` builds the image from `Dockerfile` and pushes it to `ghcr.io/akuchin/ai-factory/factory` with the tags `latest` and `sha-<commit>`. A release adds the tag `<version>`. See "Releases".
 - Only `linux/amd64`. Reason: the hosts are x86_64. A Mac builds the image from the source with `pnpm run up`.

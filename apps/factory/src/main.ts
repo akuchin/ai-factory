@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Client } from '@temporalio/client';
 import { ClaudeCodeAgent } from './agent/claude-code';
@@ -30,6 +31,7 @@ import { PromptService } from './prompts/service';
 import { Poller } from './poller';
 import { RepoChecker } from './repo-checker';
 import { markInterruptedRuns, removeOrphanWorkspaces } from './startup/cleanup';
+import { dockerEndpointProblems } from './startup/docker-endpoint';
 import { startListeners } from './startup/listeners';
 import { startRunners } from './startup/runners';
 import { connectTemporal, createWorker } from './startup/worker';
@@ -104,6 +106,11 @@ function startHttp(o: {
 
 async function main() {
   const config = loadConfig();
+  const dockerProblems = dockerEndpointProblems(config, process.env, existsSync);
+  if (dockerProblems.length) {
+    for (const p of dockerProblems) log('main', p);
+    process.exit(1);
+  }
   const holder = new ConfigHolder(config);
   const tokens = new GitHubTokens();
   logStart(config, tokens);

@@ -1,0 +1,3 @@
+AI Factory is installed as {{ .Release.Name }}.
+The dashboard: kubectl port-forward svc/{{ .Release.Name }}-factory 8080:8080
+The agents run on remote Docker hosts: use runners with host: ssh://user@host in factory.config.

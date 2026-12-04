@@ -1,0 +1,8 @@
+factory:
+  config: |
+    publicUrl: http://localhost:8080
+    gitAuthor: { name: Factory, email: factory@example.com }
+    repositories:
+      - repo: org/one
+        tokenEnv: ONE_TOKEN
+        runsOn: [sim-1]

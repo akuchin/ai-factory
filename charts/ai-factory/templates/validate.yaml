@@ -1,0 +1,24 @@
+{{- $db := .Values.global.externalDatabase -}}
+{{- $tmp := .Values.global.externalTemporal -}}
+{{- if and (not .Values.postgresql.enabled) (not $db.host) -}}
+{{- fail "postgresql.enabled is false: set global.externalDatabase.host (and existingSecret)." -}}
+{{- end -}}
+{{- if and .Values.postgresql.enabled $db.host -}}
+{{- fail "global.externalDatabase.host is set: set postgresql.enabled to false." -}}
+{{- end -}}
+{{- if and (not .Values.temporal.enabled) (not $tmp.address) -}}
+{{- fail "temporal.enabled is false: set global.externalTemporal.address (host:port)." -}}
+{{- end -}}
+{{- if and .Values.temporal.enabled $tmp.address -}}
+{{- fail "global.externalTemporal.address is set: set temporal.enabled to false." -}}
+{{- end -}}
+{{- if and .Values.ingress.enabled (not .Values.ingress.hosts) -}}
+{{- fail "ingress.enabled is true: set ingress.hosts." -}}
+{{- end -}}
+{{- if and .Values.ingress.enabled .Values.factory.config -}}
+{{- $url := (fromYaml .Values.factory.config).publicUrl | default "" -}}
+{{- $want := (first .Values.ingress.hosts).host -}}
+{{- if not (regexMatch (printf "^https?://%s(:[0-9]+)?(/|$)" ($want | replace "." "\\.")) $url) -}}
+{{- fail (printf "publicUrl of factory.config is %q, but the first host of ingress.hosts is %q. Make the host of publicUrl the same." $url $want) -}}
+{{- end -}}
+{{- end -}}

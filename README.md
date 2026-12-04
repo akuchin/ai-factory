@@ -686,6 +686,10 @@ The data is in two volumes: `postgres-data` (the databases `factory`, `temporal`
 
    The command stops if the database `factory` or the volume `factory-data` is not empty. The errors `role "factory" already exists` and `current user cannot be dropped` are expected.
 
+## Kubernetes
+
+The Helm chart `charts/ai-factory` installs the factory, the MCP server, Temporal, and PostgreSQL in a cluster. The factory pod has no Docker socket, so the runners are `ssh://` hosts. See [charts/ai-factory/README.md](charts/ai-factory/README.md).
+
 ## Develop
 
 ```sh

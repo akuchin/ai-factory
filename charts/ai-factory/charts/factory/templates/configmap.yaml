@@ -1,0 +1,14 @@
+{{- if not .Values.existingConfigMap }}
+{{- if not .Values.config }}
+{{- fail "Set factory.config (the text of factory.yaml) or factory.existingConfigMap." }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "factory.name" . }}-config
+  labels:
+    {{- include "factory.labels" . | nindent 4 }}
+data:
+  factory.yaml: |
+    {{- .Values.config | nindent 4 }}
+{{- end }}

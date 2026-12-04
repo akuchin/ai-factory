@@ -1,0 +1,101 @@
+# Settings that the factory and MCP subcharts read from the umbrella chart.
+global:
+  # Set host to use a PostgreSQL that you run. Also set postgresql.enabled: false.
+  externalDatabase:
+    host: ""
+    port: 5432
+    user: factory
+    database: factory
+    existingSecret: ""
+    existingSecretPasswordKey: password
+  # Set address (host:port) to use a Temporal that you run. Also set temporal.enabled: false.
+  # This Temporal must have the namespace "default".
+  externalTemporal:
+    address: ""
+
+# The dashboard Ingress. When factory.config is set, its publicUrl must have the host of the first entry in hosts.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  tls: []
+
+# Values of the subchart charts/factory: see charts/factory/values.yaml.
+factory: {}
+
+mcp:
+  enabled: true
+
+temporal:
+  enabled: true
+  fullnameOverride: ai-factory-temporal
+  server:
+    dynamicConfig:
+      limit.maxIDLength:
+        - value: 255
+          constraints: {}
+      system.forceSearchAttributesCacheRefreshOnRead:
+        - value: true
+          constraints: {}
+    config:
+      persistence:
+        defaultStore: default
+        visibilityStore: visibility
+        datastores:
+          default:
+            sql:
+              pluginName: postgres12
+              driverName: postgres12
+              databaseName: temporal
+              connectAddr: ai-factory-postgresql:5432
+              connectProtocol: tcp
+              user: factory
+              existingSecret: ai-factory-postgresql
+              secretKey: password
+              createDatabase: false
+              manageSchema: true
+          visibility:
+            sql:
+              pluginName: postgres12
+              driverName: postgres12
+              databaseName: temporal_visibility
+              connectAddr: ai-factory-postgresql:5432
+              connectProtocol: tcp
+              user: factory
+              existingSecret: ai-factory-postgresql
+              secretKey: password
+              createDatabase: false
+              manageSchema: true
+      namespaces:
+        create: true
+        namespace:
+          - name: default
+            retention: 30d
+  web:
+    enabled: true
+
+postgresql:
+  enabled: true
+  fullnameOverride: ai-factory-postgresql
+  global:
+    security:
+      allowInsecureImages: true
+  image:
+    registry: docker.io
+    repository: bitnamilegacy/postgresql
+    tag: 17.6.0-debian-12-r4
+  volumePermissions:
+    image:
+      registry: docker.io
+      repository: bitnamilegacy/os-shell
+      tag: 12-debian-12-r51
+  auth:
+    username: factory
+    database: factory
+  primary:
+    initdb:
+      scripts:
+        temporal.sql: |
+          CREATE DATABASE temporal OWNER factory;
+          CREATE DATABASE temporal_visibility OWNER factory;

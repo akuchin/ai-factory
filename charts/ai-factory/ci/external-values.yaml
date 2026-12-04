@@ -1,0 +1,32 @@
+global:
+  externalDatabase:
+    host: db.example.com
+    existingSecret: factory-db
+  externalTemporal:
+    address: temporal.example.com:7233
+mcp:
+  enabled: false
+temporal:
+  enabled: false
+postgresql:
+  enabled: false
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: factory.example.com
+  tls:
+    - secretName: factory-tls
+      hosts: [factory.example.com]
+factory:
+  dockerHost: ssh://factory@runner.example.com
+  existingSecret: factory-env
+  secrets:
+    ssh: factory-ssh
+  config: |
+    publicUrl: https://factory.example.com
+    gitAuthor: { name: Factory, email: factory@example.com }
+    repositories:
+      - repo: org/one
+        tokenEnv: ONE_TOKEN
+        runsOn: [sim-1]

@@ -51,4 +51,12 @@ describe('preflight', () => {
     expect(result.lines).toContain('Warning: ONE_TOKEN is not set. org/one cannot be polled.');
     expect(result.lines).toContain('Temporal: connection refused');
   });
+
+  it('fails when a local runner has no Docker socket', async () => {
+    const text = `${yaml}runners:\n  - name: box\n    type: docker\n    host: local\n    labels: [x]\n`;
+    const env = { ...configEnv(text), ONE_TOKEN: 't', DOCKER_HOST: 'unix:///nonexistent/docker.sock' };
+    const result = await preflight(env, up);
+    expect(result.ok).toBe(false);
+    expect(result.lines.some((l) => l.startsWith('Docker: Runner box'))).toBe(true);
+  });
 });
