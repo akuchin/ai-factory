@@ -412,4 +412,35 @@ describe('syncEpic and the merge of a story', () => {
     expect(git(e.origin, 'rev-parse', `${pushed}^{tree}`)).toBe(git(e.origin, 'rev-parse', `${next}^{tree}`));
     expect(epicTip).not.toBe(other);
   });
+
+  it('the merge of a story pushes its own commit when another story moved the local epic ref', async () => {
+    const { e } = await setup();
+    e.task.baseBranch = EPIC;
+    e.task.branch = 'factory/1';
+    commit(e.origin, EPIC, 'epic.txt', 'e');
+    const storyTip = commit(e.origin, 'factory/1', 'story.txt', 's', EPIC);
+    const auth = { repo: 'test/demo', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
+    await e.mirror.fetch(auth);
+    await e.mirror.fetchBranch(auth, 'factory/1');
+    await e.mirror.setBranch('test/demo', 'factory/1', storyTip);
+    const otherStory = commit(e.origin, 'factory/2', 'other.txt', 'o', EPIC);
+    await e.mirror.fetchBranch(auth, 'factory/2');
+    const otherStoryMoves = () => e.mirror.setBranch('test/demo', EPIC, otherStory);
+    const push = e.mirror.push.bind(e.mirror);
+    const pushCommit = e.mirror.pushCommit.bind(e.mirror);
+    vi.spyOn(e.mirror, 'push').mockImplementation(async (r, branch, lease) => {
+      await otherStoryMoves();
+      return push(r, branch, lease);
+    });
+    vi.spyOn(e.mirror, 'pushCommit').mockImplementation(async (r, branch, sha, lease) => {
+      await otherStoryMoves();
+      return pushCommit(r, branch, sha, lease);
+    });
+    const merged = await e.env.run(e.activities.mergeStoryBranch, { taskId: 1 });
+    expect(merged).toMatchObject({ merged: true });
+    const pushed = originTip(e, 'test/demo', EPIC);
+    expect(pushed).not.toBe(otherStory);
+    expect(git(e.origin, 'rev-parse', `${pushed}^{tree}`)).toBe(git(e.origin, 'rev-parse', `${storyTip}^{tree}`));
+    expect(await e.mirror.tip('test/demo', EPIC)).toBe(pushed);
+  });
 });

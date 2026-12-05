@@ -59,4 +59,5 @@ export interface GitMirror {
   changedFiles(repo: string, baseRef: string, branch: string): Promise<string[]>;
   remoteSha(r: MirrorRepo, branch: string): Promise<string | null>;
   push(r: MirrorRepo, branch: string, lease?: string): Promise<string>;
+  pushCommit(r: MirrorRepo, branch: string, sha: string, lease: string): Promise<void>;
 }

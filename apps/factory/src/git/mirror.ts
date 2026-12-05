@@ -524,6 +524,19 @@ export class LocalGitMirror implements GitMirrorApi {
       return this.git(dir, ['rev-parse', ref]);
     });
   }
+
+  pushCommit(r: MirrorRepo, branch: string, sha: string, lease: string): Promise<void> {
+    return this.serial(r.repo, async () => {
+      const ref = `refs/heads/${branch}`;
+      const dir = this.path(r.repo);
+      await this.git(
+        dir,
+        ['push', '--quiet', `--force-with-lease=${ref}:${lease}`, 'origin', `${sha}:${ref}`],
+        await this.authEnv(r),
+      );
+      await this.git(dir, ['update-ref', ref, sha]);
+    });
+  }
 }
 
 export const GitMirror = LocalGitMirror;

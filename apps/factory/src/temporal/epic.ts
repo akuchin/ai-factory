@@ -340,8 +340,7 @@ export async function mergeStoryBranch(allDeps: Deps, input: { taskId: number })
     commits.push({ t, base, sha: r.sha });
   }
   for (const c of commits) {
-    await mirror.setBranch(c.t.settings.repo, task.baseBranch, c.sha);
-    await mirror.push(c.t.settings, task.baseBranch, c.base);
+    await mirror.pushCommit(c.t.settings, task.baseBranch, c.sha, c.base);
     log(
       'epic',
       `task ${task.id}: merged ${branch} into ${task.baseBranch} of ${c.t.settings.repo} as ${shortSha(c.sha)}.`,
