@@ -74,7 +74,22 @@ Put each rule in one class:
 
 Write `extraInstructions` as short imperative lines. Give each step only its rules: `spec` gets the architecture and the documents to read, `code` gets the style and the commands, `review` gets what is a blocking finding. A rule that is the same in all steps belongs in `AGENTS.md`/`CLAUDE.md`, not in three copies.
 
-A rule that stops the agent from changing the installed dependencies ("Do not run npm install") must also tell how to add a new package that the spec asks for: the command with the package manager version of `prepare`, and a commit of the manifest and the lock file together. Example for `npm ci` with npm 10: `If the spec adds a new package, add only this package with npx --yes npm@10 install -D <package>. Commit package.json and package-lock.json together.` Reason: the spec approves the new package. A rule with no such exception blocks the task, and review and QA then give the same blocking finding in each fix round.
+A rule that stops the agent from changing the dependencies ("Do not run npm install", "Do not change pom.xml") must also tell how to add a new dependency that the spec asks for. Reason: the spec approves the new dependency. A rule with no such exception blocks the task, and review and QA then give the same blocking finding in each fix round.
+
+Write the exception for the build tool of the project. Use the tool version of `prepare`, so that the lock file format does not change. Tell the agent to add only the new dependency, in the style of the project (version catalog, `dependencyManagement`, a version property), and to commit the manifest and the lock file together. The next `prepare` installs the dependency from the committed files.
+
+| Build tool | Command or change | Files to commit |
+|---|---|---|
+| npm | `npx --yes npm@<version> install -D <package>` (no `-D` for a runtime package) | `package.json`, `package-lock.json` |
+| pnpm | `pnpm add -D <package>` | `package.json`, `pnpm-lock.yaml` |
+| Yarn | `yarn add -D <package>` | `package.json`, `yarn.lock` |
+| uv | `uv add --dev <package>` | `pyproject.toml`, `uv.lock` |
+| Poetry | `poetry add --group dev <package>` | `pyproject.toml`, `poetry.lock` |
+| Cargo | `cargo add --dev <crate>` | `Cargo.toml`, `Cargo.lock` |
+| Maven | Add the dependency to `pom.xml`. Put the version where the project keeps versions. | `pom.xml` |
+| Gradle | Add the dependency to the build file or to `gradle/libs.versions.toml`. With dependency locking, run `./gradlew dependencies --write-locks`. | the build file, the catalog, `gradle.lockfile` |
+
+Also check that the check and `prepare` do not stop a new dependency. An offline flag (`mvn -o`, `gradle --offline`, `cargo --offline`) without a fetch step in `prepare` before it fails on a dependency that is not in the cache. A frozen install (`npm ci`, `cargo fetch --locked`, `uv sync --frozen`) is correct: it reads the committed lock file.
 
 ### 4. Run the commands
 
