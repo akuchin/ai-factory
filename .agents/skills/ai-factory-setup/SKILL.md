@@ -74,6 +74,8 @@ Put each rule in one class:
 
 Write `extraInstructions` as short imperative lines. Give each step only its rules: `spec` gets the architecture and the documents to read, `code` gets the style and the commands, `review` gets what is a blocking finding. A rule that is the same in all steps belongs in `AGENTS.md`/`CLAUDE.md`, not in three copies.
 
+A rule that stops the agent from changing the installed dependencies ("Do not run npm install") must also tell how to add a new package that the spec asks for: the command with the package manager version of `prepare`, and a commit of the manifest and the lock file together. Example for `npm ci` with npm 10: `If the spec adds a new package, add only this package with npx --yes npm@10 install -D <package>. Commit package.json and package-lock.json together.` Reason: the spec approves the new package. A rule with no such exception blocks the task, and review and QA then give the same blocking finding in each fix round.
+
 ### 4. Run the commands
 
 Run them in a clean copy, not in the work tree of the user:
