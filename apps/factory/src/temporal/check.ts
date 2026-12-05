@@ -1,4 +1,4 @@
-import type { Emit, Finding, PipelineCheck } from '@ai-factory/shared';
+import { type Emit, type Finding, type PipelineCheck, scriptRef } from '@ai-factory/shared';
 import { execWithTimeout, type ExecWithTimeoutResult } from '../runner/exec-with-timeout';
 import type { Runner, Workspace } from '../runner/types';
 import { type CheckResult, dec, enc } from './deps';
@@ -77,7 +77,7 @@ export async function runCheck(
   emit('factory', {
     type: 'log',
     level: 'info',
-    text: `Running the check of the project (${check.source}, limit ${check.maxSeconds} s).`,
+    text: `Running the check of the project (${scriptRef(check)}, limit ${check.maxSeconds} s).`,
   });
   // why: Executable: the "#!" line of the script selects the interpreter, for example bash.
   await runner.copyIn(workspace, { 'check/check.sh': enc.encode(check.script) }, 0o755);

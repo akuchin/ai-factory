@@ -70,6 +70,7 @@ async function runWorkflow(
     pipeline?: Partial<Pipeline>;
     pipelineErrors?: number;
     refreshErrors?: number;
+    roundRefresh?: (n: number) => { ok: true; changed: boolean } | { ok: false; error: string };
     prErrors?: number;
     slowState?: TaskState;
     acceptRecommended?: boolean;
@@ -99,6 +100,8 @@ async function runWorkflow(
   let pipelineErrors = opts.pipelineErrors ?? 0;
   let refreshErrors = opts.refreshErrors ?? 0;
   let refreshes = 0;
+  let roundRefreshes = 0;
+  const refreshCalls: { when: string; after: number }[] = [];
   let prErrors = opts.prErrors ?? 0;
   let prConflicts = opts.prConflicts ?? 0;
   const prCalls: { prRound?: number; overwrite?: boolean }[] = [];
@@ -147,13 +150,15 @@ async function runWorkflow(
         }
         return { note: i.draft ? 'draft' : 'pr' };
       },
-      async refreshScripts() {
+      async refreshScripts(i: { when?: 'retry' | 'round' }) {
+        refreshCalls.push({ when: i.when ?? 'retry', after: events.length });
+        if (i.when === 'round') return opts.roundRefresh?.(++roundRefreshes) ?? { ok: true, changed: false };
         refreshes++;
         if (refreshErrors > 0) {
           refreshErrors--;
           return { ok: false, error: '"Retry" cannot read the check and prepare scripts: no check.sh' };
         }
-        return { ok: true };
+        return { ok: true, changed: false };
       },
       async loadPipeline() {
         if (pipelineErrors > 0) {
@@ -309,11 +314,70 @@ async function runWorkflow(
     notes,
     events,
     refreshes,
+    refreshCalls,
     syncStates: states.filter((s) => s.step === 'sync').map((s) => s.state),
   };
 }
 
 describe('taskWorkflow', () => {
+  describe('scripts of a new round', () => {
+    const codeFails = (_i: AnyStepInput, n: number): StepResult =>
+      n === 1
+        ? { step: 'code', outcome: 'succeeded', summary: 'ok', findings: [checkFinding], checkFailed: true }
+        : ok('code');
+
+    it('reads the scripts before each code run and clears the checked tips when they changed', async () => {
+      const r = await runWorkflow({ code: codeFails }, undefined, {
+        roundRefresh: (n) => ({ ok: true, changed: n === 2 }),
+        sync: () => ({ result: 'up_to_date', note: 'none', check: null, repos: [], tips: {} }),
+      });
+      expect(r.refreshCalls.map((c) => c.when)).toEqual(['round', 'round']);
+      expect(r.counts.code).toBe(2);
+      expect(r.refreshCalls[0]!.after).toBe(r.events.indexOf('spec') + 1);
+      expect(r.syncs.every((s) => Object.keys(s.checkedTips ?? {}).length === 0)).toBe(true);
+    });
+
+    it('a failed read keeps the task running and gives the error to the next code run', async () => {
+      const error = 'The new round cannot read the check and prepare scripts, so it uses the earlier scripts: no';
+      const r = await runWorkflow({ code: codeFails }, undefined, {
+        roundRefresh: (n) => (n === 2 ? { ok: false, error } : { ok: true, changed: false }),
+      });
+      expect(r.states).not.toContain('failed');
+      const codes = r.calls.filter((c) => c.step.name === 'code') as { scriptsNote?: string }[];
+      expect(codes[0]?.scriptsNote).toBeUndefined();
+      expect(codes[1]?.scriptsNote).toBe(error);
+    });
+
+    it('reads the scripts after the answer "continue" to a blocked code step', async () => {
+      const r = await runWorkflow(
+        { code: (_i, n) => (n === 1 ? { step: 'code', outcome: 'blocked', summary: 'x', findings: [] } : ok('code')) },
+        async ({ signal, waitState }) => {
+          await waitState('needs_spec_change');
+          await signal({ resolve: 'continue', instruction: 'go' });
+        },
+      );
+      expect(r.refreshCalls).toHaveLength(2);
+      expect(r.counts.code).toBe(2);
+    });
+
+    it('reads the scripts before the code run of a PR review round and before its sync', async () => {
+      const r = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await waitState('pr_ready');
+          await signal({ pr: { kind: 'review', reviewIds: [7] } });
+          await waitState('pr_ready', 2);
+        },
+        { conflictMark: true },
+      );
+      const round = r.events.indexOf('round');
+      const inRound = r.refreshCalls.filter((c) => c.after > round);
+      expect(inRound.length).toBeGreaterThanOrEqual(1);
+      expect(inRound[0]!.when).toBe('round');
+      expect(inRound[0]!.after).toBe(round + 1);
+    });
+  });
+
   it('goes spec → code → review and QA → PR with automatic approval', async () => {
     const { result, states, counts, commits } = await runWorkflow({});
     expect(states).toEqual(['queued', 'spec_running', 'coding', 'reviewing', 'pr_ready']);

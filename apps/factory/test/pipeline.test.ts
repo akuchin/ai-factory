@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitBlocks } from '@ai-factory/shared';
+import { scriptRef, splitBlocks } from '@ai-factory/shared';
 import { agentLayer, buildPipeline, PipelineError, slugify, specPathFor, tryBuildPipeline } from '../src/pipeline/load';
 import { DEFAULTS } from './helpers/defaults';
 import { checkMermaid } from '../src/pipeline/mermaid';
@@ -35,6 +35,22 @@ describe('tryBuildPipeline', () => {
     await expect(
       tryBuildPipeline('version: 1\ncheck:\n  run: .ai-factory/x.sh\n', { ...opts, readFile: read }),
     ).rejects.toThrow('disk');
+  });
+});
+
+describe('scripts of the pipeline', () => {
+  const run = 'version: 1\ncheck:\n  run: .ai-factory/check.sh\nprepare:\n  run: make deps\n';
+
+  it('a script of a file keeps the commit and a command keeps none', async () => {
+    const p = await buildPipeline(run, { ...opts, sha: 'abc1234' });
+    expect(p.check).toMatchObject({ source: '.ai-factory/check.sh', sha: 'abc1234' });
+    expect(p.prepare?.source).toBe('command');
+    expect(p.prepare).not.toHaveProperty('sha');
+  });
+
+  it('scriptRef joins the source and the commit', () => {
+    expect(scriptRef({ source: '.ai-factory/check.sh', sha: 'abc1234' })).toBe('.ai-factory/check.sh@abc1234');
+    expect(scriptRef({ source: '.ai-factory/check.sh' })).toBe('.ai-factory/check.sh');
   });
 });
 

@@ -3,6 +3,7 @@ import {
   type PipelineCheck,
   type PipelineStep,
   resolvePipeline,
+  scriptRef,
   type WithSelection,
   shortSha,
   writesSpec,
@@ -265,8 +266,8 @@ export function inputParts(
     comments: unknown[];
     problem: string | null;
     specBase: { old: string } | null;
-    check: { source: string } | null;
-    prepare: { source: string } | null;
+    check: Pick<PipelineCheck, 'source' | 'sha'> | null;
+    prepare: Pick<PipelineCheck, 'source' | 'sha'> | null;
     prReview?: { comments: unknown[] } | null;
     prTests?: unknown[];
     epic?: { stories: unknown[] } | null;
@@ -284,8 +285,8 @@ export function inputParts(
     ...(c.prReview ? [`PR review with ${c.prReview.comments.length} threads`] : []),
     ...(c.prTests?.length ? [`${c.prTests.length} tests of the PR review`] : []),
     ...(c.epic ? [`epic with ${c.epic.stories.length} stories`] : []),
-    ...(c.check ? [`check (${c.check.source})`] : []),
-    ...(c.prepare ? [`prepare (${c.prepare.source})`] : []),
+    ...(c.check ? [`check (${scriptRef(c.check)})`] : []),
+    ...(c.prepare ? [`prepare (${scriptRef(c.prepare)})`] : []),
     ...(c.specBase ? [`base moved from ${shortSha(c.specBase.old)}`] : []),
   ];
 }

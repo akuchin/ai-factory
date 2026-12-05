@@ -18,6 +18,7 @@ interface LoadOptions {
   agents: string[];
   readFile: (path: string) => Promise<string | null>;
   source: string;
+  sha?: string;
   grantedSecrets: string[];
   limits: PipelineLimits;
 }
@@ -145,7 +146,7 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
     const text = await o.readFile(s.run);
     if (text === null)
       throw new PipelineError(`${PIPELINE_PATH}: the ${kind} script ${s.run} does not exist on the default branch.`);
-    return { script: text, source: s.run, maxSeconds };
+    return { script: text, source: s.run, ...(o.sha ? { sha: o.sha } : {}), maxSeconds };
   };
   const scripts = { check: await script('check', m.check), prepare: await script('prepare', m.prepare) };
   return toPipeline(m, text === null ? 'default' : o.source, scripts);

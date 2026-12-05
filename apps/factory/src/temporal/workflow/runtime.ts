@@ -32,7 +32,7 @@ import { HEARTBEAT_TIMEOUT } from '../heartbeat';
 import type { Activities, SpecMode, StepInput, StepResult } from '../activities';
 import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from '../deps';
 import { baseInput, codeInput, planInput, readCode, readPlan, readSpec, readTriage, specInput } from '../step-roles';
-import { act, NEEDS_REPOS_PATCH, RETRY_SCRIPTS_PATCH, WAITED_PR_EVENTS } from './options';
+import { act, NEEDS_REPOS_PATCH, RETRY_SCRIPTS_PATCH, ROUND_SCRIPTS_PATCH, WAITED_PR_EVENTS } from './options';
 
 export class TaskCancelled extends Error {}
 
@@ -43,6 +43,7 @@ export type StepExtras = {
   prReview?: boolean;
   mergeBase?: boolean;
   findings?: Finding[];
+  scriptsNote?: string | null;
 };
 
 export function agentStep(step: ResolvedStep, check: Pipeline['check']) {
@@ -90,6 +91,7 @@ export function inputFor(c: Parameters<typeof baseInput>[0], extras: StepExtras)
         check: extras.check ?? null,
         prReview: extras.prReview ?? false,
         mergeBase: extras.mergeBase ?? false,
+        scriptsNote: extras.scriptsNote ?? null,
       });
     default:
       return baseInput(c);
@@ -190,10 +192,26 @@ export async function waitRetry(w: Runtime): Promise<void> {
     w.rt.retryRequested = false;
     w.rt.stopRequested = false;
     if (!patched(RETRY_SCRIPTS_PATCH)) return;
-    const refreshed = await act.refreshScripts({ taskId: w.taskId });
+    const refreshed = await act.refreshScripts({ taskId: w.taskId, when: 'retry' });
     if (refreshed.ok) return;
     await setState(w, 'failed', w.rt.current.step, { error: refreshed.error });
   }
+}
+
+export async function refreshRoundScripts(w: Runtime): Promise<{ note: string | null; changed: boolean }> {
+  if (!patched(ROUND_SCRIPTS_PATCH)) return { note: null, changed: false };
+  let refreshed: Awaited<ReturnType<typeof act.refreshScripts>>;
+  try {
+    refreshed = await act.refreshScripts({ taskId: w.taskId, when: 'round' });
+  } catch (err) {
+    if (w.rt.cancelRequested || isCancellation(err)) throw new TaskCancelled();
+    return {
+      note: `The new round cannot read the check and prepare scripts, so it uses the earlier scripts: ${err instanceof Error ? err.message : String(err)}`,
+      changed: false,
+    };
+  }
+  if (!refreshed.ok) return { note: refreshed.error, changed: false };
+  return { note: null, changed: refreshed.changed === true };
 }
 
 export async function failUntilRetry(w: Runtime, stage: string, error: string): Promise<void> {

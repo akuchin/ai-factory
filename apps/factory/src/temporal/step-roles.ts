@@ -45,6 +45,7 @@ export const codeInput = (
     check: PipelineCheck | null;
     prReview: boolean;
     mergeBase: boolean;
+    scriptsNote?: string | null;
   },
 ): CodeStepInput => ({
   ...head(c, x.findings),
@@ -52,6 +53,7 @@ export const codeInput = (
   check: x.check,
   ...(x.prReview ? { prReview: true } : {}),
   ...(x.mergeBase ? { mergeBase: true } : {}),
+  ...(x.scriptsNote ? { scriptsNote: x.scriptsNote } : {}),
 });
 
 export const isSpecInput = (i: StepInput): i is SpecStepInput => i.step.role === 'spec' || i.step.role === 'plan';

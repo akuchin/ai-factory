@@ -8,6 +8,7 @@ import {
   NEEDS_PERSON_STATES,
   ERROR_SHOWN_STATES,
   RETRYABLE_STATES,
+  scriptRef,
   STOPPABLE_STATES,
   TASK_STATE_INFO,
   type TaskDetailDto,
@@ -340,7 +341,7 @@ const wallMs = computed(() => {
                 <dd>
                   {{
                     task.pipeline.prepare
-                      ? `${task.pipeline.prepare.source}, limit ${task.pipeline.prepare.maxSeconds} s`
+                      ? `${scriptRef(task.pipeline.prepare)}, limit ${task.pipeline.prepare.maxSeconds} s`
                       : 'none'
                   }}
                 </dd>
@@ -348,7 +349,7 @@ const wallMs = computed(() => {
                 <dd>
                   {{
                     task.pipeline.check
-                      ? `${task.pipeline.check.source}, limit ${task.pipeline.check.maxSeconds} s`
+                      ? `${scriptRef(task.pipeline.check)}, limit ${task.pipeline.check.maxSeconds} s`
                       : 'none: the factory uses the result of the agent'
                   }}
                 </dd>

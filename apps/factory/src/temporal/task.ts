@@ -5,6 +5,7 @@ import {
   issueLabel,
   type Pipeline,
   resolvePipeline,
+  scriptRef,
   shortSha,
   type SpecApprovalKind,
   type SpecProblemAction,
@@ -49,6 +50,7 @@ async function buildPipeline({ config, store, codeHost, agents }: Deps, taskId: 
     limits: repo.pipelineLimits,
     agents: Object.keys(agents),
     readFile: reader.read,
+    sha: shortSha(reader.sha),
     source: text === null ? 'default' : `${PIPELINE_PATH}@${shortSha(reader.sha)}`,
     grantedSecrets: grantedSecrets(config, repo),
   });
@@ -66,23 +68,41 @@ export async function loadPipeline(deps: Deps, input: { taskId: number }): Promi
   return built;
 }
 
+function readFailed(taskId: number, error: string): { ok: false; error: string } {
+  log('pipeline', `task ${taskId}: ${error}`);
+  return { ok: false, error };
+}
+
+const scriptText = (c: { script: string } | null) => c?.script ?? null;
+
 export async function refreshScripts(
   deps: Deps,
-  input: { taskId: number },
-): Promise<{ ok: true } | { ok: false; error: string }> {
+  input: { taskId: number; when?: 'retry' | 'round' },
+): Promise<{ ok: true; changed: boolean } | { ok: false; error: string }> {
   const { pipeline } = await deps.store.getTaskExtra(input.taskId);
-  if (!pipeline) return { ok: true };
+  if (!pipeline) return { ok: true, changed: false };
+  const when = input.when ?? 'retry';
+  const prefix =
+    when === 'retry'
+      ? '"Retry" cannot read the check and prepare scripts:'
+      : 'The new round cannot read the check and prepare scripts, so it uses the earlier scripts:';
   let built: Built;
   try {
     built = await buildPipeline(deps, input.taskId);
   } catch (err) {
-    return { ok: false, error: `"Retry" cannot read the check and prepare scripts: ${errorMessage(err)}` };
+    return readFailed(input.taskId, `${prefix} ${errorMessage(err)}`);
   }
-  if (!built.ok) return { ok: false, error: `"Retry" cannot read the check and prepare scripts: ${built.error}` };
-  const { check, prepare, source } = built.pipeline;
+  if (!built.ok) return readFailed(input.taskId, `${prefix} ${built.error}`);
+  const { check, prepare } = built.pipeline;
+  const changed =
+    scriptText(check) !== scriptText(pipeline.check) || scriptText(prepare) !== scriptText(pipeline.prepare);
   await deps.store.setTaskPipeline(input.taskId, { ...pipeline, check, prepare });
-  log('pipeline', `task ${input.taskId}: "Retry" read the check and prepare scripts from ${source}.`);
-  return { ok: true };
+  const refs = [check, prepare].map((c) => (c ? scriptRef(c) : 'none'));
+  log(
+    'pipeline',
+    `task ${input.taskId}: ${when === 'retry' ? '"Retry"' : 'the new round'} read the check and prepare scripts (check ${refs[0]}, prepare ${refs[1]}).`,
+  );
+  return { ok: true, changed };
 }
 
 export async function addTaskWithRepos(deps: Deps, input: { taskId: number; repos: string[] }): Promise<void> {

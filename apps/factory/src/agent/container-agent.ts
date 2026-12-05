@@ -17,7 +17,7 @@ import { AgentRunSession, makeLog } from './run-session';
 import { shQuote } from './shell';
 import { MAX_ERROR_TEXT, MAX_TEXT } from './text';
 import type { PromptService } from '../prompts/service';
-import { shortSha, writesSpec } from '@ai-factory/shared';
+import { scriptRef, shortSha, writesSpec } from '@ai-factory/shared';
 import type { Finding } from '@ai-factory/shared';
 import {
   type Agent,
@@ -243,7 +243,7 @@ export abstract class ContainerAgent implements Agent {
     emit('factory', {
       type: 'log',
       level: 'info',
-      text: `Running the prepare script of the project (${p.source}, limit ${p.maxSeconds} s).`,
+      text: `Running the prepare script of the project (${scriptRef(p)}, limit ${p.maxSeconds} s).`,
     });
     const { exitCode, timedOut, tail, seconds } = await execWithTimeout(
       runner,
@@ -269,7 +269,7 @@ export abstract class ContainerAgent implements Agent {
     if (timedOut || exitCode !== 0) {
       const why = timedOut ? `went above its limit of ${p.maxSeconds} s` : `failed with exit code ${exitCode}`;
       const last = tail.slice(-5).join(' | ');
-      return failedResult(`The prepare script ${p.source} ${why}${last ? `: ${last}` : '.'}`, {
+      return failedResult(`The prepare script ${scriptRef(p)} ${why}${last ? `: ${last}` : '.'}`, {
         summary: 'The prepare script of the project failed. The agent did not start.',
       });
     }

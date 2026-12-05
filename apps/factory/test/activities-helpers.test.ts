@@ -25,13 +25,13 @@ describe('describeInput', () => {
         comments: [1, 2],
         problem: 'text',
         specBase: { old: 'abcdef123456' },
-        check: { source: 'ai-factory.yaml' },
+        check: { source: 'ai-factory.yaml', sha: '84c9c58' },
         prepare: { source: 'default' },
       },
       { findings: [1, 2, 3], instruction: 'do this' },
     );
     expect(describeInput(parts)).toBe(
-      'Input: issue text, checkpoint v3, spec v2, 3 findings, 2 comments, problem report, instruction of a person, check (ai-factory.yaml), prepare (default), base moved from abcdef1.',
+      'Input: issue text, checkpoint v3, spec v2, 3 findings, 2 comments, problem report, instruction of a person, check (ai-factory.yaml@84c9c58), prepare (default), base moved from abcdef1.',
     );
   });
 });

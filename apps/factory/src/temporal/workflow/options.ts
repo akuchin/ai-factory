@@ -27,5 +27,7 @@ export const TRIAGE_PATCH = 'pr-triage';
 export const SPEC_TRANSLATION_PATCH = 'spec-translation';
 /** why: A history from before it schedules no activity after "Retry". */
 export const WITH_SELECTION_PATCH = 'with-selection';
+/** why: A history from before it schedules no activity at the start of a round. */
+export const ROUND_SCRIPTS_PATCH = 'round-scripts';
 export const RETRY_SCRIPTS_PATCH = 'retry-scripts';
 export const NEEDS_REPOS_PATCH = 'needs-repos';
