@@ -1505,8 +1505,9 @@ Terraform for the Azure runners:
 
 `agent-base:1`:
 
-- It contains Node.js, Git, Claude Code, Copilot CLI, and `mermaid-check`, with fixed versions.
+- It contains Node.js, Git, Claude Code, Copilot CLI, OpenCode, and `mermaid-check`, with fixed versions.
 - `COPILOT_AUTO_UPDATE=false` stops the self-update of Copilot CLI.
+- `OPENCODE_DISABLE_AUTOUPDATE=true` stops the self-update of OpenCode. `OPENCODE_DISABLE_LSP_DOWNLOAD=true` stops its download of language servers.
 - The user `agent` (uid 1000) runs the agent. Reason: Claude Code refuses to skip the permission checks for root.
 
 Project images start from the base image:
