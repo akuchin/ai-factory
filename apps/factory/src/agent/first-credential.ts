@@ -9,3 +9,15 @@ export function firstCredential(
   }
   throw new Error(`Set one of these environment variables for ${label}: ${credentialEnv.join(', ')}.`);
 }
+
+export function setCredentials(
+  credentialEnv: readonly string[],
+  env: NodeJS.ProcessEnv,
+  label: string,
+): Record<string, string> {
+  const set = credentialEnv.flatMap((name): [string, string][] => (env[name] ? [[name, env[name]]] : []));
+  if (set.length === 0) {
+    throw new Error(`Set one of these environment variables for ${label}: ${credentialEnv.join(', ')}.`);
+  }
+  return Object.fromEntries(set);
+}

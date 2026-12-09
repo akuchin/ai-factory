@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Redactor } from '../src/events/log';
 import { AGENT_IDS, agentFor, loadConfig, parseConfigText, repoLanguages } from '../src/config';
-import { AGENT_BASE_IMAGE } from './helpers/defaults';
+import { AGENT_BASE_IMAGE, DEFAULTS } from './helpers/defaults';
 
 function load(yaml: string, extraEnv: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-config-'));
@@ -57,7 +57,7 @@ describe('loadConfig', () => {
   });
 
   it('has one list of agent IDs', () => {
-    expect(AGENT_IDS).toEqual(['simulated', 'claude-code', 'copilot-cli']);
+    expect(AGENT_IDS).toEqual(['simulated', 'claude-code', 'copilot-cli', 'opencode']);
     const runner = 'runners:\n  - { name: d, type: docker }\n';
     expect(load(`${base.replace('agent: simulated', 'agent: claude-code')}${runner}${oneRepo}`).agent).toBe(
       'claude-code',
@@ -92,6 +92,16 @@ repositories:
     expect(config.claude.models).toMatchObject({ strong: 'opus', base: 'claude-sonnet-5-5' });
     expect(() => load(`${base}claude:\n  model: opus\n${repos}`)).toThrow(/model/);
     expect(() => load(`${base}claude:\n  models:\n    medium: opus\n${repos}`)).toThrow(/not correct/);
+  });
+
+  it('accepts agent opencode and a strict opencode section', () => {
+    const repos = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
+    const runner = 'runners:\n  - { name: d, type: docker }\n';
+    expect(load(`${base.replace('agent: simulated', 'agent: opencode')}${runner}${repos}`).agent).toBe('opencode');
+    expect(load(`${base}opencode:\n  models:\n    base: openai/gpt-6\n${repos}`).opencode.models.base).toBe(
+      'openai/gpt-6',
+    );
+    expect(() => load(`${base}opencode:\n  model: x\n${repos}`)).toThrow(/model/);
   });
 
   it('gives the Copilot CLI model of each level, and hides its token in the log', () => {
@@ -383,6 +393,7 @@ repositories:
     ['a quote in the path', `files: [{ secret: edgerc, path: "/home/agent/a'b" }]`, /absolute path/],
     ['a variable of the factory', 'env: { FACTORY_STEP: edgerc }', /must not set the variable FACTORY_STEP/],
     ['the model token', 'env: { CLAUDE_CODE_OAUTH_TOKEN: edgerc }', /must not set the variable/],
+    ['an OpenCode key', 'env: { OPENAI_API_KEY: edgerc }', /must not set the variable/],
     ['the Copilot token', 'env: { COPILOT_GITHUB_TOKEN: edgerc }', /must not set the variable/],
   ])('rejects %s', (_name, line, error) => {
     expect(() =>
@@ -427,6 +438,7 @@ repositories:
     expect(names).toEqual(
       expect.arrayContaining(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'COPILOT_GITHUB_TOKEN']),
     );
+    expect(names).toEqual(expect.arrayContaining(DEFAULTS.opencode.credentialEnv));
     expect(new Set(names).size).toBe(names.length);
   });
 

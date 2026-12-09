@@ -3,7 +3,7 @@ import type { Config } from '../config';
 type Input = Pick<Config, 'agent' | 'runners' | 'translation' | 'repositories'>;
 
 const DEFAULT_SOCKET = '/var/run/docker.sock';
-const CLI_AGENTS = new Set(['claude-code', 'copilot-cli']);
+const CLI_AGENTS = new Set(['claude-code', 'copilot-cli', 'opencode']);
 
 function remoteHost(env: NodeJS.ProcessEnv): boolean {
   return Boolean(env.DOCKER_HOST) && !env.DOCKER_HOST?.startsWith('unix://');

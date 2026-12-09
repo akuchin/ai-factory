@@ -22,7 +22,7 @@ pollIntervalSeconds: 30
 # The check of the repositories on the "Repositories" page.
 checkIntervalSeconds: 300
 
-# The agent of all steps: "simulated" (test events, no containers), "claude-code", or "copilot-cli".
+# The agent of all steps: "simulated" (test events, no containers), "claude-code", "copilot-cli", or "opencode".
 # A repository can set its own agent. A step in pipeline.yaml can set its own agent.
 agent: simulated
 
@@ -80,6 +80,18 @@ copilot:
   # A fine-grained personal access token with only the account permission "Copilot Requests".
   # The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
   credentialEnv: [COPILOT_GITHUB_TOKEN]
+  image: ghcr.io/akuchin/ai-factory/agent-base:1
+
+opencode:
+  # OpenCode model IDs: provider/model. The provider of the model selects the key variable.
+  # To use another provider, write its models here and set its key variable.
+  models:
+    x-strong: anthropic/claude-fable-5-2
+    strong: anthropic/claude-opus-5-5
+    base: anthropic/claude-sonnet-5-5
+    light: anthropic/claude-haiku-5-5
+  # Each variable that is set goes to the agent container with its own name.
+  credentialEnv: [ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, OPENROUTER_API_KEY]
   image: ghcr.io/akuchin/ai-factory/agent-base:1
 
 github:

@@ -10,8 +10,8 @@ Write the version (the commit), the steps to reproduce, and the effect. The auth
 
 AI Factory starts coding agents with the permissions of a person. Read these points before you start real agents.
 
-- **The agent has all permissions in its container.** Claude Code runs with `--dangerously-skip-permissions`, and Copilot CLI runs with `--yolo`. The container has open internet access.
-- **The agent gets the secrets of its run**: the Claude or Copilot token and the project secrets of the step. The GitHub tokens stay in the factory. The agent does not push: the factory imports the branch and pushes it.
+- **The agent has all permissions in its container.** Claude Code runs with `--dangerously-skip-permissions`, Copilot CLI runs with `--yolo`, and OpenCode runs with `--auto` (all permissions that a project `opencode.json` does not deny). The container has open internet access.
+- **The agent gets the secrets of its run**: the Claude or Copilot token, all the provider keys of `opencode.credentialEnv` that are set (for OpenCode; the shell of the agent can read them), and the project secrets of the step. The GitHub tokens stay in the factory. The agent does not push: the factory imports the branch and pushes it.
 - **Text from the tracker and from GitHub goes to the agent.** Who can write this text depends on the source and on the setting `authors` of the repository:
   - GitHub issues with `authors: trusted` (the default): the factory takes a labeled issue only from an owner, a member, or a collaborator of the repository, or from a GitHub App. The agent gets only the comments, the reviews, and the review threads of these authors. See "Who can give a task" and "Who can start a PR round" in `docs/DECISIONS.md`.
   - `authors: any`: the factory takes the issue, the comments, the reviews, and the review threads of all authors. On a public repository, each GitHub user can then give a task to an agent that has secrets. The repository checker logs a warning for this setting, but the factory does not refuse it. Use it only on a private repository.

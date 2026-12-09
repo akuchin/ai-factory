@@ -177,6 +177,19 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
     expect(() => load(`${minimal}pipelineLimits: { maxFixRounds: -1 }\n`)).toThrow(/maxFixRounds/);
   });
 
+  it('has the defaults of the opencode section', () => {
+    expect(load(minimal).opencode).toEqual({
+      models: {
+        'x-strong': 'anthropic/claude-fable-5-2',
+        strong: 'anthropic/claude-opus-5-5',
+        base: 'anthropic/claude-sonnet-5-5',
+        light: 'anthropic/claude-haiku-5-5',
+      },
+      credentialEnv: ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENROUTER_API_KEY'],
+      image: 'ghcr.io/akuchin/ai-factory/agent-base:1',
+    });
+  });
+
   it('gives the agent of the repository over a step agent in "pipeline" of the factory', () => {
     const config = load(`${minimal}pipeline: { steps: { code: { agent: copilot-cli } } }\n`);
     const codeAgent = (agent?: 'claude-code') =>

@@ -299,7 +299,7 @@ The keys of `steps` are `spec`, `code`, `review`, `qa`, `triage`, and `plan`. `p
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `agent` | `claude-code`, `copilot-cli`, `simulated` | The agent of the repository in `factory.yaml` | The agent of the step. See [Pipeline layers](#pipeline-layers). |
+| `agent` | `claude-code`, `copilot-cli`, `opencode`, `simulated` | The agent of the repository in `factory.yaml` | The agent of the step. See [Pipeline layers](#pipeline-layers). |
 | `model` | `x-strong`, `strong`, `base`, `light` | `strong` for `spec` and `plan`, `light` for `triage`, `base` for the other steps | The model level of the step. See [Model levels](#model-levels). |
 | `maxMinutes` | A number above 0, 1440 or less | 30 for `spec`, `review`, `qa`, and `plan`. 60 for `code`. 10 for `triage`. | The time limit of one run. |
 | `maxCostUsd` | A number above 0, 1000 or less | 2 for `spec`, `review`, and `qa`. 5 for `code`. 0.5 for `triage`. 3 for `plan`. | The cost limit of one run, in US dollars. |
@@ -311,19 +311,22 @@ The role texts of the factory are in `apps/factory/prompts/role/`. `instructions
 
 ### Model levels
 
-A step names a model level, not a model. `claude.models` and `copilot.models` in `factory.yaml` give the model of each level for each agent. When the factory changes the agent, the pipeline files do not change.
+A step names a model level, not a model. `claude.models`, `copilot.models`, and `opencode.models` in `factory.yaml` give the model of each level for each agent. When the factory changes the agent, the pipeline files do not change.
 
-| Level | Use | Default model of `claude-code` | Default model of `copilot-cli` |
-|---|---|---|---|
-| `x-strong` | The most difficult work | `fable` | `claude-opus-5.5` |
-| `strong` | Plans and specs | `opus` | `claude-opus-5.5` |
-| `base` | Code, review, and QA | `sonnet` | `claude-sonnet-5.5` |
-| `light` | Small and simple work | `haiku` | `claude-haiku-5.5` |
+| Level | Use | Default model of `claude-code` | Default model of `copilot-cli` | Default model of `opencode` |
+|---|---|---|---|---|
+| `x-strong` | The most difficult work | `fable` | `claude-opus-5.5` | `anthropic/claude-fable-5-2` |
+| `strong` | Plans and specs | `opus` | `claude-opus-5.5` | `anthropic/claude-opus-5-5` |
+| `base` | Code, review, and QA | `sonnet` | `claude-sonnet-5.5` | `anthropic/claude-sonnet-5-5` |
+| `light` | Small and simple work | `haiku` | `claude-haiku-5.5` | `anthropic/claude-haiku-5-5` |
 
 For Claude Code, an alias such as `opus` gives the latest model of the family. A full model name, for example `claude-opus-5-5`, keeps one model.
 Copilot CLI has no aliases and no Fable model. Use a Copilot model ID, for example `claude-sonnet-5.5` or `gpt-6.1-sol`.
+OpenCode needs a `provider/model` ID, for example `openai/gpt-6.1-sol`. The provider of the model selects the key variable.
 
 For Copilot CLI, `maxCostUsd` becomes a limit in AI credits (1 AI credit is 0.01 USD). The minimum of Copilot CLI is 30 AI credits, so a limit below 0.30 USD becomes 0.30 USD.
+
+OpenCode has no cost limit. The factory sums the cost after each model call and stops the run when the sum goes above `maxCostUsd`. The limit is soft: one model call can go above it. When OpenCode does not know the price of a model, the cost is 0.
 
 The run list on the task page shows the model and the level of each run. At the start of the run, it shows the name from `factory.yaml`. After the run, it shows the full model ID that the agent reported.
 
