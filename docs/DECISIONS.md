@@ -2427,11 +2427,11 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 
 ### Linter and formatter
 
-- The repository uses Biome as the only linter and formatter. The version is exact (2.6.9, root `devDependencies`). The settings are in `biome.json`.
+- The repository uses Biome as the only linter and formatter. The version is exact (2.6.10, root `devDependencies`). The settings are in `biome.json`.
 - Commands: `pnpm lint` runs `biome check .` (lint and format check). `pnpm format` runs `biome format --write .`.
 - Scope: `.ts`, `.mjs`, `.vue`, `.json`, and `.css` files.
   - Biome does not touch Markdown, YAML, HTML, and the prompt files, because their exact text is part of the behavior.
-  - Excluded: `.ai-factory/`, `.github/`, `node_modules/`, `dist/`, `pnpm-lock.yaml`, the generated `.d.ts` files of the dashboard, and the files of `.gitignore`.
+  - Excluded: `.ai-factory/`, `.github/`, `.zed/` (Zed reads its settings as JSON with trailing commas), `node_modules/`, `dist/`, `pnpm-lock.yaml`, the generated `.d.ts` files of the dashboard, and the files of `.gitignore`.
 - Format: line width 120, 2 spaces, single quotes, semicolons, trailing commas `all`, LF.
 - `.zed/settings.json` makes the Biome language server the formatter of Zed for these files, and turns off the format on save for Markdown and YAML. Reason: the default formatter of an editor (Prettier) gives other quotes and line breaks, and a save changes the full file.
 - Lint: the recommended rules, with these changes:
