@@ -25,6 +25,8 @@ const report = ref<{ title: string; applied?: boolean; check: SettingsCheckDto }
 const confirm = ref<SettingsCheckDto | null>(null);
 const notice = ref<string | null>(null);
 const conflict = ref(false);
+const readOnly = ref(false);
+const restartNeeded = ref<string[]>([]);
 const fileSchema = ref<Record<string, unknown> | null>(null);
 
 const dirty = computed(() => text.value !== loadedText.value);
@@ -38,6 +40,8 @@ async function loadFile() {
   fileSchema.value = schema?.file ?? null;
   loadedText.value = file.text;
   loadedHash.value = file.hash;
+  readOnly.value = file.readOnly;
+  restartNeeded.value = file.restartNeeded;
   text.value = file.text;
   history.value = list;
   conflict.value = false;
@@ -83,6 +87,10 @@ const confirmSave = () =>
   run(async () => {
     const answer = await api.saveSettings(text.value, loadedHash.value);
     confirm.value = null;
+    if (answer.kind === 'error') {
+      error.value = answer.message;
+      return;
+    }
     if (answer.kind === 'conflict') {
       conflict.value = true;
       return;
@@ -92,6 +100,7 @@ const confirmSave = () =>
       loadedText.value = text.value;
       loadedHash.value = answer.result.hash;
       await loadHistory();
+      restartNeeded.value = (await api.settings()).restartNeeded;
     }
   });
 
@@ -122,10 +131,22 @@ function copyToEditor() {
   clearResults();
 }
 
+const copyResult = ref<string | null>(null);
+const copy = () =>
+  run(async () => {
+    copyResult.value = null;
+    try {
+      await navigator.clipboard.writeText(text.value);
+      copyResult.value = 'Copied';
+    } catch (err) {
+      copyResult.value = `Not copied: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  });
+
 const leaveText = 'The text in the editor is not saved. Leave the page?';
-onBeforeRouteLeave(() => !dirty.value || window.confirm(leaveText));
+onBeforeRouteLeave(() => readOnly.value || !dirty.value || window.confirm(leaveText));
 const warnUnload = (e: BeforeUnloadEvent) => {
-  if (dirty.value) e.preventDefault();
+  if (dirty.value && !readOnly.value) e.preventDefault();
 };
 window.addEventListener('beforeunload', warnUnload);
 onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload));
@@ -145,14 +166,30 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload));
       The text of <code>factory.yaml</code>. A check changes nothing. A save applies the change with no restart, except
       the keys that need one.
     </p>
+    <UAlert
+      v-if="restartNeeded.length"
+      color="warning"
+      variant="subtle"
+      :title="`Restart needed: ${restartNeeded.join(', ')}`"
+      class="mb-3"
+    />
+    <UAlert
+      v-if="readOnly"
+      color="neutral"
+      variant="subtle"
+      title="The configuration is read only. Change factory.config in the Helm values or the ConfigMap. The factory applies the new file in about one minute."
+      class="mb-3"
+    />
     <UAlert v-if="error" color="error" variant="subtle" :title="error" class="mb-3" />
     <ConflictAlert v-if="conflict" :busy="busy" class="mb-3" @load="loadNewFile" />
     <YamlEditor v-model="text" :schema="fileSchema ?? undefined" />
     <div class="my-2.5 flex flex-wrap items-center gap-2">
       <UButton color="neutral" variant="outline" :disabled="busy" label="Check" @click="check" />
-      <UButton :disabled="busy" label="Save and apply" @click="save" />
+      <UButton v-if="!readOnly" :disabled="busy" label="Save and apply" @click="save" />
+      <UButton v-else color="neutral" variant="outline" label="Copy" @click="copy" />
+      <span v-if="copyResult" class="text-muted">{{ copyResult }}</span>
       <UButton color="neutral" variant="outline" :disabled="busy" label="Reload from file" @click="reload" />
-      <UBadge v-if="dirty" color="warning" variant="subtle" label="Not saved" />
+      <UBadge v-if="dirty && !readOnly" color="warning" variant="subtle" label="Not saved" />
     </div>
     <p v-if="notice" class="text-muted">{{ notice }}</p>
 
@@ -210,7 +247,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload));
       </template>
     </UModal>
 
-    <UCard class="mt-3" :ui="{ body: 'flex flex-col gap-2 sm:p-4' }">
+    <UCard v-if="!readOnly" class="mt-3" :ui="{ body: 'flex flex-col gap-2 sm:p-4' }">
       <h2 class="text-[15px] font-semibold">Saved copies</h2>
       <p v-if="history.length === 0" class="text-muted">No copies yet.</p>
       <ul v-else class="grid gap-1.5">

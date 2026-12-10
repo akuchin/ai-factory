@@ -198,3 +198,11 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
     expect(codeAgent('claude-code')).toBe('claude-code');
   });
 });
+
+describe('configWatchSeconds', () => {
+  it('is 30 by default, and the schema refuses 2', () => {
+    expect(load(minimal).configWatchSeconds).toBe(30);
+    expect(load(`${minimal}configWatchSeconds: 5\n`).configWatchSeconds).toBe(5);
+    expect(() => load(`${minimal}configWatchSeconds: 2\n`)).toThrow(/configWatchSeconds/);
+  });
+});

@@ -228,6 +228,11 @@ export const FileSchema = z.object({
     .int()
     .min(0)
     .describe('The number of old versions of factory.yaml that the settings page keeps.'),
+  configWatchSeconds: z
+    .number()
+    .int()
+    .min(5)
+    .describe('The seconds between two reads of factory.yaml. A new version of the file applies as a reload.'),
   reports: z
     .object({ defaultFrom: z.string().min(1) })
     .strict()

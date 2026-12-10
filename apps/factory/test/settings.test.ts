@@ -346,7 +346,12 @@ describe('settings routes', () => {
     const { createHash } = await import('node:crypto');
     const { readFileSync } = await import('node:fs');
     const bytes = readFileSync(path);
-    expect(r.json()).toEqual({ text: bytes.toString('utf8'), hash: createHash('sha256').update(bytes).digest('hex') });
+    expect(r.json()).toEqual({
+      text: bytes.toString('utf8'),
+      hash: createHash('sha256').update(bytes).digest('hex'),
+      readOnly: false,
+      restartNeeded: [],
+    });
   });
 
   it('validates without a change, and refuses a wrong body', async () => {

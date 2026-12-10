@@ -22,6 +22,7 @@ const props = defineProps<{
   agents: string[];
   runnerLabels: string[];
   schema: Record<string, unknown> | null;
+  readOnly: boolean;
   item?: Item;
   reload: () => Promise<void>;
 }>();
@@ -94,7 +95,14 @@ const title = computed(
         :runner-labels="runnerLabels"
         :schema="schema"
       />
-      <PreviewPanel v-else :load="load" :reload="reload" save-label="Save" @saved="emit('saved')" />
+      <PreviewPanel
+        v-else
+        :load="load"
+        :reload="reload"
+        :read-only="readOnly"
+        save-label="Save"
+        @saved="emit('saved')"
+      />
     </template>
     <template #footer>
       <UButton color="neutral" variant="outline" label="Cancel" @click="emit('close')" />

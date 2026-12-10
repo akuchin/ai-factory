@@ -50,19 +50,57 @@ export class SettingsService {
   private readonly holder: ConfigHolder;
   private readonly path: string;
   private readonly env: NodeJS.ProcessEnv;
+  private readonly readOnly: boolean;
+  private checkedHash: string | null = null;
+  private restartNeeded: string[] = [];
+  private lastReadError: string | null = null;
 
-  constructor(deps: { holder: ConfigHolder; path: string; env?: NodeJS.ProcessEnv }) {
+  constructor(deps: { holder: ConfigHolder; path: string; env?: NodeJS.ProcessEnv; readOnly?: boolean }) {
     this.holder = deps.holder;
     this.path = deps.path;
     this.env = deps.env ?? process.env;
+    this.readOnly = deps.readOnly ?? false;
   }
 
   async readFile(): Promise<SettingsFileDto> {
     const bytes = await readFile(this.path);
-    return { text: bytes.toString('utf8'), hash: sha256(bytes) };
+    return {
+      text: bytes.toString('utf8'),
+      hash: sha256(bytes),
+      readOnly: this.readOnly,
+      restartNeeded: this.restartNeeded,
+    };
   }
 
-  save(text: string, hash: string): Promise<{ kind: 'conflict'; hash: string | null } | SettingsSaveDto> {
+  async rememberFile(): Promise<void> {
+    this.checkedHash = sha256(await readFile(this.path));
+  }
+
+  checkFile(): Promise<void> {
+    return this.serial(async () => {
+      let bytes: Buffer;
+      try {
+        bytes = await readFile(this.path);
+      } catch (err) {
+        const message = errorMessage(err);
+        if (message !== this.lastReadError) log('settings', `Cannot read the configuration file: ${message}`);
+        this.lastReadError = message;
+        return;
+      }
+      this.lastReadError = null;
+      const hash = sha256(bytes);
+      if (hash === this.checkedHash) return;
+      log('settings', `${this.path} changed on disk.`);
+      this.checkedHash = hash;
+      await this.applyNow(bytes.toString('utf8'));
+    });
+  }
+
+  save(
+    text: string,
+    hash: string,
+  ): Promise<{ kind: 'conflict'; hash: string | null } | { kind: 'readOnly' } | SettingsSaveDto> {
+    if (this.readOnly) return Promise.resolve({ kind: 'readOnly' });
     return this.serial(async () => {
       let old: Buffer;
       try {
@@ -78,11 +116,13 @@ export class SettingsService {
         await this.keepHistory(old);
         await this.writeAtomic(bytes);
       });
-      return { ...result, hash: sha256(bytes) };
+      this.checkedHash = sha256(bytes);
+      return { ...result, hash: this.checkedHash };
     });
   }
 
   async history(): Promise<SettingsHistoryItemDto[]> {
+    if (this.readOnly) return [];
     const dir = this.historyDir();
     let names: string[];
     try {
@@ -110,7 +150,7 @@ export class SettingsService {
   }
 
   async historyFile(name: string): Promise<SettingsHistoryFileDto | null> {
-    if (!HISTORY_NAME.test(name)) return null;
+    if (this.readOnly || !HISTORY_NAME.test(name)) return null;
     try {
       return { name, text: await readFile(join(this.historyDir(), name), 'utf8') };
     } catch (err) {
@@ -178,13 +218,14 @@ export class SettingsService {
 
   reload(): Promise<SettingsReloadDto> {
     return this.serial(async () => {
-      let text: string;
+      let bytes: Buffer;
       try {
-        text = await readFile(this.path, 'utf8');
+        bytes = await readFile(this.path);
       } catch (err) {
         return this.refuse([{ key: '', message: `Cannot read the configuration file: ${errorMessage(err)}` }]);
       }
-      return this.applyNow(text);
+      this.checkedHash = sha256(bytes);
+      return this.applyNow(bytes.toString('utf8'));
     });
   }
 
@@ -207,6 +248,7 @@ export class SettingsService {
     if (!next) return this.refuse(check.errors);
     await persist?.();
     if (check.changed.length > 0) await this.holder.replace(next);
+    this.restartNeeded = check.restart;
     log(
       'settings',
       `Applied. Changed: ${check.changed.join(', ') || 'nothing'}. ` +

@@ -15,7 +15,7 @@ import { errorLines } from '../../settings';
 import DiffView from '../DiffView.vue';
 import PreviewPanel from './PreviewPanel.vue';
 
-const props = defineProps<{ fileText: string; reload: () => Promise<void> }>();
+const props = defineProps<{ fileText: string; reload: () => Promise<void>; readOnly: boolean }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 
 const { busy, error, run } = useAsyncAction();
@@ -69,7 +69,14 @@ async function load(): Promise<RepositoryPreviewDto> {
     @update:open="(open: boolean) => !open && emit('close')"
   >
     <template #body>
-      <PreviewPanel v-if="previewing" :load="load" :reload="reload" save-label="Save" @saved="emit('saved')" />
+      <PreviewPanel
+        v-if="previewing"
+        :load="load"
+        :reload="reload"
+        :read-only="readOnly"
+        save-label="Save"
+        @saved="emit('saved')"
+      />
       <div v-else class="flex flex-col gap-3">
         <UAlert v-if="error" color="error" variant="subtle" :title="error" />
         <UTextarea

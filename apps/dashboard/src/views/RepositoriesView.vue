@@ -24,6 +24,7 @@ const refresh = () =>
   });
 useChanges(['repositories', 'runners'], refresh);
 const fileText = ref('');
+const readOnly = ref(false);
 const schema = ref<Record<string, unknown> | null>(null);
 const facts = computed(() => factoryFacts(fileText.value));
 const agents = computed(() => schemaEnum(schema.value, 'agent'));
@@ -32,10 +33,13 @@ const labels = computed(() => runnerLabels(runners.value));
 const loadFile = async () => {
   const [file, schemas] = await Promise.all([api.settings(), api.settingsSchema().catch(() => null)]);
   fileText.value = file.text;
+  readOnly.value = file.readOnly;
   schema.value = schemas?.repository ?? null;
 };
 const reloadFile = async () => {
-  fileText.value = (await api.settings()).text;
+  const file = await api.settings();
+  fileText.value = file.text;
+  readOnly.value = file.readOnly;
 };
 
 watch(
@@ -195,6 +199,7 @@ const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
       :runner-labels="labels"
       :schema="schema"
       :reload="reloadFile"
+      :read-only="readOnly"
       @close="dialog = null"
       @saved="saved"
     />
@@ -202,6 +207,7 @@ const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
       v-else-if="dialog.kind === 'remove'"
       :repo="dialog.repo"
       :reload="reloadFile"
+      :read-only="readOnly"
       @close="dialog = null"
       @saved="saved"
     />
@@ -211,6 +217,13 @@ const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
       :selected="dialog.repo ? [dialog.repo] : undefined"
       @close="dialog = null"
     />
-    <ImportDialog v-else :file-text="fileText" :reload="reloadFile" @close="dialog = null" @saved="saved" />
+    <ImportDialog
+      v-else
+      :file-text="fileText"
+      :reload="reloadFile"
+      :read-only="readOnly"
+      @close="dialog = null"
+      @saved="saved"
+    />
   </template>
 </template>

@@ -31,6 +31,10 @@ describe('settingsStatus', () => {
     expect(settingsStatus(200, { a: 1 })).toEqual({ kind: 'done', result: { a: 1 } });
     expect(settingsStatus(422, {})).toMatchObject({ kind: 'done' });
     expect(settingsStatus(409, { hash: 'h' })).toEqual({ kind: 'conflict', hash: 'h' });
+    expect(settingsStatus(409, { error: 'Read only.', readOnly: true })).toEqual({
+      kind: 'error',
+      message: 'Read only.',
+    });
     expect(settingsStatus(500, {})).toBeNull();
   });
 });

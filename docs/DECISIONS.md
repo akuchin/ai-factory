@@ -1791,6 +1791,20 @@ The parts of the factory do not keep a copy of the configuration. They read it f
 - An answer or a log line never contains the value of a variable.
 - Only an admin can call `GET /api/settings`, `GET /api/settings/schema`, `POST /api/settings/validate`, `POST /api/settings/reload`, `PUT /api/settings`, and the two history endpoints. In the `none` mode, each user can. A reload with errors gives `422`, and the configuration stays.
 
+Watch of the file:
+
+- The factory reads `factory.yaml` through its path at each `configWatchSeconds` (30 in `factory.defaults.yaml`, minimum 5, not a restart key). It does not use file system events. Reason: the kubelet updates a mounted `ConfigMap` with a swap of the `..data` symbolic link, and events on a mounted folder are not reliable. A read through the path follows the link.
+- The service keeps the SHA-256 of the last file that it checked. It reads the file after `loadConfig()` at the start. When the hash is the same, nothing happens and nothing is logged. When it is different, the factory logs one line, keeps the new hash, and runs the same apply as `reload()`. The hash is kept also when the text has errors. Reason: a text with errors is logged one time for each version, and the old configuration stays.
+- A read error is logged one time for each new message. The hash stays, and the next interval tries again.
+- A successful save, a manual reload, and a watch reload set the hash. Thus the watch does not apply a saved text again.
+- The watch runs in the queue of `apply()`, `reload()`, and `save()`.
+- `restartNeeded` is the `restart` list of the last applied text. A refused text does not change it. The running configuration keeps the old values of the restart keys, so the list stays until the restart. `GET /api/settings` gives `{ text, hash, readOnly, restartNeeded }`.
+
+Read-only mode:
+
+- `FACTORY_CONFIG_READONLY=true` turns it on. Any other value, or no variable, gives the normal mode. The chart sets it, and Compose does not.
+- The factory then writes nothing in the folder of `factory.yaml`. `PUT /api/settings` gives `409` with `readOnly: true` and no `hash` (after the body check and the admin check). The history list is `[]` and a history file gives `404`. Validate and reload work as in the normal mode.
+
 Save (`PUT /api/settings`):
 
 - The body is `{ text, hash }`. `hash` is the SHA-256 that `GET /api/settings` gave. If the file has another hash now, or is missing, the answer is `409` with the current hash and nothing changes. A text with errors gives `422`.
@@ -1986,7 +2000,10 @@ The API, the save, and the reload rules are in "Settings page and reload of fact
 - "Save and apply" validates first. It shows the errors, a line diff with the loaded text, and the restart keys. A text with errors cannot be confirmed. The save sends the hash of the last load.
 - `api.saveSettings()` and `api.reloadSettings()` give the `200` and `422` bodies as data and a `409` as a conflict result with the new hash. The editor text stays until the person clicks "Load the new file".
 - "Load into editor" for a saved copy does not change the loaded hash, so its save is a normal save.
-- The page warns before it is left with a text that is not saved.
+- The page warns before it is left with a text that is not saved, except in the read-only mode.
+- In both modes the page shows the banner "Restart needed: <keys>" when `restartNeeded` is not empty. It reads the list again after "Reload from file" and after a save.
+- In the read-only mode the page has no "Save and apply" and no history section. It shows a note that the configuration is read only, and a "Copy" button for the text of the editor. "Validate" and "Reload from file" stay.
+- In the read-only mode, `PreviewPanel.vue` shows the preview as always and has "Copy the new factory.yaml" in place of the save button. It does not call `api.saveSettings()`. `settingsStatus()` gives a `409` with `readOnly: true` as an error result, not as a hash conflict.
 
 ### JSON Schema in the YAML editor
 
@@ -2202,7 +2219,7 @@ Dashboard:
 ### Settings out of the code
 
 - Each named default is only in `apps/factory/factory.defaults.yaml`. See "Configuration defaults and layers".
-- Top-level settings of this kind: `epicPlan.maxStories` (30, the most stories of a plan), `settingsHistory` (20, the kept versions of `factory.yaml`), and `reports.defaultFrom` (`-30 days`).
+- Top-level settings of this kind: `epicPlan.maxStories` (30, the most stories of a plan), `settingsHistory` (20, the kept versions of `factory.yaml`), `configWatchSeconds` (30, the seconds between two reads of the file), and `reports.defaultFrom` (`-30 days`).
 - `GET /api/reports/flow` uses `reports.defaultFrom` when `from` is absent. The reply contains `fromText`, the period text that the factory used. The dashboard sends no `from` when the URL has none, and it shows `fromText`.
 - A task with no saved pipeline takes `specPath` from the pipeline layers of the repository in the current config.
 - A value that two parts must keep in agreement has one constant:
@@ -2376,7 +2393,8 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The secret files (`/ssh`, `/docker`, `/azure`, `/secrets`) come from `Secret` objects with the mode `0440`. Reason: a `Secret` file is owned by root, and the group 1000 reads it through `fsGroup`. SSH accepts a key that the group reads when the key is not owned by the user.
 - The secret environment variables come only from `Secret` objects that the operator makes. The chart makes one secret: `FACTORY_SESSION_KEY` (random, kept on upgrade). The database password comes from the PostgreSQL secret or from `externalDatabase.existingSecret`, as a `secretKeyRef`.
 - The factory reads no Temporal namespace setting, so a Temporal that the operator runs needs the namespace `default`.
-- `factory.yaml` is a `ConfigMap`, so a save from the settings page fails. The operator changes `factory.config` and runs `helm upgrade`.
+- `factory.yaml` is a `ConfigMap` that the pod mounts read only, so the chart sets `FACTORY_CONFIG_READONLY=true` and the settings page does not offer a save. The operator changes `factory.config` (or the `existingConfigMap`) and runs `helm upgrade`.
+- The pod template has no `checksum/config` annotation. Reason: a restart loses the agent runs in progress. The factory reads the file at an interval and applies a new version with no restart (see "Settings page and reload of factory.yaml"). A change of a restart key needs `kubectl rollout restart`.
 - With `temporal.enabled` and `postgresql.enabled: false`, the operator sets the data stores of Temporal (`temporal.server.config.persistence.datastores`). Reason: a subchart cannot read `global.externalDatabase` in its values.
 - The schema job and the namespace job of Temporal are usual jobs, not Helm hooks (`temporal.schema.useHelmHooks: false`, `temporal.server.config.namespaces.useHelmHooks: false`). Reason: the `pre-install` schema hook runs before PostgreSQL and its secret exist, and the `post-install` namespace hook waits for the factory, which is not ready with no namespace `default`. Thus each install with `--wait` waits for ever. The jobs try again until the database and Temporal answer, and the Temporal services and the factory restart until the schema and the namespace are ready.
 - CI installs the chart with `ci/default-values.yaml` in a `kind` cluster, with the images of the commit (`.github/scripts/chart-kind-test.sh`). It checks `/api/health` of the factory, `/health` of the MCP server, the three databases, and the namespace `default`. Reason: `helm lint` and `helm template` do not find an install order problem, such as the hook above.
