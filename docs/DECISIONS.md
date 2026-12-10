@@ -2433,6 +2433,7 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
   - Biome does not touch Markdown, YAML, HTML, and the prompt files, because their exact text is part of the behavior.
   - Excluded: `.ai-factory/`, `.github/`, `node_modules/`, `dist/`, `pnpm-lock.yaml`, the generated `.d.ts` files of the dashboard, and the files of `.gitignore`.
 - Format: line width 120, 2 spaces, single quotes, semicolons, trailing commas `all`, LF.
+- `.zed/settings.json` makes the Biome language server the formatter of Zed for these files, and turns off the format on save for Markdown and YAML. Reason: the default formatter of an editor (Prettier) gives other quotes and line breaks, and a save changes the full file.
 - Lint: the recommended rules, with these changes:
   - `style/noNonNullAssertion` is an error for `apps/*/src` and `packages/*/src`, and it is off for `**/test/**`.
     - A value that can be absent is handled. A value that cannot be absent gets a check that throws an `Error` that names the missing item.
