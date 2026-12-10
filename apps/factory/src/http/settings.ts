@@ -62,6 +62,12 @@ export function registerSettingsRoutes(
         .code(500)
         .send({ error: `The file is not saved: ${(err as NodeJS.ErrnoException).code ?? 'error'}.` });
     }
+    if ('kind' in result && result.kind === 'readOnly') {
+      return reply.code(409).send({
+        error: 'The configuration is read only. Change factory.config in the Helm values or the ConfigMap.',
+        readOnly: true,
+      });
+    }
     if ('kind' in result) {
       return reply.code(409).send({ error: 'The file changed after it was loaded. Load it again.', hash: result.hash });
     }

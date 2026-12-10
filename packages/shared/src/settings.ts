@@ -8,6 +8,8 @@ export interface SettingsError {
 export interface SettingsFileDto {
   text: string;
   hash: string;
+  readOnly: boolean;
+  restartNeeded: string[];
 }
 
 export interface SettingsCheckDto {

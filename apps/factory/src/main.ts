@@ -30,6 +30,7 @@ import { RepositoryEditor } from './settings/repository-editor';
 import { SettingsService } from './settings/service';
 import { PromptService } from './prompts/service';
 import { Poller } from './poller';
+import { startReloadTimer } from './reload-timer';
 import { RepoChecker } from './repo-checker';
 import { markInterruptedRuns, removeOrphanWorkspaces } from './startup/cleanup';
 import { dockerEndpointProblems } from './startup/docker-endpoint';
@@ -82,9 +83,9 @@ function startHttp(o: {
   codeHost: CodeHost;
   agentNames: string[];
   bootstrap: RepositoryBootstrap;
+  settings: SettingsService;
 }) {
-  const { holder, store, temporal, translator, checker, bootstrap } = o;
-  const settings = new SettingsService({ holder, path: resolve(process.env.FACTORY_CONFIG ?? 'factory.yaml') });
+  const { holder, store, temporal, translator, checker, bootstrap, settings } = o;
   return startHttpServer({
     holder,
     store,
@@ -152,7 +153,14 @@ async function main() {
 
   const poller = new Poller(holder, store, tracker, pullRequests, temporal);
   const checker = new RepoChecker({ holder, store, tracker, codeHost, agentNames: Object.keys(agents) });
+  const settings = new SettingsService({
+    holder,
+    path: resolve(process.env.FACTORY_CONFIG ?? 'factory.yaml'),
+    readOnly: process.env.FACTORY_CONFIG_READONLY === 'true',
+  });
+  await settings.rememberFile();
   const http = await startHttp({
+    settings,
     holder,
     store,
     temporal,
@@ -167,12 +175,18 @@ async function main() {
   const stopListeners = startListeners({ holder, store, checker, tokens, pool, redactor, runners });
   checker.start();
   poller.start();
+  const stopWatch = startReloadTimer(
+    holder,
+    (c) => c.configWatchSeconds,
+    () => void settings.checkFile(),
+  );
 
   log('main', 'The factory is ready.');
   await worker.run();
 
   log('main', 'Stopping.');
   stopListeners();
+  stopWatch();
   poller.stop();
   checker.stop();
   await http.close();

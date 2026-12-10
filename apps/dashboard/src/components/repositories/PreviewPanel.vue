@@ -11,12 +11,14 @@ const props = defineProps<{
   load: () => Promise<RepositoryPreviewDto>;
   reload: () => Promise<void>;
   saveLabel: string;
+  readOnly: boolean;
 }>();
 const emit = defineEmits<{ saved: [] }>();
 
 const { busy, error, run } = useAsyncAction();
 const preview = ref<RepositoryPreviewDto | null>(null);
 const conflict = ref(false);
+const copyResult = ref<string | null>(null);
 
 const refresh = () =>
   run(async () => {
@@ -30,12 +32,24 @@ const save = () =>
     const p = preview.value;
     if (!p || p.text === null) return;
     const answer = await api.saveSettings(p.text, p.hash);
+    if (answer.kind === 'error') {
+      error.value = answer.message;
+      return;
+    }
     if (answer.kind === 'conflict') {
       conflict.value = true;
       return;
     }
     if (answer.result.applied) emit('saved');
     else error.value = errorLines(answer.result.errors).join('; ') || 'The settings were not applied.';
+  });
+
+const copy = () =>
+  run(async () => {
+    const p = preview.value;
+    if (!p || p.text === null) return;
+    await navigator.clipboard.writeText(p.text);
+    copyResult.value = 'Copied';
   });
 
 const loadNewFile = () =>
@@ -73,8 +87,22 @@ const loadNewFile = () =>
       </p>
       <DiffView v-if="preview.diff !== null" :patch="preview.diff" />
     </template>
-    <div class="flex justify-end">
+    <UAlert
+      v-if="readOnly"
+      color="neutral"
+      variant="subtle"
+      title="The configuration is read only. Change factory.config in the Helm values or the ConfigMap."
+    />
+    <div class="flex items-center justify-end gap-2">
+      <span v-if="copyResult" class="text-muted">{{ copyResult }}</span>
       <UButton
+        v-if="readOnly"
+        :disabled="busy || !preview || preview.text === null || preview.errors.length > 0"
+        label="Copy the new factory.yaml"
+        @click="copy"
+      />
+      <UButton
+        v-else
         :disabled="busy || !preview || preview.text === null || preview.errors.length > 0 || conflict"
         :loading="busy"
         :label="saveLabel"

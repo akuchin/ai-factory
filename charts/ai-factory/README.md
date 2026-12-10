@@ -65,7 +65,15 @@ The chart needs one release in one namespace: the services of PostgreSQL and Tem
 | `ingress.*` | The Ingress of the dashboard (`className`, `annotations`, `hosts`, `tls`). |
 | `temporal.enabled`, `postgresql.enabled` | Each is on by default. |
 
-`factory.yaml` is a ConfigMap and the pod cannot write it. Change `factory.config` and run `helm upgrade`: the pod restarts.
+`factory.yaml` is a ConfigMap and the pod cannot write it. The settings page is read only: it has a "Copy" button in place of a save.
+
+To change the configuration:
+
+1. Change `factory.config` (or the ConfigMap of `factory.existingConfigMap`) and run `helm upgrade`.
+2. The kubelet updates the file in the pod in about one minute.
+3. The factory reads the file at each `configWatchSeconds` and applies a new version with no restart. A file with errors is not applied: the old configuration stays and the log has the errors.
+
+A change of a key that needs a restart (the settings page shows "Restart needed" and the log names the keys) applies only after `kubectl rollout restart deployment/<name>`.
 The factory pod is one replica with the strategy `Recreate`.
 
 ## Docker hosts

@@ -1,10 +1,15 @@
 import type { SettingsError } from '@ai-factory/shared';
 import { diffLines } from 'diff';
 
-export type SettingsWrite<T> = { kind: 'done'; result: T } | { kind: 'conflict'; hash: string };
+export type SettingsWrite<T> =
+  | { kind: 'done'; result: T }
+  | { kind: 'conflict'; hash: string }
+  | { kind: 'error'; message: string };
 
 export function settingsStatus(status: number, body: unknown): SettingsWrite<unknown> | null {
   if (status === 200 || status === 422) return { kind: 'done', result: body };
+  if (status === 409 && (body as { readOnly?: unknown }).readOnly === true)
+    return { kind: 'error', message: String((body as { error?: unknown }).error ?? 'The configuration is read only.') };
   if (status === 409) return { kind: 'conflict', hash: String((body as { hash?: unknown }).hash ?? '') };
   return null;
 }

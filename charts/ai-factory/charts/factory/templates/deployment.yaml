@@ -18,9 +18,6 @@ spec:
       labels:
         {{- include "factory.labels" . | nindent 8 }}
       annotations:
-        {{- if not .Values.existingConfigMap }}
-        checksum/config: {{ .Values.config | sha256sum }}
-        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -73,6 +70,8 @@ spec:
               value: "8080"
             - name: FACTORY_CONFIG
               value: /config/factory.yaml
+            - name: FACTORY_CONFIG_READONLY
+              value: "true"
             - name: FACTORY_DATA_DIR
               value: /data
             - name: FACTORY_DASHBOARD_DIR

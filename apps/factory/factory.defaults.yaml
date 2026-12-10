@@ -240,6 +240,9 @@ epicPlan:
 # The number of old versions of factory.yaml that the settings page keeps.
 settingsHistory: 20
 
+# The seconds between two reads of factory.yaml. When the file changed, the factory applies it as "Reload from file" does.
+configWatchSeconds: 30
+
 reports:
   # The start of the period of the reports page when the URL has no "from". The same text forms as the "from" field.
   defaultFrom: -30 days
