@@ -23,6 +23,8 @@ services:
     restart: unless-stopped
 ```
 
+Each new image must come to the host. The deploy script of the host in `infra/` does this. With no script, run `docker compose pull docs && docker compose up -d --no-deps docs`.
+
 To build the image on this computer:
 
 ```bash

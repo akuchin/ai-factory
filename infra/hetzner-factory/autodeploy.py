@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deploy a new factory image from GHCR and check the factory. Only the Python standard library.
 
-  autodeploy.py deploy [--force]   Deploy the image of the tag "latest" if it is new.
+  autodeploy.py deploy [--force]   Deploy the images of the tag "latest" if they are new (factory, docs).
   autodeploy.py check              Check the factory and ping healthchecks.io.
   autodeploy.py status             Show the state of the last deploy.
 
@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SERVICE = "factory"
+DOCS_SERVICE = "docs"
 HEALTH_URL = "http://127.0.0.1:8080/api/health"
 REVISION_LABEL = "org.opencontainers.image.revision"
 PROBES = 3
@@ -102,10 +103,14 @@ def split_image(image):
     return name, "latest" if not digest else ""
 
 
-def configured_image():
-    ids = compose("ps", "-a", "-q", SERVICE).split()
+def container_ids(service):
+    return compose("ps", "-a", "-q", service).split()
+
+
+def configured_image(service=SERVICE):
+    ids = container_ids(service)
     if not ids:
-        raise Fail("The factory container does not exist. Start it once with 'docker compose up -d --wait'.")
+        raise Fail(f"The {service} container does not exist. Start it once with 'docker compose up -d --wait'.")
     return json.loads(run(["docker", "inspect", ids[0]]))[0]["Config"]["Image"]
 
 
@@ -114,8 +119,8 @@ def remote_digest(image):
     return json.loads(out)["digest"]
 
 
-def container():
-    ids = compose("ps", "-a", "-q", SERVICE).split()
+def container(service=SERVICE):
+    ids = container_ids(service)
     if not ids:
         return None
     c = json.loads(run(["docker", "inspect", ids[0]]))[0]
@@ -184,11 +189,31 @@ def record(state, result, digest, revision, message):
     log(f"{result}: {revision} {message}")
 
 
+def deploy_docs():
+    if not container_ids(DOCS_SERVICE):
+        return
+    image = configured_image(DOCS_SERVICE)
+    repo, tag = split_image(image)
+    if tag != "latest":
+        return
+    digest = remote_digest(image)
+    current = container(DOCS_SERVICE)
+    if digest in image_info(current["image_id"])["digests"]:
+        return
+    compose("pull", "-q", DOCS_SERVICE, timeout=600)
+    compose("up", "-d", "--no-deps", "--wait", "--wait-timeout", "60", DOCS_SERVICE, timeout=120)
+    log(f"Docs deployed: {image_info(f'{repo}:latest')['revision']}.")
+
+
 def deploy(force):
     held = lock(blocking=False)
     if held is None:
         log("Another deploy runs.")
         return 0
+    try:
+        deploy_docs()
+    except Fail as e:
+        log(f"Docs deploy failed: {e}")
     state = load_state()
     if PAUSE_FILE.exists() and not force:
         log(f"Paused: {PAUSE_FILE} exists.")
@@ -312,6 +337,9 @@ def status():
     c = container()
     if c:
         print(f"Container: {c['status']}, {c['health']}, revision {image_info(c['image_id'])['revision']}.")
+    docs = container(DOCS_SERVICE)
+    if docs:
+        print(f"Docs: {docs['status']}, revision {image_info(docs['image_id'])['revision']}.")
     print(f"Pause: {'on' if PAUSE_FILE.exists() else 'off'} ({PAUSE_FILE}).")
     return 0
 

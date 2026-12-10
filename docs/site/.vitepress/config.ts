@@ -71,6 +71,7 @@ export default defineConfig({
         {
           text: 'Reference',
           items: [
+            { text: 'Factory configuration', link: '/guide/' },
             { text: 'Pipeline configuration', link: '/reference/pipeline' },
             { text: 'Prompts', link: '/reference/prompts' },
             { text: 'Decisions', link: '/reference/decisions' },

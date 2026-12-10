@@ -170,7 +170,8 @@ Copy `compose.yaml` and `compose.override.yaml` again when they change. Before a
 
 - The local tag `latest` is always the deployed image. Thus a manual `docker compose up -d` does not start a failed image.
 - A failed digest goes to a list in `~/ai-factory/.autodeploy/state.json`. The script does not try it again. The next image, or `deploy --force`, removes the block.
-- A deploy changes only the service `factory`. A change of `compose.yaml` stays manual.
+- A deploy changes only the services `factory` and `docs`. A change of `compose.yaml` stays manual.
+- Before the factory, `deploy` updates the service `docs` (the documentation site, see `docs/site/README.md`). If the digest of `docs:latest` in GHCR is not the digest of the running container, it runs `docker compose pull docs` and `docker compose up -d --no-deps --wait docs`. This step has no preflight and no rollback, and `autodeploy.pause` does not stop it: the site is static and the tasks do not use it. If the service `docs` does not exist or its tag is not `latest`, the step does nothing. A failure of this step goes to the log and does not stop the factory deploy.
 - `FACTORY_IMAGE` with a tag that is not `latest` stops the automatic deploy.
 
 `check`, every 5 minutes, 2 minutes after `deploy`, pings healthchecks.io. healthchecks.io sends the messages. The ping is `/fail` when:
@@ -208,7 +209,7 @@ Commands on the server:
 
 | Command | Result |
 |---|---|
-| `python3 ~/ai-factory/infra/autodeploy.py status` | The last deploy, the failed images, and the running revision. |
+| `python3 ~/ai-factory/infra/autodeploy.py status` | The last deploy, the failed images, and the running revisions of the factory and the docs. |
 | `journalctl -t ai-factory-deploy -n 50` | The log of the deploys. |
 | `touch ~/ai-factory/autodeploy.pause` | Stops the automatic deploy. Remove the file to start it again. |
 | `python3 ~/ai-factory/infra/autodeploy.py deploy --force` | Deploys the newest image now, also a failed image or a paused deploy. |

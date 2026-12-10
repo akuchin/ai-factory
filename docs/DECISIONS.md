@@ -2358,7 +2358,8 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - `docs/site/nginx.conf` serves `/page` from `page.html`, because the site uses `cleanUrls`. It gives relative redirects, because nginx in the image does not know the external host and scheme.
 - The workflow builds the site before `docker build`, with the full git history. Reason: `lastUpdated` reads the dates of the pages from git, and `.dockerignore` of the root excludes `.git`.
 - The image is for `linux/amd64` and `linux/arm64`. It has no compiled code, so the build needs no emulation.
-- A person starts the site with a service in `compose.override.yaml`.
+- A person starts the site with the service `docs` in `compose.override.yaml`.
+- The automatic deploy of a host must also update the service `docs` when `docs:latest` in GHCR changes, with no preflight, no rollback, and no pause. Reason: the site is static, and an old site shows pages that the repository no longer has.
 
 ### Kubernetes install
 
