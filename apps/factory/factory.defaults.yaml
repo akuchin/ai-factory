@@ -243,6 +243,10 @@ settingsHistory: 20
 # The seconds between two reads of factory.yaml. When the file changed, the factory applies it as "Reload from file" does.
 configWatchSeconds: 30
 
+# The seconds after the start of the factory in which a step can connect again to an agent run that the restart kept.
+# After this time, the factory removes the containers that no step took.
+reconnectSeconds: 120
+
 reports:
   # The start of the period of the reports page when the URL has no "from". The same text forms as the "from" field.
   defaultFrom: -30 days

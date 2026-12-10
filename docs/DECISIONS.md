@@ -150,10 +150,17 @@ A status label shows what a person must do, not the step of the task. The factor
 ### Restart of the factory
 
 - Completed steps do not run again.
-- If the factory stops during a run, Temporal starts the step again as a new run. The old run gets the state `interrupted`. Its log file stays.
-- A new run uses the last checkpoint. This is the same rule as for a retry.
+- The agent process runs detached in its container and writes to files in `/work/run/` (see "Agent and Runner interfaces"). If the factory stops during a run, the container and the agent process continue.
+- At the start, the factory sets each run in the state `running` to `detached` and does not close its log. It removes at once only the containers with no run in the state `detached` or `running`. After `reconnectSeconds` (120 in `factory.defaults.yaml`) from the start, it removes the containers of the runs that are still `detached`, sets these runs to `interrupted`, and closes their logs. The timer runs one time. The factory runs as one instance, so the start can tell a container that nobody uses from a container that waits for a reconnect.
+- Temporal starts the step again. The new attempt reconnects to the run of this task and step in the state `detached` or `running`: first the `runId` of `info.heartbeatDetails`, else the run row. The run needs a runner that is in the pool and ready, a container, and an agent process that started (the file `/work/run/stream.jsonl` exists). Then the attempt sets the run to `running`, takes a slot on the same runner, and does not start the container or copy the input again. The run keeps its `runId`, its log file, its start time, and its runner.
+- The follow of the output starts at line 1. The factory pushes each line into a new parser, so the usage, the model, and the result come back. Each event from an output line has `streamLine`. `RunControl.emit` does not write an event with a `streamLine` up to the largest `streamLine` in the run log, but it counts its usage. Reason: the log has no gap and no duplicate, and the cost limit and the cost of the task use the full run. The heartbeat details are `{ runId, line }`.
+- The time limit of the step counts from `started_at` of the run. If it is already above the limit, the reconnect stops the run as `failed` with the time limit error.
+- If the container or the agent process is missing, the attempt removes the container if it exists, sets the old run to `interrupted`, and starts a new run from the last checkpoint. This is the same rule as for a retry.
+- A restart during the check, or between the end of the agent and the save, runs the check again in the same workspace after the reconnect. A restart before the agent process starts gives a new run.
+- A worker shutdown keeps the workspace and the run gets the state `detached` (no `run.finished` event, no cost in the task yet). "Stop" by a person, the time limit, the cost limit, an infrastructure error, and the end of the run remove the container. After a reconnect, "Stop" kills the agent process and finishes the run as `cancelled`.
+- The check of the merge (`runCheckOnly`) has no reconnect. A shutdown removes its workspace and the run is `interrupted`.
+- A runner that has a container of a `detached` run is not idle for the power control of "Runners on demand" until the run connects again or the factory removes the container.
 - The worker sends a heartbeat every 2 seconds (`HEARTBEAT_INTERVAL_MS`). The heartbeat timeout is 15 seconds (`HEARTBEAT_TIMEOUT`). Reason: "Stop" and a lost worker show with the next heartbeat. The default interval of the SDK is 12 seconds.
-- Known limit: the factory does not add the cost of an interrupted run to the task. The log file keeps the last usage event of the run.
 
 ### Heartbeat until the activity returns
 
@@ -186,7 +193,10 @@ A status label shows what a person must do, not the step of the task. The factor
 ### Agent and Runner interfaces
 
 - `Runner` starts a workspace, copies files in, runs a command, copies files out, and removes the workspace. It has no shared folders.
-- `Runner` has a host setting. It also lists orphan workspaces (`listOrphans`), and the factory removes them at the start.
+- `Runner` has a host setting. It also lists orphan workspaces (`listOrphans`), and the factory removes them at the start, except the containers of runs in the state `detached`.
+- `Runner` has three operations for a run that survives a restart of the factory. `execDetached` starts a command with the given environment. It writes stdout to `/work/run/stream.jsonl`, stderr to `/work/run/stderr.log`, and the exit code to `/work/run/exit` (written under a temporary name and renamed). `follow` reads the output file from a line number, calls `onStdout` with the line and its number, and returns the exit code when the exit file exists and all lines are read. An abort of its signal stops only the reading. `inspect` tells for a `runId` if the container exists, if the output file exists, and if the exit file exists.
+- The Docker runner runs `docker exec --detach` with a `sh -c` wrapper that writes the PID of the wrapper to `/work/run/pid`. `follow` runs `tail -n +<line> -F --pid=<pid>`, then reads once more from the next line, so no last line is lost. The agent images are Debian based and have GNU `tail`. The secrets go with `--env KEY`, as for `exec`.
+- The container agents (Claude Code, Copilot CLI, OpenCode) start the agent with `execDetached` and read it with `follow`. The simulated runner keeps the same files in memory.
 - `Agent` receives the input files, the last checkpoint, the findings of the last round, and the limits. It returns an outcome, a new checkpoint, output files, findings, and the usage.
 - The outcomes are `succeeded`, `failed`, `blocked`, `cancelled`, and `needs_repos` (`RUN_OUTCOMES`).
 - An agent failure is a result, not an exception. Temporal repeats an activity only after an infrastructure error.
@@ -1394,7 +1404,7 @@ A tracker with text keys (Jira, for example `PROJ-123`) gives tasks, so a task i
 
 A runner is a machine that executes agent tasks.
 
-- The factory starts one container for each run.
+- The factory starts one container for each run. The container and the agent process survive a restart of the factory for `reconnectSeconds`, so the retried step connects again to them. See "Restart of the factory".
 - The code has a `Runner` interface. The real implementation is the Docker runner. The simulated runner is for tests.
 - The Docker runner has a host setting. The value is `local` (the local Docker) or `ssh://user@host`. Docker uses the same commands for the two values.
 - `local` needs a Docker socket in the factory container: the path of `DOCKER_HOST` when it starts with `unix://`, else `/var/run/docker.sock`. A `DOCKER_HOST` that is not a socket makes `local` wrong, because `local` must not go to a remote host by accident. See "Kubernetes install".

@@ -88,12 +88,14 @@ export abstract class ContainerAgent implements Agent {
 
   async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
     const { runner, workspace, emit } = ctx;
-    const prepared = await this.prepareWorkspace(input, ctx, input.step.role);
+    const prepared = ctx.reconnect
+      ? this.reconnectSession(input, ctx)
+      : await this.prepareWorkspace(input, ctx, input.step.role);
     if ('failed' in prepared) return prepared.failed;
     const { session, secretPaths, secretEnv } = prepared;
 
     const parser = this.stream();
-    const agentRun = await this.runAgentProcess(input, secretEnv, parser, session);
+    const agentRun = await this.runAgentProcess(input, secretEnv, parser, session, !!ctx.reconnect);
     await this.removeSecrets(session, secretPaths);
     if (parser.result?.text)
       emit('agent', { type: 'message', role: 'assistant', text: parser.result.text.slice(0, MAX_TEXT) });
@@ -121,6 +123,26 @@ export abstract class ContainerAgent implements Agent {
       findings: [],
       usage: ZERO_USAGE,
     };
+  }
+
+  private reconnectSession(
+    input: AgentInput,
+    ctx: AgentContext,
+  ): { session: AgentRunSession; secretPaths: string[]; secretEnv: Record<string, string> } {
+    const repo = input.repository;
+    if (!repo) throw new Error(`The ${this.label} agent needs the repository.`);
+    const secrets = input.secrets ?? { files: [], env: {} };
+    const session = new AgentRunSession(ctx, repo, makeLog(ctx.emit), {
+      FACTORY_GIT_NAME: repo.gitAuthor.name,
+      FACTORY_GIT_EMAIL: repo.gitAuthor.email,
+      FACTORY_REPO_URL: `https://github.com/${input.issue.repo}.git`,
+      FACTORY_BASE: repo.defaultBranch,
+      FACTORY_BRANCH: repo.branch,
+      FACTORY_BRANCH_TIP: repo.branchTip ?? '',
+      FACTORY_START: repo.branchTip ?? repo.baseSha,
+      FACTORY_MAIN: repo.mainBranch ?? '',
+    });
+    return { session, secretPaths: secrets.files.map((f) => f.path), secretEnv: secrets.env };
   }
 
   private async prepareWorkspace(
@@ -282,28 +304,35 @@ export abstract class ContainerAgent implements Agent {
     secretEnv: Record<string, string>,
     parser: AgentStream,
     session: AgentRunSession,
+    reconnect: boolean,
   ): Promise<{ exitCode: number }> {
     const { runner, workspace, emit, signal } = session.ctx;
-    const model = this.modelFor(input.step.model);
-    const quoted = this.command(input, model).map(shQuote).join(' ');
-    emit('agent', {
-      type: 'message',
-      role: 'system',
-      text: `${this.label}, role ${input.step.role}, round ${input.round}, attempt ${input.attempt}.`,
-    });
-    const agentRun = await runner.exec(
-      workspace,
-      ['sh', '-c', `cd /work/repo && exec ${quoted} < /work/in/prompt.md`],
-      {
+    if (reconnect) {
+      emit('runner', { type: 'log', level: 'info', text: 'Connected again to the agent process.' });
+    } else {
+      const model = this.modelFor(input.step.model);
+      const quoted = this.command(input, model).map(shQuote).join(' ');
+      emit('agent', {
+        type: 'message',
+        role: 'system',
+        text: `${this.label}, role ${input.step.role}, round ${input.round}, attempt ${input.attempt}.`,
+      });
+      await runner.execDetached(workspace, ['sh', '-c', `cd /work/repo && exec ${quoted} < /work/in/prompt.md`], {
         signal,
         env: { ...secretEnv, ...this.credentials() },
-        onStdout: (line) => {
-          for (const e of parser.push(line)) emit('agent', e);
-        },
-        onStderr: session.log.runnerLog('warn'),
+      });
+    }
+    const agentRun = await runner.follow(workspace, {
+      fromLine: 1,
+      signal,
+      onStdout: (line, streamLine) => {
+        for (const e of parser.push(line)) emit('agent', { ...e, streamLine });
       },
-    );
+    });
     if (signal.aborted) throw new AbortError();
+    const stderr = await runner.copyOut(workspace, ['run/stderr.log']);
+    const text = stderr['run/stderr.log'];
+    if (text) for (const line of new TextDecoder().decode(text).split('\n')) session.log.runnerLog('warn')(line);
     return agentRun;
   }
 

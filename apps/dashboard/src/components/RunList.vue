@@ -13,6 +13,7 @@ const runMs = (r: RunDto) => (r.finishedAt ? Date.parse(r.finishedAt) : now.valu
 
 const DOT: Record<RunState, string> = {
   running: 'bg-info animate-pulse',
+  detached: 'bg-info animate-pulse',
   succeeded: 'bg-success',
   failed: 'bg-error',
   interrupted: 'bg-warning',
@@ -22,12 +23,14 @@ const DOT: Record<RunState, string> = {
 const maxCost = computed(() => Math.max(0, ...props.runs.map((r) => r.usage.costUsd)));
 const costShare = (r: RunDto) => (maxCost.value ? `${Math.round((r.usage.costUsd / maxCost.value) * 100)}%` : '0%');
 
+const isLive = (r: RunDto) => r.state === 'running' || r.state === 'detached';
+
 const groups = computed(() => {
   const out: { key: string; label: string; runs: RunDto[] }[] = [];
-  const running = props.runs.filter((r) => r.state === 'running').reverse();
+  const running = props.runs.filter((r) => isLive(r)).reverse();
   if (running.length) out.push({ key: 'running', label: 'running now', runs: running });
   for (const r of [...props.runs].reverse()) {
-    if (r.state === 'running') continue;
+    if (isLive(r)) continue;
     const key = `${r.prRound}:${r.round}`;
     let g = out.find((x) => x.key === key);
     if (!g) {

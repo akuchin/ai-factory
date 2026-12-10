@@ -1,23 +1,59 @@
 import type { Store } from '../db/store';
 import type { Redactor } from '../events/log';
+import type { RunnerPool } from '../runner/pool';
 import type { Runner } from '../runner/types';
 import { closeInterruptedLogs } from '../temporal/activities';
 import { errorMessage, log } from '../util';
 
-export async function markInterruptedRuns(o: { store: Store; redactor: Redactor }): Promise<void> {
-  const interrupted = await o.store.markAllInterrupted();
-  if (interrupted.length) log('main', `Marked ${interrupted.length} runs as interrupted.`);
-  closeInterruptedLogs(interrupted, o.redactor);
+export async function markDetachedRuns(o: { store: Store; pool: RunnerPool }): Promise<Set<string>> {
+  const detached = await o.store.markAllDetached();
+  if (detached.length) log('main', `Marked ${detached.length} runs as detached. A step can connect again to them.`);
+  for (const r of detached) if (r.runner) o.pool.hold(r.id, r.runner);
+  return new Set(detached.map((r) => r.id));
 }
 
-export async function removeOrphanWorkspaces(runners: Runner[], stoppedAtStart: (r: Runner) => boolean) {
+export async function removeOrphanWorkspaces(
+  runners: Runner[],
+  stoppedAtStart: (r: Runner) => boolean,
+  keepRunIds: Set<string> = new Set(),
+) {
   for (const r of runners.filter((x) => !stoppedAtStart(x))) {
     try {
-      const orphans = await r.listOrphans(new Set());
+      const orphans = await r.listOrphans(keepRunIds);
       for (const ws of orphans) await r.remove(ws);
       if (orphans.length) log('main', `Removed ${orphans.length} orphan workspaces on ${r.name}.`);
     } catch (err) {
       log('main', `Cannot remove the orphan workspaces on ${r.name}: ${errorMessage(err)}`);
     }
   }
+}
+
+export async function expireDetachedRuns(o: { store: Store; pool: RunnerPool; redactor: Redactor }): Promise<void> {
+  const expired = await o.store.expireDetached();
+  if (!expired.length) return;
+  log('main', `No step took ${expired.length} detached runs. Removing their containers.`);
+  const ids = new Set(expired.map((r) => r.id));
+  for (const r of expired) o.pool.unhold(r.id);
+  for (const r of o.pool.runners) {
+    try {
+      for (const ws of (await r.listOrphans(new Set())).filter((w) => ids.has(w.runId))) await r.remove(ws);
+    } catch (err) {
+      log('main', `Cannot remove the containers of the detached runs on ${r.name}: ${errorMessage(err)}`);
+    }
+  }
+  closeInterruptedLogs(
+    expired.map((r) => r.logPath),
+    o.redactor,
+  );
+}
+
+export function scheduleDetachedExpiry(
+  o: { store: Store; pool: RunnerPool; redactor: Redactor },
+  seconds: number,
+): ReturnType<typeof setTimeout> {
+  const timer = setTimeout(() => {
+    expireDetachedRuns(o).catch((err) => log('main', `Cannot expire the detached runs: ${errorMessage(err)}`));
+  }, seconds * 1000);
+  timer.unref();
+  return timer;
 }

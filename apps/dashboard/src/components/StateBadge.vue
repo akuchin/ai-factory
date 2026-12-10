@@ -22,10 +22,18 @@ const COLOR: Record<TaskState | RunState, Color> = {
   failed: 'error',
   cancelled: 'neutral',
   running: 'info',
+  detached: 'info',
   succeeded: 'success',
   interrupted: 'warning',
 };
-const LIVE = new Set<TaskState | RunState>(['spec_running', 'coding', 'reviewing', 'stories_running', 'running']);
+const LIVE = new Set<TaskState | RunState>([
+  'spec_running',
+  'coding',
+  'reviewing',
+  'stories_running',
+  'running',
+  'detached',
+]);
 
 const title = computed(() =>
   props.state in TASK_STATE_INFO ? TASK_STATE_INFO[props.state as TaskState].title : props.state,

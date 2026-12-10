@@ -126,7 +126,7 @@ describe('runAgentStep', () => {
     expect(t.runs[0]!.state).toBe('cancelled');
   });
 
-  it('R7: a worker shutdown throws a retryable WorkerShutdown and the run is interrupted', async () => {
+  it('R12: a worker shutdown throws a retryable WorkerShutdown and the run is detached', async () => {
     let t!: Env;
     t = await open({
       agents: scripted(async (_i, ctx) => {
@@ -139,7 +139,7 @@ describe('runAgentStep', () => {
     const err = await t.run(t.stepInput('code', { agent: 'scripted' })).catch((e) => e);
     expect(err).toBeInstanceOf(ApplicationFailure);
     expect(err).toMatchObject({ type: 'WorkerShutdown', nonRetryable: false });
-    expect(t.runs[0]!.state).toBe('interrupted');
+    expect(t.runs[0]!.state).toBe('detached');
   });
 
   it('R8: a secret that factory.yaml does not define gives the outcome failed, with no throw', async () => {

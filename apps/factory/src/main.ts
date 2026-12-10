@@ -32,7 +32,7 @@ import { PromptService } from './prompts/service';
 import { Poller } from './poller';
 import { startReloadTimer } from './reload-timer';
 import { RepoChecker } from './repo-checker';
-import { markInterruptedRuns, removeOrphanWorkspaces } from './startup/cleanup';
+import { markDetachedRuns, removeOrphanWorkspaces, scheduleDetachedExpiry } from './startup/cleanup';
 import { dockerEndpointProblems } from './startup/docker-endpoint';
 import { startListeners } from './startup/listeners';
 import { startRunners } from './startup/runners';
@@ -135,8 +135,9 @@ async function main() {
   const translator = liveTranslator(holder);
   const agents = createAgents(config, holder, prompts);
 
-  await markInterruptedRuns({ store, redactor });
-  await removeOrphanWorkspaces(runners, stoppedAtStart);
+  const detached = await markDetachedRuns({ store, pool });
+  await removeOrphanWorkspaces(runners, stoppedAtStart, detached);
+  scheduleDetachedExpiry({ store, pool, redactor }, config.reconnectSeconds);
 
   const { connection, temporal } = await connectTemporal(config);
   const worker = await createWorker(config, holder, {

@@ -1,6 +1,21 @@
 import type { Emit } from '@ai-factory/shared';
-import type { ExecOptions, FileBundle, Runner, RunnerHealth, Workspace, WorkspaceSpec } from './types';
+import type {
+  DetachedOptions,
+  ExecOptions,
+  FileBundle,
+  FollowOptions,
+  Runner,
+  RunnerHealth,
+  Workspace,
+  WorkspaceSpec,
+  WorkspaceState,
+} from './types';
 import { abortableSleep } from '../util';
+
+const STREAM = 'run/stream.jsonl';
+const EXIT = 'run/exit';
+const enc = new TextEncoder();
+const dec = new TextDecoder();
 import { defaultResponder, type SimulatedResponder } from './simulated-responder';
 
 export class SimulatedRunner implements Runner {
@@ -41,6 +56,49 @@ export class SimulatedRunner implements Runner {
       opts.onStdout?.(line);
     }
     return { exitCode: sim.exitCode };
+  }
+
+  async execDetached(ws: Workspace, cmd: string[], opts: DetachedOptions): Promise<void> {
+    const w = this.get(ws);
+    const sim = this.responder(cmd, { files: w.files, env: opts.env ?? {} });
+    const lines = sim.stdout.length > 0 ? sim.stdout : [''];
+    const pause = sim.durationMs / lines.length;
+    w.files.set(STREAM, new Uint8Array());
+    void (async () => {
+      for (const line of lines) {
+        await new Promise((r) => setTimeout(r, pause));
+        if (!this.workspaces.has(ws.id)) return;
+        w.files.set(STREAM, enc.encode(`${dec.decode(w.files.get(STREAM))}${line}\n`));
+      }
+      w.files.set(EXIT, enc.encode(String(sim.exitCode)));
+    })();
+  }
+
+  async follow(ws: Workspace, opts: FollowOptions): Promise<{ exitCode: number }> {
+    const w = this.get(ws);
+    let next = opts.fromLine;
+    for (;;) {
+      const exit = w.files.get(EXIT);
+      const lines = dec.decode(w.files.get(STREAM) ?? new Uint8Array()).split('\n');
+      lines.pop();
+      while (next <= lines.length) {
+        opts.onStdout(lines[next - 1] ?? '', next);
+        next++;
+      }
+      if (exit) return { exitCode: Number(dec.decode(exit)) };
+      await abortableSleep(10, opts.signal);
+    }
+  }
+
+  async inspect(runId: string): Promise<WorkspaceState> {
+    const found = [...this.workspaces.entries()].find(([, w]) => w.spec.runId === runId);
+    if (!found) return { workspace: null, started: false, exited: false };
+    const [id, w] = found;
+    return {
+      workspace: { id, runner: this.name, runId },
+      started: w.files.has(STREAM),
+      exited: w.files.has(EXIT),
+    };
   }
 
   async copyOut(ws: Workspace, paths: string[]): Promise<FileBundle> {

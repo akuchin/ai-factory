@@ -23,10 +23,8 @@ import {
 import { checkNeededRepos } from '../agent/contract';
 import { STOPPED_RUN_ERROR } from '../db/runs';
 import { branchOf } from '../domain/branches';
-import { type Redactor, RunEventLog, runLogPath } from '../events/log';
-import type { Runner, WorkspaceSpec } from '../runner/types';
-import { noRunnersText, runnerMatches } from '../runner/labels';
-import type { Lease } from '../runner/pool';
+import { lastStreamLine, type Redactor, RunEventLog, runLogPath } from '../events/log';
+import type { WorkspaceSpec } from '../runner/types';
 import { errorMessage, log } from '../util';
 import {
   buildAgentInput,
@@ -38,7 +36,6 @@ import {
   prepareRepository,
   type RunContext,
 } from './agent-input';
-import { runCheck } from './check';
 import {
   type BaseInfo,
   type CheckResult,
@@ -54,16 +51,9 @@ import {
 } from './deps';
 import { isCodeInput } from './step-roles';
 import { taskIssue } from './story';
+import { executeInWorkspace, findReconnect, type Reconnect, type RunAttempt, withRunnerSlot } from './run-slot';
 import { classifyAbort, makeFinish, type RunControl, startControl } from './run-control';
 import { keepsWork, persistResult, readEvidence, type SavedResult, taskTips } from './step-result';
-
-interface RunAttempt {
-  result: AgentResult | null;
-  checkResult: CheckResult | null;
-  baseSha: string | null;
-  runPaths?: string[];
-  error: unknown;
-}
 
 export function closeInterruptedLogs(paths: string[], redactor: Redactor): void {
   for (const path of paths) {
@@ -79,99 +69,13 @@ export function closeInterruptedLogs(paths: string[], redactor: Redactor): void 
   }
 }
 
-async function withRunnerSlot<T>(
+async function runInSlot(
   deps: Deps,
   ctx: Context,
   run: RunContext,
   control: RunControl,
-  fn: (runner: Runner, lease: Lease) => Promise<T>,
-): Promise<T> {
-  const { pool, store } = deps;
-  let lease: Lease | null = null;
-  const repoLabels = () => deps.config.repositories.find((r) => r.repo === run.task.repo)?.runsOn ?? [];
-  let shown: string | null = null;
-  let writes: Promise<void> = Promise.resolve();
-  const show = (text: string | null) => {
-    if (text === shown) return;
-    shown = text;
-    if (text) control.emit('factory', { type: 'log', level: 'info', text: `${text}.` });
-    writes = writes
-      .then(() => store.setRunWaitingFor(run.base.runId, text))
-      .catch((err) => log('run', `Cannot save the waiting text: ${errorMessage(err)}`));
-  };
-  try {
-    control.emit('factory', { type: 'log', level: 'info', text: `Waiting for a free runner slot.` });
-    lease = await pool.acquire(
-      control.signal,
-      () => {
-        ctx.heartbeat({ runId: run.base.runId });
-        if (shown !== null) show(noRunnersText(repoLabels()));
-      },
-      (r) => {
-        const required = agentTraits(run.agent).requiredRunnerType;
-        return (
-          (required === null || r.type === required) &&
-          runnerMatches(
-            { name: r.name, labels: deps.config.runners.find((c) => c.name === r.name)?.labels ?? [] },
-            repoLabels(),
-          )
-        );
-      },
-      (noMatch) => show(noMatch ? noRunnersText(repoLabels()) : null),
-    );
-    return await fn(lease.runner, lease);
-  } finally {
-    await lease?.release();
-    await writes;
-  }
-}
-
-async function executeInWorkspace(o: {
-  runner: Runner;
-  spec: WorkspaceSpec;
-  agentInput: AgentInput;
-  invoke: (input: AgentInput, ctx: AgentContext) => Promise<AgentResult>;
-  check: PipelineCheck | null;
-  control: RunControl;
-  baseSha: string | null;
-  branch: string;
-}): Promise<Omit<RunAttempt, 'baseSha'>> {
-  const { runner, agentInput, invoke, check, control } = o;
-  const { emit, signal } = control;
-  let result: AgentResult | null = null;
-  let checkResult: CheckResult | null = null;
-  try {
-    const workspace = await runner.start(o.spec, emit, signal);
-    try {
-      result = await invoke(agentInput, { runner, workspace, emit, signal });
-      if (check && result.outcome === 'succeeded' && !signal.aborted) {
-        checkResult = await runCheck(runner, workspace, check, {
-          baseSha: o.baseSha ?? '',
-          branch: o.branch,
-          round: agentInput.round,
-          step: agentInput.step.name === SYNC_STEP ? SYNC_STEP : agentInput.step.role,
-          withPaths: (agentInput.repository?.with ?? []).map((w) => w.path),
-          signal,
-          emit,
-        });
-      } else if (agentInput.step.role === 'code' && !check && result.outcome === 'succeeded') {
-        emit('factory', {
-          type: 'log',
-          level: 'info',
-          text: 'The pipeline has no check. The factory uses the result of the agent.',
-        });
-      }
-    } finally {
-      await runner.remove(workspace).catch((err) => log('runner', `remove failed: ${errorMessage(err)}`));
-      emit('runner', { type: 'log', level: 'info', text: `Removed workspace ${workspace.id}.` });
-    }
-  } catch (error) {
-    return { result, checkResult, error };
-  }
-  return { result, checkResult, error: null };
-}
-
-async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: RunControl): Promise<RunAttempt> {
+  reconnect: Reconnect | null,
+): Promise<RunAttempt> {
   const { input, task, repo, agent, base } = run;
   const { emit } = control;
   let baseSha: string | null = null;
@@ -192,48 +96,62 @@ async function runInSlot(deps: Deps, ctx: Context, run: RunContext, control: Run
     baseSha = repository?.baseSha ?? null;
     runPaths = (repository?.with ?? []).map((w) => w.path);
     const secrets = loadSecrets(deps, repo, base.step, agent, emit);
-    attempt = await withRunnerSlot(deps, ctx, run, control, async (runner, lease) => {
-      await deps.store.setRunRunner(base.runId, runner.name);
-      emit('factory', {
-        type: 'run.started',
-        step: base.step.name,
-        role: base.step.role,
-        agent: agent.id,
-        runner: runner.name,
-        round: base.round,
-        attempt: base.attempt,
-        modelTier: run.modelTier,
-        model: run.model,
-      });
-      const note = isCodeInput(input) && input.scriptsNote;
-      if (note) emit('factory', { type: 'log', level: 'warn', text: note });
-      const inputs = await collectInputs(deps, run, baseSha, emit);
-      emit('factory', { type: 'log', level: 'info', text: describeInput(inputParts(inputs, input)) });
-      const environment = repo.environment ? deps.config.environments[repo.environment] : undefined;
-      const spec: WorkspaceSpec = {
-        taskId: base.taskId,
-        runId: base.runId,
-        image: environment?.image ?? agent.defaultImage,
-        env: {},
-        volumes: environment?.volumes ?? [],
-        docker: environment?.docker ?? false,
-      };
-      const outcome = await executeInWorkspace({
-        runner,
-        spec,
-        agentInput: buildAgentInput(run, inputs, secrets, repository),
-        invoke: (i, c) => agent.run(i, c),
-        check: inputs.check,
-        control,
-        baseSha,
-        branch: branchOf(task),
-      });
-      if (outcome.error && !control.signal.aborted) {
-        const evicted = await lease.checkPower();
-        if (evicted) return { ...outcome, error: new Error(`${evicted} ${errorMessage(outcome.error)}`) };
-      }
-      return outcome;
-    });
+    attempt = await withRunnerSlot(
+      deps,
+      ctx,
+      run,
+      control,
+      async (runner, lease) => {
+        if (reconnect) {
+          deps.pool.unhold(base.runId);
+          emit('factory', { type: 'log', level: 'info', text: `Connected again to the run on ${runner.name}.` });
+        } else {
+          await deps.store.setRunRunner(base.runId, runner.name);
+          emit('factory', {
+            type: 'run.started',
+            step: base.step.name,
+            role: base.step.role,
+            agent: agent.id,
+            runner: runner.name,
+            round: base.round,
+            attempt: base.attempt,
+            modelTier: run.modelTier,
+            model: run.model,
+          });
+        }
+        const note = isCodeInput(input) && input.scriptsNote;
+        if (note) emit('factory', { type: 'log', level: 'warn', text: note });
+        const inputs = await collectInputs(deps, run, baseSha, emit);
+        emit('factory', { type: 'log', level: 'info', text: describeInput(inputParts(inputs, input)) });
+        const environment = repo.environment ? deps.config.environments[repo.environment] : undefined;
+        const spec: WorkspaceSpec = {
+          taskId: base.taskId,
+          runId: base.runId,
+          image: environment?.image ?? agent.defaultImage,
+          env: {},
+          volumes: environment?.volumes ?? [],
+          docker: environment?.docker ?? false,
+        };
+        const outcome = await executeInWorkspace({
+          runner,
+          spec,
+          agentInput: buildAgentInput(run, inputs, secrets, repository),
+          invoke: (i, c) => agent.run(i, c),
+          check: inputs.check,
+          control,
+          baseSha,
+          branch: branchOf(task),
+          reconnect: reconnect?.workspace,
+          keepOnShutdown: true,
+        });
+        if (outcome.error && !control.signal.aborted) {
+          const evicted = await lease.checkPower();
+          if (evicted) return { ...outcome, error: new Error(`${evicted} ${errorMessage(outcome.error)}`) };
+        }
+        return outcome;
+      },
+      reconnect?.runner.name ?? null,
+    );
   } catch (error) {
     return { ...attempt, baseSha, runPaths, error };
   }
@@ -327,41 +245,58 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
   const agent = agents[step.agent];
   if (!agent) throw ApplicationFailure.nonRetryable(`The agent "${step.agent}" does not exist.`);
 
-  closeInterruptedLogs(await store.markInterrupted(taskId, step.name), redactor);
+  const reconnect = await findReconnect(deps, ctx, taskId, step);
+  if (!reconnect) closeInterruptedLogs(await store.markInterrupted(taskId, step.name), redactor);
   const previousOutcomes = await store.previousOutcomes(taskId, step.name);
+  if (reconnect) previousOutcomes.pop();
 
   const issue = await taskIssue(deps, repo, task);
 
-  const runId = randomUUID();
+  const runId = reconnect?.run.id ?? randomUUID();
   const logPath = runLogPath(config.dataDir, taskId, runId);
   const events = new RunEventLog(logPath, taskId, runId, redactor);
-  const attemptNumber = previousOutcomes.length + 1;
+  const attemptNumber = reconnect?.run.attempt ?? previousOutcomes.length + 1;
   const modelTier = step.model;
   const model = agent.modelFor(modelTier);
-  await store.startRun({
-    id: runId,
-    taskId,
-    step: step.name,
-    role: step.role,
-    round,
-    prRound: input.prRound ?? 0,
-    attempt: attemptNumber,
-    agent: agent.id,
-    modelTier,
-    model,
-    issueSnapshot: issue,
-    logPath,
-  });
+  if (!reconnect)
+    await store.startRun({
+      id: runId,
+      taskId,
+      step: step.name,
+      role: step.role,
+      round,
+      prRound: input.prRound ?? 0,
+      attempt: attemptNumber,
+      agent: agent.id,
+      modelTier,
+      model,
+      issueSnapshot: issue,
+      logPath,
+    });
 
-  const started = Date.now();
-  const control = startControl(ctx, step, events, runId);
+  const started = reconnect ? Date.parse(reconnect.run.startedAt) : Date.now();
+  const control = startControl(
+    ctx,
+    step,
+    events,
+    runId,
+    reconnect ? { startedAt: started, loggedLine: lastStreamLine(logPath) } : undefined,
+  );
   try {
     const base = { taskId, runId, step, round, attempt: attemptNumber, previousOutcomes, issue };
-    const attempt = await runInSlot(deps, ctx, { input, task, repo, agent, base, modelTier, model }, control);
+    const attempt = await runInSlot(
+      deps,
+      ctx,
+      { input, task, repo, agent, base, modelTier, model },
+      control,
+      reconnect,
+    );
     control.stopTimeLimit();
 
     const finish = makeFinish(store, runId, control, Date.now() - started, attempt.result?.model);
-    const verdict = await classifyAbort(step, control, attempt.error, attempt.result, finish);
+    const verdict = await classifyAbort(step, control, attempt.error, attempt.result, finish, () =>
+      store.detachRun(runId),
+    );
     if ('done' in verdict) return verdict.done;
     const result = await checkAsk(deps, {
       task,
@@ -488,6 +423,7 @@ export async function runCheckOnly(
           control,
           baseSha: repository.baseSha,
           branch: input.branch ?? branchOf(task),
+          keepOnShutdown: false,
         });
       });
     } catch (error) {

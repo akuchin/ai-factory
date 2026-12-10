@@ -47,7 +47,9 @@ export type EventBody =
   | { type: 'finding'; finding: Finding }
   | { type: 'run.finished'; outcome: RunOutcome | 'interrupted'; durationMs: number; usage: Usage; error?: string };
 
-export type RunEvent = EventBody & {
+export type EmitBody = EventBody & { streamLine?: number };
+
+export type RunEvent = EmitBody & {
   v: typeof EVENT_FORMAT_VERSION;
   seq: number;
   ts: string;
@@ -56,4 +58,4 @@ export type RunEvent = EventBody & {
   source: EventSource;
 };
 
-export type Emit = (source: EventSource, body: EventBody) => void;
+export type Emit = (source: EventSource, body: EmitBody) => void;
