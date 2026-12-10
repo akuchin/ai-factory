@@ -40,7 +40,7 @@ function validElements(list: unknown[], sent: ReadonlySet<string>): { hash: stri
 }
 
 export abstract class CliTranslator implements Translator {
-  protected abstract readonly id: 'claude-code' | 'copilot-cli';
+  protected abstract readonly id: 'claude-code' | 'copilot-cli' | 'opencode';
   protected abstract readonly label: string;
   protected abstract readonly credentialName: string | null;
 
@@ -56,6 +56,11 @@ export abstract class CliTranslator implements Translator {
 
   get model(): string {
     return this.modelId ? `${this.id}:${this.modelId}` : this.id;
+  }
+
+  protected credentials(): Record<string, string> {
+    const [name, value] = firstCredential(this.settings.credentialEnv, this.env, this.label);
+    return { [this.credentialName ?? name]: value };
   }
 
   protected abstract command(model: string | null): string[];
@@ -75,8 +80,7 @@ export abstract class CliTranslator implements Translator {
   }
 
   private async call(header: string, items: TranslationItem[]): Promise<{ hash: string; text: string }[]> {
-    const [name, secret] = firstCredential(this.settings.credentialEnv, this.env, this.label);
-    const target = this.credentialName ?? name;
+    const secrets = this.credentials();
     const containerName = `factory-translate-${randomBytes(6).toString('hex')}`;
     const args = [
       'run',
@@ -86,8 +90,7 @@ export abstract class CliTranslator implements Translator {
       '--pull=missing',
       '--name',
       containerName,
-      '--env',
-      target,
+      ...Object.keys(secrets).flatMap((name) => ['--env', name]),
       this.settings.image,
       ...this.command(this.modelId || null),
     ];
@@ -102,10 +105,10 @@ export abstract class CliTranslator implements Translator {
       JSON.stringify(items.map(({ hash, kind, text }) => ({ hash, kind, text }))),
       '',
     ].join('\n');
-    const hide = (s: string) => s.split(secret).join('[redacted]');
+    const hide = (s: string) => Object.values(secrets).reduce((t, v) => t.split(v).join('[redacted]'), s);
     const r = await runOnce(args, {
       stdin,
-      env: { [target]: secret },
+      env: secrets,
       maxSeconds: this.translation.maxSeconds,
       containerName,
     });

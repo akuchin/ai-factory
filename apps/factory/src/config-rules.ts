@@ -42,6 +42,7 @@ export function environmentErrors(data: FileConfig): ConfigError[] {
     ...AGENT_CREDENTIAL_VARS,
     ...data.claude.credentialEnv,
     ...data.copilot.credentialEnv,
+    ...data.opencode.credentialEnv,
   ]);
   for (const [name, e] of Object.entries(data.environments)) {
     const key = `environments.${name}`;
@@ -279,6 +280,7 @@ export function secretEnvNames(data: FileConfig, repositories: RepoConfig[], ses
       ...AGENT_CREDENTIAL_VARS,
       ...data.claude.credentialEnv,
       ...data.copilot.credentialEnv,
+      ...data.opencode.credentialEnv,
       ...data.authProviders.flatMap((p) => (p.flow === 'code' ? [p.clientSecretEnv] : [])),
       ...(sessionKey === null ? [] : ['FACTORY_SESSION_KEY']),
       ...Object.values(data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),

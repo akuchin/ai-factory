@@ -1,17 +1,19 @@
 import type { Config } from '../config';
 import { ClaudeCliTranslator } from './cli/claude';
 import { CopilotCliTranslator } from './cli/copilot';
+import { OpenCodeTranslator } from './cli/opencode';
 import { SimTranslator } from './sim';
 import type { Translator } from './types';
 
-type Source = { current(): Pick<Config, 'agent' | 'claude' | 'copilot' | 'translation'> };
+type Source = { current(): Pick<Config, 'agent' | 'claude' | 'copilot' | 'opencode' | 'translation'> };
 
 export function translatorFor(
-  config: Pick<Config, 'agent' | 'claude' | 'copilot' | 'translation'>,
+  config: Pick<Config, 'agent' | 'claude' | 'copilot' | 'opencode' | 'translation'>,
   env: NodeJS.ProcessEnv = process.env,
 ): Translator {
   if (config.agent === 'claude-code') return new ClaudeCliTranslator(config.claude, config.translation, env);
   if (config.agent === 'copilot-cli') return new CopilotCliTranslator(config.copilot, config.translation, env);
+  if (config.agent === 'opencode') return new OpenCodeTranslator(config.opencode, config.translation, env);
   return new SimTranslator();
 }
 

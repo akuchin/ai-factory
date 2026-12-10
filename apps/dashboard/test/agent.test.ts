@@ -5,6 +5,7 @@ describe('agentIcon', () => {
   it('gives the icon of each known agent', () => {
     expect(agentIcon('claude-code')).toBe('i-simple-icons-claude');
     expect(agentIcon('copilot-cli')).toBe('i-simple-icons-githubcopilot');
+    expect(agentIcon('opencode')).toBe('i-lucide-square-terminal');
     expect(agentIcon('simulated')).toBe('i-lucide-bot-message-square');
   });
 

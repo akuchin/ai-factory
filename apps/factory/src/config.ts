@@ -101,13 +101,13 @@ const SecretPath = z
   .refine((p) => !p.split('/').includes('..') && !p.endsWith('/'), 'use the path of a file')
   .refine((p) => p !== '/work' && !p.startsWith('/work/'), 'the folder /work belongs to the factory');
 
-export const AGENT_IDS = ['simulated', 'claude-code', 'copilot-cli'] as const;
+export const AGENT_IDS = ['simulated', 'claude-code', 'copilot-cli', 'opencode'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 const AgentIdSchema = z.enum(AGENT_IDS);
 
 const ModelMap = z.record(
   z.enum(MODEL_TIERS),
-  z.string().regex(/^[A-Za-z0-9._:[\]-]+$/, 'use a model alias or a model name'),
+  z.string().regex(/^[A-Za-z0-9._:/[\]-]+$/, 'use a model alias or a model name'),
 );
 
 const AzureVmPower = z
@@ -179,9 +179,12 @@ export const FileSchema = z.object({
     .int()
     .min(30)
     .describe('The time between two checks of the repositories, in seconds.'),
-  agent: AgentIdSchema.describe('The agent of all steps: simulated, claude-code, or copilot-cli.'),
+  agent: AgentIdSchema.describe('The agent of all steps: simulated, claude-code, copilot-cli, or opencode.'),
   claude: AgentSettings.describe('The settings of the Claude Code agent: models, credentials, and image.'),
   copilot: AgentSettings.describe('The settings of the Copilot CLI agent: models, credentials, and image.'),
+  opencode: AgentSettings.describe(
+    'The settings of the OpenCode agent: models (provider/model IDs of OpenCode), credentials, and image.',
+  ),
   github: z
     .object({
       write: z.boolean(),

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { Client } from '@temporalio/client';
 import { ClaudeCodeAgent } from './agent/claude-code';
 import { CopilotCliAgent } from './agent/copilot-cli';
+import { OpenCodeAgent } from './agent/opencode';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
 import { type AgentId, type Config, loadConfig } from './config';
@@ -67,6 +68,7 @@ function createAgents(config: Config, holder: ConfigHolder, prompts: PromptServi
     simulated: new SimulatedAgent(config.simulation.stepSeconds),
     'claude-code': new ClaudeCodeAgent(() => holder.current().claude, prompts, maxStories),
     'copilot-cli': new CopilotCliAgent(() => holder.current().copilot, prompts, maxStories),
+    opencode: new OpenCodeAgent(() => holder.current().opencode, prompts, maxStories),
   };
 }
 

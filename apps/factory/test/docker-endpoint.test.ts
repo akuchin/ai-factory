@@ -59,6 +59,11 @@ describe('dockerEndpointProblems', () => {
     expect(problems[0]).toContain('translation.languages');
   });
 
+  it('needs a Docker endpoint for the OpenCode translator', () => {
+    const problems = dockerEndpointProblems(config({ agent: 'opencode', languages: ['ru'] }), {}, none);
+    expect(problems).toHaveLength(1);
+  });
+
   it('accepts the CLI translator with a remote DOCKER_HOST', () => {
     const c = config({ agent: 'claude-code', languages: ['ru'] });
     expect(dockerEndpointProblems(c, { DOCKER_HOST: 'ssh://x' }, none)).toEqual([]);

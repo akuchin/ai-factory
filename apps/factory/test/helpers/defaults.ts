@@ -14,6 +14,7 @@ interface AgentDefaults {
 export const DEFAULTS = parse(readFileSync(DEFAULTS_PATH, 'utf8')) as {
   claude: AgentDefaults;
   copilot: AgentDefaults;
+  opencode: AgentDefaults;
   pipeline: PipelineLayer;
   pipelineLimits: PipelineLimits;
 };

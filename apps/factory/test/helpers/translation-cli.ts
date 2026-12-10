@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Config } from '../../src/config';
 
-export function cliConfig(agent: Config['agent']): Pick<Config, 'agent' | 'claude' | 'copilot' | 'translation'> {
+export function cliConfig(
+  agent: Config['agent'],
+): Pick<Config, 'agent' | 'claude' | 'copilot' | 'opencode' | 'translation'> {
   return {
     agent,
     claude: {
@@ -16,8 +18,13 @@ export function cliConfig(agent: Config['agent']): Pick<Config, 'agent' | 'claud
       credentialEnv: ['COPILOT_TOKEN_A', 'COPILOT_TOKEN_B'],
       image: 'agent-base:1',
     },
+    opencode: {
+      models: { light: 'p/light', standard: 'p/std', heavy: 'p/heavy' },
+      credentialEnv: ['OC_KEY_A', 'OC_KEY_B', 'OC_KEY_C'],
+      image: 'agent-base:1',
+    },
     translation: { level: 'light', glossary: ['pull request', 'runner'], maxCostUsd: 0.5, maxSeconds: 5 },
-  } as unknown as Pick<Config, 'agent' | 'claude' | 'copilot' | 'translation'>;
+  } as unknown as Pick<Config, 'agent' | 'claude' | 'copilot' | 'opencode' | 'translation'>;
 }
 
 export interface FakeDocker {

@@ -1,6 +1,6 @@
 # AI Factory
 
-AI Factory moves a task from a GitHub issue to a pull request (PR). You add a label to an issue. The factory starts coding agents (Claude Code or Copilot CLI) in Docker containers and shows their work on a dashboard.
+AI Factory moves a task from a GitHub issue to a pull request (PR). You add a label to an issue. The factory starts coding agents (Claude Code, Copilot CLI, or OpenCode) in Docker containers and shows their work on a dashboard.
 
 A task goes through steps: a spec, a plan, the code, a check, a review, and a QA run. A person approves the spec in the dashboard. The factory opens the PR, and it does a new round when a reviewer selects "Request changes". A large task becomes an epic with stories. [Temporal](https://temporal.io) keeps the state of each task, so a restart continues from the last step.
 
@@ -102,6 +102,8 @@ For real agents, continue with [Configure](#configure).
 
    For Copilot CLI (`agent: copilot-cli`), make a fine-grained personal access token on GitHub: **Settings** > **Developer settings** > **Fine-grained tokens**. Select your account as **Resource owner** and **Public repositories (read-only)**. On the **Account** tab, add only **Copilot Requests**. Set the variable that `copilot.credentialEnv` names. If `compose.yaml` does not pass it, add it to `compose.override.yaml`. Only the `copilot` command gets the token, as `COPILOT_GITHUB_TOKEN`.
 
+   For OpenCode (`agent: opencode`), set the key variable of your model provider, for example `OPENAI_API_KEY`, and set `opencode.models` to `provider/model` IDs of that provider (`openai/gpt-6.1-sol`). The compose file passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. For another variable, add it to `compose.override.yaml` and to `opencode.credentialEnv`. The `opencode` command gets each variable that is set.
+
 6. Get the agent images. The workflow `Images` builds them in GitHub Container Registry of the repository (`ghcr.io/<owner>/<repo>/<name>:1`) when a file in `infra/images/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. The packages are private: the factory needs a registry login to pull them (see [Private agent images](#private-agent-images)). To build them on your machine (for example, to test a change of a Dockerfile with `pull: never`):
 
    ```sh
@@ -112,7 +114,7 @@ For real agents, continue with [Configure](#configure).
 
    The default names are `ghcr.io/akuchin/ai-factory/<name>:1`. Only the author can pull them. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the images to your registry and set `image` in `factory.yaml`.
 
-   `agent-base` is the base image: Node.js, Git, Claude Code, Copilot CLI, and `mermaid-check`. The other images are examples of project images. They start from the base image and add the tools of one project:
+   `agent-base` is the base image: Node.js, Git, Claude Code, Copilot CLI, OpenCode, and `mermaid-check`. The other images are examples of project images. They start from the base image and add the tools of one project:
 
    - `agent-node`: pnpm, shellcheck, and Helm for Node.js projects, for example this repository.
    - `agent-java25-gradle`: Azul Zulu JDK 25 and `mongod` for Java projects with Gradle.
@@ -354,11 +356,13 @@ steps:
 
 | Setting | Meaning |
 |---|---|
-| `agent` | `claude-code`, `copilot-cli`, or `simulated`. The simulated agent needs no tokens and no containers. `agent` of a repository replaces it for that repository. |
+| `agent` | `claude-code`, `copilot-cli`, `opencode`, or `simulated`. The simulated agent needs no tokens and no containers. `agent` of a repository replaces it for that repository. |
 | `claude.models` | The model of each model level (`x-strong`, `strong`, `base`, `light`) for Claude Code. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. See "Model levels" in `docs/PIPELINE.md`. |
 | `claude.credentialEnv` | The names of the variables with the Claude credentials. The factory gives the first variable that is set to the agent container. |
 | `copilot.models` | The model of each model level for Copilot CLI: a Copilot model ID. The defaults are `claude-opus-5.5` (`x-strong` and `strong`), `claude-sonnet-5.5`, and `claude-haiku-5.5`. |
 | `copilot.credentialEnv` | The names of the variables with the Copilot token. The default is `COPILOT_GITHUB_TOKEN`. The container gets the value as `COPILOT_GITHUB_TOKEN`. |
+| `opencode.models` | The model of each model level for OpenCode: a `provider/model` ID. The defaults are `anthropic/claude-fable-5-2` (`x-strong`), `anthropic/claude-opus-5-5` (`strong`), `anthropic/claude-sonnet-5-5` (`base`), and `anthropic/claude-haiku-5-5` (`light`). |
+| `opencode.credentialEnv` | The names of the variables with the provider keys. The defaults are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. The container gets each variable that is set, with its own name. |
 | `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
 | `github.apps` | GitHub Apps by name: `appIdEnv` and `privateKeyEnv`. A repository selects one with `app`. See [GitHub access](#github-access-an-app-or-a-token). |
 | `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. `labels` is a list of texts: see [Runner labels](#runner-labels). A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). |
@@ -708,7 +712,7 @@ pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running
 |---|---|
 | `apps/factory` | The server: HTTP API, Temporal worker, GitHub poller |
 | `apps/factory/src/temporal` | The task workflow and its activities |
-| `apps/factory/src/agent` | The `Agent` interface, the container agents (Claude Code and Copilot CLI), and the simulated agent |
+| `apps/factory/src/agent` | The `Agent` interface, the container agents (Claude Code, Copilot CLI, and OpenCode), and the simulated agent |
 | `apps/factory/src/runner` | The `Runner` interface, the Docker runner, and the simulated runner |
 | `apps/factory/src/git` | The Git mirrors of the target repositories |
 | `apps/factory/src/pipeline` | `pipeline.yaml` validation and the Mermaid check |

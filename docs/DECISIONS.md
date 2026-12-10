@@ -25,9 +25,9 @@ It starts coding agents in containers on this host or on remote machines, and it
 
 ### Agent
 
-- The agent is a coding agent program in headless mode. Claude Code (`claude -p`) and Copilot CLI are the two real agents. See "Claude Code agent" and "Copilot CLI agent".
+- The agent is a coding agent program in headless mode. Claude Code (`claude -p`), Copilot CLI, and OpenCode are the three real agents. See "Claude Code agent", "Copilot CLI agent", and "OpenCode agent".
 - The agent and the model provider are configuration, not code.
-- The code has an `Agent` interface. The class `ContainerAgent` has the file and Git flow of a run. Claude Code and Copilot CLI give only the command line and the parser of the output.
+- The code has an `Agent` interface. The class `ContainerAgent` has the file and Git flow of a run. Claude Code, Copilot CLI, and OpenCode give only the command line and the parser of the output.
 - The `Agent` interface defines one event format for logs, cost, and results. The Claude Code implementation converts `--output-format stream-json` to this format. The dashboard reads only this format.
 - Azure AI Foundry changes only the model provider. Claude Code stays the agent. The setting `CLAUDE_CODE_USE_FOUNDRY` starts this mode. The login is an API key or Microsoft Entra ID.
 - The credentials are a setting (`credentialEnv`). The first variable that is set goes to the agent container: `CLAUDE_CODE_OAUTH_TOKEN` (a subscription token from `claude setup-token`) or `ANTHROPIC_API_KEY`. A change from a subscription token to an API key needs no code change. The value stays in an environment variable.
@@ -430,8 +430,8 @@ The factory translates the spec for a review in a language besides English. The 
 Translation of the spec:
 
 - The factory translates each spec or plan version that waits for a review. It translates the text blocks, the agent replies, and the open questions with their options. It does not translate `code` and `mermaid` blocks.
-- The translator is an interface (`Translator` in `apps/factory/src/translation/`). It follows the main agent of the factory (`agent`), not the agent of a repository. `ClaudeCliTranslator` and `CopilotCliTranslator` (in `translation/cli/`) translate for `claude-code` and `copilot-cli`. `SimTranslator` puts `[<lang>] ` (for example `[ru] `) before the text, after the marker of a heading, a list item, a quote, or a table, so the block check accepts it.
-- The translator follows the current configuration (`liveTranslator` in `translation/select.ts`). A reload of `agent`, `claude`, `copilot`, or `translation` applies to the next translation with no restart.
+- The translator is an interface (`Translator` in `apps/factory/src/translation/`). It follows the main agent of the factory (`agent`), not the agent of a repository. `ClaudeCliTranslator`, `CopilotCliTranslator`, and `OpenCodeTranslator` (in `translation/cli/`) translate for `claude-code`, `copilot-cli`, and `opencode`. `SimTranslator` puts `[<lang>] ` (for example `[ru] `) before the text, after the marker of a heading, a list item, a quote, or a table, so the block check accepts it.
+- The translator follows the current configuration (`liveTranslator` in `translation/select.ts`). A reload of `agent`, `claude`, `copilot`, `opencode`, or `translation` applies to the next translation with no restart.
 - The cache is the table `spec_translations`, with the key `(block_hash, lang)`. The hash is `textHash()` of the English text. The cache is global: the same text in two tasks has one translation, and a new spec version sends only the changed blocks.
 - A translated block must keep its structure: `splitBlocks()` must give one block of the same kind. A result that fails this check is not saved.
 - The workflow calls the activity `translateSpec` after the state `spec_review` and before the wait, under `patched('spec-translation')`. The activity has one attempt and catches each error. A translation failure never fails the task and never waits for a person.
@@ -444,10 +444,10 @@ Settings:
 
 CLI translator:
 
-- A CLI translator starts one short container with the `docker` command of the factory: `docker run --rm -i --init` with the image of the agent (`claude.image` or `copilot.image`). No runner takes part, so a translation does not wait for a machine to start. The credential goes as `--env NAME`, and its value is only in the environment of the `docker` process.
+- A CLI translator starts one short container with the `docker` command of the factory: `docker run --rm -i --init` with the image of the agent (`claude.image`, `copilot.image`, or `opencode.image`). No runner takes part, so a translation does not wait for a machine to start. Each credential goes as `--env NAME`, and its value is only in the environment of the `docker` process.
 - The prompt (`apps/factory/prompts/translate.md`), the language, the glossary, and the JSON list `[{hash, kind, text}]` go through stdin. All blocks of one version go in one call. The agent gets no permission flags (no `--dangerously-skip-permissions`, no `--yolo`), so it cannot run commands.
 - The parse is strict. The answer must be one JSON array, or one array in one fenced block. Other text makes the call fail, and the cache stays as it was. An element with a bad shape, an unknown hash, or a repeated hash is ignored, so its block stays in English.
-- Claude Code has a hard cost limit (`--max-budget-usd`). Copilot CLI has a soft limit (`--max-ai-credits`): a larger cost writes a warning, and the result is used. A container that runs longer than `translation.maxSeconds` is stopped with `docker rm -f`, and the call fails.
+- Claude Code has a hard cost limit (`--max-budget-usd`). Copilot CLI has a soft limit (`--max-ai-credits`): a larger cost writes a warning, and the result is used. OpenCode has no limit of its own: the factory reads the cost from the output and writes the same warning. A container that runs longer than `translation.maxSeconds` is stopped with `docker rm -f`, and the call fails.
 
 Dashboard:
 
@@ -1488,7 +1488,7 @@ Terraform for the Azure runners:
 ### Environment templates
 
 - The section `environments` in `factory.yaml` defines named templates. A template has `image`, `volumes`, `files`, `env`, and `docker`. Each template gets the values of `defaults.environment`. A repository selects a template with `environment`.
-- A repository with no environment uses the image of its agent: `claude.image` or `copilot.image`.
+- A repository with no environment uses the image of its agent: `claude.image`, `copilot.image`, or `opencode.image`.
 - The volumes are named Docker volumes. They keep the build caches on the runner host, for example the Cargo registry, the Cargo target folder, and the pnpm store. They are not factory folders, so the copy rule stays.
 - All containers of a template share its volumes. Cargo locks its target folder, so two parallel builds wait for each other.
 - `files` and `env` grant the project secrets. See "Project secrets".
@@ -1638,7 +1638,7 @@ What the factory has:
 - Each agent run uses its own container. The factory removes the container after the run.
 - The container gets no folders of the host. The factory copies the input to the container and copies the result from it. Named volumes keep only build caches.
 - The agent runs as the user `agent`, not as root.
-- The agent runs with no permission prompts (`--dangerously-skip-permissions` for Claude Code, `--yolo` for Copilot CLI). It asks for no approvals. The container makes this acceptable.
+- The agent runs with no permission prompts (`--dangerously-skip-permissions` for Claude Code, `--yolo` for Copilot CLI, `--auto` for OpenCode). It asks for no approvals. The container makes this acceptable.
 - The container gets no GitHub token. Each step gets only the secrets that it needs. The factory reads the configuration only from the default branch.
 
 Permitted statement: "Agents run in isolated containers that the factory removes after each run. They have no access to the host and no GitHub token."
@@ -1674,15 +1674,30 @@ Caution: do not say that the sandbox is secure or that the agent cannot leak dat
 - The finish script removes the `Co-authored-by: Copilot` line, as for Claude Code.
 - Copilot CLI reads `AGENTS.md` and the skills in `.agents/skills`, `.github/skills`, and `.claude/skills`.
 
+### OpenCode agent
+
+- The agent ID is `opencode`. `agent: opencode` in `factory.yaml`, in a repository, or in a step of `pipeline.yaml` selects it. It uses any model provider of OpenCode with an API key. Reason: an operator with a key of OpenAI, Google, or OpenRouter can use the factory.
+- The command is `env OPENCODE_CONFIG_CONTENT={"autoupdate":false,"share":"disabled"} opencode run --format json --auto --pure --model <model>`. The prompt goes through stdin.
+- `--auto` approves all permissions that are not explicitly denied. `--pure` loads no external plugins. `OPENCODE_CONFIG_CONTENT` has the highest priority and goes in the command line, so `ContainerAgent` needs no change. It has no secret. A project `opencode.json` can add settings (for example MCP servers) and can deny a permission. This is the choice of the project.
+- OpenCode reads one key variable for each provider, and the model ID `provider/model` selects the provider. The setting `opencode.credentialEnv` lists the variables. The factory gives all the variables that are set to the `opencode` command, each with its own name. Reason: with only the first variable, a model of a second provider cannot work. Two keys of different providers do not conflict. The step fails when no variable is set.
+- The names in `opencode.credentialEnv` are reserved and hidden in the logs. `AGENT_CREDENTIAL_VARS` does not change, because `opencode.credentialEnv` is the full list of the keys.
+- The defaults of `opencode.models` use the Anthropic provider of OpenCode: `anthropic/claude-fable-5-2` (`x-strong`), `anthropic/claude-opus-5-5` (`strong`), `anthropic/claude-sonnet-5-5` (`base`), and `anthropic/claude-haiku-5-5` (`light`). The operator changes the models in `factory.yaml` to use another provider.
+- The output has no model ID, so the run keeps the model name from `factory.yaml`.
+- OpenCode has no cost limit. Each `step_finish` line gives the cost of one model call and the tokens. The parser sums them and gives a `usage` event. The existing check of the run stops the run when the sum goes above `maxCostUsd`. The limit is soft: one model call can go above it. When OpenCode does not know the price of a model, the cost is 0, and only the time limit stops the run.
+- The output has no final result line. A `step_finish` line sets the result, and an `error` line sets an error that a later line does not clear.
+- The finish script removes each `Co-authored-by:` line, as for the other agents.
+- OpenCode reads `AGENTS.md` (`CLAUDE.md` when there is no `AGENTS.md`) and the skills in `.opencode/skills`, `.agents/skills`, and `.claude/skills`.
+- The translator for `agent: opencode` is `OpenCodeTranslator`. It uses the same command with no `--auto`, and it gives all the set keys to the container.
+
 ### Model levels
 
 - A pipeline step names a model level, not a model. The levels are `x-strong`, `strong`, `base`, and `light`.
-- `factory.yaml` gives the model of each level for each agent. For Claude Code, the setting is `claude.models`. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. For Copilot CLI, the setting is `copilot.models`. See "Copilot CLI agent".
+- `factory.yaml` gives the model of each level for each agent. For Claude Code, the setting is `claude.models`. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. For Copilot CLI, the setting is `copilot.models`. See "Copilot CLI agent". For OpenCode, the setting is `opencode.models`: `provider/model` IDs. See "OpenCode agent".
 - Reason: a change of the agent or of the model provider changes only `factory.yaml`. The `pipeline.yaml` files of the projects do not change.
 - The spec and plan steps use `strong`. The code, review, and QA steps use `base`. The triage step uses `light`. Reason: a spec error costs a full code round and a review, so the spec gets the stronger model.
 - The `Agent` interface has `modelFor(level)`. The factory saves the level and the model of each run in `runs.model_tier` and `runs.model`. At the start, `model` is the name from `factory.yaml`. At the end, it is the model ID that the agent reported, for example `claude-opus-5-5`.
 - The task page shows the model of each run. The "Run started" line of the log shows the model and the level.
-- The setting `claude.model` gives a configuration error, not a silent change of the model. The schema of `claude` and `copilot` is strict.
+- The setting `claude.model` gives a configuration error, not a silent change of the model. The schema of `claude`, `copilot`, and `opencode` is strict.
 - A saved step with no level uses `base` (`LEGACY_PIPELINE.model` in `packages/shared/src/pipeline.ts`). Reason: the replay of old tasks needs this value.
 
 ### Prompts
@@ -2353,7 +2368,7 @@ The factory develops its own repository `akuchin/ai-factory`. It must not weaken
 - The settings of the umbrella chart that the subcharts read are in `global` (`global.externalDatabase`, `global.externalTemporal`). A subchart cannot read the values of its parent. The umbrella chart checks the combinations (`templates/validate.yaml`), and the Ingress of the dashboard is in the umbrella chart, so it can compare its host with `publicUrl`.
 - The PostgreSQL chart uses the images `bitnamilegacy/*` with fixed tags. Reason: Bitnami removed the free versioned images from `bitnami/*`. These legacy images get no security updates (see `SECURITY.md`, "Known gaps"). An operator can set another image or an external database.
 - The factory pod has no Docker socket. Thus the runners are `ssh://` hosts only, and the CLI translator uses `DOCKER_HOST` (`factory.dockerHost`, an `ssh://` host). Reason: access to a Docker socket gives root access to the node, and a Kubernetes install is for a team that shares the cluster.
-- At the start the factory checks the Docker endpoint (`startup/docker-endpoint.ts`): a `local` runner needs a socket, and the CLI translator (agent `claude-code` or `copilot-cli`, with review languages) needs a socket or a remote `DOCKER_HOST`. A problem stops the start with a message that names the setting. The preflight shows the same problems. Reason: with no check, a wrong setting fails only at the first run or translation.
+- At the start the factory checks the Docker endpoint (`startup/docker-endpoint.ts`): a `local` runner needs a socket, and the CLI translator (agent `claude-code`, `copilot-cli`, or `opencode`, with review languages) needs a socket or a remote `DOCKER_HOST`. A problem stops the start with a message that names the setting. The preflight shows the same problems. Reason: with no check, a wrong setting fails only at the first run or translation.
 - The factory is one replica with the strategy `Recreate`. Reason: the factory keeps files in `/data` (a `ReadWriteOnce` volume), and a second factory would start the same runs. The volume stays on `helm uninstall`.
 - The pod runs as the user 1000 with `fsGroup: 1000`, with no privilege escalation, no capabilities, and a read-only root file system (`/tmp` is an `emptyDir`). Reason: no socket, so no need for root.
 - The factory pod sets `SWC_NATIVE_BINDING_CACHE_SKIP_SECURITY_CHECK=1`. Reason: the Temporal worker bundles the workflows with `@swc/core`. On a read-only root file system its native addon goes to a cache in `$HOME/.cache` (`/tmp`). An `emptyDir` has the mode `0777` with no sticky bit, so SWC refuses the cache and the worker does not start. The pod has one user and the `emptyDir` belongs only to the pod, so no other user can replace the addon.

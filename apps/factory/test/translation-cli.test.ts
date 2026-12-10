@@ -4,6 +4,7 @@ import { textHash } from '@ai-factory/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClaudeCliTranslator } from '../src/translation/cli/claude';
 import { CopilotCliTranslator } from '../src/translation/cli/copilot';
+import { OpenCodeTranslator } from '../src/translation/cli/opencode';
 import { translateVersion } from '../src/translation/service';
 import type { TranslationItem } from '../src/translation/types';
 import { cliConfig, fakeDocker } from './helpers/translation-cli';
@@ -31,6 +32,10 @@ const claude = (
 const copilot = (env: NodeJS.ProcessEnv) => {
   const c = cliConfig('copilot-cli');
   return new CopilotCliTranslator(c.copilot, c.translation, env);
+};
+const opencode = (env: NodeJS.ProcessEnv) => {
+  const c = cliConfig('opencode');
+  return new OpenCodeTranslator(c.opencode, c.translation, env);
 };
 const claudeOut = (result: unknown, extra: object = {}) =>
   JSON.stringify({ is_error: false, result, total_cost_usd: 0.01, ...extra });
@@ -120,6 +125,31 @@ describe('CLI translators', () => {
     await expect(claude().translateBlocks('ru', items)).rejects.toThrow('The translator answer is not a JSON list.');
     fakeDocker({ stdout: claudeOut('[]', { is_error: true }) });
     await expect(claude().translateBlocks('ru', items)).rejects.toThrow(/error/);
+  });
+
+  it('gives all the set OpenCode keys by name and reads the answer', async () => {
+    const lines = [
+      JSON.stringify({ type: 'text', part: { text: list({ hash: 'h1', text: 'x' }) } }),
+      JSON.stringify({ type: 'step_finish', part: { reason: 'stop', cost: 0.01, tokens: {} } }),
+    ].join('\n');
+    const d = fakeDocker({ stdout: lines });
+    const t = opencode({ OC_KEY_A: TOKEN, OC_KEY_B: '', OC_KEY_C: 'other-secret' });
+    expect(await t.translateBlocks('ru', items)).toEqual([{ hash: 'h1', text: 'x' }]);
+    const args = d.calls()[0] ?? [];
+    const envNames = args.flatMap((a, i) => (a === '--env' ? [args[i + 1]] : []));
+    expect(envNames).toEqual(['OC_KEY_A', 'OC_KEY_C']);
+    expect(args).toContain('OPENCODE_CONFIG_CONTENT={"autoupdate":false,"share":"disabled"}');
+    expect(args[args.indexOf('--model') + 1]).toBe('p/light');
+    expect(args).not.toContain('--auto');
+    expect(args.join(' ')).not.toContain(TOKEN);
+    expect(d.env()).toContain(`OC_KEY_A=${TOKEN}`);
+    expect(d.env()).toContain('OC_KEY_C=other-secret');
+    expect(t.model).toBe('opencode:p/light');
+  });
+
+  it('fails when the OpenCode answer has an error', async () => {
+    fakeDocker({ stdout: JSON.stringify({ type: 'error', error: { data: { message: 'bad key' } } }) });
+    await expect(opencode({ OC_KEY_A: TOKEN }).translateBlocks('ru', items)).rejects.toThrow(/bad key/);
   });
 
   it('warns about a cost above the limit and keeps the Copilot result', async () => {
