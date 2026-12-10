@@ -155,6 +155,12 @@ repositories:
     ).toThrow(/not correct/);
   });
 
+  it('accepts an owner with "_" and rejects a repository with no owner', () => {
+    const repo = (name: string) => `${base}\nrepositories:\n  - repo: ${name}\n    tokenEnv: ONE_TOKEN\n`;
+    expect(load(repo('user_corp/one')).repositories[0]?.repo).toBe('user_corp/one');
+    expect(() => load(repo('one'))).toThrow(/owner\/name/);
+  });
+
   it('checks the commit message pattern', () => {
     const repo = (pattern: string) =>
       `${base}\nrepositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n    commitMessage:\n      pattern: '${pattern}'\n`;
