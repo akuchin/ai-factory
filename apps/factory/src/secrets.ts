@@ -26,6 +26,30 @@ function expandHome(path: string): string {
   return path === '~' || path.startsWith('~/') ? homedir() + path.slice(1) : path;
 }
 
+export function readSecret(
+  config: Pick<Config, 'secrets'>,
+  name: string,
+  processEnv: NodeJS.ProcessEnv = process.env,
+): Uint8Array {
+  const source = config.secrets[name];
+  if (!source) throw new SecretError(`The secret ${name} does not exist in factory.yaml.`);
+  if ('file' in source) {
+    try {
+      return new Uint8Array(readFileSync(expandHome(source.file)));
+    } catch (err) {
+      throw new SecretError(
+        `Cannot read the file of the secret ${name}: ` + `${(err as NodeJS.ErrnoException).code ?? errorMessage(err)}.`,
+      );
+    }
+  }
+  const v = processEnv[source.env];
+  if (!v)
+    throw new SecretError(
+      `The secret ${name} needs the environment variable ${source.env} of the factory. It is not set.`,
+    );
+  return enc.encode(v);
+}
+
 export function resolveStepSecrets(
   config: Pick<Config, 'environments' | 'secrets'>,
   repo: Pick<RepoConfig, 'repo' | 'environment'>,
@@ -45,31 +69,13 @@ export function resolveStepSecrets(
   const environmentName = repo.environment;
   const environment = environmentName ? config.environments[environmentName] : undefined;
   if (!environment) throw new SecretError(`The repository ${repo.repo} has no environment.`);
-  const value = (name: string): Uint8Array => {
-    const source = config.secrets[name];
-    if (!source) throw new SecretError(`The secret ${name} does not exist in factory.yaml.`);
-    if ('file' in source) {
-      try {
-        return new Uint8Array(readFileSync(expandHome(source.file)));
-      } catch (err) {
-        throw new SecretError(
-          `Cannot read the file of the secret ${name}: ` +
-            `${(err as NodeJS.ErrnoException).code ?? errorMessage(err)}.`,
-        );
-      }
-    }
-    const v = processEnv[source.env];
-    if (!v)
-      throw new SecretError(
-        `The secret ${name} needs the environment variable ${source.env} of the factory. It is not set.`,
-      );
-    return enc.encode(v);
-  };
   const want = new Set(wanted);
-  const files = environment.files.filter((f) => want.has(f.secret)).map((f) => ({ ...f, content: value(f.secret) }));
+  const files = environment.files
+    .filter((f) => want.has(f.secret))
+    .map((f) => ({ ...f, content: readSecret(config, f.secret, processEnv) }));
   const env: Record<string, string> = {};
   for (const [name, secret] of Object.entries(environment.env)) {
-    if (want.has(secret)) env[name] = dec.decode(value(secret));
+    if (want.has(secret)) env[name] = dec.decode(readSecret(config, secret, processEnv));
   }
   return { files, env };
 }

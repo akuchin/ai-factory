@@ -219,3 +219,57 @@ describe('issueMarkdown', () => {
     expect(issueMarkdown({ ...issue, comments: [comment] })).not.toContain('not shown');
   });
 });
+
+describe('the MCP variables of a container agent', () => {
+  it('R1, R2: only the agent command gets them, and the files are copied', async () => {
+    const prompts = await PromptService.create();
+    const agent = new TestClaude(settings, prompts, () => 30, { A: 'a' });
+    const execEnvs: Record<string, string>[] = [];
+    const detachedEnvs: Record<string, string>[] = [];
+    const copied: string[] = [];
+    const runner = {
+      name: 'fake',
+      type: 'docker',
+      host: 'local',
+      slots: 1,
+      copyIn: async (_w: unknown, files: Record<string, Uint8Array>) => {
+        copied.push(...Object.keys(files));
+      },
+      exec: async (_ws: unknown, _cmd: string[], opts: { env?: Record<string, string> }) => {
+        execEnvs.push(opts.env ?? {});
+        return { exitCode: 0 };
+      },
+      execDetached: async (_ws: unknown, _cmd: string[], opts: { env?: Record<string, string> }) => {
+        detachedEnvs.push(opts.env ?? {});
+      },
+      follow: async () => {
+        throw new Error('stop');
+      },
+      copyOut: async () => ({}),
+    };
+    const repository: RepositoryInput = {
+      bundle: new Uint8Array(),
+      defaultBranch: 'main',
+      baseSha: 'b'.repeat(40),
+      branch: 'factory/1',
+      branchTip: null,
+      gitAuthor: { name: 'T', email: 't@example.com' },
+      with: [],
+    };
+    const input = agentInput({
+      repository,
+      prepare: { script: 'echo ok', source: '.ai-factory/prepare.sh', maxSeconds: 60 },
+      mcp: { servers: [], env: { FACTORY_MCP_X: 'v' }, skipped: [] },
+    });
+    const ctx = {
+      runner,
+      workspace: { id: 'w', runner: 'fake', runId: 'r' },
+      emit: () => {},
+      signal: new AbortController().signal,
+    } as unknown as AgentContext;
+    await expect(agent.run(input, ctx)).rejects.toThrow('stop');
+    expect(copied).toContain('mcp.json');
+    expect(detachedEnvs[0]?.FACTORY_MCP_X).toBe('v');
+    expect(execEnvs.some((e) => 'FACTORY_MCP_X' in e)).toBe(false);
+  });
+});

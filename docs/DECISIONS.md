@@ -1581,7 +1581,7 @@ What the factory does:
 
 - `factory.yaml` has `secrets`: a name and a source. The source is `file` (a path in the factory container) or `env` (a variable of the factory). Secret values are not in `factory.yaml`, not in the target repository, and not in the database.
 - An environment template grants secrets: `files` (the secret and its path in the container) and `env` (the variable in the container and the secret). A repository cannot get a secret that the factory owner did not grant to its template.
-- Least access: a step in `pipeline.yaml` lists the secrets that it needs in `secrets`. A name that the template does not grant makes `pipeline.yaml` not correct. The spec step gets no secrets.
+- Least access: a step in `pipeline.yaml` lists the secrets that it needs in `secrets`. A name that the template does not grant makes `pipeline.yaml` not correct. The spec, plan, and triage steps get only the secrets of their read-only MCP servers (see "MCP servers for agents").
 - The factory reads the values at the start of each run. A missing file or a variable that is not set fails the run with a clear message. Temporal does not repeat it.
 - The factory copies each secret file to `/work/in/secrets/` with the permissions 600. A script moves it to its path (`install -D -m 600`) before the prepare script, and removes `/work/in/secrets`.
 - The prepare script and the agent get the secret variables. The repository setup, the finish script, and the check do not get them.
@@ -1662,7 +1662,7 @@ Caution: do not say that the sandbox is secure or that the agent cannot leak dat
 ### Claude Code agent
 
 - The code has an `Agent` interface. `ContainerAgent` has the file and Git flow of a run. Claude Code and Copilot CLI give only the command line and the parser of the output.
-- The command is `claude -p --output-format stream-json --verbose --dangerously-skip-permissions --settings <attribution off> --max-budget-usd <step limit> --model <model>`. The prompt goes through stdin.
+- The command is `claude -p --output-format stream-json --verbose --dangerously-skip-permissions --settings <attribution off, MCP hooks> --strict-mcp-config --mcp-config /work/mcp.json --max-budget-usd <step limit> --model <model>`. The prompt goes through stdin.
 - `--settings` sets an empty commit and PR attribution. The finish script also removes each `Co-authored-by:` line from the commits of the agent, for all agents. It does not change the commits of the base branch: a rewrite of them gives new SHAs, and GitHub then does not see the base branch in the task branch.
 - The setting `claude.credentialEnv` (default `[CLAUDE_CODE_OAUTH_TOKEN]`) lists the names of the credential variables. `ANTHROPIC_API_KEY` also works. Only the `claude` command gets the value, not the container start.
 - The `claude` command gets only the first variable of `claude.credentialEnv` that is set, with its own name. Reason: when Claude Code gets two credentials, it selects one by its own rules, and it can charge the API key and not the subscription.
@@ -1677,7 +1677,7 @@ Caution: do not say that the sandbox is secure or that the agent cannot leak dat
 
 - The agent ID is `copilot-cli`. `agent: copilot-cli` in `factory.yaml` or in a step of `pipeline.yaml` selects it.
 - A repository in `factory.yaml` can set its own `agent`. The order is: `agent` of the step in `pipeline.yaml`, then `agent` of the repository, then `agent` of the factory. Reason: the agent is a setting of the factory, not of the project. A change of the agent of one repository needs no commit in that repository.
-- The command is `copilot --output-format json --yolo --no-ask-user --no-auto-update --disable-builtin-mcps --disable-client-telemetry --secret-env-vars COPILOT_GITHUB_TOKEN --max-ai-credits <limit> --usage-output-file /work/copilot-usage.json --model <model>`. The prompt goes through stdin.
+- The command is `copilot --output-format json --yolo --no-ask-user --no-auto-update --disable-builtin-mcps --disable-client-telemetry [--additional-mcp-config @/work/copilot-mcp.json] --secret-env-vars COPILOT_GITHUB_TOKEN[,<MCP variables>] --max-ai-credits <limit> --usage-output-file /work/copilot-usage.json --model <model>`. The prompt goes through stdin.
 - The token is a fine-grained personal access token with only the account permission "Copilot Requests". It has no access to the code of the repositories. The rule "the agent container gets no GitHub token" stays correct for the repositories.
 - Copilot CLI reads the token only from `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN`. The setting `copilot.credentialEnv` (default `[COPILOT_GITHUB_TOKEN]`) gives the names of the variables of the factory. The factory gives the value of the first variable that is set to the `copilot` command as `COPILOT_GITHUB_TOKEN`.
 - `--secret-env-vars` removes the token from the shell commands of the agent. A test showed an empty value in the shell of the agent.
@@ -1691,8 +1691,8 @@ Caution: do not say that the sandbox is secure or that the agent cannot leak dat
 ### OpenCode agent
 
 - The agent ID is `opencode`. `agent: opencode` in `factory.yaml`, in a repository, or in a step of `pipeline.yaml` selects it. It uses any model provider of OpenCode with an API key. Reason: an operator with a key of OpenAI, Google, or OpenRouter can use the factory.
-- The command is `env OPENCODE_CONFIG_CONTENT={"autoupdate":false,"share":"disabled"} opencode run --format json --auto --pure --model <model>`. The prompt goes through stdin.
-- `--auto` approves all permissions that are not explicitly denied. `--pure` loads no external plugins. `OPENCODE_CONFIG_CONTENT` has the highest priority and goes in the command line, so `ContainerAgent` needs no change. It has no secret. A project `opencode.json` can add settings (for example MCP servers) and can deny a permission. This is the choice of the project.
+- The command is `env OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_CONFIG_CONTENT={"autoupdate":false,"share":"disabled"[,"mcp":...,"permission":...]} opencode run --format json --auto --pure --model <model>`. The prompt goes through stdin.
+- `--auto` approves all permissions that are not explicitly denied. `--pure` loads no external plugins. A project `opencode.json` is not read (`OPENCODE_DISABLE_PROJECT_CONFIG=1`), so a project cannot add MCP servers or other settings. `OPENCODE_CONFIG_CONTENT` has the highest priority and goes in the command line, so `ContainerAgent` needs no change. It has no secret. A project `opencode.json` can add settings (for example MCP servers) and can deny a permission. This is the choice of the project.
 - OpenCode reads one key variable for each provider, and the model ID `provider/model` selects the provider. The setting `opencode.credentialEnv` lists the variables. The factory gives all the variables that are set to the `opencode` command, each with its own name. Reason: with only the first variable, a model of a second provider cannot work. Two keys of different providers do not conflict. The step fails when no variable is set.
 - The names in `opencode.credentialEnv` are reserved and hidden in the logs. `AGENT_CREDENTIAL_VARS` does not change, because `opencode.credentialEnv` is the full list of the keys.
 - The defaults of `opencode.models` use the Anthropic provider of OpenCode: `anthropic/claude-fable-5-2` (`x-strong`), `anthropic/claude-opus-5-5` (`strong`), `anthropic/claude-sonnet-5-5` (`base`), and `anthropic/claude-haiku-5-5` (`light`). The operator changes the models in `factory.yaml` to use another provider.
@@ -2654,6 +2654,25 @@ The rule "read `.ai-factory/` only from the default branch" blocks a test before
 ### Agent state between spec reviews
 
 - The Claude Code implementation can add the session file to the checkpoint. This gives the agent its full session after a long review with no change in the factory. Do it if the spec runs cost too much.
+
+### MCP servers for agents
+
+- An agent can need a tool server (MCP) for Jira, Confluence, or Figma. The operator must define a server one time, and tell which repository and step can use it.
+- `mcpServers` in `factory.yaml` is the catalog. A server is stdio (`command`, `env`) or remote (`url`, `headers`). Both kinds can set `tools` (the tool names) and `readOnly`. Only the owner of the factory defines a server.
+- A value of `env` or `headers` can have `${secret:<name>}`, a name of `secrets`. The file has no token. A reference to an unknown secret, a text `${secret:` that is not a correct reference, and a reserved `env` name (the set of "Project secrets") make `factory.yaml` not correct.
+- `repositories[].mcp` grants servers to a repository. There is no default for it: a new repository has no server. A name that `mcpServers` does not have makes `factory.yaml` not correct.
+- `steps.<step>.mcp` is an optional list of the pipeline. It can only make the list of the repository smaller: `mcp: []` gives the step no server. It is permitted only in `repositories[].pipeline` and in `.ai-factory/pipeline.yaml`, never in `pipeline` of `factory.yaml`: a repository can ask for less, not for more.
+- With no step list, a step gets all servers of the repository.
+- The spec, plan, and triage steps get only servers with `readOnly: true` and a non-empty `tools`. These steps must not send data out. A step list with another server makes the pipeline not correct. With no step list, the other servers are not given to these steps.
+- The factory resolves the servers at the start of each step run, so a reload of `factory.yaml` applies from the next step, and a reconnect after a restart resolves again. A server of a stored step list that is not granted any more, or not allowed for the step, is skipped with a warning in the run log, not an error.
+- The factory reads each secret of the servers with the same reader as the project secrets. In the server settings, each `${secret:<name>}` becomes `${FACTORY_MCP_<NAME>}` (the name in upper case, `-` changed to `_`), and the value goes to the agent input in the variable. A secret that two servers use is one variable. A missing variable or file fails the step with the secret name.
+- The values are only in memory in the agent input. They are not in the prompt, the files of `/work/in`, the stored pipeline, the run events, or the database. The run log hides them. The prompt has the server names and tools only.
+- Only agents that use the workspace inputs get servers. The merge check and the translation agents get none.
+- Each agent gets exactly the servers of the step, and no server from the files of the repository (strict mode, also with no server). The agent command gets the values in the variables `FACTORY_MCP_<NAME>`; the setup, prepare, and finish scripts do not. No command line and no file of the factory has a value. `ContainerAgent.mcpConfig` gives the files that go to `/work/<name>`.
+- Claude Code: `--strict-mcp-config --mcp-config /work/mcp.json`. The file keeps the `${FACTORY_MCP_<NAME>}` references. Claude Code has no tool allow-list when all permissions are skipped, so the `--settings` JSON has a `PreToolUse` hook for each server with `tools`. The matcher `^mcp__<server>__(?!(<tool>|...)$)` matches a tool not in the list, and the hook command exits with code 2 to block it. `disableAllHooks: false` stops a project setting from turning the hook off.
+- Copilot CLI: `--additional-mcp-config @/work/copilot-mcp.json` (only with servers). The `tools` field of each server is its allow-list (`["*"]` for `tools: null`). `--secret-env-vars` has the token and the MCP variable names. The factory does not trust `/work/repo`, so Copilot CLI does not read `.mcp.json` and `.github/mcp.json` of the repository. The expansion of `${VAR}` in `env` and `headers` was not checked with the installed version: check it with a real server. If it does not expand, the factory must write the values in a file with mode 600 and remove it after the run.
+- OpenCode: `OPENCODE_DISABLE_PROJECT_CONFIG=1` and an `mcp` key in `OPENCODE_CONFIG_CONTENT`, with `{env:<NAME>}` references. For each server with `tools`, `permission` has `"<server>_*": "deny"` and then an `allow` for each tool (the last matching rule wins).
+- A written file is not written again on a reconnect: the agent process already has its files and variables.
 
 ### Configuration
 

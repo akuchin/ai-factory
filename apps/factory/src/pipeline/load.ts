@@ -9,6 +9,44 @@ export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
 
 export class PipelineError extends Error {}
 
+export interface McpServerInfo {
+  name: string;
+  readOnly?: boolean;
+  tools?: string[];
+}
+
+export function repoMcpServers(
+  catalog: Record<string, { readOnly?: boolean; tools?: string[] }>,
+  granted: string[] = [],
+): McpServerInfo[] {
+  return granted.flatMap((name) => {
+    const s = catalog[name];
+    return s ? [{ name, readOnly: s.readOnly, tools: s.tools }] : [];
+  });
+}
+
+const READ_ONLY_ROLES: string[] = ['spec', 'plan', 'triage'];
+
+export function mcpStepErrors(
+  steps: Record<string, { mcp?: string[] } | undefined>,
+  repoServers: McpServerInfo[],
+): string[] {
+  return Object.entries(steps).flatMap(([step, s]) =>
+    (s?.mcp ?? []).flatMap((name) => {
+      const server = repoServers.find((x) => x.name === name);
+      if (!server) return [`The step ${step} lists the MCP server "${name}", but the repository does not have it.`];
+      if (!READ_ONLY_ROLES.includes(step)) return [];
+      const missing = [
+        ...(server.readOnly === true ? [] : ['"readOnly: true"']),
+        ...(server.tools?.length ? [] : ['a non-empty "tools" list']),
+      ];
+      return missing.length
+        ? [`The step ${step} lists the MCP server "${name}", which needs ${missing.join(' and ')}.`]
+        : [];
+    }),
+  );
+}
+
 function isScriptPath(run: string): boolean {
   return /^\.ai-factory\/[A-Za-z0-9._/-]+$/.test(run) && !run.includes('..');
 }
@@ -20,6 +58,7 @@ interface LoadOptions {
   source: string;
   sha?: string;
   grantedSecrets: string[];
+  mcpServers?: McpServerInfo[];
   limits: PipelineLimits;
 }
 
@@ -86,6 +125,7 @@ export function toPipeline(
       ...(s.instructions ? { instructions: s.instructions } : {}),
       ...(s.extraInstructions ? { extraInstructions: s.extraInstructions } : {}),
       ...(s.secrets?.length ? { secrets: s.secrets } : {}),
+      ...(s.mcp ? { mcp: s.mcp } : {}),
     };
   };
   return {
@@ -138,6 +178,9 @@ export async function buildPipeline(text: string | null, o: LoadOptions): Promis
       );
     }
   }
+
+  const mcpProblems = mcpStepErrors(m.steps, o.mcpServers ?? []);
+  if (mcpProblems.length) throw new PipelineError(`${PIPELINE_PATH}: ${mcpProblems.join(' ')}`);
 
   const script = async (kind: 'check' | 'prepare', s: { run?: string; maxMinutes: number }) => {
     if (!s.run) return null;

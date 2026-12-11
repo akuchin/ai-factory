@@ -115,7 +115,34 @@ github:
 #     file: /secrets/akamai/.edgerc
 #   akamai-debug-client:
 #     env: AKAMAI_DEBUG_CLIENT
+#   figma-token:
+#     env: FIGMA_TOKEN
+#   jira-a-token:
+#     env: JIRA_A_TOKEN
 secrets: {}
+
+# MCP servers by name. A repository grants them in "mcp". Only the owner of the factory defines a server.
+# A server is stdio ("command", "env") or remote ("url", "headers"). Both can set "tools" and "readOnly".
+# A value of "env" or "headers" can have ${secret:<name>}: the name of a secret above. The agent gets the value
+# in a variable FACTORY_MCP_<NAME>. The steps spec, plan, and triage get only servers with readOnly: true and "tools".
+# mcpServers:
+#   figma:
+#     command: [npx, -y, "figma-developer-mcp@0.13.2", --stdio, --no-telemetry]
+#     env:
+#       FIGMA_API_KEY: "${secret:figma-token}"
+#     readOnly: true
+#     tools: [get_figma_data]
+#   atlassian:
+#     url: https://mcp.atlassian.com/v2/mcp
+#     headers:
+#       Authorization: "Basic ${secret:jira-a-token}"
+#   atlassian-local:
+#     command: [uvx, mcp-atlassian]
+#     env:
+#       JIRA_URL: https://example.atlassian.net
+#       JIRA_API_TOKEN: "${secret:jira-a-token}"
+#       READ_ONLY_MODE: "true"
+mcpServers: {}
 
 # Jira Cloud sites by name. A repository selects one with "jira.site". Write only the names of the variables:
 # the email of the Jira account, and its API token.
@@ -168,6 +195,9 @@ environments: {}
 #     runsOn: [linux, akamai]
 #     # The agent of this repository. No value: "agent" of the factory.
 #     agent: copilot-cli
+#     # The MCP servers of mcpServers that the steps of this repository get. A step list in "pipeline.steps.<step>.mcp"
+#     # can make the list smaller: "review: { mcp: [] }" gives the review step no server.
+#     mcp: [figma, atlassian]
 #     # The tasks of this repository come from Jira, not from GitHub issues. "site" is a name in jira.sites.
 #     # "project" is the Jira project key. "filter" is an optional JQL condition. "statuses" overrides the
 #     # defaults below. The Jira workflow decides who may start a task: put a condition on the transition.

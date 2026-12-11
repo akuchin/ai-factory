@@ -174,6 +174,7 @@ Tell the user:
 - The commands, their times, and the result on the default branch.
 - The rules that went to `extraInstructions`, and the rules that you dropped, with the class.
 - What `factory.yaml` needs for this repository: the environment image (or a new image with the missing tools), `docker: true`, the secrets and their environment grant, `runsOn`. Offer to write these. Do not change `factory.yaml` without consent.
+- The MCP servers: if the factory owner granted servers to this repository (`repositories[].mcp` in `factory.yaml`), you can propose `steps.<step>.mcp` in `pipeline.yaml` to give a step fewer servers, for example `review: { mcp: [] }`. A step can only make the list smaller. `spec`, `plan`, and `triage` accept only servers with `readOnly: true` and a `tools` list.
 - The next step: commit `.ai-factory/` to the default branch. The factory reads it only from there.
 
 ## Rules

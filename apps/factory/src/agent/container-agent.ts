@@ -78,6 +78,10 @@ export abstract class ContainerAgent implements Agent {
     return Object.fromEntries([this.firstCredential()]);
   }
 
+  protected mcpConfig(_input: AgentInput): Record<string, Uint8Array> {
+    return {};
+  }
+
   protected abstract command(input: AgentInput, model: string | null): string[];
 
   protected abstract stream(): AgentStream;
@@ -171,6 +175,8 @@ export abstract class ContainerAgent implements Agent {
       FACTORY_START: repo.branchTip ?? repo.baseSha,
       FACTORY_MAIN: repo.mainBranch ?? '',
     });
+    const mcpFiles = this.mcpConfig(input);
+    if (Object.keys(mcpFiles).length) await ctx.runner.copyIn(ctx.workspace, mcpFiles, 0o600);
     await session.mustExec(
       ['sh', '/work/in/setup.sh'],
       (code) => `The repository setup failed with exit code ${code}`,
@@ -199,6 +205,7 @@ export abstract class ContainerAgent implements Agent {
       inputs: agentInputs(files),
       specBase: withRoleFields(input).specBase ?? null,
       secrets: [...secretPaths, ...Object.keys(secretEnv).map((n) => `$${n}`)],
+      mcp: (input.mcp?.servers ?? []).map((s) => ({ name: s.name, tools: s.tools })),
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
       splitCheck: withRoleFields(input).splitCheck ?? false,
@@ -319,7 +326,7 @@ export abstract class ContainerAgent implements Agent {
       });
       await runner.execDetached(workspace, ['sh', '-c', `cd /work/repo && exec ${quoted} < /work/in/prompt.md`], {
         signal,
-        env: { ...secretEnv, ...this.credentials() },
+        env: { ...secretEnv, ...input.mcp?.env, ...this.credentials() },
       });
     }
     const agentRun = await runner.follow(workspace, {

@@ -96,6 +96,7 @@ describe('factory.defaults.yaml', () => {
         'github',
         'gitAuthor',
         'jira',
+        'mcpServers',
         'pipelineLimits',
         'repositories',
         'runners',
@@ -108,6 +109,8 @@ describe('factory.defaults.yaml', () => {
       FACTORY_SESSION_KEY: 'ab'.repeat(32),
     });
     expect(config.runners.find((r) => r.power)?.power).toMatchObject({ idleMinutes: 15 });
+    expect(Object.keys(config.mcpServers)).toEqual(['figma', 'atlassian', 'atlassian-local']);
+    expect(config.repositories.find((r) => r.mcp)?.mcp).toEqual(['figma', 'atlassian']);
     expect(config.environments['java25-gradle']).toMatchObject({ docker: true, volumes: [], files: [] });
   });
 });

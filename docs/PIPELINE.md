@@ -306,6 +306,7 @@ The keys of `steps` are `spec`, `code`, `review`, `qa`, `triage`, and `plan`. `p
 | `instructions` | Text | The role text of the factory | Replaces the role text of the factory prompt. |
 | `extraInstructions` | Text | No text | Adds text after the role text. |
 | `secrets` | A list of secret names from `factory.yaml` | No secrets | The project secrets of the step. Not permitted for `spec`, `triage`, and `plan`. |
+| `mcp` | A list of MCP server names | All servers of the repository | Makes the list smaller. `[]` gives no server. See [mcp](#mcp). |
 
 The role texts of the factory are in `apps/factory/prompts/role/`. `instructions` and `extraInstructions` are plain text, not templates. See [PROMPTS.md](PROMPTS.md).
 
@@ -329,6 +330,16 @@ For Copilot CLI, `maxCostUsd` becomes a limit in AI credits (1 AI credit is 0.01
 OpenCode has no cost limit. The factory sums the cost after each model call and stops the run when the sum goes above `maxCostUsd`. The limit is soft: one model call can go above it. When OpenCode does not know the price of a model, the cost is 0.
 
 The run list on the task page shows the model and the level of each run. At the start of the run, it shows the name from `factory.yaml`. After the run, it shows the full model ID that the agent reported.
+
+### mcp
+
+The owner of the factory defines MCP servers in `mcpServers` and grants them to a repository in `repositories[].mcp` (both in `factory.yaml`). A step gets all servers of its repository. `steps.<step>.mcp` makes the list smaller:
+
+- It is permitted only in `pipeline` of a repository in `factory.yaml` (layer 3) and in `.ai-factory/pipeline.yaml` (layer 4). In `pipeline` of `factory.yaml` and in `factory.defaults.yaml` it makes `factory.yaml` not correct.
+- A name must be a server of the repository.
+- For `spec`, `plan`, and `triage`, a server must have `readOnly: true` and a non-empty `tools` list in `mcpServers`. These steps never get another server, also with no `mcp` list.
+- A list replaces the list of a lower layer. `mcp: []` gives the step no server.
+- The factory resolves the list at the start of each step run. A server that the repository does not grant any more is skipped with a warning.
 
 ### secrets
 

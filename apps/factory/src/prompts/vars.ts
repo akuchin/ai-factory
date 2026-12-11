@@ -9,6 +9,7 @@ export interface PromptContext {
   inputs: string[];
   specBase: { old: string; current: string } | null;
   secrets?: string[];
+  mcp?: { name: string; tools: string[] | null }[];
   instructions?: string;
   extraInstructions?: string;
   with?: { repo: string; path: string; defaultBranch: string; description?: string | null }[];
@@ -49,6 +50,9 @@ export const PromptVars = z.strictObject({
   secretList: z
     .string()
     .describe('The paths and the variable names of the project secrets, separated by ", ". Never the values.'),
+  mcpList: z
+    .string()
+    .describe('The MCP servers of the step as "name (tool, tool)" or "name (all tools)", separated by ", ".'),
   selectsRepos: z
     .boolean()
     .describe('Spec step and plan step with withSelection "spec": the agent writes out/repos.json.'),
@@ -108,6 +112,7 @@ export function toVars(c: PromptContext): PromptVars {
     hasSpecBase: c.specBase !== null,
     specBaseShort: c.specBase ? c.specBase.old.slice(0, 12) : '',
     secretList: (c.secrets ?? []).join(', '),
+    mcpList: (c.mcp ?? []).map((s) => `${s.name} (${s.tools ? s.tools.join(', ') : 'all tools'})`).join(', '),
     selectsRepos: c.selectsRepos ?? false,
     asksRepos: c.asksRepos ?? false,
     missingWith: (c.asksRepos ? (c.missingWith ?? []) : []).map((w) => ({

@@ -17,7 +17,7 @@ import { agentFor, pipelineLayers } from '../config';
 import { agentTraits } from '../agent/types';
 import { branchOf, epicBranchFor } from '../domain/branches';
 import { originRef } from '../git/mirror';
-import { PIPELINE_PATH, tryBuildPipeline } from '../pipeline/load';
+import { PIPELINE_PATH, repoMcpServers, tryBuildPipeline } from '../pipeline/load';
 import { grantedSecrets } from '../secrets';
 import { errorMessage, log } from '../util';
 import { baseOf, commitsSpec, type Deps, repoOf, requireTask, taskSettings, taskSpecPath, taskUrl } from './deps';
@@ -53,6 +53,7 @@ async function buildPipeline({ config, store, codeHost, agents }: Deps, taskId: 
     sha: shortSha(reader.sha),
     source: text === null ? 'default' : `${PIPELINE_PATH}@${shortSha(reader.sha)}`,
     grantedSecrets: grantedSecrets(config, repo),
+    mcpServers: repoMcpServers(config.mcpServers, repo.mcp),
   });
 }
 

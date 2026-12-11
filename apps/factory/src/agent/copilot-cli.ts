@@ -1,4 +1,5 @@
 import { type Usage, ZERO_USAGE } from '@ai-factory/shared';
+import { copilotMcpFile } from './mcp-config';
 import { ContainerAgent } from './container-agent';
 import type { AgentStream } from './types';
 import { CopilotStreamParser, nanoAiuToUsd, USD_PER_AI_CREDIT } from './copilot-stream';
@@ -10,6 +11,8 @@ const dec = new TextDecoder();
 export const COPILOT_TOKEN_ENV = 'COPILOT_GITHUB_TOKEN';
 
 const MIN_AI_CREDITS = 30;
+
+const MCP_FILE = 'copilot-mcp.json';
 
 const USAGE_FILE = 'copilot-usage.json';
 
@@ -49,12 +52,20 @@ export class CopilotCliAgent extends ContainerAgent {
     return { [COPILOT_TOKEN_ENV]: value };
   }
 
+  protected mcpConfig(input: AgentInput): Record<string, Uint8Array> {
+    const servers = input.mcp?.servers ?? [];
+    if (servers.length === 0) return {};
+    return { [MCP_FILE]: new TextEncoder().encode(JSON.stringify(copilotMcpFile(servers))) };
+  }
+
   protected command(input: AgentInput, model: string | null): string[] {
     const args = ['copilot', '--output-format', 'json'];
     args.push('--yolo', '--no-ask-user');
     args.push('--no-auto-update');
     args.push('--disable-builtin-mcps', '--disable-client-telemetry');
-    args.push('--secret-env-vars', COPILOT_TOKEN_ENV);
+    const servers = input.mcp?.servers ?? [];
+    if (servers.length) args.push('--additional-mcp-config', `@/work/${MCP_FILE}`);
+    args.push('--secret-env-vars', [COPILOT_TOKEN_ENV, ...Object.keys(input.mcp?.env ?? {})].join(','));
     args.push('--max-ai-credits', String(aiCreditsFor(input.step.maxCostUsd)));
     args.push('--usage-output-file', `/work/${USAGE_FILE}`);
     if (model) args.push('--model', model);

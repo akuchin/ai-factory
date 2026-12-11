@@ -427,3 +427,25 @@ describe('buildPrompt', () => {
     expect(p).toContain('git diff aaaaaaaaaaaa origin/main');
   });
 });
+
+describe('mcp of a step', () => {
+  const servers = [
+    { name: 'figma', readOnly: true, tools: ['get'] },
+    { name: 'write', tools: ['put'] },
+  ];
+  const withMcp = (yaml: string) => buildPipeline(`version: 1\nsteps:\n${yaml}`, { ...opts, mcpServers: servers });
+
+  it('keeps the list of a step, also an empty list, and leaves it unset otherwise', async () => {
+    const p = await withMcp('  code: { mcp: [write] }\n  review: { mcp: [] }\n  spec: { mcp: [figma] }\n');
+    expect(p.code.mcp).toEqual(['write']);
+    expect(p.checks[0]?.mcp).toEqual([]);
+    expect(p.spec.mcp).toEqual(['figma']);
+    expect(p.checks[1]?.mcp).toBeUndefined();
+  });
+
+  it('rejects an unknown server and a server that is not read-only for spec, plan, and triage', async () => {
+    await expect(withMcp('  code: { mcp: [nope] }\n')).rejects.toThrow(/step code lists the MCP server "nope"/);
+    for (const step of ['spec', 'plan', 'triage'])
+      await expect(withMcp(`  ${step}: { mcp: [write] }\n`)).rejects.toThrow(/"readOnly: true"/);
+  });
+});
