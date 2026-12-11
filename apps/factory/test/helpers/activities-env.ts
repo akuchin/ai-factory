@@ -20,7 +20,7 @@ import {
 } from '@ai-factory/shared';
 import { SimulatedAgent } from '../../src/agent/simulated';
 import type { IssueSnapshot } from '../../src/domain/issue';
-import type { PrRoundSync, TriageResult } from '../../src/domain/pr';
+import type { PrRoundSync, PrTarget, TriageResult } from '../../src/domain/pr';
 import type { Agent, AgentContext, AgentInput, AgentResult } from '../../src/agent/types';
 import { loadConfig } from '../../src/config';
 import { Redactor, runLogPath } from '../../src/events/log';
@@ -47,6 +47,11 @@ import { defaultPipeline } from './defaults';
 
 const REPO = 'test/demo';
 const TOKEN_ENV = 'TEST_GITHUB_TOKEN';
+
+type TestPrReview = PrReviewDto &
+  Partial<PrTarget> & { comments: (PrReviewDto['comments'][number] & Partial<PrTarget>)[] };
+
+const targetOf = (x: Partial<PrTarget>): PrTarget => ({ prRepo: x.prRepo ?? null, prNumber: x.prNumber ?? null });
 
 export interface RecordedRun {
   id: string;
@@ -200,7 +205,7 @@ function memoryStore(
   const statusLabels: string[] = [];
   const taskRepos: TaskRepoDto[] = [];
   const pushed = new Map<string, string>();
-  const prReviews: PrReviewDto[] = [];
+  const prReviews: TestPrReview[] = [];
   const prRounds: PrRoundDto[] = [];
   const triages: { prRound: number; triage: TriageResult; route: PrRoute }[] = [];
   const replied: number[] = [];
@@ -247,7 +252,9 @@ function memoryStore(
         .filter((r) => r.prRound === prRound)
         .flatMap((r) => r.comments)
         .filter((c) => !replied.includes(c.id))
-        .map((c) => ({ id: c.id, reply: c.reply })),
+        .map((c) => ({ id: c.id, reply: c.reply, ...targetOf(c) })),
+    prRoundReviewers: async (_id, prRound) =>
+      prReviews.filter((r) => r.prRound === prRound).map((r) => ({ author: r.author, ...targetOf(r) })),
     markPrReplied: async (_id, _round, id) => void replied.push(id),
     setPrEnd: async () => undefined,
     setMergedSha: async () => undefined,

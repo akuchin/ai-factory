@@ -750,24 +750,28 @@ stateDiagram-v2
 ### Signals
 
 - The poller reads the PR of each task in `pr_ready` and `pr_closed`. It sends the signal `prEvent` to the workflow: `merged`, `closed`, `reopened`, or `review` with the IDs of the new reviews.
+- The lead PR gives `merged`, `closed`, and `reopened`. The reviews come from all PRs of the task: the lead PR and each PR of a `with` repository (`task_repos.pr_number`). One `review` signal has the reviews of all PRs. Reason: a reviewer of a `with` repository selects "Request changes" in the PR of that repository.
 - The workflow takes only the events that it waits for. In `pr_ready`: `merged`, `closed`, `review`. In `pr_closed`: `merged`, `reopened`. A review during a PR round has no effect. The next poll after the round sends it again.
 - A close with no merge means "not necessary", not "change it". The task goes to `pr_closed` and waits `prClosedDays` with a Temporal timer. To continue, a person reopens the PR and selects "Request changes".
 - After `prClosedDays` with no reopen, the workflow ends. The poller stops to follow the PR. A later reopen has no effect: a person adds the label again for a new task. Reason: less code, and the poller does not start closed workflows again.
 - "Approve" and "Comment" start nothing. The factory does not take the comments of a "Comment" review before a "Request changes": a reviewer can write the comments in parts.
 - The task keeps the ID of the last review that the workflow took (`tasks.pr_review_id`). The poller sends only `CHANGES_REQUESTED` reviews with a larger ID. The workflow also keeps the ID, so a repeated signal starts no second round.
+  - One ID covers all PRs of the task, because GitHub gives the review IDs from one sequence for all repositories. The signal and the workflow do not change for the `with` PRs.
 - Two reviews before one poll go to one PR round.
 - A task with no running workflow gets the state from the poller: `merged`, `pr_closed`, or `pr_ready` after a reopen. The poller also sets the label of the issue. A review starts no PR round for such a task. The log tells it one time. Reason: else such a task stays in `pr_ready` after the merge.
 - The poller saves the merge or the close of the PR (`pr_merged_at`, `pr_closed_at`) only after the signal arrives. A task in `pr_ready` or `pr_closed` stays in the list of followed PRs also with `pr_merged_at`. Reason: a signal that fails (for example, Temporal does not answer) comes again on the next poll. If the save removes the task from the list first, the merge is lost.
 
 ### Who can start a PR round
 
-- The factory takes a review only from a person with `author_association` `OWNER`, `MEMBER`, or `COLLABORATOR`. Reason: in a public repository anybody can write a review, and the text goes to an agent (prompt injection). The log tells about an ignored review one time.
+- The factory takes a review only from a person with `author_association` `OWNER`, `MEMBER`, or `COLLABORATOR`. For a PR of a `with` repository, it is the association in that repository. Reason: in a public repository anybody can write a review, and the text goes to an agent (prompt injection). The log tells about an ignored review one time.
 - In a thread, the factory takes the first comment only from a trusted person. It takes the replies of trusted people and its own replies. Its own reply starts with "AI Factory:" and its author is a Bot (`author.__typename` in GraphQL). Reason: each person can start a reply with "AI Factory:".
 - With `authors: any` for the repository, the factory takes each review, thread, and reply. One function, `trustedAuthor()`, decides. See "Who can give a task".
 
 ### Input of a PR round
 
 - The activity `startPrRound` reads the reviews and the review threads from GitHub and saves them (the tables `pr_reviews` and `pr_review_comments`).
+- It reads the lead PR and each PR of a `with` repository. Each saved review and thread keeps its PR (`pr_repo`, `pr_number`). A row with no PR (a round from before) belongs to the lead PR.
+- In `pr-review.json`, each review and thread has `repo`. The file of a thread in a `with` repository starts with the checkout path (`<path>/<file>`), so the agent finds it in `/work/repo`.
 - The input: the texts of the new reviews, the open threads of these reviews (file, line, text), and the open threads of earlier reviews (`earlier: true`).
 - The first code run of the round gets `/work/in/pr-review.json`. The review has priority over the spec. The agent writes one reply for each thread to `/work/out/replies.json`.
 - The usual review and QA run, with the fix rounds and `maxFixRounds`. The runs keep the PR round (`runs.pr_round`). The fix round counter starts again at 0.
@@ -776,9 +780,9 @@ stateDiagram-v2
 
 ### After the push
 
-- The factory replies in each thread: the reply of the agent, or a text that the agent gave no reply. It marks each posted reply (`replied_at`), so a repeated PR step does not reply two times.
-- It writes one comment on the PR with the summary of the round and the task link.
-- It requests a review again from each author of the reviews of the round. GitHub then shows that the PR waits for the reviewer.
+- The factory replies in each thread, in the PR of the thread: the reply of the agent, or a text that the agent gave no reply. It marks each posted reply (`replied_at`), so a repeated PR step does not reply two times.
+- It writes one comment with the summary of the round and the task link on the lead PR and on each other PR with a review of the round.
+- In each PR, it requests a review again from each author of the reviews of the round in this PR. GitHub then shows that the PR waits for the reviewer.
 - An error of a reply, a comment, or a review request does not stop the task. The factory writes it to its log.
 - If a person merged or closed the PR during the round, the factory does not push. It does not open a new PR. The task goes to `merged` or `pr_closed`.
 
@@ -1219,7 +1223,7 @@ A task can change more than one repository. Example: a wrapper repository and it
 - The PR step opens a PR in each repository with new commits. The PR of the main repository closes the issue and lists the other PRs. The other PRs say "Part of <main>#<issue>".
 - The main repository gets a PR only when its task branch has new commits, the same as a `with` repository. With `commitSpec: false`, a task can change only a `with` repository. A PR with no commits fails at GitHub with "No commits between ...".
 - The lead PR of a task is the PR that closes the issue and that the factory follows. It is the main PR when there is one. Else it is the first `with` PR with new commits (order of `repo.with`). Each PR step selects it again.
-- `tasks.pr_repo` holds the repository of the lead PR. `null` means `task.repo`. The poller, the PR rounds, the review replies, the conflict round, the story merge, and the end check use this repository with `tasks.pr_number`.
+- `tasks.pr_repo` holds the repository of the lead PR. `null` means `task.repo`. The poller, the conflict round, the story merge, and the end check use this repository with `tasks.pr_number`. The PR rounds take the reviews of all PRs of the task. See "PR rounds".
 - A lead PR in a `with` repository closes the issue with `Closes <owner/repo>#<issue>.` (Jira: the usual `Issue:` line). The factory opens the other `with` PRs before it, so its body lists them. If a later round adds commits to the main repository, the main PR becomes the lead PR.
 - The database keeps the branch and the PR of each `with` repository in `task_repos`. The task page shows them.
 - The board shows all PRs of a task. When a task has more than one PR, each link has the repository name, for example `edge-terraform#587`.

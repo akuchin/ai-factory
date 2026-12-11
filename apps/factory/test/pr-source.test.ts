@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { selectPullRequestSource } from '../src/github/pr-source';
+import { GitHubPullRequestSource, selectPullRequestSource } from '../src/github/pr-source';
 import { SimulatedPullRequestSource } from '../src/github/simulated-pr';
 import { taskRow } from './helpers/typed-fakes';
 
@@ -10,8 +10,8 @@ const followed = (o: object) =>
 describe('selectPullRequestSource', () => {
   const make = () => {
     const call = (name: string) => vi.fn(async () => ({ name }) as never);
-    const sim = { watch: call('sim'), round: call('sim') };
-    const gh = { watch: call('gh'), round: call('gh') };
+    const sim = { watch: call('sim'), reviews: call('sim'), round: call('sim') };
+    const gh = { watch: call('gh'), reviews: call('gh'), round: call('gh') };
     return { sim, gh, source: selectPullRequestSource(sim, gh) };
   };
 
@@ -39,5 +39,43 @@ describe('SimulatedPullRequestSource', () => {
     const w = await source().watch(repo, followed({}));
     expect(w?.end).toMatchObject({ open: true, mergedAt: null, mergeableState: 'clean', baseRef: 'main' });
     expect(await w?.reviews()).toEqual([]);
+  });
+});
+
+describe('GitHubPullRequestSource', () => {
+  const settings = (name: string) => ({ repo: name, authors: 'trusted' }) as never;
+  const review = (id: number) => ({
+    id,
+    state: 'CHANGES_REQUESTED',
+    author: 'alice',
+    association: 'MEMBER',
+    body: `review ${id}`,
+    url: null,
+    submittedAt: null,
+  });
+  const thread = (id: number, reviewId: number) => ({
+    resolved: false,
+    path: 'a.ts',
+    line: 1,
+    comments: [{ id, author: 'alice', association: 'MEMBER', bot: false, body: 'x', reviewId }],
+  });
+
+  it('reads the reviews and the threads of each PR of the task and marks their PR', async () => {
+    const reviews: Record<string, ReturnType<typeof review>[]> = { 'o/a#7': [review(1)], 'o/x#4': [review(2)] };
+    const threads: Record<string, ReturnType<typeof thread>[]> = { 'o/a#7': [], 'o/x#4': [thread(20, 2)] };
+    const key = (r: { repo: string }, n: number) => `${r.repo}#${n}`;
+    const source = new GitHubPullRequestSource({
+      pullRequestEnd: vi.fn(),
+      listReviews: async (r, n) => reviews[key(r, n)] ?? [],
+      reviewThreads: async (r, n) => threads[key(r, n)] ?? [],
+    });
+    const round = await source.round(
+      settings('o/a'),
+      taskRow({ prNumber: 7 }),
+      [2],
+      [{ repo: settings('o/x'), number: 4 }],
+    );
+    expect(round.reviews).toMatchObject([{ id: 2, prRepo: 'o/x', prNumber: 4 }]);
+    expect(round.comments).toMatchObject([{ id: 20, reviewId: 2, earlier: false, prRepo: 'o/x', prNumber: 4 }]);
   });
 });

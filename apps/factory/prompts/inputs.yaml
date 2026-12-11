@@ -22,10 +22,14 @@ files:
     default: >-
       the "Request changes" review of the PR: the review texts ("reviews") and the review threads ("comments").
       Each thread has an id, the file and the line, the author, the text, and "earlier".
+      "repo" is the repository of the PR of the review or the thread. The file of a thread in another repository of
+      the task starts with the folder of its checkout.
       After the triage, each remark also has a "kind" and a "reason".
     triage: >-
       the "Request changes" review of the PR: the review texts ("reviews") and the review threads ("comments").
-      Each review and each thread has an id. Each thread has the file and the line, the author, the text, and "earlier".
+      Each review and each thread has an id and "repo", the repository of its PR. Each thread has the file and the
+      line, the author, the text, and "earlier". The file of a thread in another repository of the task starts with
+      the folder of its checkout.
   pr-tests.json: >-
     the tests that the reviewer of the PR asked for. Each item has an id, the file and the line, the remark,
     and the reason of the triage.

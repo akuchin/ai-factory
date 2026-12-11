@@ -9,7 +9,13 @@ export interface PullRequestSource {
     repo: RepoSettings,
     pr: FollowedPr,
   ): Promise<{ end: PullRequestEnd; reviews: () => Promise<PrReview[]> } | null>;
-  round(repo: RepoSettings, task: Task, reviewIds: number[]): Promise<NewPrRound>;
+  reviews(repo: RepoSettings, number: number): Promise<PrReview[]>;
+  round(repo: RepoSettings, task: Task, reviewIds: number[], others?: OtherPr[]): Promise<NewPrRound>;
+}
+
+export interface OtherPr {
+  repo: RepoSettings;
+  number: number;
 }
 
 const FACTORY_PREFIX = 'AI Factory:';
@@ -59,20 +65,31 @@ export class GitHubPullRequestSource implements PullRequestSource {
     return { end, reviews: () => this.github.listReviews(repo, number) };
   }
 
-  async round(repo: RepoSettings, task: Task, reviewIds: number[]): Promise<NewPrRound> {
-    const number = numberOf(task);
+  reviews(repo: RepoSettings, number: number): Promise<PrReview[]> {
+    return this.github.listReviews(repo, number);
+  }
+
+  async round(repo: RepoSettings, task: Task, reviewIds: number[], others: OtherPr[] = []): Promise<NewPrRound> {
     const wanted = new Set(reviewIds);
-    const reviews = (await this.github.listReviews(repo, number))
-      .filter((r) => wanted.has(r.id))
-      .map((r) => ({ id: r.id, author: r.author, body: r.body, url: r.url, submittedAt: r.submittedAt }));
-    const threads = await this.github.reviewThreads(repo, number);
-    return { reviews, comments: roundFromThreads(repo.authors, reviews, threads) };
+    const round: NewPrRound = { reviews: [], comments: [] };
+    for (const pr of [{ repo, number: numberOf(task) }, ...others]) {
+      const ref = { prRepo: pr.repo.repo, prNumber: pr.number };
+      const reviews = (await this.github.listReviews(pr.repo, pr.number))
+        .filter((r) => wanted.has(r.id))
+        .map((r) => ({ id: r.id, author: r.author, body: r.body, url: r.url, submittedAt: r.submittedAt, ...ref }));
+      const threads = await this.github.reviewThreads(pr.repo, pr.number);
+      round.reviews.push(...reviews);
+      round.comments.push(...roundFromThreads(pr.repo.authors, reviews, threads).map((c) => ({ ...c, ...ref })));
+    }
+    return round;
   }
 }
 
 export function selectPullRequestSource(simulated: PullRequestSource, github: PullRequestSource): PullRequestSource {
   return {
     watch: (repo, pr) => (pr.prNumber === null ? simulated : github).watch(repo, pr),
-    round: (repo, task, reviewIds) => (task.prNumber === null ? simulated : github).round(repo, task, reviewIds),
+    reviews: (repo, number) => github.reviews(repo, number),
+    round: (repo, task, reviewIds, others) =>
+      (task.prNumber === null ? simulated : github).round(repo, task, reviewIds, others),
   };
 }

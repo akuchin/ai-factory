@@ -3,7 +3,7 @@ import { prRoute, routeOverride } from '@ai-factory/shared';
 import { TriageFile } from '../src/agent/contract';
 import { prRoundComment } from '../src/github/pr';
 import { SimulatedPullRequestSource, simulatedPrRound } from '../src/github/simulated-pr';
-import { prRoundSync, prTestCases, savePrRoundSync, startPrRound } from '../src/temporal/pr-review';
+import { checkoutPath, prRoundSync, prTestCases, savePrRoundSync, startPrRound } from '../src/temporal/pr-review';
 import type { Deps } from '../src/temporal/deps';
 import { SimulatedAgent } from '../src/agent/simulated';
 import { activityEnv, recordingGitHub } from './helpers/activities-env';
@@ -156,16 +156,24 @@ describe('the triage step', () => {
     ).toMatchObject({ result: 'no_new_commits', check: 'none', repos: [{ files: ['a.ts'] }] });
   });
 
+  it('gives a thread of a with PR the path of its checkout', () => {
+    const main = { repo: 'o/a', with: [{ repo: 'o/x', path: 'x' }] } as never;
+    expect(checkoutPath(main, 'o/x', 'src/a.ts')).toBe('x/src/a.ts');
+    expect(checkoutPath(main, 'o/a', 'src/a.ts')).toBe('src/a.ts');
+    expect(checkoutPath(main, undefined, 'src/a.ts')).toBe('src/a.ts');
+    expect(checkoutPath(main, 'o/x', null)).toBeNull();
+  });
+
   it('R3: startPrRound returns the conflict mark of the task', async () => {
     const mark = async (prConflictBase: string | null) => {
       const store = {
-        getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prRepo: null, prConflictBase }),
+        getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prRepo: null, prConflictBase, withPrs: [] }),
         lastIssueBody: async () => 'sim:prreply',
         startPrRound: async () => undefined,
       };
       const deps = {
         store,
-        config: { repositories: [{ repo: 'o/a' }] },
+        config: { repositories: [{ repo: 'o/a', with: [] }] },
         github: {},
         pullRequests: new SimulatedPullRequestSource(store),
       } as unknown as Deps;

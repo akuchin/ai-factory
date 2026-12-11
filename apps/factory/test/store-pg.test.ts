@@ -552,12 +552,35 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       ]);
       await db.store.savePrReplies(t.id, 1, run, new Map([[101, 'Renamed.']]));
       await db.store.markPrReplied(t.id, 1, 90);
-      expect(await db.store.unpostedPrReplies(t.id, 1)).toEqual([{ id: 101, reply: 'Renamed.' }]);
+      expect(await db.store.unpostedPrReplies(t.id, 1)).toEqual([
+        { id: 101, reply: 'Renamed.', prRepo: null, prNumber: null },
+      ]);
       const [dto] = await db.store.listPrReviews(t.id);
       expect(dto).toMatchObject({ id: 55, prRound: 1, author: 'alice' });
       expect(dto!.comments.map((c) => [c.id, c.reply, c.repliedAt !== null])).toEqual([
         [101, 'Renamed.', false],
         [90, null, true],
+      ]);
+    });
+
+    it('keeps the PR of each review and thread and gives its repository to the agent', async () => {
+      const t = await newTask();
+      const ref = { prRepo: 'o/x', prNumber: 4 };
+      const r = round(56);
+      await db.store.startPrRound(t.id, 1, {
+        reviews: r.reviews.map((x) => ({ ...x, ...ref })),
+        comments: [{ ...r.comments[0]!, ...ref }, r.comments[1]!],
+      });
+      const input = await db.store.prReviewInput(t.id, 1);
+      expect(input.reviews).toEqual([{ id: 56, author: 'alice', body: 'Fix', repo: 'o/x' }]);
+      expect(input.comments.map((c) => [c.id, c.repo])).toEqual([
+        [101, 'o/x'],
+        [90, undefined],
+      ]);
+      expect(await db.store.prRoundReviewers(t.id, 1)).toEqual([{ author: 'alice', ...ref }]);
+      expect(await db.store.unpostedPrReplies(t.id, 1)).toEqual([
+        { id: 90, reply: null, prRepo: null, prNumber: null },
+        { id: 101, reply: null, ...ref },
       ]);
     });
 
@@ -586,8 +609,8 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         [90, 'no_change'],
       ]);
       expect(await db.store.unpostedPrReplies(t.id, 1)).toEqual([
-        { id: 90, reply: 'Because.' },
-        { id: 101, reply: null },
+        { id: 90, reply: 'Because.', prRepo: null, prNumber: null },
+        { id: 101, reply: null, prRepo: null, prNumber: null },
       ]);
       expect(await db.store.listPrRounds(t.id)).toEqual([{ prRound: 1, route: 'code', override: 'code' }]);
       const [dto] = await db.store.listPrReviews(t.id);
@@ -626,6 +649,24 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(ids).toEqual(expect.arrayContaining([ready.id, closed.id, lost.id]));
       expect(ids).not.toContain(old.id);
       expect(ids).not.toContain(merged.id);
+    });
+
+    it('gives the other PRs of a task with the followed PR, not the lead PR', async () => {
+      const t = await newTask();
+      await set(t.id, 'pr_ready', null);
+      for (const repo of ['o/y', 'o/x', 'o/z'])
+        await db.store.setTaskRepoBranch(t.id, repo, 'factory/1', 'a'.repeat(40));
+      await db.store.setTaskRepoPr(t.id, 'o/x', 4, 'u4');
+      await db.store.setTaskRepoPr(t.id, 'o/y', 5, 'u5');
+      await db.store.setTaskPr(t.id, 5, 'u5', 'o/y');
+      const pr = (await db.store.listFollowedPrs(REPO)).find((p) => p.taskId === t.id);
+      expect(pr?.otherPrs).toEqual([{ repo: 'o/x', number: 4 }]);
+      await db.store.setTaskPr(t.id, 9, 'u9', null);
+      const main = (await db.store.listFollowedPrs(REPO)).find((p) => p.taskId === t.id);
+      expect(main?.otherPrs).toEqual([
+        { repo: 'o/x', number: 4 },
+        { repo: 'o/y', number: 5 },
+      ]);
     });
 
     it('keeps the conflict mark, notifies only on a change, and a merge clears it', async () => {

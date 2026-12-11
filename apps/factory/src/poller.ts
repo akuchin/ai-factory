@@ -11,7 +11,13 @@ import type { Store } from './db/store';
 import { type CommitMessage, taskPrefix } from './domain/commit-message';
 import { type FollowedPr, workflowIdFor } from './domain/task';
 import type { Tracker } from './tracker/tracker';
-import { type PullRequestEnd, TRUSTED_ASSOCIATIONS, trustedAuthor } from './github/github';
+import {
+  type PrReview,
+  type PullRequestEnd,
+  type RepoSettings,
+  TRUSTED_ASSOCIATIONS,
+  trustedAuthor,
+} from './github/github';
 import type { PullRequestSource } from './github/pr-source';
 import { leadSettings, taskUrl } from './temporal/deps';
 import { publishStatus } from './temporal/status';
@@ -253,21 +259,30 @@ export class Poller {
     if (!end.open) return pr.state === 'pr_ready' ? { event: { kind: 'closed' }, end } : null;
     if (pr.state === 'pr_closed') return { event: { kind: 'reopened' }, end: { mergedAt: null, closedAt: null } };
     if (pr.state === 'pr_ready') await this.requestConflictRound(pr, await this.markConflict(pr, end));
-    const fresh = (await watched.reviews()).filter(
-      (r) => r.state === 'CHANGES_REQUESTED' && r.id > (pr.prReviewId ?? 0),
-    );
-    const accepted = (r: { association: string }) => trustedAuthor(lead.authors, r.association, undefined);
+    const reviewIds = this.newReviews(pr, lead, pr.prNumber, await watched.reviews());
+    for (const other of pr.otherPrs) {
+      const settings = leadSettings(repo, other.repo);
+      reviewIds.push(
+        ...this.newReviews(pr, settings, other.number, await this.pullRequests.reviews(settings, other.number)),
+      );
+    }
+    return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
+  }
+
+  private newReviews(pr: FollowedPr, settings: RepoSettings, number: number | null, reviews: PrReview[]): number[] {
+    // why: GitHub review IDs come from one sequence for all repositories, so one last ID covers all PRs of the task.
+    const fresh = reviews.filter((r) => r.state === 'CHANGES_REQUESTED' && r.id > (pr.prReviewId ?? 0));
+    const accepted = (r: { association: string }) => trustedAuthor(settings.authors, r.association, undefined);
     for (const r of fresh) {
       if (accepted(r) || this.untrusted.has(r.id)) continue;
       this.untrusted.add(r.id);
       log(
         'poller',
-        `${lead.repo}: PR #${pr.prNumber}: the factory ignores the review of ${r.author} (${r.association}). ` +
+        `${settings.repo}: PR #${number}: the factory ignores the review of ${r.author} (${r.association}). ` +
           `It takes only ${TRUSTED_ASSOCIATIONS.join(', ')}.`,
       );
     }
-    const reviewIds = fresh.filter(accepted).map((r) => r.id);
-    return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
+    return fresh.filter(accepted).map((r) => r.id);
   }
 
   private async markConflict(pr: FollowedPr, merge: MergeState): Promise<string | null> {

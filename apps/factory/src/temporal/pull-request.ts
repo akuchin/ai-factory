@@ -4,6 +4,7 @@ import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
+import type { PrTarget } from '../domain/pr';
 import { prTitle, type Task } from '../domain/task';
 import {
   baseOf,
@@ -112,10 +113,24 @@ export async function answerReviews(
   leadRepo?: RepoSettings,
 ): Promise<void> {
   const { config, store, codeHost } = forTask(allDeps, task);
-  const repo = leadRepo ?? leadRepoOf(config, task);
+  const main = repoOf(config, task.repo);
+  const lead = { repo: leadRepo ?? leadRepoOf(config, task), number: pr };
+  const targets = new Map<string, { repo: RepoSettings; number: number }>([[prKey(lead), lead]]);
+  const targetOf = (t: PrTarget) => {
+    if (t.prRepo === null || t.prNumber === null) return lead;
+    const target = { repo: t.prRepo === lead.repo.repo ? lead.repo : leadSettings(main, t.prRepo), number: t.prNumber };
+    const key = prKey(target);
+    if (!targets.has(key)) targets.set(key, target);
+    return targets.get(key) ?? target;
+  };
   const round = (await store.listPrReviews(task.id)).filter((r) => r.prRound === p.prRound);
-  const reviews = round.filter((r) => r.author !== UNKNOWN_AUTHOR);
-  const reviewers = [...new Set(reviews.map((r) => r.author))];
+  const reviewersByPr = new Map<string, string[]>();
+  for (const r of await store.prRoundReviewers(task.id, p.prRound)) {
+    if (r.author === UNKNOWN_AUTHOR) continue;
+    const key = prKey(targetOf(r));
+    reviewersByPr.set(key, [...new Set([...(reviewersByPr.get(key) ?? []), r.author])]);
+  }
+  const reviewers = [...new Set([...reviewersByPr.values()].flat())];
   const info = await store.prRoundInfo(task.id, p.prRound);
   const kinds = [...round, ...round.flatMap((r) => r.comments)].flatMap((x) => (x.kind ? [x.kind] : []));
   const counts = Object.fromEntries(TRIAGE_KINDS.map((k) => [k, kinds.filter((x) => x === k).length])) as Record<
@@ -128,39 +143,46 @@ export async function answerReviews(
     const text = c.reply?.trim()
       ? `AI Factory: ${c.reply.trim()}`
       : `AI Factory: the agents gave no reply to this thread. See the comment of PR round ${p.prRound}.`;
+    const target = targetOf(c);
     try {
-      await codeHost.replyToReviewComment(repo, pr, c.id, text);
+      await codeHost.replyToReviewComment(target.repo, target.number, c.id, text);
       await store.markPrReplied(task.id, p.prRound, c.id);
       replies++;
     } catch (err) {
       log('github', `task ${task.id}: cannot reply to the review comment ${c.id}: ${errorMessage(err)}`);
     }
   }
-  try {
-    await codeHost.commentOnPullRequest(
-      repo,
-      pr,
-      prRoundComment({
-        ...p,
-        reviewers,
-        replies,
-        taskUrl: taskUrl(config, task.id),
-        triage: info.route ? { route: info.route, override: info.override, counts } : null,
-        specVersion: approvedSpec?.version ?? null,
-        answers: reviews.flatMap((r) =>
-          r.kind === 'no_change' && r.reply?.trim() ? [{ question: r.body, answer: r.reply }] : [],
-        ),
-      }),
-    );
-  } catch (err) {
-    log('github', `task ${task.id}: cannot comment on PR #${pr}: ${errorMessage(err)}`);
-  }
-  try {
-    await codeHost.requestReviewers(repo, pr, reviewers);
-  } catch (err) {
-    log('github', `task ${task.id}: cannot request a review from ${reviewers.join(', ')}: ${errorMessage(err)}`);
+  const comment = prRoundComment({
+    ...p,
+    reviewers,
+    replies,
+    taskUrl: taskUrl(config, task.id),
+    triage: info.route ? { route: info.route, override: info.override, counts } : null,
+    specVersion: approvedSpec?.version ?? null,
+    answers: round.flatMap((r) =>
+      r.author !== UNKNOWN_AUTHOR && r.kind === 'no_change' && r.reply?.trim()
+        ? [{ question: r.body, answer: r.reply }]
+        : [],
+    ),
+  });
+  for (const [key, target] of targets) {
+    if (target !== lead && !reviewersByPr.has(key)) continue;
+    try {
+      await codeHost.commentOnPullRequest(target.repo, target.number, comment);
+    } catch (err) {
+      log('github', `task ${task.id}: cannot comment on PR ${key}: ${errorMessage(err)}`);
+    }
+    const logins = reviewersByPr.get(key) ?? [];
+    if (!logins.length) continue;
+    try {
+      await codeHost.requestReviewers(target.repo, target.number, logins);
+    } catch (err) {
+      log('github', `task ${task.id}: cannot request a review from ${logins.join(', ')}: ${errorMessage(err)}`);
+    }
   }
 }
+
+const prKey = (t: { repo: RepoSettings; number: number }) => `${t.repo.repo}#${t.number}`;
 
 export async function answerPrRound(
   allDeps: Deps,

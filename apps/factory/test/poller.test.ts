@@ -29,6 +29,7 @@ function setup(
     end?: Partial<PullRequestEnd>;
     setPrConflict?: () => Promise<void>;
     reviews?: Partial<PrReview>[];
+    otherReviews?: Partial<PrReview>[];
     issueBody?: string;
     signal?: () => Promise<void>;
     authors?: 'trusted' | 'any';
@@ -92,8 +93,8 @@ function setup(
         ...opts.end,
       }),
     ),
-    listReviews: vi.fn(async () =>
-      (opts.reviews ?? []).map((r) => ({
+    listReviews: vi.fn(async (_repo: { repo: string }, number: number) =>
+      ((number === 9 ? opts.reviews : opts.otherReviews) ?? []).map((r) => ({
         id: 1,
         state: 'CHANGES_REQUESTED',
         author: 'alice',
@@ -149,6 +150,7 @@ const followed = (o: Partial<FollowedPr> = {}): FollowedPr => ({
   prReviewId: null,
   prConflictBase: null,
   baseBranch: null,
+  otherPrs: [],
   ...o,
 });
 
@@ -457,6 +459,23 @@ describe('Poller', () => {
       });
       await poller.pollAll();
       expect(signals.map((s) => s.event)).toEqual([{ kind: 'review', reviewIds: [13, 15] }]);
+    });
+
+    it('sends a "Request changes" review of a PR in a with repository', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const { poller, signals, github } = setup({
+        followed: [followed({ prReviewId: 10, otherPrs: [{ repo: 'o/x', number: 4 }] })],
+        reviews: [{ id: 11, state: 'APPROVED' }],
+        otherReviews: [{ id: 9 }, { id: 12 }, { id: 13, association: 'NONE', author: 'stranger' }],
+      });
+      await poller.pollAll();
+      expect(signals.map((s) => s.event)).toEqual([{ kind: 'review', reviewIds: [12] }]);
+      const calls = github.listReviews.mock.calls.map((c) => [c[0].repo, c[1]]);
+      expect(calls).toEqual([
+        ['o/a', 9],
+        ['o/x', 4],
+      ]);
+      expect(logged(log, 'o/x: PR #4: the factory ignores the review of stranger')).toBe(true);
     });
 
     it('P4: sends nothing for an open PR with no new review', async () => {
