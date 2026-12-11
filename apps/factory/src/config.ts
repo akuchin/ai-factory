@@ -13,6 +13,7 @@ import {
   databaseUrlErrors,
   commitMessageErrors,
   environmentErrors,
+  mcpErrors,
   placeErrors,
   processSettings,
   resolveRepositories,
@@ -94,6 +95,36 @@ const WithRepo = z.union([
     })
     .strict(),
 ]);
+
+export const SECRET_REF = /\$\{secret:([a-z0-9][a-z0-9-]*)\}/g;
+const McpServerName = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes');
+const McpCommon = {
+  tools: z
+    .array(z.string().regex(/^[A-Za-z0-9_.-]+$/, 'use letters, digits, ".", "_", and "-"'))
+    .refine((t) => new Set(t).size === t.length, 'a tool is two times in the list')
+    .optional(),
+  readOnly: z.boolean().optional(),
+};
+const McpServer = z.union([
+  z
+    .object({
+      command: z.array(z.string().min(1)).min(1),
+      env: z.record(z.string(), z.string()).optional(),
+      ...McpCommon,
+    })
+    .strict(),
+  z
+    .object({
+      url: z
+        .string()
+        .url()
+        .regex(/^https?:\/\//, 'use an http or https URL'),
+      headers: z.record(z.string(), z.string()).optional(),
+      ...McpCommon,
+    })
+    .strict(),
+]);
+export type McpServer = z.infer<typeof McpServer>;
 
 const SecretPath = z
   .string()
@@ -215,6 +246,9 @@ export const FileSchema = z.object({
         .strict(),
     )
     .describe('The environment templates by name.'),
+  mcpServers: z
+    .record(McpServerName, McpServer)
+    .describe('The MCP servers by name. A repository grants them in "mcp".'),
   simulation: z
     .object({ stepSeconds: z.number().min(1) })
     .strict()
@@ -277,6 +311,11 @@ export const FileSchema = z.object({
           authors: AuthorsMode.describe('trusted: only trusted authors start a task. any: all authors.'),
           runsOn: z.array(z.string().min(1)).describe('The runner labels that a run of this repository can use.'),
           environment: z.string().optional().describe('The name of an environment template.'),
+          mcp: z
+            .array(McpServerName)
+            .refine((m) => new Set(m).size === m.length, 'a server is two times in the list')
+            .optional()
+            .describe('The names of the MCP servers that this repository grants to its steps.'),
           gitAuthor: GitAuthor.optional().describe('The Git author of this repository.'),
           branchPrefix: BranchPrefix.describe(
             'The task branches of this repository and of its "with" repositories: <branchPrefix>/<issue>.',
@@ -498,6 +537,7 @@ export function parseConfigText(text: string, env: NodeJS.ProcessEnv = process.e
   const resolved = resolveRepositories(data);
   const errors = [
     ...environmentErrors(data),
+    ...mcpErrors(data),
     ...commitMessageErrors(data),
     ...auth.errors,
     ...openAccessErrors(data),

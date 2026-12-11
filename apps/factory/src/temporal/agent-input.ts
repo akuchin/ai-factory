@@ -22,6 +22,8 @@ import { branchOf } from '../domain/branches';
 import type { PrReviewInput, PrTestCase } from '../domain/pr';
 import { commitPrefix, type Task } from '../domain/task';
 import { type MirrorRepo, originRef, tipIfMirrored } from '../git/mirror';
+import type { StepMcp } from '../mcp';
+import { describeMcp, NO_MCP, resolveStepMcp } from '../mcp';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
 import {
   type BaseInfo,
@@ -213,6 +215,20 @@ export function loadSecrets(
   return secrets;
 }
 
+export function loadMcp({ config, redactor }: Deps, repo: RepoConfig, step: PipelineStep, agent: Agent, emit: Emit) {
+  const mcp = agentTraits(agent).usesWorkspaceInputs ? resolveStepMcp(config, repo, step) : NO_MCP;
+  for (const v of Object.values(mcp.env)) redactor.add(secretValues(v));
+  if (mcp.servers.length) emit('factory', { type: 'log', level: 'info', text: describeMcp(mcp) });
+  for (const name of mcp.skipped) {
+    emit('factory', {
+      type: 'log',
+      level: 'warn',
+      text: `MCP server ${name} is skipped: the repository does not grant it, or the step needs a read-only server with a tools list.`,
+    });
+  }
+  return mcp;
+}
+
 export async function collectInputs(
   deps: Deps,
   run: RunContext,
@@ -295,6 +311,7 @@ export function buildAgentInput(
   run: RunContext,
   c: CollectedInputs,
   secrets: AgentInput['secrets'],
+  mcp: StepMcp,
   repository: RepositoryInput | undefined,
 ): AgentInput {
   return {
@@ -314,6 +331,7 @@ export function buildAgentInput(
     ...(specModeOf(run.input) === 'split' ? { splitCheck: true } : {}),
     ...(isCodeInput(run.input) && run.input.mergeBase ? { mergeBase: true } : {}),
     secrets,
+    mcp,
     repository,
     withSelection: c.withSelection,
   };

@@ -105,6 +105,7 @@ To add a variable, add it to `PromptVars` and `toVars()`, then update this table
 | `hasSpecBase` | Spec step: the base branch moved after the last spec version. |
 | `specBaseShort` | Spec step: the first 12 characters of the commit of the last spec version. Empty if hasSpecBase is false. |
 | `secretList` | The paths and the variable names of the project secrets, separated by ", ". Never the values. |
+| `mcpList` | The MCP servers of the step as "name (tool, tool)" or "name (all tools)", separated by ", ". |
 | `selectsRepos` | Spec step and plan step with withSelection "spec": the agent writes out/repos.json. |
 | `asksRepos` | Code, review, QA, and triage step with withSelection "spec" and a missing repository: the agent may ask. |
 | `missingWith` | The more repositories that are not in this run. Each item has repo, path, and description. |

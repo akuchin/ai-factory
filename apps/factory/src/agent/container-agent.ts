@@ -199,6 +199,7 @@ export abstract class ContainerAgent implements Agent {
       inputs: agentInputs(files),
       specBase: withRoleFields(input).specBase ?? null,
       secrets: [...secretPaths, ...Object.keys(secretEnv).map((n) => `$${n}`)],
+      mcp: (input.mcp?.servers ?? []).map((s) => ({ name: s.name, tools: s.tools })),
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
       splitCheck: withRoleFields(input).splitCheck ?? false,

@@ -20,6 +20,7 @@ export interface PipelineStep {
   instructions?: string;
   extraInstructions?: string;
   secrets?: string[];
+  mcp?: string[];
 }
 
 export interface PipelineCheck {

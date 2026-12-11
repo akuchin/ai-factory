@@ -13,6 +13,7 @@ import type { EpicPlan, WithSelection } from '@ai-factory/shared';
 import type { IssueSnapshot } from '../domain/issue';
 import type { PrReviewInput, PrTestCase, TriageResult } from '../domain/pr';
 import type { FileBundle, Runner, Workspace } from '../runner/types';
+import type { StepMcp } from '../mcp';
 import type { StepSecrets } from '../secrets';
 
 export const SYNC_STEP = 'sync';
@@ -63,6 +64,7 @@ export interface BaseAgentInput {
   check: { script: string } | null;
   prepare: { script: string; source: string; maxSeconds: number } | null;
   secrets?: StepSecrets;
+  mcp?: StepMcp;
   repository?: RepositoryInput;
   withSelection?: WithSelection;
 }

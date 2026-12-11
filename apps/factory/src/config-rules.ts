@@ -5,6 +5,7 @@ import {
   type Config,
   type ConfigError,
   type FileConfig,
+  SECRET_REF,
   pipelineLayers,
   type RepoConfig,
   type WithRepoConfig,
@@ -13,7 +14,7 @@ import {
 import { patternGroups } from './domain/commit-message';
 import type { GitHubAuth } from './github/auth';
 import type { JiraSettings } from './jira/settings';
-import { mergePipeline, PipelineError } from './pipeline/load';
+import { mcpStepErrors, mergePipeline, PipelineError, repoMcpServers } from './pipeline/load';
 import { overLimits } from './pipeline/schema';
 
 export function agentErrors(config: {
@@ -32,10 +33,8 @@ export function agentErrors(config: {
   ];
 }
 
-export function environmentErrors(data: FileConfig): ConfigError[] {
-  const errors: ConfigError[] = [];
-  const fail = (key: string, message: string) => void errors.push({ key, message });
-  const reserved = new Set([
+function reservedEnvNames(data: FileConfig): Set<string> {
+  return new Set([
     'HOME',
     'PATH',
     'USER',
@@ -44,6 +43,12 @@ export function environmentErrors(data: FileConfig): ConfigError[] {
     ...data.copilot.credentialEnv,
     ...data.opencode.credentialEnv,
   ]);
+}
+
+export function environmentErrors(data: FileConfig): ConfigError[] {
+  const errors: ConfigError[] = [];
+  const fail = (key: string, message: string) => void errors.push({ key, message });
+  const reserved = reservedEnvNames(data);
   for (const [name, e] of Object.entries(data.environments)) {
     const key = `environments.${name}`;
     for (const secret of [...e.files.map((f) => f.secret), ...Object.values(e.env)]) {
@@ -57,6 +62,50 @@ export function environmentErrors(data: FileConfig): ConfigError[] {
       if (reserved.has(v) || v.startsWith('FACTORY_'))
         fail(key, `the environment "${name}" must not set the variable ${v}.`);
     }
+  }
+  return errors;
+}
+
+export function mcpErrors(data: FileConfig): ConfigError[] {
+  const errors: ConfigError[] = [];
+  const fail = (key: string, message: string) => void errors.push({ key, message });
+  const reserved = reservedEnvNames(data);
+  for (const [name, server] of Object.entries(data.mcpServers)) {
+    const key = `mcpServers.${name}`;
+    const values = 'command' in server ? server.env : server.headers;
+    const field = 'command' in server ? 'env' : 'headers';
+    for (const [k, v] of Object.entries(values ?? {})) {
+      if (v.replace(SECRET_REF, '').includes('${secret:')) {
+        fail(key, `the MCP server "${name}" has ${field} ${k} with a "\${secret:" that is not a correct reference.`);
+      }
+      for (const m of v.matchAll(SECRET_REF)) {
+        const secret = m[1] ?? '';
+        if (!data.secrets[secret])
+          fail(
+            key,
+            `the MCP server "${name}" uses the secret "${secret}" in ${field} ${k}, but "secrets" has no such secret.`,
+          );
+      }
+    }
+    if ('command' in server) {
+      for (const v of Object.keys(server.env ?? {})) {
+        if (reserved.has(v) || v.startsWith('FACTORY_'))
+          fail(key, `the MCP server "${name}" must not set the variable ${v}.`);
+      }
+    }
+  }
+  data.repositories.forEach((r, i) => {
+    for (const m of r.mcp ?? []) {
+      if (!data.mcpServers[m])
+        fail(`repositories.${i}.mcp`, `${r.repo} grants the MCP server "${m}", but mcpServers has no such server.`);
+    }
+  });
+  for (const [step, s] of Object.entries(data.pipeline.steps ?? {})) {
+    if (s?.mcp !== undefined)
+      fail(
+        'pipeline',
+        `steps.${step}.mcp is permitted only in repositories[].pipeline and in .ai-factory/pipeline.yaml.`,
+      );
   }
   return errors;
 }
@@ -189,7 +238,10 @@ export function resolveRepositories(data: FileConfig): {
     const dupPath = dup('path');
     if (dupPath) fail(withKey, `two repositories in the "with" list of ${r.repo} use the folder "${dupPath.path}".`);
     try {
-      const over = overLimits(mergePipeline(pipelineLayers(data, r)), r.pipelineLimits);
+      const merged = mergePipeline(pipelineLayers(data, r));
+      const mcpProblems = mcpStepErrors(merged.steps, repoMcpServers(data.mcpServers, r.mcp));
+      if (mcpProblems.length) fail(`${key}.pipeline`, `the pipeline of ${r.repo}: ${mcpProblems.join(' ')}`);
+      const over = overLimits(merged, r.pipelineLimits);
       if (over.length)
         fail(`${key}.pipeline`, `the pipeline of ${r.repo} is above pipelineLimits: ${over.join(', ')}.`);
     } catch (err) {

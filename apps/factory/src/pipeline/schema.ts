@@ -24,6 +24,10 @@ const Step = z
       .array(SecretName)
       .refine((s) => new Set(s).size === s.length, 'a secret is two times in the list')
       .optional(),
+    mcp: z
+      .array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits, and dashes'))
+      .refine((s) => new Set(s).size === s.length, 'a server is two times in the list')
+      .optional(),
   })
   .strict();
 

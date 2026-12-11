@@ -1581,7 +1581,7 @@ What the factory does:
 
 - `factory.yaml` has `secrets`: a name and a source. The source is `file` (a path in the factory container) or `env` (a variable of the factory). Secret values are not in `factory.yaml`, not in the target repository, and not in the database.
 - An environment template grants secrets: `files` (the secret and its path in the container) and `env` (the variable in the container and the secret). A repository cannot get a secret that the factory owner did not grant to its template.
-- Least access: a step in `pipeline.yaml` lists the secrets that it needs in `secrets`. A name that the template does not grant makes `pipeline.yaml` not correct. The spec step gets no secrets.
+- Least access: a step in `pipeline.yaml` lists the secrets that it needs in `secrets`. A name that the template does not grant makes `pipeline.yaml` not correct. The spec, plan, and triage steps get only the secrets of their read-only MCP servers (see "MCP servers for agents").
 - The factory reads the values at the start of each run. A missing file or a variable that is not set fails the run with a clear message. Temporal does not repeat it.
 - The factory copies each secret file to `/work/in/secrets/` with the permissions 600. A script moves it to its path (`install -D -m 600`) before the prepare script, and removes `/work/in/secrets`.
 - The prepare script and the agent get the secret variables. The repository setup, the finish script, and the check do not get them.
@@ -2654,6 +2654,21 @@ The rule "read `.ai-factory/` only from the default branch" blocks a test before
 ### Agent state between spec reviews
 
 - The Claude Code implementation can add the session file to the checkpoint. This gives the agent its full session after a long review with no change in the factory. Do it if the spec runs cost too much.
+
+### MCP servers for agents
+
+- An agent can need a tool server (MCP) for Jira, Confluence, or Figma. The operator must define a server one time, and tell which repository and step can use it.
+- `mcpServers` in `factory.yaml` is the catalog. A server is stdio (`command`, `env`) or remote (`url`, `headers`). Both kinds can set `tools` (the tool names) and `readOnly`. Only the owner of the factory defines a server.
+- A value of `env` or `headers` can have `${secret:<name>}`, a name of `secrets`. The file has no token. A reference to an unknown secret, a text `${secret:` that is not a correct reference, and a reserved `env` name (the set of "Project secrets") make `factory.yaml` not correct.
+- `repositories[].mcp` grants servers to a repository. There is no default for it: a new repository has no server. A name that `mcpServers` does not have makes `factory.yaml` not correct.
+- `steps.<step>.mcp` is an optional list of the pipeline. It can only make the list of the repository smaller: `mcp: []` gives the step no server. It is permitted only in `repositories[].pipeline` and in `.ai-factory/pipeline.yaml`, never in `pipeline` of `factory.yaml`: a repository can ask for less, not for more.
+- With no step list, a step gets all servers of the repository.
+- The spec, plan, and triage steps get only servers with `readOnly: true` and a non-empty `tools`. These steps must not send data out. A step list with another server makes the pipeline not correct. With no step list, the other servers are not given to these steps.
+- The factory resolves the servers at the start of each step run, so a reload of `factory.yaml` applies from the next step, and a reconnect after a restart resolves again. A server of a stored step list that is not granted any more, or not allowed for the step, is skipped with a warning in the run log, not an error.
+- The factory reads each secret of the servers with the same reader as the project secrets. In the server settings, each `${secret:<name>}` becomes `${FACTORY_MCP_<NAME>}` (the name in upper case, `-` changed to `_`), and the value goes to the agent input in the variable. A secret that two servers use is one variable. A missing variable or file fails the step with the secret name.
+- The values are only in memory in the agent input. They are not in the prompt, the files of `/work/in`, the stored pipeline, the run events, or the database. The run log hides them. The prompt has the server names and tools only.
+- Only agents that use the workspace inputs get servers. The merge check and the translation agents get none.
+- The agents use the servers in a next story: the command lines and the configuration of the agents do not change here.
 
 ### Configuration
 

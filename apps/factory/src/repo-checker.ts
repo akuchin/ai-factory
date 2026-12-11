@@ -8,7 +8,7 @@ import type { GitHubAuth } from './github/auth';
 import type { CodeHost, Probe } from './github/code-host';
 import type { JiraSettings } from './jira/settings';
 import type { Tracker } from './tracker/tracker';
-import { tryBuildPipeline } from './pipeline/load';
+import { repoMcpServers, tryBuildPipeline } from './pipeline/load';
 import { grantedSecrets } from './secrets';
 import { errorMessage, httpStatus, log } from './util';
 
@@ -105,6 +105,7 @@ export function checkRepository(
         readFile: read,
         source: 'check',
         grantedSecrets: grantedSecrets(config, r),
+        mcpServers: repoMcpServers(config.mcpServers, r.mcp),
       });
       return built.ok ? null : built.error;
     },

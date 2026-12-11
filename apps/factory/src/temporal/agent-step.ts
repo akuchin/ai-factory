@@ -32,6 +32,7 @@ import {
   describeInput,
   inputParts,
   specModeOf,
+  loadMcp,
   loadSecrets,
   prepareRepository,
   type RunContext,
@@ -96,6 +97,7 @@ async function runInSlot(
     baseSha = repository?.baseSha ?? null;
     runPaths = (repository?.with ?? []).map((w) => w.path);
     const secrets = loadSecrets(deps, repo, base.step, agent, emit);
+    const mcp = loadMcp(deps, repo, base.step, agent, emit);
     attempt = await withRunnerSlot(
       deps,
       ctx,
@@ -135,7 +137,7 @@ async function runInSlot(
         const outcome = await executeInWorkspace({
           runner,
           spec,
-          agentInput: buildAgentInput(run, inputs, secrets, repository),
+          agentInput: buildAgentInput(run, inputs, secrets, mcp, repository),
           invoke: (i, c) => agent.run(i, c),
           check: inputs.check,
           control,

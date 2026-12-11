@@ -45,6 +45,7 @@ const RoleTexts = z.strictObject({
 const InputsFile = z.strictObject({
   files: z.record(z.string().regex(/^[a-z][a-z0-9.-]*$/), z.union([z.string().min(1), RoleTexts])),
   secrets: z.string().min(1),
+  mcp: z.string().min(1),
 });
 type InputsFile = z.infer<typeof InputsFile>;
 
@@ -111,6 +112,7 @@ export class PromptService {
       lines.push(`- /work/in/${name}: ${say(typeof text === 'string' ? text : (text[c.role] ?? text.default))}`);
     }
     if (c.secrets?.length) lines.push(`- ${say(this.inputs.secrets)}`);
+    if (c.mcp?.length) lines.push(`- ${say(this.inputs.mcp)}`);
     return `Input:\n${lines.join('\n')}`;
   }
 }
@@ -128,6 +130,7 @@ function parseInputs(f: PromptFile): InputsFile & { file: PromptFile } {
     for (const t of typeof text === 'string' ? [text] : Object.values(text)) checkTemplate(`inputs: ${name}`, t ?? '');
   }
   checkTemplate('inputs: secrets', r.data.secrets);
+  checkTemplate('inputs: mcp', r.data.mcp);
   return { ...r.data, file: f };
 }
 
