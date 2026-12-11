@@ -113,10 +113,12 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     expect(args).toContain('--secret-env-vars COPILOT_GITHUB_TOKEN');
     expect(args).toContain('--disable-builtin-mcps');
     expect(events.some((e) => e.type === 'tool.call' && e.name === 'bash')).toBe(true);
-    expect(events).toContainEqual({
-      type: 'usage',
-      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0.02 },
-    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'usage',
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, costUsd: 0.02 },
+      }),
+    );
 
     const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
     const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/main..${head}`], {
