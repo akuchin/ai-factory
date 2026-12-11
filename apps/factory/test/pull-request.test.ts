@@ -488,6 +488,51 @@ describe('a lead PR in a with repository', () => {
     expect(calls.requestReviewers.map((c) => [repoOfCall(c), c[1]])).toEqual([['test/extra', 7]]);
   });
 
+  it('a PR round answers the review of a with PR in that PR and keeps the round comment on the lead PR', async () => {
+    const { e, calls } = await setup(['test/extra'], { created: false });
+    await changed(e, 'test/extra');
+    e.specs.push({ version: 1, content: '# Spec', mermaidErrors: [] });
+    await e.activities.commitSpec({ taskId: 1, version: 1 });
+    const target = { prRepo: 'test/extra', prNumber: 41 };
+    e.prReviews.push({
+      id: 50,
+      prRound: 1,
+      author: 'alice',
+      body: 'Please fix',
+      url: null,
+      submittedAt: null,
+      kind: null,
+      kindReason: null,
+      reply: null,
+      ...target,
+      comments: [
+        {
+          id: 101,
+          path: 'extra/a.ts',
+          line: 1,
+          author: 'alice',
+          body: 'x',
+          earlier: false,
+          reply: 'Done.',
+          repliedAt: null,
+          kind: null,
+          kindReason: null,
+          ...target,
+        },
+      ],
+    });
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [], prRound: 1 });
+    const repoOfCall = (c: unknown[]) => (c[0] as { repo: string }).repo;
+    const lead = e.prs.at(-1);
+    expect(lead).toMatchObject({ prRepo: null });
+    expect(calls.replyToReviewComment.map((c) => [repoOfCall(c), c[1], c[2]])).toEqual([['test/extra', 41, 101]]);
+    expect(calls.comment.map((c) => [repoOfCall(c), c[1]])).toEqual([
+      [MAIN, lead?.number],
+      ['test/extra', 41],
+    ]);
+    expect(calls.requestReviewers.map((c) => [repoOfCall(c), c[1], c[2]])).toEqual([['test/extra', 41, ['alice']]]);
+  });
+
   it('R13: mergeStory checks a with lead PR one time and does not check the main repository', async () => {
     const { e, calls } = await setup(['test/extra']);
     await changed(e, 'test/extra');

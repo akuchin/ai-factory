@@ -6,9 +6,10 @@ interface TriageMark {
 }
 
 export interface PrReviewInput {
-  reviews: ({ id: number; author: string; body: string } & TriageMark)[];
+  reviews: ({ id: number; author: string; body: string; repo?: string } & TriageMark)[];
   comments: ({
     id: number;
+    repo?: string;
     path: string | null;
     line: number | null;
     author: string;
@@ -38,7 +39,17 @@ export interface TriageResult {
   threads: { id: number; kind: TriageKind; reason: string; reply: string | null }[];
 }
 
+export interface PrTarget {
+  prRepo: string | null;
+  prNumber: number | null;
+}
+
+export interface PrRef {
+  prRepo?: string;
+  prNumber?: number;
+}
+
 export interface NewPrRound {
-  reviews: (PrReviewInput['reviews'][number] & { url: string | null; submittedAt: Date | null })[];
-  comments: (PrReviewInput['comments'][number] & { reviewId: number | null })[];
+  reviews: (PrReviewInput['reviews'][number] & { url: string | null; submittedAt: Date | null } & PrRef)[];
+  comments: (PrReviewInput['comments'][number] & { reviewId: number | null } & PrRef)[];
 }

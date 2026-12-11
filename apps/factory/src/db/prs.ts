@@ -11,7 +11,7 @@ import {
   type TaskState,
 } from '@ai-factory/shared';
 import type { FollowedPr } from '../domain/task';
-import type { NewPrRound, PrReviewInput, PrRoundSync, TriageResult } from '../domain/pr';
+import type { NewPrRound, PrReviewInput, PrRoundSync, PrTarget, TriageResult } from '../domain/pr';
 import { iso } from '../util';
 import { transaction } from './sql';
 import type { Changes } from './changes';
@@ -83,8 +83,14 @@ export class PrRepository {
       pr_review_id: number | null;
       pr_conflict_base: string | null;
       base_branch: string | null;
+      other_prs: { repo: string; number: number }[];
     }>(
-      `select id, pr_number, pr_repo, state, workflow_id, pr_review_id, pr_conflict_base, base_branch from tasks
+      `select id, pr_number, pr_repo, state, workflow_id, pr_review_id, pr_conflict_base, base_branch,
+         coalesce((select jsonb_agg(jsonb_build_object('repo', r.repo, 'number', r.pr_number) order by r.repo)
+           from task_repos r
+           where r.task_id = tasks.id and r.pr_number is not null and r.repo <> coalesce(tasks.pr_repo, tasks.repo)),
+           '[]'::jsonb) as other_prs
+       from tasks
        where repo = $1 and state = any($2)
          and (pr_closed_at is null
            or (state = 'pr_closed'
@@ -101,6 +107,7 @@ export class PrRepository {
       prReviewId: r.pr_review_id,
       prConflictBase: r.pr_conflict_base,
       baseBranch: r.base_branch,
+      otherPrs: r.other_prs,
     }));
   }
 
@@ -144,16 +151,29 @@ export class PrRepository {
     await transaction(this.pool, async (client) => {
       for (const r of input.reviews) {
         await client.query(
-          `insert into pr_reviews (task_id, id, pr_round, author, body, url, submitted_at)
-           values ($1, $2, $3, $4, $5, $6, $7) on conflict (task_id, id) do nothing`,
-          [taskId, r.id, prRound, r.author, r.body, r.url, r.submittedAt],
+          `insert into pr_reviews (task_id, id, pr_round, author, body, url, submitted_at, pr_repo, pr_number)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (task_id, id) do nothing`,
+          [taskId, r.id, prRound, r.author, r.body, r.url, r.submittedAt, r.prRepo ?? null, r.prNumber ?? null],
         );
       }
       for (const c of input.comments) {
         await client.query(
-          `insert into pr_review_comments (task_id, pr_round, id, review_id, path, line, author, body, earlier)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (task_id, pr_round, id) do nothing`,
-          [taskId, prRound, c.id, c.reviewId, c.path, c.line, c.author, c.body, c.earlier],
+          `insert into pr_review_comments
+             (task_id, pr_round, id, review_id, path, line, author, body, earlier, pr_repo, pr_number)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (task_id, pr_round, id) do nothing`,
+          [
+            taskId,
+            prRound,
+            c.id,
+            c.reviewId,
+            c.path,
+            c.line,
+            c.author,
+            c.body,
+            c.earlier,
+            c.prRepo ?? null,
+            c.prNumber ?? null,
+          ],
         );
       }
       await client.query(
@@ -176,12 +196,17 @@ export class PrRepository {
       ...rest,
       ...(kind ? { kind, reason: kind_reason ?? '' } : {}),
     });
-    const reviews = await this.pool.query<{ id: number; author: string; body: string } & Mark>(
-      'select id, author, body, kind, kind_reason from pr_reviews where task_id = $1 and pr_round = $2 order by id',
+    type Repo = { repo: string | null };
+    const withRepo = <T extends Repo>({ repo, ...rest }: T) => ({ ...rest, ...(repo ? { repo } : {}) });
+    const reviews = await this.pool.query<{ id: number; author: string; body: string } & Mark & Repo>(
+      `select id, author, body, kind, kind_reason, pr_repo as repo from pr_reviews
+       where task_id = $1 and pr_round = $2 order by id`,
       [taskId, prRound],
     );
-    const comments = await this.pool.query<Omit<PrReviewInput['comments'][number], 'kind' | 'reason'> & Mark>(
-      `select id, path, line, author, body, earlier, kind, kind_reason from pr_review_comments
+    const comments = await this.pool.query<
+      Omit<PrReviewInput['comments'][number], 'kind' | 'reason' | 'repo'> & Mark & Repo
+    >(
+      `select id, path, line, author, body, earlier, kind, kind_reason, pr_repo as repo from pr_review_comments
        where task_id = $1 and pr_round = $2 order by earlier, id`,
       [taskId, prRound],
     );
@@ -190,7 +215,11 @@ export class PrRepository {
       [taskId, prRound],
     );
     const sync = round.rows[0]?.sync;
-    return { reviews: reviews.rows.map(mark), comments: comments.rows.map(mark), ...(sync ? { sync } : {}) };
+    return {
+      reviews: reviews.rows.map((r) => withRepo(mark(r))),
+      comments: comments.rows.map((c) => withRepo(mark(c))),
+      ...(sync ? { sync } : {}),
+    };
   }
 
   async setPrRoundSync(taskId: number, prRound: number, sync: PrRoundSync): Promise<void> {
@@ -259,10 +288,22 @@ export class PrRepository {
     if (replies.size) await this.changes.notify('tasks');
   }
 
-  async unpostedPrReplies(taskId: number, prRound: number): Promise<{ id: number; reply: string | null }[]> {
-    const { rows } = await this.pool.query<{ id: number; reply: string | null }>(
-      `select id, reply from pr_review_comments
+  async unpostedPrReplies(
+    taskId: number,
+    prRound: number,
+  ): Promise<({ id: number; reply: string | null } & PrTarget)[]> {
+    const { rows } = await this.pool.query<{ id: number; reply: string | null } & PrTarget>(
+      `select id, reply, pr_repo as "prRepo", pr_number as "prNumber" from pr_review_comments
        where task_id = $1 and pr_round = $2 and replied_at is null order by id`,
+      [taskId, prRound],
+    );
+    return rows;
+  }
+
+  async prRoundReviewers(taskId: number, prRound: number): Promise<({ author: string } & PrTarget)[]> {
+    const { rows } = await this.pool.query<{ author: string } & PrTarget>(
+      `select author, pr_repo as "prRepo", pr_number as "prNumber" from pr_reviews
+       where task_id = $1 and pr_round = $2 order by id`,
       [taskId, prRound],
     );
     return rows;

@@ -1,7 +1,7 @@
 import { type PrRouteOverride, routeOverride } from '@ai-factory/shared';
 import type { PrReviewInput, PrRoundSync, PrTestCase } from '../domain/pr';
 import { log } from '../util';
-import { type Deps, leadRepoOf, requireTask } from './deps';
+import { type Deps, leadSettings, repoOf, requireTask } from './deps';
 import type { SyncTaskResult } from './sync';
 
 export const UNKNOWN_AUTHOR = 'unknown';
@@ -12,12 +12,27 @@ export function prTestCases(input: PrReviewInput): PrTestCase[] {
   );
 }
 
+export function checkoutPath(
+  main: ReturnType<typeof repoOf>,
+  prRepo: string | undefined,
+  path: string | null,
+): string | null {
+  const dir = main.with.find((w) => w.repo === prRepo)?.path;
+  return dir && path !== null ? `${dir}/${path}` : path;
+}
+
 export async function startPrRound(
   { config, store, pullRequests }: Deps,
   input: { taskId: number; prRound: number; reviewIds: number[] },
 ): Promise<{ reviewers: string[]; comments: number; override: PrRouteOverride | null; conflictMark: boolean }> {
   const task = await requireTask(store, input.taskId);
-  const round = await pullRequests.round(leadRepoOf(config, task), task, input.reviewIds);
+  const main = repoOf(config, task.repo);
+  const lead = leadSettings(main, task.prRepo);
+  const others = task.withPrs
+    .filter((p) => p.repo !== lead.repo)
+    .map((p) => ({ repo: leadSettings(main, p.repo), number: p.number }));
+  const round = await pullRequests.round(lead, task, input.reviewIds, others);
+  round.comments = round.comments.map((c) => ({ ...c, path: checkoutPath(main, c.prRepo, c.path) }));
   const known = new Set(round.reviews.map((r) => r.id));
   for (const id of input.reviewIds) {
     if (!known.has(id)) round.reviews.push({ id, author: UNKNOWN_AUTHOR, body: '', url: null, submittedAt: null });

@@ -277,6 +277,7 @@ describe('Store public methods', () => {
     'unpostedPrReplies',
     'markPrReplied',
     'listPrReviews',
+    'prRoundReviewers',
     'setPrEnd',
     'flowFacts',
     'syncRunners',

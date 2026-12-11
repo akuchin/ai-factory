@@ -243,7 +243,7 @@ Your role: developer.
 Input:
 - /work/in/issue.md: the issue text and its comments.
 - /work/in/spec.md: the approved spec.
-- /work/in/pr-review.json: the "Request changes" review of the PR: the review texts ("reviews") and the review threads ("comments"). Each thread has an id, the file and the line, the author, the text, and "earlier". After the triage, each remark also has a "kind" and a "reason".
+- /work/in/pr-review.json: the "Request changes" review of the PR: the review texts ("reviews") and the review threads ("comments"). Each thread has an id, the file and the line, the author, the text, and "earlier". "repo" is the repository of the PR of the review or the thread. The file of a thread in another repository of the task starts with the folder of its checkout. After the triage, each remark also has a "kind" and a "reason".
 
 You are on the branch factory/7-add-login. The base branch is origin/main.
 - Commit your work on the branch with clear commit messages. Do not change the Git author. Do not add a Co-Authored-By line.
@@ -570,7 +570,7 @@ Your role: spec writer.
 Input:
 - /work/in/issue.md: the issue text and its comments.
 - /work/in/spec.md: the last spec version.
-- /work/in/pr-review.json: the "Request changes" review of the PR: the review texts ("reviews") and the review threads ("comments"). Each thread has an id, the file and the line, the author, the text, and "earlier". After the triage, each remark also has a "kind" and a "reason".
+- /work/in/pr-review.json: the "Request changes" review of the PR: the review texts ("reviews") and the review threads ("comments"). Each thread has an id, the file and the line, the author, the text, and "earlier". "repo" is the repository of the PR of the review or the thread. The file of a thread in another repository of the task starts with the folder of its checkout. After the triage, each remark also has a "kind" and a "reason".
 
 Output:
 - /work/out/spec.md: the full spec in Markdown. You can add Mermaid diagrams in \`\`\`mermaid blocks.
@@ -813,7 +813,7 @@ Input:
 - /work/in/issue.md: the issue text and its comments.
 - /work/in/spec.md: the approved spec.
 - /work/in/notes.md: the notes of the earlier runs of this task.
-- /work/in/pr-review.json: the "Request changes" review of the PR: the review texts ("reviews") and the review threads ("comments"). Each review and each thread has an id. Each thread has the file and the line, the author, the text, and "earlier".
+- /work/in/pr-review.json: the "Request changes" review of the PR: the review texts ("reviews") and the review threads ("comments"). Each review and each thread has an id and "repo", the repository of its PR. Each thread has the file and the line, the author, the text, and "earlier". The file of a thread in another repository of the task starts with the folder of its checkout.
 
 You are on the branch factory/7-add-login. See the change of the PR with: git diff origin/main...HEAD
 - Do not change the code. Do not commit.

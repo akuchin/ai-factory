@@ -109,4 +109,5 @@ export interface FollowedPr {
   prReviewId: number | null;
   prConflictBase: string | null;
   baseBranch: string | null;
+  otherPrs: { repo: string; number: number }[];
 }

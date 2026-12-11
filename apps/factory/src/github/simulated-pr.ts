@@ -1,7 +1,7 @@
 import type { NewPrRound } from '../domain/pr';
 import type { FollowedPr, Task } from '../domain/task';
 import type { Store } from '../db/store';
-import type { RepoSettings } from './github';
+import type { PrReview, RepoSettings } from './github';
 import { TRUSTED_ASSOCIATIONS } from './github';
 import type { PullRequestSource } from './pr-source';
 import { parseSimScript, simOutcome } from '../agent/sim-script';
@@ -82,6 +82,10 @@ export class SimulatedPullRequestSource implements PullRequestSource {
           submittedAt: null,
         })),
     };
+  }
+
+  async reviews(): Promise<PrReview[]> {
+    return [];
   }
 
   async round(_repo: RepoSettings, task: Task): Promise<NewPrRound> {

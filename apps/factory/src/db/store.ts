@@ -139,6 +139,7 @@ export class Store {
   unpostedPrReplies: PrRepository['unpostedPrReplies'] = (...a) => this.prs.unpostedPrReplies(...a);
   markPrReplied: PrRepository['markPrReplied'] = (...a) => this.prs.markPrReplied(...a);
   listPrReviews: PrRepository['listPrReviews'] = (...a) => this.prs.listPrReviews(...a);
+  prRoundReviewers: PrRepository['prRoundReviewers'] = (...a) => this.prs.prRoundReviewers(...a);
   setPrEnd: PrRepository['setPrEnd'] = (...a) => this.prs.setPrEnd(...a);
 
   flowFacts: ReportRepository['flowFacts'] = (...a) => this.reports.flowFacts(...a);
