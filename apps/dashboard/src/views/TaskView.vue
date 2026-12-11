@@ -139,7 +139,7 @@ const activeStories = computed(() =>
     (s) => !s.skipped && !!s.state && !TASK_STATE_INFO[s.state].final,
   ),
 );
-const activeRun = computed(() => task.value?.runs.find((r) => r.state === 'running') ?? null);
+const activeRun = computed(() => task.value?.runs.find((r) => r.state === 'running' || r.state === 'detached') ?? null);
 const workMs = computed(() => (task.value ? taskWorkMs(task.value, now.value) : 0));
 const totalCost = computed(() => {
   const t = task.value;

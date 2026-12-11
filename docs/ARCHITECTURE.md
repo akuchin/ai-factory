@@ -110,7 +110,7 @@ flowchart TB
 
 | Part | Job |
 |---|---|
-| `main.ts` | Reads `factory.yaml`, runs the database migrations, and starts the other parts in order. The files in `startup/` do the steps: `runners.ts` (runners, power providers, VM state, `RunnerPool`), `cleanup.ts` (marks old runs as interrupted, removes orphan containers), `worker.ts` (Temporal connections and the worker), and `listeners.ts` (config reload listeners and the runner touch timer). |
+| `main.ts` | Reads `factory.yaml`, runs the database migrations, and starts the other parts in order. The files in `startup/` do the steps: `runners.ts` (runners, power providers, VM state, `RunnerPool`), `cleanup.ts` (marks runs in progress as detached, removes orphan containers, and removes the containers that no step took after `reconnectSeconds`), `worker.ts` (Temporal connections and the worker), and `listeners.ts` (config reload listeners and the runner touch timer). |
 | `Poller` | Reads the labeled issues each 30 seconds. It creates a task and starts one workflow for each new issue. |
 | `RepoChecker` | Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A call during a running check gets that check. |
 | HTTP server | `http/server.ts` sets up Fastify and the login hooks. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
@@ -371,8 +371,10 @@ The `factory-data` volume contains the mirrors in `repos/` and the run logs in `
 ## Recovery after a restart
 
 - Temporal keeps the history of each workflow. After a restart, the workflow continues from the last completed activity.
-- At the start, the factory marks all runs with the state `running` as `interrupted`. Then it removes the orphan containers on each runner.
-- Temporal sees the missing heartbeat of an interrupted run after 15 seconds. It then starts the activity again.
+- The agent process runs detached in its container and writes to files in `/work/run/`, so it continues when the factory stops.
+- At the start, the factory marks all runs with the state `running` as `detached`. Then it removes the orphan containers on each runner, but not the containers of detached runs.
+- Temporal sees the missing heartbeat after 15 seconds. It then starts the activity again. The new attempt connects again to the detached run, reads the output file from line 1, and continues the run. If the container is missing, it starts a new run.
+- After `reconnectSeconds`, the factory removes the containers of the runs that no step took, and marks these runs `interrupted`.
 
 ## Replay test of the workflows
 

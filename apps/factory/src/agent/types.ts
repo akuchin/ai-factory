@@ -102,6 +102,7 @@ export interface AgentContext {
   workspace: Workspace;
   emit: Emit;
   signal: AbortSignal;
+  reconnect?: boolean;
 }
 
 export interface AgentResult {

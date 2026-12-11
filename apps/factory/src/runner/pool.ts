@@ -64,6 +64,7 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 export class RunnerPool {
   private readonly busy = new Map<string, number>();
+  private readonly held = new Map<string, string>();
   private readonly power = new Map<string, PowerEntry>();
   private readonly waiters = new Set<Waiter>();
   private readonly failures = new Map<string, Failure>();
@@ -112,6 +113,16 @@ export class RunnerPool {
     this.options.onPowerChange?.(name, state, this.now());
   }
 
+  hold(runId: string, runnerName: string): void {
+    this.held.set(runId, runnerName);
+    this.refreshIdle();
+  }
+
+  unhold(runId: string): void {
+    this.held.delete(runId);
+    this.refreshIdle();
+  }
+
   private incoming(r: Runner): boolean {
     const p = this.power.get(r.name);
     return !!p && (p.bringUp !== null || p.state === 'starting');
@@ -125,7 +136,11 @@ export class RunnerPool {
     for (const r of this.runners) {
       const p = this.power.get(r.name);
       if (!p) continue;
-      const idle = p.state === 'ready' && this.count(r.name) === 0 && ![...this.waiters].some((w) => w.accepts(r));
+      const idle =
+        p.state === 'ready' &&
+        this.count(r.name) === 0 &&
+        ![...this.held.values()].includes(r.name) &&
+        ![...this.waiters].some((w) => w.accepts(r));
       if (!idle && p.idleTimer) {
         clearTimeout(p.idleTimer);
         p.idleTimer = null;
@@ -229,6 +244,7 @@ export class RunnerPool {
     onWait: () => void,
     accepts: (r: Runner) => boolean = () => true,
     onNoMatch?: (noMatch: boolean) => void,
+    force = false,
   ): Promise<Lease> {
     let noMatch = false;
     const waiter: Waiter = { accepts };
@@ -247,7 +263,7 @@ export class RunnerPool {
           continue;
         }
         const runner = this.runners
-          .filter((r) => accepts(r) && this.isReady(r) && this.count(r.name) < r.slots)
+          .filter((r) => accepts(r) && this.isReady(r) && (force || this.count(r.name) < r.slots))
           .sort((a, b) => this.count(a.name) - this.count(b.name))[0];
         if (runner) return await this.lease(runner);
         this.failIfBroken(waiter);

@@ -24,6 +24,25 @@ export interface ExecOptions {
   signal: AbortSignal;
 }
 
+export interface DetachedOptions {
+  env?: Record<string, string>;
+  signal: AbortSignal;
+}
+
+export interface FollowOptions {
+  fromLine: number;
+  onStdout: (line: string, lineNumber: number) => void;
+  signal: AbortSignal;
+}
+
+export interface WorkspaceState {
+  workspace: Workspace | null;
+  started: boolean;
+  exited: boolean;
+}
+
+export const RUN_DIR = '/work/run';
+
 export interface RunnerHealth {
   ok: boolean;
   detail: string;
@@ -38,6 +57,9 @@ export interface Runner {
   start(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace>;
   copyIn(ws: Workspace, files: FileBundle, mode?: number): Promise<void>;
   exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }>;
+  execDetached(ws: Workspace, cmd: string[], opts: DetachedOptions): Promise<void>;
+  follow(ws: Workspace, opts: FollowOptions): Promise<{ exitCode: number }>;
+  inspect(runId: string): Promise<WorkspaceState>;
   copyOut(ws: Workspace, paths: string[]): Promise<FileBundle>;
   remove(ws: Workspace): Promise<void>;
   listOrphans(activeRunIds: Set<string>): Promise<Workspace[]>;

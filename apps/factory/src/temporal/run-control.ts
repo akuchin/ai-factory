@@ -24,13 +24,26 @@ export interface RunControl {
   stop(r: AbortReason): void;
   reason(): AbortReason | null;
   usage(): Usage;
+  line(): number;
   emit: Emit;
   stopTimeLimit(): void;
   dispose(): void;
 }
 
-export function startControl(ctx: Context, step: PipelineStep, events: RunEventLog, runId: string): RunControl {
+interface ResumeOptions {
+  startedAt: number;
+  loggedLine: number;
+}
+
+export function startControl(
+  ctx: Context,
+  step: PipelineStep,
+  events: RunEventLog,
+  runId: string,
+  resume?: ResumeOptions,
+): RunControl {
   const abort = new AbortController();
+  let line = resume?.loggedLine ?? 0;
   let reason: AbortReason | null = null;
   let usage: Usage = ZERO_USAGE;
   const stop = (r: AbortReason) => {
@@ -42,15 +55,19 @@ export function startControl(ctx: Context, step: PipelineStep, events: RunEventL
   ctx.cancellationSignal.addEventListener('abort', () =>
     stop(ctx.cancellationDetails?.cancelRequested ? 'stop' : 'shutdown'),
   );
-  const heartbeat = setInterval(() => ctx.heartbeat({ runId }), HEARTBEAT_INTERVAL_MS);
-  const timeLimit = setTimeout(() => stop('time_limit'), step.maxSeconds * 1000);
+  const heartbeat = setInterval(() => ctx.heartbeat({ runId, line }), HEARTBEAT_INTERVAL_MS);
+  const spent = resume ? Date.now() - resume.startedAt : 0;
+  const timeLimit = setTimeout(() => stop('time_limit'), Math.max(0, step.maxSeconds * 1000 - spent));
   return {
     signal: abort.signal,
     stop,
     reason: () => reason,
     usage: () => usage,
+    line: () => line,
     emit: (source, body) => {
-      events.emit(source, body);
+      const replayed = resume !== undefined && body.streamLine !== undefined && body.streamLine <= resume.loggedLine;
+      if (body.streamLine !== undefined) line = Math.max(line, body.streamLine);
+      if (!replayed) events.emit(source, body);
       if (body.type === 'usage') {
         usage = body.usage;
         if (body.usage.costUsd > step.maxCostUsd) stop('cost_limit');
@@ -132,6 +149,7 @@ export async function classifyAbort(
   thrown: unknown,
   result: AgentResult | null,
   finish: FinishRun,
+  detach: (() => Promise<void>) | null = null,
 ): Promise<{ done: StepResult } | { result: AgentResult }> {
   const d = decideAbort(control.reason(), thrown, result, step);
   const failed = (error: string): { done: StepResult } => ({
@@ -142,7 +160,8 @@ export async function classifyAbort(
       await finish('cancelled', 'cancelled', { error: 'Stopped by a person.' });
       throw new CancelledFailure('Stopped by a person.');
     case 'shutdown':
-      await finish('interrupted', 'interrupted', { error: STOPPED_RUN_ERROR });
+      if (detach) await detach();
+      else await finish('interrupted', 'interrupted', { error: STOPPED_RUN_ERROR });
       throw ApplicationFailure.retryable('The worker stopped during the run.', 'WorkerShutdown');
     case 'limit':
     case 'secret':
