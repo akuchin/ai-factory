@@ -42,6 +42,7 @@ describe('OpenCodeAgent', () => {
   it('gives the command with a model', () => {
     expect(agent.cmd('anthropic/claude-opus-5-5')).toEqual([
       'env',
+      'OPENCODE_DISABLE_PROJECT_CONFIG=1',
       'OPENCODE_CONFIG_CONTENT={"autoupdate":false,"share":"disabled"}',
       'opencode',
       'run',

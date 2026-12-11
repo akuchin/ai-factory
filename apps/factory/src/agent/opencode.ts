@@ -1,4 +1,5 @@
 import { ContainerAgent } from './container-agent';
+import { opencodeMcpContent } from './mcp-config';
 import { setCredentials } from './first-credential';
 import { OpenCodeStreamParser } from './opencode-stream';
 import type { AgentInput, AgentStream } from './types';
@@ -13,8 +14,12 @@ export class OpenCodeAgent extends ContainerAgent {
     return setCredentials(this.settings.credentialEnv, this.env, this.label);
   }
 
-  protected command(_input: AgentInput, model: string | null): string[] {
-    const args = ['env', `OPENCODE_CONFIG_CONTENT=${OPENCODE_CONFIG}`, 'opencode', 'run'];
+  protected command(input: AgentInput, model: string | null): string[] {
+    const content = JSON.stringify({
+      ...JSON.parse(OPENCODE_CONFIG),
+      ...opencodeMcpContent(input.mcp?.servers ?? []),
+    });
+    const args = ['env', 'OPENCODE_DISABLE_PROJECT_CONFIG=1', `OPENCODE_CONFIG_CONTENT=${content}`, 'opencode', 'run'];
     args.push('--format', 'json', '--auto', '--pure');
     if (model) args.push('--model', model);
     return args;
