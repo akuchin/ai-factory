@@ -11,6 +11,7 @@ import {
   type PrReviewDto,
   type PrRoundDto,
   type PrRoute,
+  type RunDto,
   type RunState,
   type TaskRepoDto,
   ZERO_USAGE,
@@ -60,6 +61,9 @@ export interface RecordedRun {
   error?: string;
   findings: unknown[];
   usage?: unknown;
+  runner?: string;
+  attempt?: number;
+  startedAt?: string;
 }
 
 export type Script = (input: AgentInput, ctx: AgentContext) => Promise<Partial<AgentResult>> | Partial<AgentResult>;
@@ -148,6 +152,18 @@ export class GitEditAgent implements Agent {
 
 export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
   return Object.defineProperty(new SimulatedRunner(name, 'local', 2), 'type', { value: 'docker' });
+}
+
+function runDto(r: RecordedRun): RunDto {
+  return {
+    id: r.id,
+    taskId: 1,
+    step: r.step,
+    state: r.state as RunState,
+    runner: r.runner ?? null,
+    attempt: r.attempt ?? 1,
+    startedAt: r.startedAt ?? new Date().toISOString(),
+  } as RunDto;
 }
 
 function memoryStore(
@@ -261,14 +277,46 @@ function memoryStore(
     setTaskPr: async (_id, number, url, prRepo = null) => void prs.push({ number, url, prRepo }),
     setStatusLabel: async (_id, label) => void statusLabels.push(label),
     setTaskRepoPr: async (_id, repo, number, url) => void repoPrs.push({ repo, number, url }),
-    markInterrupted: async () => [],
+    markInterrupted: async (_id, step) => {
+      for (const r of runs)
+        if (r.step === step && (r.state === 'running' || r.state === 'detached')) r.state = 'interrupted';
+      return [];
+    },
+    detachRun: async (id) => {
+      const r = runs.find((x) => x.id === id);
+      if (r?.state === 'running') r.state = 'detached';
+    },
+    claimDetached: async (id) => {
+      const r = runs.find((x) => x.id === id);
+      if (r && (r.state === 'running' || r.state === 'detached')) r.state = 'running';
+      return !!r && r.state === 'running';
+    },
+    findReconnectRun: async (_id, step) => {
+      const r = runs.findLast((x) => x.step === step && (x.state === 'running' || x.state === 'detached') && x.runner);
+      return r ? runDto(r) : null;
+    },
+    getRun: async (id) => {
+      const r = runs.find((x) => x.id === id);
+      return r ? { ...runDto(r), logPath: '' } : null;
+    },
     previousOutcomes: async (_id, step) => runs.filter((r) => r.step === step).map((r) => r.state as RunState),
-    startRun: async (r) => void runs.push({ id: r.id, step: r.step, state: 'running', findings: [] }),
+    startRun: async (r) =>
+      void runs.push({
+        id: r.id,
+        step: r.step,
+        state: 'running',
+        findings: [],
+        attempt: r.attempt,
+        startedAt: new Date().toISOString(),
+      }),
     finishRun: async (id, f) => {
       const r = runs.find((x) => x.id === id);
       if (r && r.state === 'running') Object.assign(r, f);
     },
-    setRunRunner: async () => undefined,
+    setRunRunner: async (id, runner) => {
+      const r = runs.find((x) => x.id === id);
+      if (r) r.runner = runner;
+    },
     setRunWaitingFor: async (_id, text) => void waitingFor.push(text),
     latestCheckpoint: async () => null,
     listSpecVersions: async () => specs.map((s) => specVersionRow(s)),

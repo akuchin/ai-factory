@@ -83,7 +83,11 @@ export class Store {
   setBaseBranch: StoryRepository['setBaseBranch'] = (...a) => this.stories.setBaseBranch(...a);
 
   markInterrupted: RunRepository['markInterrupted'] = (...a) => this.runs.markInterrupted(...a);
-  markAllInterrupted: RunRepository['markAllInterrupted'] = (...a) => this.runs.markAllInterrupted(...a);
+  markAllDetached: RunRepository['markAllDetached'] = (...a) => this.runs.markAllDetached(...a);
+  detachRun: RunRepository['detachRun'] = (...a) => this.runs.detachRun(...a);
+  claimDetached: RunRepository['claimDetached'] = (...a) => this.runs.claimDetached(...a);
+  findReconnectRun: RunRepository['findReconnectRun'] = (...a) => this.runs.findReconnectRun(...a);
+  expireDetached: RunRepository['expireDetached'] = (...a) => this.runs.expireDetached(...a);
   previousOutcomes: RunRepository['previousOutcomes'] = (...a) => this.runs.previousOutcomes(...a);
   startRun: RunRepository['startRun'] = (...a) => this.runs.startRun(...a);
   setRunRunner: RunRepository['setRunRunner'] = (...a) => this.runs.setRunRunner(...a);

@@ -233,6 +233,11 @@ export const FileSchema = z.object({
     .int()
     .min(5)
     .describe('The seconds between two reads of factory.yaml. A new version of the file applies as a reload.'),
+  reconnectSeconds: z
+    .number()
+    .int()
+    .min(0)
+    .describe('The seconds after the start in which a step can connect again to an agent run that the restart kept.'),
   reports: z
     .object({ defaultFrom: z.string().min(1) })
     .strict()

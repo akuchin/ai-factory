@@ -1,6 +1,17 @@
 import { dirname, posix } from 'node:path';
 import type { Emit } from '@ai-factory/shared';
-import type { ExecOptions, FileBundle, Runner, RunnerHealth, Workspace, WorkspaceSpec } from './types';
+import {
+  type DetachedOptions,
+  type ExecOptions,
+  type FileBundle,
+  type FollowOptions,
+  RUN_DIR,
+  type Runner,
+  type RunnerHealth,
+  type Workspace,
+  type WorkspaceSpec,
+  type WorkspaceState,
+} from './types';
 import { packTar, unpackTar } from './tar';
 import { runProcess } from '../process';
 import { AbortError, abortableSleep, errorMessage } from '../util';
@@ -13,6 +24,9 @@ const DIND_IMAGE = 'docker:29.9.2-dind';
 const DIND_ALIAS = 'docker';
 const DIND_READY_SECONDS = 60;
 const STDERR_LIMIT = 64_000;
+const FOLLOW_IDLE_LIMIT = 10;
+
+const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 interface DockerCall {
   input?: Uint8Array;
@@ -238,6 +252,84 @@ export class DockerRunner implements Runner {
     } finally {
       opts.signal.removeEventListener('abort', onAbort);
     }
+  }
+
+  async execDetached(ws: Workspace, cmd: string[], opts: DetachedOptions): Promise<void> {
+    if (opts.signal.aborted) throw new AbortError();
+    const script = [
+      `mkdir -p ${RUN_DIR}`,
+      `echo $$ > ${RUN_DIR}/pid`,
+      `${cmd.map(quote).join(' ')} > ${RUN_DIR}/stream.jsonl 2> ${RUN_DIR}/stderr.log`,
+      `echo $? > ${RUN_DIR}/exit.tmp`,
+      `mv ${RUN_DIR}/exit.tmp ${RUN_DIR}/exit`,
+    ].join('; ');
+    const args = ['exec', '--detach', '--workdir', WORK_DIR];
+    for (const key of Object.keys(opts.env ?? {})) args.push('--env', key);
+    args.push(ws.id, 'sh', '-c', script);
+    await this.must(args, { env: opts.env, signal: opts.signal });
+  }
+
+  private async tailLines(ws: Workspace, from: number, follow: boolean, o: FollowOptions): Promise<number> {
+    let next = from;
+    const waitForPid = `while [ ! -s ${RUN_DIR}/pid ]; do sleep 0.2; done`;
+    const tail = follow
+      ? `${waitForPid}; exec tail -n +${from} -F --pid=$(cat ${RUN_DIR}/pid) ${RUN_DIR}/stream.jsonl`
+      : `[ -e ${RUN_DIR}/stream.jsonl ] && exec tail -n +${from} ${RUN_DIR}/stream.jsonl; exit 0`;
+    await this.call(['exec', ws.id, 'sh', '-c', tail], {
+      signal: o.signal,
+      onStdout: (line) => o.onStdout(line, next++),
+      onStderr: () => undefined,
+    });
+    return next;
+  }
+
+  async follow(ws: Workspace, opts: FollowOptions): Promise<{ exitCode: number }> {
+    let next = opts.fromLine;
+    let idle = 0;
+    for (;;) {
+      if (opts.signal.aborted) throw new AbortError();
+      const before = next;
+      next = await this.tailLines(ws, next, true, { ...opts, fromLine: next });
+      next = await this.tailLines(ws, next, false, { ...opts, fromLine: next });
+      const exit = await this.call(['exec', ws.id, 'cat', `${RUN_DIR}/exit`], { signal: opts.signal });
+      if (exit.exitCode === 0) return { exitCode: Number(dec.decode(exit.stdout).trim()) };
+      idle = next === before ? idle + 1 : 0;
+      if (idle >= FOLLOW_IDLE_LIMIT)
+        throw new Error(`The agent process of ${ws.id} gave no exit code and no output: ${exit.stderr.trim()}`);
+      await abortableSleep(1000, opts.signal);
+    }
+  }
+
+  async inspect(runId: string): Promise<WorkspaceState> {
+    const out = dec.decode(
+      (
+        await this.must([
+          'ps',
+          '--all',
+          '--filter',
+          `label=${LABEL}=${runId}`,
+          '--format',
+          '{{.ID}}\t{{.Names}}\t{{.State}}',
+        ])
+      ).stdout,
+    );
+    const row = out
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => l.split('\t') as [string, string, string])
+      .find(([, name]) => !name.endsWith('-docker'));
+    if (!row) return { workspace: null, started: false, exited: false };
+    const workspace = { id: row[0], runner: this.name, runId };
+    if (row[2] !== 'running') return { workspace, started: false, exited: false };
+    const probe = await this.call([
+      'exec',
+      row[0],
+      'sh',
+      '-c',
+      `[ -e ${RUN_DIR}/stream.jsonl ] && echo started; [ -e ${RUN_DIR}/exit ] && echo exited; exit 0`,
+    ]);
+    const words = dec.decode(probe.stdout).split(/\s+/);
+    return { workspace, started: words.includes('started'), exited: words.includes('exited') };
   }
 
   async copyOut(ws: Workspace, paths: string[]): Promise<FileBundle> {

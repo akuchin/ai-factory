@@ -29,6 +29,8 @@ AI Factory starts coding agents with the permissions of a person. Read these poi
 - **A release is a tag `v<version>`** (`.github/workflows/release.yml`). Each person who can push a tag or make a GitHub Release can start it. It releases only a commit of `master` with a green CI run: it uses the images `sha-<commit>` that only such a commit has, and builds no image. It adds a version tag to the images with `GITHUB_TOKEN` and publishes `@kuca.dev/ai-factory-mcp` to npmjs.com. The workflow has no npm token: npmjs.com accepts its short-lived OIDC token through trusted publishing, and the package has provenance. A task of the factory cannot change the workflows. See "Releases" in `docs/DECISIONS.md`.
 - **CodeQL scans the code** on each pull request and each push to `master` (`.github/workflows/codeql.yml`). It does not scan `docs/site/public/arch` (generated diagrams) and `**/test/**`. The list of these paths is in the workflow, so a task of the factory cannot change it. See "CodeQL scan" in `docs/DECISIONS.md`.
 
+- **The agent output stays in `/work/run/` of the workspace until the removal.** The agent process writes its stdout and stderr to files in its container, so the factory can read them again after a restart. The files hold the same text as the run log (before the redaction of tokens). A restart of the factory keeps the container, and the agent process in it, for `reconnectSeconds` (default 120 s). The factory then removes the containers that no step took. The container has the same secrets and the same permissions during this time.
+
 ## Known gaps
 
 - With no login, the dashboard does not check the `Origin` and `Host` headers. A web page in the browser of the operator can send requests to the dashboard on `localhost`.

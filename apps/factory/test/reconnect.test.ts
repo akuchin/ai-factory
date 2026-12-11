@@ -1,0 +1,280 @@
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MockActivityEnvironment } from '@temporalio/testing';
+import { ActivityCancellationDetails, CancelledFailure } from '@temporalio/common';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ZERO_USAGE } from '@ai-factory/shared';
+import { DockerRunner } from '../src/runner/docker';
+import { RunnerPool } from '../src/runner/pool';
+import { SimulatedRunner } from '../src/runner/simulated';
+import type { Workspace } from '../src/runner/types';
+import { expireDetachedRuns, markDetachedRuns, removeOrphanWorkspaces } from '../src/startup/cleanup';
+import { Redactor } from '../src/events/log';
+import type { Store } from '../src/db/store';
+import { activityEnv, ScriptedAgent } from './helpers/activities-env';
+
+const ac = () => new AbortController().signal;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const LINES = ['cost:1', 'text:a', 'cost:2', 'text:b', 'cost:4', 'text:c'];
+
+const slowRunner = (name = 'sim', slots = 2) =>
+  new SimulatedRunner(name, 'local', slots, () => ({ stdout: LINES, exitCode: 0, durationMs: 600 }));
+
+async function start(runner: SimulatedRunner, runId: string): Promise<Workspace> {
+  const w = await runner.start({ taskId: 1, runId, image: 'x', env: {} }, () => {});
+  await runner.execDetached(w, ['agent'], { signal: ac() });
+  return w;
+}
+
+describe('SimulatedRunner detached exec', () => {
+  it('R1-R3: follows from line N, and inspect tells the state before, during, and after the run', async () => {
+    const runner = slowRunner();
+    expect(await runner.inspect('r1')).toEqual({ workspace: null, started: false, exited: false });
+    const w = await runner.start({ taskId: 1, runId: 'r1', image: 'x', env: {} }, () => {});
+    expect(await runner.inspect('r1')).toMatchObject({ started: false, exited: false });
+    await runner.execDetached(w, ['agent'], { signal: ac() });
+    expect(await runner.inspect('r1')).toMatchObject({ started: true, exited: false });
+    const seen: [string, number][] = [];
+    const r = await runner.follow(w, { fromLine: 4, signal: ac(), onStdout: (l, n) => seen.push([l, n]) });
+    expect(r.exitCode).toBe(0);
+    expect(seen).toEqual([
+      ['text:b', 4],
+      ['cost:4', 5],
+      ['text:c', 6],
+    ]);
+    expect(await runner.inspect('r1')).toMatchObject({ started: true, exited: true });
+  });
+
+  it('R2: an abort of follow stops the reading and not the process', async () => {
+    const runner = slowRunner();
+    const w = await start(runner, 'r2');
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 50);
+    await expect(runner.follow(w, { fromLine: 1, signal: abort.signal, onStdout: () => {} })).rejects.toThrow();
+    const seen: number[] = [];
+    await runner.follow(w, { fromLine: 1, signal: ac(), onStdout: (_l, n) => seen.push(n) });
+    expect(seen).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe('DockerRunner detached exec', () => {
+  it('R1, R2: starts the command with --detach and follows the file with tail', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fake-docker-'));
+    writeFileSync(
+      join(dir, 'docker'),
+      '#!/bin/sh\necho "$*" >> "$(dirname "$0")/log"\ncase "$*" in *"cat /work/run/exit"*) echo 7;; esac\nexit 0\n',
+    );
+    chmodSync(join(dir, 'docker'), 0o755);
+    const runner = new DockerRunner('d', 'local', 1, { ...process.env, PATH: `${dir}:${process.env.PATH}` }, 'missing');
+    const w = { id: 'abc123', runner: 'd', runId: 'r' };
+    await runner.execDetached(w, ['sh', '-c', 'echo hi'], { signal: ac(), env: { KEY: 'v' } });
+    const r = await runner.follow(w, { fromLine: 3, signal: ac(), onStdout: () => {} });
+    expect(r.exitCode).toBe(7);
+    const log = readFileSync(join(dir, 'log'), 'utf8').trim().split('\n');
+    expect(log[0]).toMatch(/^exec --detach --workdir \/work --env KEY abc123 sh -c /);
+    expect(log[0]).toContain('/work/run/stream.jsonl');
+    expect(log[0]).toContain('mv /work/run/exit.tmp /work/run/exit');
+    expect(log[1]).toContain('tail -n +3 -F --pid=');
+    expect(log[2]).toContain('tail -n +3 /work/run/stream.jsonl');
+    expect(log[3]).toBe('exec abc123 cat /work/run/exit');
+  });
+});
+
+type Env = Awaited<ReturnType<typeof activityEnv>>;
+let current: Env | null = null;
+afterEach(() => {
+  current?.cleanup();
+  current = null;
+});
+
+const agentOf = (onLine?: (line: string, n: number) => void) =>
+  new ScriptedAgent(async (_i, ctx) => {
+    if (!ctx.reconnect) await ctx.runner.execDetached(ctx.workspace, ['agent'], { signal: ctx.signal });
+    let cost = 0;
+    const r = await ctx.runner.follow(ctx.workspace, {
+      fromLine: 1,
+      signal: ctx.signal,
+      onStdout: (line, n) => {
+        onLine?.(line, n);
+        if (line.startsWith('cost:')) {
+          cost = Number(line.slice(5));
+          ctx.emit('agent', { type: 'usage', usage: { ...ZERO_USAGE, costUsd: cost }, streamLine: n });
+        } else ctx.emit('agent', { type: 'message', role: 'assistant', text: line, streamLine: n });
+      },
+    });
+    return { usage: { ...ZERO_USAGE, costUsd: cost }, summary: `exit ${r.exitCode}` };
+  });
+
+async function setup(runner: SimulatedRunner, onLine?: (line: string, n: number) => void) {
+  const t = await activityEnv({ runner, agents: { scripted: agentOf(onLine) } });
+  current = t;
+  return t;
+}
+
+const shutdown = (env: MockActivityEnvironment) =>
+  env.cancel('WORKER_SHUTDOWN', new ActivityCancellationDetails({ workerShutdown: true }));
+
+describe('reconnect of runAgentStep', () => {
+  it('T2: a shutdown in the middle of the output keeps the run, and the new attempt continues it with no gap', async () => {
+    const runner = slowRunner();
+    let first: MockActivityEnvironment | null = null;
+    const t = await setup(runner, (_l, n) => {
+      if (n === 3 && first) shutdown(first);
+    });
+    first = new MockActivityEnvironment();
+    const input = t.stepInput('code', { agent: 'scripted' });
+    const err = await first.run(t.activities.runAgentStep, input).catch((e) => e);
+    expect(err).toMatchObject({ type: 'WorkerShutdown' });
+    expect(t.runs).toHaveLength(1);
+    expect(t.runs[0]!.state).toBe('detached');
+    const runId = t.runs[0]!.id;
+    expect((await runner.inspect(runId)).workspace).not.toBeNull();
+
+    first = null;
+    const r = await new MockActivityEnvironment().run(t.activities.runAgentStep, input);
+    expect(r.outcome).toBe('succeeded');
+    expect(t.runs).toHaveLength(1);
+    expect(t.runs[0]).toMatchObject({ id: runId, state: 'succeeded', usage: { costUsd: 4 } });
+    const events = t.events(runId);
+    const texts = events.filter((e) => e.type === 'message').map((e) => e.text);
+    expect(texts).toEqual(['text:a', 'text:b', 'text:c']);
+    expect(events.map((e) => e.seq)).toEqual(events.map((_e, i) => i + 1));
+    expect((await runner.inspect(runId)).workspace).toBeNull();
+  });
+
+  it('T3: the agent ends while no worker runs, and the new attempt completes with the real result', async () => {
+    const runner = slowRunner();
+    let first: MockActivityEnvironment | null = null;
+    const t = await setup(runner, (_l, n) => {
+      if (n === 1 && first) shutdown(first);
+    });
+    first = new MockActivityEnvironment();
+    const input = t.stepInput('code', { agent: 'scripted' });
+    await first.run(t.activities.runAgentStep, input).catch(() => undefined);
+    first = null;
+    await sleep(900);
+    expect(await runner.inspect(t.runs[0]!.id)).toMatchObject({ exited: true });
+    const r = await new MockActivityEnvironment().run(t.activities.runAgentStep, input);
+    expect(r.outcome).toBe('succeeded');
+    expect(t.runs).toHaveLength(1);
+    expect(t.runs[0]).toMatchObject({ state: 'succeeded', usage: { costUsd: 4 } });
+  });
+
+  it('T4: a missing container gives a new run and the old run is interrupted', async () => {
+    const runner = slowRunner();
+    let first: MockActivityEnvironment | null = null;
+    const t = await setup(runner, (_l, n) => {
+      if (n === 2 && first) shutdown(first);
+    });
+    first = new MockActivityEnvironment();
+    const input = t.stepInput('code', { agent: 'scripted' });
+    await first.run(t.activities.runAgentStep, input).catch(() => undefined);
+    first = null;
+    const old = t.runs[0]!;
+    const found = (await runner.inspect(old.id)).workspace;
+    await runner.remove(found!);
+    const r = await new MockActivityEnvironment().run(t.activities.runAgentStep, input);
+    expect(r.outcome).toBe('succeeded');
+    expect(t.runs).toHaveLength(2);
+    expect(t.runs[0]!.state).toBe('interrupted');
+    expect(t.runs[1]!.state).toBe('succeeded');
+  });
+
+  it('T5: Stop after a reconnect removes the workspace and the run is cancelled', async () => {
+    const runner = slowRunner();
+    let first: MockActivityEnvironment | null = null;
+    let second: MockActivityEnvironment | null = null;
+    const t = await setup(runner, (_l, n) => {
+      if (n === 2 && first) shutdown(first);
+      if (n === 4 && second) second.cancel('CANCELLED', new ActivityCancellationDetails({ cancelRequested: true }));
+    });
+    first = new MockActivityEnvironment();
+    const input = t.stepInput('code', { agent: 'scripted' });
+    await first.run(t.activities.runAgentStep, input).catch(() => undefined);
+    first = null;
+    second = new MockActivityEnvironment();
+    await expect(second.run(t.activities.runAgentStep, input)).rejects.toBeInstanceOf(CancelledFailure);
+    expect(t.runs).toHaveLength(1);
+    expect(t.runs[0]!.state).toBe('cancelled');
+    expect((await runner.inspect(t.runs[0]!.id)).workspace).toBeNull();
+  });
+
+  it('T7: the time limit counts from the start of the run', async () => {
+    const runner = slowRunner();
+    let first: MockActivityEnvironment | null = null;
+    const t = await setup(runner, (_l, n) => {
+      if (n === 2 && first) shutdown(first);
+    });
+    first = new MockActivityEnvironment();
+    const input = t.stepInput('code', { agent: 'scripted', maxSeconds: 60 });
+    await first.run(t.activities.runAgentStep, input).catch(() => undefined);
+    first = null;
+    t.runs[0]!.startedAt = new Date(Date.now() - 120_000).toISOString();
+    const r = await new MockActivityEnvironment().run(t.activities.runAgentStep, input);
+    expect(r.outcome).toBe('failed');
+    expect(r.error).toMatch(/time limit/);
+    expect(t.runs).toHaveLength(1);
+    expect(t.runs[0]!.state).toBe('failed');
+  });
+
+  it('T7: the reconnect takes a slot on its runner when the runner is full', async () => {
+    const runner = slowRunner('sim', 1);
+    let first: MockActivityEnvironment | null = null;
+    const t = await setup(runner, (_l, n) => {
+      if (n === 2 && first) shutdown(first);
+    });
+    first = new MockActivityEnvironment();
+    const input = t.stepInput('code', { agent: 'scripted' });
+    await first.run(t.activities.runAgentStep, input).catch(() => undefined);
+    first = null;
+    const other = await t.pool.acquire(ac(), () => {});
+    const r = await new MockActivityEnvironment().run(t.activities.runAgentStep, input);
+    expect(r.outcome).toBe('succeeded');
+    expect(t.runs).toHaveLength(1);
+    await other.release();
+  });
+
+  it('T8: a shutdown keeps the workspace', async () => {
+    const runner = slowRunner();
+    let first: MockActivityEnvironment | null = null;
+    const t = await setup(runner, (_l, n) => {
+      if (n === 1 && first) shutdown(first);
+    });
+    first = new MockActivityEnvironment();
+    await first.run(t.activities.runAgentStep, t.stepInput('code', { agent: 'scripted' })).catch(() => undefined);
+    expect(await runner.listOrphans(new Set())).toHaveLength(1);
+  });
+});
+
+describe('cleanup at the start', () => {
+  const fakeStore = (rows: { id: string; runner: string | null }[]) => {
+    const state = { detached: rows, expired: [] as { id: string; runner: string | null; logPath: string }[] };
+    return {
+      state,
+      store: {
+        markAllDetached: async () => state.detached,
+        expireDetached: async () => state.expired,
+      } as unknown as Store,
+    };
+  };
+
+  it('T6: marks runs detached, keeps their containers, and removes the containers that no step took', async () => {
+    const runner = slowRunner();
+    const kept = await start(runner, 'kept');
+    await start(runner, 'orphan');
+    const pool = new RunnerPool([runner], {} as Store);
+    const f = fakeStore([{ id: 'kept', runner: 'sim' }]);
+    const ids = await markDetachedRuns({ store: f.store, pool });
+    expect([...ids]).toEqual(['kept']);
+    await removeOrphanWorkspaces([runner], () => false, ids);
+    expect((await runner.listOrphans(new Set())).map((w) => w.runId)).toEqual(['kept']);
+
+    f.state.expired = [
+      { id: 'kept', runner: 'sim', logPath: join(mkdtempSync(join(tmpdir(), 'log-')), '1', 'kept.jsonl') },
+    ];
+    await expireDetachedRuns({ store: f.store, pool, redactor: new Redactor([]) });
+    expect(await runner.listOrphans(new Set())).toEqual([]);
+    void kept;
+  });
+});

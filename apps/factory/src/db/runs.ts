@@ -62,7 +62,7 @@ export function toRun(r: RunRow): RunDto {
     modelTier: r.model_tier ?? null,
     model: r.model ?? null,
     runner: r.runner,
-    waitingFor: r.waiting_for ?? null,
+    waitingFor: r.state === 'detached' ? 'waiting for reconnect' : (r.waiting_for ?? null),
     state: r.state,
     summary: r.summary,
     error: r.error,
@@ -89,21 +89,53 @@ export class RunRepository {
   async markInterrupted(taskId: number, step: string): Promise<string[]> {
     const { rows } = await this.pool.query<{ log_path: string }>(
       `update runs set state = 'interrupted', finished_at = now(), error = $3
-       where task_id = $1 and step = $2 and state = 'running' returning id, log_path`,
+       where task_id = $1 and step = $2 and state in ('running', 'detached') returning id, log_path`,
       [taskId, step, STOPPED_RUN_ERROR],
     );
     if (rows.length) await this.changes.notify('tasks');
     return rows.map((r) => r.log_path);
   }
 
-  async markAllInterrupted(): Promise<string[]> {
-    const { rows } = await this.pool.query<{ log_path: string }>(
+  async markAllDetached(): Promise<{ id: string; runner: string | null }[]> {
+    await this.pool.query(`update runs set state = 'detached' where state = 'running'`);
+    const { rows } = await this.pool.query<{ id: string; runner: string | null }>(
+      `select id, runner from runs where state = 'detached'`,
+    );
+    if (rows.length) await this.changes.notify('tasks');
+    return rows;
+  }
+
+  async detachRun(runId: string): Promise<void> {
+    await this.pool.query(`update runs set state = 'detached' where id = $1 and state = 'running'`, [runId]);
+    await this.changes.notify('tasks');
+  }
+
+  async claimDetached(runId: string): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      `update runs set state = 'running' where id = $1 and state in ('detached', 'running')`,
+      [runId],
+    );
+    if (rowCount) await this.changes.notify('tasks');
+    return rowCount === 1;
+  }
+
+  async findReconnectRun(taskId: number, step: string): Promise<RunDto | null> {
+    const { rows } = await this.pool.query<RunRow>(
+      `select * from runs where task_id = $1 and step = $2 and state in ('detached', 'running') and runner is not null
+       order by started_at desc limit 1`,
+      [taskId, step],
+    );
+    return rows[0] ? toRun(rows[0]) : null;
+  }
+
+  async expireDetached(): Promise<{ id: string; runner: string | null; logPath: string }[]> {
+    const { rows } = await this.pool.query<{ id: string; runner: string | null; log_path: string }>(
       `update runs set state = 'interrupted', finished_at = now(), error = $1
-       where state = 'running' returning log_path`,
+       where state = 'detached' returning id, runner, log_path`,
       [STOPPED_RUN_ERROR],
     );
     if (rows.length) await this.changes.notify('tasks');
-    return rows.map((r) => r.log_path);
+    return rows.map((r) => ({ id: r.id, runner: r.runner, logPath: r.log_path }));
   }
 
   async previousOutcomes(taskId: number, step: string): Promise<RunState[]> {

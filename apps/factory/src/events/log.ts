@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { EVENT_FORMAT_VERSION, type EventBody, type EventSource, type RunEvent } from '@ai-factory/shared';
+import { EVENT_FORMAT_VERSION, type EmitBody, type EventSource, type RunEvent } from '@ai-factory/shared';
 
 export function runLogPath(dataDir: string, taskId: number, runId: string): string {
   return join(dataDir, 'runs', String(taskId), `${runId}.jsonl`);
@@ -39,7 +39,7 @@ export class RunEventLog {
     this.seq = existsSync(path) ? lastSeq(path) : 0;
   }
 
-  emit = (source: EventSource, body: EventBody): RunEvent => {
+  emit = (source: EventSource, body: EmitBody): RunEvent => {
     const event = {
       v: EVENT_FORMAT_VERSION,
       seq: ++this.seq,
@@ -105,4 +105,16 @@ export class LogTail {
       await fh.close();
     }
   }
+}
+
+export function lastStreamLine(path: string): number {
+  if (!existsSync(path)) return 0;
+  let max = 0;
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    if (!line.includes('"streamLine"')) continue;
+    try {
+      max = Math.max(max, (JSON.parse(line) as RunEvent).streamLine ?? 0);
+    } catch {}
+  }
+  return max;
 }

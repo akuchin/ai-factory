@@ -85,7 +85,7 @@ export const RETRYABLE_STATES: readonly TaskState[] = ['stopped', 'failed'];
 export const CANCELLABLE_STATES: readonly TaskState[] = TASK_STATES.filter((s) => !TASK_STATE_INFO[s].final);
 export const PR_FOLLOWED_STATES: readonly TaskState[] = ['pr_ready', 'pr_closed'];
 
-const RUN_STATES = ['running', 'succeeded', 'failed', 'cancelled', 'interrupted'] as const;
+const RUN_STATES = ['running', 'detached', 'succeeded', 'failed', 'cancelled', 'interrupted'] as const;
 export type RunState = (typeof RUN_STATES)[number];
 
 export const NEEDS_PERSON_STATES: readonly TaskState[] = [
