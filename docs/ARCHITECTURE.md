@@ -278,6 +278,7 @@ Error handling:
 - An agent failure is a result, not an error. The workflow shows `failed` and waits for **Retry**.
 - Temporal retries the activity only after an infrastructure error, for example a lost heartbeat.
 - The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check.
+- The git activities (`openPullRequest`, `startEpic`, `mergeStoryBranch`, `openEpicPr`, `commitSpec`) and the sync activities send a heartbeat the same way (`withHeartbeat`). The workflow runs the git activities with a limit of 15 minutes, so a slow push ends in one attempt, and a lost worker shows after 15 seconds.
 
 ## Git data flow
 

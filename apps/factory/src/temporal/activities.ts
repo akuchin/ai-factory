@@ -58,7 +58,8 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
     commitSpec: (input: Parameters<typeof commitSpec>[1]) => withHeartbeat(() => commitSpec(deps, input)),
     acceptRecommended: (input: Parameters<typeof acceptRecommended>[1]) => acceptRecommended(deps, input),
     recordDecision: (input: Parameters<typeof recordDecision>[1]) => recordDecision(deps, input),
-    openPullRequest: (input: Parameters<typeof openPullRequest>[1]) => withHeartbeat(() => openPullRequest(deps, input)),
+    openPullRequest: (input: Parameters<typeof openPullRequest>[1]) =>
+      withHeartbeat(() => openPullRequest(deps, input)),
     finishConflictRound: (input: Parameters<typeof finishConflictRound>[1]) => finishConflictRound(deps, input),
     startPrRound: (input: Parameters<typeof startPrRound>[1]) => startPrRound(deps, input),
     savePrRoundSync: (input: Parameters<typeof savePrRoundSync>[1]) => savePrRoundSync(deps, input),
@@ -69,7 +70,8 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
     startEpic: (input: Parameters<typeof startEpic>[1]) => withHeartbeat(() => startEpic(deps, input)),
     syncEpic: (input: Parameters<typeof syncEpic>[1]) => withHeartbeat(() => syncEpic(deps, input)),
     mergeStory: (input: Parameters<typeof mergeStory>[1]) => mergeStory(deps, input),
-    mergeStoryBranch: (input: Parameters<typeof mergeStoryBranch>[1]) => withHeartbeat(() => mergeStoryBranch(deps, input)),
+    mergeStoryBranch: (input: Parameters<typeof mergeStoryBranch>[1]) =>
+      withHeartbeat(() => mergeStoryBranch(deps, input)),
     cleanupEpic: (input: Parameters<typeof cleanupEpic>[1]) => cleanupEpic(deps, input),
     makeEpic: (input: { taskId: number }) => deps.store.makeEpic(input.taskId),
     openEpicPr: (input: Parameters<typeof openEpicPr>[1]) => withHeartbeat(() => openEpicPr(deps, input)),

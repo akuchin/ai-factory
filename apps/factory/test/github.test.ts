@@ -268,7 +268,10 @@ describe('GitHubAccess clients', () => {
   const tokenAuth = (tokenEnv: string) => ({ kind: 'token' as const, tokenEnv });
 
   beforeEach(() => {
-    vi.stubGlobal('fetch', async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -277,11 +280,19 @@ describe('GitHubAccess clients', () => {
   async function setup() {
     const { GitHubAccess } = await import('../src/github/github');
     const seen: string[] = [];
-    const tokens = { token: async (_repo: string, auth: { tokenEnv: string }) => (seen.push(auth.tokenEnv), 't') };
+    const tokens = {
+      token: async (_repo: string, auth: { tokenEnv: string }) => {
+        seen.push(auth.tokenEnv);
+        return 't';
+      },
+    };
     return { access: new GitHubAccess(true, tokens as never), seen };
   }
 
-  async function send(octokit: ReturnType<InstanceType<typeof import('../src/github/github').GitHubAccess>['client']>, route: string) {
+  async function send(
+    octokit: ReturnType<InstanceType<typeof import('../src/github/github').GitHubAccess>['client']>,
+    route: string,
+  ) {
     return octokit.request(route).then(
       () => 'sent',
       (err: Error) => err.message,

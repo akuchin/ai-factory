@@ -66,7 +66,14 @@ describe('DockerRunner detached exec', () => {
       '#!/bin/sh\necho "$*" >> "$(dirname "$0")/log"\ncase "$*" in *"cat /work/run/exit"*) echo 7;; esac\nexit 0\n',
     );
     chmodSync(join(dir, 'docker'), 0o755);
-    const runner = new DockerRunner('d', 'local', 1, { ...process.env, PATH: `${dir}:${process.env.PATH}` }, 'missing');
+    const runner = new DockerRunner(
+      'd',
+      'local',
+      1,
+      { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      'missing',
+      300,
+    );
     const w = { id: 'abc123', runner: 'd', runId: 'r' };
     await runner.execDetached(w, ['sh', '-c', 'echo hi'], { signal: ac(), env: { KEY: 'v' } });
     const r = await runner.follow(w, { fromLine: 3, signal: ac(), onStdout: () => {} });

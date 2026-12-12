@@ -5,9 +5,13 @@ import { describe, expect, it } from 'vitest';
 const root = join(__dirname, '../src/http');
 
 function filesOf(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-    entry.isDirectory() ? filesOf(join(dir, entry.name)) : entry.name.endsWith('.ts') ? [join(dir, entry.name)] : [],
-  );
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...filesOf(path));
+    else if (entry.name.endsWith('.ts')) files.push(path);
+  }
+  return files;
 }
 
 describe('HTTP input checks', () => {

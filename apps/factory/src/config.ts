@@ -359,6 +359,7 @@ export const FileSchema = z.object({
         slots: z.number().int().min(1),
         labels: z.array(z.string().min(1)),
         pull: z.enum(['always', 'missing', 'never']),
+        commandSeconds: z.number().int().min(1),
         power: PowerSchema.optional(),
       }),
     )

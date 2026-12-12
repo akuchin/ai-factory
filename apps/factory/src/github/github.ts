@@ -125,9 +125,7 @@ export interface PullRequestEnd {
 type WriteMode = 'base' | 'on' | 'off';
 
 function authKey(auth: GitHubAuth): string {
-  return auth.kind === 'app'
-    ? `app:${auth.app}:${auth.appIdEnv}:${auth.privateKeyEnv}`
-    : `token:${auth.tokenEnv}`;
+  return auth.kind === 'app' ? `app:${auth.app}:${auth.appIdEnv}:${auth.privateKeyEnv}` : `token:${auth.tokenEnv}`;
 }
 
 export class GitHubAccess {

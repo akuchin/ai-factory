@@ -61,18 +61,24 @@ export class SimulatedAgent implements Agent {
   }
 
   async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
-    const { emit, runner, workspace } = ctx;
+    const { emit, runner, workspace, signal } = ctx;
     const random = rng(input.runId);
     const usage: Usage = { ...ZERO_USAGE };
     const parsed = parseSimScript(input.issue.body);
     if (!parsed.ok) return failedResult(parsed.error, { summary: 'The sim script is not valid.', usage });
     const script = parsed.script;
 
-    await runner.copyIn(workspace, {
-      'input/issue.md': enc.encode(`# ${input.issue.title}\n\n${input.issue.body}\n`),
-      ...(input.checkpoint ? { 'input/notes.md': input.checkpoint } : {}),
-      ...(input.findings.length ? { 'input/findings.json': enc.encode(JSON.stringify(input.findings, null, 2)) } : {}),
-    });
+    await runner.copyIn(
+      workspace,
+      {
+        'input/issue.md': enc.encode(`# ${input.issue.title}\n\n${input.issue.body}\n`),
+        ...(input.checkpoint ? { 'input/notes.md': input.checkpoint } : {}),
+        ...(input.findings.length
+          ? { 'input/findings.json': enc.encode(JSON.stringify(input.findings, null, 2)) }
+          : {}),
+      },
+      { signal },
+    );
     const notesIn = input.checkpoint ? dec.decode(input.checkpoint) : '';
     emit('agent', {
       type: 'message',
@@ -163,9 +169,13 @@ export class SimulatedAgent implements Agent {
         emit('agent', { type: 'tool.call', callId: id, name: 'Bash', input: a.cmd.join(' ') });
         const out: string[] = [];
         const simPath = `sim/exec/${callId}.json`;
-        await runner.copyIn(workspace, {
-          [simPath]: enc.encode(JSON.stringify({ stdout: a.stdout, exitCode: a.exitCode ?? 0, durationMs: pause })),
-        });
+        await runner.copyIn(
+          workspace,
+          {
+            [simPath]: enc.encode(JSON.stringify({ stdout: a.stdout, exitCode: a.exitCode ?? 0, durationMs: pause })),
+          },
+          { signal },
+        );
         const { exitCode } = await runner.exec(workspace, ['sim-exec', simPath], {
           signal,
           onStdout: (line) => {
@@ -225,12 +235,18 @@ export class SimulatedAgent implements Agent {
       input.step.role === 'spec'
         ? { 'out/questions.json': enc.encode(JSON.stringify(simulatedQuestions(input, script), null, 2)) }
         : {};
-    await runner.copyIn(workspace, {
-      'out/notes.md': enc.encode(notes),
-      [resultPath]: enc.encode(resultText),
-      ...questions,
+    await runner.copyIn(
+      workspace,
+      {
+        'out/notes.md': enc.encode(notes),
+        [resultPath]: enc.encode(resultText),
+        ...questions,
+      },
+      { signal: ctx.signal },
+    );
+    const out = await runner.copyOut(workspace, ['out/notes.md', resultPath, ...Object.keys(questions)], {
+      signal: ctx.signal,
     });
-    const out = await runner.copyOut(workspace, ['out/notes.md', resultPath, ...Object.keys(questions)]);
     for (const [name, content] of Object.entries(out)) emit('agent', { type: 'artifact', name, bytes: content.length });
 
     return {

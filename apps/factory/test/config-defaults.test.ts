@@ -39,10 +39,18 @@ function commentedExamples(): Record<string, unknown> {
 }
 
 describe('factory.defaults.yaml', () => {
+  it('R21: gives runners a commandSeconds of 300, and refuses a value that is not a positive integer', () => {
+    const runner = (value: string) =>
+      `${minimal}runners:\n  - { name: r1, type: docker, labels: [], commandSeconds: ${value} }\n`;
+    expect(load(minimal).runners[0]).toMatchObject({ commandSeconds: 300 });
+    expect(load(runner('45')).runners[0]).toMatchObject({ commandSeconds: 45 });
+    for (const bad of ['0', '1.5', '"x"']) expect(() => load(runner(bad)), bad).toThrow(/commandSeconds/);
+  });
+
   it('needs only the values with no default', () => {
     const config = load(minimal);
     expect(config.runners).toEqual([
-      { name: 'sim-1', type: 'simulated', host: 'local', slots: 3, labels: [], pull: 'missing' },
+      { name: 'sim-1', type: 'simulated', host: 'local', slots: 3, labels: [], pull: 'missing', commandSeconds: 300 },
     ]);
     expect(config.repositories[0]).toMatchObject({ label: 'factory', authors: 'trusted', runsOn: [], with: [] });
     expect(config.repositories[0]).not.toHaveProperty('epicLabel');

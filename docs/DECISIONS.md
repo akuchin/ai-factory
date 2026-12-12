@@ -165,6 +165,9 @@ A status label shows what a person must do, not the step of the task. The factor
 ### Heartbeat until the activity returns
 
 - The heartbeat continues until the activity returns. The time limit of the step covers only the agent and the check.
+- The git activities `openPullRequest`, `startEpic`, `mergeStoryBranch`, `openEpicPr`, and `commitSpec` push or merge branches. The workflow calls them with `gitAct` (`apps/factory/src/temporal/workflow/options.ts`): a time limit of 15 minutes and `HEARTBEAT_TIMEOUT`, with the retry policy of `act`. `syncEpic` and `syncTaskBranch` have the same heartbeat. `createActivities` wraps these seven activities in `withHeartbeat` (`apps/factory/src/temporal/with-heartbeat.ts`): it sends a heartbeat every `HEARTBEAT_INTERVAL_MS` until the call ends, also when it throws.
+  - Reason: with `act` (2 minutes, up to 20 attempts), a slow push made Temporal run the push again and again. With the heartbeat, a lost worker shows after 15 seconds, and a slow push ends in one attempt. The limit is fixed in code, like the other step limits. The options of an activity are not part of the replay check, so no patch is necessary.
+  - `withHeartbeat` is in its own file: the workflow code imports `heartbeat.ts` for `HEARTBEAT_TIMEOUT`, and it must not load `@temporalio/activity`.
   - Reason: after the agent ends, the factory saves the result (branches, fetch, diagram check). A save longer than the heartbeat timeout with no heartbeat makes Temporal run the full agent step again, and "Stop" cannot reach the run in this period.
   - `withRunnerSlot` only releases the slot. `RunControl.stopTimeLimit()` runs when the agent and the check end. `RunControl.dispose()` runs one time, in a `finally` of `runAgentStep`.
 - A "Stop" during the save does not cut the save. The save completes first, so no branch is half imported.
@@ -1423,7 +1426,7 @@ Runner labels:
 - Decision: the repository key is `runsOn`, not `labels`. Reason: `labels` is near the key `label` (the GitHub issue label), and operators confused the two. `runsOn` has the same meaning as `runs-on` in GitHub Actions. The runner key is `labels`: it is the labels of the runner. A `factory.yaml` with `labels` on a repository fails with a clear error, because the schema is strict.
 - The type check also applies: a real agent uses only a `docker` runner. A runner must pass the type check and the label check.
 - "No runners" is a wait state, not an error. The run waits, sends heartbeats, and shows `No runners (labels: ...)` in the run log, on the board card, and on the task page. The text is in the column `runs.waiting_for`. The factory clears it when the run gets a slot.
-- At each try to get a slot, the run reads the labels from the current configuration. A reload that changes only `runners[].labels` or `repositories[].runsOn` applies at once with no restart. All other changes of `runners` (a new runner, `type`, `host`, `slots`, `pull`, `power`) need a restart. A run that has a slot keeps it after a change of the labels.
+- At each try to get a slot, the run reads the labels from the current configuration. A reload that changes only `runners[].labels` or `repositories[].runsOn` applies at once with no restart. All other changes of `runners` (a new runner, `type`, `host`, `slots`, `pull`, `commandSeconds`, `power`) need a restart. A run that has a slot keeps it after a change of the labels.
 - A VM of a runner with `power` starts only for a run that the runner matches.
 
 ### Docker runner
@@ -1436,6 +1439,8 @@ Runner labels:
 - The factory container uses the Docker socket of the host. The factory image contains `git` and the `docker` command.
 - An environment variable goes to `docker run` and `docker exec` as `--env NAME`. The value is only in the environment of the `docker` process, not on its command line.
 - The setting `slots` (default 3) is the number of runs at the same time on one runner.
+- The setting `commandSeconds` (default 300, in `defaults.runner`) is the time limit of a short `docker` command: `cp`, `ps`, `inspect`, `rm`, `network`, `version`, `kill`, and the `exec` that reads or starts something short (the start of a detached command, the exit file, the probe of a DIND daemon). The limit has no effect on: `docker run` (the start of the container and of the DIND sidecar, with the image pull), `docker pull`, the `exec` of the agent and of the check, and the follow of the log. Reason: a `docker` command over a stalled SSH connection waited with no end and kept the runner slot. The runner stops the `docker` process (SIGTERM) and throws an error with the command, the limit, the runner name, and the last 5 lines of stderr. A change of `commandSeconds` needs a restart, like the other runner settings.
+- `copyIn`, `copyOut`, and `health` take an `AbortSignal`. An abort stops the `docker` process and throws `AbortError`. `within()` in the pool aborts the signal of `health()` when its limit ends, so no `docker version` process stays after the pool gives up the wait.
 
 ### Docker in a run
 
@@ -1784,6 +1789,8 @@ Caution: do not write a token value in `factory.yaml`. A token in a file can go 
 
 The parts of the factory do not keep a copy of the configuration. They read it from `ConfigHolder` (`apps/factory/src/config-holder.ts`) at each operation. `ConfigHolder.replace()` swaps the configuration in one step and calls the listeners in the sequence of registration. A listener error is logged and does not stop the next listeners.
 
+- `/api/me` reads `holder.current()` at each request, in the modes `none` and `oidc`. A reload of `admins` and `repositories[].access` shows in the roles of the dashboard with no restart. `sessionKey`, `publicUrl`, `authProviders`, and the auth mode stay as read at the start.
+- `GitHubAccess` caches one client for each key: the write mode (`base`, `on`, `off`), the repository, and the `auth` of the repository (all its fields). A reload that changes `repositories[].auth` makes a new client at the next request, and the old client stays unused. `withWrite()` shares the map of the base access, so the views with the same write mode use the same client. The write check of a client reads the write mode of its key, so a view with `withWrite(false)` refuses a write also when a view with `withWrite(true)` has a client for the same repository.
 - The poller and the repository checker restart their timers when their interval changes.
 - After a swap, the factory updates the repository rows and checks only the new and the changed repositories.
 - These values stay as read at the start: the runners (except the labels, see "Runners"), the Temporal settings, the listen address, the data folder, the database URL, the login providers.
@@ -2207,6 +2214,8 @@ Dashboard:
 - A path ID is valid only if it is a positive safe integer without a leading zero (`parseId` in `apps/factory/src/http/params.ts`).
 - One wrapper (`withTask`) checks the task ID, loads the task, and gives 404 for an unknown task.
 - The bodies of the routes have zod schemas (`apps/factory/src/http/bodies.ts`), for example "add comment", "approve spec", "resolve problem", and the repository edits.
+- The query strings and the path parameters have zod schemas in `apps/factory/src/http/queries.ts`. A route uses `safeParse` and `badBody` (400). A text field has a maximum length, and a repeated parameter (an array) fails. Reason: `?user=a&user=b` gave an array to a function that needs a text, and the reply was 500. The schemas are not strict, so an old link with an extra key works. `parseId` and `parseUuid` check the format of an ID after the schema. In the login routes, an unknown provider ID keeps its 404, and a repeated `returnTo` or `error` gives 400.
+- A test (`apps/factory/test/no-unchecked-requests.test.ts`) fails for each `req.params as` or `req.query as` in `apps/factory/src/http/`.
 - The state check (409) runs before the body check (400).
 - `buildHttpApp` builds the app and does not listen. `startHttpServer` adds the database listener and the port. Route tests call `buildHttpApp` with a fake store.
 - `LogTail.read` runs calls at the same time one after the other, and the live log route does not start a new read while a read runs. Reason: two reads at the same time send an event two times.

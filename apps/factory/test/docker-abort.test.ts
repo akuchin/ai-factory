@@ -10,7 +10,7 @@ function setup() {
   dir = mkdtempSync(join(tmpdir(), 'fake-docker-'));
   writeFileSync(join(dir, 'docker'), '#!/bin/sh\necho "$*" >> "$(dirname "$0")/log"\nexit 3\n');
   chmodSync(join(dir, 'docker'), 0o755);
-  return new DockerRunner('test', 'local', 1, { ...process.env, PATH: `${dir}:${process.env.PATH}` }, 'missing');
+  return new DockerRunner('test', 'local', 1, { ...process.env, PATH: `${dir}:${process.env.PATH}` }, 'missing', 300);
 }
 const log = () => (existsSync(join(dir, 'log')) ? readFileSync(join(dir, 'log'), 'utf8').trim().split('\n') : []);
 const ws = { id: 'abc123', runner: 'test', runId: 'run-1' };

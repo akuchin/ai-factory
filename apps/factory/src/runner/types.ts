@@ -48,6 +48,15 @@ export interface RunnerHealth {
   detail: string;
 }
 
+export interface CopyInOptions {
+  mode?: number;
+  signal?: AbortSignal;
+}
+
+export interface CopyOutOptions {
+  signal?: AbortSignal;
+}
+
 export interface Runner {
   readonly name: string;
   readonly type: string;
@@ -55,13 +64,13 @@ export interface Runner {
   readonly slots: number;
 
   start(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace>;
-  copyIn(ws: Workspace, files: FileBundle, mode?: number): Promise<void>;
+  copyIn(ws: Workspace, files: FileBundle, opts?: CopyInOptions): Promise<void>;
   exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }>;
   execDetached(ws: Workspace, cmd: string[], opts: DetachedOptions): Promise<void>;
   follow(ws: Workspace, opts: FollowOptions): Promise<{ exitCode: number }>;
   inspect(runId: string): Promise<WorkspaceState>;
-  copyOut(ws: Workspace, paths: string[]): Promise<FileBundle>;
+  copyOut(ws: Workspace, paths: string[], opts?: CopyOutOptions): Promise<FileBundle>;
   remove(ws: Workspace): Promise<void>;
   listOrphans(activeRunIds: Set<string>): Promise<Workspace[]>;
-  health(): Promise<RunnerHealth>;
+  health(signal?: AbortSignal): Promise<RunnerHealth>;
 }

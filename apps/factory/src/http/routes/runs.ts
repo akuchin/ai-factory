@@ -26,8 +26,7 @@ export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'store' |
       return reply.code(404).send({ error: 'Run not found.' });
     }
     const header = req.headers['last-event-id'];
-    const after =
-      Number((Array.isArray(header) ? header[0] : header) ?? query.data.after ?? 0) || 0;
+    const after = Number((Array.isArray(header) ? header[0] : header) ?? query.data.after ?? 0) || 0;
 
     const stream = sse(reply, req);
     const tail = new LogTail(run.logPath);

@@ -26,7 +26,14 @@ export async function publishPr(
   let overwrite = false;
   for (;;) {
     const pr = await guarded(w, 'pr', () =>
-      gitAct.openPullRequest({ taskId, draft, findings, prRound: w.rt.prRound, overwrite, ...(repos ? { repos } : {}) }),
+      gitAct.openPullRequest({
+        taskId,
+        draft,
+        findings,
+        prRound: w.rt.prRound,
+        overwrite,
+        ...(repos ? { repos } : {}),
+      }),
     );
     if (!pr.conflict) return syncNote ? { ...pr, note: `${syncNote} ${pr.note}` } : pr;
     await setState(w, 'failed', 'pr', { error: pr.conflict });

@@ -51,7 +51,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   let dir: string;
   let origin: string;
   const env = { ...process.env, TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin', TEST_CLAUDE_TOKEN: 'fake-token' };
-  const runner = new DockerRunner('test', 'local', 1, env, 'missing');
+  const runner = new DockerRunner('test', 'local', 1, env, 'missing', 300);
   let mirror: LocalGitMirror;
   const repoSettings = { repo: 'owner/demo', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
   const toolsSettings = { repo: 'owner/tools', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };

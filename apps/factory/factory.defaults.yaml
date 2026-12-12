@@ -236,6 +236,7 @@ repositories: []
 
 # The runners. A list replaces the default list. Each runner gets the values of defaults.runner.
 # host: "local" or "ssh://user@host". A remote host needs only Docker: it pulls the images from the registry.
+# commandSeconds: the time limit of a short docker command, with a default in defaults.runner.
 # pull: "missing" pulls an image only if the host does not have it.
 #   "always" gets a new image with the same tag at each start. Use it on a remote host.
 #   "never" uses only the images of "pnpm images", for a change of an image on this machine.
@@ -351,6 +352,9 @@ defaults:
     slots: 3
     labels: []
     pull: missing
+    # The seconds that a short docker command (copy, inspect, remove, health check) can run. After it, the factory stops the command.
+    # The agent run, the check, the start of a container, and the pull of an image have no such limit.
+    commandSeconds: 300
   # The values of "power" of a runner that has "power".
   power:
     idleMinutes: 15

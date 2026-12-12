@@ -341,7 +341,9 @@ async function publishStep(ctx: Ctx, cycle: Cycle, push: Push): Promise<TaskNext
   }
 
   if (input.story && !draft && !pr.ended) {
-    const m = await guarded(w, 'merge', () => (noPr ? gitAct.mergeStoryBranch({ taskId }) : act.mergeStory({ taskId })));
+    const m = await guarded(w, 'merge', () =>
+      noPr ? gitAct.mergeStoryBranch({ taskId }) : act.mergeStory({ taskId }),
+    );
     if (m.merged) {
       await setState(w, 'merged', null, { note: m.note });
       return { step: 'done', result: taskResult(w, { draft, openFindings }, true) };

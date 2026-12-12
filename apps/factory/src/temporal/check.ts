@@ -80,7 +80,14 @@ export async function runCheck(
     text: `Running the check of the project (${scriptRef(check)}, limit ${check.maxSeconds} s).`,
   });
   // why: Executable: the "#!" line of the script selects the interpreter, for example bash.
-  await runner.copyIn(workspace, { 'check/check.sh': enc.encode(check.script) }, 0o755);
+  await runner.copyIn(
+    workspace,
+    { 'check/check.sh': enc.encode(check.script) },
+    {
+      mode: 0o755,
+      signal: o.signal,
+    },
+  );
   const { exitCode, timedOut, tail, seconds } = await execCheck(runner, workspace, check, o);
   if (exitCode === 0) {
     emit('factory', { type: 'log', level: 'info', text: `The check passed in ${seconds} s.` });
@@ -89,7 +96,9 @@ export async function runCheck(
 
   let findings: Finding[] = [];
   if (!timedOut) {
-    const out = await runner.copyOut(workspace, ['out/check.json']).catch(() => ({}) as Record<string, Uint8Array>);
+    const out = await runner
+      .copyOut(workspace, ['out/check.json'], { signal: o.signal })
+      .catch(() => ({}) as Record<string, Uint8Array>);
     const raw = out['out/check.json'];
     if (raw) findings = parseCheckFindings(raw, emit);
   }

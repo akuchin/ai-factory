@@ -241,7 +241,9 @@ describe('auth', () => {
     const holder = new ConfigHolder(config({}));
     const app = await build({}, holder);
     apps.push(app);
-    await holder.replace(config({ repositories: [{ repo: 'a/three', access: { viewers: [], approvers: [] } }] as never }));
+    await holder.replace(
+      config({ repositories: [{ repo: 'a/three', access: { viewers: [], approvers: [] } }] as never }),
+    );
     expect((await app.inject({ url: '/api/me' })).json().repos).toEqual({ 'a/three': 'approver' });
   });
 

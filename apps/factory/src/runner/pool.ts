@@ -46,10 +46,14 @@ interface Failure {
 
 const TIMEOUT = Symbol('timeout');
 
-function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+function within<T>(run: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+  const controller = new AbortController();
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(TIMEOUT), ms);
-    promise.then(
+    const timer = setTimeout(() => {
+      controller.abort();
+      reject(TIMEOUT);
+    }, ms);
+    run(controller.signal).then(
       (v) => {
         clearTimeout(timer);
         resolve(v);
@@ -172,13 +176,13 @@ export class RunnerPool {
         const left = deadline - Date.now();
         if (left <= 0) throw TIMEOUT;
         try {
-          lastState = await within(p.provider.state(), left);
+          lastState = await within(() => p.provider.state(), left);
           if (lastState === 'stopped') break;
         } catch (err) {
           if (err === TIMEOUT) throw err;
           log('pool', `Cannot read the state of the runner VM of ${name}: ${errorMessage(err)}`);
         }
-        await within(abortableSleep(p.pollMs), Math.max(1, deadline - Date.now()));
+        await within((signal) => abortableSleep(p.pollMs, signal), Math.max(1, deadline - Date.now()));
       }
     } catch (err) {
       if (err !== TIMEOUT) throw err;
@@ -207,16 +211,16 @@ export class RunnerPool {
       let started = false;
       try {
         for (;;) {
-          lastState = await within(p.provider.state(), left());
+          lastState = await within(() => p.provider.state(), left());
           if (lastState === 'stopped' && !started) {
             started = true;
-            await within(p.provider.start(), left());
+            await within(() => p.provider.start(), left());
           } else if (lastState === 'running') {
-            const h = await within(runner.health(), left());
+            const h = await within((signal) => runner.health(signal), left());
             lastDetail = h.detail;
             if (h.ok) break;
           }
-          await within(abortableSleep(p.pollMs), left());
+          await within((signal) => abortableSleep(p.pollMs, signal), left());
         }
       } catch (err) {
         const why =
