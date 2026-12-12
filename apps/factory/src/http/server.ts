@@ -92,6 +92,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     '/api/config',
     async (): Promise<UiConfigDto> => ({
       publicUrl: holder.current().publicUrl,
+      docsUrl: holder.current().docsUrl,
       temporalUiUrl: holder.current().temporal.uiUrl,
       temporalNamespace: holder.current().temporal.namespace,
     }),

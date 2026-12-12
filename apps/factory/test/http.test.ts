@@ -113,6 +113,7 @@ function setup(
     holder: new ConfigHolder({
       dashboardDir: opts.dashboardDir ?? '/no/such/dir',
       publicUrl: 'http://factory.test',
+      docsUrl: 'https://docs.test/',
       reports: { defaultFrom: '-30 days' },
       translation: { languages: ['ru'] },
       temporal: { uiUrl: 'http://temporal.test', namespace: 'default' },
@@ -540,6 +541,7 @@ describe('routes with a correct request', () => {
     expect((await get(a, '/api/health')).json()).toEqual({ ok: true });
     expect((await get(a, '/api/config')).json()).toEqual({
       publicUrl: 'http://factory.test',
+      docsUrl: 'https://docs.test/',
       temporalUiUrl: 'http://temporal.test',
       temporalNamespace: 'default',
     });

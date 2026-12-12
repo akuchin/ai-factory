@@ -1906,7 +1906,7 @@ The dashboard shows:
 - stop and retry buttons;
 - the state of each runner.
 
-The top bar has the pages Board, Runners, Repositories and Reports (`UNavigationMenu`). A user menu on the right (`UDropdownMenu`) has the user name, Settings (only for an admin), API tokens (only in the `oidc` mode), Temporal, Theme and Sign out. In the `none` mode (see "Identity"), the menu has only Settings, Temporal and Theme.
+The top bar has the pages Board, Runners, Repositories and Reports (`UNavigationMenu`). A user menu on the right (`UDropdownMenu`) has the user name, Settings (only for an admin), API tokens (only in the `oidc` mode), Temporal, Theme and Sign out. In the `none` mode (see "Identity"), the menu has only Settings, Temporal and Theme. Before the user menu, a book icon links to the documentation (`docsUrl` in `factory.yaml`, opens in a new tab). `null` hides it, and the login page has none. Reason: a user finds help with no need to know the address. Only `http` and `https` addresses are valid, so a settings file cannot put script code in the link.
 
 ### Board layout
 
