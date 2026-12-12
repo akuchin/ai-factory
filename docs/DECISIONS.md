@@ -139,6 +139,7 @@ A status label shows what a person must do, not the step of the task. The factor
 
 - The "Stop" button cancels the current run. It works in the states `queued`, `spec_running`, `coding`, and `reviewing` (`STOPPABLE_STATES`). The task goes to the state `stopped`. The workflow stays alive.
 - The "Retry" button starts the failed or stopped step again from the last checkpoint. It works in the states `stopped` and `failed` (`RETRYABLE_STATES`).
+- Each activity call of the task and epic workflows that can fail after all retries runs in `guarded`. A failure puts the task in `failed` with the step of the code around the call, and "Retry" runs the call again. A call that runs while the task waits or after the merge sets the earlier state again after a successful "Retry" (`spec_review`, `merged`, or the epic progress). Reason: a workflow that fails has no "Retry" signal, so the task would stop with no way to continue.
 - A "Stop" or "Cancel" at any time stops the task before the next agent step starts, also during the save of the state. The workflow checks the flags again after the state save and before it starts the agent.
 
 ### Cancel
@@ -971,7 +972,7 @@ Story PRs: `epic.storyPr`, default `on_problem`.
 
 - A story can have `repos`: the `path` values of the more repositories that it needs. See "Tasks in more than one repository".
 - The rules of the contract (`prompts/contract/plan.md`): one story is one PR into the epic branch. After the merge of a story, the epic branch builds and its tests pass. `body` has all that the story needs: the spec agent of the story reads only this text, the epic issue, and the plan.
-- `planProblems()` in `packages/shared/src/epic.ts` checks `plan.json`: at least one story, not more than `epicPlan.maxStories` (default 30), a key of 1 to 40 lowercase letters, digits, and `-`, unique keys, known keys in `dependsOn`, no story that depends on itself, no cycles. The container agent refuses an incorrect file. The run fails, and "Retry" starts it again. `startEpic()` checks the plan again.
+- `planProblems()` in `packages/shared/src/epic.ts` checks `plan.json`: at least one story, not more than `epicPlan.maxStories` (default 30), a key of 1 to 40 lowercase letters, digits, and `-`, no reserved key (`sync`, `plan`, `fix-<digits>`, `sync-<digits>`: the epic workflow keeps its own block items `sync` and `plan` in the map of the blocked stories, and the factory gives `fix-<n>` and `sync-<n>` to its follow-up stories, so a plan story with such a key would block the epic or be overwritten), unique keys, known keys in `dependsOn`, no story that depends on itself, no cycles. The container agent refuses an incorrect file. The run fails, and "Retry" starts it again. `startEpic()` checks the plan again.
 - `spec_versions.plan` keeps the stories. The plan review uses the spec review: versions, comments on blocks, Diff, approve.
 - `specApproval` does not apply to the plan. A person always approves it. Reason: the plan is the only point before the final PR where a person sees the approach.
 - The plan file is committed to the epic branch at the spec path with the kind `epic` (default `docs/specs/<issue>-epic-<slug>.md`), unless `commitSpec: false`. See "Spec commit switch".

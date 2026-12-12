@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
+import { ApplicationFailure } from '@temporalio/common';
 import { Worker } from '@temporalio/worker';
 import { installTestRuntime } from './helpers/temporal-runtime';
 import type { EpicPlan, Pipeline, TaskState } from '@ai-factory/shared';
@@ -13,6 +14,7 @@ import {
   epicActionSignal,
   prEventSignal,
   resolveConflictSignal,
+  retrySignal,
 } from '../src/temporal/signals';
 import { epicWorkflow, taskWorkflow } from '../src/temporal/workflows';
 import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
@@ -52,6 +54,7 @@ interface Opts {
   movedMerges?: Record<string, number>;
   storySyncConflicts?: number;
   syncCheckFails?: number;
+  actErrors?: Partial<Record<'skipStory' | 'cleanupEpic' | 'makeEpic', number>>;
 }
 
 async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
@@ -68,6 +71,13 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
   const fixes: number[] = [];
   const fixConflicts: (string | null | undefined)[] = [];
   const skips: number[] = [];
+  const actErrors = { ...opts.actErrors };
+  const failAct = (name: 'skipStory' | 'cleanupEpic' | 'makeEpic') => {
+    const left = actErrors[name] ?? 0;
+    if (left <= 0) return;
+    actErrors[name] = left - 1;
+    throw ApplicationFailure.nonRetryable('The database is not available');
+  };
   const pipeline: Pipeline = { ...defaultPipeline('simulated'), specApproval: 'manual', ...opts.pipeline };
   let planVersion = 0;
   const specVersions: Record<number, number> = {};
@@ -211,9 +221,11 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
         return merge(i);
       },
       async cleanupEpic(i: { taskId: number }) {
+        failAct('cleanupEpic');
         cleanups.push(i.taskId);
       },
       async makeEpic(i: { taskId: number }) {
+        failAct('makeEpic');
         madeEpic.push(i.taskId);
       },
       async openEpicPr(i: { prRound: number }) {
@@ -232,6 +244,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
         return refFor(`sync-${i.n}`);
       },
       async skipStory(i: { taskId: number }) {
+        failAct('skipStory');
         skips.push(i.taskId);
       },
       async recordDecision() {},
@@ -265,6 +278,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       epic: (a) => handle.signal(epicActionSignal, a),
       approve: (version) => handle.signal(approveSpecSignal, { version }),
       cancel: () => handle.signal(cancelSignal),
+      retry: () => handle.signal(retrySignal),
       merged: () => handle.signal(prEventSignal, { kind: 'merged' }),
       conflict: () => handle.signal(resolveConflictSignal, { source: 'person' }),
       review: (id) => handle.signal(prEventSignal, { kind: 'review', reviewIds: [id] }),
@@ -275,7 +289,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       waitStory: (key, s) =>
         waitFor(`State ${s} of ${key}`, () => states.some((x) => x.taskId === ids.get(key) && x.state === s)),
     };
-    if (!opts.asTask || (opts.plan?.stories.length ?? 0) > 1) {
+    if (!opts.asTask || ((opts.plan?.stories.length ?? 0) > 1 && !opts.actErrors?.makeEpic)) {
       await driver.waitEpic('spec_review');
       await driver.approve(1);
     }
@@ -300,6 +314,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     prsOpened,
     cleanups,
     madeEpic,
+    stateSteps: () => epicStates().map((x) => `${x.state}:${x.step}`),
   };
 }
 
@@ -307,6 +322,7 @@ interface Driver {
   epic: (a: EpicAction) => Promise<void>;
   approve: (version: number) => Promise<void>;
   cancel: () => Promise<void>;
+  retry: () => Promise<void>;
   merged: () => Promise<void>;
   review: (id: number) => Promise<void>;
   conflict: () => Promise<void>;
@@ -475,6 +491,61 @@ describe('epic workflow', () => {
     expect(r.order).toEqual(['b']);
     expect(r.skips).toEqual([r.ids.get('a')]);
     expect(r.result.merged).toBe(true);
+  }, 60_000);
+
+  it('E4f: a failed skipStory shows failed with the step epic, and "retry" skips the story', async () => {
+    const plan = { stories: [story('a'), story('b', ['a'])] };
+    const r = await runEpic({ plan, cancelStory: 'a', actErrors: { skipStory: 1 } }, async (h) => {
+      await h.waitStory('a', 'failed');
+      await h.cancelStory('a');
+      await h.waitEpic('epic_blocked');
+      await h.epic({ action: 'skip', key: 'a' });
+      await h.waitEpic('failed');
+      await h.retry();
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
+    expect(r.stateSteps()).toContain('failed:epic');
+    expect(r.skips).toEqual([r.ids.get('a')]);
+    expect(r.order).toEqual(['b']);
+    expect(r.result.merged).toBe(true);
+  }, 60_000);
+
+  it('E4g: a failed cleanupEpic shows failed with the step pr, and "retry" shows merged again', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan, actErrors: { cleanupEpic: 1 } }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.merged();
+      await h.waitEpic('failed');
+      await h.retry();
+    });
+    const steps = r.stateSteps();
+    expect(steps).toContain('failed:pr');
+    expect(steps.at(-1)).toBe('merged:null');
+    expect(r.cleanups).toEqual([EPIC_ID]);
+    expect(r.result).toEqual({ merged: true, stories: 1 });
+  }, 60_000);
+
+  it('E12a: a failed makeEpic shows failed with the step plan, and "retry" starts the epic', async () => {
+    const r = await runEpic(
+      {
+        asTask: true,
+        plan: { stories: [story('a'), story('b', ['a'])] },
+        pipeline: { epic: { ...DEFAULT_EPIC, autoSplit: true } },
+        actErrors: { makeEpic: 1 },
+      },
+      async (h) => {
+        await h.waitEpic('failed');
+        await h.retry();
+        await h.waitEpic('spec_review');
+        await h.approve(1);
+        await h.waitEpic('pr_ready');
+        await h.merged();
+      },
+    );
+    expect(r.stateSteps()).toContain('failed:plan');
+    expect(r.madeEpic).toEqual([EPIC_ID]);
+    expect(r.result).toMatchObject({ merged: true });
   }, 60_000);
 
   it('E5: a sync conflict blocks the epic. "retry_sync" syncs again', async () => {

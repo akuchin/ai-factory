@@ -61,6 +61,17 @@ describe('plan checks', () => {
     expect(problems.join('\n')).toMatch(/"b" depends on itself/);
   });
 
+  it('EP2b: rejects the keys that the factory uses', () => {
+    for (const key of ['sync', 'plan', 'fix-1', 'sync-12']) {
+      expect(planProblems(plan(story(key)), 30)).toEqual([
+        `The key "${key}" is reserved for the factory. Use another key.`,
+      ]);
+    }
+    for (const key of ['sync-main', 'fix-login', 'planner']) {
+      expect(planProblems(plan(story(key)), 30)).toEqual([]);
+    }
+  });
+
   it('EP3: finds a cycle', () => {
     expect(planProblems(plan(story('a', ['c']), story('b', ['a']), story('c', ['b'])), 30)).toEqual([
       'The dependencies have a cycle: a -> c -> b -> a.',

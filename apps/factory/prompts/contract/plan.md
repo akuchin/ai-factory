@@ -18,6 +18,8 @@ Output:
   {"stories": [{"key": "db-schema", "title": "...", "body": "...", "acceptance": ["..."],
     "dependsOn": [], "areas": ["src/db"]}]}
   - "key": 1 to 40 lowercase letters, digits, and "-". Unique in the plan. It is a part of the branch name.
+    Do not use the keys "sync" and "plan", or a key of the form "fix-" or "sync-" and digits only (for example
+    "fix-2"). The factory uses them for its own items.
   - "title": one line. "body": the full task of the story in Markdown. The spec agent of the story reads only
     this text, the epic issue, and the plan, so write all that the story needs.
   - "acceptance": the checks that tell that the story is done.
