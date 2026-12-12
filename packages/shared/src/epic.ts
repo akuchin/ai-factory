@@ -15,6 +15,8 @@ export interface EpicPlan {
 }
 
 const STORY_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const RESERVED_STORY_KEYS = ['sync', 'plan'];
+const RESERVED_STORY_KEY_PATTERN = /^(fix|sync)-\d+$/;
 
 export function planProblems(plan: EpicPlan, maxStories: number): string[] {
   const problems: string[] = [];
@@ -24,6 +26,8 @@ export function planProblems(plan: EpicPlan, maxStories: number): string[] {
   for (const s of plan.stories) {
     if (!STORY_KEY_PATTERN.test(s.key)) {
       problems.push(`The key "${s.key}" is not correct. Use 1 to 40 lowercase letters, digits, and "-".`);
+    } else if (RESERVED_STORY_KEYS.includes(s.key) || RESERVED_STORY_KEY_PATTERN.test(s.key)) {
+      problems.push(`The key "${s.key}" is reserved for the factory. Use another key.`);
     }
     if (keys.has(s.key)) problems.push(`The key "${s.key}" is two times in the plan.`);
     keys.add(s.key);

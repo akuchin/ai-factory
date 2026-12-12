@@ -122,7 +122,10 @@ async function applyAction(st: EpicState, a: EpicActionMessage | null): Promise<
   const { w, taskId, blocked, running, done, startedKeys, refs } = st;
   if (a?.action === 'skip' && refs.has(a.key) && !running.has(a.key) && !done.has(a.key)) {
     const ref = refs.get(a.key);
-    if (ref) await act.skipStory({ taskId: ref.taskId, skipped: true });
+    if (ref) {
+      await guarded(w, 'epic', () => act.skipStory({ taskId: ref.taskId, skipped: true }));
+      if (w.rt.current.state === 'failed') st.lastNote = '';
+    }
     done.add(a.key);
     startedKeys.add(a.key);
     blocked.delete(a.key);
@@ -301,7 +304,10 @@ async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
     const pr = await guarded(w, 'pr', () => gitAct.openEpicPr({ taskId, prRound: rt.prRound }));
     const next = await followPr(w, pipeline, pr.note, pr.ended ? { kind: pr.ended } : null, true);
     if ('end' in next) {
-      if (next.end === 'merged') await act.cleanupEpic({ taskId });
+      if (next.end === 'merged') {
+        await guarded(w, 'pr', () => act.cleanupEpic({ taskId }));
+        if (rt.current.state === 'failed') await setState(w, 'merged', null, { note: 'The PR is merged.' });
+      }
       return { merged: next.end === 'merged', stories: st.plan.stories.length };
     }
     if ('conflict' in next) {

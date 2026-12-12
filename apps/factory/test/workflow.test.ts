@@ -74,6 +74,7 @@ async function runWorkflow(
     prErrors?: number;
     slowState?: TaskState;
     acceptRecommended?: boolean;
+    actErrors?: Partial<Record<'recordDecision' | 'acceptRecommended', number>>;
     autoMerge?: boolean;
     prConflicts?: number;
     prEnded?: 'merged' | 'closed';
@@ -108,6 +109,13 @@ async function runWorkflow(
   let roundRefreshes = 0;
   const refreshCalls: { when: string; after: number }[] = [];
   let prErrors = opts.prErrors ?? 0;
+  const actErrors = { ...opts.actErrors };
+  const failAct = (name: 'recordDecision' | 'acceptRecommended') => {
+    const left = actErrors[name] ?? 0;
+    if (left <= 0) return;
+    actErrors[name] = left - 1;
+    throw ApplicationFailure.nonRetryable('The database is not available');
+  };
   let prConflicts = opts.prConflicts ?? 0;
   const prCalls: { prRound?: number; overwrite?: boolean }[] = [];
   const prRounds: { prRound: number; reviewIds: number[] }[] = [];
@@ -188,6 +196,7 @@ async function runWorkflow(
       },
       async acceptRecommended() {
         accepts++;
+        failAct('acceptRecommended');
         return { accepted: opts.acceptRecommended ?? true };
       },
       async startPrRound(i: { prRound: number; reviewIds: number[] }) {
@@ -238,6 +247,7 @@ async function runWorkflow(
         return { merged: true, note: 'merged into the epic branch' };
       },
       async recordDecision(d: { action: string; instruction: string | null; specChanges: number }) {
+        failAct('recordDecision');
         decisions.push(d);
       },
       async runAgentStep(input: AnyStepInput) {
@@ -687,6 +697,41 @@ describe('spec approval with open questions', () => {
     expect(approvals).toEqual(['person']);
   });
 
+  it('shows failed when acceptRecommended fails, and the review again after retry', async () => {
+    const { states, notes, approvals } = await runWorkflow(
+      { spec: withQuestions(1) },
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await env.sleep('31 minutes');
+        await waitState('failed');
+        await signal('retry');
+        await waitState('spec_review', 2);
+        await signal({ approve: 1 });
+      },
+      { ...questions(30), acceptRecommended: false, actErrors: { acceptRecommended: 1 } },
+    );
+    expect(states.filter((s) => s === 'failed')).toHaveLength(1);
+    const i = states.indexOf('failed');
+    expect(states.slice(i - 1, i + 2)).toEqual(['spec_review', 'failed', 'spec_review']);
+    expect(notes.filter((n) => n.includes('open questions'))).toHaveLength(2);
+    expect(approvals).toEqual(['person']);
+  });
+
+  it('takes the recommended options after retry of acceptRecommended', async () => {
+    const { approvals, accepts } = await runWorkflow(
+      { spec: withQuestions(1) },
+      async ({ signal, waitState }) => {
+        await waitState('spec_review');
+        await env.sleep('31 minutes');
+        await waitState('failed');
+        await signal('retry');
+      },
+      { ...questions(30), actErrors: { acceptRecommended: 1 } },
+    );
+    expect(accepts).toBe(2);
+    expect(approvals).toEqual(['timeout']);
+  });
+
   it('revises the spec after other answers and approves the version with no questions', async () => {
     const { calls, approvals } = await runWorkflow(
       { spec: (_i, call) => ok('spec', [], { openQuestions: call === 1 ? 2 : 0 }) },
@@ -735,6 +780,22 @@ describe('spec approval with open questions', () => {
 describe('wrong spec during the code step', () => {
   const blocked = (_i: StepInput, n: number): StepResult =>
     n === 1 ? { step: 'code', outcome: 'blocked', summary: 'R2 and R3 conflict', findings: [] } : ok('code');
+
+  it('shows failed when recordDecision fails, and continues after retry', async () => {
+    const { states, decisions, calls } = await runWorkflow(
+      { code: blocked },
+      async ({ signal, waitState }) => {
+        await waitState('needs_spec_change');
+        await signal({ resolve: 'continue', instruction: 'go' });
+        await waitState('failed');
+        await signal('retry');
+      },
+      { actErrors: { recordDecision: 1 } },
+    );
+    expect(states).toContain('failed');
+    expect(decisions).toEqual([{ taskId: 1, action: 'continue', instruction: 'go', specChanges: 0 }]);
+    expect(calls.filter((c) => c.step.role === 'code')).toHaveLength(2);
+  });
 
   it('continues with the instruction of a person', async () => {
     const { calls, states, decisions } = await runWorkflow({ code: blocked }, async ({ signal, waitState }) => {

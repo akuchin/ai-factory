@@ -279,7 +279,7 @@ export async function phase(w: Runtime, steps: ResolvedStep[], extras: StepExtra
         const again = asks.find((r) => restarted.has(r.step));
         if (!again) {
           const repos = [...new Set(asks.flatMap((r) => r.neededRepos ?? []))];
-          await act.addTaskWithRepos({ taskId, repos });
+          await guarded(w, stepName, () => act.addTaskWithRepos({ taskId, repos }));
         }
         const other = outcome.results.find((r) => !isAccepted(r, steps, first) && r.outcome !== 'needs_repos');
         if (other) {

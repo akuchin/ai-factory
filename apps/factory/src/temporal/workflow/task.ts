@@ -180,7 +180,9 @@ async function codePass(ctx: Ctx, s: Loop): Promise<Pass> {
     const d = ctx.decision.peek();
     if (!d) throw new Error('The spec problem was resolved with no decision.');
     if (d.action === 'change_spec') c.specChanges++;
-    await act.recordDecision({ taskId, action: d.action, instruction: d.instruction, specChanges: c.specChanges });
+    const { action, instruction } = d;
+    const specChanges = c.specChanges;
+    await guarded(w, 'code', () => act.recordDecision({ taskId, action, instruction, specChanges }));
     if (d.action === 'change_spec') {
       s.changeSpec = true;
       return 'break';
@@ -484,7 +486,7 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
     if (pipeline.epic.autoSplit && !input.story) {
       const split = await runPlan(w, pipeline.plan, 'split');
       if (split.planStories > 1) {
-        await act.makeEpic({ taskId: input.taskId });
+        await guarded(w, 'plan', () => act.makeEpic({ taskId: input.taskId }));
         const r = await runEpic(w, input.taskId, pipeline, split);
         return {
           draft: false,

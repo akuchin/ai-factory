@@ -3,7 +3,7 @@ import type { ApprovalUser, ResolvedPipeline, ResolvedStep, SpecApprovalKind } f
 import type { SpecMode } from '../activities';
 import type { SpecRun } from '../step-roles';
 import { act, SPEC_TRANSLATION_PATCH, translateSpec } from './options';
-import { type Runtime, runSpec, setState, waitFor } from './runtime';
+import { guarded, type Runtime, runSpec, setState, waitFor } from './runtime';
 
 export interface SpecStageOptions {
   pipeline: ResolvedPipeline;
@@ -55,13 +55,13 @@ export async function specStage(
     const { openQuestions } = r;
     const timeoutMinutes = pipeline.questionTimeoutMinutes;
     const timed = questionsMode && clean && openQuestions !== null && openQuestions > 0 && timeoutMinutes > 0;
-    await setState(w, 'spec_review', step.role === 'plan' ? 'plan' : 'spec', {
-      note: timed
-        ? `Spec v${version} has ${openQuestions} open questions. ` +
-          `With no answer in ${formatMinutes(timeoutMinutes)} and no open comments, ` +
-          'the factory takes the recommended options.'
-        : `${what} v${version} waits for a review.`,
-    });
+    const reviewStep = step.role === 'plan' ? 'plan' : 'spec';
+    const reviewNote = timed
+      ? `Spec v${version} has ${openQuestions} open questions. ` +
+        `With no answer in ${formatMinutes(timeoutMinutes)} and no open comments, ` +
+        'the factory takes the recommended options.'
+      : `${what} v${version} waits for a review.`;
+    await setState(w, 'spec_review', reviewStep, { note: reviewNote });
     if (patched(SPEC_TRANSLATION_PATCH)) {
       try {
         await translateSpec({ taskId, version });
@@ -69,8 +69,9 @@ export async function specStage(
     }
     const reviewed = () => rt.approved !== null || rt.changesRequested;
     if (timed && !(await waitFor(w, reviewed, timeoutMinutes * 60_000))) {
-      const { accepted } = await act.acceptRecommended({ taskId, version });
+      const { accepted } = await guarded(w, reviewStep, () => act.acceptRecommended({ taskId, version }));
       if (accepted) return { version, by: 'timeout', user: null, repos: null };
+      if (rt.current.state === 'failed') await setState(w, 'spec_review', reviewStep, { note: reviewNote });
       await waitFor(w, reviewed);
     } else if (!timed) {
       await waitFor(w, reviewed);
