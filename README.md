@@ -4,7 +4,7 @@ AI Factory moves a task from a GitHub issue to a pull request (PR). You add a la
 
 A task goes through steps: a spec, a plan, the code, a check, a review, and a QA run. A person approves the spec in the dashboard. The factory opens the PR, and it does a new round when a reviewer selects "Request changes". A large task becomes an epic with stories. [Temporal](https://temporal.io) keeps the state of each task, so a restart continues from the last step.
 
-Status: stage 3, a pet project of one author. The factory develops its own repository. Each repository can configure its pipeline in `.ai-factory/pipeline.yaml`. See `docs/ARCHITECTURE.md` for the parts and `docs/DECISIONS.md` for the design decisions.
+AI Factory is a pet project of one author. The factory develops its own repository. Each repository can configure its pipeline in `.ai-factory/pipeline.yaml`. See `docs/ARCHITECTURE.md` for the parts and `docs/DECISIONS.md` for the design decisions.
 
 Before you start the factory with real agents, read `SECURITY.md`. An agent runs with all permissions in its container and gets the tokens of its run.
 
