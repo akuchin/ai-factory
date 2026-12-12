@@ -2,7 +2,7 @@ import { patched } from '@temporalio/workflow';
 import type { Finding, PrRoute, PrRouteOverride, ResolvedPipeline } from '@ai-factory/shared';
 import type { PrEvent } from '../signals';
 import type { SyncRepo } from '../sync';
-import { act, TRIAGE_PATCH } from './options';
+import { gitAct, TRIAGE_PATCH } from './options';
 import { failUntilRetry, guarded, type Runtime, runTriage, setState, takePrEvent, waitFor, waitRetry } from './runtime';
 
 export async function triagePrRound(
@@ -26,7 +26,14 @@ export async function publishPr(
   let overwrite = false;
   for (;;) {
     const pr = await guarded(w, 'pr', () =>
-      act.openPullRequest({ taskId, draft, findings, prRound: w.rt.prRound, overwrite, ...(repos ? { repos } : {}) }),
+      gitAct.openPullRequest({
+        taskId,
+        draft,
+        findings,
+        prRound: w.rt.prRound,
+        overwrite,
+        ...(repos ? { repos } : {}),
+      }),
     );
     if (!pr.conflict) return syncNote ? { ...pr, note: `${syncNote} ${pr.note}` } : pr;
     await setState(w, 'failed', 'pr', { error: pr.conflict });

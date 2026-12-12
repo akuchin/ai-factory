@@ -1,7 +1,13 @@
+import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { EPIC_ACTIONS, FINISHED_PAGE_MAX } from '@ai-factory/shared';
+import { EPIC_ACTIONS } from '@ai-factory/shared';
 
 export const MAX_TEXT = 10_000;
+
+export function badBody(reply: FastifyReply, error: z.ZodError): FastifyReply {
+  const issues = error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
+  return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
+}
 
 const Version = z.number().int().positive();
 
@@ -47,14 +53,6 @@ export const SettingsTextBody = z.object({ text: z.string().max(1_000_000) });
 export const SettingsSaveBody = z.object({
   text: z.string().max(1_000_000),
   hash: z.string().regex(/^[0-9a-f]{64}$/),
-});
-
-export const FinishedTasksQuery = z.object({
-  group: z.enum(['all', 'done', 'cancelled']).default('all'),
-  repo: z.string().max(200).optional(),
-  q: z.string().max(200).optional(),
-  offset: z.coerce.number().int().min(0).default(0),
-  limit: z.coerce.number().int().min(0).max(FINISHED_PAGE_MAX),
 });
 
 const RepositoryItem = z.object({ repo: z.string().min(1) }).passthrough();

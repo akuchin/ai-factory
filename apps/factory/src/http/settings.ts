@@ -3,7 +3,8 @@ import type { ConfigHolder } from '../config-holder';
 import { settingsJsonSchema } from '../settings/json-schema';
 import type { SettingsService } from '../settings/service';
 import { can, type User } from './access';
-import { SettingsSaveBody, SettingsTextBody } from './bodies';
+import { badBody, SettingsSaveBody, SettingsTextBody } from './bodies';
+import { SettingsNameParams } from './queries';
 
 export function adminGuard(holder: ConfigHolder, requestUser: (req: FastifyRequest) => User, what = 'the settings') {
   return (req: FastifyRequest, reply: FastifyReply): boolean => {
@@ -81,7 +82,9 @@ export function registerSettingsRoutes(
 
   app.get('/api/settings/history/:name', async (req, reply) => {
     if (!admin(req, reply)) return reply;
-    const { name } = req.params as { name: string };
+    const params = SettingsNameParams.safeParse(req.params);
+    if (!params.success) return badBody(reply, params.error);
+    const { name } = params.data;
     if (!settings.isHistoryName(name)) return reply.code(400).send({ error: 'Not a name of a history file.' });
     const file = await settings.historyFile(name);
     if (!file) return reply.code(404).send({ error: 'No such history file.' });

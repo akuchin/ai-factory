@@ -7,6 +7,7 @@ import type { ConfigHolder } from '../config-holder';
 import type { ApiTokenRepository, ApiTokenRow } from '../db/api-tokens';
 import { type User, can } from './access';
 import { CreateApiTokenBody, RegenerateApiTokenBody } from './bodies';
+import { AdminTokensQuery, IdParams } from './queries';
 import { sessionUser } from './auth';
 
 const PREFIX_LENGTH = 12;
@@ -82,8 +83,8 @@ export function registerApiTokenRoutes(app: FastifyInstance, deps: Deps): void {
   const notFound = (reply: FastifyReply) => reply.code(404).send({ error: 'Token not found.' });
   const owner = (user: User) => ({ providerId: user.providerId, sub: user.sub });
   const idOf = (req: FastifyRequest) => {
-    const id = (req.params as { id: string }).id;
-    return UUID.test(id) ? id : null;
+    const params = IdParams.safeParse(req.params);
+    return params.success && UUID.test(params.data.id) ? params.data.id : null;
   };
 
   app.get('/api/tokens', async (req): Promise<ApiTokenListDto> => {
@@ -165,8 +166,9 @@ export function registerApiTokenRoutes(app: FastifyInstance, deps: Deps): void {
     if (!can(user, 'admin', null, holder.current())) {
       return reply.code(403).send({ error: 'Only an admin can list all API tokens.' });
     }
-    const query = req.query as { user?: string; repo?: string };
-    const rows = await tokens.listAll({ user: query.user, repo: query.repo });
+    const query = AdminTokensQuery.safeParse(req.query);
+    if (!query.success) return badBody(reply, query.error);
+    const rows = await tokens.listAll({ user: query.data.user, repo: query.data.repo });
     return rows.map((row) => ({
       ...toDto(row),
       owner: { providerId: row.provider_id, sub: row.sub, name: row.user_name },

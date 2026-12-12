@@ -36,9 +36,9 @@ function config(over: Partial<Config>): Config {
   } as unknown as Config;
 }
 
-const build = (over: Partial<Config>) =>
+const build = (over: Partial<Config>, holder = new ConfigHolder(config(over))) =>
   buildHttpApp({
-    holder: new ConfigHolder(config(over)),
+    holder,
     store: asStore(fakeStore({ taskRepos: async () => [], listLiveTasks: async () => [] })),
     temporal: {} as unknown as Client,
     recheckRepositories: async () => undefined,
@@ -65,13 +65,16 @@ describe('auth', () => {
     for (const a of apps.splice(0)) await a.close();
   });
 
-  async function oidcApp(over: Partial<Config> = {}, publicUrl = PUBLIC) {
-    const app = await build({
-      publicUrl,
-      sessionKey: KEY,
-      authProviders: [provider('kc', kc.issuer.url as string), provider('auth0', a0.issuer.url as string)],
-      ...over,
-    });
+  async function oidcApp(over: Partial<Config> = {}, publicUrl = PUBLIC, holder?: ConfigHolder) {
+    const app = await build(
+      {
+        publicUrl,
+        sessionKey: KEY,
+        authProviders: [provider('kc', kc.issuer.url as string), provider('auth0', a0.issuer.url as string)],
+        ...over,
+      },
+      holder,
+    );
     apps.push(app);
     return app;
   }
@@ -232,6 +235,37 @@ describe('auth', () => {
     expect((await app.inject({ url: '/api/auth/callback/kc' })).statusCode).toBe(404);
     expect((await app.inject({ url: '/api/tasks/live' })).statusCode).toBe(200);
     expect(requestUser({} as never)).toBe(NONE_USER);
+  });
+
+  it('lists a repository that a reload adds, in the mode "none" (R3)', async () => {
+    const holder = new ConfigHolder(config({}));
+    const app = await build({}, holder);
+    apps.push(app);
+    await holder.replace(
+      config({ repositories: [{ repo: 'a/three', access: { viewers: [], approvers: [] } }] as never }),
+    );
+    expect((await app.inject({ url: '/api/me' })).json().repos).toEqual({ 'a/three': 'approver' });
+  });
+
+  it('applies a reload of the roles at the next request (R2)', async () => {
+    kc.service.on('beforeTokenSigning', (token) => {
+      token.payload.roles = ['lead'];
+    });
+    const start = config({
+      sessionKey: KEY,
+      authProviders: [provider('kc', kc.issuer.url as string)],
+    });
+    const holder = new ConfigHolder(start);
+    const app = await oidcApp({}, PUBLIC, holder);
+    const { session } = await login(app);
+    expect((await me(app, session)).json()).toMatchObject({ admin: false, repos: { 'a/one': 'approver' } });
+    await holder.replace({
+      ...start,
+      repositories: [{ repo: 'a/one', access: { viewers: ['lead'], approvers: [] } }],
+    } as unknown as Config);
+    expect((await me(app, session)).json()).toMatchObject({ admin: false, repos: { 'a/one': 'viewer' } });
+    await holder.replace({ ...start, admins: ['lead'] } as unknown as Config);
+    expect((await me(app, session)).json()).toMatchObject({ admin: true });
   });
 
   it('sets the cookie attributes (R12)', async () => {

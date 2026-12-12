@@ -77,7 +77,7 @@ export class CopilotCliAgent extends ContainerAgent {
   }
 
   protected async finalUsage(stream: AgentStream, ctx: AgentContext): Promise<Usage> {
-    const files = await ctx.runner.copyOut(ctx.workspace, [USAGE_FILE]);
+    const files = await ctx.runner.copyOut(ctx.workspace, [USAGE_FILE], { signal: ctx.signal });
     const raw = files[USAGE_FILE];
     if (!raw) return stream.usage();
     try {

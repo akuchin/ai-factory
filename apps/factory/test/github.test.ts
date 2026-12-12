@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { githubIssueRef } from '../src/domain/task';
 import { fetchWithTimeout } from '../src/github/fetch';
 
@@ -261,5 +261,64 @@ describe('GitHubCodeHost bootstrap calls', () => {
     });
     expect(await host.findOpenPullRequest(R, 'ai-factory/bootstrap')).toEqual({ number: 4, url: 'https://x/4' });
     expect(seen).toEqual([{ owner: 'org', repo: 'a', state: 'open', head: 'org:ai-factory/bootstrap', per_page: 1 }]);
+  });
+});
+
+describe('GitHubAccess clients', () => {
+  const tokenAuth = (tokenEnv: string) => ({ kind: 'token' as const, tokenEnv });
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function setup() {
+    const { GitHubAccess } = await import('../src/github/github');
+    const seen: string[] = [];
+    const tokens = {
+      token: async (_repo: string, auth: { tokenEnv: string }) => {
+        seen.push(auth.tokenEnv);
+        return 't';
+      },
+    };
+    return { access: new GitHubAccess(true, tokens as never), seen };
+  }
+
+  async function send(
+    octokit: ReturnType<InstanceType<typeof import('../src/github/github').GitHubAccess>['client']>,
+    route: string,
+  ) {
+    return octokit.request(route).then(
+      () => 'sent',
+      (err: Error) => err.message,
+    );
+  }
+
+  it('R4: signs with the auth of the current configuration', async () => {
+    const { access, seen } = await setup();
+    await send(access.client({ repo: 'a/b', auth: tokenAuth('OLD') }), 'GET /repos/a/b');
+    await send(access.client({ repo: 'a/b', auth: tokenAuth('NEW') }), 'GET /repos/a/b');
+    expect(seen).toEqual(['OLD', 'NEW']);
+  });
+
+  it('R6: two withWrite(true) views share one client', async () => {
+    const { access } = await setup();
+    const r = { repo: 'a/b', auth: tokenAuth('X') };
+    expect(access.withWrite(true).client(r)).toBe(access.withWrite(true).client(r));
+    expect(access.withWrite(true).client(r)).not.toBe(access.withWrite(false).client(r));
+  });
+
+  it('R5: a client of withWrite(false) refuses a write when a client of withWrite(true) exists', async () => {
+    const { access } = await setup();
+    const r = { repo: 'a/b', auth: tokenAuth('X') };
+    const on = await send(access.withWrite(true).client(r), 'POST /repos/{owner}/{repo}/pulls');
+    expect(on).toBe('sent');
+    const off = await send(access.withWrite(false).client(r), 'POST /repos/{owner}/{repo}/pulls');
+    expect(off).toMatch(/writes are off/);
   });
 });

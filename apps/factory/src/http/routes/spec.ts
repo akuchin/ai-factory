@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { SpecTranslationDto } from '@ai-factory/shared';
 import { repoLanguages } from '../../config';
 import { AnswerQuestionsBody, ApproveSpecBody } from '../bodies';
+import { SpecParams, SpecQuery } from '../queries';
 import { parseId } from '../params';
 import { translateVersion, versionItems } from '../../translation/service';
 import { errorMessage, log } from '../../util';
@@ -19,7 +20,12 @@ export function register(
   app.get(
     '/api/tasks/:id/spec/:version/translation',
     withTask('view', async (task, req, reply): Promise<SpecTranslationDto | undefined> => {
-      const { version: v, lang } = { ...(req.params as { version?: string }), ...(req.query as { lang?: string }) };
+      const params = SpecParams.safeParse(req.params);
+      if (!params.success) return badBody(reply, params.error);
+      const query = SpecQuery.safeParse(req.query);
+      if (!query.success) return badBody(reply, query.error);
+      const { version: v } = params.data;
+      const { lang } = query.data;
       const allowed = repoLanguages(holder.current(), task.repo);
       if (!lang || !allowed.includes(lang)) {
         const error = allowed.length ? `Use lang=${allowed.join(' or ')}.` : 'This repository has no review languages.';

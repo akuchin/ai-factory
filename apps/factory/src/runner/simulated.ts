@@ -1,5 +1,7 @@
 import type { Emit } from '@ai-factory/shared';
 import type {
+  CopyInOptions,
+  CopyOutOptions,
   DetachedOptions,
   ExecOptions,
   FileBundle,
@@ -10,7 +12,7 @@ import type {
   WorkspaceSpec,
   WorkspaceState,
 } from './types';
-import { abortableSleep } from '../util';
+import { AbortError, abortableSleep } from '../util';
 
 const STREAM = 'run/stream.jsonl';
 const EXIT = 'run/exit';
@@ -41,7 +43,8 @@ export class SimulatedRunner implements Runner {
     return { id, runner: this.name, runId: spec.runId };
   }
 
-  async copyIn(ws: Workspace, files: FileBundle): Promise<void> {
+  async copyIn(ws: Workspace, files: FileBundle, opts: CopyInOptions = {}): Promise<void> {
+    if (opts.signal?.aborted) throw new AbortError();
     const w = this.get(ws);
     for (const [path, content] of Object.entries(files)) w.files.set(path, new Uint8Array(content));
   }
@@ -101,7 +104,8 @@ export class SimulatedRunner implements Runner {
     };
   }
 
-  async copyOut(ws: Workspace, paths: string[]): Promise<FileBundle> {
+  async copyOut(ws: Workspace, paths: string[], opts: CopyOutOptions = {}): Promise<FileBundle> {
+    if (opts.signal?.aborted) throw new AbortError();
     const w = this.get(ws);
     const out: FileBundle = {};
     for (const p of paths) {

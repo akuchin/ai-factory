@@ -555,7 +555,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const agents: Record<string, Agent> = { simulated: new SimulatedAgent(0), ...opts.agents };
   const mirror = new LocalGitMirror(config.dataDir, processEnv, (repo) => origins.get(repo) ?? origin);
   const pool = new RunnerPool([runner], mem.store, { labels: new Map([[runner.name, opts.runnerLabels ?? []]]) });
-  const activities = createActivities({
+  const bare = createActivities({
     config,
     store: mem.store,
     ...splitGitHub(github),
@@ -570,6 +570,23 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     translator: null,
   });
   const env = new MockActivityEnvironment();
+  const heartbeating = new Set([
+    'commitSpec',
+    'openPullRequest',
+    'syncTaskBranch',
+    'startEpic',
+    'syncEpic',
+    'mergeStoryBranch',
+    'openEpicPr',
+  ]);
+  const activities = Object.fromEntries(
+    Object.entries(bare).map(([name, activity]) => [
+      name,
+      heartbeating.has(name)
+        ? (input: unknown) => env.run(activity as (input: unknown) => Promise<unknown>, input)
+        : activity,
+    ]),
+  ) as unknown as typeof bare;
 
   const stepInput = (
     role: 'spec' | 'code',

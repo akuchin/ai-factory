@@ -1,6 +1,8 @@
 import { dirname, posix } from 'node:path';
 import type { Emit } from '@ai-factory/shared';
 import {
+  type CopyInOptions,
+  type CopyOutOptions,
   type DetachedOptions,
   type ExecOptions,
   type FileBundle,
@@ -28,10 +30,13 @@ const FOLLOW_IDLE_LIMIT = 10;
 
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
+class TimedOutError extends Error {}
+
 interface DockerCall {
   input?: Uint8Array;
   env?: Record<string, string>;
   signal?: AbortSignal;
+  timeout?: boolean;
   onStdout?: (line: string) => void;
   onStderr?: (line: string) => void;
 }
@@ -51,6 +56,7 @@ export class DockerRunner implements Runner {
     readonly slots: number,
     private readonly env: NodeJS.ProcessEnv = process.env,
     private readonly pull: 'always' | 'missing' | 'never',
+    private readonly commandSeconds: number,
   ) {}
 
   private call(args: string[], opts: DockerCall = {}): Promise<DockerResult> {
@@ -60,13 +66,24 @@ export class DockerRunner implements Runner {
       env,
       stdin: opts.input ?? '',
       signal: opts.signal,
+      timeoutMs: opts.timeout === false ? undefined : this.commandSeconds * 1000,
       onStdout: opts.onStdout,
       onStderr: opts.onStderr,
       stderrLimit: STDERR_LIMIT,
     })
-      .then((r) => ({ exitCode: r.exitCode, stdout: new Uint8Array(r.stdout), stderr: r.stderr }))
+      .then((r) => {
+        if (r.timedOut) {
+          const lastLines = r.stderr.trim().split('\n').slice(-5).join('\n');
+          throw new TimedOutError(
+            `docker ${args.slice(0, 2).join(' ')} did not end in ${this.commandSeconds} s on runner ${this.name}: ${lastLines}`,
+          );
+        }
+        return { exitCode: r.exitCode, stdout: new Uint8Array(r.stdout), stderr: r.stderr };
+      })
       .catch((err) => {
-        throw err instanceof AbortError ? err : new Error(`Cannot start the docker command: ${err.message}`);
+        throw err instanceof AbortError || err instanceof TimedOutError
+          ? err
+          : new Error(`Cannot start the docker command: ${err.message}`);
       });
   }
 
@@ -118,7 +135,7 @@ export class DockerRunner implements Runner {
       level: 'info',
       text: `Starting container ${name} (image ${spec.image}) on ${this.host}.`,
     });
-    const r = await this.call(args, { env: spec.env, signal });
+    const r = await this.call(args, { env: spec.env, signal, timeout: false });
     if (signal?.aborted) throw new AbortError();
     if (r.exitCode !== 0) {
       const hint = /No such image|pull access denied|not found/i.test(r.stderr)
@@ -159,7 +176,7 @@ export class DockerRunner implements Runner {
         'DOCKER_TLS_CERTDIR=',
         DIND_IMAGE,
       ],
-      { signal },
+      { signal, timeout: false },
     );
     if (signal?.aborted) throw new AbortError();
     for (let i = 0; i < DIND_READY_SECONDS; i++) {
@@ -225,11 +242,14 @@ export class DockerRunner implements Runner {
     }
   }
 
-  async copyIn(ws: Workspace, files: FileBundle, mode?: number): Promise<void> {
+  async copyIn(ws: Workspace, files: FileBundle, opts: CopyInOptions = {}): Promise<void> {
     if (Object.keys(files).length === 0) return;
-    await this.must(['cp', '-a', '-', `${ws.id}:${WORK_DIR}`], {
-      input: packTar(files, mode),
+    const r = await this.call(['cp', '-a', '-', `${ws.id}:${WORK_DIR}`], {
+      input: packTar(files, opts.mode),
+      signal: opts.signal,
     });
+    if (opts.signal?.aborted) throw new AbortError();
+    if (r.exitCode !== 0) throw new Error(`docker cp failed (exit code ${r.exitCode}): ${r.stderr.trim()}`);
   }
 
   async exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }> {
@@ -245,6 +265,7 @@ export class DockerRunner implements Runner {
       const r = await this.call(args, {
         env: opts.env,
         signal: opts.signal,
+        timeout: false,
         onStdout: opts.onStdout ?? (() => undefined),
         onStderr: opts.onStderr ?? (() => undefined),
       });
@@ -277,6 +298,7 @@ export class DockerRunner implements Runner {
       : `[ -e ${RUN_DIR}/stream.jsonl ] && exec tail -n +${from} ${RUN_DIR}/stream.jsonl; exit 0`;
     await this.call(['exec', ws.id, 'sh', '-c', tail], {
       signal: o.signal,
+      timeout: false,
       onStdout: (line) => o.onStdout(line, next++),
       onStderr: () => undefined,
     });
@@ -332,10 +354,11 @@ export class DockerRunner implements Runner {
     return { workspace, started: words.includes('started'), exited: words.includes('exited') };
   }
 
-  async copyOut(ws: Workspace, paths: string[]): Promise<FileBundle> {
+  async copyOut(ws: Workspace, paths: string[], opts: CopyOutOptions = {}): Promise<FileBundle> {
     const out: FileBundle = {};
     for (const path of paths) {
-      const r = await this.call(['cp', `${ws.id}:${posix.join(WORK_DIR, path)}`, '-']);
+      const r = await this.call(['cp', `${ws.id}:${posix.join(WORK_DIR, path)}`, '-'], { signal: opts.signal });
+      if (opts.signal?.aborted) throw new AbortError();
       if (r.exitCode !== 0) {
         if (/Could not find|No such/i.test(r.stderr)) continue;
         throw new Error(`docker cp failed: ${r.stderr.trim()}`);
@@ -381,9 +404,11 @@ export class DockerRunner implements Runner {
       .map(([id, runId]) => ({ id, runner: this.name, runId }));
   }
 
-  async health(): Promise<RunnerHealth> {
+  async health(signal?: AbortSignal): Promise<RunnerHealth> {
     try {
-      const r = await this.call(['version', '--format', '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}']);
+      const r = await this.call(['version', '--format', '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}'], {
+        signal,
+      });
       if (r.exitCode !== 0)
         return {
           ok: false,

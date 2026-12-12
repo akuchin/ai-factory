@@ -110,7 +110,7 @@ export abstract class ContainerAgent implements Agent {
         session.gitEnv,
       );
 
-    const out = await runner.copyOut(workspace, ['out']);
+    const out = await runner.copyOut(workspace, ['out'], { signal: ctx.signal });
     for (const [name, content] of Object.entries(out)) emit('agent', { type: 'artifact', name, bytes: content.length });
     return this.buildResult(input, session, { out, parser, exitCode: agentRun.exitCode });
   }
@@ -176,7 +176,8 @@ export abstract class ContainerAgent implements Agent {
       FACTORY_MAIN: repo.mainBranch ?? '',
     });
     const mcpFiles = this.mcpConfig(input);
-    if (Object.keys(mcpFiles).length) await ctx.runner.copyIn(ctx.workspace, mcpFiles, 0o600);
+    if (Object.keys(mcpFiles).length)
+      await ctx.runner.copyIn(ctx.workspace, mcpFiles, { mode: 0o600, signal: ctx.signal });
     await session.mustExec(
       ['sh', '/work/in/setup.sh'],
       (code) => `The repository setup failed with exit code ${code}`,
@@ -195,7 +196,7 @@ export abstract class ContainerAgent implements Agent {
     secretEnv: Record<string, string>,
     ctx: AgentContext,
   ): Promise<FileBundle> {
-    const { runner, workspace, emit } = ctx;
+    const { runner, workspace, emit, signal } = ctx;
     const files = inputBundle(input, repo);
     const { text: prompt, templates } = this.prompts.render({
       role: input.step.role,
@@ -234,8 +235,8 @@ export abstract class ContainerAgent implements Agent {
         scripts[k] = files[k];
         delete files[k];
       }
-    await runner.copyIn(workspace, files);
-    if (Object.keys(scripts).length) await runner.copyIn(workspace, scripts, 0o755);
+    await runner.copyIn(workspace, files, { signal });
+    if (Object.keys(scripts).length) await runner.copyIn(workspace, scripts, { mode: 0o755, signal });
     Object.assign(files, scripts);
     return files;
   }
@@ -246,12 +247,12 @@ export abstract class ContainerAgent implements Agent {
     secretPaths: string[],
   ): Promise<void> {
     if (!secretFiles.length) return;
-    const { runner, workspace, emit } = session.ctx;
+    const { runner, workspace, emit, signal } = session.ctx;
     const staged: FileBundle = {};
     secretFiles.forEach((f, i) => {
       staged[`in/secrets/${i}`] = f.content;
     });
-    await runner.copyIn(workspace, staged, 0o600);
+    await runner.copyIn(workspace, staged, { mode: 0o600, signal });
     await session.mustExec(
       ['sh', '-c', secretsInstallScript(secretPaths)],
       (code) => `Cannot put the secret files in the container (exit code ${code})`,
@@ -337,7 +338,7 @@ export abstract class ContainerAgent implements Agent {
       },
     });
     if (signal.aborted) throw new AbortError();
-    const stderr = await runner.copyOut(workspace, ['run/stderr.log']);
+    const stderr = await runner.copyOut(workspace, ['run/stderr.log'], { signal });
     const text = stderr['run/stderr.log'];
     if (text) for (const line of new TextDecoder().decode(text).split('\n')) session.log.runnerLog('warn')(line);
     return agentRun;

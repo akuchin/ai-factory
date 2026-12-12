@@ -2,7 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import type { RunEvent } from '@ai-factory/shared';
 import { can } from '../access';
 import { requestUser } from '../auth';
+import { badBody } from '../bodies';
 import { parseUuid } from '../params';
+import { RunsParams, RunsQuery } from '../queries';
 import { sse } from '../sse';
 import { LogTail } from '../../events/log';
 import { errorMessage, log } from '../../util';
@@ -12,7 +14,11 @@ export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'store' |
   const { store, holder, changes } = ctx;
 
   app.get('/api/runs/:runId/events', async (req, reply) => {
-    const runId = parseUuid((req.params as { runId?: string }).runId);
+    const params = RunsParams.safeParse(req.params);
+    if (!params.success) return badBody(reply, params.error);
+    const query = RunsQuery.safeParse(req.query);
+    if (!query.success) return badBody(reply, query.error);
+    const runId = parseUuid(params.data.runId);
     if (runId === null) return reply.code(400).send({ error: 'The run ID must be a UUID.' });
     const run = await store.getRun(runId);
     const task = run && (await store.getTask(run.taskId));
@@ -20,8 +26,7 @@ export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'store' |
       return reply.code(404).send({ error: 'Run not found.' });
     }
     const header = req.headers['last-event-id'];
-    const after =
-      Number((Array.isArray(header) ? header[0] : header) ?? (req.query as { after?: string }).after ?? 0) || 0;
+    const after = Number((Array.isArray(header) ? header[0] : header) ?? query.data.after ?? 0) || 0;
 
     const stream = sse(reply, req);
     const tail = new LogTail(run.logPath);

@@ -93,6 +93,11 @@ async function runWorkflow(
   const approvals: (string | null)[] = [];
   const users: unknown[] = [];
   const repoLists: unknown[] = [];
+  const gitLimits: { startToCloseMs: number | undefined; heartbeatMs: number | undefined }[] = [];
+  const recordLimits = () => {
+    const { info } = Context.current();
+    gitLimits.push({ startToCloseMs: info.startToCloseTimeoutMs, heartbeatMs: info.heartbeatTimeoutMs });
+  };
   let accepts = 0;
   const decisions: { action: string; instruction: string | null; specChanges: number }[] = [];
   const taskQueue = `test-${Math.random().toString(36).slice(2)}`;
@@ -137,6 +142,7 @@ async function runWorkflow(
         }
       },
       async openPullRequest(i: { draft: boolean; prRound?: number; overwrite?: boolean }) {
+        recordLimits();
         prCalls.push({ prRound: i.prRound, overwrite: i.overwrite });
         events.push('pr');
         if (prConflicts > 0 && !i.overwrite) {
@@ -168,6 +174,7 @@ async function runWorkflow(
         return { ok: true, pipeline };
       },
       async commitSpec(i: { version: number; by?: string; user?: unknown }) {
+        recordLimits();
         users.push(i.user ?? null);
         repoLists.push((i as { repos?: string[] }).repos ?? null);
         commits.push(i.version);
@@ -304,6 +311,7 @@ async function runWorkflow(
     translated,
     users,
     repoLists,
+    gitLimits,
     accepts,
     prCalls,
     prRounds,
@@ -565,6 +573,12 @@ describe('spec review', () => {
       expect(translated).toEqual([1, 2]);
       expect(commits).toEqual([2]);
     }
+  });
+
+  it('R18: runs the git activities with 15 minutes and a heartbeat of 15 seconds', async () => {
+    const { gitLimits } = await runWorkflow({});
+    expect(gitLimits.length).toBeGreaterThanOrEqual(2);
+    for (const limit of gitLimits) expect(limit).toEqual({ startToCloseMs: 15 * 60 * 1000, heartbeatMs: 15_000 });
   });
 
   it('gives the user of a manual approval to commitSpec, and null with no user or with an automatic approval', async () => {

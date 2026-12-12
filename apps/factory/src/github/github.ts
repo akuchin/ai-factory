@@ -122,20 +122,26 @@ export interface PullRequestEnd {
   baseRef: string;
 }
 
-export class GitHubAccess {
-  private readonly clients = new Map<string, Octokit>();
+type WriteMode = 'base' | 'on' | 'off';
 
+function authKey(auth: GitHubAuth): string {
+  return auth.kind === 'app' ? `app:${auth.app}:${auth.appIdEnv}:${auth.privateKeyEnv}` : `token:${auth.tokenEnv}`;
+}
+
+export class GitHubAccess {
   private readonly writeSetting: () => boolean;
 
   constructor(
     write: boolean | (() => boolean),
     readonly tokens: GitHubTokens = new GitHubTokens(),
+    private readonly clients = new Map<string, Octokit>(),
+    private readonly mode: WriteMode = 'base',
   ) {
     this.writeSetting = typeof write === 'function' ? write : () => write;
   }
 
   withWrite(write: boolean): GitHubAccess {
-    return new GitHubAccess(write, this.tokens);
+    return new GitHubAccess(write, this.tokens, this.clients, write ? 'on' : 'off');
   }
 
   get write(): boolean {
@@ -143,7 +149,8 @@ export class GitHubAccess {
   }
 
   client(r: { repo: string; auth: GitHubAuth }): Octokit {
-    const cached = this.clients.get(r.repo);
+    const key = `${this.mode}\n${r.repo}\n${authKey(r.auth)}`;
+    const cached = this.clients.get(key);
     if (cached) return cached;
     const octokit = new Octokit({
       userAgent: 'ai-factory',
@@ -163,7 +170,7 @@ export class GitHubAccess {
     octokit.hook.before('request', async (options) => {
       options.headers.authorization = `token ${await this.tokens.token(r.repo, r.auth)}`;
     });
-    this.clients.set(r.repo, octokit);
+    this.clients.set(key, octokit);
     return octokit;
   }
 

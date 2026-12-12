@@ -23,7 +23,7 @@ function setup(ps: string, net = '', rmErr?: string) {
   writeFileSync(join(dir, 'ps.out'), ps);
   writeFileSync(join(dir, 'net.out'), net);
   if (rmErr) writeFileSync(join(dir, 'rm.err'), rmErr);
-  return new DockerRunner('test', 'local', 1, { ...process.env, PATH: `${dir}:${process.env.PATH}` }, 'missing');
+  return new DockerRunner('test', 'local', 1, { ...process.env, PATH: `${dir}:${process.env.PATH}` }, 'missing', 300);
 }
 const log = () => (existsSync(join(dir, 'log')) ? readFileSync(join(dir, 'log'), 'utf8').trim().split('\n') : []);
 const ws = { id: 'abc123', runner: 'test', runId: 'run-1' };

@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { parseDocument } from 'yaml';
 import { z } from 'zod';
+import { badBody } from '../bodies';
+import { BootstrapParams } from '../queries';
 import type { RepositoryBootstrap } from '../../bootstrap/bootstrap';
 import { type Config, type RepoConfig, parseConfigText } from '../../config';
 import type { ConfigHolder } from '../../config-holder';
@@ -36,10 +38,6 @@ export function register(
 ): void {
   const { holder, settings, bootstrap, requestUser } = deps;
   const url = '/api/repositories/:owner/:name/bootstrap';
-  const nameOf = (req: FastifyRequest) => {
-    const { owner, name } = req.params as { owner: string; name: string };
-    return `${owner}/${name}`;
-  };
   const admin = (req: FastifyRequest, reply: FastifyReply) => {
     if (can(requestUser(req), 'admin', null, holder.current())) return true;
     void reply.code(403).send({ error: 'Only an admin can use the bootstrap.' });
@@ -74,12 +72,11 @@ export function register(
 
   app.post(url, async (req, reply) => {
     if (!admin(req, reply)) return reply;
+    const params = BootstrapParams.safeParse(req.params);
+    if (!params.success) return badBody(reply, params.error);
     const body = Body.safeParse(req.body ?? {});
-    if (!body.success) {
-      const issues = body.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
-      return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
-    }
-    const found = await resolve(nameOf(req), body.data.item);
+    if (!body.success) return badBody(reply, body.error);
+    const found = await resolve(`${params.data.owner}/${params.data.name}`, body.data.item);
     if (!found.ok) return reply.code(found.code).send({ error: found.error });
     try {
       const result = await bootstrap.openPullRequest(found.repo, found.repo.gitAuthor ?? found.config.gitAuthor);
@@ -93,7 +90,9 @@ export function register(
 
   app.get(url, async (req, reply) => {
     if (!admin(req, reply)) return reply;
-    const found = await resolve(nameOf(req), undefined);
+    const params = BootstrapParams.safeParse(req.params);
+    if (!params.success) return badBody(reply, params.error);
+    const found = await resolve(`${params.data.owner}/${params.data.name}`, undefined);
     if (!found.ok) return reply.code(found.code).send({ error: found.error });
     try {
       return { pr: await bootstrap.openPullRequestOf(found.repo) };
