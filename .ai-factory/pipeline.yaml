@@ -18,6 +18,7 @@ steps:
     extraInstructions: |
       Read CLAUDE.md and docs/DECISIONS.md before you change the code.
       Record each new decision in docs/DECISIONS.md.
+      When the change adds or changes something that a user sets, sees, or does, update README.md and the other user documents as CLAUDE.md tells.
       Write the documents in Simplified Technical English.
       Run "/work/in/check.sh" before each commit. It runs the gate tests, the type check, and the tests.
       When you change charts/, run "helm lint" and "helm template" with each file of charts/ai-factory/ci/ before each commit. check.sh runs them too.
@@ -28,5 +29,7 @@ steps:
       Read CLAUDE.md and docs/DECISIONS.md. A change that breaks a decision without a spec reason is a blocking finding.
       Make sure that the change records its new decisions in docs/DECISIONS.md,
       and that it updates docs/PIPELINE.md when it changes the pipeline settings.
+      A change that adds or changes something that a user sets, sees, or does, and does not update README.md
+      (and docs/PIPELINE.md, docs/ARCHITECTURE.md, or charts/ai-factory/README.md where they apply), is a blocking finding.
   qa:
     secrets: []

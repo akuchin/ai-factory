@@ -416,6 +416,7 @@ flowchart TB
     subgraph run["Agent container: removed after the run"]
         model["Model token<br/>Claude or Copilot"]
         stepsec["Secrets of this step only"]
+        mcp["MCP servers of this step<br/>and their tokens"]
         code["Repository checkout"]
     end
     net["Open network"]
@@ -423,14 +424,16 @@ flowchart TB
     cfg --> tok
     cfg --> sec
     sec -- "only the secrets that the step and the template grant" --> stepsec
+    cfg -- "only the servers that the repository grants and the step keeps" --> mcp
     run --> net
 ```
 
 - The container gets no host folders. Named volumes keep only build caches.
 - The spec step gets no project secrets.
+- A step gets only the MCP servers of its repository (`repositories[].mcp`), and `steps.<step>.mcp` can make the list smaller. The spec, plan, and triage steps get only read-only servers with a `tools` list. The agents ignore the MCP files of the repository.
 - The run log hides the secret values.
 
-Caution: the container has open network access. The agent can read and send the model token and the step secrets. See "Agent sandboxing" in `docs/DECISIONS.md`.
+Caution: the container has open network access. The agent can read and send the model token, the step secrets, and the MCP tokens. See "Agent sandboxing" in `docs/DECISIONS.md`.
 
 Caution: the factory container has access to the Docker socket of the host. This access is the same as root access. Keep the dashboard on `127.0.0.1`.
 
@@ -438,7 +441,7 @@ Caution: the factory container has access to the Docker socket of the host. This
 
 | File | Who writes it | What it sets |
 |---|---|---|
-| `factory.yaml` | The operator of the factory | The repositories, the token variable names, the environments, the secrets, the runners, and the agent. See `README.md`. |
+| `factory.yaml` | The operator of the factory | The repositories, the token variable names, the environments, the secrets, the MCP servers, the runners, and the agent. See `README.md`. |
 | `.ai-factory/pipeline.yaml` | The target repository | The steps, the limits, the check, and the preparation. See `docs/PIPELINE.md`. |
 | `compose.yaml` | The operator of the factory | The services and the environment variables of the factory container. |
 

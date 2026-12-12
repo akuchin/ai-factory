@@ -300,7 +300,7 @@ repositories:
 
 - Each repository in `with` is a separate Git checkout in `/work/repo/<path>`, on the same task branch `<branchPrefix>/<issue>` of the main repository. The default `branchPrefix` is `factory`.
 - The main repository ignores these folders. The factory writes them in `.git/info/exclude` of the main checkout.
-- The factory opens a PR in each repository that has new commits. The PR of the main repository closes the issue and lists the other PRs.
+- The factory opens a PR in each repository that has new commits. The PR of the main repository closes the issue and lists the other PRs. A "Request changes" review of any PR of the task starts a PR round. For a PR in a `with` repository, the role of the reviewer in that repository decides.
 - A repository can be in `repositories` and in a `with` list, or in two `with` lists, only when each place has a different `branchPrefix`. Two places with the same prefix give two tasks with the same branch name. Example: set `branchPrefix: factory/edge` on `your-org/edge-tools`, and `your-org/edge-workers` can also be a repository of its own with the default `factory`. A change of `branchPrefix` applies only to new tasks.
 - The access of each repository needs the same permissions as the access of the main repository. A repository of another owner needs its own App or a token.
 - The check of the pipeline runs in `/work/repo`. The file `/work/in/with.tsv` lists the checkouts: path, repository, base branch, branch tip, and start commit.
@@ -350,6 +350,51 @@ steps:
 - The run log hides the values. The container has open network access, so the agent can read and send the secrets. Give only the secrets that a step needs, with the lowest permissions.
 - The repository of the project documents which secrets it needs and their permissions. For the Akamai workspace: `.ai-factory/README.md` in `edge-tools`.
 
+### MCP servers for agents
+
+An agent can use MCP tool servers, for example for Jira, Confluence, or Figma. You define the servers one time in `factory.yaml` and grant them to the repositories:
+
+```yaml
+# factory.yaml
+secrets:
+  figma-token:
+    env: FIGMA_TOKEN
+  jira-a-token:
+    env: JIRA_A_TOKEN
+mcpServers:
+  figma:                                  # stdio: the agent container starts the command
+    command: [npx, -y, "figma-developer-mcp@0.13.2", --stdio, --no-telemetry]
+    env:
+      FIGMA_API_KEY: "${secret:figma-token}"
+    readOnly: true                        # the server only reads data
+    tools: [get_figma_data]               # the agent can use only these tools. No list: all tools
+  atlassian:                              # remote: the agent connects to the URL
+    url: https://mcp.atlassian.com/v2/mcp
+    headers:
+      Authorization: "Basic ${secret:jira-a-token}"
+repositories:
+  - repo: your-name/your-repo
+    app: personal
+    mcp: [figma, atlassian]               # the servers of this repository. No value: no server
+```
+
+```yaml
+# .ai-factory/pipeline.yaml of the repository (optional)
+steps:
+  review:
+    mcp: []                               # the review step gets no server
+```
+
+1. Add each token as a project secret (see [Project secrets](#project-secrets)), and refer to it with `${secret:<name>}` in `env` or `headers`. Do not write a token in `factory.yaml`.
+2. Add the servers to `mcpServers` and their names to `mcp` of each repository that needs them.
+3. Optional: in `.ai-factory/pipeline.yaml`, set `steps.<step>.mcp` to give a step fewer servers. A repository cannot add a server. See [mcp](docs/PIPELINE.md#mcp).
+4. A stdio server runs in the agent container: the image must have its command (`npx`, `uvx`).
+
+- A step gets all servers of its repository. The spec, plan, and triage steps get only the servers with `readOnly: true` and a `tools` list.
+- Claude Code, Copilot CLI, and OpenCode get exactly these servers. They ignore the MCP files of the repository (`.mcp.json`, `.github/mcp.json`, `opencode.json`).
+- The factory reads the servers at the start of each step. A change of `factory.yaml` applies from the next step, with no restart.
+- The agent gets the token values in the variables `FACTORY_MCP_<NAME>` and can read them. The answers of a server are untrusted text. Give only read-only servers and tokens when you can. See `SECURITY.md`.
+
 ### Other settings in `factory.yaml`
 
 `apps/factory/factory.defaults.yaml` tells about each key and gives its default value.
@@ -368,6 +413,9 @@ steps:
 | `runners` | `type: docker` with `host: local` or `host: ssh://user@host`. `slots` is the number of parallel runs. `labels` is a list of texts: see [Runner labels](#runner-labels). A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). |
 | `repositories[].authors` | `trusted` (default): the factory takes issues, comments, and reviews only from an owner, a member, a collaborator, or a Bot. `any`: from all authors. Use `any` in a private repository where the members have a private organization membership: a GitHub App cannot see it. On a public repository `any` is a risk, and the factory logs a warning. |
 | `repositories[].runsOn` | The runner labels of the repository: see [Runner labels](#runner-labels). |
+| `mcpServers`, `repositories[].mcp` | The MCP servers of the agents and the servers of each repository: see [MCP servers for agents](#mcp-servers-for-agents). |
+| `reconnectSeconds` | The seconds after a start of the factory in which a step connects again to the agent run that the restart kept. After this time the factory removes the containers that no step took. The default is 120. |
+| `configWatchSeconds` | The seconds between two reads of `factory.yaml`. When the file changed, the factory applies it as **Reload from file** does. The default is 30. |
 
 Caution: do not write token values or App keys in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
 
@@ -461,7 +509,7 @@ This command starts PostgreSQL, Temporal, the Temporal UI, the factory, and the 
 Other commands:
 
 - `pnpm logs`: show the factory log.
-- `pnpm restart:factory`: restart the factory. Tasks continue from the last step.
+- `pnpm restart:factory`: restart the factory. Tasks continue from the last step. An agent run continues in its container, and the factory connects to it again in `reconnectSeconds`.
 - `pnpm down`: stop all services. The data stays in Docker volumes.
 
 Caution: `pnpm up` is the pnpm command `update`. Use `pnpm run up`.
@@ -547,7 +595,7 @@ A task goes through these steps:
 Add the label `factory` to the issue. The plan agent decides: one story gives a usual task, more stories give an epic. An epic does this:
 
 1. The plan agent splits the issue into stories. You review the plan on the epic page, as a spec. **Approve** starts the epic.
-2. The factory creates the branch `factory/epic-<issue>`. Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
+2. The factory creates the branch `<branchPrefix>/epic-<issue>` (`factory/epic-<issue>` by default). Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
 3. The factory merges each story PR into the epic branch. The epic page shows the graph of the stories and their states.
    A story gets no PR of its own: GitHub shows only the epic branch and the final PR. A story with open blocking findings gets a PR to the epic branch and waits for you (`epic.storyPr`).
 4. When all stories are merged, the factory opens one PR from the epic branch to the default branch. You review and merge it. **Request changes** starts a fix story on the epic branch.
@@ -580,7 +628,7 @@ For remote access, put a reverse proxy with TLS in front of `/mcp`, and set `MCP
 
 ### Settings page
 
-An admin opens **Settings** in the menu to edit `factory.yaml` in the browser. **Check** shows the errors, the changed keys, the keys that need a restart, and the variables that are not set. **Save and apply** shows a diff and asks for a confirmation. If another person saved first, the page tells you and offers to load the new file. **Reload from file** reads the file again. The list of saved copies lets you open an old version and load it into the editor. With no login providers, each user is an admin.
+An admin opens **Settings** in the menu to edit `factory.yaml` in the browser. **Check** shows the errors, the changed keys, the keys that need a restart, and the variables that are not set. **Save and apply** shows a diff and asks for a confirmation. If another person saved first, the page tells you and offers to load the new file. **Reload from file** reads the file again. The factory also reads the file each `configWatchSeconds` and applies a changed file, so an edit on the host applies with no restart. A key that needs a restart (for example a new runner) still applies only after a restart. A file with errors is not applied: the old configuration stays, and the log shows the errors. The list of saved copies lets you open an old version and load it into the editor. With no login providers, each user is an admin.
 
 ## Configure a repository
 
@@ -590,9 +638,9 @@ A repository can configure its pipeline in `.ai-factory/pipeline.yaml`: the spec
 
 The skill `ai-factory-setup` writes `.ai-factory/` for a local folder: ask the agent "set up .ai-factory in <path>". It finds the build and check commands, runs them, moves the project rules of other agent tools to `extraInstructions`, and asks you about the trade-offs.
 
-The agent container gets no GitHub token. The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the branch `factory/<issue number>` itself.
+The agent container gets no GitHub token. The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the task branch `<branchPrefix>/<issue>` (`factory/<issue>` by default) itself.
 
-Do not push to the branch `factory/<issue number>`. The factory owns it and pushes it with `--force`. The next push of the factory removes your commits with no warning. To ask for a change, write a comment in the dashboard or a comment on the PR.
+Do not push to the task branch. The factory owns it and pushes it with `--force`. The next push of the factory removes your commits with no warning. To ask for a change, write a comment in the dashboard or a comment on the PR.
 
 The simulated agent, the simulated check, and the simulated PR review read one `sim` block in the issue text. Each line is `key: result` or `key: [result, result, ...]`. `#` starts a comment.
 
@@ -724,9 +772,13 @@ pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running
 | `infra` | The data move and the local HTTPS scripts |
 | `infra/hetzner-factory` | The cloud-init of the factory server on Hetzner Cloud |
 | `infra/images` | The agent images |
+| `charts/ai-factory` | The Helm chart for Kubernetes |
 | `docs/ARCHITECTURE.md` | The parts of the factory, the data flows, and the life of a task, with diagrams |
 | `docs/PIPELINE.md` | The settings of `.ai-factory/pipeline.yaml` |
+| `docs/PROMPTS.md` | The prompt templates of the agents and their variables |
 | `docs/DECISIONS.md` | Design decisions and open questions |
+| `docs/site` | The documentation site (VitePress) |
+| `SECURITY.md` | The security model and the known gaps |
 
 ## License
 
