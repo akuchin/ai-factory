@@ -40,7 +40,7 @@ describe('uiConfig', () => {
   beforeEach(() => vi.resetModules());
 
   it('sends a new request after a failure and caches a success', async () => {
-    const config = { temporalUiUrl: 'u', temporalNamespace: 'n' };
+    const config = { docsUrl: null, temporalUiUrl: 'u', temporalNamespace: 'n' };
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Server Error', json: async () => ({}) })

@@ -636,6 +636,23 @@ describe('parseConfigText', () => {
     }
   });
 
+  describe('docsUrl', () => {
+    const oneRepo = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
+    const errorKeys = (text: string) => {
+      const r = parseConfigText(`${base}${oneRepo}${text}`, {});
+      return r.ok ? [] : r.errors.map((e) => e.key);
+    };
+    it('has the default, null, and a custom address', () => {
+      expect(load(`${base}${oneRepo}`).docsUrl).toBe('https://ai-factory.kuca.dev/docs/');
+      expect(load(`${base}${oneRepo}docsUrl: null\n`).docsUrl).toBeNull();
+      expect(load(`${base}${oneRepo}docsUrl: https://docs.example.com/\n`).docsUrl).toBe('https://docs.example.com/');
+    });
+    it('refuses a wrong address', () => {
+      expect(errorKeys('docsUrl: not a url\n')).toContain('docsUrl');
+      expect(errorKeys('docsUrl: "javascript:alert(1)"\n')).toContain('docsUrl');
+    });
+  });
+
   it('gives the key of each schema issue', () => {
     const text = `gitAuthor: { name: F, email: f@example.com }\nrepositories:\n${repo(0)}${repo(1)}  - { repo: org/r2, tokenEnv: T2, label: 5 }\n`;
     const r = parseConfigText(text, env);

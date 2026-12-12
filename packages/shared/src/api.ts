@@ -297,6 +297,7 @@ export interface RepositoryDto {
 
 export interface UiConfigDto {
   publicUrl: string;
+  docsUrl: string | null;
   temporalUiUrl: string;
   temporalNamespace: string;
 }

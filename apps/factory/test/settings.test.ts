@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import type { Client } from '@temporalio/client';
 import type { SettingsCheckDto, SettingsReloadDto } from '@ai-factory/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseConfigText } from '../src/config';
+import { parseConfigText, RESTART_KEYS } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import { buildHttpApp } from '../src/http/server';
 import { SettingsService } from '../src/settings/service';
@@ -115,6 +115,17 @@ describe('SettingsService', () => {
     expect(cur.sessionKey).toBeNull();
     expect(cur.temporal.namespace).toBe('default');
     expect(cur.publicUrl).toBe('http://localhost:8080');
+  });
+
+  it('applies a change of only docsUrl with no restart', async () => {
+    const { holder } = setup();
+    const s2 = new SettingsService({ holder, path: '/none', env: ENV });
+    const r = await s2.apply(`${yaml('')}docsUrl: https://docs.example.com/\n`);
+    expect(r.applied).toBe(true);
+    expect(r.changed).toContain('docsUrl');
+    expect(r.restart).toEqual([]);
+    expect(RESTART_KEYS).not.toContain('docsUrl');
+    expect(holder.current().docsUrl).toBe('https://docs.example.com/');
   });
 
   it('applies a change of only the runner labels with no restart', async () => {

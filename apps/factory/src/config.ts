@@ -201,6 +201,12 @@ const AgentSettings = z
 
 export const FileSchema = z.object({
   publicUrl: z.string().url().describe('The address that the browser uses.'),
+  docsUrl: z
+    .string()
+    .url()
+    .refine((v) => URL.canParse(v) && ['http:', 'https:'].includes(new URL(v).protocol), 'use an http or https URL')
+    .nullable()
+    .describe('The address of the documentation that the dashboard header links to. null hides the link.'),
   authProviders: z.array(AuthProvider).describe('The login providers (OIDC). No provider: no login.'),
   admins: Roles.describe('The roles with all rights on all repositories.'),
   gitAuthor: GitAuthor.describe('The Git author of the commits of the agents.'),

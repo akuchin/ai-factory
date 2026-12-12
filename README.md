@@ -401,6 +401,7 @@ steps:
 
 | Setting | Meaning |
 |---|---|
+| `docsUrl` | The address of the documentation. The dashboard header shows a "Docs" link to it, before the user menu. An `http://` or `https://` URL. The default is `https://ai-factory.kuca.dev/docs/`. `null` hides the link. A change shows after a reload of the page, with no restart. |
 | `agent` | `claude-code`, `copilot-cli`, `opencode`, or `simulated`. The simulated agent needs no tokens and no containers. `agent` of a repository replaces it for that repository. |
 | `claude.models` | The model of each model level (`x-strong`, `strong`, `base`, `light`) for Claude Code. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. See "Model levels" in `docs/PIPELINE.md`. |
 | `claude.credentialEnv` | The names of the variables with the Claude credentials. The factory gives the first variable that is set to the agent container. |

@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import type { NavigationMenuItem } from '@nuxt/ui';
 import { uiConfig } from './api';
 import UserMenu from './components/UserMenu.vue';
+import { docsLink } from './docs-link';
 import { currentMe as me, useMe } from './composables/useMe';
 
 const route = useRoute();
 const temporalUi = ref<string | null>(null);
+const docsUrl = ref<string | null>(null);
+const docs = computed(() => docsLink(!!route.meta.public, docsUrl.value));
 
 const nav: NavigationMenuItem[] = [
   { label: 'Board', icon: 'i-lucide-layout-dashboard', to: '/', exact: true },
@@ -22,7 +25,9 @@ watch(
   async (isPublic) => {
     if (isPublic) return;
     useMe();
-    temporalUi.value = (await uiConfig()).temporalUiUrl;
+    const cfg = await uiConfig();
+    temporalUi.value = cfg.temporalUiUrl;
+    docsUrl.value = cfg.docsUrl;
   },
   { immediate: true },
 );
@@ -39,6 +44,17 @@ watch(
       </RouterLink>
       <UNavigationMenu v-if="!route.meta.public" :items="nav" class="min-w-0" />
       <div class="ml-auto flex items-center gap-1">
+        <UTooltip v-if="docs" text="Documentation">
+          <UButton
+            icon="i-lucide-book-open"
+            aria-label="Documentation"
+            color="neutral"
+            variant="ghost"
+            :href="docs"
+            target="_blank"
+            rel="noopener"
+          />
+        </UTooltip>
         <UserMenu v-if="!route.meta.public" :me="me" :temporal-ui="temporalUi" />
         <UColorModeButton />
       </div>
