@@ -81,7 +81,7 @@ The factory pod is one replica with the strategy `Recreate`.
 The pod has no Docker socket. Thus:
 
 - Each runner needs `host: ssh://user@host`. A runner with `host: local` stops the start with a message.
-- The CLI translator (agent `claude-code` or `copilot-cli`, with `translation.languages`) starts a container with the `docker` command. Set `factory.dockerHost` to an `ssh://` host, or set `translation.languages: []`. Without this, the start stops with a message.
+- The CLI translator (agent `claude-code`, `copilot-cli`, or `opencode`, with `translation.languages`) starts a container with the `docker` command. Set `factory.dockerHost` to an `ssh://` host, or set `translation.languages: []`. Without this, the start stops with a message.
 
 ## Secrets
 
@@ -89,7 +89,7 @@ You make these `Secret` objects. The chart reads them and does not copy them.
 
 | Value | Mounted at | Keys |
 | --- | --- | --- |
-| `factory.existingSecret` | environment | `FACTORY_APP_ID`, `FACTORY_APP_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `COPILOT_OAUTH_TOKEN`, `AZURE_*`, the `tokenEnv` variables, and the project secrets with the source `env` |
+| `factory.existingSecret` | environment | `FACTORY_APP_ID`, `FACTORY_APP_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `COPILOT_GITHUB_TOKEN`, `AZURE_*`, the `tokenEnv` variables, and the project secrets with the source `env` |
 | `factory.secrets.ssh` | `/ssh` | `id_ed25519`, `known_hosts` |
 | `factory.secrets.docker` | `/docker` | `config.json` |
 | `factory.secrets.azure` | `/azure` | `federation.key` |

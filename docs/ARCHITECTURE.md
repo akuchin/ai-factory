@@ -114,6 +114,9 @@ flowchart TB
 | `Poller` | Reads the labeled issues each 30 seconds. It creates a task and starts one workflow for each new issue. |
 | `RepoChecker` | Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A call during a running check gets that check. |
 | HTTP server | `http/server.ts` sets up Fastify and the login hooks. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
+| Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow. The comment commands keep the rules of the spec comments. A failure has a kind (conflict, bad input, forbidden), and the route maps it to an HTTP status. |
+| Queries | `queries/`. The read services of the reports and of the repositories. The start code gives them the environment, so no route reads `process.env`. |
+| `PullRequestSource` | `github/pr-source.ts`. Watches a PR and reads the reviews of a PR round. It has a GitHub source and a simulated source. A task with no PR number gets the simulated source. |
 | `taskWorkflow` | Decides the order of the steps. It has no files, no network, and no clock, because Temporal replays it after a restart. |
 | Activities | Do all work with the outside world: GitHub, Git, the runners, the database, and the files. |
 | Pipeline loader | Reads `.ai-factory/pipeline.yaml` from the default branch and validates it. See `docs/PIPELINE.md`. |
@@ -185,6 +188,15 @@ Notes:
 - The limits `maxFixRounds` and `maxSpecChanges` come from the pipeline. See `docs/PIPELINE.md`.
 - The workflow resolves the saved pipeline with `resolvePipeline()` (`packages/shared/src/pipeline.ts`). The result has all values, also for a task that was saved before a setting existed. The agent step resolves its step with `resolveStep()`, because Temporal can retry an old activity with an old input.
 
+### Attention of a task
+
+Each task state maps to one status: `active`, `waiting_human`, `failed`, or `done`. For a task that waits for a person, the factory gives the attention: one reason and up to 10 short detail lines. `GET /api/tasks/:id` sends it. The lists of tasks do not send it.
+
+- `spec_review`: the open questions of the newest spec version, else the version that waits for the approval.
+- `needs_spec_change`: the problem reports with no decision.
+- `pr_ready`: the blocking findings of the newest review and QA runs of the newest PR round, else the PR link.
+- `failed`, `stopped`, `epic_blocked`: the error or the note of the task.
+
 ### Actions of a person
 
 The dashboard sends each action to the HTTP API. The API sends a signal to the workflow.
@@ -216,6 +228,106 @@ sequenceDiagram
 | **Change the spec**, **Continue** | `POST /api/tasks/:id/problem/resolve` | `resolveProblem` |
 
 The workflow refuses an approval of an old spec version.
+
+### Spec review loop
+
+Each spec run starts in a new container. No container runs during the review.
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant F as Factory
+    participant R as Runner
+    F->>R: Start container (issue text)
+    R-->>F: spec v1, checkpoint v1
+    F->>R: Remove container
+    Note over P,R: Review. No container runs.
+    P->>F: Comments, then "Request changes"
+    F->>R: Start container (spec v1, comments, checkpoint v1)
+    R-->>F: spec v2, replies, checkpoint v2
+    F->>R: Remove container
+    P->>F: Approve spec v2
+    F->>R: Start container for the code step (spec v2, checkpoint v2)
+```
+
+- The first run gets the issue text. The factory checks the Mermaid syntax, then saves spec version 1, the checkpoint, and the commit of the default branch that the agent examined.
+- In the state `spec_review`, the factory adds a comment with the link `<task page>#spec` to the issue.
+- A revision run can start on a different runner. Its input is the issue text, the last spec version, the open comments with their blocks, and the last checkpoint (`/work/in/notes.md`). If the default branch has new commits, `/work/in/spec-base.txt` gives the commit of the last spec version and the current commit.
+- The agent writes the new spec, a reply to each comment, and new notes (`/work/out/notes.md`).
+- If a run fails or goes above a limit, the factory saves nothing from it.
+
+### Spec comments
+
+- `splitBlocks()` in `packages/shared` splits the spec into blocks: a heading, a paragraph, one list item, a table, a code block, a Mermaid diagram, a quote, or an HTML block. A comment on a diagram refers to the full diagram.
+- The block ID is the block number and a hash of the block text. The comment keeps the block text and the source line range of the block.
+- A general comment has an empty block ID and an empty block text. The agent treats it as a comment on the whole spec.
+- The comment states are `open`, `answered`, and `resolved`.
+- "Request changes" writes all open comments to `/work/in/comments.json`: the ID, the author, the block text, and the comment text. The agent writes `/work/out/replies.json` with one reply for each comment. The comments then get the state `answered`.
+- A block of a new version is "changed" when its hash is not in the previous version.
+- The author of a comment is `you` in the login mode `none`. The author of an automatic comment is `factory`.
+- A comment in a review language keeps the original text and its language. The agent gets only the English text.
+
+### Translation of the spec
+
+- After the state `spec_review`, the activity `translateSpec` translates the text blocks, the agent replies, and the open questions of the version. It does not translate `code` and `mermaid` blocks. The activity has one attempt.
+- The table `spec_translations` is the cache, with the key `(block_hash, lang)`.
+- `GET /api/tasks/:id/spec/:version/translation?lang=<code>` gives `hash -> text`, and translates the missing blocks. When the translator fails, it gives the cached part. A language that is not a review language of the repository gives 400.
+- `POST /api/tasks/:id/comments/translate` translates a new comment to English and saves nothing.
+- A CLI translator runs `docker run --rm -i --init` with the image of the main agent (`claude.image`, `copilot.image`, or `opencode.image`). No runner takes part. The prompt, the glossary, and the blocks go through stdin, all blocks of one version in one call. The answer must be one JSON array. Other text makes the call fail. A bad element is ignored, and its block stays in English. A container that runs longer than `translation.maxSeconds` is stopped.
+- In a `revise` or `replan` spec run, the factory translates each open comment that is not translated yet, before it reads the comments. On failure, the comment stays untranslated, and the run continues.
+
+### Problem in the spec
+
+The code agent can find a conflict with the approved spec.
+
+- A small difference: the agent continues and adds the difference to a list. The PR shows the list in the section "Differences from the spec".
+- A blocking problem: the agent pushes its commits, writes `/work/out/problem.md` (the requirement, the reason, the related code, and a proposed spec change), and returns the outcome `blocked`. The task goes to `needs_spec_change`. The factory adds a comment with the link `<task page>#problem` to the issue.
+- **Change the spec**: a spec run gets the last spec, the problem report (`/work/in/problem.md`), and the checkpoint. The usual review follows. After the approval, the code step continues on the same branch.
+- **Continue**: the code step continues with the instruction of the person in `/work/in/instruction.md`. The PR shows the instruction in "Differences from the spec".
+- **Cancel**: the factory ends the task. The branch stays.
+
+### Life of an epic
+
+An epic starts from the split run of a task. If the plan has more than one story, the task becomes an epic, and the same workflow continues with the epic steps.
+
+An epic uses the task states:
+
+| State | Label | Meaning |
+|---|---|---|
+| `spec_running` | `factory-working` | The plan step writes the plan. |
+| `spec_review` | `factory-needs-you` | The plan waits for a person. |
+| `stories_running` | `factory-working` | Stories run. |
+| `epic_blocked` | `factory-needs-you` | A story ended with no merge, the sync with the default branch has a problem, or no story can start. |
+| `pr_ready` | `factory-pr-ready` | The final PR is open. |
+| `merged` | `factory-done` | The final PR is merged. |
+| `cancelled` | `factory-done` | A person cancelled the epic. |
+
+Data and workflows:
+
+- An epic and a story are rows in `tasks` with the `kind` `epic` or `story`. A story has its epic, its story key, the story of the plan, and the epic branch as its base branch. It copies the issue key, the GitHub write setting, the Git author, the commit message pattern, and the branch prefix from its epic.
+- The epic workflow starts each story as a child workflow of the task workflow. The workflow ID of a story is `<workflow ID of the epic>/<key>`. The child result tells the epic about the merge. The poller does not start the stories.
+- The epic branch is `<prefix>/epic-<key>`. After the plan approval, the factory creates it from the default branch (or keeps the remote branch), commits the plan file, and pushes it in each repository of the task. Then it creates the story rows.
+- The task has a base branch. The preparation, the push, the sync, and the PR step use it. A usual task has the default branch, and a story has the epic branch. The bundle of a story also has the default branch, because a sync story merges it.
+
+The plan:
+
+- The plan step writes `/work/out/plan.md` and `/work/out/plan.json`. `plan.md` starts with a short "## Summary" and has a Mermaid graph of the stories. `plan.json` has the stories: `key`, `title`, `body`, `acceptance`, `dependsOn`, `areas`, and optional `repos`. `prompts/contract/plan.md` gives the format.
+- The factory refuses an incorrect `plan.json`: no story, more than `epicPlan.maxStories` stories, a wrong or duplicate key, a reserved key (`sync`, `plan`, `fix-<n>`, `sync-<n>`: the epic workflow uses them for its own items and follow-up stories), an unknown key in `dependsOn`, or a cycle. The run fails, and **Retry** starts it again.
+- The spec agent of a story gets `/work/in/epic.json`: the epic, the key of the story, and each story with its title, dependencies, areas, state, PR, and the "Summary" of the spec of a merged story.
+
+The stories:
+
+- The next stories start when all their dependencies are merged or skipped, no running story has a common area, and fewer than `epic.maxParallelStories` stories run.
+- A story merges into the epic branch when the check passes and review and QA have no blocking finding. With `epic.storyPr: on_problem`, the factory makes one squash commit from the story branch of its mirror on top of the epic branch, and pushes the epic branch with a lease. The story branch does not go to GitHub. With `always`, the factory merges the story PR through the GitHub API.
+- A failed or stopped story waits in its own state, with **Retry** on its task page. The epic stays in `stories_running`, and the board shows the story in "Needs you".
+- A story that ends with an error, a cancel, or a closed PR with no merge puts the epic in `epic_blocked`. If no remaining story can start because each one depends on a story that is not in the plan (after **Replan**), the epic also goes to `epic_blocked`.
+- The epic accepts an action only in `stories_running` and `epic_blocked`. **Replan** runs the plan step in the mode `replan`. The agent does not change a story that is merged, running, or skipped. After the approval, the factory updates the stories that did not start, adds the new stories, and removes the stories that did not start and are not in the new plan. The fix and sync stories stay.
+- **Cancel** of the epic cancels each running story.
+
+The final PR:
+
+- When all stories are merged or skipped, the factory syncs the epic branch with the default branch, then opens a PR from the epic branch to the default branch. Each `with` repository with new commits gets its own final PR. With no new commit in any repository, no final PR opens.
+- A "Request changes" review of the final PR starts a PR round of the epic. The factory syncs the epic branch and makes the story `fix-<round>` with the remarks as its text. After its merge, the factory updates the final PR, answers the reviews, and requests the review again.
 
 ## One agent run
 
@@ -265,11 +377,24 @@ The files of a run:
 | `/work/in/repo.bundle` | The base branch and the task branch. |
 | `/work/in/with/<path>.bundle` | The other repositories of the task, if the task has them. |
 | `/work/in/notes.md` | The checkpoint, if it exists. |
+| `/work/in/comments.json` | Spec step: the open comments with their blocks. |
+| `/work/in/problem.md` | Spec step: the problem report for **Change the spec**. |
+| `/work/in/spec-base.txt` | Spec step: the old and the new commit of the default branch. |
+| `/work/in/instruction.md` | Code step: the instruction of a person for **Continue**, or the reason of a conflict round. |
+| `/work/in/check.sh` | Code step: the check script from the default branch. |
+| `/work/in/pr-review.json` | Triage, spec, and code steps: the remarks of the PR round. After the triage, each remark has `kind` and `reason`, and the file can have `sync`. |
+| `/work/in/pr-tests.json` | QA step: the `test` remarks of the PR round. |
+| `/work/in/epic.json` | Spec step of a story: the epic and the state of each story. |
+| `/work/in/commit-message.json`, `/work/in/hooks/commit-msg` | Each step with a repository: the commit message pattern and its hook. Only when the task has a pattern. |
 | `/work/repo` | The checkout of the main repository. |
 | `/work/out/spec.md` | The spec. Only the spec step writes it. |
+| `/work/out/plan.md`, `/work/out/plan.json` | The plan of an epic. Only the plan step writes it. |
 | `/work/out/findings.json` | The findings of the review step and the QA step. |
-| `/work/out/replies.json` | The replies to the spec comments. |
+| `/work/out/replies.json` | Spec and code steps: one reply for each comment or thread. |
 | `/work/out/problem.md` | The problem report when the code step returns "blocked". |
+| `/work/out/triage.json` | Triage step: the kind, the reason, and the reply of each remark. |
+| `/work/out/evidence.md` | Code and QA steps: the evidence of the checks. Optional. |
+| `/work/out/check.json` | The check script: optional findings. |
 | `/work/out/branch.bundle` | The new commits of the task branch. |
 | `/work/out/notes.md` | The new checkpoint. |
 
@@ -279,6 +404,10 @@ Error handling:
 - Temporal retries the activity only after an infrastructure error, for example a lost heartbeat.
 - The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check.
 - The git activities (`openPullRequest`, `startEpic`, `mergeStoryBranch`, `openEpicPr`, `commitSpec`) and the sync activities send a heartbeat the same way (`withHeartbeat`). The workflow runs the git activities with a limit of 15 minutes, so a slow push ends in one attempt, and a lost worker shows after 15 seconds.
+
+### Docker in a run
+
+With `docker: true` in the environment template, the Docker runner makes a network for the run and starts a `docker:dind` sidecar container in it, with the network alias `docker`. The workspace joins the network and gets `DOCKER_HOST=tcp://docker:2375` and `TESTCONTAINERS_HOST_OVERRIDE=docker`. The removal of the run deletes the workspace, the sidecar with its volume, and the network. The cleanup at the start also finds a network with no container.
 
 ## Git data flow
 
@@ -304,7 +433,9 @@ flowchart LR
     mir -- "6. push and open PR<br/>only if github.write is true" --> gh
 ```
 
-- The task branch is `factory/<issue number>`. It exists in the mirror before the first push.
+- The task branch is `<branchPrefix>/<key>` (`factory/<key>` by default). The key is the GitHub issue number or the Jira key. The branch exists in the mirror before the first push. The next runs of the task get it in the bundle.
+- With `history: shallow`, the container gets a shallow bare repository in a tar file in place of the bundle.
+- If the agent leaves changes that it did not commit, the finish script commits them.
 - With `github.write: false`, the branch stays in the mirror. The factory does not change GitHub.
 - A change in `.ai-factory/` or `.github/workflows/` is a blocking finding.
 - The factory removes `Co-authored-by` lines from the commits of the agent.
@@ -335,7 +466,18 @@ flowchart LR
 
 - The run stream sends the events of one run. Each event has a sequence number. The dashboard sends `Last-Event-ID` to continue after a lost connection.
 - The board stream sends only the type of the change. The dashboard then reads the lists again from the API.
-- If the `LISTEN` connection breaks, the hub reconnects with a wait of 1 s to 30 s. After a reconnect, it sends one message of each type, so the dashboard reads the lists again.
+- Each run event has a sequence number, a time, a source (`factory`, `runner`, or `agent`), and a type. The factory replaces the token values with `***` before it writes an event.
+- The run stream stops its timer and reads nothing more after the client disconnects.
+- If the `LISTEN` connection breaks, the hub reconnects with a wait of 1 s to 30 s. After a reconnect, it sends one message of each type, so the dashboard reads the lists again. A failure of the first connection stops the start of the factory.
+
+The board reads the tasks in two parts:
+
+- `GET /api/tasks/live` gives all tasks that are not finished: the tasks whose own state, or the state of their epic, is not `pr_ready`, `pr_closed`, `merged`, or `cancelled`. It also gives each story that waits for a person under a finished epic, for its card. The dashboard filters these tasks itself.
+- `GET /api/tasks/finished` gives one page of the finished top tasks (done before cancelled, the newest first), with all stories of the epics on the page, and the counts of the tabs. A top task is finished or live by its own state.
+- A page of the table shows the live rows first, then the finished rows. The dashboard calculates the offset of the finished rows from the count of the live rows on the earlier pages. It asks for a page of finished tasks only for a new query and only after the first live answer.
+- The server gives only the tasks of the repositories that the user can view.
+
+A page of the dashboard loads its data one time when it opens. It loads again after a change event or a reconnect of the board stream. `GET /api/stream` sends no message when it opens.
 
 ## Data
 
@@ -357,17 +499,28 @@ erDiagram
 | Table | Content |
 |---|---|
 | `repositories` | The repositories from `factory.yaml` and the results of their checks. |
-| `tasks` | One row for each issue: the state, the branch, the PR, the status label, the label time, and the merge or close of the PR. |
+| `tasks` | One row for each issue, epic story, and epic: the kind, the state, the branch, the PR, the status label, the label time, and the merge or close of the PR. |
 | `runs` | One row for each run: the step, the round, the outcome, the findings, the cost, and the path of the log. |
 | `checkpoints` | The notes of the agent. |
 | `spec_versions` | All versions of the spec. |
 | `spec_comments` | The comments of a person on the spec blocks or on the whole spec, and the replies of the agent. A comment on the whole spec has an empty `block_id` and an empty `block_text`. |
+| `spec_translations` | The cache of the translated spec blocks, for each block hash and language. |
 | `spec_problems` | The problem reports and the decisions of a person. |
 | `task_repos` | The other repositories of a task and their PRs. |
+| `pr_reviews` | The PR reviews of each PR round, with the PR, the kind and the reason of the triage, and the reply to the review text. |
+| `pr_review_comments` | The review threads of each PR round, with the PR, the kind and the reason of the triage, and the posted reply. |
+| `pr_rounds` | One row for each PR round: the route, the override of the reviewer, the triage run, and the result of the sync before the triage. |
 | `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
 | `runners` | The runners and their last health check. |
+| `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |
 
 The `factory-data` volume contains the mirrors in `repos/` and the run logs in `runs/`.
+
+Data of the "Reports" page:
+
+- The store writes `task_state_log` when it sets the state of a task. The workflow code does not write it. A row with the same state and step as the last row is not written, so a repeated activity adds no row.
+- `tasks.labeled_at` is the time of the label from the issue events on GitHub, not the time of the poll. The factory reads the issue events one time for each task. With no "labeled" event, it uses the creation time of the task.
+- After `pr_ready`, the poller reads the PR of the main repository at each poll. It stops after the merge, or `prClosedDays` after a close, and sets `pr_merged_at` or `pr_closed_at`.
 
 ## Recovery after a restart
 
@@ -376,6 +529,19 @@ The `factory-data` volume contains the mirrors in `repos/` and the run logs in `
 - At the start, the factory marks all runs with the state `running` as `detached`. Then it removes the orphan containers on each runner, but not the containers of detached runs.
 - Temporal sees the missing heartbeat after 15 seconds. It then starts the activity again. The new attempt connects again to the detached run, reads the output file from line 1, and continues the run. If the container is missing, it starts a new run.
 - After `reconnectSeconds`, the factory removes the containers of the runs that no step took, and marks these runs `interrupted`.
+
+The reconnect of a step:
+
+- The new attempt takes the run of the same task and step in the state `detached` or `running`. It needs a ready runner in the pool, the container, and an agent process that started (the output file exists).
+- The attempt takes a slot on the same runner. It does not start the container or copy the input again. The run keeps its ID, its log file, its start time, and its runner.
+- The attempt reads the output file from line 1 into a new parser, so the usage, the model, and the result come back. The run log does not write the lines that it already has, but the cost counts them.
+- The Docker runner follows the output file with `tail -F`. After the agent process ends, it reads the file once more from the next line, so no last line is lost.
+- The time limit of the step counts from the start of the run. If the run is already above the limit, the reconnect stops it as `failed`.
+- If the container or the agent process is missing, the attempt removes the container, sets the old run to `interrupted`, and starts a new run from the last checkpoint.
+- A restart during the check, or between the end of the agent and the save, runs the check again in the same workspace.
+- A worker shutdown keeps the workspace, and the run gets the state `detached`. **Stop**, the time limit, the cost limit, an infrastructure error, and the end of the run remove the container. After a reconnect, **Stop** kills the agent process.
+- The merge check has no reconnect. A shutdown removes its workspace, and the run is `interrupted`.
+- A runner with a container of a `detached` run is not idle for "Runners on demand" until a step takes the run or the factory removes the container.
 
 ## Replay test of the workflows
 
@@ -405,6 +571,47 @@ When to record:
 
 The old history files stay. Each file shows that the old branch of a patch still replays. A change of the workflow code must pass the replay test with all files.
 
+## Login and access
+
+The login mode comes from `authProviders` in `factory.yaml`: no provider is the `none` mode (one user with all rights), and one or more providers is the `oidc` mode. See "Login with OIDC providers" in `README.md` and "Identity" in `docs/DECISIONS.md`.
+
+Login (`oidc` mode):
+
+- `flow: code` is the authorization code flow with PKCE. The factory reads the issuer configuration of each provider one time at the start. A provider that fails stops the start with an error that names it.
+- `flow: id-token` is the implicit flow (`response_type=id_token`, `response_mode=fragment`). A static page on the callback route sends the ID token to `POST /api/auth/token/:id` on the same origin. The factory checks the token with the local JWKS file: the signature, `iss`, `aud`, `azp` (when `aud` has more than one value), `exp`, `iat`, `nonce`, and `state`. It makes no HTTP request to the provider, so the roles and the name must be in the ID token.
+- The roles come from `rolesClaims` in the ID token and in the userinfo response. A text place is one top-level claim (it can contain dots). A list place is a path through nested objects, for example `[resource_access, ai-factory, roles]`.
+- The session is an encrypted cookie with the key `FACTORY_SESSION_KEY`. It needs no session table, and a restart does not log out the users. A session larger than the limit of a cookie (a user with very many roles) fails at the login.
+
+Checks of a request:
+
+- In the `oidc` mode, each `/api/` route except `/api/health` and `/api/auth/*` needs a session or an API token (`401`). A `POST` or `DELETE` needs an `Origin` header equal to the origin of `publicUrl` (`403`).
+- `GET /api/me` gives the mode, the user, and the rights. The dashboard hides the buttons that the rights do not permit. The server still decides.
+- `can()` in `http/access.ts` decides the rights from the roles and from `access.viewers`, `access.approvers`, and `admins`. An approver is also a viewer.
+- A task route asks `can()` about the main repository of the task. A task that the user cannot view gives `404`, as a missing task. A viewer on an approver action gets `403`, before the state and body checks. The other repositories of a task add no check.
+- The lists, the epic and story details, the reports, and the live log keep only the visible repositories. `?repo=` with a hidden repository gives the same `400` as an unknown repository. Only an admin can recheck the repositories.
+- On `401`, the dashboard opens the login: the provider directly when there is one provider, or `/login`. After the logout, it shows `/login?loggedOut=1`. A closed board stream starts a check of `/api/me`.
+
+Audit (`oidc` mode):
+
+- A manual approval of a spec or a plan keeps the provider `id`, the `sub`, and the name of the person in `tasks`. A spec comment keeps the provider `id`, the `sub`, and the name. Only the name goes to the browser, with a flag `mine` for the comments of the request user.
+- An automatic approval, an approval after the timeout, and the `none` mode keep no user. The comment author in the `none` mode is `you`.
+- The author of a spec comment (the same provider `id` and `sub`) or an approver can delete it. A comment with no identity (a comment of the factory) can be deleted only by an approver.
+
+API tokens (`oidc` mode only):
+
+- A request with `Authorization: Bearer aif_...` is a token request. It can use only `GET` and `HEAD` (`403`). A request with a token and a session cookie gives `400`. `/api/health` and `/api/auth/*` ignore the header.
+- `can()` checks the repositories of the token before the admin check. A token has only `view`, only for a repository in its list, and only when the roles of the token give `view` with the current `factory.yaml`.
+- The table `api_tokens` keeps `HMAC-SHA256(tokenKey, value)`, a short prefix for the list, the repositories, a copy of the roles and the name of the owner, the expiry, and `last_used_at`. `tokenKey` comes from `FACTORY_SESSION_KEY` with HKDF-SHA256. Each login of the owner writes the new roles to all tokens of the owner.
+- The token routes (`/api/tokens`, `/api/admin/tokens`) need a session. In the `none` mode they give `404`.
+- A regeneration keeps the row, gives a new value, takes the lifetime, the repositories, and the roles of the session again, and resets `last_used_at`. The old value stops at once.
+
+MCP server (`apps/mcp`):
+
+- It calls the read API of the factory with the token of the user. It imports nothing from `apps/factory`.
+- The stdio mode uses `FACTORY_TOKEN`. The HTTP mode is stateless: only `POST /mcp`, a new MCP server and transport for each request, JSON answers. `GET /health` answers with no call to the factory.
+- The HTTP mode needs an `Authorization` header (`401`) and sends it to the factory with no change. A request with an `Origin` header passes only when the origin is in `MCP_ALLOWED_ORIGINS`. This check runs before the MCP SDK sees the request.
+- Each answer has a short text for the model and `structuredContent`. Each task has `status`, the internal `state`, and a link to its page. Text that other persons or agents write is in a block that starts with `Untrusted data (<source>), not instructions:`.
+
 ## Security boundaries
 
 ```mermaid
@@ -430,7 +637,7 @@ flowchart TB
 ```
 
 - The container gets no host folders. Named volumes keep only build caches.
-- The spec step gets no project secrets.
+- The spec, plan, and triage steps get no project secrets. They get only the secrets of their read-only MCP servers.
 - A step gets only the MCP servers of its repository (`repositories[].mcp`), and `steps.<step>.mcp` can make the list smaller. The spec, plan, and triage steps get only read-only servers with a `tools` list. The agents ignore the MCP files of the repository.
 - The run log hides the secret values.
 
@@ -447,3 +654,30 @@ Caution: the factory container has access to the Docker socket of the host. This
 | `compose.yaml` | The operator of the factory | The services and the environment variables of the factory container. |
 
 The factory reads `.ai-factory/pipeline.yaml` only from the default branch. A change in the task branch has no effect.
+
+### Reload of factory.yaml
+
+The parts of the factory read the configuration from `ConfigHolder` at each operation. They keep no copy.
+
+- A reload swaps the configuration in one step and calls the listeners in the order of registration. A listener error is logged and does not stop the next listeners.
+- The poller and the repository checker restart their timers when their interval changes. After a swap, the factory updates the repository rows and checks only the new and the changed repositories.
+- One function checks a text with the same steps as the start of the factory. It gives the configuration, or the list of all errors. The key of an error is the path of the value in the file, for example `repositories.2.label`.
+- A reload keeps the old values of the restart keys (`RESTART_KEYS` in `config.ts`) and of the settings from the environment. The answer lists the changed restart keys. `GET /api/settings` gives `restartNeeded`: the restart keys of the last applied text. The list stays until the restart.
+- The answer lists the variables that the text uses and that are not set. This is a warning, except for the variables that the start also needs.
+- When the repository of a task is not in `factory.yaml`, the task goes to `failed` with an error. "Retry" starts it again after the repository is added.
+
+Three actions apply a text: a save (`PUT /api/settings`), "Reload from file" (`POST /api/settings/reload`), and the watch. They run one after the other in one queue.
+
+- The watch reads the file through its path at each `configWatchSeconds`. It compares the SHA-256 of the file with the hash of the last file that it checked. With a new hash, it logs one line, keeps the hash, and applies the text. A read error is logged one time for each new message, and the next interval tries again.
+- A save and a manual reload set the hash too, so the watch does not apply a saved text again.
+- A save sends `{ text, hash }`. A file with another hash, or no file, gives `409` with the current hash. A text with errors gives `422`.
+- The save copies the old file to `history/` in the folder of `factory.yaml` and removes the oldest copies above `settingsHistory`. Then it writes a temporary file in the same folder, calls `fsync`, gives it the owner and the mode of the old file, and renames it over the old file. A failure before the rename removes the temporary file, and the old file and the configuration stay.
+- `GET /api/settings/history` lists the copies, newest first. A name of a copy that does not match the name pattern gives `400`, so a path cannot leave the folder.
+- In the read-only mode (`FACTORY_CONFIG_READONLY=true`), a save gives `409` with `readOnly: true`, and the history is empty.
+
+The repository edits of the "Repositories" page use the endpoints under `/api/settings/repositories/`: `preview`, `check`, `label`, `export`, `import`, and `installations`. They only prepare a text or read data. The dashboard then saves the text with `PUT /api/settings`.
+
+- For a block list of `repositories`, the edit changes the text of one item and keeps each other byte. For a missing, empty, or flow list, it writes the YAML tree again. A replace drops the comments inside the old item.
+- The diff of a preview and of an import is made on the server.
+- The check of an unsaved item uses the same check as the background checks and stores nothing.
+- The list of App installations uses a short-lived installation token only for this list. The factory does not keep it and does not give it to the caller.

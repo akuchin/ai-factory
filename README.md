@@ -10,7 +10,7 @@ Before you start the factory with real agents, read `SECURITY.md`. An agent runs
 
 ## Requirements
 
-- Docker with Docker Compose.
+- Docker with Docker Compose 2.23.1 or later.
 - Node.js 24 and pnpm 12, for `sim:seed`, development, and tests.
 
 ## Quick start with the simulated agent
@@ -60,7 +60,7 @@ For real agents, continue with [Configure](#configure).
 
 ## Configure
 
-1. Make `factory.yaml` in the folder `config/` of the repository (`mkdir -p config`). Git ignores this folder. Docker Compose mounts the whole folder, because a save through the API renames a new file over `factory.yaml`. An existing installation must move the file before the next start: `mkdir -p config && mv factory.yaml config/`. A save through the API keeps the old file in `config/history/` (the last 20 versions) and gives the new file the owner and the mode of the old file, so you can still edit it on the host. Write only the keys that you change: the factory reads `apps/factory/factory.defaults.yaml` first and then `factory.yaml` over it, as `values.yaml` in Helm. `factory.defaults.yaml` shows all keys, their default values, and examples. A minimal file:
+1. Make `factory.yaml` in the folder `config/` of the repository (`mkdir -p config`). Git ignores this folder. Docker Compose mounts the whole folder, because a save through the API renames a new file over `factory.yaml`. If your `factory.yaml` is in the root folder of the repository, move it to `config/` before the next start: `mkdir -p config && mv factory.yaml config/`. A save through the API keeps the old file in `config/history/` (the newest `settingsHistory` versions) and gives the new file the owner and the mode of the old file, so you can still edit it on the host. Write only the keys that you change: the factory reads `apps/factory/factory.defaults.yaml` first and then `factory.yaml` over it, as `values.yaml` in Helm. `factory.defaults.yaml` shows all keys, their default values, and examples. A minimal file:
 
    ```yaml
    publicUrl: http://localhost:8080
@@ -197,6 +197,8 @@ An admin can add, change, copy, and remove a repository on the **Repositories** 
 4. **Fields**: set the label, the runner labels, the agent, the environment, the authors, and the access lists. The tab **Advanced YAML** shows the same item as YAML.
 5. **Preview**: read the diff, the errors, and the keys that need a restart. **Save** writes the file as the Settings page does: the comments stay, the old file goes to the history, and a change of the file by another person gives a conflict message.
 
+**Bootstrap `.ai-factory/`** opens one PR from the branch `ai-factory/bootstrap` with a start `pipeline.yaml` and `check.sh`. A second click gives the open PR. The factory does not merge the PR, and it refuses when the default branch already has `.ai-factory/pipeline.yaml`. The template `check.sh` fails until you complete it. The repository check stays red until you merge the PR, because a task reads `.ai-factory/` only from the default branch.
+
 On a card, **Edit**, **Duplicate**, **Remove**, and **Export** work on one repository. **Remove** is not possible while the repository has unfinished tasks. **Export** and **Import** copy items as YAML (`repositories.yaml`): "As written" keeps the text of the file, "Resolved" adds the defaults. **Import** shows the state of each item (`new`, `changed`, `identical`, or an error) and lets you choose to add, replace, or skip it before the preview.
 
 ### Jira as the task source
@@ -231,6 +233,8 @@ repositories:
    - Add a transition from the review status to the trigger status. The factory uses it for the PR rounds.
    - Give the transitions of the factory (trigger → review, review → trigger, review → merged) no required fields.
 4. Open the Repositories page. The row "Jira" checks the login, the project, the 3 statuses, and the 3 transitions. A transition with no issue in its source status gets a note, not an error.
+
+The configuration check refuses a site that is not in `jira.sites`, two repositories with the same site, project, and filter, and the same trigger and review status.
 
 The factory adds a link to the task page on the issue. The labels `factory-needs-you` and `factory-failed` show the states that need a person. To color the cards, use a JQL rule such as `labels = factory-needs-you`.
 
@@ -417,7 +421,12 @@ steps:
 | `mcpServers`, `repositories[].mcp` | The MCP servers of the agents and the servers of each repository: see [MCP servers for agents](#mcp-servers-for-agents). |
 | `reconnectSeconds` | The seconds after a start of the factory in which a step connects again to the agent run that the restart kept. After this time the factory removes the containers that no step took. The default is 120. |
 | `apiTokens` | `dayChoices`: the lifetimes in days of a new API token (default `[7, 30, 90, 365]`). `neverExpires`: `true` permits a token with no expiry. `maxPerUser`: the most tokens of one user (default 10). See [API tokens](#api-tokens). |
+| `translation` | The review languages of the spec and the settings of the translator. See [Review a spec](#review-a-spec). |
+| `epicPlan.maxStories` | The most stories that the plan of an epic can have. The factory refuses a larger plan. |
 | `configWatchSeconds` | The seconds between two reads of `factory.yaml`. When the file changed, the factory applies it as **Reload from file** does. The default is 30. |
+| `reports.defaultFrom` | The start of the period of the Reports page when the URL has none. See [Reports page](#reports-page). |
+| `settingsHistory` | The number of old versions of `factory.yaml` that a save keeps in `history/`. |
+| `pipelineLimits` | The highest values of the pipeline of each repository. See "Limits of factory.yaml" in `docs/PIPELINE.md`. |
 
 Caution: do not write token values or App keys in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
 
@@ -436,7 +445,7 @@ repositories:
 
 - `runsOn` selects the runners. `label` is a different key: the GitHub issue label (`factory`).
 - A repository with no `runsOn` matches no runner. Its runs wait with "No runners (labels: none)". They do not fail.
-- Migration: before the update, add `runsOn` to each repository. For the simulation use `runsOn: [sim-1]`. An old key `labels` on a repository fails with an error: change it to `runsOn`.
+- The key `labels` on a repository is an error. Use `runsOn`. The simulated runner has the name `sim-1`.
 - A change of only `runsOn` or the runner `labels` applies at a reload of `factory.yaml` with no restart. A waiting run continues. A new runner or a change of `host`, `slots`, `pull`, or `power` still needs a restart.
 - The "Repositories" page shows `runsOn` and the matching runners of each repository. The "Runners" page shows the labels of each runner.
 
@@ -513,6 +522,7 @@ Other commands:
 - `pnpm logs`: show the factory log.
 - `pnpm restart:factory`: restart the factory. Tasks continue from the last step. An agent run continues in its container, and the factory connects to it again in `reconnectSeconds`.
 - `pnpm down`: stop all services. The data stays in Docker volumes.
+- `docker compose run --rm --no-deps factory node --import tsx src/check.ts`: the preflight of the factory image. It loads `factory.yaml` and the variables, connects to PostgreSQL and to Temporal, and stops. The exit code 0 means that the image can start with this configuration. A missing token variable is a warning. You can run it next to the running factory.
 
 Caution: `pnpm up` is the pnpm command `update`. Use `pnpm run up`.
 
@@ -584,13 +594,45 @@ For the dashboard of a factory on a server, see "Dashboard access" in `infra/het
 3. Open the task to see the live log, the time, and the cost. The page also shows the spec, the task branch, and the PR.
 4. Use **Stop** to cancel the current run. Use **Retry** to start the step again from the last checkpoint.
 
+The issue gets one status label:
+
+| Label | Meaning |
+|---|---|
+| `factory-working` | An agent works, or the task waits for a runner. |
+| `factory-needs-you` | The task waits for a person: a spec review, a problem in the spec, an epic decision, or a stopped task. |
+| `factory-failed` | A step failed. Use **Retry**. |
+| `factory-pr-ready` | The PR is open. |
+| `factory-done` | The PR is merged or closed, or the task is cancelled. |
+
 A task goes through these steps:
 
 1. The spec agent writes the spec. The factory checks the Mermaid diagrams.
-2. You review the spec on the task page. Use 💬 next to a block to comment. **Request changes** sends all open comments to the agent in one run. **Approve** commits the spec to the task branch.
+2. The factory adds a comment with a link to the spec to the issue. You review the spec on the task page. Use 💬 next to a block to comment. **Request changes** sends all open comments to the agent in one run. **Approve** commits the spec to the task branch.
 3. The code agent writes the code. Then the factory runs the check of the project, if the pipeline has one.
 4. The review agent and the QA agent check the code at the same time. A blocking finding sends the task back to the code step.
-5. The factory opens the PR.
+5. The factory opens the PR. The PR description has the link to the approved spec, the summary of the code agent, one line for each fix round, the differences from the spec, the evidence of the checks, the review notes, and the commits. A draft PR at the round limit also has the open findings.
+
+### Dashboard pages
+
+The top bar has the pages **Board**, **Runners**, **Repositories**, and **Reports**. The user menu has **Settings** (only for an admin), **API tokens** (only with a login), **Temporal**, **Theme**, and **Sign out**. With no login, the menu has only **Settings**, **Temporal**, and **Theme**. Before the user menu, a **Docs** link opens the documentation (`docsUrl`) in a new tab. The login page has no such link.
+
+- **Board**: "Needs you" at the top shows a card for each task that waits for a person (`spec_review`, `needs_spec_change`, `epic_blocked`, `failed`, `stopped`), with its reason and the next action. A table below shows all other tasks, with filter tabs ("All", "In progress", "Done", "Cancelled"), a search, a repository menu, and pages. The search and the repository menu filter only the table. The URL keeps the tab, the repository, the search, and the page.
+- **Task page**: the sidebar shows the status, the actions that the state permits, and the runs by round, the newest first. The main column shows the problems, the PR reviews, the spec or the plan, and the pipeline. A click on a run opens it in the main column with its summary and evidence. **Open log** shows the log over the full window. The URL keeps the open run (`?run=<run ID>`).
+- **Repositories**: each repository with its checks: the token or the App key is valid, the token has access or the App is installed, the trigger label exists (for Jira: the Jira check), and `.ai-factory/pipeline.yaml` is correct. A repository with `with` repositories gets one more check. An admin can edit the repositories here. See [Add a repository from the dashboard](#add-a-repository-from-the-dashboard).
+- **Theme**: Catppuccin, Nord, or GitHub (the default), each with a light and a dark variant. The button in the top bar changes the color mode. Before the first click, the color mode follows the system.
+
+### Reports page
+
+The **Reports** page shows the flow of the tasks for all repositories or for one repository. It does not count the stories of an epic: the epic is the unit.
+
+- The period has a start and an end. Each one is a date (`2026-11-01`), a time before now (`-14 days`, `-2 months`, `-3w`), or empty for now. "m" is not a unit. With no start, the page uses `reports.defaultFrom` of `factory.yaml`. The URL keeps the repository and the period.
+- **Lead time**: from the label on the issue (the time from GitHub) to the merge of the PR, for the PRs that merged in the period. It has two parts: from the label to `pr_ready`, and from `pr_ready` to the merge. A PR that closes with no merge is a separate count.
+- **Spec review wait**: from `spec_review` to the next state, for the waits that ended in the period. The page also shows the specs that wait now, with a link to the Board.
+- **Spec rework**: the new spec runs of the period by their cause: "Request changes", "Change the spec", a retry after a failed spec run, and the PR review triage. The first spec run, a retry after **Stop**, and the automatic Mermaid fix are not rework.
+- The times show the median and the maximum. **Slowest** lists the longest lead times of the period, with a link to each task.
+- **Trend**: the median of the two parts of the lead time in buckets of 1 day (a period up to 14 days), 7 days (up to 183 days), or 30 days.
+- **Where the time goes**: the sum of the time in each stage (queue, spec, code with review and QA, spec review, blocked, PR review) for the tasks that merged in the period. A task from before the state log has no stages.
+- **Cost**: the cost of all runs that started in the period, and the median, the maximum, and the sum of the cost of a merged PR (with the stories of an epic).
 
 ### Epics
 
@@ -598,15 +640,51 @@ Add the label `factory` to the issue. The plan agent decides: one story gives a 
 
 1. The plan agent splits the issue into stories. You review the plan on the epic page, as a spec. **Approve** starts the epic.
 2. The factory creates the branch `<branchPrefix>/epic-<issue>` (`factory/epic-<issue>` by default). Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
-3. The factory merges each story PR into the epic branch. The epic page shows the graph of the stories and their states.
+3. The factory merges each story into the epic branch.
    A story gets no PR of its own: GitHub shows only the epic branch and the final PR. A story with open blocking findings gets a PR to the epic branch and waits for you (`epic.storyPr`).
-4. When all stories are merged, the factory opens one PR from the epic branch to the default branch. You review and merge it. **Request changes** starts a fix story on the epic branch.
+4. When all stories are merged, the factory opens one PR from the epic branch to the default branch. Its description has the summary of the plan and a table of the stories. Each `with` repository with new commits gets its own final PR. You review and merge it. Use a merge commit: the history keeps the stories, and one revert removes the epic. **Request changes** starts a fix story on the epic branch.
 
-An epic that started with the label `factory-epic` before this change shows that its label was removed. Add the label `factory` to the issue.
+The epic page shows the progress, the cost, and two tabs:
 
-If a story ends with no merge, or the default branch has a conflict with the epic branch, the epic waits in **Epic blocked**. Select **Restart**, **Skip**, **Retry sync**, **Resolve by agent**, or **Replan** on the epic page. See [docs/PIPELINE.md](docs/PIPELINE.md#epics).
+- **Plan**: a graph of story cards. A card shows the state, the cost, and the time of the story. A story that did not start shows why it waits: `after <keys>` (dependencies), `area busy: <areas> (<key>)` (a running story has a common area), or `story limit: <n> running`. Hover on a card to see its dependencies.
+- **Timeline**: a row for the epic and a row for each story. A green bar is the work of an agent, a striped bar is a wait for a person, and a gray bar is the queue. A long period with no work is a short striped column with its length.
 
-If the code agent finds a blocking problem in the spec, the task waits in **Needs spec change**. Select **Change the spec** or **Continue** with an instruction. **Cancel** ends a task in each state that is not final. The branch stays.
+The task page of a task with more than one run, or with a wait for a person, has a **Timeline** section: the state log and a row for each role with a bar for each run.
+
+On the board, "Needs you" shows each story that waits for you as a separate card. The table groups the stories under their epic. Click the chevron to hide or show them.
+
+If a story ends with no merge, or the default branch has a conflict with the epic branch, the epic waits in **Epic blocked**. Select an action on the epic page:
+
+- **Restart**: the story starts again from the epic branch.
+- **Skip**: the story counts as done, and the dependent stories can start.
+- **Retry sync**: you fixed the conflict by hand, and the factory runs the sync again.
+- **Resolve by agent**: a sync story merges the default branch and resolves the conflict or the failed check.
+- **Replan**: the plan agent writes a new plan with your reason. The merged, running, and skipped stories do not change.
+
+See [docs/PIPELINE.md](docs/PIPELINE.md#epics).
+
+If the code agent finds a blocking problem in the spec, the task waits in **Needs spec change**. Select **Change the spec** or **Continue** with an instruction. **Cancel** ends a task in each state that is not final. The branch and the PR stay.
+
+### Review a spec
+
+- The spec has a tab for each version and two views: **Document** (the rendered spec with its diagrams) and **Changes** (the line changes from the previous version). Outside the review, the task page shows only the first lines of the spec and a button that shows the full spec.
+- Use 💬 next to a block to comment on it, or write a general comment on the whole spec. A block of a new version that changed has the mark "changed".
+- After a revision, each comment has the reply of the agent. Resolve the comment, or add a new comment to the block in the new version.
+- The spec header has a switch `EN | <codes>` for the review languages of the repository. In a language mode, the page shows the translated text blocks, agent replies, and questions. `code` and `mermaid` blocks, and the **Changes** view, stay in English. A block with no translation shows English with the mark `EN`. If the translation fails, the page shows English and an error line. The review actions stay available.
+- A comment in a language mode is translated to English before you save it. Correct the English text, then save. If the translation fails, select **Save untranslated**: the comment gets the mark "not translated", and the factory tries again at the next **Request changes**.
+
+The review languages are in `factory.yaml`:
+
+```yaml
+translation:
+  languages: [ru, it]   # Two-letter codes besides English. []: an English review only.
+repositories:
+  - repo: owner/name
+    translation:
+      languages: [de]   # Replaces the global list for this repository.
+```
+
+The other keys of `translation` (`level`, `glossary`, `maxCostUsd`, `maxSeconds`) are global. A change applies after the reload of the configuration. The spec file in the repository stays in English.
 
 ### API tokens
 
@@ -645,7 +723,9 @@ For remote access, put a reverse proxy with TLS in front of `/mcp`, and set `MCP
 
 ### Settings page
 
-An admin opens **Settings** in the menu to edit `factory.yaml` in the browser. **Check** shows the errors, the changed keys, the keys that need a restart, and the variables that are not set. **Save and apply** shows a diff and asks for a confirmation. If another person saved first, the page tells you and offers to load the new file. **Reload from file** reads the file again. The factory also reads the file each `configWatchSeconds` and applies a changed file, so an edit on the host applies with no restart. A key that needs a restart (for example a new runner) still applies only after a restart. A file with errors is not applied: the old configuration stays, and the log shows the errors. The list of saved copies lets you open an old version and load it into the editor. With no login providers, each user is an admin.
+An admin opens **Settings** in the menu to edit `factory.yaml` in the browser. **Check** shows the errors, the changed keys, the keys that need a restart, and the variables that are not set. **Save and apply** shows a diff and asks for a confirmation. If another person saved first, the page tells you and offers to load the new file. **Reload from file** reads the file again. The factory also reads the file each `configWatchSeconds` and applies a changed file, so an edit on the host applies with no restart. These keys apply only after a restart: `runners` (except the labels), `authProviders`, `temporal`, `publicUrl`, and `simulation`. The page then shows "Restart needed" with the keys. A new environment variable also needs a restart of the container (`pnpm run up`). A file with errors is not applied: the old configuration stays, and the log shows the errors. The list of saved copies lets you open an old version and load it into the editor. With no login providers, each user is an admin.
+
+With `FACTORY_CONFIG_READONLY=true` (the Kubernetes chart sets it), the page cannot save: it has a **Copy** button in place of **Save and apply**, and no list of saved copies. **Check** and **Reload from file** still work.
 
 ## Configure a repository
 
@@ -657,7 +737,7 @@ The skill `ai-factory-setup` writes `.ai-factory/` for a local folder: ask the a
 
 The agent container gets no GitHub token. The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the task branch `<branchPrefix>/<issue>` (`factory/<issue>` by default) itself.
 
-Do not push to the task branch. The factory owns it and pushes it with `--force`. The next push of the factory removes your commits with no warning. To ask for a change, write a comment in the dashboard or a comment on the PR.
+Do not push to the task branch. The factory owns it. If you push to it, the factory does not push, and the task goes to `failed`. **Retry** overwrites the branch and removes your commits. **Cancel** keeps them. The merge commits of **Update branch** on GitHub are an exception: the factory keeps them. To ask for a change, write a comment in the dashboard or a comment on the PR.
 
 The simulated agent, the simulated check, and the simulated PR review read one `sim` block in the issue text. Each line is `key: result` or `key: [result, result, ...]`. `#` starts a comment.
 
@@ -676,7 +756,7 @@ Each key has an index. The result at the index applies. When the list is shorter
 |---|---|---|---|
 | `plan` | `task`, `epic` (3 stories), `bigplan` (5 stories) | attempt of the plan step − 1 | `task` |
 | `spec` | `ok`, `questions`, `mermaid` (a diagram that is not correct), `fail` | attempt of the spec step − 1 | `ok` |
-| `code` | `ok`, `fail`, `blocked` (until the spec has R5 or you give an instruction) | attempt of the code step − 1 | `ok` |
+| `code` | `ok`, `fail`, `blocked` (until the spec has R5 or you give an instruction), `needs_repos` (the agent asks for another repository) | attempt of the code step − 1 | `ok` |
 | `review` | `approve` (or `ok`), `changes` (a blocking finding) | round | `approve` |
 | `qa` | `approve` (or `ok`), `changes` (a blocking finding) | round | `approve` |
 | `check` | `ok`, `fail` (the pipeline must have a `check`) | round | `ok` |
@@ -685,13 +765,14 @@ Each key has an index. The result at the index applies. When the list is shorter
 
 An error in the block (unknown key or result, empty list, duplicate key, a line with no `:`, a second block) fails the agent step with the line of the error.
 
-The old markers are short forms of the same lines. A marker is `sim:` and lowercase letters. A key of the block replaces the markers for the same key.
+The markers are short forms of the same lines. A marker is `sim:` and lowercase letters. An unknown marker has no effect. Two markers for the same key join: `sim:blocked sim:fail` is `code: [blocked, fail, ok]`. A key of the block replaces the markers for the same key.
 
 | Marker | Same as |
 |---|---|
 | `sim:fail` | `code: [fail, ok]` |
 | `sim:specfail` | `spec: [fail, ok]` |
 | `sim:blocked` | `code: blocked` |
+| `sim:needsrepos` | `code: [needs_repos, ok]` |
 | `sim:review` | `review: [changes, approve]` |
 | `sim:loop` | `review: [changes]` (a draft PR at the round limit) |
 | `sim:qa` | `qa: [changes, ok]` |
@@ -702,6 +783,10 @@ The old markers are short forms of the same lines. A marker is `sim:` and lowerc
 | `sim:bigplan` | `plan: bigplan` |
 | `sim:prreview`, `sim:prspec`, `sim:prreply` | `pr: prreview`, `pr: prspec`, `pr: prreply` |
 | `sim:conflict` | `merge: [dirty]` (the badge "Conflict with main", or with the epic branch for a story) |
+
+The simulated epic plan writes the script of the epic, with no `plan` line, as a `sim` block in the body of each story.
+
+The simulated translator fails for a text that contains `sim:translation-fail`. Do not write `sim:fail-translation`: it contains the marker `sim:fail`.
 
 ## Make test issues with `sim:seed`
 
@@ -770,6 +855,8 @@ pnpm lint            # Biome: lint and format check (warnings are allowed)
 pnpm format          # Biome: write the format to all files
 pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running factory
 ```
+
+A release publishes `@kuca.dev/ai-factory-mcp` to npmjs.com with trusted publishing: the package on npmjs.com has a trusted publisher with this repository and the workflow `release.yml`. The workflow needs no npm token.
 
 ## Repository layout
 

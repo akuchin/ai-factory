@@ -143,6 +143,8 @@ When the task gets to `maxFixRounds` and a blocking finding remains:
 - A finding of the review or the QA: the factory opens a draft PR.
 - A finding of the check or of the factory (for example, a change of a protected file): the task fails. **Retry** gives one more fix round.
 
+After the approval of a new spec (**Change the spec**), the fix round count starts again from 0.
+
 ### PR rounds
 
 After the PR, the task waits for the merge, the close, or a review with the state **Request changes**.
@@ -274,6 +276,14 @@ The check runs in `/work/repo` after each successful code run:
 - The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, `FACTORY_STEP`, and `FACTORY_WITH` are set. `FACTORY_WITH` is the list of the `path` values of the `with` checkouts of the run, separated by a space, or an empty string. `FACTORY_STEP` is `code` after a code run and `sync` in the check-only run of the [sync with the base branch](#sync-with-the-base-branch).
 - The script can write `/work/out/check.json` with findings in the format of the review findings.
 - The factory runs its own copy of the script from the default branch. A change of the script in the task branch has no effect.
+
+#### Evidence
+
+The code step and the QA step can write `/work/out/evidence.md`: Markdown with the proof of their checks, for example a table of requests before and after the change. The file is optional. To require it, make the check fail when the file is missing.
+
+- The factory hides the secret values, as in the log, and cuts a long text.
+- The PR body has the section "Evidence": the evidence of the last successful code run, and the evidence of the successful QA run of the same round.
+- The task page shows the evidence of the selected run above its log.
 
 ### prepare
 

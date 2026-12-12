@@ -44,7 +44,8 @@ The private key never leaves the host. To change the key, remove the two files, 
 - Each VM has a public IP and no NAT gateway. A NAT gateway costs more, and the NSG blocks all inbound traffic. Open port 22 with `ssh_allowed_cidrs`, or use Tailscale. Behind a NAT with a changing IPv4 address, `["0.0.0.0/0"]` is possible: SSH accepts only the key of the user `runner`, fail2ban bans an address for 1 hour after 5 failed logins, and `unattended-upgrades` installs the security updates.
 - One data disk holds `/var/lib/docker` and `/var/lib/containerd` (bind mounts from `/mnt/data`). Docker keeps the images in the containerd store, so both folders must be on the disk.
 - A change of `cloud-init.yaml.tftpl` or of `tailscale_auth_key` replaces all VMs: the module has no `ignore_changes` for `custom_data`. Read the plan before `apply`. The data disks stay.
-- The VMs are regular, not Spot. On 2026-11-18, Azure had no Spot capacity for `Standard_D4s_v5` and `Standard_D4as_v5` in `westeurope`.
+- The VMs are regular, not Spot. Azure had no Spot capacity for `Standard_D4s_v5` and `Standard_D4as_v5` in `westeurope`.
+- The provider registers no resource providers itself (`resource_provider_registrations = "none"`). It registers only the providers in `resource_providers_to_register`. Reason: on a new subscription, some resource providers stay in the state "Registering", and they block `terraform plan`.
 - The module telemetry is off (`enable_telemetry = false`), and so is encryption at host: it needs the `EncryptionAtHost` feature on the subscription.
 - A bigger `data_disk_gb` grows the disk in place, but not the file system. Run `sudo resize2fs /dev/disk/azure/scsi1/lun0` on the VM after `apply`. A smaller value is not possible.
 - `terraform destroy` deletes the data disks and all images and caches on them.
