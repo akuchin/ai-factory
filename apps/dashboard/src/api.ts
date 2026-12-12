@@ -127,10 +127,10 @@ export const api = {
     request<OkDto>('POST', `/api/tasks/${id}/epic/action`, { action, ...o }),
   runners: () => request<RunnerDto[]>('GET', '/api/runners'),
   apiTokens: () => request<ApiTokenListDto>('GET', '/api/tokens'),
-  createApiToken: (body: { name: string; days: number; repos: string[] }) =>
+  createApiToken: (body: { name: string; days: number | null; repos: string[] }) =>
     request<NewApiTokenDto>('POST', '/api/tokens', body),
-  regenerateApiToken: (id: string, days: number) =>
-    request<NewApiTokenDto>('POST', `/api/tokens/${id}/regenerate`, { days }),
+  regenerateApiToken: (id: string, body: { days: number | null; repos: string[] }) =>
+    request<NewApiTokenDto>('POST', `/api/tokens/${id}/regenerate`, body),
   deleteApiToken: (id: string) => request<OkDto>('DELETE', `/api/tokens/${id}`),
   adminApiTokens: (user: string, repo: string) =>
     request<AdminApiTokenDto[]>(

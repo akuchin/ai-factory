@@ -962,7 +962,8 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('AK1: creates, finds, lists, counts, regenerates, and removes', async () => {
       const id = '00000000-0000-4000-8000-0000000000a1';
       const row = await tokens().create(id, token('one'));
-      expect(row.expires_at.getTime()).toBeGreaterThan(Date.now());
+      expect(row.expires_at?.getTime()).toBeDefined();
+      expect(row.expires_at?.getTime() ?? 0).toBeGreaterThan(Date.now());
       expect((await tokens().findByHash('hash-one'))?.id).toBe(id);
       expect(await tokens().findByHash('nothing')).toBeNull();
       expect(await tokens().countByOwner(owner)).toBe(1);
@@ -971,10 +972,23 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         prefix: 'aif_new',
         secretHash: 'hash-new',
         days: 30,
+        repos: ['org/b'],
         userName: 'New',
         roles: ['r2'],
       });
-      expect(again).toMatchObject({ prefix: 'aif_new', roles: ['r2'], last_used_at: null });
+      expect(again).toMatchObject({ prefix: 'aif_new', roles: ['r2'], repos: ['org/b'], last_used_at: null });
+      const never = await tokens().regenerate(id, owner, {
+        prefix: 'aif_nev',
+        secretHash: 'hash-nev',
+        days: null,
+        repos: ['org/a'],
+        userName: 'New',
+        roles: [],
+      });
+      expect(never?.expires_at).toBeNull();
+      const forever = await tokens().create('00000000-0000-4000-8000-0000000000a9', token('nine', { days: null }));
+      expect(forever.expires_at).toBeNull();
+      await tokens().remove(forever.id);
       expect(await tokens().findByHash('hash-one')).toBeNull();
       expect(await tokens().regenerate(id, { providerId: 'kc', sub: 'other' }, again as never)).toBeNull();
       expect(await tokens().remove(id)).toBe(true);

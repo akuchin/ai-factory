@@ -282,6 +282,7 @@ export const FileSchema = z.object({
         .array(z.number().int().min(1).max(3650))
         .min(1)
         .describe('The lifetimes in days that a user can choose for an API token.'),
+      neverExpires: z.boolean().describe('Permit API tokens with no expiry.'),
       maxPerUser: z.number().int().min(1).describe('The most API tokens of one user. Expired tokens count.'),
     })
     .strict()

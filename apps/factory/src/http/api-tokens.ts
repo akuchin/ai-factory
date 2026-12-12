@@ -2,6 +2,7 @@ import { createHmac, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodError } from 'zod';
 import type { AdminApiTokenDto, ApiTokenDto, ApiTokenListDto, NewApiTokenDto } from '@ai-factory/shared';
+import type { Config } from '../config';
 import type { ConfigHolder } from '../config-holder';
 import type { ApiTokenRepository, ApiTokenRow } from '../db/api-tokens';
 import { type User, can } from './access';
@@ -40,7 +41,8 @@ export function tokenUserOf(row: ApiTokenRow): User {
   };
 }
 
-export const isExpired = (row: Pick<ApiTokenRow, 'expires_at'>) => row.expires_at.getTime() <= Date.now();
+export const isExpired = (row: Pick<ApiTokenRow, 'expires_at'>) =>
+  row.expires_at !== null && row.expires_at.getTime() <= Date.now();
 
 export function toDto(row: ApiTokenRow): ApiTokenDto {
   return {
@@ -49,10 +51,23 @@ export function toDto(row: ApiTokenRow): ApiTokenDto {
     prefix: row.prefix,
     repos: row.repos,
     createdAt: row.created_at.toISOString(),
-    expiresAt: row.expires_at.toISOString(),
+    expiresAt: row.expires_at?.toISOString() ?? null,
     lastUsedAt: row.last_used_at?.toISOString() ?? null,
     expired: isExpired(row),
   };
+}
+
+function lifetimeError(days: number | null, choices: { dayChoices: number[]; neverExpires: boolean }): string | null {
+  if (days === null) return choices.neverExpires ? null : 'API tokens with no expiry are not permitted.';
+  return choices.dayChoices.includes(days)
+    ? null
+    : `The lifetime must be one of: ${choices.dayChoices.join(', ')} days.`;
+}
+
+function checkRepos(user: User, repos: string[], config: Config): { repos: string[] } | { error: string } {
+  const unique = [...new Set(repos)];
+  const bad = unique.find((r) => !config.repositories.some((c) => c.repo === r) || !can(user, 'view', r, config));
+  return bad === undefined ? { repos: unique } : { error: `You cannot select the repository ${bad}.` };
 }
 
 interface Deps {
@@ -73,9 +88,9 @@ export function registerApiTokenRoutes(app: FastifyInstance, deps: Deps): void {
 
   app.get('/api/tokens', async (req): Promise<ApiTokenListDto> => {
     const user = sessionUser(req);
-    const { dayChoices, maxPerUser } = holder.current().apiTokens;
+    const { dayChoices, maxPerUser, neverExpires } = holder.current().apiTokens;
     const rows = await tokens.listByOwner(owner(user));
-    return { tokens: rows.map(toDto), dayChoices, maxPerUser };
+    return { tokens: rows.map(toDto), dayChoices, maxPerUser, neverExpires };
   });
 
   app.post('/api/tokens', async (req, reply) => {
@@ -84,14 +99,11 @@ export function registerApiTokenRoutes(app: FastifyInstance, deps: Deps): void {
     const body = CreateApiTokenBody.safeParse(req.body ?? {});
     if (!body.success) return badBody(reply, body.error);
     const { name, days } = body.data;
-    if (!config.apiTokens.dayChoices.includes(days)) {
-      return reply
-        .code(400)
-        .send({ error: `The lifetime must be one of: ${config.apiTokens.dayChoices.join(', ')} days.` });
-    }
-    const repos = [...new Set(body.data.repos)];
-    const bad = repos.find((r) => !config.repositories.some((c) => c.repo === r) || !can(user, 'view', r, config));
-    if (bad !== undefined) return reply.code(400).send({ error: `You cannot select the repository ${bad}.` });
+    const lifetime = lifetimeError(days, config.apiTokens);
+    if (lifetime !== null) return reply.code(400).send({ error: lifetime });
+    const checked = checkRepos(user, body.data.repos, config);
+    if ('error' in checked) return reply.code(400).send({ error: checked.error });
+    const { repos } = checked;
     if ((await tokens.countByOwner(owner(user))) >= config.apiTokens.maxPerUser) {
       return reply
         .code(409)
@@ -118,15 +130,17 @@ export function registerApiTokenRoutes(app: FastifyInstance, deps: Deps): void {
     if (id === null) return notFound(reply);
     const body = RegenerateApiTokenBody.safeParse(req.body ?? {});
     if (!body.success) return badBody(reply, body.error);
-    const { dayChoices } = holder.current().apiTokens;
-    if (!dayChoices.includes(body.data.days)) {
-      return reply.code(400).send({ error: `The lifetime must be one of: ${dayChoices.join(', ')} days.` });
-    }
+    const config = holder.current();
+    const lifetime = lifetimeError(body.data.days, config.apiTokens);
+    if (lifetime !== null) return reply.code(400).send({ error: lifetime });
+    const checked = checkRepos(user, body.data.repos, config);
+    if ('error' in checked) return reply.code(400).send({ error: checked.error });
     const value = newTokenValue();
     const row = await tokens.regenerate(id, owner(user), {
       prefix: tokenPrefix(value),
       secretHash: tokenHash(key, value),
       days: body.data.days,
+      repos: checked.repos,
       userName: user.name,
       roles: user.roles,
     });

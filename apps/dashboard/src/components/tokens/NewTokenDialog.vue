@@ -3,21 +3,22 @@ import { computed, ref } from 'vue';
 import type { NewApiTokenDto, RepositoryDto } from '@ai-factory/shared';
 import { api } from '../../api';
 import { useAsyncAction } from '../../composables/useAsyncAction';
+import { lifetimeDays, lifetimeItems } from './lifetime';
 
-const props = defineProps<{ dayChoices: number[]; repos: RepositoryDto[] }>();
+const props = defineProps<{ dayChoices: number[]; neverExpires: boolean; repos: RepositoryDto[] }>();
 const emit = defineEmits<{ close: []; made: [NewApiTokenDto] }>();
 
 const name = ref('');
-const days = ref(props.dayChoices[0] ?? 7);
+const options = computed(() => lifetimeItems(props.dayChoices, props.neverExpires));
+const days = ref(options.value[0]?.value ?? '7');
 const selected = ref<string[]>([]);
 const { busy, error, run } = useAsyncAction();
-const options = computed(() => props.dayChoices.map((d) => ({ label: `${d} days`, value: d })));
 const ready = computed(() => name.value.trim() !== '' && selected.value.length > 0);
 
 async function submit() {
   let made: NewApiTokenDto | null = null;
   const ok = await run(async () => {
-    made = await api.createApiToken({ name: name.value.trim(), days: days.value, repos: selected.value });
+    made = await api.createApiToken({ name: name.value.trim(), days: lifetimeDays(days.value), repos: selected.value });
   });
   if (ok && made) emit('made', made);
 }

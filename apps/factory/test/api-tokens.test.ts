@@ -83,6 +83,7 @@ describe('API tokens over HTTP', () => {
   const memory = new MemoryApiTokens();
   const tasks = [taskRow({ id: 1, repo: 'org/a' }), taskRow({ id: 2, repo: 'org/b' })];
 
+  let holder: ConfigHolder;
   const config = (extra: object) =>
     ({
       dashboardDir: '/no/such/dir',
@@ -93,7 +94,7 @@ describe('API tokens over HTTP', () => {
       translation: { languages: [] },
       repositories,
       admins: ['factory-admins'],
-      apiTokens: { dayChoices: [7, 30], maxPerUser: 3 },
+      apiTokens: { dayChoices: [7, 30, 365], neverExpires: true, maxPerUser: 3 },
       ...extra,
     }) as unknown as Config;
 
@@ -137,9 +138,7 @@ describe('API tokens over HTTP', () => {
     idp.service.on('beforeUserinfo', (response) => {
       response.body = { sub, roles, name };
     });
-    const holder = new ConfigHolder(
-      config({ authProviders: [provider('kc', idp.issuer.url as string)], sessionKey: KEY }),
-    );
+    holder = new ConfigHolder(config({ authProviders: [provider('kc', idp.issuer.url as string)], sessionKey: KEY }));
     app = await buildHttpApp(deps(holder));
     noneApp = await buildHttpApp(deps(new ConfigHolder(config({ authProviders: [], sessionKey: null }))));
   });
@@ -176,7 +175,7 @@ describe('API tokens over HTTP', () => {
     expect(stored).not.toContain(dto.token);
     const list = await withSession(session, 'GET', '/api/tokens');
     expect(JSON.stringify(list.json())).not.toContain(dto.token);
-    expect(list.json()).toMatchObject({ dayChoices: [7, 30], maxPerUser: 3 });
+    expect(list.json()).toMatchObject({ dayChoices: [7, 30, 365], maxPerUser: 3, neverExpires: true });
     expect(reposOf(await withToken(dto.token, 'GET', '/api/tasks/live'))).toEqual(['org/a']);
     expect(reposOf(await withToken(dto.token, 'GET', '/api/repositories'))).toEqual(['org/a']);
     expect((await withToken(dto.token, 'GET', '/api/tasks/1')).statusCode).toBe(200);
@@ -256,16 +255,83 @@ describe('API tokens over HTTP', () => {
     const other = await sessionOf('u9', ['a-view']);
     const first = (await make(owner)).json() as { token: string; id: string };
     const path = `/api/tokens/${first.id}/regenerate`;
-    expect((await withSession(other, 'POST', path, { days: 7 })).statusCode).toBe(404);
-    expect((await withSession(owner, 'POST', path, { days: 5 })).statusCode).toBe(400);
-    const second = await withSession(owner, 'POST', path, { days: 30 });
+    expect((await withSession(other, 'POST', path, { days: 7, repos: ['org/a'] })).statusCode).toBe(404);
+    expect((await withSession(owner, 'POST', path, { days: 5, repos: ['org/a'] })).statusCode).toBe(400);
+    const second = await withSession(owner, 'POST', path, { days: 30, repos: ['org/a'] });
     expect(second.statusCode).toBe(200);
     const next = second.json() as { token: string; id: string };
     expect(next.id).toBe(first.id);
     expect(next.token).not.toBe(first.token);
     expect((await withToken(first.token, 'GET', '/api/tasks/live')).statusCode).toBe(401);
     expect((await withToken(next.token, 'GET', '/api/tasks/live')).statusCode).toBe(200);
-    expect((await withSession(owner, 'POST', '/api/tokens/not-a-uuid/regenerate', { days: 7 })).statusCode).toBe(404);
+    expect(
+      (await withSession(owner, 'POST', '/api/tokens/not-a-uuid/regenerate', { days: 7, repos: ['org/a'] })).statusCode,
+    ).toBe(404);
+  });
+
+  it('AT12b: regenerates with new repositories and removes duplicates', async () => {
+    const owner = await sessionOf('u8b', ['a-view', 'b-view']);
+    const first = (await make(owner)).json() as { token: string; id: string };
+    const res = await withSession(owner, 'POST', `/api/tokens/${first.id}/regenerate`, {
+      days: 365,
+      repos: ['org/b', 'org/a', 'org/b'],
+    });
+    expect(res.statusCode).toBe(200);
+    const next = res.json() as { token: string; repos: string[] };
+    expect(next.repos).toEqual(['org/b', 'org/a']);
+    const list = (await withSession(owner, 'GET', '/api/tokens')).json() as { tokens: { repos: string[] }[] };
+    expect(list.tokens[0]?.repos).toEqual(['org/b', 'org/a']);
+    expect((await withToken(first.token, 'GET', '/api/tasks/live')).statusCode).toBe(401);
+    expect((await withToken(next.token, 'GET', '/api/tasks/2')).statusCode).toBe(200);
+    memory.rows = memory.rows.filter((r) => r.id !== first.id);
+  });
+
+  it('AT12c: refuses a bad regeneration and keeps the token', async () => {
+    const owner = await sessionOf('u8c', ['a-view']);
+    const first = (await make(owner)).json() as { token: string; id: string };
+    const before = JSON.stringify(memory.rows.find((r) => r.id === first.id));
+    const path = `/api/tokens/${first.id}/regenerate`;
+    for (const bad of [
+      { days: 7 },
+      { days: 7, repos: [] },
+      { days: 7, repos: ['org/none'] },
+      { days: 7, repos: ['org/b'] },
+    ]) {
+      expect((await withSession(owner, 'POST', path, bad)).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    expect(JSON.stringify(memory.rows.find((r) => r.id === first.id))).toBe(before);
+    expect((await withToken(first.token, 'GET', '/api/tasks/live')).statusCode).toBe(200);
+  });
+
+  it('AT12d: a token with no expiry', async () => {
+    const owner = await sessionOf('u8d', ['a-view']);
+    const made = await make(owner, { days: null });
+    expect(made.statusCode).toBe(201);
+    const dto = made.json() as { token: string; id: string; expiresAt: string | null; expired: boolean };
+    expect(dto).toMatchObject({ expiresAt: null, expired: false });
+    expect(memory.rows.find((r) => r.id === dto.id)?.expires_at).toBeNull();
+    expect((await withToken(dto.token, 'GET', '/api/tasks/live')).statusCode).toBe(200);
+    const again = await withSession(owner, 'POST', `/api/tokens/${dto.id}/regenerate`, { days: 7, repos: ['org/a'] });
+    expect((again.json() as { expiresAt: string | null }).expiresAt).not.toBeNull();
+    const never = await withSession(owner, 'POST', `/api/tokens/${dto.id}/regenerate`, {
+      days: null,
+      repos: ['org/a'],
+    });
+    expect(never.json()).toMatchObject({ expiresAt: null, expired: false });
+  });
+
+  it('AT12e: refuses no expiry when neverExpires is false', async () => {
+    const settings = holder.current().apiTokens;
+    settings.neverExpires = false;
+    const owner = await sessionOf('u8e', ['a-view']);
+    const normal = (await make(owner)).json() as { id: string };
+    const call = (url: string, payload: object) => withSession(owner, 'POST', url, payload);
+    const created = await call('/api/tokens', { name: 'x', days: null, repos: ['org/a'] });
+    expect(created.statusCode).toBe(400);
+    expect(created.json().error).toMatch(/no expiry/);
+    const regenerated = await call(`/api/tokens/${normal.id}/regenerate`, { days: null, repos: ['org/a'] });
+    expect(regenerated.statusCode).toBe(400);
+    settings.neverExpires = true;
   });
 
   it('AT13: deletes by the owner and by an admin, not by another user', async () => {
