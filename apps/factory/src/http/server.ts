@@ -53,7 +53,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   const startConfig = holder.current();
   const translator = deps.translator ?? null;
   const app = Fastify({ logger: false });
-  const tokenKey = await setupAuth(app, startConfig, store.apiTokens);
+  const tokenKey = await setupAuth(app, holder, store.apiTokens);
 
   const oidc = authMode({ authProviders: startConfig.authProviders ?? [] }) === 'oidc';
   const sameUser = (user: User, id: { providerId: string; sub: string }) =>

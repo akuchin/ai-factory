@@ -7,6 +7,7 @@ import * as oidc from 'openid-client';
 import type { MeDto } from '@ai-factory/shared';
 import type { ApiTokenRepository } from '../db/api-tokens';
 import { type Config, configFilePath } from '../config';
+import type { ConfigHolder } from '../config-holder';
 import { errorMessage } from '../util';
 import { type User, NONE_USER, authMode, can, rolesFrom } from './access';
 import { isExpired, tokenHash, tokenKey, tokenUserOf } from './api-tokens';
@@ -370,8 +371,9 @@ function registerLogout(app: FastifyInstance): void {
   });
 }
 
-function registerMe(app: FastifyInstance, config: Config, mode: 'oidc'): void {
+function registerMe(app: FastifyInstance, holder: ConfigHolder, mode: 'oidc'): void {
   app.get('/api/me', async (req): Promise<MeDto> => {
+    const config = holder.current();
     const user = requestUser(req);
     const repos: MeDto['repos'] = {};
     for (const r of config.repositories) {
@@ -389,9 +391,10 @@ function registerMe(app: FastifyInstance, config: Config, mode: 'oidc'): void {
 
 export async function setupAuth(
   app: FastifyInstance,
-  config: Config,
+  holder: ConfigHolder,
   tokens: ApiTokenRepository,
 ): Promise<Buffer | null> {
+  const config = holder.current();
   const providers = config.authProviders ?? [];
   const mode = authMode({ authProviders: providers });
   const publicUrl = config.publicUrl.replace(/\/+$/, '');
@@ -405,7 +408,7 @@ export async function setupAuth(
         mode,
         user: null,
         admin: true,
-        repos: Object.fromEntries(config.repositories.map((r) => [r.repo, 'approver' as const])),
+        repos: Object.fromEntries(holder.current().repositories.map((r) => [r.repo, 'approver' as const])),
       }),
     );
     return null;
@@ -419,6 +422,6 @@ export async function setupAuth(
   registerCallback(app, tokens, targets, publicUrl);
   registerToken(app, tokens, targets);
   registerLogout(app);
-  registerMe(app, config, mode);
+  registerMe(app, holder, mode);
   return key;
 }
