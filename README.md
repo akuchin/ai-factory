@@ -415,6 +415,7 @@ steps:
 | `repositories[].runsOn` | The runner labels of the repository: see [Runner labels](#runner-labels). |
 | `mcpServers`, `repositories[].mcp` | The MCP servers of the agents and the servers of each repository: see [MCP servers for agents](#mcp-servers-for-agents). |
 | `reconnectSeconds` | The seconds after a start of the factory in which a step connects again to the agent run that the restart kept. After this time the factory removes the containers that no step took. The default is 120. |
+| `apiTokens` | `dayChoices`: the lifetimes in days of a new API token (default `[7, 30, 90, 365]`). `neverExpires`: `true` permits a token with no expiry. `maxPerUser`: the most tokens of one user (default 10). See [API tokens](#api-tokens). |
 | `configWatchSeconds` | The seconds between two reads of `factory.yaml`. When the file changed, the factory applies it as **Reload from file** does. The default is 30. |
 
 Caution: do not write token values or App keys in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
@@ -606,11 +607,26 @@ If a story ends with no merge, or the default branch has a conflict with the epi
 
 If the code agent finds a blocking problem in the spec, the task waits in **Needs spec change**. Select **Change the spec** or **Continue** with an instruction. **Cancel** ends a task in each state that is not final. The branch stays.
 
+### API tokens
+
+A tool that is not a browser (the MCP server, a script, a remote agent) reads the API with a token. Tokens exist only when the factory has a login (`authProviders`). With no login, the API needs no token.
+
+1. Open the user menu and select **API tokens**.
+2. Select **New token**. Give a name, select the repositories, and select the lifetime: 7, 30, 90, or 365 days, or **Never**.
+3. Copy the value (`aif_...`). The page shows it only one time.
+
+- A token is read-only: it can only read the tasks of its repositories, also when you are an admin. It cannot change settings or approve a spec.
+- A token can see a repository only while your roles still give you access to it.
+- **Regenerate** gives a new value and stops the old one at once. You select the lifetime and the repositories again, so you can add a new repository to the token.
+- An expired token stays in the list until you delete it. A user can have at most `apiTokens.maxPerUser` tokens (default 10). An admin sees and can delete all tokens.
+- A token with no expiry stays valid until you or an admin delete it. To forbid new tokens with no expiry, set `apiTokens.neverExpires: false`. The existing tokens continue to work.
+- A change of `FACTORY_SESSION_KEY` stops all tokens.
+
 ### MCP server
 
 The MCP server `@kuca.dev/ai-factory-mcp` lets a coding agent (Claude Code, Copilot CLI, Cursor) read the factory. It has three read-only tools: `factory_tasks` (list), `factory_task` (one task, by id, issue key, `owner/repo#42`, or PR URL, with the spec, the runs, and the log), and `factory_status` (queue, runners, repositories, flow). Ask the agent "why did PROJ-123 fail?".
 
-It calls the API of the factory with your token. In the `oidc` mode, make a token on the page "API tokens" of the dashboard. In the `none` mode, the factory does not check the token.
+It calls the API of the factory with your token. In the `oidc` mode, make a token on the page "API tokens" of the dashboard (see [API tokens](#api-tokens)). In the `none` mode, the factory does not check the token.
 
 With stdio, the agent starts the server:
 
