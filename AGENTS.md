@@ -2,7 +2,7 @@
 
 AI Factory moves a task from a tracker issue to a pull request. It starts coding agents in containers and updates the task status.
 
-Status: stage 3. Claude Code and Copilot CLI run in Docker containers, on this host or on remote runners. The simulated agent and runner are for tests. `README.md` tells how to start the factory.
+Claude Code, Copilot CLI, and OpenCode run in Docker containers, on this host or on remote runners. The simulated agent and runner are for tests. `README.md` tells how to start the factory.
 
 ## Read first
 
