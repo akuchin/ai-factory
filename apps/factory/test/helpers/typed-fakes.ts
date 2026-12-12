@@ -58,7 +58,7 @@ export class MemoryApiTokens implements Pick<ApiTokenRepository, keyof ApiTokenR
       repos: t.repos,
       roles: t.roles,
       created_at: new Date(),
-      expires_at: new Date(Date.now() + t.days * 86_400_000),
+      expires_at: t.days === null ? null : new Date(Date.now() + t.days * 86_400_000),
       last_used_at: null,
     };
     this.rows.push(row);
@@ -71,7 +71,8 @@ export class MemoryApiTokens implements Pick<ApiTokenRepository, keyof ApiTokenR
     Object.assign(row, {
       prefix: r.prefix,
       secret_hash: r.secretHash,
-      expires_at: new Date(Date.now() + r.days * 86_400_000),
+      expires_at: r.days === null ? null : new Date(Date.now() + r.days * 86_400_000),
+      repos: r.repos,
       last_used_at: null,
       user_name: r.userName,
       roles: r.roles,

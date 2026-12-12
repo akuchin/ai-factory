@@ -454,7 +454,7 @@ export interface ApiTokenDto {
   prefix: string;
   repos: string[];
   createdAt: string;
-  expiresAt: string;
+  expiresAt: string | null;
   lastUsedAt: string | null;
   expired: boolean;
 }
@@ -463,6 +463,7 @@ export interface ApiTokenListDto {
   tokens: ApiTokenDto[];
   dayChoices: number[];
   maxPerUser: number;
+  neverExpires: boolean;
 }
 
 export interface NewApiTokenDto extends ApiTokenDto {

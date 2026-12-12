@@ -11,7 +11,7 @@ export interface ApiTokenRow {
   repos: string[];
   roles: string[];
   created_at: Date;
-  expires_at: Date;
+  expires_at: Date | null;
   last_used_at: Date | null;
 }
 
@@ -27,13 +27,14 @@ export interface NewApiToken extends Owner {
   secretHash: string;
   repos: string[];
   roles: string[];
-  days: number;
+  days: number | null;
 }
 
 export interface Regenerated {
   prefix: string;
   secretHash: string;
-  days: number;
+  days: number | null;
+  repos: string[];
   userName: string;
   roles: string[];
 }
@@ -79,7 +80,7 @@ export class ApiTokenRepository {
   async create(id: string, t: NewApiToken): Promise<ApiTokenRow> {
     const { rows } = await this.pool.query<ApiTokenRow>(
       `insert into api_tokens (id, provider_id, sub, user_name, name, prefix, secret_hash, repos, roles, created_at, expires_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, now(), now() + make_interval(days => $10))
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, now(), case when $10::int is null then null else now() + make_interval(days => $10::int) end)
        returning ${COLUMNS}`,
       [id, t.providerId, t.sub, t.userName, t.name, t.prefix, t.secretHash, t.repos, JSON.stringify(t.roles), t.days],
     );
@@ -88,11 +89,11 @@ export class ApiTokenRepository {
 
   async regenerate(id: string, owner: Owner, r: Regenerated): Promise<ApiTokenRow | null> {
     const { rows } = await this.pool.query<ApiTokenRow>(
-      `update api_tokens set prefix = $4, secret_hash = $5, expires_at = now() + make_interval(days => $6),
-         last_used_at = null, user_name = $7, roles = $8::jsonb
+      `update api_tokens set prefix = $4, secret_hash = $5, expires_at = case when $6::int is null then null else now() + make_interval(days => $6::int) end,
+         last_used_at = null, user_name = $7, roles = $8::jsonb, repos = $9
        where id = $1 and provider_id = $2 and sub = $3
        returning ${COLUMNS}`,
-      [id, owner.providerId, owner.sub, r.prefix, r.secretHash, r.days, r.userName, JSON.stringify(r.roles)],
+      [id, owner.providerId, owner.sub, r.prefix, r.secretHash, r.days, r.userName, JSON.stringify(r.roles), r.repos],
     );
     return rows[0] ?? null;
   }

@@ -283,7 +283,9 @@ reports:
 
 apiTokens:
   # The lifetimes in days that a user can choose for a new API token.
-  dayChoices: [7, 30, 90]
+  dayChoices: [7, 30, 90, 365]
+  # true: a user can choose "Never" (a token with no expiry). false: only the lifetimes of dayChoices.
+  neverExpires: true
   # The most API tokens of one user. An expired token counts until the user deletes it.
   maxPerUser: 10
 

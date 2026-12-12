@@ -2163,17 +2163,18 @@ Dashboard:
 - A tool that is not a browser (an MCP server, an agent) reads the API with a token. The token is read-only.
 - Only the `oidc` mode has tokens. In the `none` mode the API is open on a loopback address, so a token adds nothing: `/api/tokens` and `/api/admin/tokens` give `404`, and an `Authorization` header has no effect.
 - A request with `Authorization: Bearer aif_...` is a token request. It can use only `GET` and `HEAD` (`403` for another method). A request with a token and the session cookie gives `400`. `/api/health` and `/api/auth/*` ignore the header.
-- A token has a list of repositories (not empty). The user selects them at the creation, from the repositories that the user can view at this time. A change of the list needs a new token.
+- A token has a list of repositories (not empty). The user selects them at the creation, from the repositories that the user can view at this time. A regeneration can change the list, with the same check as the creation (one shared function), and it removes duplicates.
 - `can()` checks `tokenRepos` before the admin check. A token never has `approve` or `admin`, also when the owner is an admin. It has `view` only for a repository in its list, and only when the roles of the token give `view` with the current `factory.yaml`. Thus no route needs its own token check: `withTask`, `visible()`, the lists, the reports, and the run log use `can()`.
 - A token keeps a copy of the roles and the name of the owner. Each login of the owner writes the new roles to all the tokens of the owner. Reason: the factory has no roles of the provider between two logins. The token keeps the roles of the last login until the next login or the expiry (a known gap in `SECURITY.md`).
 - The table keeps only `HMAC-SHA256(tokenKey, value)`. `tokenKey` comes from `FACTORY_SESSION_KEY` with HKDF-SHA256 (`info`: `ai-factory api tokens`), so the cookie and the tokens do not use the same key and no new secret is necessary. A change of `FACTORY_SESSION_KEY` stops all tokens.
 - The value is `aif_` and 32 random bytes in base64url. It is in a reply only one time (creation or regeneration). The prefix (12 characters) is for the list.
 - The token routes need a session. A token request to them gives `401`. A token cannot make or read tokens.
-- Regenerate keeps the row, gives a new value, asks again for the lifetime, resets `last_used_at`, and takes the roles of the session. The old value stops at once.
+- Regenerate keeps the row, gives a new value, asks again for the lifetime and the repositories, resets `last_used_at`, and takes the roles of the session. The old value stops at once.
 - An expired row stays in the list (red "Expired") and counts toward `apiTokens.maxPerUser`, until the user deletes it. The factory does not remove it. Reason: the user sees why the tool failed.
 - An owner deletes own tokens. An admin deletes each token and sees all tokens (`GET /api/admin/tokens`, filters `user` and `repo`). A token of another user gives `404`.
 - `last_used_at` changes at most one time each minute (one `update ... where`). Reason: no write for each request.
-- Settings: `apiTokens.dayChoices` (`[7, 30, 90]`) and `apiTokens.maxPerUser` (`10`), only in `factory.defaults.yaml`.
+- `days: null` means "never": `expires_at` is `null` and the token does not expire. It needs `apiTokens.neverExpires`. Reason: a long-running tool (an MCP server, a remote agent) must not stop each 90 days. An operator can forbid it.
+- Settings: `apiTokens.dayChoices` (`[7, 30, 90, 365]`), `apiTokens.neverExpires` (`true`), and `apiTokens.maxPerUser` (`10`), only in `factory.defaults.yaml`.
 - The dashboard has the page `/tokens` ("My tokens", and "All tokens" for an admin) and the user menu item "API tokens". The value shows one time in a dialog, and closing the dialog clears it.
 
 ### MCP server

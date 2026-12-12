@@ -51,7 +51,8 @@ describe('factory.defaults.yaml', () => {
   });
 
   it('has the API token settings, and the schema rejects a bad value', () => {
-    expect(load(minimal).apiTokens).toEqual({ dayChoices: [7, 30, 90], maxPerUser: 10 });
+    expect(load(minimal).apiTokens).toEqual({ dayChoices: [7, 30, 90, 365], neverExpires: true, maxPerUser: 10 });
+    expect(() => load(`${minimal}apiTokens:\n  neverExpires: "yes"\n`)).toThrow(/neverExpires/);
     const set = (v: string) => `${minimal}apiTokens:\n  dayChoices: ${v}\n`;
     expect(load(set('[1, 3650]')).apiTokens.dayChoices).toEqual([1, 3650]);
     for (const bad of ['[]', '[0]', '[3651]', '[1.5]']) expect(() => load(set(bad)), bad).toThrow(/dayChoices/);
