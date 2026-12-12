@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import type { z } from 'zod';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { Client } from '@temporalio/client';
@@ -20,7 +19,9 @@ import { registerSettingsRepositoryRoutes } from './settings-repositories';
 import { registerSettingsRoutes } from './settings';
 import { registerApiTokenRoutes } from './api-tokens';
 import { type ChangeSource, ChangeHub } from './change-hub';
+import { badBody } from './bodies';
 import { parseId } from './params';
+import { IdParams } from './queries';
 import type { RouteContext } from './routes/context';
 import { register as registerBootstrap } from './routes/bootstrap';
 import { register as registerComments } from './routes/comments';
@@ -74,7 +75,9 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   const withTask =
     (action: Action, handler: (task: Task, req: FastifyRequest, reply: FastifyReply, user: User) => unknown) =>
     async (req: FastifyRequest, reply: FastifyReply) => {
-      const id = parseId((req.params as { id?: string }).id);
+      const params = IdParams.safeParse(req.params);
+      if (!params.success) return badBody(reply, params.error);
+      const id = parseId(params.data.id);
       if (id === null) return reply.code(400).send({ error: 'The task ID must be a positive integer.' });
       const task = await store.getTask(id);
       const user = requestUser(req);
@@ -97,11 +100,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       temporalNamespace: holder.current().temporal.namespace,
     }),
   );
-
-  const badBody = (reply: FastifyReply, error: z.ZodError) => {
-    const issues = error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
-    return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
-  };
 
   const ctx: RouteContext = {
     store,

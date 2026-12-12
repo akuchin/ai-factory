@@ -12,7 +12,8 @@ import {
 import { NONE_USER } from '../access';
 import { toTaskDto } from '../dto';
 import { epicDetail, storyDetail } from '../epic';
-import { FinishedTasksQuery, ResolveProblemBody } from '../bodies';
+import { ResolveProblemBody } from '../bodies';
+import { FinishedTasksQuery } from '../queries';
 import { repoLanguages } from '../../config';
 import { taskAttention } from '../../domain/attention';
 import { iso } from '../../util';

@@ -260,9 +260,9 @@ describe('auth', () => {
     await holder.replace({
       ...start,
       repositories: [{ repo: 'a/one', access: { viewers: ['lead'], approvers: [] } }],
-    } as Config);
+    } as unknown as Config);
     expect((await me(app, session)).json()).toMatchObject({ admin: false, repos: { 'a/one': 'viewer' } });
-    await holder.replace({ ...start, admins: ['lead'] } as Config);
+    await holder.replace({ ...start, admins: ['lead'] } as unknown as Config);
     expect((await me(app, session)).json()).toMatchObject({ admin: true });
   });
 

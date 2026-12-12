@@ -10,6 +10,8 @@ import { type Config, configFilePath } from '../config';
 import type { ConfigHolder } from '../config-holder';
 import { errorMessage } from '../util';
 import { type User, NONE_USER, authMode, can, rolesFrom } from './access';
+import { badBody } from './bodies';
+import { CallbackQuery, ProviderParams, ReturnToQuery } from './queries';
 import { isExpired, tokenHash, tokenKey, tokenUserOf } from './api-tokens';
 
 declare module 'fastify' {
@@ -147,12 +149,16 @@ function registerOriginHook(app: FastifyInstance, publicUrl: string, tokens: Api
 
 function registerLogin(app: FastifyInstance, targets: Targets, publicUrl: string): void {
   app.get('/api/auth/login/:id', async (req, reply) => {
-    const { id } = req.params as { id: string };
+    const params = ProviderParams.safeParse(req.params);
+    if (!params.success) return badBody(reply, params.error);
+    const query = ReturnToQuery.safeParse(req.query);
+    if (!query.success) return badBody(reply, query.error);
+    const { id } = params.data;
     const target = targets.get(id);
     if (!target) return reply.code(404).send({ error: 'Unknown login provider.' });
     const state = oidc.randomState();
     const nonce = oidc.randomNonce();
-    const returnTo = safeReturnTo((req.query as { returnTo?: string }).returnTo);
+    const returnTo = safeReturnTo(query.data.returnTo);
     const redirectUri = `${publicUrl}/api/auth/callback/${id}`;
     if (target.flow === 'id-token') {
       req.session.set('login', { providerId: id, verifier: '', state, nonce, returnTo });
@@ -261,7 +267,11 @@ async function startSession(
 
 function registerCallback(app: FastifyInstance, tokens: ApiTokenRepository, targets: Targets, publicUrl: string): void {
   app.get('/api/auth/callback/:id', async (req, reply) => {
-    const { id } = req.params as { id: string };
+    const params = ProviderParams.safeParse(req.params);
+    if (!params.success) return badBody(reply, params.error);
+    const query = CallbackQuery.safeParse(req.query);
+    if (!query.success) return badBody(reply, query.error);
+    const { id } = params.data;
     const target = targets.get(id);
     if (!target) return reply.code(404).send({ error: 'Unknown login provider.' });
     if (target.flow === 'id-token') {
@@ -269,7 +279,7 @@ function registerCallback(app: FastifyInstance, tokens: ApiTokenRepository, targ
     }
     const login = req.session.get('login');
     req.session.set('login', undefined);
-    if (!login || login.providerId !== id || (req.query as { error?: string }).error) {
+    if (!login || login.providerId !== id || query.data.error) {
       return reply.code(400).send({ error: RELOGIN });
     }
     let grant: oidc.TokenEndpointResponse & oidc.TokenEndpointResponseHelpers;
@@ -343,7 +353,9 @@ async function checkIdToken(
 
 function registerToken(app: FastifyInstance, tokens: ApiTokenRepository, targets: Targets): void {
   app.post('/api/auth/token/:id', async (req, reply) => {
-    const { id } = req.params as { id: string };
+    const params = ProviderParams.safeParse(req.params);
+    if (!params.success) return badBody(reply, params.error);
+    const { id } = params.data;
     const target = targets.get(id);
     if (target?.flow !== 'id-token') return reply.code(404).send({ error: 'Unknown login provider.' });
     const login = req.session.get('login');

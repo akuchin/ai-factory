@@ -3,7 +3,14 @@ import type { z } from 'zod';
 import type { ConfigHolder } from '../config-holder';
 import { EditorError, type RepositoryEditor } from '../settings/repository-editor';
 import type { User } from './access';
-import { RepositoryExportBody, RepositoryImportBody, RepositoryItemBody, RepositoryPreviewBody } from './bodies';
+import {
+  badBody,
+  RepositoryExportBody,
+  RepositoryImportBody,
+  RepositoryItemBody,
+  RepositoryPreviewBody,
+} from './bodies';
+import { AppQuery } from './queries';
 import { adminGuard } from './settings';
 
 export function registerSettingsRepositoryRoutes(
@@ -39,9 +46,10 @@ export function registerSettingsRepositoryRoutes(
 
   app.get(`${base}/installations`, async (req, reply) => {
     if (!admin(req, reply)) return reply;
-    const { app: name } = req.query as { app?: string };
+    const query = AppQuery.safeParse(req.query);
+    if (!query.success) return badBody(reply, query.error);
     try {
-      return await editor.installations(name);
+      return await editor.installations(query.data.app);
     } catch (err) {
       if (err instanceof EditorError) return reply.code(err.status).send(err.body);
       throw err;

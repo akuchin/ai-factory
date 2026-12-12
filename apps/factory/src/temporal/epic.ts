@@ -11,7 +11,6 @@ import {
   shortSha,
   TASK_STATE_INFO,
 } from '@ai-factory/shared';
-import { Context } from '@temporalio/activity';
 import { agentFor } from '../config';
 import { agentTraits } from '../agent/types';
 import { closesLine, type PrIssue } from '../github/pr';
@@ -36,7 +35,6 @@ import {
   taskUrl,
 } from './deps';
 import { answerReviews } from './pull-request';
-import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 import { publishStatus } from './status';
 import { summarySection } from './story';
 import { type SyncRepo, type SyncTarget, syncWithBase } from './sync';
@@ -150,12 +148,7 @@ interface EpicSyncInput {
 }
 
 export async function syncEpic(allDeps: Deps, input: EpicSyncInput): Promise<EpicSyncResult> {
-  const heartbeat = setInterval(() => Context.current().heartbeat(), HEARTBEAT_INTERVAL_MS);
-  try {
-    return await syncEpicBranch(allDeps, input);
-  } finally {
-    clearInterval(heartbeat);
-  }
+  return syncEpicBranch(allDeps, input);
 }
 
 async function syncEpicBranch(allDeps: Deps, input: EpicSyncInput): Promise<EpicSyncResult> {

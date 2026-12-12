@@ -1,6 +1,7 @@
 import { runAgentStep } from './agent-step';
 import type { Deps, StepInput } from './deps';
 import { syncTaskBranch } from './sync';
+import { withHeartbeat } from './with-heartbeat';
 import { translateSpec } from './translate';
 import { savePrRoundSync, startPrRound } from './pr-review';
 import { answerPrRound, finishConflictRound, openPullRequest } from './pull-request';
@@ -54,24 +55,24 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
     loadPipeline: (input: { taskId: number }) => loadPipeline(deps, input),
     refreshScripts: (input: { taskId: number; when?: 'retry' | 'round' }) => refreshScripts(deps, input),
     addTaskWithRepos: (input: Parameters<typeof addTaskWithRepos>[1]) => addTaskWithRepos(deps, input),
-    commitSpec: (input: Parameters<typeof commitSpec>[1]) => commitSpec(deps, input),
+    commitSpec: (input: Parameters<typeof commitSpec>[1]) => withHeartbeat(() => commitSpec(deps, input)),
     acceptRecommended: (input: Parameters<typeof acceptRecommended>[1]) => acceptRecommended(deps, input),
     recordDecision: (input: Parameters<typeof recordDecision>[1]) => recordDecision(deps, input),
-    openPullRequest: (input: Parameters<typeof openPullRequest>[1]) => openPullRequest(deps, input),
+    openPullRequest: (input: Parameters<typeof openPullRequest>[1]) => withHeartbeat(() => openPullRequest(deps, input)),
     finishConflictRound: (input: Parameters<typeof finishConflictRound>[1]) => finishConflictRound(deps, input),
     startPrRound: (input: Parameters<typeof startPrRound>[1]) => startPrRound(deps, input),
     savePrRoundSync: (input: Parameters<typeof savePrRoundSync>[1]) => savePrRoundSync(deps, input),
     answerPrRound: (input: Parameters<typeof answerPrRound>[1]) => answerPrRound(deps, input),
     translateSpec: (input: Parameters<typeof translateSpec>[1]) => translateSpec(deps, input),
     runAgentStep: (input: StepInput) => runAgentStep(deps, input),
-    syncTaskBranch: (input: Parameters<typeof syncTaskBranch>[1]) => syncTaskBranch(deps, input),
-    startEpic: (input: Parameters<typeof startEpic>[1]) => startEpic(deps, input),
-    syncEpic: (input: Parameters<typeof syncEpic>[1]) => syncEpic(deps, input),
+    syncTaskBranch: (input: Parameters<typeof syncTaskBranch>[1]) => withHeartbeat(() => syncTaskBranch(deps, input)),
+    startEpic: (input: Parameters<typeof startEpic>[1]) => withHeartbeat(() => startEpic(deps, input)),
+    syncEpic: (input: Parameters<typeof syncEpic>[1]) => withHeartbeat(() => syncEpic(deps, input)),
     mergeStory: (input: Parameters<typeof mergeStory>[1]) => mergeStory(deps, input),
-    mergeStoryBranch: (input: Parameters<typeof mergeStoryBranch>[1]) => mergeStoryBranch(deps, input),
+    mergeStoryBranch: (input: Parameters<typeof mergeStoryBranch>[1]) => withHeartbeat(() => mergeStoryBranch(deps, input)),
     cleanupEpic: (input: Parameters<typeof cleanupEpic>[1]) => cleanupEpic(deps, input),
     makeEpic: (input: { taskId: number }) => deps.store.makeEpic(input.taskId),
-    openEpicPr: (input: Parameters<typeof openEpicPr>[1]) => openEpicPr(deps, input),
+    openEpicPr: (input: Parameters<typeof openEpicPr>[1]) => withHeartbeat(() => openEpicPr(deps, input)),
     createFixStory: (input: Parameters<typeof createFixStory>[1]) => createFixStory(deps, input),
     createSyncStory: (input: Parameters<typeof createSyncStory>[1]) => createSyncStory(deps, input),
     skipStory: (input: Parameters<typeof skipStory>[1]) => skipStory(deps, input),

@@ -1,10 +1,8 @@
-import { Context } from '@temporalio/activity';
 import { withPrefix } from '../domain/commit-message';
 import type { Finding, PipelineCheck, ResolvedStep } from '@ai-factory/shared';
 import { type MirrorRepo, originRef, type SyncPlan } from '../git/mirror';
 import { log } from '../util';
 import { runCheckOnly } from './agent-step';
-import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 import type { Task } from '../domain/task';
 import { type BaseInfo, baseOf, type Deps, forTask, repoOf, requireTask, taskSettings } from './deps';
 
@@ -35,12 +33,7 @@ export interface SyncRepo {
 const describe = (repo: string, multi: boolean, text: string) => (multi ? `${repo}: ${text}` : text);
 
 export async function syncTaskBranch(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult> {
-  const heartbeat = setInterval(() => Context.current().heartbeat(), HEARTBEAT_INTERVAL_MS);
-  try {
-    return await sync(allDeps, input);
-  } finally {
-    clearInterval(heartbeat);
-  }
+  return sync(allDeps, input);
 }
 
 async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult> {

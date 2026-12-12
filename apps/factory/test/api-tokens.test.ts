@@ -349,6 +349,21 @@ describe('API tokens over HTTP', () => {
     expect((await withToken(token, 'GET', '/api/tasks/live')).statusCode).toBe(401);
   });
 
+  it('refuses a repeated query value with 400 (R11, R12)', async () => {
+    const admin = await sessionOf('u15', ['factory-admins'], 'Root');
+    const uuid = '123e4567-e89b-42d3-a456-426614174000';
+    for (const url of [
+      '/api/admin/tokens?user=a&user=b',
+      '/api/reports/flow?from=2020-01-01&from=2020-02-01',
+      `/api/runs/${uuid}/events?after=1&after=2`,
+      '/api/tasks/1/spec/1/translation?lang=de&lang=fr',
+    ]) {
+      const res = await withSession(admin, 'GET', url);
+      expect([url, res.statusCode]).toEqual([url, 400]);
+      expect(res.json().error).toMatch(/^Wrong request body/);
+    }
+  });
+
   it('AT14: gives the admin list with filters, and 403 to others', async () => {
     const user = await sessionOf('u13', ['a-view'], 'Zed_100%');
     const admin = await sessionOf('u14', ['factory-admins'], 'Root');

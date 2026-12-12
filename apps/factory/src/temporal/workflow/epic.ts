@@ -11,7 +11,7 @@ import { type EpicActionMessage, cancelSignal, epicActionSignal } from '../signa
 import { errorText } from '../error-text';
 import type { SpecRun } from '../step-roles';
 import { followPr, nextPrRound } from './follow-pr';
-import { act } from './options';
+import { act, gitAct } from './options';
 import {
   cancelled,
   createRuntime,
@@ -113,7 +113,7 @@ async function runStory(st: EpicState, key: string, note: string): Promise<'merg
 }
 
 async function applyPlan(st: EpicState, version: number, user: ApprovalUser | null) {
-  const started = await guarded(st.w, 'epic', () => act.startEpic({ taskId: st.taskId, version, user }));
+  const started = await guarded(st.w, 'epic', () => gitAct.startEpic({ taskId: st.taskId, version, user }));
   st.plan = started.plan;
   for (const s of started.stories) st.refs.set(s.key, s);
 }
@@ -298,7 +298,7 @@ async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
   const { w, taskId, pipeline } = st;
   const { rt } = w;
   for (;;) {
-    const pr = await guarded(w, 'pr', () => act.openEpicPr({ taskId, prRound: rt.prRound }));
+    const pr = await guarded(w, 'pr', () => gitAct.openEpicPr({ taskId, prRound: rt.prRound }));
     const next = await followPr(w, pipeline, pr.note, pr.ended ? { kind: pr.ended } : null, true);
     if ('end' in next) {
       if (next.end === 'merged') await act.cleanupEpic({ taskId });

@@ -6,7 +6,7 @@ import type { SpecMode } from '../activities';
 import type { SyncRepo, SyncTaskResult } from '../sync';
 import { runEpic } from './epic';
 import { followPr, nextPrRound, publishPr, triagePrRound } from './follow-pr';
-import { act, WITH_SELECTION_PATCH } from './options';
+import { act, gitAct, WITH_SELECTION_PATCH } from './options';
 import {
   cancelled,
   createRuntime,
@@ -138,7 +138,7 @@ async function specStep(ctx: Ctx, mode: SpecMode, cycle: Cycle): Promise<TaskNex
   const { w } = ctx;
   const { version, by, user, repos } = await specStage(w, { pipeline: ctx.specPipeline, mode });
   await guarded(w, 'spec', () =>
-    act.commitSpec({
+    gitAct.commitSpec({
       taskId: w.taskId,
       version,
       by,
@@ -341,7 +341,7 @@ async function publishStep(ctx: Ctx, cycle: Cycle, push: Push): Promise<TaskNext
   }
 
   if (input.story && !draft && !pr.ended) {
-    const m = await guarded(w, 'merge', () => (noPr ? act.mergeStoryBranch({ taskId }) : act.mergeStory({ taskId })));
+    const m = await guarded(w, 'merge', () => (noPr ? gitAct.mergeStoryBranch({ taskId }) : act.mergeStory({ taskId })));
     if (m.merged) {
       await setState(w, 'merged', null, { note: m.note });
       return { step: 'done', result: taskResult(w, { draft, openFindings }, true) };

@@ -1,6 +1,7 @@
 import { proxyActivities } from '@temporalio/workflow';
 import type { TaskState } from '@ai-factory/shared';
 import type { Activities } from '../activities';
+import { HEARTBEAT_TIMEOUT } from '../heartbeat';
 import type { PrEvent } from '../signals';
 
 export const WAITED_PR_EVENTS: Partial<Record<TaskState, PrEvent['kind'][]>> = {
@@ -10,6 +11,12 @@ export const WAITED_PR_EVENTS: Partial<Record<TaskState, PrEvent['kind'][]>> = {
 
 export const act = proxyActivities<Activities>({
   startToCloseTimeout: '2 minutes',
+  retry: { initialInterval: '1s', maximumInterval: '30s', maximumAttempts: 20 },
+});
+
+export const gitAct = proxyActivities<Activities>({
+  startToCloseTimeout: '15 minutes',
+  heartbeatTimeout: HEARTBEAT_TIMEOUT,
   retry: { initialInterval: '1s', maximumInterval: '30s', maximumAttempts: 20 },
 });
 

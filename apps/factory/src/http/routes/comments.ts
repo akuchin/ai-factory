@@ -4,6 +4,7 @@ import { type Action, can } from '../access';
 import { sendResult } from './context';
 import { requestUser } from '../auth';
 import { NewCommentBody, TranslateCommentBody } from '../bodies';
+import { CommentParams } from '../queries';
 import { parseId } from '../params';
 import { repoLanguages } from '../../config';
 import { errorMessage, log } from '../../util';
@@ -78,7 +79,9 @@ export function register(
     withTask(action, async (task, req, reply) => {
       const wrong = reviewGuard(task, reply);
       if (wrong) return wrong;
-      const commentId = parseId((req.params as { commentId?: string }).commentId);
+      const params = CommentParams.safeParse(req.params);
+      if (!params.success) return badBody(reply, params.error);
+      const commentId = parseId(params.data.commentId);
       if (commentId === null) return reply.code(400).send({ error: 'The comment ID must be a positive integer.' });
       return run(task, commentId, reply, req);
     });
