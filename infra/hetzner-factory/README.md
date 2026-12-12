@@ -65,7 +65,7 @@ Use the Hetzner Firewall, not `ufw`. Docker writes its own iptables rules, and `
    docker login ghcr.io -u akuchin     # the password is the token
    ```
 
-   The factory pulls the private agent images with its own docker client (see "Private agent images" in the main README). Give it the same login. The first command must print 0: with a credential helper, the file does not contain the token.
+   The factory pulls the private agent images with its own docker client (see "Private agent images" in `docs/CONFIGURATION.md`). Give it the same login. The first command must print 0: with a credential helper, the file does not contain the token.
 
    ```sh
    grep -c credsStore ~/.docker/config.json
@@ -119,7 +119,7 @@ TUNNEL_SSH_HOST=factory@<server-ip> pnpm tunnel:up   # also tunnel:down and tunn
 
 `TUNNEL_DASHBOARD_PORT` and `TUNNEL_TEMPORAL_PORT` change the local ports. The log is in `data/tunnel/ssh.log`.
 
-Then open `http://localhost:18233` for the Temporal UI. For the dashboard at the `https://` address of `publicUrl` in the `factory.yaml` of the server, start Caddy on your machine (see "HTTPS with a domain name on this host" in the main README):
+Then open `http://localhost:18233` for the Temporal UI. For the dashboard at the `https://` address of `publicUrl` in the `factory.yaml` of the server, start Caddy on your machine (see [HTTPS with a domain name on this host](../../docs/OTHERS.md#https-with-a-domain-name-on-this-host)):
 
 ```sh
 CADDY_HTTPS_HOST=<host of publicUrl> CADDY_HTTPS_TARGET=localhost:18080 pnpm caddy:https:start

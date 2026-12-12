@@ -2,7 +2,7 @@
 
 AI Factory moves a task from a tracker issue to a pull request. It starts coding agents in containers and updates the task status.
 
-Claude Code, Copilot CLI, and OpenCode run in Docker containers, on this host or on remote runners. The simulated agent and runner are for tests. `README.md` tells how to start the factory.
+Claude Code, Copilot CLI, and OpenCode run in Docker containers, on this host or on remote runners. The simulated agent and runner are for tests. `README.md` tells how to try the factory with the simulated agent. `docs/CONFIGURATION.md` tells how to configure it. `README.md` also tells how to start and use it. `docs/USAGE.md` tells about the dashboard and the task flow. `docs/OTHERS.md` tells about the other topics.
 
 ## Read first
 
@@ -27,7 +27,12 @@ Claude Code, Copilot CLI, and OpenCode run in Docker containers, on this host or
 - When a change affects security, update `SECURITY.md` in the same commit. Examples: what text goes to the agent and who can write it (a task source, an author check), which secrets and tokens the agent gets, the permissions and the network of the agent container, the login and the access to the dashboard, a new port or mount in `compose.yaml`, a fix of an item in "Known gaps". Read `SECURITY.md` before you change these parts.
 - When you change the pipeline settings, update `docs/PIPELINE.md` in the same commit. The pipeline settings are the schemas in `apps/factory/src/pipeline/schema.ts`, `pipeline` in `apps/factory/factory.defaults.yaml`, and the round and spec change limits in `apps/factory/src/temporal/workflow/task.ts` and `apps/factory/src/temporal/workflow/follow-pr.ts`.
 - When a change adds or changes something that a user sets, sees, or does, update the user documents in the same commit. `docs/DECISIONS.md` alone is not sufficient. Examples: a key of `factory.yaml`, a step setting, a page or a button of the dashboard, a command, a branch name, a new behavior of a restart or a PR round.
-  - `README.md`: how to set and use it, with a short example. Add each new top-level key of `factory.yaml` to "Other settings in `factory.yaml`" or to its own section.
+  - `docs/CONFIGURATION.md`: only the settings: a key of `factory.yaml`, an environment variable, an access, a runner, a login. Tell how to set it, with a short example. Add each new top-level key of `factory.yaml` to "Other settings in `factory.yaml`" or to its own section.
+  - `docs/USAGE.md`: what a user sees or does in the dashboard and in a task: a page or a button of the dashboard, the spec review, an epic, the task branch, the reports, the API tokens.
+  - `docs/OTHERS.md`: all other things that a user does and that are not a setting: a command, the HTTPS setup, the move of the factory, the Kubernetes install, the development.
+  - `docs/SIMULATION.md`: the simulated agent, the simulated runner, the `sim` block, and `sim:seed`.
+  - `README.md`: only the quick start with the simulated agent, "Start" (the commands and the ports), and "Use" (the issue label, the status labels, the task steps). Keep it short: write the details in the other documents.
+  - `docs/MCP.md`: the MCP server (`apps/mcp`): its tools, its variables, and how to connect to it. Do not write it in `docs/CONFIGURATION.md`, `docs/USAGE.md`, or `docs/OTHERS.md`.
   - `docs/PIPELINE.md`: the pipeline settings and the task flow.
   - `docs/ARCHITECTURE.md`: a new part, data flow, or state of a task.
   - `charts/ai-factory/README.md`: a change of the Kubernetes install.

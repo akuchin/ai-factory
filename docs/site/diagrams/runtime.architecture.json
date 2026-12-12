@@ -6,7 +6,23 @@
     "locale": "en",
     "quality_profile": "showcase",
     "output": "public/arch/runtime.html",
-    "feedback_links": false
+    "feedback_links": false,
+    "legend": {
+      "entries": {
+        "security": {
+          "label": "Person decides (HITL)"
+        },
+        "backend": {
+          "label": "Agent run in a container"
+        },
+        "messagebus": {
+          "label": "Factory"
+        },
+        "external": {
+          "label": "Tracker, GitHub, model API"
+        }
+      }
+    }
   },
   "layout": {
     "mode": "grid",
@@ -19,9 +35,10 @@
   "components": [
     {
       "id": "person",
-      "type": "external",
+      "type": "security",
       "label": "Person",
       "sublabel": "dashboard",
+      "icon": "person",
       "row": 0,
       "col": 0,
       "size": [240, 60]
@@ -46,45 +63,50 @@
     },
     {
       "id": "temporal",
-      "type": "backend",
+      "type": "messagebus",
       "label": "Temporal server",
       "sublabel": "workflow history, task queue",
+      "icon": "backend",
       "row": 1,
       "col": 0,
       "size": [240, 60]
     },
     {
       "id": "factory",
-      "type": "backend",
+      "type": "messagebus",
       "label": "Factory",
       "sublabel": "Node.js: dashboard, Temporal worker",
+      "icon": "backend",
       "row": 1,
       "col": 1,
       "size": [240, 60]
     },
     {
       "id": "mirrors",
-      "type": "database",
+      "type": "messagebus",
       "label": "Git mirrors",
       "sublabel": "bare repos",
+      "icon": "database",
       "row": 1,
       "col": 2,
       "size": [240, 60]
     },
     {
       "id": "pg",
-      "type": "database",
+      "type": "messagebus",
       "label": "PostgreSQL",
       "sublabel": "factory and Temporal data",
+      "icon": "database",
       "row": 2,
       "col": 0,
       "size": [240, 60]
     },
     {
       "id": "runner",
-      "type": "cloud",
+      "type": "messagebus",
       "label": "Runner",
       "sublabel": "local, ssh://, Azure VM",
+      "icon": "cloud",
       "row": 2,
       "col": 1,
       "size": [240, 60]
@@ -93,7 +115,7 @@
       "id": "model",
       "type": "external",
       "label": "Model API",
-      "sublabel": "Anthropic, Copilot",
+      "sublabel": "Anthropic, Copilot, OpenAI, ...",
       "row": 3,
       "col": 0,
       "size": [240, 60]
@@ -102,8 +124,8 @@
       "id": "container",
       "type": "backend",
       "label": "Agent container",
-      "sublabel": "Claude Code or Copilot CLI",
-      "tag": "no GitHub token",
+      "sublabel": "Claude Code, Copilot CLI, OpenCode",
+      "tag": "no repository token",
       "row": 3,
       "col": 1,
       "size": [240, 72]

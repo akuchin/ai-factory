@@ -40,29 +40,17 @@ The diagrams use [Archify](https://github.com/tt-a1i/archify).
 - `public/arch/<name>.svg` and `<name>.dark.svg`: the images on the pages.
 - `public/arch/<name>.html`: the interactive view.
 
-To make the files again after a change of a source, run this in `docs/site` (Archify needs Node.js and Chrome):
+To make the files again after a change of a source, run this (Archify needs Node.js and Chrome):
 
 ```bash
-ARCHIFY=~/.claude/skills/archify/bin
-for src in diagrams/*.{workflow,architecture}.json; do
-  name=$(basename "$src" | cut -d. -f1)
-  type=$(basename "$src" | cut -d. -f2)
-  node "$ARCHIFY/archify.mjs" finalize "$type" "$src" "public/arch/$name.html" --quality showcase
-  if [ -f "diagrams/$name.reroute.json" ]; then
-    node scripts/reroute.mjs "diagrams/$name.reroute.json" "public/arch/$name.html"
-    node "$ARCHIFY/archify.mjs" check "public/arch/$name.html" || break
-  fi
-  rm -f "public/arch/$name.svg" "public/arch/$name.dark.svg"
-  node "$ARCHIFY/export-svg.mjs" "public/arch/$name.html" "public/arch/$name.svg" light
-  node "$ARCHIFY/export-svg.mjs" "public/arch/$name.html" "public/arch/$name.dark.svg" dark
-done
-rm -f public/arch/*.finalize.json public/arch/*.finalize-summary.json public/arch/*.browser-check.json public/arch/*.delivery.json
-node scripts/stack-nodes.mjs public/arch/runtime.svg public/arch/runtime.dark.svg public/arch/runtime.html -- runner container
-node scripts/recolor.mjs public/arch/*.svg public/arch/*.html
+pnpm docs:diagrams
+ARCHIFY=/path/to/archify/bin pnpm docs:diagrams    # if Archify is not in ~/.claude/skills/archify/bin
 ```
 
-Archify cannot show "there can be many of these" on a component. `scripts/stack-nodes.mjs` draws the given components of a diagram as a stack of cards. Run it after each new build of the diagram. You can run it again on the same files.
+The script `scripts/build-diagrams.sh` builds each diagram with Archify and then runs the three scripts below.
 
-Archify has no palette setting and draws a "person decides" node (type `security`) in red. On this site red does not mean "a person decides". `scripts/recolor.mjs` draws these nodes and their arrows in blue, and the dashed arrows in grey. Run it after each new build of a diagram. You can run it again on the same files.
+Archify cannot show "there can be many of these" on a component. `scripts/stack-nodes.mjs` draws the given components of a diagram as a stack of cards. You can run it again on the same files.
 
-The Archify router finds no clean path for some arrows. `diagrams/<name>.reroute.json` gives fixed points and a label position for these arrows, and `scripts/reroute.mjs` draws them in the HTML before the SVG export. Then `archify check` does the showcase check again on the changed HTML: no crossed arrows, no shared corridors, labels clear of the arrows. Each point is in the coordinates of the built diagram. If a change of the source moves a node, the script stops with an error: open `public/arch/<name>.html`, measure the nodes again, and correct the points. In `task-lifecycle`, the script draws "specApproval" from Spec into the top of Approve spec, and "change spec" from Spec is wrong below the lanes back to Spec.
+Archify has no palette setting and draws a "person decides" node (type `security`) in red. On this site red does not mean "a person decides". `scripts/recolor.mjs` draws these nodes and their arrows in blue, and the dashed arrows in grey. You can run it again on the same files.
+
+The Archify router finds no clean path for some arrows. `diagrams/<name>.reroute.json` gives fixed points and a label position for these arrows, and `scripts/reroute.mjs` draws them in the HTML before the SVG export. The script removes the delivery receipt of Archify (`public/arch/<name>.delivery.json`) after the reroute, because the receipt holds the hash of the HTML before the change. Then `archify check` does the showcase check again on the changed HTML: no crossed arrows, no shared corridors, labels clear of the arrows. Each point is in the coordinates of the built diagram. If a change of the source moves a node, the script stops with an error: open `public/arch/<name>.html`, measure the nodes again, and correct the points. In `pr-round`, the script draws the arrow "final PR of an epic" from Request changes to Sync epic branch. In `task-lifecycle`, the script draws "specApproval" from Spec into the top of Approve spec, and "change spec" from Spec is wrong below the lanes back to Spec.

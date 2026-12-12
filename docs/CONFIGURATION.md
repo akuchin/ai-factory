@@ -1,0 +1,578 @@
+# Configuration
+
+This document tells how to configure AI Factory: the keys of `factory.yaml`, the environment variables, the access to GitHub and Jira, the runners, and the login. To try the factory with the simulated agent first, see [Quick start with the simulated agent](../README.md#quick-start-with-the-simulated-agent) in README.md. To start and use the factory, see [Start](../README.md#start) and [Use](../README.md#use) in README.md.
+
+## Configure
+
+### From the simulated agent to a real agent
+
+The quick start uses the simulated agent. For a real agent, do these steps:
+
+1. Get a model token and set `agent` (`claude-code`, `copilot-cli`, or `opencode`). See steps 4 and 5 in [Make the configuration](#make-the-configuration).
+2. Give the factory access to GitHub with a GitHub App or a token, and set `github.write: true`. See [GitHub access: an App or a token](#github-access-an-app-or-a-token).
+3. Get the agent images. The default images `ghcr.io/akuchin/ai-factory/<name>:1` are private to the author. Build them with `pnpm images`, or push them to your registry. See step 6 in [Make the configuration](#make-the-configuration) and [Private agent images](#private-agent-images).
+4. Add a runner with `type: docker` to `runners`, and put its name or a label in `runsOn` of the repository. See [Runner labels](#runner-labels).
+5. Add the entry of the repository to `repositories`. See [Add a repository](#add-a-repository).
+6. Make the issue label of the repository on GitHub (`label`, default `factory`): `gh label create factory -R <owner>/<repo>`, or **Create label** on the Repositories page. See [Add a repository from the dashboard](#add-a-repository-from-the-dashboard).
+7. Add `.ai-factory/` to the repository: **Bootstrap `.ai-factory/`** on the Repositories page, or the skill `ai-factory-setup`. With no `.ai-factory/pipeline.yaml`, the repository uses the default pipeline with no project check. See [Configure a repository](#configure-a-repository) and [PIPELINE.md](PIPELINE.md).
+
+### Make the configuration
+
+1. Make `factory.yaml` in the folder `config/` of the repository (`mkdir -p config`). Git ignores this folder. Docker Compose mounts the whole folder, because a save through the API renames a new file over `factory.yaml`. If your `factory.yaml` is in the root folder of the repository, move it to `config/` before the next start: `mkdir -p config && mv factory.yaml config/`. A save through the API keeps the old file in `config/history/` (the newest `settingsHistory` versions) and gives the new file the owner and the mode of the old file, so you can still edit it on the host. Write only the keys that you change: the factory reads `apps/factory/factory.defaults.yaml` first and then `factory.yaml` over it, as `values.yaml` in Helm. `factory.defaults.yaml` shows all keys, their default values, and examples. A minimal file:
+
+   ```yaml
+   publicUrl: http://localhost:8080
+   gitAuthor:
+     name: Your Name
+     email: you@example.com
+   agent: claude-code
+   github:
+     write: true
+     apps:
+       personal: { appIdEnv: FACTORY_APP_ID, privateKeyEnv: FACTORY_APP_KEY }
+   repositories:
+     - repo: your-name/your-repo
+       app: personal
+       runsOn: [local-docker]   # runner labels: a run uses only a runner with all of them (see "Runner labels")
+   runners:
+     - { name: local-docker, type: docker, slots: 1 }
+   ```
+
+   An object merges key by key. A list replaces the default list. `defaults` gives the values of each repository, environment, runner, login provider (`authProvider`), and `power` section of a runner. `pipeline` gives the pipeline of all repositories (see [Pipeline layers](PIPELINE.md#pipeline-layers)).
+
+2. The factory uses `gitAuthor` for the commits of the agents.
+3. Add the target repositories. See [Add a repository](#add-a-repository).
+4. Get the Claude Code token. The command opens a browser and shows a token that starts with `sk-ant-oat`.
+
+   ```sh
+   claude setup-token
+   ```
+
+5. Set the secret variables in your shell, for example in `mise.local.toml`. Git must not track this file. The minimal file above uses the GitHub App `personal`, so set `FACTORY_APP_ID` (the App ID) and `FACTORY_APP_KEY` (the private key: the PEM file, or the PEM file in base64 on one line):
+
+   ```toml
+   [env]
+   CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat..."
+   FACTORY_APP_ID = "123456"
+   FACTORY_APP_KEY = "LS0tLS1CRUdJTi..."
+   ```
+
+   Set a token variable, for example `MY_REPO_GITHUB_TOKEN`, only for a repository with `tokenEnv` (see [GitHub access](#github-access-an-app-or-a-token)). Only the `claude` command in the agent container gets `CLAUDE_CODE_OAUTH_TOKEN`. The GitHub credentials stay in the factory.
+
+   For Copilot CLI (`agent: copilot-cli`), make a fine-grained personal access token on GitHub: **Settings** > **Developer settings** > **Fine-grained tokens**. Select your account as **Resource owner** and **Public repositories (read-only)**. On the **Account** tab, add only **Copilot Requests**. Set the token in the variable `COPILOT_GITHUB_TOKEN`: it is the default of `copilot.credentialEnv`, and `compose.yaml` passes it to the factory. If you set another variable name in `copilot.credentialEnv`, add that variable to `compose.override.yaml`. Only the `copilot` command gets the token, as `COPILOT_GITHUB_TOKEN`.
+
+   For OpenCode (`agent: opencode`), set the key variable of your model provider, for example `OPENAI_API_KEY`, and set `opencode.models` to `provider/model` IDs of that provider (`openai/gpt-6.1-sol`). The compose file passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. For another variable, add it to `compose.override.yaml` and to `opencode.credentialEnv`. The `opencode` command gets each variable that is set.
+
+6. Get the agent images. The workflow `Images` builds them in GitHub Container Registry of the repository (`ghcr.io/<owner>/<repo>/<name>:1`) when a file in `infra/images/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. The packages are private: the factory needs a registry login to pull them (see [Private agent images](#private-agent-images)). To build them on your machine (for example, to test a change of a Dockerfile with `pull: never`):
+
+   ```sh
+   pnpm images              # all images
+   pnpm images agent-node   # one image
+   FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory pnpm images   # the names of your registry
+   ```
+
+   The default names are `ghcr.io/akuchin/ai-factory/<name>:1`. Only the author can pull them. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the images to your registry and set their names in `factory.yaml`: `claude.image`, `copilot.image`, and `opencode.image` give the image of a repository with no `environment`, and `environments.<name>.image` gives the image of a template.
+
+   `agent-base` is the base image: Node.js, Git, Claude Code, Copilot CLI, OpenCode, and `mermaid-check`. The other images are examples of project images. They start from the base image and add the tools of one project:
+
+   - `agent-node`: pnpm, shellcheck, and Helm for Node.js projects, for example this repository.
+   - `agent-java25-gradle`: Azul Zulu JDK 25 and `mongod` for Java projects with Gradle.
+   - `agent-rust-tauri`: Rust, pnpm, and the Tauri libraries for a Tauri application.
+   - `agent-rust-gpui`: Rust, the GPUI libraries (X11, Wayland, Vulkan, fonts), and the `docker` client.
+   - `agent-akamai`: Python 3.12 with uv, Terraform, shellcheck, Java 17, the Akamai CLI with its packages, and the Sandbox Client. Only public tools: no private code.
+
+   A remote runner host needs only Docker. Set `pull: always` on its runner in `factory.yaml`: then each run gets the newest image.
+
+### Private agent images
+
+The agent images contain Claude Code and Copilot CLI. Their licenses give no permission to share copies of them, so keep the packages private. Each Docker runner pulls the image with the docker client of the factory container, also for an `ssh://` host. Thus one login in the factory container is sufficient for all runners.
+
+1. Make a classic personal access token on GitHub: **Settings** > **Developer settings** > **Personal access tokens** > **Tokens (classic)** > **Generate new token (classic)**. Select only the scope `read:packages`. Set an expiration date. GHCR does not accept a fine-grained token.
+2. Write the login to `~/.ai-factory/docker/config.json`. The `docker:cli` container has no credential helper, so the login goes into the file and not into the keychain of macOS. The command asks for the password: paste the token.
+
+   ```sh
+   mkdir -p ~/.ai-factory/docker && chmod 700 ~/.ai-factory/docker
+   docker run --rm -it -v ~/.ai-factory/docker:/root/.docker docker:29.8.2-cli docker login ghcr.io -u <your-github-login>
+   chmod 600 ~/.ai-factory/docker/config.json
+   ```
+
+3. Restart the factory: `pnpm run up`. `compose.yaml` mounts the folder on `/docker` and sets `DOCKER_CONFIG=/docker`. Set `FACTORY_DOCKER_DIR` to use another folder.
+4. Make sure that the pull works:
+
+   ```sh
+   docker compose exec factory docker pull ghcr.io/<owner>/<repo>/agent-base:1
+   ```
+
+The file contains the token in base64, not encrypted. When the token expires, do step 2 again with a new token. On a factory server, the same token can also pull the factory image.
+
+### Add a repository
+
+Each repository has an entry in `repositories` in `factory.yaml`:
+
+```yaml
+repositories:
+  - repo: your-name/your-repo      # owner/name on GitHub
+    app: personal                  # the GitHub App from github.apps. Or tokenEnv (see below). Set only one
+    # tokenEnv: MY_REPO_GITHUB_TOKEN # the NAME of the variable with the GitHub token, not the token
+    label: factory                 # the factory takes the issues with this label. Default: factory
+    authors: trusted               # trusted: owner, member, collaborator, or Bot. any: all authors. Default: trusted
+    runsOn: [local-docker]         # the runner labels. Empty: "No runners" (see "Runner labels")
+    environment: rust-tauri        # a template from "environments". No value: the image of the agent
+    agent: copilot-cli             # optional: the agent of this repository. No value: "agent" of the factory
+    gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
+      name: Your Name
+      email: you@example.com
+    branchPrefix: factory/tools    # the task branches are factory/tools/<issue>. Default: factory
+    commitMessage:                 # optional: the "commit message pattern" of the GitHub ruleset. No value: no check
+      pattern: '^\s*(?i)((([A-Z0-9]{2,10}-[0-9]{2,10})|TECH|CI)|(\[(TECH|CI)\])|(Merge|Revert)).*'
+
+environments:
+  rust-tauri:
+    image: ghcr.io/akuchin/ai-factory/agent-rust-tauri:1   # the container image for the agent
+    volumes:                            # Docker volumes on the runner host that keep the build caches
+      - name: factory-cache-rust-tauri
+        path: /cache
+      - name: factory-cargo-registry
+        path: /usr/local/cargo/registry
+    docker: false                       # true: each run gets its own Docker daemon, for example for Testcontainers
+
+github:
+  write: false   # false: read only, the branch stays in the factory. true: push, PR, labels, comments
+  apps:          # GitHub Apps by name. The values stay in the variables
+    personal:
+      appIdEnv: FACTORY_APP_ID          # the NAME of the variable with the App ID
+      privateKeyEnv: FACTORY_APP_KEY    # the NAME of the variable with the private key (PEM, or PEM in base64)
+```
+
+With `commitMessage.pattern`, the factory puts the task prefix before each of its commit messages and PR titles that do not match, and it adds the prefix to the commits of the agent. The prefix is the Jira key, or group 1 of the match of the GitHub issue title (`TECH Bump node` gives `TECH`). The factory does not start an issue with a title that does not match: it writes one comment, and the task starts at the next poll after you change the title. With no pattern, the prompt of a Jira task still tells the agent to start each commit message with the Jira key, but the factory does not check it.
+
+#### Add a repository from the dashboard
+
+An admin can add, change, copy, and remove a repository on the **Repositories** page, with no edit of the whole file. A user who is not an admin sees no button.
+
+1. Select **Add repository**.
+2. **Access**: select a GitHub App from `github.apps` and the repositories of its installations. The dialog links to the settings of each installation, to add a repository to the App on GitHub. Or give the name of the token variable (`tokenEnv`) and the `owner/name`. Give the name of the variable, never the token.
+3. **Checks**: the dialog checks each repository before the save. **Create label** and **Bootstrap `.ai-factory/`** (a PR with a start `.ai-factory/` folder) need `github.write: true`.
+4. **Fields**: set the label, the runner labels, the agent, the environment, the authors, and the access lists. The tab **Advanced YAML** shows the same item as YAML.
+5. **Preview**: read the diff, the errors, and the keys that need a restart. **Save** writes the file as the Settings page does: the comments stay, the old file goes to the history, and a change of the file by another person gives a conflict message.
+
+**Bootstrap `.ai-factory/`** opens one PR from the branch `ai-factory/bootstrap` with a start `pipeline.yaml` and `check.sh`. A second click gives the open PR. The factory does not merge the PR, and it refuses when the default branch already has `.ai-factory/pipeline.yaml`. The template `check.sh` fails until you complete it. The repository check stays red until you merge the PR, because a task reads `.ai-factory/` only from the default branch.
+
+On a card, **Edit**, **Duplicate**, **Remove**, and **Export** work on one repository. **Remove** is not possible while the repository has unfinished tasks. **Export** and **Import** copy items as YAML (`repositories.yaml`): "As written" keeps the text of the file, "Resolved" adds the defaults. **Import** shows the state of each item (`new`, `changed`, `identical`, or an error) and lets you choose to add, replace, or skip it before the preview.
+
+### Jira as the task source
+
+A repository with `jira` settings takes its tasks from Jira Cloud. The PRs and the reviews stay on GitHub.
+
+1. Make a Jira account for the factory (the bot) and an API token for it. Put the email and the token in two environment variables of the factory.
+2. Add the site and the repository settings in `factory.yaml`:
+
+```yaml
+jira:
+  sites:
+    example:
+      url: https://example.atlassian.net
+      emailEnv: FACTORY_JIRA_EMAIL      # the NAME of the variable with the email of the bot
+      tokenEnv: FACTORY_JIRA_TOKEN      # the NAME of the variable with the API token
+
+repositories:
+  - repo: your-name/your-repo
+    app: personal
+    jira:
+      site: example
+      project: PROJ                     # the Jira project key
+      # filter: issuetype = "AI-Factory"   # optional JQL condition. The poll and the check of the transitions use only these issues
+      # statuses: { trigger: AI-FACTORY, review: FOR REVIEW, merged: ACCEPTANCE }   # the defaults. merged: "" sets no status
+```
+
+3. Change the Jira workflow of the project:
+   - Add a condition on the transition to the trigger status, so that only the people who may start a task can use it. The factory does not check who moved the issue: it takes each issue in the trigger status, and all its comments.
+   - Add a post function on this transition that assigns the issue to the bot account.
+   - Add a transition from the trigger status back to an earlier status. A person uses it to cancel a task before the PR.
+   - Add a transition from the review status to the trigger status. The factory uses it for the PR rounds.
+   - Give the transitions of the factory (trigger → review, review → trigger, review → merged) no required fields.
+4. Open the Repositories page. The row "Jira" checks the login, the project, the 3 statuses, and the 3 transitions. A transition with no issue in its source status gets a note, not an error.
+
+The configuration check refuses a site that is not in `jira.sites`, two repositories with the same site, project, and filter, and the same trigger and review status.
+
+The factory adds a link to the task page on the issue. The labels `factory-needs-you` and `factory-failed` show the states that need a person. To color the cards, use a JQL rule such as `labels = factory-needs-you`.
+
+A cancelled task does not start again when a person moves the issue back. Use "Retry" on the task page.
+
+### GitHub access: an App or a token
+
+Each repository selects its access to GitHub: `app` or `tokenEnv`.
+
+- `app`: the factory uses a GitHub App. The factory gets an installation token for each repository itself. The token is valid for 1 hour and can see only this repository. The PRs, the comments, and the labels come from `<app>[bot]`. Then the author of the issue can select "Request changes" on the PR.
+- `tokenEnv`: the factory uses a fine-grained personal access token. The PRs come from the owner of the token.
+
+Use `app` when you can. Use `tokenEnv` when the organization does not let you install an App.
+
+To add a repository with an App:
+
+1. Make the App one time for each owner of repositories. The skill `github-app` tells the steps.
+   - **Permissions**: Contents, Issues, and Pull requests — Read and write. **Webhook**: not active.
+   - **Where can this GitHub App be installed?**: **Only on this account**. A private App can be installed only on the account that owns it. An organization needs its own App.
+2. Install the App on the repository: **Install App** → **Only select repositories**. To add a repository later, select **Configure** on the installation.
+3. Add the App to `github.apps` and set its two variables (the App ID and the private key) in your shell, for example in `mise.local.toml`. `compose.yaml` passes `FACTORY_APP_ID` and `FACTORY_APP_KEY` of the App `personal`. For an App with other variable names, add the two variables to the `factory` service in `compose.override.yaml`:
+
+   ```yaml
+   services:
+     factory:
+       environment:
+         ORG_APP_ID: ${ORG_APP_ID:-}
+         ORG_APP_KEY: ${ORG_APP_KEY:-}
+   ```
+
+4. Add the entry to `repositories` with `app: <name>`.
+5. Start the factory again with `pnpm run up`. The page "Repositories" shows if the App is installed and has the permissions.
+
+To add a repository with a token:
+
+1. Make a fine-grained GitHub token at **GitHub → Settings → Developer settings → Fine-grained tokens**. The skill `repo-token` fills the form for you and does steps 3 and 4: ask the agent "make a token for <owner/repo>".
+   - **Repository access**: select **Only select repositories** and select only this repository.
+   - **Permissions** for `github.write: true`: Contents, Pull requests, and Issues — Read and write.
+2. Add the entry to `repositories` in `factory.yaml`. Use a new variable name in `tokenEnv`, for example `MY_REPO_GITHUB_TOKEN`.
+3. Set the variable in your shell, for example in `mise.local.toml`.
+4. Add the variable to the `factory` service in `compose.override.yaml`. Git ignores this file, and Docker Compose merges it over `compose.yaml`. Make it from `compose.override.example.yaml` the first time. If you do not do this step, the factory container does not get the token.
+
+   ```yaml
+   services:
+     factory:
+       environment:
+         MY_REPO_GITHUB_TOKEN: ${MY_REPO_GITHUB_TOKEN:-}
+   ```
+
+5. Start the factory again. `pnpm restart:factory` is not sufficient, because it does not read the new variables.
+
+   ```sh
+   pnpm run up
+   ```
+
+6. Optional: add `.ai-factory/pipeline.yaml` to the repository. See [Configure a repository](#configure-a-repository).
+
+### A task in more than one repository
+
+A repository can list more repositories in `with`. The issues and `.ai-factory/` stay in the main repository. The agent can change all repositories of the task.
+
+```yaml
+repositories:
+  - repo: your-org/edge-tools        # the main repository: issues, label, pipeline, spec
+    tokenEnv: AKAMAI_TOOLS_GITHUB_TOKEN
+    environment: akamai-tools
+    with:
+      - your-org/edge-terraform      # in /work/repo/edge-terraform
+      - your-org/edge-workers
+      - repo: your-org/edge-sandboxes
+        path: edge-sandboxes            # optional: the folder in /work/repo. Default: the repository name
+        tokenEnv: SANDBOXES_GITHUB_TOKEN         # optional: app or tokenEnv. Default: the access of the main repository
+        description: Sandboxes for tests         # optional: tells the spec agent what it is for. Default: the GitHub description
+        always: true                             # optional: each run gets it, also with pipeline.withSelection: spec
+```
+
+- Each repository in `with` is a separate Git checkout in `/work/repo/<path>`, on the same task branch `<branchPrefix>/<issue>` of the main repository. The default `branchPrefix` is `factory`.
+- The main repository ignores these folders. The factory writes them in `.git/info/exclude` of the main checkout.
+- The factory opens a PR in each repository that has new commits. The PR of the main repository closes the issue and lists the other PRs. A "Request changes" review of any PR of the task starts a PR round. For a PR in a `with` repository, the role of the reviewer in that repository decides.
+- A repository can be in `repositories` and in a `with` list, or in two `with` lists, only when each place has a different `branchPrefix`. Two places with the same prefix give two tasks with the same branch name. Example: set `branchPrefix: factory/edge` on `your-org/edge-tools`, and `your-org/edge-workers` can also be a repository of its own with the default `factory`. A change of `branchPrefix` applies only to new tasks.
+- The access of each repository needs the same permissions as the access of the main repository. A repository of another owner needs its own App or a token.
+- The check of the pipeline runs in `/work/repo`. The file `/work/in/with.tsv` lists the checkouts: path, repository, base branch, branch tip, and start commit.
+
+### Project secrets
+
+Some projects need secrets in the container, for example `~/.edgerc` of Akamai. The factory gives them in three parts:
+
+```yaml
+# factory.yaml
+secrets:
+  akamai-edgerc:
+    file: /secrets/akamai/.edgerc        # a path in the factory container
+  akamai-debug-client:
+    env: AKAMAI_DEBUG_CLIENT             # a variable of the factory
+environments:
+  akamai-tools:
+    image: ghcr.io/akuchin/ai-factory/agent-akamai:1
+    files:
+      - secret: akamai-edgerc
+        path: /home/agent/.edgerc        # the path in the agent container
+    env:
+      AKAMAI_DEBUG_CLIENT: akamai-debug-client   # the variable in the agent container
+```
+
+```yaml
+# .ai-factory/pipeline.yaml of the repository
+steps:
+  code:
+    secrets: [akamai-edgerc]
+  qa:
+    secrets: [akamai-edgerc]
+```
+
+1. Put the secret files in `~/.ai-factory/secrets/` on the factory machine. `compose.yaml` mounts this folder on `/secrets`, read only. The variable `FACTORY_SECRETS_DIR` sets another folder.
+
+   ```bash
+   mkdir -p ~/.ai-factory/secrets/akamai && chmod 700 ~/.ai-factory/secrets
+   cp ~/path/to/factory.edgerc ~/.ai-factory/secrets/akamai/.edgerc && chmod 600 ~/.ai-factory/secrets/akamai/.edgerc
+   ```
+
+2. For a secret with `env`, set the variable in your shell (for example in `mise.local.toml`) and add it to the `factory` service in `compose.override.yaml`.
+3. Restart the factory: `pnpm run up`. Not `pnpm up`: it is the pnpm command `update`.
+
+- A step gets only the secrets in its list, and only if the template grants them. The spec step gets no secrets.
+- The prepare script and the agent get the secrets. The check of the factory does not get them.
+- The run log hides the values. The container has open network access, so the agent can read and send the secrets. Give only the secrets that a step needs, with the lowest permissions.
+- The repository of the project documents which secrets it needs and their permissions. For the Akamai workspace: `.ai-factory/README.md` in `edge-tools`.
+
+### MCP servers for agents
+
+An agent can use MCP tool servers, for example for Jira, Confluence, or Figma. You define the servers one time in `factory.yaml` and grant them to the repositories:
+
+```yaml
+# factory.yaml
+secrets:
+  figma-token:
+    env: FIGMA_TOKEN
+  jira-a-token:
+    env: JIRA_A_TOKEN
+mcpServers:
+  figma:                                  # stdio: the agent container starts the command
+    command: [npx, -y, "figma-developer-mcp@0.13.2", --stdio, --no-telemetry]
+    env:
+      FIGMA_API_KEY: "${secret:figma-token}"
+    readOnly: true                        # the server only reads data
+    tools: [get_figma_data]               # the agent can use only these tools. No list: all tools
+  atlassian:                              # remote: the agent connects to the URL
+    url: https://mcp.atlassian.com/v2/mcp
+    headers:
+      Authorization: "Basic ${secret:jira-a-token}"
+repositories:
+  - repo: your-name/your-repo
+    app: personal
+    mcp: [figma, atlassian]               # the servers of this repository. No value: no server
+```
+
+```yaml
+# .ai-factory/pipeline.yaml of the repository (optional)
+steps:
+  review:
+    mcp: []                               # the review step gets no server
+```
+
+1. Add each token as a project secret (see [Project secrets](#project-secrets)), and refer to it with `${secret:<name>}` in `env` or `headers`. Do not write a token in `factory.yaml`.
+2. Add the servers to `mcpServers` and their names to `mcp` of each repository that needs them.
+3. Optional: in `.ai-factory/pipeline.yaml`, set `steps.<step>.mcp` to give a step fewer servers. A repository cannot add a server. See [mcp](PIPELINE.md#mcp).
+4. A stdio server runs in the agent container: the image must have its command (`npx`, `uvx`).
+
+- A step gets all servers of its repository. The spec, plan, and triage steps get only the servers with `readOnly: true` and a `tools` list.
+- Claude Code, Copilot CLI, and OpenCode get exactly these servers. They ignore the MCP files of the repository (`.mcp.json`, `.github/mcp.json`, `opencode.json`).
+- The factory reads the servers at the start of each step. A change of `factory.yaml` applies from the next step, with no restart.
+- The agent gets the token values in the variables `FACTORY_MCP_<NAME>` and can read them. `<NAME>` is the name of the secret in uppercase, with `_` in place of each `-`: the secret `figma-token` gives `FACTORY_MCP_FIGMA_TOKEN`. The answers of a server are untrusted text. Give only read-only servers and tokens when you can. See [SECURITY.md](../SECURITY.md).
+
+### Other settings in `factory.yaml`
+
+`apps/factory/factory.defaults.yaml` tells about each key and gives its default value.
+
+| Setting | Meaning |
+|---|---|
+| `docsUrl` | The address of the documentation. The dashboard header shows a "Docs" link to it, before the user menu. An `http://` or `https://` URL. The default is `https://ai-factory.kuca.dev/docs/`. `null` hides the link. A change shows after a reload of the page, with no restart. |
+| `pollIntervalSeconds` | The seconds between two reads of the trackers (GitHub issues and Jira). The default is 30. The lowest value is 5. |
+| `checkIntervalSeconds` | The seconds between two checks of the repositories on the "Repositories" page. The default is 300. The lowest value is 30. |
+| `agent` | `claude-code`, `copilot-cli`, `opencode`, or `simulated`. The simulated agent needs no tokens and no containers. `agent` of a repository replaces it for that repository. |
+| `claude.models` | The model of each model level (`x-strong`, `strong`, `base`, `light`) for Claude Code. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. See [Model levels](PIPELINE.md#model-levels). |
+| `claude.image`, `copilot.image`, `opencode.image` | The image of the agent for a repository with no `environment`. The default is `ghcr.io/akuchin/ai-factory/agent-base:1`, which only the author can pull. See step 6 in [Make the configuration](#make-the-configuration). |
+| `claude.credentialEnv` | The names of the variables with the Claude credentials. The factory gives the first variable that is set to the agent container. |
+| `copilot.models` | The model of each model level for Copilot CLI: a Copilot model ID. The defaults are `claude-opus-5.5` (`x-strong` and `strong`), `claude-sonnet-5.5`, and `claude-haiku-5.5`. |
+| `copilot.credentialEnv` | The names of the variables with the Copilot token. The default is `COPILOT_GITHUB_TOKEN`, and `compose.yaml` passes it. The container gets the value as `COPILOT_GITHUB_TOKEN`. |
+| `opencode.models` | The model of each model level for OpenCode: a `provider/model` ID. The defaults are `anthropic/claude-fable-5-2` (`x-strong`), `anthropic/claude-opus-5-5` (`strong`), `anthropic/claude-sonnet-5-5` (`base`), and `anthropic/claude-haiku-5-5` (`light`). |
+| `opencode.credentialEnv` | The names of the variables with the provider keys. The defaults are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. The container gets each variable that is set, with its own name. |
+| `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
+| `github.apps` | GitHub Apps by name: `appIdEnv` and `privateKeyEnv`. A repository selects one with `app`. See [GitHub access](#github-access-an-app-or-a-token). |
+| `runners` | Each runner needs `name` (lowercase letters, digits, and dashes) and `type`. `type: simulated` is the simulated runner: the default list has one, `sim-1`. `type: docker` has `host: local` (the default) or `host: ssh://user@host`. `slots` is the number of parallel runs (default 3). `pull` is `missing` (the default: pull an image only if the host does not have it), `always` (get the newest image at each start), or `never` (use only the images on the host, for example of `pnpm images`). `labels` is a list of texts: see [Runner labels](#runner-labels). A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). `commandSeconds` (default 300) is the time limit of a short `docker` command (copy, inspect, remove, health check). After it, the factory stops the command and shows an error. The agent run, the check, the start of a container, and the image pull have no such limit. Example: `commandSeconds: 600` on a runner with a slow SSH link. A change needs a restart. |
+| `repositories[].authors` | `trusted` (default): the factory takes issues and comments only from an owner, a member, a collaborator, or a Bot, and reviews only from an owner, a member, or a collaborator. `any`: from all authors. Use `any` in a private repository where the members have a private organization membership: a GitHub App cannot see it. On a public repository `any` is a risk, and the factory logs a warning. |
+| `repositories[].runsOn` | The runner labels of the repository: see [Runner labels](#runner-labels). |
+| `admins`, `repositories[].access` | The roles of the users with a login: see [Roles and access](#roles-and-access). |
+| `repositories[].pipeline` | The pipeline of one repository, over `pipeline` of the factory. See [Pipeline layers](PIPELINE.md#pipeline-layers). |
+| `mcpServers`, `repositories[].mcp` | The MCP servers of the agents and the servers of each repository: see [MCP servers for agents](#mcp-servers-for-agents). |
+| `reconnectSeconds` | The seconds after a start of the factory in which a step connects again to the agent run that the restart kept. After this time the factory removes the containers that no step took. The default is 120. |
+| `apiTokens` | `dayChoices`: the lifetimes in days of a new API token (default `[7, 30, 90, 365]`). `neverExpires`: `true` (default) permits a token with no expiry. `maxPerUser`: the most tokens of one user (default 10). See [API tokens](USAGE.md#api-tokens) in USAGE.md. |
+| `translation` | The review languages of the spec and the settings of the translator. See [Review languages](#review-languages). |
+| `epicPlan.maxStories` | The most stories that the plan of an epic can have. The factory refuses a larger plan. The default is 30. |
+| `configWatchSeconds` | The seconds between two reads of `factory.yaml`. When the file changed, the factory applies it as **Reload from file** does. The default is 30. |
+| `reports.defaultFrom` | The start of the period of the Reports page when the URL has none. The default is `-30 days`. See [Reports page](USAGE.md#reports-page) in USAGE.md. |
+| `settingsHistory` | The number of old versions of `factory.yaml` that a save keeps in `history/`. The default is 20. |
+| `simulation.stepSeconds` | The average time of one step of the simulated agent, in seconds. The default is 12. A change needs a restart. See [SIMULATION.md](SIMULATION.md). |
+| `temporal` | The connection to Temporal: `namespace` (default `default`), `taskQueue` (default `factory`), and `uiUrl`, the address of the Temporal UI for the links of the dashboard (default `http://localhost:8233`). A change needs a restart. |
+| `pipelineLimits`, `repositories[].pipelineLimits` | The highest values of the pipeline of each repository, and of one repository. See [Limits of factory.yaml](PIPELINE.md#limits-of-factoryyaml). |
+
+Caution: do not write token values or App keys in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
+
+### Runner labels
+
+A run uses only a runner that has all labels in `runsOn` of its repository. The labels of a runner are its `labels` and its name.
+
+```yaml
+runners:
+  - { name: local-docker, type: docker, labels: [mac] }
+  - { name: server, type: docker, host: ssh://factory@runner.example.com, labels: [linux, dind, java] }
+repositories:
+  - { repo: your-name/dataz, app: personal, runsOn: [mac] }          # only local-docker
+  - { repo: your-name/big-java, app: personal, runsOn: [java, dind] } # only server
+```
+
+- `runsOn` selects the runners. `label` is a different key: the GitHub issue label (`factory`).
+- A repository with no `runsOn` matches no runner. Its runs wait with "No runners (labels: none)". They do not fail.
+- The key `labels` on a repository is an error. Use `runsOn`. The simulated runner has the name `sim-1`.
+- A change of only `runsOn` or the runner `labels` applies at a reload of `factory.yaml` with no restart (see [Apply a configuration change](#apply-a-configuration-change)). A waiting run continues. A new runner or a change of `host`, `slots`, `pull`, or `power` still needs a restart.
+- The "Repositories" page shows `runsOn` and the matching runners of each repository. The "Runners" page shows the labels of each runner.
+
+### Runners on demand
+
+A `docker` runner on a cloud VM can have a `power` section. The factory starts the VM when a run needs it and deallocates it after `idleMinutes` with no run.
+
+```yaml
+# factory.yaml
+runners:
+  - name: azure-runner-1
+    type: docker
+    host: ssh://runner@<host>
+    slots: 2
+    power:
+      provider: azure-vm
+      resourceGroup: ai-factory-runners
+      vm: runner-1
+      idleMinutes: 15
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | The name of the runner. Each runner needs a name. |
+| `host` | The SSH address of the VM. The factory runs docker over SSH. |
+| `power.provider` | `azure-vm`. |
+| `power.resourceGroup` | The Azure resource group of the VM. |
+| `power.vm` | The name of the VM. |
+| `power.idleMinutes` | The minutes with no run before the factory deallocates the VM. The default is 15. |
+| `power.pollSeconds` | The seconds between two reads of the VM state during a start or a stop. The default is 2. |
+| `power.startMinutes` | The minutes that the VM has to start and run Docker. The default is 5. |
+| `power.stopMinutes` | The minutes that the VM has to report `stopped`. After this time the factory logs it, marks the VM as stopped, and the next start reads the real state. The default is 10. |
+
+Steps:
+
+1. Make the SSH folder and the key, and the Azure login key. The public keys go to Terraform.
+   ```sh
+   mkdir -p ~/.ai-factory/ssh && chmod 700 ~/.ai-factory/ssh
+   ssh-keygen -t ed25519 -f ~/.ai-factory/ssh/id_ed25519 -N ""
+   chmod 600 ~/.ai-factory/ssh/id_ed25519
+   infra/terraform/azure-runners/federation-key.sh   # ~/.ai-factory/azure/federation.key and federation-jwks.json
+   ```
+2. Make the VMs with Terraform. Use `~/.ai-factory/ssh/id_ed25519.pub` as `ssh_public_key`. See [infra/terraform/azure-runners/README.md](../infra/terraform/azure-runners/README.md).
+3. Copy the runner entries from `terraform output` to `factory.yaml`.
+4. Put the Azure variables from `terraform output` in `mise.local.toml`: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_CLIENT_ID`, `AZURE_FEDERATION_ISSUER`, and `AZURE_FEDERATION_SUBJECT`. Do not write them in `factory.yaml` or `compose.yaml`. The factory logs in as a managed identity: it signs a short JWT with `federation.key`, and Entra ID trusts it through a federated credential. No secret expires. With a service principal, set `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` instead: the secret has priority.
+5. Add the host key of each VM. The VM must run for this command.
+   ```sh
+   ssh-keyscan -H <host> >> ~/.ai-factory/ssh/known_hosts
+   ```
+6. Restart the factory: `pnpm restart:factory`, or `pnpm run up` after a change of `compose.yaml`.
+7. Test the connection:
+   ```sh
+   docker compose exec factory docker -H ssh://runner@<host> info
+   ```
+
+`compose.yaml` mounts the folder `~/.ai-factory/azure` on `/azure`, read only (`FACTORY_AZURE_DIR`), and sets `AZURE_FEDERATION_KEY_FILE` to `/azure/federation.key`. It mounts the folder `~/.ai-factory/ssh` on `/ssh`, read only. Set `FACTORY_SSH_DIR` to use a different folder. The SSH client of the factory container uses only `/ssh/id_ed25519` and `/ssh/known_hosts`. It refuses a host with an unknown or changed host key. The key is never an environment variable.
+
+### Login with OIDC providers
+
+With no `authProviders` in `factory.yaml`, nobody logs in and each user is an admin. The factory then starts only when the host of `publicUrl` is a loopback address (`localhost`, `127.0.0.1`, `[::1]`). For a server, open the dashboard through an SSH tunnel (`pnpm tunnel:up`), or configure a login. To ask for a login, list one or more providers and set the session key:
+
+```yaml
+# factory.yaml
+publicUrl: https://factory.example.com # The address that the browser uses
+authProviders:
+  - id: kc # In the redirect URI. Lowercase letters, digits, and dashes
+    name: Company Keycloak
+    issuer: https://kc.example.com/realms/factory
+    clientId: ai-factory
+    clientSecretEnv: KC_CLIENT_SECRET
+    rolesClaims: [[realm_access, roles], [resource_access, ai-factory, roles]]
+```
+
+- Register the redirect URI `<publicUrl>/api/auth/callback/<id>` in the provider.
+- `FACTORY_SESSION_KEY` is required. It encrypts the session cookie. Make it with `openssl rand -hex 32`. If you change it, all users log in again. A session is valid for 12 hours.
+- With `flow: code` (the default), the factory reads the settings of each provider at the start. If a provider is down, the factory stops with an error that names it.
+- Keycloak: make a confidential client. By default, Keycloak puts the realm roles and the client roles only in the access token. In the client scope `roles`, turn on "Add to ID token" or "Add to userinfo" for the mappers "realm roles" and "client roles".
+- Auth0: make a "Regular Web Application" and use RBAC roles. Add a Post Login Action that puts the roles in the ID token: `api.idToken.setCustomClaim('https://ai-factory/roles', event.authorization.roles)`. Then use `rolesClaims: ['https://ai-factory/roles']`.
+
+#### Keycloak in a private network (`flow: id-token`)
+
+If the factory host cannot reach the provider (for example, a Keycloak in a VPN), use `flow: id-token`. Only the browser of the person connects to the provider. The factory checks the ID token with a local copy of the public keys of the provider and makes no request to it.
+
+```yaml
+# factory.yaml
+authProviders:
+  - id: kc
+    name: Company Keycloak
+    issuer: https://kc.example.com/realms/factory
+    clientId: ai-factory
+    flow: id-token
+    authorizationEndpoint: https://kc.example.com/realms/factory/protocol/openid-connect/auth
+    jwksFile: kc-jwks.json # Relative to the folder of factory.yaml
+    rolesClaims: [[resource_access, ai-factory, roles]]
+```
+
+- `clientSecretEnv` is not permitted for this flow.
+- In the Keycloak client, turn on "Implicit flow". "Client authentication" is not necessary. Register the redirect URI `<publicUrl>/api/auth/callback/<id>`.
+- The roles must be in the ID token: use the mapper "client roles" with "Add to ID token", or a "User Client Role" mapper in the dedicated scope. The factory does not ask the provider for more data.
+- Make the key file on a machine in the VPN: `curl <issuer>/protocol/openid-connect/certs > config/kc-jwks.json`.
+- The factory reads the file at the start. A missing or wrong file stops the factory.
+- When the provider changes its keys, update the file and restart the factory.
+
+### Roles and access
+
+With a login, the roles of a user come from `rolesClaims` of the provider. `admins` and `access` of each repository give rights to these roles. Each value is one role name or a list of role names.
+
+```yaml
+# factory.yaml
+admins: factory-admins
+repositories:
+  - repo: your-name/your-repo
+    app: personal
+    access:
+      viewers: [developers]      # can see the tasks of this repository
+      approvers: [team-leads]    # can also approve and control the tasks
+```
+
+| Role | What the user can do |
+|---|---|
+| Viewer (`access.viewers`) | See the tasks, the live log, the spec, and the reports of the repository. Write and resolve spec comments, delete own comments, and answer the spec questions. |
+| Approver (`access.approvers`) | All that a viewer can do. Also approve a spec or a plan, request changes, decide on an epic, stop, retry, or cancel a task, resolve a conflict or a problem, and delete any spec comment. |
+| Admin (`admins`) | All rights on all repositories. Also the Settings page, the changes on the Repositories page (add, edit, remove, bootstrap, recheck), and the API tokens of all users. |
+
+- The default of `admins`, `access.viewers`, and `access.approvers` is an empty list.
+- A user with no role of a repository does not see the repository and its tasks.
+- With no `authProviders`, nobody logs in and each user is an admin. Then `admins` and `access` have no effect.
+- An API token can only view, and only its repositories. See [API tokens](USAGE.md#api-tokens) in USAGE.md.
+
+### Review languages
+
+The spec review can show the spec in more languages (see [Review a spec](USAGE.md#review-a-spec) in USAGE.md). The review languages are in `factory.yaml`. The default is `translation.languages: []`: an English review only, with no translator. To add review languages, set their codes:
+
+```yaml
+translation:
+  languages: [ru, it]   # Two-letter codes besides English. []: an English review only.
+repositories:
+  - repo: owner/name
+    translation:
+      languages: [de]   # Replaces the global list for this repository.
+```
+
+The other keys of `translation` (`level`, `glossary`, `maxCostUsd`, `maxSeconds`) are global. A change applies after the reload of the configuration. The spec file in the repository stays in English.
+
+### Apply a configuration change
+
+You can edit `factory.yaml` on the host or on the Settings page of the dashboard (see [Settings page](USAGE.md#settings-page) in USAGE.md). The factory reads the file each `configWatchSeconds` and applies a changed file, so an edit on the host applies with no restart. These keys apply only after a restart: `runners` (except the labels), `authProviders`, `temporal`, `publicUrl`, and `simulation`. The Settings page then shows "Restart needed" with the keys. A new environment variable also needs a restart of the container (`pnpm run up`). A file with errors is not applied: the old configuration stays, and the log shows the errors.
+
+## Configure a repository
+
+A repository can configure its pipeline in `.ai-factory/pipeline.yaml`: the spec approval, the spec path, the limits of the steps, the instructions of the agents, and the project check. A repository with no file uses the default pipeline. The "Repositories" page validates the file.
+
+[docs/PIPELINE.md](PIPELINE.md) gives the default pipeline, all settings with their limits, the settings that you cannot change, and an example.
+
+The skill `ai-factory-setup` writes `.ai-factory/` for a local folder: ask the agent "set up .ai-factory in <path>". It finds the build and check commands, runs them, moves the project rules of other agent tools to `extraInstructions`, and asks you about the trade-offs.

@@ -8,8 +8,10 @@ The code is the source of truth. If this document and the code are different, th
 
 | Term | Meaning |
 |---|---|
-| Task | One GitHub issue with the label `factory`. The factory keeps one task for each issue. |
-| Step | One part of the pipeline: `spec`, `code`, `review`, or `qa`. |
+| Task | One GitHub issue with the label of the repository, or one Jira issue in the trigger status. The factory keeps one task for each issue. |
+| Epic | A task that the split run divides into stories. The stories merge into one epic branch, and one final PR merges the epic branch. |
+| Story | One part of an epic. A story is a task with no issue of its own. |
+| Step | One part of the pipeline: `spec`, `plan`, `code`, `review`, `qa`, or `triage`. The state of a task can also name work of the factory with no agent, for example `sync`, `pr`, or `merge`. These are not pipeline steps. |
 | Run | One execution of one step in one container. A step can have many runs, for example after **Retry**. |
 | Round | One code run and the checks after it. A blocking finding starts the next round. |
 | Runner | A host that starts the containers of the runs. It is local or remote through SSH (Secure Shell). |
@@ -20,29 +22,37 @@ The code is the source of truth. If this document and the code are different, th
 
 ## System context
 
-The factory is one Node.js process. It uses Temporal for the task workflows and PostgreSQL for its data. Only the factory talks to GitHub.
+The factory is one Node.js process. It uses Temporal for the task workflows and PostgreSQL for its data. Only the factory talks to GitHub, Jira, and Azure. The MCP server is a separate service that reads the API of the factory.
 
 ```mermaid
 flowchart LR
     person["Person<br/>dashboard user"]
     github["GitHub<br/>issues, branches, PRs"]
-    anthropic["Anthropic API"]
+    jira["Jira<br/>issues, statuses, comments"]
+    azure["Azure API<br/>VM power"]
+    models["Model providers<br/>Anthropic, OpenAI, Google,<br/>OpenRouter, GitHub Copilot"]
+    client["MCP client<br/>of a person"]
 
     subgraph host["Factory host: Docker Compose"]
         factory["factory<br/>Node.js process"]
         temporal["Temporal server"]
         tui["Temporal UI"]
+        mcpsrv["mcp<br/>MCP server, 127.0.0.1:8090"]
         pg[("PostgreSQL")]
         data[("factory-data volume<br/>mirrors, run logs")]
     end
 
     subgraph runner["Runner host: local or ssh://"]
-        agent["Agent container<br/>Claude Code or Copilot CLI"]
+        agent["Agent container<br/>Claude Code, Copilot CLI, or OpenCode"]
         cache[("Named volumes<br/>build caches")]
     end
 
     person -- "HTTP and SSE on 127.0.0.1:8080" --> factory
     factory -- "poll issues, push branch, open PR, labels" --> github
+    factory -- "poll issues, statuses, comments" --> jira
+    factory -- "start and deallocate runner VMs" --> azure
+    client -- "MCP over HTTP or stdio" --> mcpsrv
+    mcpsrv -- "read API with the token of the user" --> factory
     factory -- "gRPC" --> temporal
     temporal --> pg
     tui --> temporal
@@ -50,12 +60,12 @@ flowchart LR
     factory --> data
     factory -- "docker CLI: run, cp, exec, rm" --> agent
     agent --> cache
-    agent -- "model calls" --> anthropic
+    agent -- "model calls" --> models
 ```
 
 Important rules:
 
-- The agent container gets no GitHub token. It gets the repository as a `git bundle` and returns its commits as a bundle.
+- The agent container gets no GitHub token for the repositories. It gets the repository as a `git bundle` and returns its commits as a bundle. The only exception is the model token of Copilot CLI: a GitHub token with only the permission "Copilot Requests" and no access to the code.
 - A runner shares no folders with the factory. Files go into the container and out of it as tar streams through `docker cp`. A local runner and a remote runner then work the same.
 - All ports of the factory host use `127.0.0.1`.
 
@@ -74,14 +84,20 @@ flowchart TB
         act["Activities<br/>temporal/activities.ts<br/>agent-step.ts, task.ts, pull-request.ts"]
         pipe["Pipeline loader<br/>pipeline/load.ts"]
         mmd["Mermaid check<br/>pipeline/mermaid.ts"]
-        agents["Agents<br/>ClaudeCodeAgent, SimulatedAgent"]
+        agents["Agents<br/>ClaudeCodeAgent, CopilotCliAgent,<br/>OpenCodeAgent, SimulatedAgent"]
         pool["RunnerPool<br/>runner slots"]
         runners["Runners<br/>DockerRunner, SimulatedRunner"]
+        power["Power providers<br/>AzureVmProvider, runner/power.ts"]
         mirror["GitMirror<br/>git/mirror.ts"]
-        gh["Tracker (GitHubTracker, SimulatedTracker)<br/>tracker/, github/tracker.ts<br/>CodeHost (GitHubCodeHost)<br/>github/code-host.ts, github/github.ts"]
+        tracker["Tracker<br/>RepoTracker (tracker/by-repo.ts):<br/>GitHubTracker, JiraTracker, SimulatedTracker"]
+        gh["CodeHost (GitHubCodeHost)<br/>github/code-host.ts, github/github.ts"]
         store["Store<br/>db/store.ts"]
         evlog["RunEventLog and Redactor<br/>events/log.ts"]
         secrets["Secrets<br/>secrets.ts"]
+        holder["ConfigHolder<br/>config-holder.ts"]
+        settings["SettingsService<br/>settings/service.ts"]
+        checker["RepoChecker<br/>repo-checker.ts"]
+        translate["Translation<br/>translation/"]
     end
 
     main --> poller
@@ -97,22 +113,35 @@ flowchart TB
     act --> agents
     act --> pool
     pool --> runners
+    pool --> power
     agents --> runners
     act --> mirror
+    act --> tracker
     act --> gh
     act --> store
     act --> evlog
     act --> secrets
-    poller --> gh
+    act --> translate
+    poller --> tracker
     poller --> store
     http --> store
+    http --> settings
+    http --> translate
+    settings --> holder
+    checker --> tracker
+    checker --> gh
+    main --> checker
 ```
+
+Each part reads the configuration from `ConfigHolder`. The diagram does not show these arrows.
 
 | Part | Job |
 |---|---|
-| `main.ts` | Reads `factory.yaml`, runs the database migrations, and starts the other parts in order. The files in `startup/` do the steps: `runners.ts` (runners, power providers, VM state, `RunnerPool`), `cleanup.ts` (marks runs in progress as detached, removes orphan containers, and removes the containers that no step took after `reconnectSeconds`), `worker.ts` (Temporal connections and the worker), and `listeners.ts` (config reload listeners and the runner touch timer). |
-| `Poller` | Reads the labeled issues each 30 seconds. It creates a task and starts one workflow for each new issue. |
-| `RepoChecker` | Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A call during a running check gets that check. |
+| `main.ts` | Reads `factory.yaml`, runs the database migrations, and starts the other parts in order. The files in `startup/` do the steps: `runners.ts` (runners, power providers, VM state, `RunnerPool`), `cleanup.ts` (marks runs in progress as detached, removes orphan containers, and removes the containers that no step took after `reconnectSeconds`), `worker.ts` (Temporal connections and the worker), `listeners.ts` (config reload listeners and the runner touch timer), and `docker-endpoint.ts` (stops the start when a `local` runner or a CLI translator has no Docker endpoint). `preflight.ts` is not part of the start: `check.ts` runs it as the preflight of a factory image. It loads the configuration, connects to PostgreSQL and Temporal, runs the Docker endpoint check, and stops. |
+| `Poller` | Runs each `pollIntervalSeconds`. For each repository, it reads the triggered issues from GitHub or Jira through the tracker, and syncs the label presence of the tasks. It refuses an issue of an untrusted author, and an issue with no task tag for the commit message pattern (in the title on GitHub, in the key on Jira). It creates a task and starts one `taskWorkflow` for each new issue. It sends `cancel` when a person moves a Jira issue out of the trigger status before the task has a PR. It follows the PRs of the tasks in `pr_ready` and `pr_closed`: it sends `prEvent` (merge, close, reopen, new reviews of trusted authors) and `resolveConflict` for a PR with a conflict. |
+| `Tracker` | The source of the tasks. `RepoTracker` (`tracker/by-repo.ts`) sends each call to `JiraTracker` (`jira/tracker.ts`) for a repository with a `jira` block, else to `GitHubTracker`. |
+| `CodeHost` | The PRs, the reviews, the branches, and the files on GitHub. |
+| `RepoChecker` | `repo-checker.ts`. Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A call during a running check gets that check. |
 | HTTP server | `http/server.ts` sets up Fastify and the login hooks. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
 | Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow. The comment commands keep the rules of the spec comments. A failure has a kind (conflict, bad input, forbidden), and the route maps it to an HTTP status. |
 | Queries | `queries/`. The read services of the reports and of the repositories. The start code gives them the environment, so no route reads `process.env`. |
@@ -125,16 +154,33 @@ flowchart TB
 | `RunnerPool` | Gives each run a free slot on a runner. The slot count stays in memory. |
 | `GitMirror` | Keeps the mirrors. It fetches, makes bundles, imports bundles, and pushes. |
 | `Store` | A facade (`db/store.ts`). It forwards each method to one repository. |
-| Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `reports.ts`. Each has its SQL and its row mappers. |
+| Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `reports.ts`, `api-tokens.ts`. Each has its SQL and its row mappers. `cost.ts` has the SQL of the total cost of a task with its stories. |
 | `Changes` | `db/changes.ts`. The only code that calls `pg_notify`. It owns `CHANGES_CHANNEL`. |
 | `db/sql.ts` | The `transaction` helper, `firstRow`, and the `bigint` parser. |
 | `RunEventLog` | Writes the events of a run to a JSON Lines file. `Redactor` replaces the secret values with `***`. |
+| `ConfigHolder` | `config-holder.ts`. Keeps the current configuration and the reload listeners. See "Reload of factory.yaml". |
+| `SettingsService` | `settings/service.ts`. Checks, saves, and applies a text of `factory.yaml` for the settings routes and the watch. |
+| Translation | `translation/`. `liveTranslator` selects the translator of the agent (a CLI translator in `translation/cli/`) or the simulated one. `translation/service.ts` translates the blocks of a spec version and keeps the cache. |
+| Power providers | `runner/power.ts` makes the provider of a `power` section. `AzureVmProvider` (`runner/azure-vm.ts`) starts and deallocates an Azure VM. The `RunnerPool` calls it. |
+| `RepositoryBootstrap` | `bootstrap/bootstrap.ts`. Opens the bootstrap PR. See "Git data flow". |
 
 The dashboard (`apps/dashboard`) is a Vue application. The factory serves its built files. `packages/shared` contains the types that the factory and the dashboard both use: the task states, the event format, the API types, and the pipeline.
 
 ### Domain module
 
-`apps/factory/src/domain/` has the business types and the branch names: `task.ts` (`Task`, `IssueRef`, `FollowedPr`), `pr.ts` (the PR review and triage types), `issue.ts` (`IssueSnapshot`), and `branches.ts` (`branchFor`, `branchOf`, `epicBranchFor`).
+`apps/factory/src/domain/` has the business types and rules with no I/O:
+
+- `task.ts`: `Task`, `IssueRef`, `TriggeredIssue`, `FollowedPr`, `workflowIdFor`, and the PR title.
+- `pr.ts`: the PR review, PR round, and triage types.
+- `issue.ts`: `IssueSnapshot`.
+- `branches.ts`: `branchFor`, `branchOf`, `epicBranchFor`, and `BOOTSTRAP_BRANCH`.
+- `story.ts`: the keys and the texts of the fix and sync stories.
+- `commit-message.ts`: the commit message pattern and the task prefix.
+- `spec-comments.ts`: the checks of a new spec comment and of the answers to the spec questions.
+- `attention.ts`: the attention of a task (see "Attention of a task").
+- `status-labels.ts`: the status labels and their colors.
+- `report-facts.ts`: the rows that the "Reports" page reads.
+- `simulation.ts`: the commit SHA of a simulated repository.
 
 - `domain/` imports only `@ai-factory/shared` and other files of `domain/`. It has no index file: each user imports the file that it needs.
 - Code outside `db/` imports `db/store` for `Store`. It imports `STOPPED_RUN_ERROR` and `NewRun` from `db/runs`, `CHANGES_CHANNEL` from `db/changes`, `StoredComment` from `db/comments`, and `FinishedFilter` from `db/tasks`. These are the only names that it takes from the repositories.
@@ -148,6 +194,12 @@ The workflow owns the task state. The database keeps a copy for the board, and t
 stateDiagram-v2
     [*] --> queued: issue gets the label
     queued --> spec_running: pipeline loaded
+    queued --> failed: pipeline cannot load
+    queued --> stopped: Stop
+    spec_running --> stories_running: split plan approved, epic
+    stories_running --> epic_blocked: story not merged, sync problem
+    epic_blocked --> stories_running: Skip, Restart, Replan, sync actions
+    stories_running --> pr_ready: all stories merged, final PR
     spec_running --> spec_running: Mermaid error, one automatic fix
     spec_running --> spec_review: specApproval manual
     spec_running --> coding: specApproval auto
@@ -162,9 +214,12 @@ stateDiagram-v2
     reviewing --> pr_ready: no blocking findings
     reviewing --> pr_ready: round limit, draft PR
     pr_ready --> coding: Request changes, PR round
+    pr_ready --> coding: conflict round
+    pr_ready --> failed: review above maxPrRounds
     pr_ready --> merged: merge
     pr_ready --> pr_closed: close with no merge
     pr_closed --> pr_ready: reopen
+    pr_closed --> merged: merge after the close
     pr_closed --> [*]: no reopen in prClosedDays
     merged --> [*]
 
@@ -184,6 +239,8 @@ Notes:
 
 - **Retry** starts the failed or stopped step again from the last checkpoint. The diagram shows only some of these transitions.
 - **Cancel** moves each state that is not final to `cancelled`. The diagram does not show these transitions.
+- The states `stories_running` and `epic_blocked` are only for an epic. The diagram shows the epic path only in short. See "Life of an epic".
+- A conflict round starts from `pr_ready` when the PR has a conflict: after **Resolve conflicts**, or after the signal of the poller when `prConflict` is `auto`.
 - The review step and the QA step run at the same time in the state `reviewing`.
 - The limits `maxFixRounds` and `maxSpecChanges` come from the pipeline. See `docs/PIPELINE.md`.
 - The workflow resolves the saved pipeline with `resolvePipeline()` (`packages/shared/src/pipeline.ts`). The result has all values, also for a task that was saved before a setting existed. The agent step resolves its step with `resolveStep()`, because Temporal can retry an old activity with an old input.
@@ -226,6 +283,11 @@ sequenceDiagram
 | **Approve** | `POST /api/tasks/:id/spec/approve` | `approveSpec` |
 | **Request changes** | `POST /api/tasks/:id/spec/request-changes` | `requestChanges` |
 | **Change the spec**, **Continue** | `POST /api/tasks/:id/problem/resolve` | `resolveProblem` |
+| Answers to the spec questions | `POST /api/tasks/:id/spec/answers` | `approveSpec` when all answers are the recommended options and no comment is open, else `requestChanges` |
+| **Resolve conflicts** | `POST /api/tasks/:id/resolve-conflicts` | `resolveConflict` with the source `person` |
+| Epic actions: **Skip**, **Restart**, **Replan**, the sync actions | `POST /api/tasks/:id/epic/action` | `epicAction` |
+
+The poller sends three signals with no person: `prEvent` (merge, close, reopen, new reviews), `resolveConflict` with the source `poller`, and `cancel` for a Jira issue that a person moved out of the trigger status.
 
 The workflow refuses an approval of an old spec version.
 
@@ -294,19 +356,24 @@ An epic uses the task states:
 
 | State | Label | Meaning |
 |---|---|---|
+| `queued` | `factory-working` | The workflow loads the pipeline. |
 | `spec_running` | `factory-working` | The plan step writes the plan. |
 | `spec_review` | `factory-needs-you` | The plan waits for a person. |
 | `stories_running` | `factory-working` | Stories run. |
 | `epic_blocked` | `factory-needs-you` | A story ended with no merge, the sync with the default branch has a problem, or no story can start. |
 | `pr_ready` | `factory-pr-ready` | The final PR is open. |
+| `pr_closed` | `factory-done` | The final PR is closed with no merge. A reopen in `prClosedDays` continues the epic. |
 | `merged` | `factory-done` | The final PR is merged. |
+| `failed` | `factory-failed` | An activity of the epic failed after all retries, for example the start of the epic branch or the final PR. **Retry** runs it again. |
 | `cancelled` | `factory-done` | A person cancelled the epic. |
 
 Data and workflows:
 
 - An epic and a story are rows in `tasks` with the `kind` `epic` or `story`. A story has its epic, its story key, the story of the plan, and the epic branch as its base branch. It copies the issue key, the GitHub write setting, the Git author, the commit message pattern, and the branch prefix from its epic.
-- The epic workflow starts each story as a child workflow of the task workflow. The workflow ID of a story is `<workflow ID of the epic>/<key>`. The child result tells the epic about the merge. The poller does not start the stories.
-- The epic branch is `<prefix>/epic-<key>`. After the plan approval, the factory creates it from the default branch (or keeps the remote branch), commits the plan file, and pushes it in each repository of the task. Then it creates the story rows.
+- The epic runs inside `taskWorkflow` (`runEpic` in `temporal/workflow/epic.ts`). The poller starts only `taskWorkflow`. When the split run gives more than one story, the same workflow continues as the epic.
+- The epic starts each story as a child `taskWorkflow`. The workflow ID of a story is `<workflow ID of the epic>/<key>`. The child result tells the epic about the merge. The poller does not start the stories.
+- An epic needs `github.write: true`, because the stories start from the epic branch on GitHub. With `github.write: false`, the activity `startEpic` fails.
+- The epic branch is `<prefix>/epic-<key>`. After the plan approval, the factory creates it from the default branch (or keeps the remote branch) in each repository of the task. When `commitSpec` is `true`, it commits the plan file in the main repository. It pushes the epic branch, then creates the story rows.
 - The task has a base branch. The preparation, the push, the sync, and the PR step use it. A usual task has the default branch, and a story has the epic branch. The bundle of a story also has the default branch, because a sync story merges it.
 
 The plan:
@@ -318,10 +385,16 @@ The plan:
 The stories:
 
 - The next stories start when all their dependencies are merged or skipped, no running story has a common area, and fewer than `epic.maxParallelStories` stories run.
-- A story merges into the epic branch when the check passes and review and QA have no blocking finding. With `epic.storyPr: on_problem`, the factory makes one squash commit from the story branch of its mirror on top of the epic branch, and pushes the epic branch with a lease. The story branch does not go to GitHub. With `always`, the factory merges the story PR through the GitHub API.
+- A story merges into the epic branch when the check passes and review and QA have no blocking finding. With `epic.storyPr: on_problem`, the factory makes one squash commit from the story branch of its mirror on top of the epic branch, and pushes the epic branch with a lease. The story branch does not go to GitHub. Only a story with open blocking findings at the round limit gets a draft PR to the epic branch and waits for a person. With `always`, each story gets a PR, and the factory merges the story PR through the GitHub API.
 - A failed or stopped story waits in its own state, with **Retry** on its task page. The epic stays in `stories_running`, and the board shows the story in "Needs you".
 - A story that ends with an error, a cancel, or a closed PR with no merge puts the epic in `epic_blocked`. If no remaining story can start because each one depends on a story that is not in the plan (after **Replan**), the epic also goes to `epic_blocked`.
-- The epic accepts an action only in `stories_running` and `epic_blocked`. **Replan** runs the plan step in the mode `replan`. The agent does not change a story that is merged, running, or skipped. After the approval, the factory updates the stories that did not start, adds the new stories, and removes the stories that did not start and are not in the new plan. The fix and sync stories stay.
+- The epic accepts an action only in `stories_running` and `epic_blocked`. The actions:
+  - **Skip** (`skip`): the epic counts a story that is not running and not merged as done. The stories that depend on it can start.
+  - **Restart** (`restart`): starts a blocked story again.
+  - **Retry sync** (`retry_sync`): a person fixed the conflict on the epic branch by hand. The factory runs the sync of the epic branch with the default branch again.
+  - **Resolve by agent** (`resolve_sync`): creates the story `sync-<n>`. Its agent merges the default branch into the epic branch.
+  - **Replan** (`replan`): see below.
+- **Replan** runs the plan step in the mode `replan`. The agent does not change a story that is merged, running, or skipped. After the approval, the factory updates the stories that did not start, adds the new stories, and removes the stories that did not start and are not in the new plan. The fix and sync stories stay.
 - **Cancel** of the epic cancels each running story.
 
 The final PR:
@@ -353,7 +426,7 @@ sequenceDiagram
     A->>R: copyIn /work/in: prompt, bundle, notes, secrets
     R->>C: setup.sh: checkout /work/repo
     R->>C: prepare script of the project
-    R->>C: claude -p --output-format stream-json
+    R->>C: agent command: claude, copilot, or opencode
     C-->>A: stream events to the run log
     R->>C: finish.sh: commit and make branch.bundle
     A->>R: copyOut /work/out
@@ -440,6 +513,16 @@ flowchart LR
 - A change in `.ai-factory/` or `.github/workflows/` is a blocking finding.
 - The factory removes `Co-authored-by` lines from the commits of the agent.
 
+### Bootstrap PR
+
+The bootstrap PR adds a start version of `.ai-factory/` to a repository that has no `.ai-factory/pipeline.yaml`. `RepositoryBootstrap` (`bootstrap/bootstrap.ts`) makes it. It does not use the mirror or a runner.
+
+- An admin starts it from the "Repositories" page: `POST /api/repositories/:owner/:name/bootstrap`. `GET` on the same path gives the open bootstrap PR.
+- It needs `github.write: true`. If the default branch already has `.ai-factory/pipeline.yaml`, it does nothing. If a bootstrap PR is open, it gives that PR.
+- It sets the branch `ai-factory/bootstrap` to the tip of the default branch, commits the template files through the Git Data API of GitHub, and opens a PR to the default branch. The template `check.sh` fails until a person completes it.
+- The GitHub client writes files through the Git Data API only to the branch `ai-factory/bootstrap`, and refuses each other branch.
+- The factory never merges the bootstrap PR. Calls for one repository run one after the other.
+
 ## Live updates in the dashboard
 
 The dashboard uses two streams of Server-Sent Events (SSE).
@@ -493,8 +576,24 @@ erDiagram
     tasks ||--o{ spec_problems : has
     tasks ||--o{ task_repos : has
     tasks ||--o{ task_state_log : has
+    tasks ||--o{ pr_rounds : has
+    tasks ||--o{ pr_reviews : has
+    tasks ||--o{ pr_review_comments : has
+    tasks |o--o{ tasks : "epic has stories"
+    runs |o--o{ pr_rounds : "triage run"
     runners ||--o{ runs : executes
+    spec_translations {
+        text block_hash PK
+        text lang PK
+    }
+    api_tokens {
+        uuid id PK
+        text provider_id
+        text sub
+    }
 ```
+
+`spec_translations` and `api_tokens` have no foreign key. The translation cache is global, and a token belongs to a user (`provider_id`, `sub`), not to a task.
 
 | Table | Content |
 |---|---|
@@ -520,7 +619,7 @@ Data of the "Reports" page:
 
 - The store writes `task_state_log` when it sets the state of a task. The workflow code does not write it. A row with the same state and step as the last row is not written, so a repeated activity adds no row.
 - `tasks.labeled_at` is the time of the label from the issue events on GitHub, not the time of the poll. The factory reads the issue events one time for each task. With no "labeled" event, it uses the creation time of the task.
-- After `pr_ready`, the poller reads the PR of the main repository at each poll. It stops after the merge, or `prClosedDays` after a close, and sets `pr_merged_at` or `pr_closed_at`.
+- In `pr_ready` and `pr_closed`, the poller reads the lead PR of the task at each poll. The lead PR is in the main repository, or in a `with` repository when the main repository has no changes (`tasks.pr_repo`). The poller stops after the merge, or `prClosedDays` after a close, and sets `pr_merged_at` or `pr_closed_at`.
 
 ## Recovery after a restart
 
@@ -558,6 +657,8 @@ The replay test finds this before the merge:
   - `task-pr-round-sync`: two PR rounds of a PR with the conflict mark. The first sync before the triage has a conflict and the route is code. The second sync is clean, the route is reply, and the factory pushes. Then merge.
   - `task-spec-translation`: the translation of spec v2 fails and the review continues. Then merge.
   - `task-cancel`: a cancel during the code step.
+  - `epic-final-sync`: a task that the split run makes an epic with the stories `a` and `b`. The sync before the final PR has a problem, the epic goes to `epic_blocked`, **Retry sync**, the final PR, and merge.
+  - `epic-final-conflict`: the same epic. The final PR has a conflict, **Resolve conflicts** syncs the epic branch, the PR waits in `pr_ready` again, and merge.
 - A scenario can set `patches`. The record script fails when the history has no marker of each listed patch.
 - `pnpm --filter factory record-histories [name...]` runs the scenarios on a local time-skipping test server. It writes `apps/factory/test/histories/<scenario>.<commit>.json`. `<commit>` is the short Git commit.
 - `apps/factory/test/replay.test.ts` replays each file in `test/histories/` on the current workflow code. It needs no Temporal server. A mismatch fails the test and names the file.
@@ -573,7 +674,7 @@ The old history files stay. Each file shows that the old branch of a patch still
 
 ## Login and access
 
-The login mode comes from `authProviders` in `factory.yaml`: no provider is the `none` mode (one user with all rights), and one or more providers is the `oidc` mode. See "Login with OIDC providers" in `README.md` and "Identity" in `docs/DECISIONS.md`.
+The login mode comes from `authProviders` in `factory.yaml`: no provider is the `none` mode (one user with all rights), and one or more providers is the `oidc` mode. See "Login with OIDC providers" in `docs/CONFIGURATION.md` and "Identity" in `docs/DECISIONS.md`.
 
 Login (`oidc` mode):
 
@@ -622,7 +723,7 @@ flowchart TB
         cfg["factory.yaml"]
     end
     subgraph run["Agent container: removed after the run"]
-        model["Model token<br/>Claude or Copilot"]
+        model["Model token<br/>Claude Code, Copilot CLI, or OpenCode"]
         stepsec["Secrets of this step only"]
         mcp["MCP servers of this step<br/>and their tokens"]
         code["Repository checkout"]
@@ -649,7 +750,7 @@ Caution: the factory container has access to the Docker socket of the host. This
 
 | File | Who writes it | What it sets |
 |---|---|---|
-| `factory.yaml` | The operator of the factory | The repositories, the token variable names, the environments, the secrets, the MCP servers, the runners, and the agent. See `README.md`. |
+| `factory.yaml` | The operator of the factory | The repositories, the token variable names, the environments, the secrets, the MCP servers, the runners, and the agent. See `docs/CONFIGURATION.md`. |
 | `.ai-factory/pipeline.yaml` | The target repository | The steps, the limits, the check, and the preparation. See `docs/PIPELINE.md`. |
 | `compose.yaml` | The operator of the factory | The services and the environment variables of the factory container. |
 

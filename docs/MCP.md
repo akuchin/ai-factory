@@ -1,0 +1,85 @@
+# MCP server
+
+The MCP server `@kuca.dev/ai-factory-mcp` (`apps/mcp`) is a separate service. It lets a coding agent (Claude Code, Copilot CLI, Cursor) read the factory. It is a client of the API of the factory: it has no database, no mount, and no secret of its own.
+
+## Tools
+
+The server has three read-only tools:
+
+| Tool | Result |
+|---|---|
+| `factory_tasks` | A list of tasks: the live tasks first, then the finished tasks. |
+| `factory_task` | One task, with the spec, the runs, and the log. |
+| `factory_status` | The queue, the runners, the repositories, and the flow. |
+
+Ask the agent, for example, "why did PROJ-123 fail?".
+
+### `factory_tasks`
+
+| Parameter | Value |
+|---|---|
+| `query` | Text in the title, the issue key, or `repo#key`. |
+| `repo` | The repository as `owner/repo`. |
+| `status` | `active` (default), `waiting_human`, `failed`, `done`, or `all`. |
+| `kind` | `task`, `epic`, or `story`. |
+| `limit` | The tasks of one call, 1 to 50. Default 20. |
+| `cursor` | The `nextCursor` of the last call. Use it to get the next tasks. The list can change between the calls. |
+
+### `factory_task`
+
+| Parameter | Value |
+|---|---|
+| `ref` | The task: a task id, a dashboard URL (`<host>/tasks/<id>`), `owner/repo#42`, a GitHub PR URL, or an issue key such as `PROJ-123`. |
+| `include` | The parts: `summary` (default), `spec`, `plan`, `findings`, `runs`, `questions`, `stories`. |
+| `log` | Reads the log of one run: `run` (the run id, default the newest run), `tail` (the last lines, 1 to 500, default 100), and `grep` (plain text, not case-sensitive). |
+
+The summary tells why a person must act and gives the last error.
+
+### `factory_status`
+
+| Parameter | Value |
+|---|---|
+| `include` | The parts: `queue` (default), `runners`, `repositories`, `flow`. |
+| `period` | The start of the period of `flow`, for example `7d` or `2026-01-01`. The forms are the same as on the [Reports page](USAGE.md#reports-page). |
+
+## Token
+
+The server calls the API of the factory with your API token. In the `oidc` mode, make a token on the page "API tokens" of the dashboard (see [API tokens](USAGE.md#api-tokens) in USAGE.md). The token is read-only and sees only its repositories. In the `none` mode, the factory does not check the token. But over HTTP, the server still needs an `Authorization` header: send any Bearer value, for example `Bearer none`. With no header, the server answers 401. Over stdio, you need no token in the `none` mode.
+
+## Connect with stdio
+
+With stdio, the agent starts the server on its computer:
+
+```sh
+claude mcp add ai-factory --env FACTORY_URL=http://127.0.0.1:8080 --env FACTORY_TOKEN=aif_... -- npx -y @kuca.dev/ai-factory-mcp
+```
+
+## Connect with HTTP
+
+`pnpm run up` starts the service `mcp` of `compose.yaml` on `127.0.0.1:8090`. Set `FACTORY_MCP_PORT` to use a different port. The service has no token: the client sends its token in each request. A request with no `Authorization` header gets 401, also in the `none` mode.
+
+```sh
+claude mcp add --transport http ai-factory http://127.0.0.1:8090/mcp --header "Authorization: Bearer aif_..."
+```
+
+The service answers `POST /mcp` and `GET /health`. The Helm chart `charts/ai-factory` also installs the server (see [charts/ai-factory/README.md](../charts/ai-factory/README.md)).
+
+For remote access, put a reverse proxy with TLS in front of `/mcp`, and set `MCP_ALLOWED_ORIGINS` (a comma list of origins) in `compose.override.yaml`. A request with no `Origin` header (a CLI client) always passes this check.
+
+## Environment variables
+
+`ai-factory-mcp --help` shows all variables.
+
+| Variable | Transport | Value |
+|---|---|---|
+| `FACTORY_URL` | both | The address of the factory, for example `http://127.0.0.1:8080`. Required. |
+| `FACTORY_TOKEN` | stdio | The API token (`aif_...`). |
+| `MCP_HOST` | HTTP | The listen address. Default `127.0.0.1`. |
+| `MCP_PORT` | HTTP | The listen port. Default `8090`. |
+| `MCP_ALLOWED_ORIGINS` | HTTP | A comma list of the permitted `Origin` values. With no list, only a request with no `Origin` passes. |
+
+See [MCP server](DECISIONS.md#mcp-server) in DECISIONS.md and [SECURITY.md](../SECURITY.md).
+
+## Release
+
+A release publishes `@kuca.dev/ai-factory-mcp` to npmjs.com with trusted publishing: the package on npmjs.com has a trusted publisher with this repository and the workflow `release.yml`. The workflow needs no npm token.

@@ -703,8 +703,11 @@ describe('review languages', () => {
     return r.ok ? [] : r.errors.map((e) => e.key);
   };
 
-  it('has ru by default, and a repository list replaces the global list', () => {
-    const r = parsed(text(''));
+  it('has no review language by default, and a repository list replaces the global list', () => {
+    const none = parsed(text(''));
+    expect(none.ok && none.config.translation.languages).toEqual([]);
+    expect(none.ok && repoLanguages(none.config, 'org/r0')).toEqual([]);
+    const r = parsed(text('[ru]'));
     expect(r.ok && r.config.translation.languages).toEqual(['ru']);
     const own = parsed(text('[ru]', ', translation: { languages: [it] }'));
     expect(own.ok && own.config.translation.languages).toEqual(['ru']);

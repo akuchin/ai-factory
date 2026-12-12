@@ -5,10 +5,10 @@ This file has the design decisions that are true now, with their reasons. The co
 Rules for this file:
 
 - Write only a decision that changes the architecture: the parts of the system, their boundaries, the data flow, who owns a state, the security, or a constraint of an external system (a limit, a race, a Temporal replay rule).
-- Do not write a decision about the screens of the dashboard, the style of the code, the tools of the repository, or the text of a prompt. The code, the tests, `README.md`, and `CLAUDE.md` have them.
+- Do not write a decision about the screens of the dashboard, the style of the code, the tools of the repository, or the text of a prompt. The code, the tests, the user documents, and `CLAUDE.md` have them.
 - Write a decision and its reason. Change a decision in its place. Write each decision one time.
 - Do not write dates, statuses, stages, issue or PR numbers, history, or approaches that were not selected.
-- Do not describe how a part works. Write it in `docs/ARCHITECTURE.md`. Write the settings and the actions of a user in `README.md` and `docs/PIPELINE.md`.
+- Do not describe how a part works. Write it in `docs/ARCHITECTURE.md`. Write the settings of a user in `docs/CONFIGURATION.md` and `docs/PIPELINE.md`, and the actions of a user in `README.md`, `docs/USAGE.md`, and `docs/OTHERS.md`.
 - Do not copy a default value, a constant, a version, or a file, function, or migration name. The default values are in `apps/factory/factory.defaults.yaml`.
 - Hosts and their scripts are in `infra/`, not in this file.
 
@@ -67,18 +67,18 @@ Rules for this file:
 - A run survives a restart of the factory. The agent process runs detached in its container, and the next attempt of the step connects to it again. See "Recovery after a restart" in `docs/ARCHITECTURE.md`.
 - The factory runs as one instance. Reason: the start must tell a container that nobody uses from a container that waits for a reconnect.
 - The heartbeat of an activity continues until the activity returns, also after the agent ends. Reason: a save of the result longer than the heartbeat timeout makes Temporal run the full agent step again.
-- The activities that push, merge, or sync branches also send a heartbeat and have a long time limit. Reason: with a short limit, Temporal ran a slow push again and again. The activity options are not part of the replay check, so a change of them needs no patch.
+- The activities that push, merge, or sync branches also send a heartbeat and have a long time limit. Reason: Temporal starts an activity again when its time limit ends, so a slow push with a short limit can repeat with no end. The activity options are not part of the replay check, so a change of them needs no patch.
 - An agent failure is a result, not an exception. Temporal repeats an activity only after an infrastructure error.
 
 ### Workflow versions and replay
 
 A workflow that started on old code must replay on new code. Each change of the workflow code keeps this rule, or the deploy waits for an empty factory.
 
-- A change of the workflow code that changes the order of the activities uses a patch (`patched()`). Do not remove or rename a patch while a workflow that started before it can still run.
+- A change of the workflow code that changes the order of the activities uses a Temporal patch. Do not remove or rename a patch while a workflow that started before it can still run.
 - A task keeps its merged pipeline and its start values (`github.write`, the Git author, the branch prefix, the commit pattern) for its full life. Reason: a replay and a retry must give the same result.
-- `LEGACY_PIPELINE` gives the values for an old saved pipeline with no value. Do not change its values.
+- The fallback values for a setting that an old saved pipeline does not have never change.
 - Each change of the workflow code must pass the replay test with the recorded histories. See "Replay test of the workflows" in `docs/ARCHITECTURE.md`.
-- A change that old workflows cannot replay needs a factory with no running `taskWorkflow` and `epicWorkflow`. Stop the automatic deploy of the host before the merge.
+- A change that old workflows cannot replay needs a factory with no running task workflow. Stop the automatic deploy of the host before the merge.
 
 ## Spec
 
@@ -170,13 +170,14 @@ The rules for the user are in "Sync with the base branch" in `docs/PIPELINE.md`.
 - A "Request changes" review of the PR starts a PR round in the same task, branch, and PR. Reason: a fix after the review keeps the PR and the history of the task.
 - PR rounds need a GitHub App. Reason: the author of a PR cannot select "Request changes" on their own PR, so the PR must come from a bot.
 - A PR round uses the states `coding` and `reviewing`. Reason: Stop, Retry, and the labels work with no change.
-- The poller reads the PRs of each task in `pr_ready` and sends a signal. The workflow takes only the events that it waits for. The poller saves a merge or a close only after the signal arrives. Reason: a failed signal comes again on the next poll.
+- The poller reads the PRs of each task in `pr_ready` and `pr_closed` and sends a signal. The workflow takes only the events that it waits for. The poller saves a merge or a close only after the signal arrives. Reason: a failed signal comes again on the next poll.
 - The task keeps the ID of the last review that it took. Reason: GitHub gives the review IDs from one sequence, so a repeated signal starts no second round.
 - The reviews come from all PRs of the task. The merge and the close come only from the lead PR.
 
 ### Who can start a PR round
 
 - The factory takes a review and a thread comment only from a trusted author. Reason: the text goes to an agent (prompt injection). See "Who can give a task".
+- A review and a review thread comment of a Bot never count, also from an installed GitHub App. Reason: a "Request changes" review makes the factory change the code of an open PR, and only a person gives this command. A bot that reviews code (a linter, a scanner) writes many reviews, and each one would start a round.
 - A reply of the factory starts with "AI Factory:", and its author must be a Bot. Reason: each person can start a reply with this text.
 
 ### Conflict of a waiting PR
@@ -218,19 +219,19 @@ flowchart TD
 
 ### Stories
 
-- An epic and a story are tasks. The epic workflow starts each story as a child workflow. Reason: runs, logs, review, Stop, Retry, and Cancel work with no new code.
+- An epic and a story are tasks. The epic runs in the task workflow of its issue, and starts each story as a child task workflow. Reason: runs, logs, review, Stop, Retry, and Cancel work with no new code.
 - A story has no issue in the tracker. Reason: no noise in the tracker.
 - The container of a story sees the epic branch as `origin/<base>`. Reason: the container scripts and the prompts need no change.
 - `.ai-factory/` comes only from the default branch, also for a story. Reason: a story must not change the commands of the next stories.
 - Two stories with a common area do not run at the same time, and `epic.maxParallelStories` limits the parallel stories. Reason: large merge conflicts, and all stories share the limits of the model provider.
-- Only a story with open blocking findings gets a PR. The factory merges the other stories with no PR. Reason: each PR notifies the watchers and starts CI, and no person reads a story PR.
+- `epic.storyPr` selects if a story gets a PR. With `on_problem`, only a story with open blocking findings gets a PR, and the factory merges the other stories with no PR. Reason: each PR notifies the watchers and starts CI, and no person reads a story PR. With `always`, each story gets a PR, and the factory merges it.
 
 ### Epic branch
 
 - A story merges as one squash commit, and only when it contains the current tip of the epic branch. Reason: the tree of the commit is the tree that the check passed.
 - Before each new group of stories, the factory merges the default branch into the epic branch. It does not rebase. Reason: a rebase changes the commits of the merged stories.
 - If a story merged commits of the default branch, its squash commit keeps the last such commit as a second parent. Reason: else GitHub shows the same conflict again on the final PR.
-- The epic workflow has no patch. Deploy a change of it when no epic runs.
+- The epic code runs in the task workflow, so the rules of "Workflow versions and replay" apply to it: a Temporal patch for a change of the order of the activities, and the replay test with the recorded epic histories.
 
 ## Repositories and trackers
 
@@ -255,7 +256,7 @@ flowchart TD
 
 ### GitHub App access
 
-- Each repository uses a GitHub App or a fine-grained token. An App is the better choice. See "GitHub access: an App or a token" in `README.md`.
+- Each repository uses a GitHub App or a fine-grained token. An App is the better choice. See "GitHub access: an App or a token" in `docs/CONFIGURATION.md`.
 - The factory gets an installation token for one repository only. It gets a new token before the expiry. Reason: a transfer must not start with a token that expires during it.
 - A private App can be installed only on the account that owns it.
 
@@ -263,7 +264,8 @@ flowchart TD
 
 Reason: the text of an issue goes to an agent, and the agent has the model token, the project secrets, and open internet access. `SECURITY.md` gives the summary for the operator.
 
-- A trusted author is a person with `author_association` `OWNER`, `MEMBER`, or `COLLABORATOR`, or a Bot. One function decides for the issue, the comments, the reviews, and the threads.
+- A trusted author is a person with `author_association` `OWNER`, `MEMBER`, or `COLLABORATOR`. One function decides for the issue, the comments, the reviews, and the threads.
+- A Bot is also trusted for an issue and an issue comment. Reason: a GitHub App writes as a Bot only on a repository where an admin installed it. A review and a review thread comment of a Bot never count. See [Who can start a PR round](#who-can-start-a-pr-round).
 - The factory takes a labeled issue only from a trusted author. The agent gets only the comments of trusted authors.
 - `authors: any` turns off the check for a repository. Reason: an App token does not see a private organization membership. In a private repository, the check gives little protection.
 - Not protected: text that a trusted person copies from another place, and text that the agent reads in the repository or on the web.
@@ -290,7 +292,7 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 - A repository selects runners with `runsOn`. An empty `runsOn` matches no runner.
 - "No runners" is a wait state, not an error.
 - `docker kill` stops a container. Reason: a kill of the `docker` client does not stop the process in the container.
-- Each short `docker` command has a time limit (`commandSeconds`). The start of a container, the pull, and the agent run have no such limit. Reason: a `docker` command over a stalled SSH connection waited with no end and kept the runner slot.
+- Each short `docker` command has a time limit (`commandSeconds`). The start of a container, the pull, and the agent run have no such limit. Reason: a `docker` command over a stalled SSH connection can wait with no end and keep the runner slot.
 - An environment variable goes to `docker` as `--env NAME`. Reason: the value is not on the command line.
 - The SSH key is a file in a dedicated read-only folder, never an environment variable. SSH refuses an unknown host key.
 
@@ -304,7 +306,7 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 
 - A runner on a cloud VM can have a `power` section. The factory starts the VM for a run and deallocates it after a period with no run. It does not create or delete VMs. Reason: the disk keeps the images and the caches, and a deallocated VM costs only the disks.
 - The pool in memory owns the power state. The database has a copy for the dashboard.
-- Azure gives no power state for some seconds after a change. The factory reads it as `unknown` and waits. Reason: an error for it failed the start and Temporal repeated the step.
+- Azure gives no power state for some seconds after a change. The factory reads it as `unknown` and waits. Reason: an error for a missing state would fail the start of the VM, and Temporal would repeat the step.
 - With no secret, the factory logs in as a managed identity with a federated credential. Reason: in a company tenant, a user cannot add a service principal. The role can only read, start, and deallocate VMs.
 
 ### Agent images
@@ -317,7 +319,7 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 
 ### Project secrets
 
-Reason: the tools of some projects need secret files and variables in the container. The settings are in "Project secrets" in `README.md`.
+Reason: the tools of some projects need secret files and variables in the container. The settings are in "Project secrets" in `docs/CONFIGURATION.md`.
 
 - Secret values are not in `factory.yaml`, not in the target repository, and not in the database.
 - The owner of the factory grants a secret to an environment template, and a step lists the secrets that it needs. A repository cannot get more.
@@ -445,7 +447,7 @@ The factory develops its own repository. It must not weaken its own gates.
 
 ### CodeQL scan
 
-- The list of the paths that CodeQL does not scan is in the workflow file. Reason: a task cannot change `.github/workflows/`, so a task cannot hide its code from the scan.
+- The list of the paths that the code scan does not scan is in a workflow file. Reason: a task cannot change `.github/workflows/`, so a task cannot hide its code from the scan.
 
 ### Factory image in the registry
 
@@ -462,13 +464,11 @@ See `charts/ai-factory/README.md`.
 - The pod runs as a user that is not root, with a read-only root file system.
 - `factory.yaml` is a read-only `ConfigMap`. A change does not restart the pod, because the factory reloads the file itself.
 - The Temporal schema and namespace jobs are usual jobs, not Helm hooks. Reason: the hooks run in the wrong order, and an install with `--wait` waits for ever.
-- CI installs the chart in a `kind` cluster. Reason: `helm lint` does not find an install order problem.
 
 ### Releases
 
 - The application images get the tag `latest` only after a green CI run on `master`. Reason: a person commits to `master` with no PR.
 - A release adds the version tag to the images of its commit. It builds no image. Reason: the release has the same bytes that passed the tests.
-- One version covers the images and the npm package of the MCP server.
 
 ### Preflight of a factory image
 
@@ -483,7 +483,7 @@ See `charts/ai-factory/README.md`.
 
 ## Open questions
 
-The author has not decided these questions yet.
+These questions are open.
 
 ### Identity and access
 
@@ -499,11 +499,7 @@ The author has not decided these questions yet.
 
 ### Test of a configuration change
 
-The rule "read `.ai-factory/` only from the default branch" blocks a test before the merge.
-
-1. Validation before the merge: a command checks a changed `pipeline.yaml` on a developer machine and in CI.
-2. Local run: a command runs the pipeline for one issue with the local files and Docker.
-3. Manual run: a trusted person starts a task with the configuration of a branch.
+- The rule "read `.ai-factory/` only from the default branch" blocks a test before the merge. How can a person test a changed `.ai-factory/` before the merge?
 
 ### Removed label on GitHub
 
@@ -529,7 +525,7 @@ The rule "read `.ai-factory/` only from the default branch" blocks a test before
 
 ### Variables in the MCP settings of Copilot CLI
 
-- Nobody checked that Copilot CLI expands `${VAR}` in the MCP settings. If it does not, the factory must write the values in a file with the mode 600.
+- Does Copilot CLI expand `${VAR}` in the MCP settings? If not, the factory must write the values in a file with the mode 600.
 
 ### Configuration
 
@@ -540,4 +536,3 @@ The rule "read `.ai-factory/` only from the default branch" blocks a test before
 
 - The answer to the spec questions needs only the `view` access, and it can approve the spec. Must it need `approve`?
 - The Origin check covers `POST` and `DELETE`, not `PUT`. Must it cover `PUT`?
-- A review from a Bot does not start a PR round, but an issue from a Bot starts a task. Is this difference correct?

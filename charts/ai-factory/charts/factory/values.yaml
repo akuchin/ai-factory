@@ -10,7 +10,7 @@ config: ""
 existingConfigMap: ""
 
 # A Secret that you make. Its keys become environment variables: FACTORY_APP_ID, FACTORY_APP_KEY,
-# CLAUDE_CODE_OAUTH_TOKEN, COPILOT_OAUTH_TOKEN, AZURE_*, the tokenEnv variables, and the project secrets.
+# CLAUDE_CODE_OAUTH_TOKEN, COPILOT_GITHUB_TOKEN, AZURE_*, the tokenEnv variables, and the project secrets.
 existingSecret: ""
 extraEnv: []
 extraEnvFrom: []

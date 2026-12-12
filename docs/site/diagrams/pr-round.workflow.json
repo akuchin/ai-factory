@@ -9,36 +9,40 @@
     "feedback_links": false,
     "legend": {
       "entries": {
-        "external": {
-          "label": "Tracker and GitHub"
+        "security": {
+          "label": "Person decides (HITL)"
         },
         "backend": {
           "label": "Agent run in a container"
         },
-        "security": {
-          "label": "Person decides (HITL)"
-        },
         "messagebus": {
           "label": "Factory"
+        },
+        "external": {
+          "label": "GitHub"
         }
       }
     }
   },
   "lanes": [
     {
+      "id": "epic",
+      "label": "Final PR of an epic"
+    },
+    {
       "id": "person",
       "label": "Person (HITL)"
     },
     {
-      "id": "agent",
-      "label": "Agents"
+      "id": "task",
+      "label": "Task PR"
     },
     {
       "id": "gh",
       "label": "GitHub"
     }
   ],
-  "mainPath": ["req", "triage", "code", "review", "push"],
+  "mainPath": ["req", "sync", "triage", "code", "review", "push"],
   "nodes": [
     {
       "id": "req",
@@ -50,32 +54,40 @@
       "icon": "person"
     },
     {
-      "id": "triage",
-      "lane": "agent",
+      "id": "sync",
+      "lane": "task",
       "col": 1,
+      "type": "messagebus",
+      "label": "Sync",
+      "sublabel": "only with the conflict mark"
+    },
+    {
+      "id": "triage",
+      "lane": "task",
+      "col": 2,
       "type": "backend",
       "label": "Triage",
       "sublabel": "kind of each remark"
     },
     {
       "id": "spec",
-      "lane": "agent",
-      "col": 2,
+      "lane": "task",
+      "col": 3,
       "type": "backend",
       "label": "New spec",
       "sublabel": "specApproval applies"
     },
     {
       "id": "code",
-      "lane": "agent",
-      "col": 3,
+      "lane": "task",
+      "col": 4,
       "type": "backend",
       "label": "Code"
     },
     {
       "id": "review",
-      "lane": "agent",
-      "col": 4,
+      "lane": "task",
+      "col": 5,
       "type": "backend",
       "label": "Review + QA"
     },
@@ -94,42 +106,65 @@
       "type": "external",
       "label": "Push",
       "sublabel": "same PR + replies"
+    },
+    {
+      "id": "esync",
+      "lane": "epic",
+      "col": 1,
+      "type": "messagebus",
+      "label": "Sync epic branch",
+      "sublabel": "with the default branch"
+    },
+    {
+      "id": "fix",
+      "lane": "epic",
+      "col": 3,
+      "type": "backend",
+      "label": "Fix story",
+      "sublabel": "fix-<round>"
+    },
+    {
+      "id": "epr",
+      "lane": "epic",
+      "col": 5,
+      "type": "external",
+      "label": "Epic branch",
+      "sublabel": "head of the final PR"
     }
   ],
   "edges": [
     {
       "id": "e1",
       "from": "req",
-      "to": "triage",
+      "to": "sync",
       "variant": "security"
     },
     {
       "id": "e2",
+      "from": "sync",
+      "to": "triage",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e3",
       "from": "triage",
       "to": "spec",
       "label": "spec",
       "variant": "default"
     },
     {
-      "id": "e3",
+      "id": "e4",
       "from": "spec",
       "to": "code",
       "variant": "default"
     },
     {
-      "id": "e4",
+      "id": "e5",
       "from": "triage",
       "to": "code",
       "label": "code or test",
       "variant": "emphasis",
       "role": "branch"
-    },
-    {
-      "id": "e5",
-      "from": "triage",
-      "to": "reply",
-      "label": "no change",
-      "variant": "dashed"
     },
     {
       "id": "e6",
@@ -142,6 +177,47 @@
       "from": "review",
       "to": "push",
       "label": "no blockers",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e8",
+      "from": "triage",
+      "to": "reply",
+      "label": "no change",
+      "variant": "dashed"
+    },
+    {
+      "id": "e9",
+      "from": "triage",
+      "to": "push",
+      "label": "no change, base merged",
+      "variant": "dashed"
+    },
+    {
+      "id": "e10",
+      "from": "triage",
+      "to": "code",
+      "label": "no change, check failed",
+      "variant": "dashed"
+    },
+    {
+      "id": "e11",
+      "from": "req",
+      "to": "esync",
+      "label": "final PR of an epic",
+      "variant": "security"
+    },
+    {
+      "id": "e12",
+      "from": "esync",
+      "to": "fix",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e13",
+      "from": "fix",
+      "to": "epr",
+      "label": "merge",
       "variant": "emphasis"
     }
   ]

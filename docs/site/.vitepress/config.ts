@@ -3,7 +3,48 @@ import { defineConfig } from 'vitepress';
 const realTag =
   /^<\/?(ArchDiagram|HomePage|a|b|br|code|details|div|em|i|img|kbd|p|picture|source|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr)[\s/>]|^<!--/i;
 
-type Token = { type: string; content: string; children: Token[] | null };
+type Token = {
+  type: string;
+  content: string;
+  children: Token[] | null;
+  attrGet(name: string): string | null;
+  attrSet(name: string, value: string): void;
+};
+
+const docPages: Record<string, string> = {
+  'README.md': '/guide/',
+  'CONFIGURATION.md': '/reference/config',
+  'MCP.md': '/reference/mcp',
+  'USAGE.md': '/guide/usage',
+  'OTHERS.md': '/reference/others',
+  'SIMULATION.md': '/reference/simulation',
+  'PIPELINE.md': '/reference/pipeline',
+  'PROMPTS.md': '/reference/prompts',
+  'DECISIONS.md': '/reference/decisions',
+  'ARCHITECTURE.md': '/architecture/details',
+};
+
+const docLink = /^(?:\.\.\/|docs\/)?([A-Z]+\.md)(#.*)?$/;
+const repoLink = /^(?:\.\.\/)?((?:charts|infra)\/[^#]+|SECURITY\.md|LICENSE)(#.*)?$/;
+const repoBlob = 'https://github.com/akuchin/ai-factory/blob/master/';
+
+function linkDocPages(tokens: Token[]) {
+  for (const token of tokens) {
+    if (token.type === 'link_open') {
+      const href = token.attrGet('href') ?? '';
+      const doc = docLink.exec(href);
+      const file = repoLink.exec(href);
+      if (doc && docPages[doc[1]]) {
+        token.attrSet('href', docPages[doc[1]] + (doc[2] ?? ''));
+      } else if (file) {
+        token.attrSet('href', repoBlob + file[1] + (file[2] ?? ''));
+      }
+    }
+    if (token.children) {
+      linkDocPages(token.children);
+    }
+  }
+}
 
 function escapePlaceholders(tokens: Token[]) {
   for (const token of tokens) {
@@ -21,6 +62,7 @@ export default defineConfig({
     config(md) {
       md.core.ruler.push('escape_placeholders', (state) => {
         escapePlaceholders(state.tokens as Token[]);
+        linkDocPages(state.tokens as Token[]);
       });
       md.renderer.rules.paragraph_text = (tokens, idx) => `<p>${md.utils.escapeHtml(tokens[idx].content)}</p>`;
       const fence = md.renderer.rules.fence;
@@ -50,10 +92,18 @@ export default defineConfig({
     nav: [
       { text: 'Guide', link: '/guide/' },
       { text: 'Architecture', link: '/architecture/' },
-      { text: 'Reference', link: '/reference/pipeline' },
+      { text: 'Reference', link: '/reference/config' },
     ],
     sidebar: {
-      '/guide/': [{ text: 'Guide', items: [{ text: 'Get started', link: '/guide/' }] }],
+      '/guide/': [
+        {
+          text: 'Guide',
+          items: [
+            { text: 'Get started', link: '/guide/' },
+            { text: 'Use the dashboard', link: '/guide/usage' },
+          ],
+        },
+      ],
       '/architecture/': [
         {
           text: 'Architecture',
@@ -71,8 +121,11 @@ export default defineConfig({
         {
           text: 'Reference',
           items: [
-            { text: 'Factory configuration', link: '/guide/' },
+            { text: 'Factory configuration', link: '/reference/config' },
             { text: 'Pipeline configuration', link: '/reference/pipeline' },
+            { text: 'MCP server', link: '/reference/mcp' },
+            { text: 'Simulated agent', link: '/reference/simulation' },
+            { text: 'Other topics', link: '/reference/others' },
             { text: 'Prompts', link: '/reference/prompts' },
             { text: 'Decisions', link: '/reference/decisions' },
           ],

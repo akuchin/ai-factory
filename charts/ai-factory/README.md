@@ -5,7 +5,7 @@ Temporal and PostgreSQL are public charts. Each of them can be off.
 
 ## Install
 
-1. Make the `Secret` objects that you need (see "Secrets").
+1. Make the `Secret` objects that you need (see [Secrets](#secrets)).
 2. Write a values file with the text of `factory.yaml` in `factory.config`:
 
    ```yaml
@@ -61,9 +61,16 @@ The chart needs one release in one namespace: the services of PostgreSQL and Tem
 | `factory.dockerHost` | `DOCKER_HOST`, for example `ssh://user@runner`. Empty: not set. |
 | `factory.persistence.size`, `.storageClass`, `.existingClaim` | The volume `/data`. The chart keeps it on `helm uninstall`. |
 | `factory.readOnlyRootFilesystem` | Default `true`. |
+| `factory.image.repository`, `.tag`, `.pullPolicy` | The factory image. An empty `tag` is the `appVersion` of the chart. |
+| `factory.imagePullSecrets`, `mcp.imagePullSecrets` | The registry logins for private images. |
+| `factory.resources`, `.nodeSelector`, `.tolerations`, `.affinity` | The usual pod settings of the factory. `mcp.*` has the same keys. |
+| `factory.podAnnotations` | The annotations of the factory pod. |
+| `factory.terminationGracePeriodSeconds` | The time to stop the factory pod. Default `15`. |
 | `mcp.enabled`, `mcp.allowedOrigins`, `mcp.ingress` | The MCP server. |
+| `mcp.image.repository`, `.tag`, `.pullPolicy` | The MCP image. An empty `tag` is the `appVersion` of the chart. |
 | `ingress.*` | The Ingress of the dashboard (`className`, `annotations`, `hosts`, `tls`). |
 | `temporal.enabled`, `postgresql.enabled` | Each is on by default. |
+| `temporal.web.enabled` | The Temporal Web UI. On by default. It has no login: do not give it an Ingress. Open it with `kubectl port-forward`. |
 
 `factory.yaml` is a ConfigMap and the pod cannot write it. The settings page is read only: it has a "Copy" button in place of a save.
 
@@ -101,7 +108,7 @@ The files have the mode `0440`. `factory.extraEnv` and `factory.extraEnvFrom` ad
 ## External PostgreSQL and Temporal
 
 Set `postgresql.enabled: false` and `global.externalDatabase`: `host`, `port`, `user`, `database`, and `existingSecret` with `existingSecretPasswordKey`.
-Set `temporal.enabled: false` and `global.externalTemporal.address`. This Temporal must have the namespace `default`: the factory has no namespace setting.
+Set `temporal.enabled: false` and `global.externalTemporal.address`. This Temporal must have the namespace of `temporal.namespace` in `factory.config` (default `default`).
 The `global` keys are used because a subchart cannot read the values of its parent.
 
 With `temporal.enabled: true` and an external database, set the data stores of Temporal in
@@ -112,11 +119,11 @@ The databases `temporal` and `temporal_visibility` must exist.
 
 - Runners are `ssh://` hosts only.
 - The PostgreSQL chart uses the images `bitnamilegacy/postgresql` and `bitnamilegacy/os-shell`. They get no security updates. To use another image, set `postgresql.image.*` and `postgresql.volumePermissions.image.*`, or use an external database.
-- The chart does not set a Temporal namespace: it is `default` with a retention of `30d`.
+- The Temporal of the chart has only the namespace `default`, with a retention of `30d`. To use another `temporal.namespace` in `factory.config`, add it to `temporal.server.config.namespaces.namespace`.
 - The pod runs as the user 1000. The image must permit this.
 
 ## Ingress and login
 
-`ingress.enabled: true` gives the dashboard to everyone who reaches the host. Set `authProviders` in `factory.config` first: with no login, each visitor is an admin.
+`ingress.enabled: true` gives the dashboard to everyone who reaches the host. Set `authProviders` in `factory.config` first: with no `authProviders` and a `publicUrl` that is not a loopback address, the factory does not start.
 The host of `publicUrl` in `factory.config` must be the first host of `ingress.hosts`. Else the render fails.
 `mcp.ingress` has the same keys. The MCP server needs an `Authorization` header of the API token, and a reverse proxy should give TLS.

@@ -64,12 +64,19 @@ The prompt lists only the files of the run, in the order of `inputs.yaml`.
 
 - `files`: the file name and its text. A file can have a different text for a role. Then give `default` and the roles.
 - `secrets`: the line of the project secrets. The prompt has it only if the step gets secrets.
+- `mcp`: the line of the MCP servers of the step. The prompt has it only if the step has MCP servers. It can use `{{mcpList}}`.
+
+The three keys are necessary. The factory rejects another key.
 
 A text can insert a variable of the catalog, with the same rules as a template.
 
 The container agent makes the list of the files from the files that it copies to `/work/in`.
 The files that only the factory scripts use are not in the list, for example `setup.sh`.
 A file with no text in `inputs.yaml` stops the run. A test makes sure that each file of the agent has a text.
+
+## Translation prompt
+
+`translate.md` is the prompt of the translator of the [review languages](CONFIGURATION.md#review-languages). It is plain text with no front matter. The translator of the agent CLI (`apps/factory/src/translation/cli/base.ts`) reads it for each translation and adds the target language, the glossary, and the items. The template checks at the start do not examine this file, and a template variable in it stays as it is.
 
 ## Output files
 

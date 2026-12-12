@@ -1,0 +1,94 @@
+# Use the factory
+
+This document tells how to use the dashboard: the pages, the spec review, the epics, the reports, the API tokens, and the settings page. [Use](../README.md#use) in README.md gives the basic steps. The settings are in [CONFIGURATION.md](CONFIGURATION.md).
+
+## Dashboard pages
+
+The top bar has the pages **Board**, **Runners**, **Repositories**, and **Reports**. The user menu has **Settings** (only for an admin), **API tokens** (only with a login), **Temporal** (opens the Temporal UI at `temporal.uiUrl`), **Theme**, and **Sign out**. With no login, the menu has only **Settings**, **Temporal**, and **Theme**. Before the user menu, a **Docs** link opens the documentation (`docsUrl`) in a new tab. The login page has no such link.
+
+- **Board**: "Needs you" at the top shows a card for each task that waits for a person (`spec_review`, `needs_spec_change`, `epic_blocked`, `failed`, `stopped`), with its reason and the next action. A table below shows all other tasks, with filter tabs ("All", "In progress", "Done", "Cancelled"), a search, a repository menu, and pages. The search and the repository menu filter only the table. The URL keeps the tab, the repository, the search, and the page.
+- **Task page**: the sidebar shows the status, the actions that the state permits, and the runs by round, the newest first. The main column shows the problems, the PR reviews, the spec or the plan, and the pipeline. A click on a run opens it in the main column with its summary and evidence. **Open log** shows the log over the full window. The URL keeps the open run (`?run=<run ID>`). An old link with `?log=<run ID>` opens the same run.
+- **Runners**: a card for each runner of `factory.yaml`: the state (`online` or not), the power state of a runner on demand with its last start and stop, the labels, the type, the host, the time of the last contact, the busy slots of all slots, and the active runs with a link to each task. One run uses one slot.
+- **Repositories**: each repository with its checks: the token or the App key is valid, the token has access or the App is installed, the trigger label exists (for Jira: the Jira check), and `.ai-factory/pipeline.yaml` is correct. A repository with `with` repositories gets one more check. **Check again** runs the checks again. An admin can edit the repositories here: **Add repository**, **Edit**, **Duplicate**, **Remove**, **Export**, and **Import**. **Create label** makes the missing trigger label, and **Bootstrap `.ai-factory/`** opens a PR with a start `.ai-factory/` folder. See [Add a repository from the dashboard](CONFIGURATION.md#add-a-repository-from-the-dashboard).
+- **Theme**: Catppuccin, Nord, or GitHub (the default), each with a light and a dark variant. The button in the top bar changes the color mode. Before the first click, the color mode follows the system.
+
+## Review a spec
+
+- The spec has a tab for each version and two views: **Document** (the rendered spec with its diagrams) and **Changes** (the line changes from the previous version). Outside the review, the task page shows only the first lines of the spec and a button that shows the full spec.
+- Use 💬 next to a block to comment on it, or write a general comment on the whole spec. A block of a new version that changed has the mark "changed".
+- After a revision, each comment has the reply of the agent. Resolve the comment, or add a new comment to the block in the new version.
+- The spec header has a switch `EN | <codes>` for the review languages of the repository. In a language mode, the page shows the translated text blocks, agent replies, and questions. `code` and `mermaid` blocks, and the **Changes** view, stay in English. A block with no translation shows English with the mark `EN`. If the translation fails, the page shows English and an error line. The review actions stay available.
+- A comment in a language mode is translated to English before you save it. Correct the English text, then save. If the translation fails, select **Save untranslated**: the comment gets the mark "not translated", and the factory tries again at the next **Request changes**.
+
+The review languages come from `translation` in `factory.yaml`. See [Review languages](CONFIGURATION.md#review-languages).
+
+## Epics
+
+Add the label `factory` to the issue. The plan agent decides: one story gives a usual task, more stories give an epic. An epic does this:
+
+1. The plan agent splits the issue into stories. You review the plan on the epic page, as a spec. **Approve** starts the epic.
+2. The factory creates the branch `<branchPrefix>/epic-<issue>` (`factory/epic-<issue>` by default). Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
+3. The factory merges each story into the epic branch.
+   A story gets no PR of its own: GitHub shows only the epic branch and the final PR. A story with open blocking findings gets a PR to the epic branch and waits for you (`epic.storyPr`).
+4. When all stories are merged, the factory opens one PR from the epic branch to the default branch. Its description has the summary of the plan and a table of the stories. Each `with` repository with new commits gets its own final PR. You review and merge it. Use a merge commit: the history keeps the stories, and one revert removes the epic. **Request changes** starts a fix story on the epic branch.
+
+The epic page shows the progress, the cost, and two tabs:
+
+- **Plan**: a graph of story cards. A card shows the state, the cost, and the time of the story. A story that did not start shows why it waits: `after <keys>` (dependencies), `area busy: <areas> (<key>)` (a running story has a common area), or `story limit: <n> running`. Hover on a card to see its dependencies.
+- **Timeline**: a row for the epic and a row for each story. A green bar is the work of an agent, a striped bar is a wait for a person, and a gray bar is the queue. A long period with no work is a short striped column with its length.
+
+The task page of a task with more than one run, or with a wait for a person, has a **Timeline** section: the state log and a row for each role with a bar for each run.
+
+On the board, "Needs you" shows each story that waits for you as a separate card. The table groups the stories under their epic. Click the chevron to hide or show them.
+
+If a story ends with no merge, or the default branch has a conflict with the epic branch, the epic waits in **Epic blocked**. Select an action on the epic page:
+
+- **Restart**: the story starts again from the epic branch.
+- **Skip**: the story counts as done, and the dependent stories can start.
+- **Retry sync**: you fixed the conflict by hand, and the factory runs the sync again.
+- **Resolve by agent**: a sync story merges the default branch and resolves the conflict or the failed check.
+- **Replan**: the plan agent writes a new plan with your reason. The merged, running, and skipped stories do not change.
+
+See [Epics](PIPELINE.md#epics) in PIPELINE.md.
+
+If the code agent finds a blocking problem in the spec, the task waits in **Needs spec change**. Select **Change the spec** or **Continue** with an instruction. **Cancel** ends a task in each state that is not final. The branch and the PR stay.
+
+## The task branch
+
+The agent container gets no GitHub token of a repository. Only a Copilot CLI agent gets its Copilot token, which has only the permission "Copilot Requests" (see [SECURITY.md](../SECURITY.md)). The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the task branch `<branchPrefix>/<issue>` (`factory/<issue>` by default) itself.
+
+Do not push to the task branch. The factory owns it. If you push to it, the factory does not push, and the task goes to `failed`. **Retry** overwrites the branch and removes your commits. **Cancel** keeps them. The merge commits of **Update branch** on GitHub are an exception: the factory keeps them. To ask for a change, write a comment in the dashboard or a comment on the PR.
+
+## Reports page
+
+The **Reports** page shows the flow of the tasks for all repositories or for one repository. It does not count the stories of an epic: the epic is the unit.
+
+- The period has a start and an end. Each one is a date (`2026-11-01`), a date and time (`2026-11-01T09:30`), a time before now (`-14 days`, `-2 months`, `-3w`, `-12h`, `-1y`), `today` (the start of the day for the start, now for the end), `now`, or empty for now. The units are `h`, `d`, `w`, `mo`, and `y`, and their full names. "m" is not a unit. With no start, the page uses `reports.defaultFrom` of `factory.yaml`. The URL keeps the repository and the period.
+- **Lead time**: from the label on the issue (the time from GitHub) to the merge of the PR, for the PRs that merged in the period. It has two parts: from the label to `pr_ready`, and from `pr_ready` to the merge. A PR that closes with no merge is a separate count.
+- **Spec review wait**: from `spec_review` to the next state, for the waits that ended in the period. The page also shows the specs that wait now, with a link to the Board.
+- **Spec rework**: the new spec runs of the period by their cause: "Request changes", "Change the spec", a retry after a failed spec run, and the PR review triage. The first spec run, a retry after **Stop**, and the automatic Mermaid fix are not rework.
+- The times show the median and the maximum. **Slowest** lists the longest lead times of the period, with a link to each task.
+- **Trend**: the median of the two parts of the lead time in buckets of 1 day (a period up to 14 days), 7 days (up to 183 days), or 30 days.
+- **Where the time goes**: the sum of the time in each stage (queue, spec, code with review and QA, spec review, blocked, PR review) for the tasks that merged in the period. A task from before the state log has no stages.
+- **Cost**: the cost of all runs that started in the period, and the median, the maximum, and the sum of the cost of a merged PR (with the stories of an epic).
+
+## API tokens
+
+A tool that is not a browser (the [MCP server](MCP.md), a script, a remote agent) reads the API with a token. Tokens exist only when the factory has a login (`authProviders`). With no login, the API needs no token.
+
+1. Open the user menu and select **API tokens**.
+2. Select **New token**. Give a name, select the repositories, and select the lifetime. The lifetimes are `apiTokens.dayChoices` (default 7, 30, 90, or 365 days) and **Never** if `apiTokens.neverExpires` is `true`. See `apiTokens` in [Other settings in `factory.yaml`](CONFIGURATION.md#other-settings-in-factoryyaml).
+3. Copy the value (`aif_...`). The page shows it only one time.
+
+- A token is read-only, also when you are an admin. It can send only `GET` requests to `/api/`. It reads the tasks, the runs, the logs, and the flow report of its repositories, the list of its repositories, and the list of all runners. It cannot read the settings or the API tokens, and it cannot change a setting or approve a spec.
+- A token can see a repository only while your roles still give you access to it.
+- **Regenerate** gives a new value and stops the old one at once. You select the lifetime and the repositories again, so you can add a new repository to the token.
+- An expired token stays in the list until you delete it. A user can have at most `apiTokens.maxPerUser` tokens (default 10). An admin sees and can delete all tokens.
+- A token with no expiry stays valid until you or an admin delete it. To forbid new tokens with no expiry, set `apiTokens.neverExpires: false`. The existing tokens continue to work.
+- A change of `FACTORY_SESSION_KEY` stops all tokens.
+
+## Settings page
+
+An admin opens **Settings** in the menu to edit `factory.yaml` in the browser. **Check** shows the errors, the changed keys, the keys that need a restart, and the variables that are not set. **Save and apply** shows a diff and asks for a confirmation. If another person saved first, the page tells you and offers to load the new file. **Reload from file** reads the file again. See [Apply a configuration change](CONFIGURATION.md#apply-a-configuration-change) for when a change applies. The list of saved copies lets you open an old version and load it into the editor. With no login providers, each user is an admin.
+
+With `FACTORY_CONFIG_READONLY=true` (the Kubernetes chart sets it), the page cannot save: it has a **Copy** button in place of **Save and apply**, and no list of saved copies. **Check** and **Reload from file** still work.

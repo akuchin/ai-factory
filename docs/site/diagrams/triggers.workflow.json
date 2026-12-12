@@ -10,10 +10,16 @@
     "legend": {
       "entries": {
         "external": {
+          "label": "Tracker and GitHub"
+        },
+        "security": {
           "label": "Person decides (HITL)"
         },
+        "messagebus": {
+          "label": "Factory"
+        },
         "backend": {
-          "label": "Factory (automation)"
+          "label": "Agent run in a container"
         }
       }
     }
@@ -46,7 +52,7 @@
       "col": 1,
       "type": "external",
       "label": "Jira issue",
-      "sublabel": "status AI-FACTORY",
+      "sublabel": "to or out of AI-FACTORY",
       "tag": "HITL",
       "yOffset": -2
     },
@@ -55,8 +61,8 @@
       "lane": "src",
       "col": 2,
       "type": "external",
-      "label": "PR review",
-      "sublabel": "Request changes",
+      "label": "Pull request",
+      "sublabel": "review, merge, close",
       "tag": "HITL",
       "yOffset": -2
     },
@@ -64,8 +70,9 @@
       "id": "dash",
       "lane": "src",
       "col": 3,
-      "type": "external",
+      "type": "security",
       "label": "Dashboard",
+      "icon": "person",
       "sublabel": "approve, retry, cancel",
       "tag": "HITL",
       "yOffset": -2
@@ -74,7 +81,7 @@
       "id": "poller",
       "lane": "fac",
       "col": 1,
-      "type": "backend",
+      "type": "messagebus",
       "label": "Poller",
       "sublabel": "every 30 s"
     },
@@ -82,14 +89,14 @@
       "id": "api",
       "lane": "fac",
       "col": 3,
-      "type": "backend",
+      "type": "messagebus",
       "label": "HTTP API"
     },
     {
       "id": "wf",
       "lane": "fac",
       "col": 4,
-      "type": "backend",
+      "type": "messagebus",
       "label": "Task workflow",
       "sublabel": "Temporal"
     },
@@ -114,21 +121,21 @@
       "id": "e2",
       "from": "jira",
       "to": "poller",
-      "label": "new issue",
+      "label": "start or cancel",
       "variant": "emphasis"
     },
     {
       "id": "e3",
       "from": "prr",
       "to": "poller",
-      "label": "PR round",
+      "label": "PR event",
       "variant": "emphasis"
     },
     {
       "id": "e4",
       "from": "dash",
       "to": "api",
-      "variant": "emphasis"
+      "variant": "security"
     },
     {
       "id": "e5",

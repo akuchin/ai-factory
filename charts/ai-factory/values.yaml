@@ -9,7 +9,7 @@ global:
     existingSecret: ""
     existingSecretPasswordKey: password
   # Set address (host:port) to use a Temporal that you run. Also set temporal.enabled: false.
-  # This Temporal must have the namespace "default".
+  # This Temporal must have the namespace of temporal.namespace in factory.yaml (default: "default").
   externalTemporal:
     address: ""
 

@@ -24,6 +24,7 @@
     "dev:dashboard": "pnpm --filter @ai-factory/dashboard dev",
     "docs:dev": "pnpm --filter @ai-factory/docs-site dev",
     "docs:build": "pnpm --filter @ai-factory/docs-site build",
+    "docs:diagrams": "pnpm --filter @ai-factory/docs-site diagrams",
     "sim:seed": "pnpm --filter @ai-factory/factory sim:seed",
     "build": "pnpm --filter @ai-factory/dashboard build",
     "typecheck": "pnpm -r typecheck",

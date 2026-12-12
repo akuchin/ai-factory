@@ -101,12 +101,12 @@ services:
       FACTORY_DASHBOARD_DIR: /app/apps/dashboard/dist
       DOCKER_CONFIG: /docker
       FACTORY_SESSION_KEY: ${FACTORY_SESSION_KEY:-}
-      # The App "personal" of the README. Write the variables of other Apps, the tokenEnv variables of factory.yaml,
+      # The App "personal" of docs/CONFIGURATION.md. Write the variables of other Apps, the tokenEnv variables of factory.yaml,
       # and the project secrets with the source "env" in compose.override.yaml (see compose.override.example.yaml).
       FACTORY_APP_ID: ${FACTORY_APP_ID:-}
       FACTORY_APP_KEY: ${FACTORY_APP_KEY:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
-      COPILOT_OAUTH_TOKEN: ${COPILOT_OAUTH_TOKEN:-}
+      COPILOT_GITHUB_TOKEN: ${COPILOT_GITHUB_TOKEN:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY:-}

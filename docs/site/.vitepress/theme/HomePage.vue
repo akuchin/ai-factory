@@ -63,7 +63,10 @@ function nodeClass(index: number, kind: Kind) {
 // biome-ignore lint/correctness/noUnusedVariables: why: Biome does not see a use inside <pre> of the template.
 const commands = [
   'gh label create factory-dev -R <you>/<test-repo>',
+  'export MY_REPO_GITHUB_TOKEN=github_pat_...',
+  'mkdir -p config',
   'cp compose.override.example.yaml compose.override.yaml',
+  '# write config/factory.yaml (see the quick start)',
   'docker compose up -d --build --wait',
   'pnpm install',
   'pnpm sim:seed --repo <you>/<test-repo> simple',
@@ -198,7 +201,9 @@ const commands = [
             </p>
             <a :href="withBase('/guide/#quick-start-with-the-simulated-agent')">Full quick start →</a>
           </div>
-          <pre class="af-dry-code"><template v-for="c in commands" :key="c"><span class="af-prompt">$ </span>{{ c }}
+          <pre
+            class="af-dry-code"
+          ><template v-for="c in commands" :key="c"><span v-if="c.startsWith('#')" class="af-prompt">{{ c }}</span><template v-else><span class="af-prompt">$ </span>{{ c }}</template>
 </template>
 <span class="af-prompt"># then open</span> <span class="af-url">http://localhost:8080</span></pre>
         </div>

@@ -101,7 +101,7 @@ repositories:
 
 ### Repository selection
 
-The setting `withSelection` is for a task with `with` repositories. See `with` in `factory.yaml`.
+The setting `withSelection` is for a task with `with` repositories. See [A task in more than one repository](CONFIGURATION.md#a-task-in-more-than-one-repository).
 
 - `all`: each run gets all `with` repositories.
 - `spec`: the spec step and the plan step get all `with` repositories. The prompt lists them with `path`, `repo`, and a description. The description is `with[].description` in `factory.yaml`, or the GitHub description of the repository. The spec agent writes `out/repos.json`: a JSON array of `path` values, for example `["api", "web"]`. With no file, the task needs all repositories. A name that is not a `path` of a `with` repository fails the run, and the error tells the correct names. The factory stores the list with the spec version.
@@ -123,7 +123,7 @@ With `withSelection: spec`, an agent of the role `code`, `review`, `qa`, or `tri
 
 ### Open questions
 
-The spec agent writes the open questions of each spec version to `/work/out/questions.json`. Each question has 2 to 5 options and one recommended option. The spec text follows the recommended options. The dashboard shows the questions above the spec in all modes.
+The spec agent writes the open questions of each spec version to `/work/out/questions.json`: at most 10 questions. Each question has 2 to 5 options and one recommended option. The spec text follows the recommended options. The dashboard shows the questions above the spec in all modes.
 
 With `specApproval: questions`:
 
@@ -149,9 +149,9 @@ After the approval of a new spec (**Change the spec**), the fix round count star
 
 After the PR, the task waits for the merge, the close, or a review with the state **Request changes**.
 
-- A "Request changes" review of a person with the role `OWNER`, `MEMBER`, or `COLLABORATOR` starts a PR round. The factory ignores the reviews of other people.
+- A "Request changes" review of a person with the role `OWNER`, `MEMBER`, or `COLLABORATOR` starts a PR round. A review of a Bot does not start a round. The factory ignores the reviews of other people. With `authors: any` of the repository in `factory.yaml`, a review of each author starts a PR round. See `repositories[].authors` in [Other settings in `factory.yaml`](CONFIGURATION.md#other-settings-in-factoryyaml).
 - The reviews come from all PRs of the task: the lead PR and the PR of each `with` repository. For a PR in a `with` repository, the role in that repository decides. The merge and the close come only from the lead PR.
-- If the task has the conflict mark of the poller (the badge "Conflict with <base>"), the PR round starts with the sync with the base branch, before the triage. The task page shows the step `sync` with its note. The factory saves the result with the PR round, and `pr-review.json` gets the field `sync` (see [Triage of the PR review](#triage-of-the-pr-review)). With no conflict mark, the round has no sync before the triage. A PR round of a story of an epic has no sync before the triage, also with the conflict mark: the story syncs with the epic branch after its review and QA, before its merge. A PR round of the final PR of an epic always syncs the epic branch with the default branch, and then a fix story does the remarks (see "Epics" in `docs/DECISIONS.md`).
+- If the task has the conflict mark of the poller (the badge "Conflict with <base>"), the PR round starts with the sync with the base branch, before the triage. The task page shows the step `sync` with its note. The factory saves the result with the PR round, and `pr-review.json` gets the field `sync` (see [Triage of the PR review](#triage-of-the-pr-review)). With no conflict mark, the round has no sync before the triage. A PR round of a story of an epic has no sync before the triage, also with the conflict mark: the story syncs with the epic branch after its review and QA, before its merge. A PR round of the final PR of an epic always syncs the epic branch with the default branch, and then a fix story does the remarks (see [Epics](DECISIONS.md#epics) in DECISIONS.md).
 - First the step `triage` gives each remark (a review text or a thread) a kind: `code`, `test`, `spec`, or `no_change`. See [Triage of the PR review](#triage-of-the-pr-review).
 - Route `code`: the code step gets the review text, the open review threads, and their kinds. The spec does not change. Then review and QA run, with the fix rounds of `maxFixRounds`. The factory pushes to the same branch and PR.
 - Route `spec`: the spec step writes a new spec version first. The rules of `specApproval` apply. Then the code step, review, and QA run as in the route `code`.
@@ -230,7 +230,7 @@ A PR that waits in `pr_ready` can get a conflict when other PRs merge. The task 
 
 ### Epics
 
-An epic starts from the split run of a task with the label `factory` (`epic.autoSplit`). With `epic.autoSplit: false`, the repository has no epics. The step `plan` writes a plan of stories. A person always approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the default branch. See "Epics" in `docs/DECISIONS.md`.
+An epic starts from the split run of a task with the label `factory` (`epic.autoSplit`). With `epic.autoSplit: false`, the repository has no epics. The step `plan` writes a plan of stories. A person always approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the default branch. See [Epics](DECISIONS.md#epics) in DECISIONS.md.
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
@@ -251,13 +251,15 @@ An epic starts from the split run of a task with the label `factory` (`epic.auto
 
 The factory replaces these placeholders:
 
-- `{issue}`: the issue number.
+- `{issue}`: the issue number of a GitHub task, or the issue key of a Jira task, for example `PROJ-123`.
 - `{slug}`: the issue title in lowercase ASCII letters with dashes. The factory cuts the slug at a full word, at 40 characters or less.
 
 The path must obey these rules:
 
 - It is relative. It does not start with `/` and does not contain `..`.
-- It is not in `.ai-factory/` or in `.github/`. The agents must not change these folders.
+- Its first folder is not `.ai-factory` or `.github`. The factory rejects all of `.github/`, not only `.github/workflows/`.
+
+The protected folders are `.ai-factory/` and `.github/workflows/`. The agents must not change a file in them: a change gives a blocking finding of the factory.
 
 ### check
 
@@ -294,7 +296,7 @@ The code step and the QA step can write `/work/out/evidence.md`: Markdown with t
 
 The preparation makes the workspace the same in each run, so the agent does not install the tools and the dependencies itself.
 
-It runs in `/work/repo` in each run of each step (spec, code, review, QA, and triage), after the repositories are ready and before the agent starts:
+It runs in `/work/repo` in each run of each step (spec, code, review, QA, triage, and plan) and in the check-only run of the [sync with the base branch](#sync-with-the-base-branch), after the repositories are ready and before the agent starts:
 
 - The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, `FACTORY_STEP`, and `FACTORY_WITH` are set. `FACTORY_WITH` is the list of the `path` values of the `with` checkouts of the run, separated by a space, or an empty string. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, `triage`, `plan`, or `sync` (the check-only run of the [sync with the base branch](#sync-with-the-base-branch)). The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
 - The file `/work/in/with.tsv` lists the checkouts of the `with` repositories, if the task has them.
@@ -306,7 +308,7 @@ It runs in `/work/repo` in each run of each step (spec, code, review, QA, and tr
 
 ### steps
 
-The keys of `steps` are `spec`, `code`, `review`, `qa`, `triage`, and `plan`. `plan` runs only for an epic. Each step can set these keys:
+The keys of `steps` are `spec`, `code`, `review`, `qa`, `triage`, and `plan`. `plan` runs for an epic. With `epic.autoSplit: true` (the default), `plan` also runs first for each task with the label `factory` as a split check: one story keeps it a task, more stories make it an epic. See [Epics](#epics). Each step can set these keys:
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|

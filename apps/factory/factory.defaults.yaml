@@ -296,7 +296,7 @@ apiTokens:
 # The translation of specs and replies to the review languages. The simulated translator does not use level, glossary, and the limits.
 translation:
   # The review languages besides English, as two-letter lowercase codes (for example [ru, it]). A repository can replace this list. Empty: only English.
-  languages: [ru]
+  languages: []
   # The model level of the translator (docs/PIPELINE.md lists the levels).
   level: light
   # Terms that the translator keeps in English.
