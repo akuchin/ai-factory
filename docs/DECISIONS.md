@@ -404,6 +404,8 @@ The login mode comes from `authProviders`. See "Login and access" in `docs/ARCHI
 - Only the `oidc` mode has tokens. Reason: in the `none` mode the API is open on a loopback address.
 - A token keeps a copy of the roles of its owner from the last login. Reason: the factory gets no roles from the provider between two logins.
 - The database keeps only an HMAC of the value. Reason: a copy of the database gives no usable token.
+- An edit changes only the name and the repositories, with the same check as the creation, and keeps the value and the expiry. Only the owner can edit a token. Reason: a tool keeps its token when its repositories change.
+- The Origin check covers each session request that changes data: `POST`, `PUT`, `PATCH`, and `DELETE`. Reason: a web page of another site must not change data with the cookie of the user.
 
 ### MCP server
 
@@ -535,4 +537,3 @@ These questions are open.
 ### Rules to confirm
 
 - The answer to the spec questions needs only the `view` access, and it can approve the spec. Must it need `approve`?
-- The Origin check covers `POST` and `DELETE`, not `PUT`. Must it cover `PUT`?

@@ -6,7 +6,7 @@ import type { Config } from '../config';
 import type { ConfigHolder } from '../config-holder';
 import type { ApiTokenRepository, ApiTokenRow } from '../db/api-tokens';
 import { type User, can } from './access';
-import { CreateApiTokenBody, RegenerateApiTokenBody } from './bodies';
+import { CreateApiTokenBody, RegenerateApiTokenBody, UpdateApiTokenBody } from './bodies';
 import { AdminTokensQuery, IdParams } from './queries';
 import { sessionUser } from './auth';
 
@@ -148,6 +148,24 @@ export function registerApiTokenRoutes(app: FastifyInstance, deps: Deps): void {
     if (!row) return notFound(reply);
     const dto: NewApiTokenDto = { ...toDto(row), token: value };
     return dto;
+  });
+
+  app.patch('/api/tokens/:id', async (req, reply) => {
+    const user = sessionUser(req);
+    const id = idOf(req);
+    if (id === null) return notFound(reply);
+    const body = UpdateApiTokenBody.safeParse(req.body ?? {});
+    if (!body.success) return badBody(reply, body.error);
+    const checked = checkRepos(user, body.data.repos, holder.current());
+    if ('error' in checked) return reply.code(400).send({ error: checked.error });
+    const row = await tokens.update(id, owner(user), {
+      name: body.data.name,
+      repos: checked.repos,
+      userName: user.name,
+      roles: user.roles,
+    });
+    if (!row) return notFound(reply);
+    return toDto(row);
   });
 
   app.delete('/api/tokens/:id', async (req, reply) => {

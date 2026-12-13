@@ -117,6 +117,8 @@ async function registerSession(app: FastifyInstance, config: Config, publicUrl: 
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 const SESSION_COOKIE = /(?:^|;\s*)factory_session=/;
 
+const ORIGIN_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 function registerOriginHook(app: FastifyInstance, publicUrl: string, tokens: ApiTokenRepository, key: Buffer): void {
   const origin = new URL(publicUrl).origin;
   app.decorateRequest('tokenUser', null);
@@ -139,7 +141,7 @@ function registerOriginHook(app: FastifyInstance, publicUrl: string, tokens: Api
       req.tokenUser = tokenUserOf(row);
       return;
     }
-    if ((req.method === 'POST' || req.method === 'DELETE') && req.headers.origin !== origin) {
+    if (ORIGIN_METHODS.has(req.method) && req.headers.origin !== origin) {
       return reply.code(403).send({ error: 'The Origin of the request is not the public URL of the factory.' });
     }
     if (path === '/api/health' || path.startsWith('/api/auth/')) return;

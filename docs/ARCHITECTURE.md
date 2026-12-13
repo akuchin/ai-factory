@@ -685,7 +685,7 @@ Login (`oidc` mode):
 
 Checks of a request:
 
-- In the `oidc` mode, each `/api/` route except `/api/health` and `/api/auth/*` needs a session or an API token (`401`). A `POST` or `DELETE` needs an `Origin` header equal to the origin of `publicUrl` (`403`).
+- In the `oidc` mode, each `/api/` route except `/api/health` and `/api/auth/*` needs a session or an API token (`401`). A `POST`, `PUT`, `PATCH`, or `DELETE` needs an `Origin` header equal to the origin of `publicUrl` (`403`).
 - `GET /api/me` gives the mode, the user, and the rights. The dashboard hides the buttons that the rights do not permit. The server still decides.
 - `can()` in `http/access.ts` decides the rights from the roles and from `access.viewers`, `access.approvers`, and `admins`. An approver is also a viewer.
 - A task route asks `can()` about the main repository of the task. A task that the user cannot view gives `404`, as a missing task. A viewer on an approver action gets `403`, before the state and body checks. The other repositories of a task add no check.
@@ -704,6 +704,7 @@ API tokens (`oidc` mode only):
 - `can()` checks the repositories of the token before the admin check. A token has only `view`, only for a repository in its list, and only when the roles of the token give `view` with the current `factory.yaml`.
 - The table `api_tokens` keeps `HMAC-SHA256(tokenKey, value)`, a short prefix for the list, the repositories, a copy of the roles and the name of the owner, the expiry, and `last_used_at`. `tokenKey` comes from `FACTORY_SESSION_KEY` with HKDF-SHA256. Each login of the owner writes the new roles to all tokens of the owner.
 - The token routes (`/api/tokens`, `/api/admin/tokens`) need a session. In the `none` mode they give `404`.
+- An edit (`PATCH /api/tokens/:id`) changes the name and the repositories, and writes the name and the roles of the session user. It keeps the value, the expiry, and `last_used_at`.
 - A regeneration keeps the row, gives a new value, takes the lifetime, the repositories, and the roles of the session again, and resets `last_used_at`. The old value stops at once.
 
 MCP server (`apps/mcp`):

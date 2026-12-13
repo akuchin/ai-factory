@@ -1,5 +1,6 @@
 import type {
   AdminApiTokenDto,
+  ApiTokenDto,
   AnswerQuestionsRequest,
   ApiTokenListDto,
   NewApiTokenDto,
@@ -131,6 +132,8 @@ export const api = {
     request<NewApiTokenDto>('POST', '/api/tokens', body),
   regenerateApiToken: (id: string, body: { days: number | null; repos: string[] }) =>
     request<NewApiTokenDto>('POST', `/api/tokens/${id}/regenerate`, body),
+  updateApiToken: (id: string, body: { name: string; repos: string[] }) =>
+    request<ApiTokenDto>('PATCH', `/api/tokens/${id}`, body),
   deleteApiToken: (id: string) => request<OkDto>('DELETE', `/api/tokens/${id}`),
   adminApiTokens: (user: string, repo: string) =>
     request<AdminApiTokenDto[]>(

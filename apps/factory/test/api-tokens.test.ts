@@ -154,9 +154,13 @@ describe('API tokens over HTTP', () => {
     name = n;
     return (await login(app)).session;
   };
-  const withSession = (session: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) =>
-    app.inject({ method, url, payload, headers: { origin: PUBLIC }, cookies: { factory_session: session } });
-  const withToken = (value: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, headers = {}) =>
+  const withSession = (
+    session: string,
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    url: string,
+    payload?: object,
+  ) => app.inject({ method, url, payload, headers: { origin: PUBLIC }, cookies: { factory_session: session } });
+  const withToken = (value: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, headers = {}) =>
     app.inject({ method, url, headers: { authorization: `Bearer ${value}`, ...headers } });
   const make = async (session: string, body: object = {}) =>
     withSession(session, 'POST', '/api/tokens', { name: 'tool', days: 7, repos: [repo], ...body });
@@ -397,10 +401,103 @@ describe('API tokens over HTTP', () => {
     expect((await withToken(token, 'GET', '/api/tasks/1')).statusCode).toBe(200);
   });
 
+  it('AT12j: edits the name and the repositories and keeps the value and the expiry', async () => {
+    const owner = await sessionOf('u8e', ['a-view', 'b-view']);
+    const first = (await make(owner)).json() as {
+      token: string;
+      id: string;
+      prefix: string;
+    };
+    const before = { ...memory.rows.find((r) => r.id === first.id) };
+    const res = await withSession(owner, 'PATCH', `/api/tokens/${first.id}`, {
+      name: ' x ',
+      repos: ['org/b', 'org/b'],
+    });
+    expect(res.statusCode).toBe(200);
+    const dto = res.json() as Record<string, unknown>;
+    expect(dto).toMatchObject({
+      name: 'x',
+      repos: ['org/b'],
+      prefix: first.prefix,
+    });
+    expect(dto).not.toHaveProperty('token');
+    const after = memory.rows.find((r) => r.id === first.id);
+    expect(after).toMatchObject({
+      secret_hash: before.secret_hash,
+      created_at: before.created_at,
+      expires_at: before.expires_at,
+      last_used_at: before.last_used_at,
+    });
+    expect((await withToken(first.token, 'GET', '/api/tasks/2')).statusCode).toBe(200);
+    expect((await withToken(first.token, 'GET', '/api/tasks/1')).statusCode).toBe(404);
+  });
+
+  it('AT12k: refuses a bad edit and keeps the token', async () => {
+    const owner = await sessionOf('u8f', ['a-view']);
+    const first = (await make(owner)).json() as { token: string; id: string };
+    const before = JSON.stringify(memory.rows.find((r) => r.id === first.id));
+    for (const bad of [
+      { name: 'x' },
+      { name: '', repos: ['org/a'] },
+      { name: 'x', repos: [] },
+      { name: 'x', repos: ['org/none'] },
+      { name: 'x', repos: ['org/b'] },
+    ]) {
+      const res = await withSession(owner, 'PATCH', `/api/tokens/${first.id}`, bad);
+      expect(res.statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    expect(JSON.stringify(memory.rows.find((r) => r.id === first.id))).toBe(before);
+    expect((await withToken(first.token, 'GET', '/api/tasks/1')).statusCode).toBe(200);
+  });
+
+  it('AT12l: edits only the token of the session user', async () => {
+    const owner = await sessionOf('u8g', ['a-view']);
+    const other = await sessionOf('u8h', ['a-view']);
+    const admin = await sessionOf('u8i', ['factory-admins', 'a-view']);
+    const first = (await make(owner)).json() as { id: string };
+    const before = JSON.stringify(memory.rows.find((r) => r.id === first.id));
+    const body = { name: 'x', repos: ['org/a'] };
+    const unknown = '00000000-0000-4000-8000-000000000000';
+    for (const [session, id] of [
+      [other, first.id],
+      [admin, first.id],
+      [owner, 'not-a-uuid'],
+      [owner, unknown],
+    ] as const) {
+      expect((await withSession(session, 'PATCH', `/api/tokens/${id}`, body)).statusCode).toBe(404);
+    }
+    expect(JSON.stringify(memory.rows.find((r) => r.id === first.id))).toBe(before);
+  });
+
+  it('AT12m: refuses an edit with an API token', async () => {
+    const owner = await sessionOf('u8j', ['a-view']);
+    const first = (await make(owner)).json() as { token: string; id: string };
+    const before = JSON.stringify(memory.rows.find((r) => r.id === first.id));
+    const res = await withToken(first.token, 'PATCH', `/api/tokens/${first.id}`);
+    expect(res.statusCode).toBe(403);
+    expect(JSON.stringify(memory.rows.find((r) => r.id === first.id))).toBe(before);
+  });
+
+  it('AT12n: an edit writes the roles of the session user', async () => {
+    const first = await sessionOf('u8k', ['a-view', 'b-view']);
+    const id = ((await make(first)).json() as { id: string }).id;
+    const again = await sessionOf('u8k', ['a-view']);
+    expect(
+      (
+        await withSession(again, 'PATCH', `/api/tokens/${id}`, {
+          name: 'n',
+          repos: ['org/a'],
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(memory.rows.find((r) => r.id === id)?.roles).toEqual(['a-view']);
+  });
+
   it('AT17: has no token routes and ignores the header in the none mode', async () => {
     for (const url of ['/api/tokens', '/api/admin/tokens']) {
       expect((await noneApp.inject({ url })).statusCode).toBe(404);
     }
+    expect((await noneApp.inject({ method: 'PATCH', url: '/api/tokens/x', payload: {} })).statusCode).toBe(404);
     const res = await noneApp.inject({ url: '/api/tasks/live', headers: { authorization: 'Bearer aif_x' } });
     expect(res.statusCode).toBe(200);
   });

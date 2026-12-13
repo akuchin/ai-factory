@@ -8,6 +8,7 @@ import { useAsyncAction } from '../composables/useAsyncAction';
 import { useMe } from '../composables/useMe';
 import { ago } from '../format';
 import DeleteDialog from '../components/tokens/DeleteDialog.vue';
+import EditDialog from '../components/tokens/EditDialog.vue';
 import NewTokenDialog from '../components/tokens/NewTokenDialog.vue';
 import RegenerateDialog from '../components/tokens/RegenerateDialog.vue';
 import TokenValueDialog from '../components/tokens/TokenValueDialog.vue';
@@ -25,7 +26,11 @@ const userFilter = ref('');
 const repoFilter = ref('');
 const shownValue = ref<string | null>(null);
 
-type Dialog = { kind: 'new' } | { kind: 'regenerate'; token: ApiTokenDto } | { kind: 'delete'; token: ApiTokenDto };
+type Dialog =
+  | { kind: 'new' }
+  | { kind: 'edit'; token: ApiTokenDto }
+  | { kind: 'regenerate'; token: ApiTokenDto }
+  | { kind: 'delete'; token: ApiTokenDto };
 const dialog = ref<Dialog | null>(null);
 
 const refresh = () =>
@@ -110,6 +115,7 @@ const myColumns: TableColumn<ApiTokenDto>[] = [
     meta: pinnedClass,
     cell: ({ row }) =>
       h('div', { class: 'flex justify-end gap-1' }, [
+        action('Edit', 'i-lucide-pencil', () => (dialog.value = { kind: 'edit', token: row.original })),
         action('Regenerate', 'i-lucide-refresh-cw', () => (dialog.value = { kind: 'regenerate', token: row.original })),
         action('Delete', 'i-lucide-trash-2', () => (dialog.value = { kind: 'delete', token: row.original })),
       ]),
@@ -162,6 +168,15 @@ const allColumns: TableColumn<AdminApiTokenDto>[] = [
     :repos="repos"
     @close="dialog = null"
     @made="made"
+  />
+  <EditDialog
+    v-if="dialog?.kind === 'edit'"
+    :id="dialog.token.id"
+    :name="dialog.token.name"
+    :repos="dialog.token.repos"
+    :options="repos"
+    @close="dialog = null"
+    @saved="done"
   />
   <RegenerateDialog
     v-if="dialog?.kind === 'regenerate'"

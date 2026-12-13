@@ -977,6 +977,17 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         roles: ['r2'],
       });
       expect(again).toMatchObject({ prefix: 'aif_new', roles: ['r2'], repos: ['org/b'], last_used_at: null });
+      const edited = await tokens().update(id, owner, {
+        name: 'edited',
+        repos: ['org/c'],
+        userName: 'E',
+        roles: ['r3'],
+      });
+      expect(edited).toMatchObject({ name: 'edited', repos: ['org/c'], roles: ['r3'], prefix: 'aif_new' });
+      expect(edited?.secret_hash).toBe(again?.secret_hash);
+      expect(edited?.expires_at).toEqual(again?.expires_at);
+      const stranger = { providerId: 'kc', sub: 'other' };
+      expect(await tokens().update(id, stranger, { name: 'x', repos: [], userName: 'x', roles: [] })).toBeNull();
       const never = await tokens().regenerate(id, owner, {
         prefix: 'aif_nev',
         secretHash: 'hash-nev',

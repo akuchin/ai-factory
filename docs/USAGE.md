@@ -82,7 +82,8 @@ A tool that is not a browser (the [MCP server](MCP.md), a script, a remote agent
 
 - A token is read-only, also when you are an admin. It can send only `GET` requests to `/api/`. It reads the tasks, the runs, the logs, and the flow report of its repositories, the list of its repositories, and the list of all runners. It cannot read the settings or the API tokens, and it cannot change a setting or approve a spec.
 - A token can see a repository only while your roles still give you access to it.
-- **Regenerate** gives a new value and stops the old one at once. You select the lifetime and the repositories again, so you can add a new repository to the token.
+- **Edit** changes the name and the repositories of a token. The value and the expiry stay the same, so the tools continue to work. You can edit only your own tokens.
+- **Regenerate** gives a new value and stops the old one at once. You select the lifetime and the repositories again.
 - An expired token stays in the list until you delete it. A user can have at most `apiTokens.maxPerUser` tokens (default 10). An admin sees and can delete all tokens.
 - A token with no expiry stays valid until you or an admin delete it. To forbid new tokens with no expiry, set `apiTokens.neverExpires: false`. The existing tokens continue to work.
 - A change of `FACTORY_SESSION_KEY` stops all tokens.

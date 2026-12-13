@@ -83,10 +83,14 @@ export const RepositoryImportBody = z.object({ text: z.string().max(1_000_000) }
 
 const ApiTokenRepos = z.array(z.string().min(1)).min(1).max(200);
 
+const ApiTokenName = z.string().trim().min(1).max(100);
+
 export const CreateApiTokenBody = z.object({
-  name: z.string().trim().min(1).max(100),
+  name: ApiTokenName,
   days: z.number().int().nullable(),
   repos: ApiTokenRepos,
 });
+
+export const UpdateApiTokenBody = z.object({ name: ApiTokenName, repos: ApiTokenRepos });
 
 export const RegenerateApiTokenBody = z.object({ days: z.number().int().nullable(), repos: ApiTokenRepos });

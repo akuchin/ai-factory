@@ -1,5 +1,12 @@
 import { type RepositoryDto, type RunDto, type RunnerDto, type SpecVersionDto, ZERO_USAGE } from '@ai-factory/shared';
-import type { ApiTokenRepository, ApiTokenRow, NewApiToken, Owner, Regenerated } from '../../src/db/api-tokens';
+import type {
+  ApiTokenChange,
+  ApiTokenRepository,
+  ApiTokenRow,
+  NewApiToken,
+  Owner,
+  Regenerated,
+} from '../../src/db/api-tokens';
 import type { StoredComment } from '../../src/db/comments';
 import type { Store } from '../../src/db/store';
 import type { Task } from '../../src/domain/task';
@@ -77,6 +84,13 @@ export class MemoryApiTokens implements Pick<ApiTokenRepository, keyof ApiTokenR
       user_name: r.userName,
       roles: r.roles,
     });
+    return row;
+  }
+
+  async update(id: string, owner: Owner, c: ApiTokenChange) {
+    const row = this.rows.find((x) => x.id === id && x.provider_id === owner.providerId && x.sub === owner.sub);
+    if (!row) return null;
+    Object.assign(row, { name: c.name, repos: c.repos, user_name: c.userName, roles: c.roles });
     return row;
   }
 
