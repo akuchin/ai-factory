@@ -77,10 +77,25 @@ function build(): SettingsSchemaDto {
     asMap(asMap(properties.environments)?.additionalProperties) ?? {},
     asMap(itemDefaults.environment),
   );
+  const smtp = layer(
+    asMap(asMap(asMap(asMap(asMap(properties.notifications)?.properties)?.email)?.properties)?.smtp) ?? {},
+    asMap(itemDefaults.smtp),
+  );
   const power = layer(asMap(asMap(itemOf('runners').properties)?.power) ?? {}, asMap(itemDefaults.power));
 
   const file = layer(raw, defaults);
   const fileProperties = asMap(file.properties) ?? {};
+  const notifications = asMap(fileProperties.notifications);
+  const email = asMap(asMap(notifications?.properties)?.email);
+  if (notifications && email) {
+    fileProperties.notifications = {
+      ...notifications,
+      properties: {
+        ...asMap(notifications.properties),
+        email: { ...email, properties: { ...asMap(email.properties), smtp } },
+      },
+    };
+  }
   const itemProperties: Record<string, Json> = {
     repositories: { ...asMap(fileProperties.repositories), items: repository },
     runners: { ...asMap(fileProperties.runners), items: runner },
@@ -102,6 +117,7 @@ function build(): SettingsSchemaDto {
         runner: withoutRequired(runner),
         authProvider: withoutRequired(authProvider),
         power: withoutRequired(power),
+        smtp: withoutRequired(smtp),
       },
       additionalProperties: false,
     },

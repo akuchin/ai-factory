@@ -55,6 +55,19 @@ describe('settings JSON schema', () => {
     expect(Object.keys(items)).toContain('runsOn');
   });
 
+  it('layers the mail server with its defaults', () => {
+    type Node = { required?: string[]; properties?: Record<string, Node & { default?: unknown }> };
+    const root = file.properties as Record<string, Node>;
+    const smtp = root.notifications!.properties!.email!.properties!.smtp!;
+    expect(smtp.required).toEqual(['host']);
+    expect(smtp.properties!.port).toBeDefined();
+    const fromDefaults = root.defaults!.properties!.smtp!;
+    expect(fromDefaults).toBeDefined();
+    expect(fromDefaults.required).toBeUndefined();
+    const text = `${MINIMAL}notifications:\n  email:\n    from: f@example.com\n    smtp: { host: smtp.test }\ndefaults:\n  smtp: { port: 25 }\n`;
+    expect(check(validateFile, text).errors).toEqual([]);
+  });
+
   it('keeps the result', () => {
     expect(settingsJsonSchema()).toBe(settingsJsonSchema());
   });

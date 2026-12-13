@@ -8,6 +8,7 @@ vi.mock('../src/views/RunnersView.vue', () => ({ default: {} }));
 vi.mock('../src/views/RepositoriesView.vue', () => ({ default: {} }));
 vi.mock('../src/views/LoginView.vue', () => ({ default: {} }));
 vi.mock('../src/views/ReportsView.vue', () => ({ default: {} }));
+vi.mock('../src/views/ProfileView.vue', () => ({ default: {} }));
 vi.mock('../src/views/SettingsView.vue', () => ({ default: {} }));
 
 describe('router', () => {
@@ -23,6 +24,13 @@ describe('router', () => {
     router.push('/runners');
     await router.isReady();
     expect(router.currentRoute.value.meta.public).toBeUndefined();
+  });
+
+  it('has /profile with the title', async () => {
+    const router = createAppRouter(createMemoryHistory());
+    router.push('/profile');
+    await router.isReady();
+    expect(router.currentRoute.value.meta.title).toBe('Profile');
   });
 
   it('has /settings with the title and no public meta', async () => {

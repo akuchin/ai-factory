@@ -30,7 +30,7 @@ const items = computed<DropdownMenuItem[][]>(() => {
       { type: 'label', label: user.value.name, description: user.value.email ?? undefined, icon: 'i-lucide-user' },
     ]);
   }
-  const links: DropdownMenuItem[] = [];
+  const links: DropdownMenuItem[] = [{ label: 'Profile', icon: 'i-lucide-bell', to: '/profile' }];
   if (isAdmin(props.me)) links.push({ label: 'Settings', icon: 'i-lucide-settings', to: '/settings' });
   if (usesApiTokens(props.me)) links.push({ label: 'API tokens', icon: 'i-lucide-key-round', to: '/tokens' });
   if (props.temporalUi) {

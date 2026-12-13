@@ -39,7 +39,7 @@ import { goToLogin } from './auth';
 import type { EpicAction } from './epic';
 import { settingsStatus, type SettingsWrite } from './settings';
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const send = method !== 'GET';
   const res = await fetch(path, {
     method,

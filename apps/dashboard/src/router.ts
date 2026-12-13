@@ -26,6 +26,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
         meta: { title: 'API tokens' },
         beforeEnter: async () => ((await api.me()).mode === 'oidc' ? true : '/'),
       },
+      { path: '/profile', component: () => import('./views/ProfileView.vue'), meta: { title: 'Profile' } },
       { path: '/settings', component: () => import('./views/SettingsView.vue'), meta: { title: 'Settings' } },
     ],
   });

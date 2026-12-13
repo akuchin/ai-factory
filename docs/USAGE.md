@@ -4,7 +4,7 @@ This document tells how to use the dashboard: the pages, the spec review, the ep
 
 ## Dashboard pages
 
-The top bar has the pages **Board**, **Runners**, **Repositories**, and **Reports**. The user menu has **Settings** (only for an admin), **API tokens** (only with a login), **Temporal** (opens the Temporal UI at `temporal.uiUrl`), **Theme**, and **Sign out**. With no login, the menu has only **Settings**, **Temporal**, and **Theme**. Before the user menu, a **Docs** link opens the documentation (`docsUrl`) in a new tab. The login page has no such link.
+The top bar has the pages **Board**, **Runners**, **Repositories**, and **Reports**. The user menu has **Profile**, **Settings** (only for an admin), **API tokens** (only with a login), **Temporal** (opens the Temporal UI at `temporal.uiUrl`), **Theme**, and **Sign out**. With no login, the menu has only **Profile**, **Settings**, **Temporal**, and **Theme**. Before the user menu, a **Docs** link opens the documentation (`docsUrl`) in a new tab. The login page has no such link.
 
 - **Board**: "Needs you" at the top shows a card for each task that waits for a person (`spec_review`, `needs_spec_change`, `epic_blocked`, `failed`, `stopped`), with its reason and the next action. A table below shows all other tasks, with filter tabs ("All", "In progress", "Done", "Cancelled"), a search, a repository menu, and pages. The search and the repository menu filter only the table. The URL keeps the tab, the repository, the search, and the page.
 - **Task page**: the sidebar shows the status, the actions that the state permits, and the runs by round, the newest first. The main column shows the problems, the PR reviews, the spec or the plan, and the pipeline. A click on a run opens it in the main column with its summary and evidence. **Open log** shows the log over the full window. The URL keeps the open run (`?run=<run ID>`). An old link with `?log=<run ID>` opens the same run.
@@ -86,6 +86,25 @@ A tool that is not a browser (the [MCP server](MCP.md), a script, a remote agent
 - An expired token stays in the list until you delete it. A user can have at most `apiTokens.maxPerUser` tokens (default 10). An admin sees and can delete all tokens.
 - A token with no expiry stays valid until you or an admin delete it. To forbid new tokens with no expiry, set `apiTokens.neverExpires: false`. The existing tokens continue to work.
 - A change of `FACTORY_SESSION_KEY` stops all tokens.
+
+## Email notifications
+
+The factory can send an email when a task needs a person. An admin turns this on with `notifications.email` (see [Email notifications](CONFIGURATION.md#email-notifications)). Each user chooses the repositories.
+
+**Profile page.** Open **Profile** in the user menu.
+
+- The email address field shows your saved address. If you saved none, it shows the `email` of your login. The factory sends email only to a saved address, so select **Save**.
+- Each repository that you can view has a switch "Send email notifications".
+- **Save** stores the address and the switches in one request.
+- When email is off in `factory.yaml`, the page shows a notice. You can still save the profile.
+- With no login, all users share one profile.
+
+**Bell.** The task page has a bell next to the title. The tooltip is "Email notifications for owner/repo".
+
+- A ringing bell: you get emails for the repository of the task. A crossed bell: you do not.
+- A click subscribes or unsubscribes.
+- With no saved address, a click opens the Profile page.
+- When email is off in `factory.yaml`, the bell is disabled, and the tooltip tells why.
 
 ## Settings page
 

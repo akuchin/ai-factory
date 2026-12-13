@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { ProfileDto } from '@ai-factory/shared';
+import { useToast } from '@nuxt/ui/composables';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -19,7 +21,8 @@ import { canApprove } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
-import { cost, taskWorkMs } from '../format';
+import { cost, errorText, taskWorkMs } from '../format';
+import { bellState, getProfile, toggleBell } from '../profile';
 import StateBadge from '../components/StateBadge.vue';
 import AgentIcon from '../components/AgentIcon.vue';
 import AttentionBlock from '../components/AttentionBlock.vue';
@@ -88,6 +91,28 @@ async function toggleRun(id: string) {
     runInHistory = true;
   }
   window.scrollTo({ top: 0 });
+}
+
+const toast = useToast();
+const profile = ref<ProfileDto | null>(null);
+const bell = computed(() => (task.value && profile.value ? bellState(profile.value, task.value.repo) : null));
+getProfile().then(
+  (p) => {
+    profile.value = p;
+  },
+  () => {
+    profile.value = null;
+  },
+);
+async function clickBell() {
+  if (!task.value || !profile.value) return;
+  try {
+    const result = await toggleBell(profile.value, task.value.repo);
+    if (result && 'navigate' in result) await router.push(result.navigate);
+    else if (result) profile.value = result;
+  } catch (e) {
+    toast.add({ title: 'Email notifications failed', description: errorText(e), color: 'error' });
+  }
 }
 
 const refresh = () =>
@@ -171,7 +196,20 @@ const wallMs = computed(() => {
           :label="`Conflict with ${task.prConflictBase}`"
         />
       </div>
-      <h1 class="text-xl font-semibold text-highlighted">{{ task.title }}</h1>
+      <div class="flex items-center gap-2">
+        <h1 class="text-xl font-semibold text-highlighted">{{ task.title }}</h1>
+        <UTooltip v-if="bell" :text="bell.tooltip">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            :icon="bell.subscribed ? 'i-lucide-bell-ring' : 'i-lucide-bell-off'"
+            :aria-label="bell.tooltip"
+            :disabled="bell.disabled"
+            @click="clickBell"
+          />
+        </UTooltip>
+      </div>
       <p v-if="task.story" class="mt-0.5 text-muted">
         Story <code>{{ task.story.key }}</code> of epic
         <RouterLink :to="`/tasks/${task.story.epicTaskId}#epic`" class="text-primary hover:underline">{{
