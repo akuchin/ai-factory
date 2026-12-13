@@ -30,6 +30,13 @@ export interface NewApiToken extends Owner {
   days: number | null;
 }
 
+export interface ApiTokenChange {
+  name: string;
+  repos: string[];
+  userName: string;
+  roles: string[];
+}
+
 export interface Regenerated {
   prefix: string;
   secretHash: string;
@@ -94,6 +101,16 @@ export class ApiTokenRepository {
        where id = $1 and provider_id = $2 and sub = $3
        returning ${COLUMNS}`,
       [id, owner.providerId, owner.sub, r.prefix, r.secretHash, r.days, r.userName, JSON.stringify(r.roles), r.repos],
+    );
+    return rows[0] ?? null;
+  }
+
+  async update(id: string, owner: Owner, c: ApiTokenChange): Promise<ApiTokenRow | null> {
+    const { rows } = await this.pool.query<ApiTokenRow>(
+      `update api_tokens set name = $4, repos = $5, user_name = $6, roles = $7::jsonb
+       where id = $1 and provider_id = $2 and sub = $3
+       returning ${COLUMNS}`,
+      [id, owner.providerId, owner.sub, c.name, c.repos, c.userName, JSON.stringify(c.roles)],
     );
     return rows[0] ?? null;
   }

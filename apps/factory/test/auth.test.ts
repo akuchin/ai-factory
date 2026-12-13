@@ -336,6 +336,23 @@ describe('auth', () => {
     expect((await post(origin, session)).statusCode).toBe(200);
   });
 
+  it('checks the Origin of PUT and PATCH', async () => {
+    const app = await oidcApp();
+    const { session } = await login(app);
+    for (const method of ['PUT', 'PATCH'] as const) {
+      const send = (headers: Record<string, string>) =>
+        app.inject({
+          method,
+          url: '/api/nothing',
+          headers,
+          cookies: { factory_session: session },
+        });
+      expect((await send({ origin: 'http://evil.test' })).statusCode).toBe(403);
+      expect((await send({})).statusCode).toBe(403);
+      expect((await send(origin)).statusCode).not.toBe(403);
+    }
+  });
+
   it('gives the session user to requestUser (R19)', async () => {
     const app = await oidcApp();
     app.get('/api/probe', async (req) => requestUser(req));
