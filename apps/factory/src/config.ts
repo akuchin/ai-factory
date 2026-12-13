@@ -199,6 +199,33 @@ const AgentSettings = z
   })
   .strict();
 
+const SmtpSchema = z
+  .object({
+    host: z.string().min(1).describe('The host name of the SMTP server.'),
+    port: z.number().int().min(1).max(65535).describe('The port of the SMTP server.'),
+    secure: z.boolean().describe('true: TLS from the start of the connection (usually port 465).'),
+    userEnv: EnvName.optional().describe('The environment variable with the SMTP user. Set it with passwordEnv.'),
+    passwordEnv: EnvName.optional().describe('The environment variable with the SMTP password. Set it with userEnv.'),
+  })
+  .strict()
+  .refine((s) => (s.userEnv === undefined) === (s.passwordEnv === undefined), {
+    message: 'set userEnv and passwordEnv together, or none of them',
+    path: ['userEnv'],
+  });
+
+const NotificationsSchema = z
+  .object({
+    email: z
+      .object({
+        from: z.string().min(1).describe('The sender address of the emails.'),
+        smtp: SmtpSchema,
+      })
+      .strict()
+      .optional()
+      .describe('The email notifications. No block: no email.'),
+  })
+  .strict();
+
 export const FileSchema = z.object({
   publicUrl: z.string().url().describe('The address that the browser uses.'),
   docsUrl: z
@@ -208,6 +235,7 @@ export const FileSchema = z.object({
     .nullable()
     .describe('The address of the documentation that the dashboard header links to. null hides the link.'),
   authProviders: z.array(AuthProvider).describe('The login providers (OIDC). No provider: no login.'),
+  notifications: NotificationsSchema.optional().describe('The notifications to the users.'),
   admins: Roles.describe('The roles with all rights on all repositories.'),
   gitAuthor: GitAuthor.describe('The Git author of the commits of the agents.'),
   pollIntervalSeconds: z.number().int().min(5).describe('The time between two reads of the trackers, in seconds.'),
@@ -377,6 +405,7 @@ export const ItemDefaults = z
     environment: z.record(z.string(), z.unknown()),
     runner: z.record(z.string(), z.unknown()),
     authProvider: z.record(z.string(), z.unknown()),
+    smtp: z.record(z.string(), z.unknown()),
     power: z.record(z.string(), z.unknown()),
   })
   .strict();
@@ -464,6 +493,12 @@ function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigEr
     return asMap(repo) ? { ...asMap(repo), pipelineLimits: mergeLayers(rest.pipelineLimits, own) } : repo;
   });
   const authProviders = asList(rest.authProviders)?.map((p) => mergeLayers(d.data.authProvider, p));
+  const notifications = asMap(rest.notifications);
+  const email = asMap(notifications?.email);
+  const withSmtp =
+    notifications && email
+      ? { notifications: { ...notifications, email: { ...email, smtp: mergeLayers(d.data.smtp, email.smtp) } } }
+      : {};
   const environments = asMap(rest.environments);
   const runners = asList(rest.runners)?.map((r) => {
     const runner = asMap(mergeLayers(d.data.runner, r));
@@ -482,6 +517,7 @@ function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigEr
         : {}),
       ...(runners ? { runners } : {}),
       ...(authProviders ? { authProviders } : {}),
+      ...withSmtp,
     },
   };
 }

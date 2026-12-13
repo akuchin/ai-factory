@@ -405,6 +405,15 @@ The login mode comes from `authProviders`. See "Login and access" in `docs/ARCHI
 - A token keeps a copy of the roles of its owner from the last login. Reason: the factory gets no roles from the provider between two logins.
 - The database keeps only an HMAC of the value. Reason: a copy of the database gives no usable token.
 
+### Email notifications
+
+- The factory owns the profiles and the subscriptions. A user changes only their own profile, and only with a browser login. Reason: an API token is read-only.
+- A profile keeps a copy of the roles from the last login. Reason: the factory gets no roles from the provider between two logins. The access check before each email uses this copy.
+- An email goes when the attention reason of a task changes to a new reason that needs a person. The database keeps the last handled reason of each task, and one atomic statement records a new reason before the send. Reason: a restart or a second factory process must not send the same email again. A failed send is not repeated.
+- The first start records the current reasons and sends no email. Reason: the factory must not send an email for each old task after an update.
+- The notifier runs in the factory process after the change events of the database, not in the workflow. Reason: a replay of a workflow must not send email.
+- The factory does not verify the email address. Reason: a confirmation email needs a second flow, and the email has only text about a task that the user can already view.
+
 ### MCP server
 
 - `apps/mcp` is a separate application that calls the read API with the token of the user. Reason: the factory keeps all access checks, and the server cannot give more than the token.

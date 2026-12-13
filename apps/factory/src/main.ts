@@ -26,6 +26,8 @@ import { SimulatedPullRequestSource } from './github/simulated-pr';
 import { liveTranslator } from './translation/select';
 import type { Translator } from './translation/types';
 import { startHttpServer } from './http/server';
+import { SmtpMailSender } from './notifications/mail-sender';
+import { Notifier } from './notifications/notifier';
 import { RepositoryEditor } from './settings/repository-editor';
 import { SettingsService } from './settings/service';
 import { PromptService } from './prompts/service';
@@ -173,6 +175,9 @@ async function main() {
     bootstrap: new RepositoryBootstrap(codeHost),
   });
 
+  const notifier = new Notifier({ holder, store, sender: new SmtpMailSender(holder, process.env) });
+  await notifier.start(http.changes);
+
   const stopListeners = startListeners({ holder, store, checker, tokens, pool, redactor, runners });
   checker.start();
   poller.start();
@@ -188,6 +193,7 @@ async function main() {
   log('main', 'Stopping.');
   stopListeners();
   stopWatch();
+  await notifier.stop();
   poller.stop();
   checker.stop();
   await http.close();

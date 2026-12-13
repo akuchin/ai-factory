@@ -6,6 +6,7 @@ import { type JWTPayload, createLocalJWKSet, errors as joseErrors, jwtVerify } f
 import * as oidc from 'openid-client';
 import type { MeDto } from '@ai-factory/shared';
 import type { ApiTokenRepository } from '../db/api-tokens';
+import type { ProfileRepository } from '../db/profiles';
 import { type Config, configFilePath } from '../config';
 import type { ConfigHolder } from '../config-holder';
 import { errorMessage } from '../util';
@@ -48,6 +49,11 @@ export function requestUser(req: FastifyRequest): User {
 export function sessionUser(req: FastifyRequest): User {
   if (req.tokenUser) throw Object.assign(new Error('Log in to manage API tokens.'), { statusCode: 401 });
   return requestUser(req);
+}
+
+interface OwnerStores {
+  tokens: ApiTokenRepository;
+  profiles: ProfileRepository;
 }
 
 type Providers = Config['authProviders'];
@@ -243,7 +249,7 @@ function pickClaim(sources: unknown[], key: string): string | null {
 
 async function startSession(
   app: FastifyInstance,
-  tokens: ApiTokenRepository,
+  owners: OwnerStores,
   req: FastifyRequest,
   provider: Provider,
   sub: string,
@@ -261,11 +267,13 @@ async function startSession(
     req.session.delete();
     return 'The user has too many roles for the session cookie.';
   }
-  await tokens.updateOwner({ providerId: user.providerId, sub: user.sub }, user.name, user.roles);
+  const owner = { providerId: user.providerId, sub: user.sub };
+  await owners.tokens.updateOwner(owner, user.name, user.roles);
+  await owners.profiles.updateOwner(owner, user.name, user.roles);
   return null;
 }
 
-function registerCallback(app: FastifyInstance, tokens: ApiTokenRepository, targets: Targets, publicUrl: string): void {
+function registerCallback(app: FastifyInstance, owners: OwnerStores, targets: Targets, publicUrl: string): void {
   app.get('/api/auth/callback/:id', async (req, reply) => {
     const params = ProviderParams.safeParse(req.params);
     if (!params.success) return badBody(reply, params.error);
@@ -307,7 +315,7 @@ function registerCallback(app: FastifyInstance, tokens: ApiTokenRepository, targ
         return reply.code(502).send({ error: `The provider did not give the user information: ${errorMessage(err)}` });
       }
     }
-    const tooBig = await startSession(app, tokens, req, target.provider, idClaims.sub, [idClaims, userinfo]);
+    const tooBig = await startSession(app, owners, req, target.provider, idClaims.sub, [idClaims, userinfo]);
     if (tooBig) return reply.code(400).send({ error: tooBig });
     return reply.redirect(login.returnTo);
   });
@@ -351,7 +359,7 @@ async function checkIdToken(
   return payload;
 }
 
-function registerToken(app: FastifyInstance, tokens: ApiTokenRepository, targets: Targets): void {
+function registerToken(app: FastifyInstance, owners: OwnerStores, targets: Targets): void {
   app.post('/api/auth/token/:id', async (req, reply) => {
     const params = ProviderParams.safeParse(req.params);
     if (!params.success) return badBody(reply, params.error);
@@ -370,7 +378,7 @@ function registerToken(app: FastifyInstance, tokens: ApiTokenRepository, targets
       const reason = err instanceof joseErrors.JOSEError ? tokenFailure(err) : errorMessage(err);
       return reply.code(400).send({ error: reason });
     }
-    const tooBig = await startSession(app, tokens, req, target.provider, claims.sub as string, [claims]);
+    const tooBig = await startSession(app, owners, req, target.provider, claims.sub as string, [claims]);
     if (tooBig) return reply.code(400).send({ error: tooBig });
     return { returnTo: login.returnTo };
   });
@@ -404,8 +412,9 @@ function registerMe(app: FastifyInstance, holder: ConfigHolder, mode: 'oidc'): v
 export async function setupAuth(
   app: FastifyInstance,
   holder: ConfigHolder,
-  tokens: ApiTokenRepository,
+  owners: OwnerStores,
 ): Promise<Buffer | null> {
+  const { tokens } = owners;
   const config = holder.current();
   const providers = config.authProviders ?? [];
   const mode = authMode({ authProviders: providers });
@@ -431,8 +440,8 @@ export async function setupAuth(
   const key = tokenKey(config.sessionKey ?? '');
   registerOriginHook(app, publicUrl, tokens, key);
   registerLogin(app, targets, publicUrl);
-  registerCallback(app, tokens, targets, publicUrl);
-  registerToken(app, tokens, targets);
+  registerCallback(app, owners, targets, publicUrl);
+  registerToken(app, owners, targets);
   registerLogout(app);
   registerMe(app, holder, mode);
   return key;

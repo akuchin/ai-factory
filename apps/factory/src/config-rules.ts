@@ -323,6 +323,11 @@ export function processSettings(
   };
 }
 
+function smtpEnvNames(data: FileConfig): string[] {
+  const smtp = data.notifications?.email?.smtp;
+  return smtp?.userEnv && smtp.passwordEnv ? [smtp.userEnv, smtp.passwordEnv] : [];
+}
+
 export function secretEnvNames(data: FileConfig, repositories: RepoConfig[], sessionKey: string | null): string[] {
   return [
     ...new Set([
@@ -334,6 +339,7 @@ export function secretEnvNames(data: FileConfig, repositories: RepoConfig[], ses
       ...data.copilot.credentialEnv,
       ...data.opencode.credentialEnv,
       ...data.authProviders.flatMap((p) => (p.flow === 'code' ? [p.clientSecretEnv] : [])),
+      ...smtpEnvNames(data),
       ...(sessionKey === null ? [] : ['FACTORY_SESSION_KEY']),
       ...Object.values(data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
       ...(data.runners.some((r) => r.power?.provider === 'azure-vm') ? AZURE_ENV : []),

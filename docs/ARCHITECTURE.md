@@ -98,6 +98,7 @@ flowchart TB
         settings["SettingsService<br/>settings/service.ts"]
         checker["RepoChecker<br/>repo-checker.ts"]
         translate["Translation<br/>translation/"]
+        notifier["Notifier<br/>notifications/"]
     end
 
     main --> poller
@@ -131,6 +132,9 @@ flowchart TB
     checker --> tracker
     checker --> gh
     main --> checker
+    main --> notifier
+    notifier --> store
+    notifier -- "tasks events" --> http
 ```
 
 Each part reads the configuration from `ConfigHolder`. The diagram does not show these arrows.
@@ -141,6 +145,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | `Poller` | Runs each `pollIntervalSeconds`. For each repository, it reads the triggered issues from GitHub or Jira through the tracker, and syncs the label presence of the tasks. It refuses an issue of an untrusted author, and an issue with no task tag for the commit message pattern (in the title on GitHub, in the key on Jira). It creates a task and starts one `taskWorkflow` for each new issue. It sends `cancel` when a person moves a Jira issue out of the trigger status before the task has a PR. It follows the PRs of the tasks in `pr_ready` and `pr_closed`: it sends `prEvent` (merge, close, reopen, new reviews of trusted authors) and `resolveConflict` for a PR with a conflict. |
 | `Tracker` | The source of the tasks. `RepoTracker` (`tracker/by-repo.ts`) sends each call to `JiraTracker` (`jira/tracker.ts`) for a repository with a `jira` block, else to `GitHubTracker`. |
 | `CodeHost` | The PRs, the reviews, the branches, and the files on GitHub. |
+| `Notifier` | `notifications/notifier.ts`. Runs one time at the start and after each `tasks` change event of the `ChangeHub`, one check at a time (an event during a check causes one more check). For each task in an attention state, or with a recorded reason, it calls `taskAttention` and records the reason with `claimReason` (one atomic statement). When the record changes to a reason that needs a person (not `stopped`) and `notifications.email` is set, it sends one plain-text email to each subscriber of the repository who has an address and can still view it (`can()` with the copy of the roles). The first start only records. A `MailSender` (`SmtpMailSender`, `nodemailer`) sends the mail. A failed send goes to the log and is not repeated. The workflow does not send email. |
 | `RepoChecker` | `repo-checker.ts`. Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A call during a running check gets that check. |
 | HTTP server | `http/server.ts` sets up Fastify and the login hooks. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
 | Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow. The comment commands keep the rules of the spec comments. A failure has a kind (conflict, bad input, forbidden), and the route maps it to an HTTP status. |
@@ -154,7 +159,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | `RunnerPool` | Gives each run a free slot on a runner. The slot count stays in memory. |
 | `GitMirror` | Keeps the mirrors. It fetches, makes bundles, imports bundles, and pushes. |
 | `Store` | A facade (`db/store.ts`). It forwards each method to one repository. |
-| Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `reports.ts`, `api-tokens.ts`. Each has its SQL and its row mappers. `cost.ts` has the SQL of the total cost of a task with its stories. |
+| Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `reports.ts`, `api-tokens.ts`, `profiles.ts`, `task-notifications.ts`. Each has its SQL and its row mappers. `cost.ts` has the SQL of the total cost of a task with its stories. |
 | `Changes` | `db/changes.ts`. The only code that calls `pg_notify`. It owns `CHANGES_CHANNEL`. |
 | `db/sql.ts` | The `transaction` helper, `firstRow`, and the `bigint` parser. |
 | `RunEventLog` | Writes the events of a run to a JSON Lines file. `Redactor` replaces the secret values with `***`. |
@@ -591,6 +596,12 @@ erDiagram
         text provider_id
         text sub
     }
+    profiles ||--o{ profile_subscriptions : has
+    profiles {
+        text provider_id PK
+        text sub PK
+    }
+    tasks ||--o| task_notifications : has
 ```
 
 `spec_translations` and `api_tokens` have no foreign key. The translation cache is global, and a token belongs to a user (`provider_id`, `sub`), not to a task.
@@ -612,6 +623,9 @@ erDiagram
 | `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
 | `runners` | The runners and their last health check. |
 | `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |
+| `profiles` | The profile of a user (`provider_id`, `sub`): the name, the email address, and the copy of the roles from the last login. Each login updates the name and the roles. |
+| `profile_subscriptions` | The repositories that a user subscribed to. Deleted with the profile. |
+| `task_notifications` | The last attention reason that the notifier handled for each task (`null`: none). Deleted with the task. |
 
 The `factory-data` volume contains the mirrors in `repos/` and the run logs in `runs/`.
 

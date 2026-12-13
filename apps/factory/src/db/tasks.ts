@@ -307,6 +307,13 @@ export class TaskRepository {
     return rows.map(toTask);
   }
 
+  async tasksInStates(states: readonly TaskState[]): Promise<Task[]> {
+    const { rows } = await this.pool.query<TaskRow>(`${TASK_SELECT} where t.state = any($1::text[]) order by t.id`, [
+      states,
+    ]);
+    return rows.map(toTask);
+  }
+
   async finishedTasks(f: FinishedFilter, page: { offset: number; limit: number }): Promise<Task[]> {
     if (page.limit === 0) return [];
     const w = finishedWhere(f);

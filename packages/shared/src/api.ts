@@ -467,6 +467,14 @@ export interface ApiTokenListDto {
   neverExpires: boolean;
 }
 
+export interface ProfileDto {
+  email: string | null;
+  defaultEmail: string | null;
+  repos: string[];
+  viewableRepos: string[];
+  emailEnabled: boolean;
+}
+
 export interface NewApiTokenDto extends ApiTokenDto {
   token: string;
 }

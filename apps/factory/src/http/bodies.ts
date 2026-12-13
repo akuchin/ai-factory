@@ -90,3 +90,10 @@ export const CreateApiTokenBody = z.object({
 });
 
 export const RegenerateApiTokenBody = z.object({ days: z.number().int().nullable(), repos: ApiTokenRepos });
+
+export const ProfileBody = z.object({
+  email: z.string().trim().max(254).email().nullable(),
+  repos: z.array(z.string().min(1)).max(200),
+});
+
+export const SubscriptionParams = z.object({ repo: z.string().regex(/^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/) });

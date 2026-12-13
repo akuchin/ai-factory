@@ -18,6 +18,7 @@ import { requestUser, setupAuth } from './auth';
 import { registerSettingsRepositoryRoutes } from './settings-repositories';
 import { registerSettingsRoutes } from './settings';
 import { registerApiTokenRoutes } from './api-tokens';
+import { registerProfileRoutes } from './profile';
 import { type ChangeSource, ChangeHub } from './change-hub';
 import { badBody } from './bodies';
 import { parseId } from './params';
@@ -54,7 +55,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   const startConfig = holder.current();
   const translator = deps.translator ?? null;
   const app = Fastify({ logger: false });
-  const tokenKey = await setupAuth(app, holder, store.apiTokens);
+  const tokenKey = await setupAuth(app, holder, { tokens: store.apiTokens, profiles: store.profiles });
 
   const oidc = authMode({ authProviders: startConfig.authProviders ?? [] }) === 'oidc';
   const sameUser = (user: User, id: { providerId: string; sub: string }) =>
@@ -131,6 +132,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   if (tokenKey) registerApiTokenRoutes(app, { holder, tokens: store.apiTokens, key: tokenKey, badBody });
 
+  registerProfileRoutes(app, { holder, profiles: store.profiles, badBody });
+
   registerSettingsRoutes(app, { holder, settings: deps.settings, requestUser });
   if (deps.editor) registerSettingsRepositoryRoutes(app, { holder, editor: deps.editor, requestUser });
   if (deps.bootstrap) {
@@ -168,6 +171,7 @@ export async function startHttpServer(deps: ServerDeps) {
   await app.listen({ host: config.listenHost, port: config.listenPort });
   log('http', `Dashboard on http://${config.listenHost}:${config.listenPort} (public URL ${config.publicUrl})`);
   return {
+    changes: hub,
     async close() {
       await hub.stop();
       await app.close();

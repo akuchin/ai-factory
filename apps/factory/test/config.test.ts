@@ -653,6 +653,43 @@ describe('parseConfigText', () => {
     });
   });
 
+  describe('notifications.email', () => {
+    const oneRepo = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
+    const block = (smtp: string) =>
+      `${base}${oneRepo}notifications:\n  email:\n    from: factory@example.com\n    smtp:\n${smtp}`;
+    const errorKeys = (text: string) => {
+      const r = parseConfigText(text, env);
+      return r.ok ? [] : r.errors.map((e) => e.key);
+    };
+
+    it('T6: starts with no block, and the block is off', () => {
+      expect(load(`${base}${oneRepo}`).notifications?.email).toBeUndefined();
+    });
+
+    it('R1: gives the port and secure defaults only when the block is set, and keeps the own values', () => {
+      const config = load(block('      host: smtp.example.com\n'));
+      expect(config.notifications?.email?.smtp).toEqual({ host: 'smtp.example.com', port: 587, secure: false });
+      const own = load(block('      host: h\n      port: 465\n      secure: true\n'));
+      expect(own.notifications?.email?.smtp).toMatchObject({ port: 465, secure: true });
+    });
+
+    it('T12: refuses userEnv with no passwordEnv, a wrong port, and a missing host', () => {
+      expect(errorKeys(block('      host: h\n      userEnv: SMTP_USER\n'))).toContain(
+        'notifications.email.smtp.userEnv',
+      );
+      expect(errorKeys(block('      host: h\n      passwordEnv: SMTP_PASSWORD\n'))).toContain(
+        'notifications.email.smtp.userEnv',
+      );
+      expect(errorKeys(block('      host: h\n      port: 70000\n'))).toContain('notifications.email.smtp.port');
+      expect(errorKeys(block('      port: 25\n'))).toContain('notifications.email.smtp.host');
+    });
+
+    it('R3: hides the values of the user and password variables', () => {
+      const config = load(block('      host: h\n      userEnv: SMTP_USER\n      passwordEnv: SMTP_PASSWORD\n'));
+      expect(config.secretEnvNames).toEqual(expect.arrayContaining(['SMTP_USER', 'SMTP_PASSWORD']));
+    });
+  });
+
   it('gives the key of each schema issue', () => {
     const text = `gitAuthor: { name: F, email: f@example.com }\nrepositories:\n${repo(0)}${repo(1)}  - { repo: org/r2, tokenEnv: T2, label: 5 }\n`;
     const r = parseConfigText(text, env);

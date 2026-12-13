@@ -10,6 +10,8 @@ import { PrRepository } from './prs';
 import { ReportRepository } from './reports';
 import { RunnerRepository } from './runners';
 import { ApiTokenRepository } from './api-tokens';
+import { ProfileRepository } from './profiles';
+import { TaskNotificationRepository } from './task-notifications';
 
 export class Store {
   readonly changes: Changes;
@@ -23,6 +25,8 @@ export class Store {
   readonly reports: ReportRepository;
   readonly runners: RunnerRepository;
   readonly apiTokens: ApiTokenRepository;
+  readonly profiles: ProfileRepository;
+  readonly taskNotifications: TaskNotificationRepository;
 
   constructor(readonly pool: pg.Pool) {
     this.changes = new Changes(pool);
@@ -36,6 +40,8 @@ export class Store {
     this.reports = new ReportRepository(pool, this.changes);
     this.runners = new RunnerRepository(pool, this.changes);
     this.apiTokens = new ApiTokenRepository(pool);
+    this.profiles = new ProfileRepository(pool);
+    this.taskNotifications = new TaskNotificationRepository(pool);
   }
 
   static connect(url: string): Store {
@@ -63,6 +69,7 @@ export class Store {
   setTaskState: TaskRepository['setTaskState'] = (...a) => this.tasks.setTaskState(...a);
   taskRepos: TaskRepository['taskRepos'] = (...a) => this.tasks.taskRepos(...a);
   listLiveTasks: TaskRepository['listLiveTasks'] = (...a) => this.tasks.listLiveTasks(...a);
+  tasksInStates: TaskRepository['tasksInStates'] = (...a) => this.tasks.tasksInStates(...a);
   finishedTasks: TaskRepository['finishedTasks'] = (...a) => this.tasks.finishedTasks(...a);
   countFinished: TaskRepository['countFinished'] = (...a) => this.tasks.countFinished(...a);
   countTasks: TaskRepository['countTasks'] = (...a) => this.tasks.countTasks(...a);

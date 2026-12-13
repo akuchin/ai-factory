@@ -566,6 +566,28 @@ repositories:
 
 The other keys of `translation` (`level`, `glossary`, `maxCostUsd`, `maxSeconds`) are global. A change applies after the reload of the configuration. The spec file in the repository stays in English.
 
+### Email notifications
+
+The factory can send an email when a task needs a person: a question in the spec, a spec or a PR that waits for review, a failed task, a spec problem, blocking findings, or a blocked epic. A user chooses the repositories and the address in the profile (the API `/api/profile`). With no `notifications.email` block, no email goes.
+
+```yaml
+notifications:
+  email:
+    from: ai-factory@example.com   # The sender address.
+    smtp:
+      host: smtp.example.com
+      port: 587                    # The default is 587.
+      secure: false                # true: TLS from the start (usually port 465). The default is false.
+      userEnv: FACTORY_SMTP_USER           # The NAME of the variable with the SMTP user.
+      passwordEnv: FACTORY_SMTP_PASSWORD   # The NAME of the variable with the SMTP password.
+```
+
+- Set `userEnv` and `passwordEnv` together, or none of them (a server with no login).
+- `compose.yaml` passes `FACTORY_SMTP_USER` and `FACTORY_SMTP_PASSWORD` to the factory. In the Kubernetes install, add them as keys of `factory.existingSecret`. For other names, add the variables in `compose.override.yaml`.
+- The factory reads the variables at each send, and `notifications` applies after the reload of the configuration, with no restart.
+- The factory sends an email only to a user who can still view the repository. It does not check the email address of a user.
+- A failed send goes to the log of the factory. The factory does not send it again.
+
 ### Apply a configuration change
 
 You can edit `factory.yaml` on the host or on the Settings page of the dashboard (see [Settings page](USAGE.md#settings-page) in USAGE.md). The factory reads the file each `configWatchSeconds` and applies a changed file, so an edit on the host applies with no restart. These keys apply only after a restart: `runners` (except the labels), `authProviders`, `temporal`, `publicUrl`, and `simulation`. The Settings page then shows "Restart needed" with the keys. A new environment variable also needs a restart of the container (`pnpm run up`). A file with errors is not applied: the old configuration stays, and the log shows the errors.

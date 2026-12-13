@@ -2,10 +2,10 @@ import { createHmac, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodError } from 'zod';
 import type { AdminApiTokenDto, ApiTokenDto, ApiTokenListDto, NewApiTokenDto } from '@ai-factory/shared';
-import type { Config } from '../config';
 import type { ConfigHolder } from '../config-holder';
 import type { ApiTokenRepository, ApiTokenRow } from '../db/api-tokens';
 import { type User, can } from './access';
+import { checkRepos } from './check-repos';
 import { CreateApiTokenBody, RegenerateApiTokenBody } from './bodies';
 import { AdminTokensQuery, IdParams } from './queries';
 import { sessionUser } from './auth';
@@ -63,12 +63,6 @@ function lifetimeError(days: number | null, choices: { dayChoices: number[]; nev
   return choices.dayChoices.includes(days)
     ? null
     : `The lifetime must be one of: ${choices.dayChoices.join(', ')} days.`;
-}
-
-function checkRepos(user: User, repos: string[], config: Config): { repos: string[] } | { error: string } {
-  const unique = [...new Set(repos)];
-  const bad = unique.find((r) => !config.repositories.some((c) => c.repo === r) || !can(user, 'view', r, config));
-  return bad === undefined ? { repos: unique } : { error: `You cannot select the repository ${bad}.` };
 }
 
 interface Deps {

@@ -59,6 +59,14 @@ agent: simulated
 authProviders: []
 # Roles with all rights on all repositories. One role name or a list.
 admins: []
+# Email notifications. No block: no email. Example:
+# notifications:
+#   email:
+#     from: ai-factory@example.com
+#     smtp:
+#       host: smtp.example.com
+#       userEnv: FACTORY_SMTP_USER
+#       passwordEnv: FACTORY_SMTP_PASSWORD
 
 claude:
   # The model of each model level: a model alias or a full model name.
@@ -313,6 +321,10 @@ temporal:
 
 # The values of each item of a list or a map.
 defaults:
+  smtp:
+    port: 587
+    # true: TLS from the start of the connection (usually port 465). false: STARTTLS when the server offers it.
+    secure: false
   authProvider:
     # code: the authorization code flow. id-token: the ID token from the browser, checked with a local JWKS file.
     flow: code

@@ -106,6 +106,7 @@ describe('factory.defaults.yaml', () => {
         'gitAuthor',
         'jira',
         'mcpServers',
+        'notifications',
         'pipelineLimits',
         'repositories',
         'runners',

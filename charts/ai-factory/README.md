@@ -96,7 +96,7 @@ You make these `Secret` objects. The chart reads them and does not copy them.
 
 | Value | Mounted at | Keys |
 | --- | --- | --- |
-| `factory.existingSecret` | environment | `FACTORY_APP_ID`, `FACTORY_APP_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `COPILOT_GITHUB_TOKEN`, `AZURE_*`, the `tokenEnv` variables, and the project secrets with the source `env` |
+| `factory.existingSecret` | environment | `FACTORY_APP_ID`, `FACTORY_APP_KEY`, `FACTORY_SMTP_USER`, `FACTORY_SMTP_PASSWORD`, `CLAUDE_CODE_OAUTH_TOKEN`, `COPILOT_GITHUB_TOKEN`, `AZURE_*`, the `tokenEnv` variables, and the project secrets with the source `env` |
 | `factory.secrets.ssh` | `/ssh` | `id_ed25519`, `known_hosts` |
 | `factory.secrets.docker` | `/docker` | `config.json` |
 | `factory.secrets.azure` | `/azure` | `federation.key` |
