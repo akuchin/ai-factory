@@ -366,6 +366,21 @@ describe('taskWorkflow', () => {
       expect(codes[1]?.scriptsNote).toBe(error);
     });
 
+    it('a throwing read gives the message of the cause to the next code run', async () => {
+      const r = await runWorkflow({ code: codeFails }, undefined, {
+        roundRefresh: (n) => {
+          if (n === 2) throw ApplicationFailure.nonRetryable('disk');
+          return { ok: true, changed: false };
+        },
+      });
+      expect(r.states).not.toContain('failed');
+      const codes = r.calls.filter((c) => c.step.name === 'code') as { scriptsNote?: string }[];
+      expect(codes[1]?.scriptsNote).toContain(
+        'The new round cannot read the check and prepare scripts, so it uses the earlier scripts: ',
+      );
+      expect(codes[1]?.scriptsNote).toContain('disk');
+    });
+
     it('reads the scripts after the answer "continue" to a blocked code step', async () => {
       const r = await runWorkflow(
         { code: (_i, n) => (n === 1 ? { step: 'code', outcome: 'blocked', summary: 'x', findings: [] } : ok('code')) },

@@ -1,3 +1,4 @@
+import { errorMessage } from './format';
 import { startHttp } from './http';
 import { SettingsError, USAGE, readSettings } from './settings';
 import { startStdio } from './stdio';
@@ -16,6 +17,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error(`ai-factory-mcp: ${err instanceof Error ? err.message : String(err)}`);
+  console.error(`ai-factory-mcp: ${errorMessage(err)}`);
   process.exit(1);
 });

@@ -1,6 +1,7 @@
 import { type IncomingMessage, type Server, type ServerResponse, createServer as createHttpServer } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { FactoryClient } from './client';
+import { errorMessage } from './format';
 import { createServer } from './server';
 import type { Settings } from './settings';
 
@@ -61,7 +62,7 @@ export function startHttp(settings: Settings): Promise<Server> {
       await handleMcp(settings, req, res);
     };
     route().catch((err) => {
-      console.error(`ai-factory-mcp: request failed: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`ai-factory-mcp: request failed: ${errorMessage(err)}`);
       if (!res.headersSent) rpcError(res, 500, 'Internal error.');
       else res.end();
     });

@@ -9,7 +9,7 @@ import DiffView from '../components/DiffView.vue';
 import YamlEditor from '../components/YamlEditor.vue';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useMe } from '../composables/useMe';
-import { ago } from '../format';
+import { ago, errorText } from '../format';
 import { errorLines } from '../settings';
 
 const me = useMe();
@@ -139,7 +139,7 @@ const copy = () =>
       await navigator.clipboard.writeText(text.value);
       copyResult.value = 'Copied';
     } catch (err) {
-      copyResult.value = `Not copied: ${err instanceof Error ? err.message : String(err)}`;
+      copyResult.value = `Not copied: ${errorText(err)}`;
     }
   });
 

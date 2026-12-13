@@ -206,7 +206,7 @@ export async function refreshRoundScripts(w: Runtime): Promise<{ note: string | 
   } catch (err) {
     if (w.rt.cancelRequested || isCancellation(err)) throw new TaskCancelled();
     return {
-      note: `The new round cannot read the check and prepare scripts, so it uses the earlier scripts: ${err instanceof Error ? err.message : String(err)}`,
+      note: `The new round cannot read the check and prepare scripts, so it uses the earlier scripts: ${errorText(err)}`,
       changed: false,
     };
   }

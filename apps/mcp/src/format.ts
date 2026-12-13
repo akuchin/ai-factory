@@ -42,10 +42,14 @@ export function toolError(err: unknown, factoryUrl: string): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: errorText(err, factoryUrl) }] };
 }
 
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 function errorText(err: unknown, factoryUrl: string): string {
   if (err instanceof ToolInputError) return err.message;
   if (!(err instanceof FactoryApiError)) {
-    return `The tool failed: ${err instanceof Error ? err.message : String(err)}`;
+    return `The tool failed: ${errorMessage(err)}`;
   }
   switch (err.status) {
     case null:
