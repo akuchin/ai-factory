@@ -188,6 +188,17 @@ const wallMs = computed(() => {
         <a :href="task.issueUrl" target="_blank" rel="noopener" class="text-primary hover:underline"
           >{{ issueLabel(task) }}<template v-if="task.story"> (epic issue)</template></a
         >
+        <UTooltip v-if="bell" :text="bell.tooltip">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :icon="bell.subscribed ? 'i-lucide-bell-ring' : 'i-lucide-bell-off'"
+            :aria-label="bell.tooltip"
+            :disabled="bell.disabled"
+            @click="clickBell"
+          />
+        </UTooltip>
         <UBadge v-if="task.kind === 'epic'" color="secondary" variant="subtle" label="epic" />
         <UBadge
           v-if="task.prConflictBase"
@@ -196,20 +207,7 @@ const wallMs = computed(() => {
           :label="`Conflict with ${task.prConflictBase}`"
         />
       </div>
-      <div class="flex items-center gap-2">
-        <h1 class="text-xl font-semibold text-highlighted">{{ task.title }}</h1>
-        <UTooltip v-if="bell" :text="bell.tooltip">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="sm"
-            :icon="bell.subscribed ? 'i-lucide-bell-ring' : 'i-lucide-bell-off'"
-            :aria-label="bell.tooltip"
-            :disabled="bell.disabled"
-            @click="clickBell"
-          />
-        </UTooltip>
-      </div>
+      <h1 class="text-xl font-semibold text-highlighted">{{ task.title }}</h1>
       <p v-if="task.story" class="mt-0.5 text-muted">
         Story <code>{{ task.story.key }}</code> of epic
         <RouterLink :to="`/tasks/${task.story.epicTaskId}#epic`" class="text-primary hover:underline">{{

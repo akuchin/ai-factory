@@ -100,7 +100,7 @@ The factory can send an email when a task needs a person. An admin turns this on
 - When email is off in `factory.yaml`, the page shows a notice. You can still save the profile.
 - With no login, all users share one profile.
 
-**Bell.** The task page has a bell next to the title. The tooltip is "Email notifications for owner/repo".
+**Bell.** The task page has a bell next to the repository name (`owner/repo#N`) at the top. The tooltip is "Email notifications for owner/repo".
 
 - A ringing bell: you get emails for the repository of the task. A crossed bell: you do not.
 - A click subscribes or unsubscribes.
