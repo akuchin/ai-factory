@@ -646,6 +646,7 @@ Data of the "Reports" page:
 - The store writes `task_state_log` when it sets the state of a task. The workflow code does not write it. A row with the same state and step as the last row is not written, so a repeated activity adds no row.
 - `tasks.labeled_at` is the time of the label from the issue events on GitHub, not the time of the poll. The factory reads the issue events one time for each task. With no "labeled" event, it uses the creation time of the task.
 - In `pr_ready` and `pr_closed`, the poller reads the lead PR of the task at each poll. The lead PR is in the main repository, or in a `with` repository when the main repository has no changes (`tasks.pr_repo`). The poller stops after the merge, or `prClosedDays` after a close, and sets `pr_merged_at` or `pr_closed_at`.
+- "Rework per task" reads three more sources for the tasks that merged in the period. It counts the spec iterations and the returns to the spec from the full `task_state_log` of a task. It counts the fix rounds from the distinct (`pr_round`, `round`) pairs of its `runs` with `role = 'code'` and `round >= 1`, with the runs of the stories added to the epic. A fix round has the cause "failed check" when the code run of the previous round has a blocking finding with `source = 'check'`, or when that run is missing. It counts the PR rounds by kind from the `pr_rounds` rows created in the period: the `route`, and for `reply` the `sync` result (a conflict, or a merge with a failed check). No new table is necessary.
 
 ## Recovery after a restart
 

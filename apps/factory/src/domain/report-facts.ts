@@ -1,4 +1,4 @@
-import type { SpecApprovalKind, TaskState, TrackerKind } from '@ai-factory/shared';
+import type { PrRoute, SpecApprovalKind, TaskState, TrackerKind } from '@ai-factory/shared';
 
 export interface FactTask {
   id: number;
@@ -24,4 +24,18 @@ export interface StateLogRow {
   state: TaskState;
   step: string | null;
   at: Date;
+}
+
+export interface CodeRunFact {
+  taskId: number;
+  prRound: number;
+  round: number;
+  checkBlocking: boolean;
+}
+
+export interface PrRoundFact {
+  taskId: number;
+  route: PrRoute | null;
+  syncResult: 'up_to_date' | 'merged' | 'conflict' | null;
+  syncCheckPassed: boolean | null;
 }

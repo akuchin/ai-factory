@@ -1,6 +1,6 @@
 import type pg from 'pg';
-import type { TaskState, SpecApprovalKind, TrackerKind } from '@ai-factory/shared';
-import type { FactTask, StateLogRow } from '../domain/report-facts';
+import type { PrRoute, TaskState, SpecApprovalKind, TrackerKind } from '@ai-factory/shared';
+import type { CodeRunFact, FactTask, PrRoundFact, StateLogRow } from '../domain/report-facts';
 import { totalCostSql } from './cost';
 import { firstRow } from './sql';
 import type { Changes } from './changes';
@@ -15,7 +15,15 @@ export class ReportRepository {
     repos: string[] | null,
     from: Date,
     to: Date,
-  ): Promise<{ tasks: FactTask[]; log: StateLogRow[]; logSince: Date | null; openPrs: number; spendUsd: number }> {
+  ): Promise<{
+    tasks: FactTask[];
+    log: StateLogRow[];
+    logSince: Date | null;
+    openPrs: number;
+    spendUsd: number;
+    codeRuns: CodeRunFact[];
+    prRounds: PrRoundFact[];
+  }> {
     const { rows } = await this.pool.query<{
       id: number;
       repo: string;
@@ -81,12 +89,52 @@ export class ReportRepository {
        where ($1::text[] is null or t.repo = any($1)) and r.started_at between $2 and $3`,
       [repos, from, to],
     );
+    const mergedIds = tasks.filter((t) => t.prMergedAt && t.prMergedAt >= from && t.prMergedAt <= to).map((t) => t.id);
+    const codeRuns = await this.pool.query<{
+      task_id: number;
+      pr_round: number;
+      round: number;
+      check_blocking: boolean;
+    }>(
+      `select coalesce(s.epic_id, s.id) as task_id, r.pr_round, r.round,
+         exists (select 1 from jsonb_array_elements(r.findings) f
+           where f->>'source' = 'check' and f->>'severity' = 'blocking') as check_blocking
+       from runs r join tasks s on s.id = r.task_id
+       where r.role = 'code' and coalesce(s.epic_id, s.id) = any($1)
+       order by task_id, r.pr_round, r.round, r.started_at`,
+      [mergedIds],
+    );
+    const prRounds = await this.pool.query<{
+      task_id: number;
+      route: PrRoute | null;
+      sync_result: PrRoundFact['syncResult'];
+      sync_check_passed: boolean | null;
+    }>(
+      `select p.task_id, p.route, p.sync->>'result' as sync_result,
+         (p.sync->'check'->>'passed')::boolean as sync_check_passed
+       from pr_rounds p join tasks t on t.id = p.task_id
+       where ($1::text[] is null or t.repo = any($1)) and t.kind <> 'story' and p.created_at between $2 and $3
+       order by p.task_id, p.pr_round`,
+      [repos, from, to],
+    );
     return {
       tasks,
       log: log.rows.map((r) => ({ taskId: r.task_id, state: r.state, step: r.step, at: r.at })),
       logSince: since.rows[0]?.at ?? null,
       openPrs: firstRow(open.rows, 'Count of open PRs').n,
       spendUsd: firstRow(spend.rows, 'Spend of the period').usd,
+      codeRuns: codeRuns.rows.map((r) => ({
+        taskId: r.task_id,
+        prRound: r.pr_round,
+        round: r.round,
+        checkBlocking: r.check_blocking,
+      })),
+      prRounds: prRounds.rows.map((r) => ({
+        taskId: r.task_id,
+        route: r.route,
+        syncResult: r.sync_result,
+        syncCheckPassed: r.sync_check_passed,
+      })),
     };
   }
 }

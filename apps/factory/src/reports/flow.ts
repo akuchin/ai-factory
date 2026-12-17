@@ -1,15 +1,20 @@
 import {
+  FIX_ROUND_CAUSES,
   LEAD_STAGES,
+  PR_ROUND_KINDS,
   REWORK_CAUSES,
+  type CountStats,
+  type FixRoundCause,
   type FlowReportDto,
   type LeadStage,
   type LeadTimeRow,
   type LeadTrendPoint,
+  type PrRoundKind,
   type ReworkCause,
   type TaskState,
   type TimeStats,
 } from '@ai-factory/shared';
-import type { FactTask, StateLogRow } from '../domain/report-facts';
+import type { CodeRunFact, FactTask, PrRoundFact, StateLogRow } from '../domain/report-facts';
 
 interface FlowInput {
   repo: string | null;
@@ -21,6 +26,8 @@ interface FlowInput {
   logSince: Date | null;
   openPrs: number;
   spendUsd: number;
+  codeRuns?: CodeRunFact[];
+  prRounds?: PrRoundFact[];
 }
 
 const SLOWEST = 5;
@@ -141,6 +148,7 @@ export function buildFlowReport(input: FlowInput): Omit<FlowReportDto, 'fromText
         totalUsd: merged.reduce((n, t) => n + t.costUsd, 0),
       },
     },
+    reworkPerTask: reworkPerTask(merged, logOf, input.codeRuns ?? [], input.prRounds ?? []),
   };
 }
 
@@ -197,6 +205,105 @@ function automation(rows: FactTask[]): FlowReportDto['automation'] {
       tasksWithRounds: rows.filter((r) => r.prRound > 0).length,
     },
   };
+}
+
+function reworkPerTask(
+  merged: FactTask[],
+  logOf: Map<number, StateLogRow[]>,
+  codeRuns: CodeRunFact[],
+  prRounds: PrRoundFact[],
+): FlowReportDto['reworkPerTask'] {
+  const runsOf = new Map<number, CodeRunFact[]>();
+  for (const r of codeRuns) runsOf.set(r.taskId, [...(runsOf.get(r.taskId) ?? []), r]);
+  const iterations: number[] = [];
+  const returns: number[] = [];
+  const rounds: number[] = [];
+  const byCause = Object.fromEntries(FIX_ROUND_CAUSES.map((c) => [c, 0])) as Record<FixRoundCause, number>;
+  let tasksWithLog = 0;
+  let noRework = 0;
+  for (const t of merged) {
+    const log = logOf.get(t.id) ?? [];
+    const fix = fixRounds(runsOf.get(t.id) ?? []);
+    rounds.push(fix.length);
+    for (const c of fix) byCause[c]++;
+    if (log[0]?.state !== 'queued') continue;
+    tasksWithLog++;
+    const it = specIterations(log);
+    const ret = specReturns(log);
+    if (it > 0) iterations.push(it);
+    returns.push(ret);
+    if (it <= 1 && ret === 0 && fix.length === 0 && t.prRound === 0) noRework++;
+  }
+  const byKind = Object.fromEntries(PR_ROUND_KINDS.map((k) => [k, 0])) as Record<PrRoundKind, number>;
+  for (const p of prRounds) byKind[prRoundKind(p)]++;
+  return {
+    base: merged.length,
+    tasksWithLog,
+    specIterations: {
+      ...countStats(iterations),
+      firstRun: iterations.filter((n) => n === 1).length,
+    },
+    specReturns: {
+      ...countStats(returns),
+      tasksWithReturns: returns.filter((n) => n > 0).length,
+    },
+    fixRounds: {
+      ...countStats(rounds),
+      tasksWithRounds: rounds.filter((n) => n > 0).length,
+      byCause,
+    },
+    prRounds: {
+      ...countStats(merged.map((t) => t.prRound)),
+      tasksWithRounds: merged.filter((t) => t.prRound > 0).length,
+      byKind,
+    },
+    noRework,
+  };
+}
+
+function specIterations(log: StateLogRow[]): number {
+  let count = 0;
+  for (const [i, row] of log.entries()) {
+    if (row.state === 'coding' || row.state === 'reviewing' || row.state === 'stories_running') break;
+    if (row.state !== 'spec_running') continue;
+    const prev = log[i - 1];
+    const cause = prev ? reworkCause(prev, row) : null;
+    if (count === 0 || cause === 'request_changes' || cause === 'retry_failed') count++;
+  }
+  return count;
+}
+
+function specReturns(log: StateLogRow[]): number {
+  return log.filter((row, i) => {
+    const prev = log[i - 1]?.state;
+    return row.state === 'needs_spec_change' && (prev === 'coding' || prev === 'reviewing');
+  }).length;
+}
+
+function fixRounds(runs: CodeRunFact[]): FixRoundCause[] {
+  const last = new Map<string, CodeRunFact>();
+  for (const r of runs) last.set(`${r.prRound}:${r.round}`, r);
+  const causes: FixRoundCause[] = [];
+  for (const r of last.values()) {
+    if (r.round < 1) continue;
+    const before = last.get(`${r.prRound}:${r.round - 1}`);
+    causes.push(!before || before.checkBlocking ? 'check' : 'review_qa');
+  }
+  return causes;
+}
+
+function prRoundKind(p: PrRoundFact): PrRoundKind {
+  if (p.route === null) return 'none';
+  if (p.route !== 'reply') return p.route;
+  if (p.syncResult === 'conflict') return 'conflict';
+  if (p.syncResult === 'merged' && p.syncCheckPassed === false) return 'fix_check';
+  return 'reply';
+}
+
+function countStats(values: number[]): CountStats {
+  const s = timeStats(values);
+  const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  return { tasks: s.count, mean, median: s.medianMs, max: s.maxMs };
 }
 
 function reworkCause(prev: StateLogRow, row: StateLogRow): ReworkCause | null {

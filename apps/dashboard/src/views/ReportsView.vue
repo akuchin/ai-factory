@@ -2,12 +2,17 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
+  FIX_ROUND_CAUSES,
+  FIX_ROUND_CAUSE_TITLES,
+  PR_ROUND_KINDS,
+  PR_ROUND_KIND_TITLES,
   REWORK_CAUSES,
   REWORK_CAUSE_TITLES,
   SPEC_APPROVAL_KINDS,
   SPEC_APPROVAL_TITLES,
   issueLabel,
   parsePeriod,
+  type CountStats,
   type FlowReportDto,
   type ReportTaskRef,
 } from '@ai-factory/shared';
@@ -148,6 +153,62 @@ function costTiles(r: FlowReportDto): Kpi[] {
     { label: 'Cost of the merged PRs', value: cost(c.perMergedPr.totalUsd) },
   ];
 }
+
+const num = (v: number | null) => (v === null ? '—' : String(Math.round(v * 10) / 10));
+const meanOf = (c: CountStats) => num(c.mean);
+const spreadOf = (c: CountStats) => `median ${num(c.median)} · max ${num(c.max)}`;
+const share = (n: number, of: number): Pick<Kpi, 'value' | 'sub'> => ({
+  value: of ? `${Math.round((n / of) * 100)}%` : '—',
+  sub: `${n} of ${of}`,
+});
+
+function reworkTiles(r: FlowReportDto): Kpi[] {
+  const w = r.reworkPerTask;
+  return [
+    {
+      label: 'Spec iterations',
+      value: meanOf(w.specIterations),
+      sub: spreadOf(w.specIterations),
+    },
+    {
+      label: 'Spec approved at first run',
+      ...share(w.specIterations.firstRun, w.specIterations.tasks),
+    },
+    {
+      label: 'Returns to spec',
+      value: meanOf(w.specReturns),
+      sub: spreadOf(w.specReturns),
+    },
+    {
+      label: 'Tasks with returns',
+      ...share(w.specReturns.tasksWithReturns, w.specReturns.tasks),
+    },
+    {
+      label: 'Fix rounds',
+      value: meanOf(w.fixRounds),
+      sub: spreadOf(w.fixRounds),
+    },
+    ...FIX_ROUND_CAUSES.map((c) => ({
+      label: `Fix rounds: ${FIX_ROUND_CAUSE_TITLES[c]}`,
+      value: w.fixRounds.byCause[c],
+      sub: `${w.fixRounds.tasksWithRounds} of ${w.fixRounds.tasks} tasks with rounds`,
+    })),
+    {
+      label: 'PR rounds per merged PR',
+      value: meanOf(w.prRounds),
+      sub: spreadOf(w.prRounds),
+    },
+    {
+      label: 'Merged PRs with PR rounds',
+      ...share(w.prRounds.tasksWithRounds, w.prRounds.tasks),
+    },
+    ...PR_ROUND_KINDS.map((k) => ({
+      label: `PR rounds: ${PR_ROUND_KIND_TITLES[k]}`,
+      value: w.prRounds.byKind[k],
+    })),
+    { label: 'Tasks with no rework', ...share(w.noRework, w.tasksWithLog) },
+  ];
+}
 </script>
 
 <template>
@@ -207,11 +268,12 @@ function costTiles(r: FlowReportDto): Kpi[] {
   <UAlert v-if="report && logStartsLate" color="info" variant="subtle" icon="i-lucide-info" class="mb-4">
     <template #title>
       <template v-if="report.stateLogSince">
-        The state log starts on {{ dateTime(report.stateLogSince) }}. The spec review wait, the spec rework, and the
-        stages of the lead time have no data before this time.
+        The state log starts on {{ dateTime(report.stateLogSince) }}. The spec review wait, the spec rework, the stages
+        of the lead time, and the rework per task have no data before this time.
       </template>
       <template v-else
-        >The state log is empty. The spec review wait, the spec rework, and the stages have no data yet.</template
+        >The state log is empty. The spec review wait, the spec rework, the stages, and the rework per task have no data
+        yet.</template
       >
     </template>
   </UAlert>
@@ -292,6 +354,17 @@ function costTiles(r: FlowReportDto): Kpi[] {
         <span class="text-xs text-muted">The cost of the agent runs. The cost of an epic contains its stories.</span>
       </div>
       <KpiStrip :tiles="costTiles(report)" />
+    </section>
+
+    <section class="mb-7 flex flex-col gap-2.5">
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 class="text-[15px] font-semibold">Rework per task</h2>
+        <span class="text-xs text-muted"
+          >The {{ report.reworkPerTask.base }} tasks that merged in the period. The PR round kinds count the rounds that
+          started in the period.</span
+        >
+      </div>
+      <KpiStrip :tiles="reworkTiles(report)" :columns="4" />
     </section>
   </template>
   <UCard v-else-if="loading" class="text-muted">Loading…</UCard>

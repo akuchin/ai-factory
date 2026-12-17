@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parsePeriod, parsePeriodEdge, type TaskState } from '@ai-factory/shared';
-import type { FactTask, StateLogRow } from '../src/domain/report-facts';
+import type { CodeRunFact, FactTask, PrRoundFact, StateLogRow } from '../src/domain/report-facts';
 import { lastLabeledAt } from '../src/github/github';
 import { buildFlowReport, timeStats } from '../src/reports/flow';
 
@@ -258,5 +258,188 @@ describe('buildFlowReport', () => {
     expect(r.rework.totals).toEqual({ request_changes: 1, spec_change: 1, pr_review: 0, retry_failed: 1 });
     expect(r.rework.tasksWithSpecRuns).toBe(2);
     expect(r.rework.tasksWithRework).toBe(1);
+  });
+});
+
+describe('reworkPerTask', () => {
+  const merged = (id: number, p: Partial<FactTask> = {}) => task(id, { prMergedAt: at(-2), ...p });
+  const work = (tasks: FactTask[], rows: StateLogRow[], codeRuns: CodeRunFact[] = [], prRounds: PrRoundFact[] = []) =>
+    buildFlowReport({
+      repo: null,
+      from: at(-48),
+      to: now,
+      now,
+      tasks,
+      log: rows,
+      logSince: at(-1000),
+      openPrs: 0,
+      spendUsd: 0,
+      codeRuns,
+      prRounds,
+    }).reworkPerTask;
+  const run = (taskId: number, prRound: number, round: number, checkBlocking = false): CodeRunFact => ({
+    taskId,
+    prRound,
+    round,
+    checkBlocking,
+  });
+  const plain = log(1, [
+    ['queued', null, -40],
+    ['spec_running', 'spec', -39],
+    ['spec_review', 'spec', -38],
+    ['coding', 'code', -37],
+    ['pr_ready', null, -30],
+  ]);
+
+  it('counts a task with no rework', () => {
+    const w = work([merged(1)], plain);
+    expect(w.base).toBe(1);
+    expect(w.tasksWithLog).toBe(1);
+    expect(w.specIterations).toEqual({
+      tasks: 1,
+      mean: 1,
+      median: 1,
+      max: 1,
+      firstRun: 1,
+    });
+    expect(w.specReturns).toEqual({
+      tasks: 1,
+      mean: 0,
+      median: 0,
+      max: 0,
+      tasksWithReturns: 0,
+    });
+    expect(w.fixRounds).toMatchObject({
+      mean: 0,
+      tasksWithRounds: 0,
+      byCause: { review_qa: 0, check: 0 },
+    });
+    expect(w.prRounds).toMatchObject({ mean: 0, tasksWithRounds: 0 });
+    expect(w.noRework).toBe(1);
+  });
+
+  it('counts "Request changes" as an iteration, and a retry after Stop as none', () => {
+    const w = work(
+      [merged(1)],
+      log(1, [
+        ['queued', null, -40],
+        ['spec_running', 'spec', -39],
+        ['spec_review', 'spec', -38],
+        ['spec_running', 'spec', -37],
+        ['stopped', 'spec', -36],
+        ['spec_running', 'spec', -35],
+        ['spec_review', 'spec', -34],
+        ['coding', 'code', -33],
+        ['spec_running', 'spec', -32],
+      ]),
+    );
+    expect(w.specIterations).toMatchObject({ mean: 2, max: 2, firstRun: 0 });
+    expect(w.noRework).toBe(0);
+  });
+
+  it('counts a return to the spec, and not the spec run after it', () => {
+    const w = work(
+      [merged(1)],
+      log(1, [
+        ['queued', null, -40],
+        ['spec_running', 'spec', -39],
+        ['spec_review', 'spec', -38],
+        ['coding', 'code', -37],
+        ['needs_spec_change', 'code', -36],
+        ['spec_running', 'spec', -35],
+        ['spec_review', 'spec', -34],
+        ['coding', 'code', -33],
+      ]),
+    );
+    expect(w.specReturns).toMatchObject({ mean: 1, tasksWithReturns: 1 });
+    expect(w.specIterations).toMatchObject({ mean: 1, firstRun: 1 });
+    expect(w.noRework).toBe(0);
+  });
+
+  it('counts the fix rounds once, with their cause', () => {
+    const w = work([merged(1)], plain, [
+      run(1, 0, 0),
+      run(1, 0, 1),
+      run(1, 0, 1),
+      run(1, 0, 1, true),
+      run(1, 0, 2),
+      run(1, 1, 1),
+      run(1, 2, 0, true),
+      run(1, 2, 1),
+    ]);
+    expect(w.fixRounds).toMatchObject({
+      tasks: 1,
+      mean: 4,
+      tasksWithRounds: 1,
+      byCause: { review_qa: 1, check: 3 },
+    });
+    expect(w.noRework).toBe(0);
+  });
+
+  it('counts the PR rounds of the period by kind', () => {
+    const row = (
+      route: PrRoundFact['route'],
+      syncResult: PrRoundFact['syncResult'] = null,
+      passed: boolean | null = null,
+    ) => ({
+      taskId: 1,
+      route,
+      syncResult,
+      syncCheckPassed: passed,
+    });
+    const w = work(
+      [merged(1, { prRound: 3 }), merged(2, { prRound: 0 })],
+      plain,
+      [],
+      [
+        row('code'),
+        row('spec'),
+        row('reply', 'up_to_date'),
+        row('reply', 'conflict'),
+        row('reply', 'merged', false),
+        row('reply', 'merged', true),
+        row(null),
+      ],
+    );
+    expect(w.prRounds.byKind).toEqual({
+      code: 1,
+      spec: 1,
+      reply: 2,
+      conflict: 1,
+      fix_check: 1,
+      none: 1,
+    });
+    expect(w.prRounds).toMatchObject({
+      tasks: 2,
+      mean: 1.5,
+      median: 1.5,
+      max: 3,
+      tasksWithRounds: 1,
+    });
+  });
+
+  it('counts the story runs for the epic, and the epic once', () => {
+    const w = work([merged(5, { title: 'Epic' })], [], [run(5, 0, 1), run(5, 0, 1), run(5, 0, 0)]);
+    expect(w.base).toBe(1);
+    expect(w.fixRounds).toMatchObject({
+      tasks: 1,
+      mean: 1,
+      byCause: { review_qa: 1, check: 0 },
+    });
+  });
+
+  it('leaves a task with no state log out of the log counts', () => {
+    const w = work([merged(1, { prRound: 1 })], [], [run(1, 0, 1)]);
+    expect(w.base).toBe(1);
+    expect(w.tasksWithLog).toBe(0);
+    expect(w.specIterations).toMatchObject({
+      tasks: 0,
+      mean: null,
+      firstRun: 0,
+    });
+    expect(w.specReturns.tasks).toBe(0);
+    expect(w.fixRounds.tasks).toBe(1);
+    expect(w.prRounds.tasks).toBe(1);
+    expect(w.noRework).toBe(0);
   });
 });

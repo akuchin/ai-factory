@@ -379,6 +379,33 @@ export const SPEC_APPROVAL_TITLES: Record<SpecApprovalKind, { title: string }> =
   auto: { title: 'Mode "auto"' },
 };
 
+export const FIX_ROUND_CAUSES = ['review_qa', 'check'] as const;
+export type FixRoundCause = (typeof FIX_ROUND_CAUSES)[number];
+
+export const FIX_ROUND_CAUSE_TITLES: Record<FixRoundCause, string> = {
+  review_qa: 'Review or QA',
+  check: 'Failed check',
+};
+
+export const PR_ROUND_KINDS = ['code', 'spec', 'reply', 'conflict', 'fix_check', 'none'] as const;
+export type PrRoundKind = (typeof PR_ROUND_KINDS)[number];
+
+export const PR_ROUND_KIND_TITLES: Record<PrRoundKind, string> = {
+  code: 'Code',
+  spec: 'Spec',
+  reply: 'Reply only',
+  conflict: 'Conflict',
+  fix_check: 'Failed check',
+  none: 'No route',
+};
+
+export interface CountStats {
+  tasks: number;
+  mean: number | null;
+  median: number | null;
+  max: number | null;
+}
+
 export interface FlowReportDto {
   repo: string | null;
   from: string;
@@ -412,6 +439,21 @@ export interface FlowReportDto {
   cost: {
     spendUsd: number;
     perMergedPr: { medianUsd: number | null; maxUsd: number | null; totalUsd: number };
+  };
+  reworkPerTask: {
+    base: number;
+    tasksWithLog: number;
+    specIterations: CountStats & { firstRun: number };
+    specReturns: CountStats & { tasksWithReturns: number };
+    fixRounds: CountStats & {
+      tasksWithRounds: number;
+      byCause: Record<FixRoundCause, number>;
+    };
+    prRounds: CountStats & {
+      tasksWithRounds: number;
+      byKind: Record<PrRoundKind, number>;
+    };
+    noRework: number;
   };
 }
 
