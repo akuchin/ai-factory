@@ -25,6 +25,7 @@ import { STOPPED_RUN_ERROR } from '../db/runs';
 import { branchOf } from '../domain/branches';
 import { lastStreamLine, type Redactor, RunEventLog, runLogPath } from '../events/log';
 import { workspaceSpec } from './workspace-spec';
+import { lockedToolsSpec } from './tool-locks';
 import { errorMessage, log } from '../util';
 import {
   buildAgentInput,
@@ -125,7 +126,14 @@ async function runInSlot(
         if (note) emit('factory', { type: 'log', level: 'warn', text: note });
         const inputs = await collectInputs(deps, run, baseSha, emit);
         emit('factory', { type: 'log', level: 'info', text: describeInput(inputParts(inputs, input)) });
-        const spec = workspaceSpec(deps.config, repo, agent, base.taskId, base.runId);
+        const spec = await lockedToolsSpec(
+          deps.store,
+          runner,
+          workspaceSpec(deps.config, repo, agent, base.taskId, base.runId),
+          `factory (task ${base.taskId})`,
+          `${deps.config.publicUrl}/settings/tools`,
+          control.signal,
+        );
         const outcome = await executeInWorkspace({
           runner,
           spec,
@@ -402,7 +410,14 @@ export async function runCheckOnly(
         emit('factory', { type: 'log', level: 'info', text: 'The check of the merge with the base branch. No agent.' });
         return executeInWorkspace({
           runner,
-          spec: workspaceSpec(config, repo, agent, taskId, runId),
+          spec: await lockedToolsSpec(
+            store,
+            runner,
+            workspaceSpec(config, repo, agent, taskId, runId),
+            `factory (task ${taskId})`,
+            `${config.publicUrl}/settings/tools`,
+            control.signal,
+          ),
           agentInput: checkInput(base, { check, prepare, secrets, repository }),
           invoke: checkInvoker(agent),
           check,

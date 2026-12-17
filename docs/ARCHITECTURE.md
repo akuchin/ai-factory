@@ -490,14 +490,14 @@ With `docker: true` in the environment template, the Docker runner makes a netwo
 
 ### Tools of a run
 
-With `tools` in the environment template, the workspace spec has the tools of the environment and the agent CLI (`workspace-spec.ts`). Before the workspace starts, the Docker runner:
+With `tools` in the environment template, the workspace spec has the tools of the environment and the agent CLI (`workspace-spec.ts`). Before the workspace starts, the agent step activity reads the current lock of each pair (tool, version text) from the table `tool_locks`. For a pair with no lock, it runs `mise lock` for `linux-x64` and `linux-arm64` in a short container of `toolcache.image` on the runner of the run (`Runner.lockTools`), and inserts the result (the first writer wins; a lock never changes here). It makes the text of a `mise.lock` for exactly the tools of the run. Then the Docker runner:
 
 1. Reads `PATH` of the image of the workspace in a short container of this image.
 2. Makes the volume `<container>-tools` with the labels of the run.
-3. Runs the installer container `<container>-tools` of `toolcache.image` as root, with the tool cache volume on `/opt/mise` and the run volume on `/out`. With a `flock` on the cache, it runs `mise install`, copies the folder of each tool (and the links of mise to it) to the same path in `/out`, and prints the bin paths and the variables of the tools as JSON.
+3. Runs the installer container `<container>-tools` of `toolcache.image` as root, with the tool cache volume on `/opt/mise` and the run volume on `/out`. The container gets `mise.toml` and the lock text in variables, writes them in the project folder `/tmp/factory-tools`, and sets `MISE_LOCKED=1`. With a `flock` on the cache, it runs `mise install`, copies the folder of each tool (and the links of mise to it) to the same path in `/out`, and prints the bin paths and the variables of the tools as JSON.
 4. Starts the workspace with the run volume on `/opt/mise`, so each path stays the same, and with `PATH` (the tool paths before the image path) and the tool variables.
 
-The removal of the run deletes the volumes with the label of the run. The cleanup at the start also finds a volume with no container. A failed installation fails the start of the run with the last lines of the installer.
+The removal of the run deletes the volumes with the label of the run. The cleanup at the start also finds a volume with no container. The run log has one line `Installed <tool> <version> (<checksum>)` for each tool. A failed installation fails the start of the run with the last lines of the installer. A checksum that does not match, or a missing lock entry, fails it with an error that names the tool and links to `/settings/tools`.
 
 ## Git data flow
 

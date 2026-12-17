@@ -3,7 +3,30 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DockerRunner, parseToolsEnv, toolsToml } from '../src/runner/docker';
-import type { WorkspaceSpec } from '../src/runner/types';
+import { lockFileText } from '../src/runner/tool-lock-file';
+import type { ToolLock, WorkspaceSpec } from '../src/runner/types';
+
+const LOCKS: ToolLock[] = [
+  {
+    tool: 'java',
+    request: 'zulu-21',
+    version: '21.54.201.0',
+    backend: 'core:java',
+    platforms: {
+      'linux-x64': { url: 'u1', checksum: 'sha256:aaa' },
+      'linux-arm64': { url: 'u2', checksum: 'sha256:bbb' },
+    },
+    options: null,
+  },
+  {
+    tool: 'aqua:anthropics/claude-code',
+    request: '2.1.323',
+    version: '2.1.323',
+    backend: 'aqua:anthropics/claude-code',
+    platforms: { 'linux-x64': { url: 'u3' } },
+    options: null,
+  },
+];
 
 const SCRIPT = `#!/bin/sh
 d="$(dirname "$0")"
@@ -14,7 +37,7 @@ case "$*" in
   *FACTORY_TOOLS*)
     [ -f "$d/install.err" ] && { cat "$d/install.err" >&2; exit 1; }
     echo 'mise noise'
-    echo '{"path":"/opt/mise/installs/java/21/bin:/opt/mise/installs/node/24/bin","env":{"JAVA_HOME":"/opt/mise/installs/java/21","MISE_SHELL":"sh","bad-key":"x"}}' ;;
+    echo '{"path":"/opt/mise/installs/java/21/bin:/opt/mise/installs/node/24/bin","platform":"linux-x64","env":{"JAVA_HOME":"/opt/mise/installs/java/21","MISE_SHELL":"sh","bad-key":"x"}}' ;;
   run*) echo abcdef1234567890 ;;
 esac
 exit 0
@@ -47,6 +70,8 @@ const spec: WorkspaceSpec = {
     image: 'base-img',
     volume: 'factory-toolcache',
     tools: { java: 'zulu-21', 'aqua:anthropics/claude-code': '2.1.323' },
+    lock: lockFileText(LOCKS),
+    lockPage: 'https://factory.test/settings/tools',
   },
 };
 
@@ -73,6 +98,49 @@ describe('DockerRunner tools', () => {
     );
     expect(agent).not.toContain('MISE_SHELL');
     expect(agent).toMatch(/ agent-img sleep infinity$/);
+  });
+
+  it('gives the project files, the strict mode, and no global config to the installer', async () => {
+    const r = setup();
+    await r.start(spec, emit);
+    const install = log()[2] ?? '';
+    expect(install).toContain('--env FACTORY_TOOLS=[tools]');
+    expect(install).toContain('--env FACTORY_TOOLS_LOCK=lockfile_version = 5');
+    expect(install).toContain('--env MISE_LOCKED=1');
+    expect(install).toContain('--env MISE_TRUSTED_CONFIG_PATHS=/tmp/factory-tools');
+    expect(install).not.toContain('MISE_GLOBAL_CONFIG_FILE');
+  });
+
+  it('writes the exact version and the checksum of each tool to the run log', async () => {
+    const r = setup();
+    const lines: string[] = [];
+    await r.start(spec, ((_s: string, e: { text?: string }) => lines.push(e.text ?? '')) as never);
+    expect(lines).toContain('Installed java 21.54.201.0 (sha256:aaa)');
+    expect(lines).toContain('Installed aqua:anthropics/claude-code 2.1.323 (no checksum)');
+    expect(lines.findIndex((l) => l.startsWith('Installed the tools in'))).toBeGreaterThan(
+      lines.indexOf('Installed java 21.54.201.0 (sha256:aaa)'),
+    );
+  });
+
+  it('refuses a spec with an empty lock', async () => {
+    const r = setup();
+    await expect(r.start({ ...spec, tools: { ...spec.tools!, lock: '' } }, emit)).rejects.toThrow(/no lock/);
+  });
+
+  it('names the tool and the page when a checksum does not match', async () => {
+    const r = setup({
+      'install.err': 'mise ERROR something\nmise ERROR Checksum mismatch for java: expected sha256:aaa\n',
+    });
+    await expect(r.start(spec, emit)).rejects.toThrow(
+      'The tool java does not match its lock: mise ERROR Checksum mismatch for java: expected sha256:aaa. See https://factory.test/settings/tools.',
+    );
+  });
+
+  it('lists all tools when the lock error names none, also for a missing lock entry', async () => {
+    const r = setup({ 'install.err': 'mise ERROR no lockfile entry found\n' });
+    await expect(r.start(spec, emit)).rejects.toThrow(
+      /The tool java, aqua:anthropics\/claude-code does not match its lock: mise ERROR no lockfile entry found\. See https/,
+    );
   });
 
   it('gives no tool volume and no installer to a run with no tools', async () => {

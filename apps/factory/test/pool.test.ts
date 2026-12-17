@@ -22,6 +22,24 @@ function make(failFirst = false) {
   return { pool: new RunnerPool([runner], store), calls };
 }
 
+describe('RunnerPool.lockTools', () => {
+  it('takes a lease on a runner, calls lockTools on it, and releases the lease', async () => {
+    const calls: string[] = [];
+    const locker = {
+      name: 'r2',
+      slots: 1,
+      lockTools: async (image: string) => {
+        calls.push(`lock ${image}`);
+        return [];
+      },
+    } as unknown as Runner;
+    const store = { setRunnerBusy: async (_n: string, v: number) => void calls.push(`busy ${v}`) } as unknown as Store;
+    const pool = new RunnerPool([locker], store);
+    await pool.lockTools('img', { jq: '1' }, {});
+    expect(calls).toEqual(['busy 1', 'lock img', 'busy 0']);
+  });
+});
+
 describe('RunnerPool', () => {
   it('T12: a failed setRunnerBusy gives the slot back', async () => {
     const { pool } = make(true);

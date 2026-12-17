@@ -135,7 +135,8 @@ claude:
 ```
 
 - Write each version in quotes. YAML reads `8.10` as the number 8.1.
-- Write the full version. With `zulu-21`, mise selects the newest Java 21, so two runs can get two versions. The log of the run shows the tools and the time of the installation.
+- The factory locks a version text (for example `zulu-21`) at its first use: it keeps the exact version, the download addresses, and the checksums in its database. All runs then get the same build until an admin does a **Re-lock**. A changed download stops the run with an error that names the tool. To keep a build apart from other environments that use a shorter version text, write an exact version (for example `zulu-21.54.201.0`). The log of the run shows each installed tool with its exact version and checksum, and the time of the installation.
+- The first run with a new version text needs the network of the runner one more time, for the lock.
 - `tools` can be on any image, also on an image of `agent-base`. The tools of the run go before the tools of the image in `PATH`.
 - With no `tools` (the default), the run has no installer and uses only the image, as before.
 - The first run on a runner host downloads the tools (for example about 30 seconds for Claude Code, Java, and Node.js). The next runs only copy them (a few seconds).

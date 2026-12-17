@@ -40,6 +40,8 @@ describe('workspaceSpec', () => {
       image: 'base-img',
       volume: 'factory-toolcache',
       tools: { 'aqua:anthropics/claude-code': '2.1.400', java: 'zulu-21' },
+      lock: '',
+      lockPage: '',
     });
   });
 

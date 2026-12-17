@@ -1036,6 +1036,44 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
   });
 
+  describe('Tool locks', () => {
+    const lock = (request: string, version: string) => ({
+      tool: 'tl-java',
+      request,
+      version,
+      backend: 'core:java',
+      platforms: { 'linux-x64': { url: 'u', checksum: `sha256:${version}`, url_api: 'a' } },
+      options: null,
+    });
+    const pair = (request: string) => [{ tool: 'tl-java', request }];
+
+    it('TL1: the first insert wins and the current lock never changes', async () => {
+      await db.store.toolLocks.insertToolLocks([lock('zulu-21', '21.1')], 'factory (task 1)');
+      await db.store.toolLocks.insertToolLocks([lock('zulu-21', '21.2')], 'factory (task 2)');
+      const [current] = await db.store.toolLocks.currentToolLocks(pair('zulu-21'));
+      expect(current?.version).toBe('21.1');
+      expect(current?.lockedBy).toBe('factory (task 1)');
+      expect(current?.platforms['linux-x64']).toMatchObject({ url_api: 'a' });
+      expect(current?.options).toBeNull();
+    });
+
+    it('TL2: replaceToolLock marks the old row, keeps it, and currentToolLocks gives only current rows', async () => {
+      await db.store.toolLocks.insertToolLocks([lock('zulu-17', '17.1')], 'factory (task 1)');
+      await db.store.toolLocks.replaceToolLock(lock('zulu-17', '17.2'), 'admin');
+      const current = await db.store.toolLocks.currentToolLocks([...pair('zulu-17'), ...pair('zulu-21')]);
+      expect(current.map((l) => [l.request, l.version])).toEqual([
+        ['zulu-17', '17.2'],
+        ['zulu-21', '21.1'],
+      ]);
+      const all = (await db.store.toolLocks.listToolLocks()).filter((l) => l.request === 'zulu-17');
+      expect(all.map((l) => [l.version, l.replacedAt !== null])).toEqual([
+        ['17.1', true],
+        ['17.2', false],
+      ]);
+      expect(await db.store.toolLocks.currentToolLocks([])).toEqual([]);
+    });
+  });
+
   describe('Runner power', () => {
     const T1 = new Date('2026-01-01T10:00:00Z');
     const T2 = new Date('2026-01-01T11:00:00Z');

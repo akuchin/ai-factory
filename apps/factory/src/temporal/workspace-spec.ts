@@ -22,5 +22,8 @@ export function workspaceSpec(
   const vars = environment ? plainEnv(environment.env) : {};
   if (Object.keys(vars).length > 0) spec.vars = vars;
   if (Object.keys(environmentTools).length === 0) return spec;
-  return { ...spec, tools: { ...config.toolcache, tools: { ...agent.tools, ...environmentTools } } };
+  return {
+    ...spec,
+    tools: { ...config.toolcache, tools: { ...agent.tools, ...environmentTools }, lock: '', lockPage: '' },
+  };
 }

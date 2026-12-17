@@ -6,6 +6,23 @@ const enc = new TextEncoder();
 const files = (o: Record<string, string>) => new Map(Object.entries(o).map(([k, v]) => [k, enc.encode(v)]));
 const CHECK = ['sh', '-c', 'cd /work/repo && exec /work/check/check.sh'];
 
+describe('SimulatedRunner.lockTools', () => {
+  it('gives a stable lock for each tool, with a checksum for each platform', async () => {
+    const runner = new SimulatedRunner('sim', 'local', 1);
+    const signal = new AbortController().signal;
+    const a = await runner.lockTools('img', { java: 'zulu-21', node: '24' }, { signal });
+    const b = await runner.lockTools('img', { java: 'zulu-21', node: '24' }, { signal });
+    expect(a).toEqual(b);
+    expect(a.map((l) => [l.tool, l.request, l.version])).toEqual([
+      ['java', 'zulu-21', 'zulu-21'],
+      ['node', '24', '24'],
+    ]);
+    expect(Object.keys(a[0]!.platforms)).toEqual(['linux-x64', 'linux-arm64']);
+    expect(a[0]!.platforms['linux-x64']!.checksum).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(a[0]!.platforms['linux-x64']!.checksum).not.toBe(a[0]!.platforms['linux-arm64']!.checksum);
+  });
+});
+
 describe('SimulatedRunner', () => {
   it('uses the responder for the output of each command (R3, R4)', async () => {
     const seen: unknown[] = [];

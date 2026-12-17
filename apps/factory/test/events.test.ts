@@ -83,6 +83,7 @@ function forwardOnly(r: Runner): Runner {
     remove: (...a) => r.remove(...a),
     listOrphans: (...a) => r.listOrphans(...a),
     health: () => r.health(),
+    lockTools: (...a) => r.lockTools(...a),
   };
 }
 

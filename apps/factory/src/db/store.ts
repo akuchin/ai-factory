@@ -12,6 +12,7 @@ import { RunnerRepository } from './runners';
 import { ApiTokenRepository } from './api-tokens';
 import { ProfileRepository } from './profiles';
 import { TaskNotificationRepository } from './task-notifications';
+import { ToolLockRepository } from './tool-locks';
 
 export class Store {
   readonly changes: Changes;
@@ -27,6 +28,7 @@ export class Store {
   readonly apiTokens: ApiTokenRepository;
   readonly profiles: ProfileRepository;
   readonly taskNotifications: TaskNotificationRepository;
+  readonly toolLocks: ToolLockRepository;
 
   constructor(readonly pool: pg.Pool) {
     this.changes = new Changes(pool);
@@ -42,6 +44,7 @@ export class Store {
     this.apiTokens = new ApiTokenRepository(pool);
     this.profiles = new ProfileRepository(pool);
     this.taskNotifications = new TaskNotificationRepository(pool);
+    this.toolLocks = new ToolLockRepository(pool);
   }
 
   static connect(url: string): Store {

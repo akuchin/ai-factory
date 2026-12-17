@@ -1,7 +1,7 @@
 import type { RunnerPowerState } from '@ai-factory/shared';
 import type { Store } from '../db/store';
 import type { PowerProvider } from './power';
-import type { Runner } from './types';
+import type { LockToolsOptions, Runner, ToolLock } from './types';
 import { abortableSleep, errorMessage, log } from '../util';
 
 export type PoolPowerState = RunnerPowerState;
@@ -192,6 +192,15 @@ export class RunnerPool {
       );
     }
     this.setState(name, p, 'stopped');
+  }
+
+  async lockTools(image: string, tools: Record<string, string>, opts: LockToolsOptions): Promise<ToolLock[]> {
+    const lease = await this.acquire(opts.signal ?? new AbortController().signal, () => undefined);
+    try {
+      return await lease.runner.lockTools(image, tools, opts);
+    } finally {
+      await lease.release();
+    }
   }
 
   private async startVm(runner: Runner, p: PowerEntry): Promise<void> {

@@ -329,6 +329,9 @@ importers:
       pg:
         specifier: ^8.23.1
         version: 8.23.1
+      smol-toml:
+        specifier: ^1.9.1
+        version: 1.9.1
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -5267,6 +5270,10 @@ packages:
   signal-exit@4.1.0:
     resolution: {integrity: sha512-bzyZ1e88w9O1iNJbKnOlvYTrWPDl46O1bG0D3XInv+9tkPrxrN8jUUTiFlDkkmKWgn1M6CfIA13SuGqOa9Korw==}
     engines: {node: '>=14'}
+
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
+    engines: {node: '>= 18'}
 
   sodium-native@5.2.1:
     resolution: {integrity: sha512-F/8A2cvcWF1cxFa8Ipv39fWKx/DMmAfOXQETF0b4X2sdBtgZlR+E0Lqj3cFeZU9Z78Au20TFfJc2MUcqBR9eJA==}
@@ -11187,6 +11194,8 @@ snapshots:
   signal-exit@3.0.7: {}
 
   signal-exit@4.1.0: {}
+
+  smol-toml@1.9.1: {}
 
   sodium-native@5.2.1(bare-buffer@3.7.2)(bare-events@2.9.2)(bare-url@2.5.7):
     dependencies:

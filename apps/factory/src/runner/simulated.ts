@@ -6,12 +6,16 @@ import type {
   ExecOptions,
   FileBundle,
   FollowOptions,
+  LockToolsOptions,
   Runner,
   RunnerHealth,
+  ToolLock,
   Workspace,
   WorkspaceSpec,
   WorkspaceState,
 } from './types';
+import { TOOL_PLATFORMS } from './types';
+import { createHash } from 'node:crypto';
 import { AbortError, abortableSleep } from '../util';
 
 const STREAM = 'run/stream.jsonl';
@@ -123,6 +127,26 @@ export class SimulatedRunner implements Runner {
     return [...this.workspaces.entries()]
       .filter(([, w]) => !activeRunIds.has(w.spec.runId))
       .map(([id, w]) => ({ id, runner: this.name, runId: w.spec.runId }));
+  }
+
+  async lockTools(_image: string, tools: Record<string, string>, opts: LockToolsOptions): Promise<ToolLock[]> {
+    if (opts.signal?.aborted) throw new AbortError();
+    return Object.entries(tools).map(([tool, request]) => ({
+      tool,
+      request,
+      version: request,
+      backend: tool,
+      platforms: Object.fromEntries(
+        TOOL_PLATFORMS.map((platform) => [
+          platform,
+          {
+            url: `https://simulated.invalid/${tool}/${request}/${platform}`,
+            checksum: `sha256:${createHash('sha256').update(`${tool}@${request}@${platform}`).digest('hex')}`,
+          },
+        ]),
+      ),
+      options: null,
+    }));
   }
 
   async health(): Promise<RunnerHealth> {

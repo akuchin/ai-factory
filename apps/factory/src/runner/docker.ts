@@ -7,15 +7,18 @@ import {
   type ExecOptions,
   type FileBundle,
   type FollowOptions,
+  type LockToolsOptions,
   RUN_DIR,
   type Runner,
   type RunnerHealth,
   TOOLS_DIR,
+  type ToolLock,
   type ToolsSpec,
   type Workspace,
   type WorkspaceSpec,
   type WorkspaceState,
 } from './types';
+import { parseLockFile } from './tool-lock-file';
 import { packTar, unpackTar } from './tar';
 import { runProcess } from '../process';
 import { AbortError, abortableSleep, errorMessage } from '../util';
@@ -31,6 +34,7 @@ const STDERR_LIMIT = 64_000;
 const FOLLOW_IDLE_LIMIT = 10;
 const AGENT_UID = 1000;
 const TOOLS_OUT = '/out';
+const TOOLS_PROJECT = '/tmp/factory-tools';
 const SIDE_CONTAINERS = ['-docker', '-tools'];
 
 const TOOLS_SCRIPT = [
@@ -38,8 +42,10 @@ const TOOLS_SCRIPT = [
   `exec 9>${TOOLS_DIR}/.factory-lock`,
   // why: mise does not wait for a parallel install of an aqua tool, so a second install can end before the files are there.
   'flock 9',
-  'printf "%s" "$FACTORY_TOOLS" > /tmp/mise.toml',
-  'export MISE_GLOBAL_CONFIG_FILE=/tmp/mise.toml',
+  `mkdir -p ${TOOLS_PROJECT}`,
+  `cd ${TOOLS_PROJECT}`,
+  'printf "%s" "$FACTORY_TOOLS" > mise.toml',
+  'printf "%s" "$FACTORY_TOOLS_LOCK" > mise.lock',
   'mise install >&2',
   'for t in "$@"; do',
   '  p=$(mise where "$t")',
@@ -52,8 +58,39 @@ const TOOLS_SCRIPT = [
   'done',
   `chown -R ${AGENT_UID}:${AGENT_UID} ${TOOLS_OUT}`,
   'path=$(mise bin-paths | paste -sd: -)',
-  `mise env --json | jq -c --arg path "$path" '{path: $path, env: del(.PATH)}'`,
+  'case "$(uname -m)" in x86_64) platform=linux-x64 ;; aarch64) platform=linux-arm64 ;; *) platform=$(uname -m) ;; esac',
+  `mise env --json | jq -c --arg path "$path" --arg platform "$platform" '{path: $path, platform: $platform, env: del(.PATH)}'`,
 ].join('\n');
+
+const LOCK_SCRIPT = [
+  'set -eu',
+  `mkdir -p ${TOOLS_PROJECT}`,
+  `cd ${TOOLS_PROJECT}`,
+  'printf "%s" "$FACTORY_TOOLS" > mise.toml',
+  'mise lock --platform linux-x64,linux-arm64 $FACTORY_LOCK_FLAGS >&2',
+  'cat mise.lock',
+].join('\n');
+
+export function parseToolsPlatform(stdout: string): string {
+  const last = stdout.trim().split('\n').at(-1) ?? '';
+  try {
+    const parsed = JSON.parse(last) as { platform?: unknown };
+    return typeof parsed.platform === 'string' ? parsed.platform : '';
+  } catch {
+    return '';
+  }
+}
+
+export function lockMismatchError(stderr: string, tools: string[], lockPage: string): Error | null {
+  const line = stderr
+    .trim()
+    .split('\n')
+    .filter((l) => /checksum|lockfile/i.test(l))
+    .at(-1);
+  if (line === undefined) return null;
+  const named = tools.find((t) => line.includes(t));
+  return new Error(`The tool ${named ?? tools.join(', ')} does not match its lock: ${line.trim()}. See ${lockPage}.`);
+}
 
 export function toolsToml(tools: Record<string, string>): string {
   const lines = Object.entries(tools).map(([name, version]) => `${JSON.stringify(name)} = ${JSON.stringify(version)}`);
@@ -221,6 +258,7 @@ export class DockerRunner implements Runner {
     emit: Emit,
     signal?: AbortSignal,
   ): Promise<InstalledTools> {
+    if (!spec.lock) throw new Error('Cannot install the tools: the run has no lock for them.');
     const names = Object.keys(spec.tools);
     emit('runner', {
       type: 'log',
@@ -262,7 +300,13 @@ export class DockerRunner implements Runner {
         '--env',
         'MISE_YES=1',
         '--env',
+        'MISE_LOCKED=1',
+        '--env',
+        `MISE_TRUSTED_CONFIG_PATHS=${TOOLS_PROJECT}`,
+        '--env',
         `FACTORY_TOOLS=${toolsToml(spec.tools)}`,
+        '--env',
+        `FACTORY_TOOLS_LOCK=${spec.lock}`,
         '--entrypoint',
         'sh',
         spec.image,
@@ -275,16 +319,62 @@ export class DockerRunner implements Runner {
     );
     if (signal?.aborted) throw new AbortError();
     if (r.exitCode !== 0) {
+      const mismatch = lockMismatchError(r.stderr, names, spec.lockPage);
+      if (mismatch) throw mismatch;
       const lastLines = r.stderr.trim().split('\n').slice(-10).join('\n');
       throw new Error(`Cannot install the tools (exit code ${r.exitCode}): ${lastLines}`);
     }
-    const env = parseToolsEnv(dec.decode(r.stdout), dec.decode(imagePath.stdout).trim());
+    const out = dec.decode(r.stdout);
+    const env = parseToolsEnv(out, dec.decode(imagePath.stdout).trim());
+    const platform = parseToolsPlatform(out);
+    for (const l of parseLockFile(spec.lock, spec.tools)) {
+      const checksum = l.platforms[platform]?.checksum;
+      emit('runner', {
+        type: 'log',
+        level: 'info',
+        text: `Installed ${l.tool} ${l.version} (${typeof checksum === 'string' ? checksum : 'no checksum'})`,
+      });
+    }
     emit('runner', {
       type: 'log',
       level: 'info',
       text: `Installed the tools in ${Math.round((Date.now() - started) / 1000)} s.`,
     });
     return { volume, env };
+  }
+
+  async lockTools(image: string, tools: Record<string, string>, opts: LockToolsOptions): Promise<ToolLock[]> {
+    const r = await this.call(
+      [
+        'run',
+        '--rm',
+        `--pull=${this.pull}`,
+        '--label',
+        'ai-factory.lock=tools',
+        '--workdir',
+        '/',
+        '--env',
+        'MISE_YES=1',
+        '--env',
+        `MISE_TRUSTED_CONFIG_PATHS=${TOOLS_PROJECT}`,
+        '--env',
+        `FACTORY_TOOLS=${toolsToml(tools)}`,
+        '--env',
+        `FACTORY_LOCK_FLAGS=${opts.bump ? '--bump' : ''}`,
+        '--entrypoint',
+        'sh',
+        image,
+        '-c',
+        LOCK_SCRIPT,
+      ],
+      { signal: opts.signal, timeout: false },
+    );
+    if (opts.signal?.aborted) throw new AbortError();
+    if (r.exitCode !== 0) {
+      const lastLines = r.stderr.trim().split('\n').slice(-10).join('\n');
+      throw new Error(`Cannot lock the tools (exit code ${r.exitCode}): ${lastLines}`);
+    }
+    return parseLockFile(dec.decode(r.stdout), tools);
   }
 
   private async startDind(name: string, labels: string[], emit: Emit, signal?: AbortSignal): Promise<void> {

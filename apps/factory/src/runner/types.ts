@@ -17,6 +17,8 @@ export interface ToolsSpec {
   image: string;
   volume: string;
   tools: Record<string, string>;
+  lock: string;
+  lockPage: string;
 }
 
 export const TOOLS_DIR = '/opt/mise';
@@ -83,4 +85,23 @@ export interface Runner {
   remove(ws: Workspace): Promise<void>;
   listOrphans(activeRunIds: Set<string>): Promise<Workspace[]>;
   health(signal?: AbortSignal): Promise<RunnerHealth>;
+  lockTools(image: string, tools: Record<string, string>, opts: LockToolsOptions): Promise<ToolLock[]>;
+}
+
+export const TOOL_PLATFORMS = ['linux-x64', 'linux-arm64'] as const;
+
+export type ToolPlatforms = Record<string, Record<string, unknown>>;
+
+export interface ToolLock {
+  tool: string;
+  request: string;
+  version: string;
+  backend: string;
+  platforms: ToolPlatforms;
+  options: Record<string, unknown> | null;
+}
+
+export interface LockToolsOptions {
+  bump?: boolean;
+  signal?: AbortSignal;
 }
