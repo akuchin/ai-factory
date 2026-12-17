@@ -114,7 +114,7 @@ export class ReportRepository {
          (p.sync->'check'->>'passed')::boolean as sync_check_passed
        from pr_rounds p join tasks t on t.id = p.task_id
        where ($1::text[] is null or t.repo = any($1)) and t.kind <> 'story' and p.created_at between $2 and $3
-       order by p.id`,
+       order by p.task_id, p.pr_round`,
       [repos, from, to],
     );
     return {
