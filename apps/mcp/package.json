@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@ai-factory/shared": "workspace:*",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "esbuild": "0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
