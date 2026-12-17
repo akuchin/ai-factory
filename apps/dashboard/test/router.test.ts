@@ -10,6 +10,7 @@ vi.mock('../src/views/LoginView.vue', () => ({ default: {} }));
 vi.mock('../src/views/ReportsView.vue', () => ({ default: {} }));
 vi.mock('../src/views/ProfileView.vue', () => ({ default: {} }));
 vi.mock('../src/views/SettingsView.vue', () => ({ default: {} }));
+vi.mock('../src/views/ToolsView.vue', () => ({ default: {} }));
 
 describe('router', () => {
   it('has meta.public set on /login when isReady resolves', async () => {
@@ -37,6 +38,17 @@ describe('router', () => {
     const router = createAppRouter(createMemoryHistory());
     router.push('/settings');
     await router.isReady();
+    expect(router.currentRoute.value.meta.title).toBe('Settings');
+    expect(router.currentRoute.value.meta.public).toBeUndefined();
+  });
+});
+
+describe('settings tabs', () => {
+  it('has /settings/tools with the title and no public meta', async () => {
+    const router = createAppRouter(createMemoryHistory());
+    router.push('/settings/tools');
+    await router.isReady();
+    expect(router.currentRoute.value.path).toBe('/settings/tools');
     expect(router.currentRoute.value.meta.title).toBe('Settings');
     expect(router.currentRoute.value.meta.public).toBeUndefined();
   });

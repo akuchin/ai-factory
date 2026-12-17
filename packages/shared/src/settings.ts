@@ -92,3 +92,22 @@ export interface SettingsSchemaDto {
   file: Record<string, unknown>;
   repository: Record<string, unknown>;
 }
+
+export interface ToolLockPlatformDto {
+  platform: string;
+  checksum: string | null;
+  url: string | null;
+}
+
+export interface ToolLockDto {
+  id: number;
+  tool: string;
+  request: string;
+  version: string;
+  backend: string;
+  platforms: ToolLockPlatformDto[];
+  lockedBy: string;
+  lockedAt: string;
+  replacedAt: string | null;
+  floating: boolean;
+}

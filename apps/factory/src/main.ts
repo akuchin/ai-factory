@@ -37,6 +37,7 @@ import { RepoChecker } from './repo-checker';
 import { markDetachedRuns, removeOrphanWorkspaces, scheduleDetachedExpiry } from './startup/cleanup';
 import { dockerEndpointProblems } from './startup/docker-endpoint';
 import { startListeners } from './startup/listeners';
+import type { RunnerPool } from './runner/pool';
 import { startRunners } from './startup/runners';
 import { connectTemporal, createWorker } from './startup/worker';
 import { log, retry } from './util';
@@ -85,6 +86,7 @@ function startHttp(o: {
   codeHost: CodeHost;
   agentNames: string[];
   bootstrap: RepositoryBootstrap;
+  runner: RunnerPool;
   settings: SettingsService;
 }) {
   const { holder, store, temporal, translator, checker, bootstrap, settings } = o;
@@ -105,6 +107,7 @@ function startHttp(o: {
       env: process.env,
     }),
     bootstrap,
+    runner: o.runner,
     env: process.env,
   });
 }
@@ -173,6 +176,7 @@ async function main() {
     codeHost,
     agentNames: Object.keys(agents),
     bootstrap: new RepositoryBootstrap(codeHost),
+    runner: pool,
   });
 
   const notifier = new Notifier({ holder, store, sender: new SmtpMailSender(holder, process.env) });

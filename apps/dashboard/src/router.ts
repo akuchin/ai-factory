@@ -28,6 +28,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
       },
       { path: '/profile', component: () => import('./views/ProfileView.vue'), meta: { title: 'Profile' } },
       { path: '/settings', component: () => import('./views/SettingsView.vue'), meta: { title: 'Settings' } },
+      { path: '/settings/tools', component: () => import('./views/ToolsView.vue'), meta: { title: 'Settings' } },
     ],
   });
 }

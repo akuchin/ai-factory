@@ -16,7 +16,9 @@ import type { RepositoryEditor } from '../settings/repository-editor';
 import type { SettingsService } from '../settings/service';
 import { requestUser, setupAuth } from './auth';
 import { registerSettingsRepositoryRoutes } from './settings-repositories';
+import type { Runner } from '../runner/types';
 import { registerSettingsRoutes } from './settings';
+import { registerToolLockRoutes } from './tool-locks';
 import { registerApiTokenRoutes } from './api-tokens';
 import { registerProfileRoutes } from './profile';
 import { type ChangeSource, ChangeHub } from './change-hub';
@@ -48,6 +50,7 @@ interface ServerDeps {
   editor?: RepositoryEditor;
   bootstrap?: RepositoryBootstrap;
   env?: NodeJS.ProcessEnv;
+  runner?: Pick<Runner, 'lockTools'>;
 }
 
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
@@ -135,6 +138,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   registerProfileRoutes(app, { holder, profiles: store.profiles, badBody });
 
   registerSettingsRoutes(app, { holder, settings: deps.settings, requestUser });
+  if (deps.runner)
+    registerToolLockRoutes(app, { holder, toolLocks: store.toolLocks, runner: deps.runner, requestUser });
   if (deps.editor) registerSettingsRepositoryRoutes(app, { holder, editor: deps.editor, requestUser });
   if (deps.bootstrap) {
     registerBootstrap(app, { holder, settings: deps.settings, bootstrap: deps.bootstrap, requestUser });

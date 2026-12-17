@@ -94,6 +94,17 @@ describe('lockedToolsSpec', () => {
     expect(out.tools?.lock).not.toContain('24.1.0');
   });
 
+  it('gives the new lock after a re-lock and does not call the runner', async () => {
+    const f = fake([mk('node', '24', '24.1.0')]);
+    const first = await lockedToolsSpec(f.store, f.runner, spec({ node: '24' }), lockedBy, page);
+    expect(first.tools?.lock).toContain('24.1.0');
+    f.rows[0]!.replacedAt = new Date();
+    f.add(mk('node', '24', '24.3.0'), 'Ada');
+    const second = await lockedToolsSpec(f.store, f.runner, spec({ node: '24' }), lockedBy, page);
+    expect(second.tools?.lock).toContain('24.3.0');
+    expect(f.requests).toEqual([]);
+  });
+
   it('gives two locks and two texts for two versions of one tool', async () => {
     const config = {
       toolcache: { image: 'base', volume: 'v' },

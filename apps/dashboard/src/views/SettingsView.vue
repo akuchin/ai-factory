@@ -6,6 +6,7 @@ import { api } from '../api';
 import { isAdmin } from '../auth';
 import ConflictAlert from '../components/ConflictAlert.vue';
 import DiffView from '../components/DiffView.vue';
+import SettingsTabs from '../components/SettingsTabs.vue';
 import YamlEditor from '../components/YamlEditor.vue';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useMe } from '../composables/useMe';
@@ -154,6 +155,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload));
 
 <template>
   <h1 class="mb-4 text-xl font-semibold">Settings</h1>
+  <SettingsTabs />
   <p v-if="me === null" class="text-muted">Loading…</p>
   <UEmpty
     v-else-if="!isAdmin(me)"

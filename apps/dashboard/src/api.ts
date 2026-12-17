@@ -22,6 +22,7 @@ import type {
   SettingsFileDto,
   SettingsHistoryFileDto,
   SettingsHistoryItemDto,
+  ToolLockDto,
   SettingsSchemaDto,
   SettingsReloadDto,
   SettingsSaveDto,
@@ -147,6 +148,9 @@ export const api = {
   saveSettings: (text: string, hash: string) => settingsWrite<SettingsSaveDto>('PUT', '/api/settings', { text, hash }),
   reloadSettings: () => settingsWrite<SettingsReloadDto>('POST', '/api/settings/reload'),
   settingsSchema: () => request<SettingsSchemaDto>('GET', '/api/settings/schema'),
+  toolLocks: () => request<ToolLockDto[]>('GET', '/api/tool-locks'),
+  relockTool: (id: number) => request<ToolLockDto[]>('POST', `/api/tool-locks/${id}/relock`),
+  relockFloating: () => request<ToolLockDto[]>('POST', '/api/tool-locks/relock-floating'),
   settingsHistory: () => request<SettingsHistoryItemDto[]>('GET', '/api/settings/history'),
   settingsHistoryFile: (name: string) =>
     request<SettingsHistoryFileDto>('GET', `/api/settings/history/${encodeURIComponent(name)}`),
