@@ -125,6 +125,30 @@ describe('GitHubCodeHost.pullRequestEnd', () => {
   });
 });
 
+describe('GitHubCodeHost.upsertPullRequest', () => {
+  it('refuses an existing PR with a different required base', async () => {
+    const { GitHubAccess, GitHubCodeHost } = await import('../src/github/github');
+    const { GitHubTokens } = await import('../src/github/auth');
+    const access = new GitHubAccess(true, new GitHubTokens({}));
+    const update = vi.fn();
+    (access as unknown as { client: () => unknown }).client = () => ({
+      pulls: { list: async () => ({ data: [{ number: 7, base: { ref: 'main' } }] }), update },
+    });
+    const repo = { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x' } as never;
+    await expect(
+      new GitHubCodeHost(access).upsertPullRequest(repo, {
+        head: 'factory/1',
+        base: 'BU-master',
+        title: 'Title',
+        body: 'Body',
+        draft: false,
+        enforceBase: true,
+      }),
+    ).rejects.toThrow('targets main, not BU-master');
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+
 describe('GitHubTracker trusted authors', () => {
   const repo = { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'factory', authors: 'trusted' } as never;
   const anyRepo = { ...(repo as object), authors: 'any' } as never;
@@ -147,9 +171,12 @@ describe('GitHubTracker trusted authors', () => {
       body: `text of ${login}`,
       created_at: '2026-11-25T10:00:00Z',
     });
+
     const gh = await client({
       issues: {
-        get: async () => ({ data: { title: 'T', body: 'B', html_url: 'u' } }),
+        get: async () => ({
+          data: { title: 'T', body: 'Details\nTarget: bu-main', html_url: 'u' },
+        }),
         listComments: async () => [
           comment('owner', 'OWNER'),
           comment('member', 'MEMBER'),
@@ -161,6 +188,7 @@ describe('GitHubTracker trusted authors', () => {
       },
     });
     const issue = await gh.issueSnapshot(repo, '1');
+    expect(issue.body).toBe('Details\nTarget: bu-main');
     expect(issue.comments.map((c) => c.author)).toEqual(['owner', 'member', 'helper', 'ak-ai-factory[bot]']);
     expect(issue.hiddenComments).toBe(2);
   });
@@ -320,5 +348,64 @@ describe('GitHubAccess clients', () => {
     expect(on).toBe('sent');
     const off = await send(access.withWrite(false).client(r), 'POST /repos/{owner}/{repo}/pulls');
     expect(off).toMatch(/writes are off/);
+  });
+});
+
+describe('GitHubTracker.issueFieldValue', () => {
+  const repo = { repo: 'org/project', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'factory' } as never;
+
+  async function tracker(request: (route: string) => Promise<unknown>) {
+    const { GitHubAccess } = await import('../src/github/github');
+    const { GitHubTracker } = await import('../src/github/tracker');
+    const { GitHubTokens } = await import('../src/github/auth');
+    const access = new GitHubAccess(true, new GitHubTokens({}));
+    (access as unknown as { client: () => unknown }).client = () => ({ request });
+    return new GitHubTracker(access);
+  }
+
+  it('resolves a named text field and reads its issue value', async () => {
+    const calls: string[] = [];
+    const gh = await tracker(async (route) => {
+      calls.push(route);
+      return {
+        data:
+          route === 'GET /orgs/{org}/issue-fields'
+            ? [{ id: 8, name: 'Release branch', data_type: 'text' }]
+            : [{ issue_field_id: 8, data_type: 'text', value: 'release/candidate' }],
+      };
+    });
+    expect(await gh.issueFieldValue(repo, '12', 'Release branch')).toBe('release/candidate');
+    expect(calls).toEqual([
+      'GET /orgs/{org}/issue-fields',
+      'GET /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values',
+    ]);
+  });
+
+  it('rejects missing, ambiguous, and non-text fields without a default', async () => {
+    const fieldValue = async (fields: unknown[]) => {
+      const gh = await tracker(async () => ({ data: fields }));
+      return gh.issueFieldValue(repo, '12', 'Release branch');
+    };
+    await expect(fieldValue([])).rejects.toThrow(/missing or inaccessible/);
+    await expect(
+      fieldValue([
+        { id: 8, name: 'Release branch', data_type: 'text' },
+        { id: 9, name: 'release branch', data_type: 'text' },
+      ]),
+    ).rejects.toThrow(/ambiguous/);
+    await expect(fieldValue([{ id: 8, name: 'Release branch', data_type: 'date' }])).rejects.toThrow(
+      /not a text field/,
+    );
+  });
+
+  it('uses an empty value as no selection and propagates tracker access errors', async () => {
+    const empty = await tracker(async (route) => ({
+      data: route === 'GET /orgs/{org}/issue-fields' ? [{ id: 8, name: 'Release branch', data_type: 'text' }] : [],
+    }));
+    expect(await empty.issueFieldValue(repo, '12', 'Release branch')).toBeNull();
+    const inaccessible = await tracker(async () => {
+      throw new Error('Forbidden');
+    });
+    await expect(inaccessible.issueFieldValue(repo, '12', 'Release branch')).rejects.toThrow('Forbidden');
   });
 });

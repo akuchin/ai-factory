@@ -200,6 +200,7 @@ describe('Store public methods', () => {
     'setRepoChecks',
     'listRepositories',
     'ensureTask',
+    'initializeTaskBase',
     'setLabeledAt',
     'saveTaskSettings',
     'markWorkflowStarted',

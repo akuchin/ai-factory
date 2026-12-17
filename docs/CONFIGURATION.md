@@ -176,6 +176,9 @@ repositories:
     label: factory                 # the factory takes the issues with this label. Default: factory
     authors: trusted               # trusted: owner, member, collaborator, or Bot. any: all authors. Default: trusted
     runsOn: [local-docker]         # the runner labels. Empty: "No runners" (see "Runner labels")
+    baseBranch:                    # optional; no setting uses the repository default branch
+      source: text                 # text, field, or disabled
+      prefix: "AI-FACTORY-BASE:"   # set your own prefix for text mode
     environment: rust-tauri        # a template from "environments", or a map: name, tools, env. No value: the image of the agent
     agent: copilot-cli             # optional: the agent of this repository. No value: "agent" of the factory
     gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
@@ -204,6 +207,22 @@ github:
       appIdEnv: FACTORY_APP_ID          # the NAME of the variable with the App ID
       privateKeyEnv: FACTORY_APP_KEY    # the NAME of the variable with the private key (PEM, or PEM in base64)
 ```
+
+`baseBranch` selects the source for a new task's base branch. With no setting or `source: disabled`, the task uses the repository default branch. For example:
+
+```yaml
+baseBranch: { source: text, prefix: "AI-FACTORY-BASE:" }
+```
+
+With `source: text`, set a nonempty, single-line `prefix` for the repository. For this example, add `AI-FACTORY-BASE: bu-main` on its own line in the GitHub issue body or Jira description. The factory ignores case in the prefix and keeps the case of the branch name. It does not search labels, titles or comments.
+
+With `source: field`, set `fieldName` instead of `prefix`. Use the name of a Jira text field or a GitHub organization issue text field:
+
+```yaml
+baseBranch: { source: field, fieldName: "Release branch" }
+```
+
+The factory must be able to read the field and its value. A missing, inaccessible, or ambiguous field is an error. An empty field or no matching description line uses the repository default. The factory checks the branch in the task repository and each `with` repository. It saves the selected branch when it initializes the task, so later issue or configuration changes do not change it. Custom base branches cannot be used for epics.
 
 With `commitMessage.pattern`, the factory puts the task prefix before each of its commit messages and PR titles that do not match, and it adds the prefix to the commits of the agent. The prefix is the Jira key, or group 1 of the match of the GitHub issue title (`TECH Bump node` gives `TECH`). The factory does not start an issue with a title that does not match: it writes one comment, and the task starts at the next poll after you change the title. With no pattern, the prompt of a Jira task still tells the agent to start each commit message with the Jira key, but the factory does not check it.
 
@@ -452,6 +471,7 @@ steps:
 | `github.apps` | GitHub Apps by name: `appIdEnv` and `privateKeyEnv`. A repository selects one with `app`. See [GitHub access](#github-access-an-app-or-a-token). |
 | `runners` | Each runner needs `name` (lowercase letters, digits, and dashes) and `type`. `type: simulated` is the simulated runner: the default list has one, `sim-1`. `type: docker` has `host: local` (the default) or `host: ssh://user@host`. `slots` is the number of parallel runs (default 3). `pull` is `missing` (the default: pull an image only if the host does not have it), `always` (get the newest image at each start), or `never` (use only the images on the host, for example of `pnpm images`). `labels` is a list of texts: see [Runner labels](#runner-labels). A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). `commandSeconds` (default 300) is the time limit of a short `docker` command (copy, inspect, remove, health check). After it, the factory stops the command and shows an error. The agent run, the check, the start of a container, and the image pull have no such limit. Example: `commandSeconds: 600` on a runner with a slow SSH link. A change needs a restart. |
 | `repositories[].authors` | `trusted` (default): the factory takes issues and comments only from an owner, a member, a collaborator, or a Bot, and reviews only from an owner, a member, or a collaborator. `any`: from all authors. Use `any` in a private repository where the members have a private organization membership: a GitHub App cannot see it. On a public repository `any` is a risk, and the factory logs a warning. |
+| `repositories[].baseBranch` | Set `source: text` with `prefix` or `source: field` with `fieldName`. Omit the setting or use `source: disabled` for the repository default. See [Add a repository](#add-a-repository). |
 | `repositories[].runsOn` | The runner labels of the repository: see [Runner labels](#runner-labels). |
 | `admins`, `repositories[].access` | The roles of the users with a login: see [Roles and access](#roles-and-access). |
 | `repositories[].pipeline` | The pipeline of one repository, over `pipeline` of the factory. See [Pipeline layers](PIPELINE.md#pipeline-layers). |

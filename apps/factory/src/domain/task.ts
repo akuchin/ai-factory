@@ -55,6 +55,7 @@ export interface Task {
   story: EpicStory | null;
   storySkipped: boolean;
   baseBranch: string | null;
+  baseBranchInitialized?: boolean;
   mergedSha: string | null;
   repo: string;
   tracker: TrackerKind;

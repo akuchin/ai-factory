@@ -15,6 +15,7 @@ import {
 import { SIMULATED_SHA } from '../domain/simulation';
 import { agentFor, pipelineLayers } from '../config';
 import { agentTraits } from '../agent/types';
+import { issueBase, validateBaseBranch } from '../domain/issue-base';
 import { branchOf, epicBranchFor } from '../domain/branches';
 import { originRef } from '../git/mirror';
 import { PIPELINE_PATH, repoMcpServers, tryBuildPipeline } from '../pipeline/load';
@@ -64,9 +65,42 @@ export async function loadPipeline(deps: Deps, input: { taskId: number }): Promi
   }
   const built = await buildPipeline(deps, input.taskId);
   if (!built.ok) return built;
+  if (task.kind === 'task' && task.baseBranchInitialized === false) {
+    const repo = repoOf(deps.config, task.repo);
+    const source = repo.baseBranch;
+    let selected: { branch: string | null; error?: string } = { branch: null };
+    if (source.source === 'text') {
+      const issue = await deps.tracker.issueSnapshot(repo, task.issueKey);
+      selected = await issueBase(issue.plainBody ?? issue.body, source.prefix);
+    } else if (source.source === 'field') {
+      selected = await validateBaseBranch(
+        await deps.tracker.issueFieldValue(repo, task.issueKey, source.fieldName),
+        `The issue field "${source.fieldName}"`,
+      );
+    }
+    if (selected.error) return { ok: false, error: selected.error };
+    if (selected.branch) {
+      for (const target of [repo, ...repo.with]) {
+        if (!(await deps.mirror.fetchBranch(target, selected.branch))) {
+          return { ok: false, error: `The base branch ${selected.branch} of ${target.repo} does not exist.` };
+        }
+      }
+    }
+    await deps.store.initializeTaskBase(task.id, selected.branch);
+  }
   await deps.store.setTaskPipeline(input.taskId, built.pipeline);
   log('pipeline', `task ${input.taskId}: pipeline from ${built.pipeline.source}.`);
   return built;
+}
+
+export async function makeEpic(deps: Deps, input: { taskId: number }): Promise<void> {
+  const task = await requireTask(deps.store, input.taskId);
+  if (task.baseBranch) {
+    throw ApplicationFailure.nonRetryable(
+      'A task with a custom base branch cannot become an epic. Use a task that does not split into stories.',
+    );
+  }
+  await deps.store.makeEpic(task.id);
 }
 
 function readFailed(taskId: number, error: string): { ok: false; error: string } {

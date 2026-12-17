@@ -44,6 +44,7 @@ export interface TaskRow {
   story: EpicStory | null;
   story_skipped: boolean;
   base_branch: string | null;
+  base_branch_initialized: boolean;
   merged_sha: string | null;
   repo: string;
   tracker: TrackerKind;
@@ -106,6 +107,7 @@ export function toTask(r: TaskRow): Task {
     story: r.story,
     storySkipped: r.story_skipped,
     baseBranch: r.base_branch,
+    baseBranchInitialized: r.base_branch_initialized,
     mergedSha: r.merged_sha,
     repo: r.repo,
     tracker: r.tracker,
@@ -216,6 +218,13 @@ export class TaskRepository {
   async setLabeledAt(taskId: number, at: Date): Promise<void> {
     const { rowCount } = await this.pool.query('update tasks set labeled_at = $2 where id = $1', [taskId, at]);
     if ((rowCount ?? 0) > 0) await this.changes.notify('tasks');
+  }
+
+  async initializeTaskBase(taskId: number, branch: string | null): Promise<void> {
+    await this.pool.query(
+      'update tasks set base_branch = $2, base_branch_initialized = true where id = $1 and not base_branch_initialized',
+      [taskId, branch],
+    );
   }
 
   async saveTaskSettings(

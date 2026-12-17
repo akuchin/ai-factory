@@ -31,7 +31,7 @@ export interface CodeHost {
   requestReviewers(r: RepoSettings, number: number, logins: string[]): Promise<void>;
   upsertPullRequest(
     r: RepoSettings,
-    pr: { head: string; base: string; title: string; body: string; draft: boolean },
+    pr: { head: string; base: string; title: string; body: string; draft: boolean; enforceBase?: boolean },
   ): Promise<{ number: number; url: string; created: boolean }>;
   mergePullRequest(
     r: RepoSettings,

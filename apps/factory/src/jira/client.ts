@@ -50,6 +50,12 @@ export interface JiraIssue {
   };
 }
 
+export interface JiraField {
+  id: string;
+  name: string;
+  schema?: { type?: string };
+}
+
 export interface JiraTransition {
   id: string;
   name: string;
@@ -140,6 +146,20 @@ export class JiraClient {
       'GET',
       `/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,description,labels,status`,
     );
+  }
+
+  fields(site: JiraSite): Promise<JiraField[]> {
+    return this.request(site, 'GET', '/rest/api/3/field');
+  }
+
+  async issueField(site: JiraSite, key: string, fieldId: string): Promise<Record<string, unknown>> {
+    const fields = encodeURIComponent(fieldId);
+    const issue = await this.request<{ fields?: Record<string, unknown> }>(
+      site,
+      'GET',
+      `/rest/api/3/issue/${encodeURIComponent(key)}?fields=${fields}`,
+    );
+    return issue.fields ?? {};
   }
 
   async transitions(site: JiraSite, key: string, o: { fields?: boolean } = {}): Promise<JiraTransition[]> {

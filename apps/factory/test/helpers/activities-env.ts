@@ -22,7 +22,7 @@ import { SimulatedAgent } from '../../src/agent/simulated';
 import type { IssueSnapshot } from '../../src/domain/issue';
 import type { PrRoundSync, PrTarget, TriageResult } from '../../src/domain/pr';
 import type { Agent, AgentContext, AgentInput, AgentResult } from '../../src/agent/types';
-import { loadConfig } from '../../src/config';
+import { loadConfig, type BaseBranchConfig } from '../../src/config';
 import { Redactor, runLogPath } from '../../src/events/log';
 import { GitHubPullRequestSource, selectPullRequestSource } from '../../src/github/pr-source';
 import { SimulatedPullRequestSource } from '../../src/github/simulated-pr';
@@ -259,6 +259,12 @@ function memoryStore(
     setPrEnd: async () => undefined,
     setMergedSha: async () => undefined,
     getTask: async () => ({ ...task }),
+    initializeTaskBase: async (_id, branch) => {
+      if (task.baseBranchInitialized === false) {
+        task.baseBranch = branch;
+        task.baseBranchInitialized = true;
+      }
+    },
     getTaskExtra: async () => ({ specChanges: 0, withRepos: null, ...extra }),
     setTaskWithRepos: async (_id, repos) => {
       extra.withRepos = repos;
@@ -409,6 +415,8 @@ export interface ActivityEnvOptions {
   github?: Partial<Pick<GitHubClient, GitHubFake>>;
   withRepos?: string[];
   pipeline?: Pipeline;
+  baseBranch?: BaseBranchConfig;
+  issueFieldValue?: string | null;
 }
 
 type GitHubFake =
@@ -483,6 +491,7 @@ export function recordingGitHub(o: { created?: boolean } = {}) {
 }
 
 export async function activityEnv(opts: ActivityEnvOptions = {}) {
+  let issueFieldValue = opts.issueFieldValue ?? null;
   const dir = mkdtempSync(join(tmpdir(), 'factory-activities-'));
   const origin = join(dir, 'origin.git');
   const work = join(dir, 'work');
@@ -513,6 +522,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
       `  - repo: ${REPO}`,
       `    tokenEnv: ${TOKEN_ENV}`,
       `    runsOn: [${(opts.repoLabels ?? [runner.name]).join(', ')}]`,
+      ...(opts.baseBranch ? [`    baseBranch: ${JSON.stringify(opts.baseBranch)}`] : []),
       ...(opts.withRepos?.length ? ['    with:', ...opts.withRepos.map((r) => `      - ${r}`)] : []),
       'runners:',
       `  - { name: ${runner.name}, type: ${runner.type === 'docker' ? 'docker' : 'simulated'}, slots: 2, labels: [${(opts.runnerLabels ?? []).join(', ')}] }`,
@@ -540,6 +550,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const baseGitHub = fakeGitHub({
     write: false,
     issueSnapshot: async () => ({ ...issue }),
+    issueFieldValue: async () => issueFieldValue,
     defaultBranchReader: async () => ({
       branch: 'main',
       sha: git(work, 'rev-parse', 'HEAD').trim(),
@@ -622,6 +633,9 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     stepInput,
     events,
     issue,
+    setIssueFieldValue: (value: string | null) => {
+      issueFieldValue = value;
+    },
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
 }

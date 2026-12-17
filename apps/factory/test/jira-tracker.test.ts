@@ -63,13 +63,14 @@ const settings = (over: Partial<RepoSettings> = {}, j: Partial<JiraSettings> = {
 });
 
 const changelog = { 'GET /rest/api/3/issue/PROJ-1/changelog': fixture('changelog.json') };
-const issueRoutes = (over: { status?: string; labels?: string[] } = {}): Routes => {
+const issueRoutes = (over: { status?: string; labels?: string[]; description?: unknown } = {}): Routes => {
   const issue = fixture('issue.json') as { fields: Record<string, unknown> };
   return {
     'GET /rest/api/3/issue/PROJ-1': {
       ...issue,
       fields: {
         ...issue.fields,
+        ...(over.description ? { description: over.description } : {}),
         ...(over.status ? { status: { name: over.status } } : {}),
         ...(over.labels ? { labels: over.labels } : {}),
       },
@@ -150,6 +151,55 @@ describe('JiraTracker.setStatus', () => {
     expect(writes().map((w) => [w.method, w.path, w.body])).toEqual([
       ['POST', '/rest/api/3/issue/PROJ-1/transitions', { transition: { id: '21' } }],
     ]);
+  });
+
+  describe('JiraTracker.issueFieldValue', () => {
+    it('resolves a named text field and requests its value by field ID', async () => {
+      const { tracker, sent } = fakeJira({
+        'GET /rest/api/3/field': [{ id: 'customfield_123', name: 'Release branch', schema: { type: 'string' } }],
+        'GET /rest/api/3/issue/PROJ-1': { fields: { customfield_123: 'release/candidate' } },
+      });
+      expect(await tracker.issueFieldValue(settings(), 'PROJ-1', 'Release branch')).toBe('release/candidate');
+      expect(sent.map((request) => request.path)).toEqual([
+        '/rest/api/3/field',
+        '/rest/api/3/issue/PROJ-1?fields=customfield_123',
+      ]);
+    });
+
+    it('rejects missing, ambiguous, and non-text fields', async () => {
+      const field = (name: string, type = 'string', id = 'customfield_123') => ({
+        id,
+        name,
+        schema: { type },
+      });
+      const value = (fields: unknown[]) =>
+        fakeJira({ 'GET /rest/api/3/field': fields }).tracker.issueFieldValue(settings(), 'PROJ-1', 'Release branch');
+      await expect(value([])).rejects.toThrow(/missing or inaccessible/);
+      await expect(
+        value([field('Release branch'), field('release branch', 'string', 'customfield_456')]),
+      ).rejects.toThrow(/ambiguous/);
+      await expect(value([field('Release branch', 'date')])).rejects.toThrow(/not a text field/);
+    });
+
+    it('rejects inaccessible or unavailable issue fields instead of using the default', async () => {
+      const metadata = {
+        'GET /rest/api/3/field': [{ id: 'customfield_123', name: 'Release branch', schema: { type: 'string' } }],
+      };
+      const { tracker: forbidden } = fakeJira({
+        ...metadata,
+        'GET /rest/api/3/issue/PROJ-1': { status: 403, body: { errorMessages: ['Forbidden'] } },
+      });
+      await expect(forbidden.issueFieldValue(settings(), 'PROJ-1', 'Release branch')).rejects.toThrow(
+        /Jira answered 403/,
+      );
+      const { tracker: missing } = fakeJira({
+        ...metadata,
+        'GET /rest/api/3/issue/PROJ-1': { fields: {} },
+      });
+      await expect(missing.issueFieldValue(settings(), 'PROJ-1', 'Release branch')).rejects.toThrow(
+        /missing or inaccessible/,
+      );
+    });
   });
 
   it('sends no transition when the issue has the status already', async () => {
@@ -300,6 +350,32 @@ describe('JiraTracker.issueSnapshot', () => {
         createdAt: '2026-01-05T10:00:00.000+0000',
       });
     }
+  });
+
+  it('keeps a branch directive on its own line in the Jira description', async () => {
+    const description = {
+      type: 'doc',
+      version: 1,
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Details' }] },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Target:', marks: [{ type: 'strong' }] },
+            { type: 'text', text: ' bu-main' },
+            { type: 'hardBreak' },
+            { type: 'text', text: 'More details' },
+          ],
+        },
+      ],
+    };
+    const { tracker } = fakeJira({
+      ...issueRoutes({ description }),
+      'GET /rest/api/3/issue/PROJ-1/comment': fixture('comments.json'),
+    });
+    const snapshot = await tracker.issueSnapshot(settings(), 'PROJ-1');
+    expect(snapshot.plainBody).toBe('Details\nTarget: bu-main\nMore details');
+    expect(snapshot.body).toContain('**Target:**');
   });
 });
 

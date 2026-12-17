@@ -69,6 +69,55 @@ export class GitHubTracker implements Tracker {
     };
   }
 
+  async issueFieldValue(r: RepoSettings, key: string, fieldName: string): Promise<string | null> {
+    const gh = this.access.client(r);
+    const [org] = r.repo.split('/');
+    const fields: { id: number; name: string; data_type: string }[] = [];
+    for (let page = 1; ; page++) {
+      const { data } = await gh.request('GET /orgs/{org}/issue-fields', {
+        org: org ?? '',
+        per_page: 100,
+        page,
+        headers: { 'X-GitHub-Api-Version': '2026-03-10' },
+      });
+      if (!Array.isArray(data)) throw new Error(`GitHub returned invalid issue field metadata for ${org}.`);
+      fields.push(...data.filter((field): field is NonNullable<typeof field> => field !== null));
+      if (data.length < 100) break;
+    }
+    const matches = fields.filter((field) => field.name.toLowerCase() === fieldName.toLowerCase());
+    if (matches.length !== 1)
+      throw new Error(
+        matches.length === 0
+          ? `The GitHub issue field "${fieldName}" is missing or inaccessible in organization ${org}.`
+          : `The GitHub issue field "${fieldName}" is ambiguous in organization ${org}.`,
+      );
+    const field = matches[0];
+    if (field?.data_type !== 'text') throw new Error(`The GitHub issue field "${fieldName}" is not a text field.`);
+    const { owner, repo } = this.access.split(r.repo);
+    const values: { issue_field_id: number | bigint; data_type: string; value: unknown }[] = [];
+    for (let page = 1; ; page++) {
+      const { data } = await gh.request('GET /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values', {
+        owner,
+        repo,
+        issue_number: Number(key),
+        per_page: 100,
+        page,
+        headers: { 'X-GitHub-Api-Version': '2026-03-10' },
+      });
+      if (!Array.isArray(data)) throw new Error(`GitHub returned invalid issue field values for issue ${key}.`);
+      values.push(...data);
+      if (data.length < 100) break;
+    }
+    const fieldValues = values.filter((value) => Number(value.issue_field_id) === field.id);
+    if (fieldValues.length > 1)
+      throw new Error(`GitHub returned more than one value for issue field "${fieldName}" on issue ${key}.`);
+    const value = fieldValues[0];
+    if (!value) return null;
+    if (value.data_type !== 'text' || typeof value.value !== 'string')
+      throw new Error(`The GitHub issue field "${fieldName}" on issue ${key} is not a text value.`);
+    return value.value;
+  }
+
   async setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void> {
     const issueNumber = Number(key);
     const label = `factory-${status === 'merged' ? 'done' : status}`;

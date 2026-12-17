@@ -54,6 +54,36 @@ const start = async (taskId: number, model: string | null = null) => {
 };
 
 describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRES, () => {
+  describe('task base selection', () => {
+    it.each([null, 'BU-master'])('freezes the first selection %s', async (branch) => {
+      const task = await newTask();
+      expect((await db.store.getTask(task.id))?.baseBranchInitialized).toBe(false);
+      await db.store.initializeTaskBase(task.id, branch);
+      await db.store.initializeTaskBase(task.id, 'other');
+      expect(await db.store.getTask(task.id)).toMatchObject({ baseBranch: branch, baseBranchInitialized: true });
+    });
+
+    it('keeps existing tasks initialized during the migration', async () => {
+      const client = await db.pool.connect();
+      try {
+        await client.query('create temporary table tasks (base_branch text)');
+        await client.query("insert into tasks (base_branch) values ('old')");
+        await client.query(
+          readFileSync(new URL('../migrations/0035_task_base_selection.sql', import.meta.url), 'utf8'),
+        );
+        await client.query("insert into tasks (base_branch) values ('new')");
+        const rows = await client.query('select base_branch, base_branch_initialized from tasks order by base_branch');
+        expect(rows.rows).toEqual([
+          { base_branch: 'new', base_branch_initialized: false },
+          { base_branch: 'old', base_branch_initialized: true },
+        ]);
+      } finally {
+        await client.query('drop table if exists pg_temp.tasks');
+        client.release();
+      }
+    });
+  });
+
   describe('setTaskState', () => {
     it('R19: two calls with the same state and step add one log row, a new step adds a second row', async () => {
       const t = await newTask();

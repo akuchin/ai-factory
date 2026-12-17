@@ -104,6 +104,16 @@ function block(node: AdfNode): string {
   }
 }
 
+export function adfToText(doc: unknown): string {
+  if (!doc || typeof doc !== 'object') return '';
+  const node = doc as AdfNode;
+  if (node.type === 'text') return node.text ?? '';
+  if (node.type === 'hardBreak') return '\n';
+  if (!node.content) return inlineNode(node);
+  const inlineContent = ['paragraph', 'heading', 'codeBlock'].includes(node.type);
+  return node.content.map(adfToText).join(inlineContent ? '' : '\n');
+}
+
 export function adfToMarkdown(doc: unknown): string {
   if (!doc || typeof doc !== 'object') return '';
   const node = doc as AdfNode;

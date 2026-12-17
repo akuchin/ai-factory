@@ -17,6 +17,7 @@ export interface Tracker {
   triggeredIssues(r: RepoSettings): Promise<TriggeredIssue[]>;
   triggeredAt(r: RepoSettings, key: string, notAfter: Date): Promise<Date | null>;
   issueSnapshot(r: RepoSettings, key: string): Promise<IssueSnapshot>;
+  issueFieldValue(r: RepoSettings, key: string, fieldName: string): Promise<string | null>;
   setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void>;
   comment(r: RepoSettings, key: string, body: string): Promise<void>;
   linkTask(r: RepoSettings, key: string, url: string, title: string): Promise<void>;

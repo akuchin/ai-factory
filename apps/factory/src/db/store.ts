@@ -64,6 +64,7 @@ export class Store {
   listRepositories: RepositoryRepository['listRepositories'] = (...a) => this.repositories.listRepositories(...a);
 
   ensureTask: TaskRepository['ensureTask'] = (...a) => this.tasks.ensureTask(...a);
+  initializeTaskBase: TaskRepository['initializeTaskBase'] = (...a) => this.tasks.initializeTaskBase(...a);
   setLabeledAt: TaskRepository['setLabeledAt'] = (...a) => this.tasks.setLabeledAt(...a);
   saveTaskSettings: TaskRepository['saveTaskSettings'] = (...a) => this.tasks.saveTaskSettings(...a);
   markWorkflowStarted: TaskRepository['markWorkflowStarted'] = (...a) => this.tasks.markWorkflowStarted(...a);

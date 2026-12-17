@@ -4,7 +4,7 @@ import type { Probe } from '../github/code-host';
 import type { RepoSettings } from '../github/github';
 import type { Tracker, TrackerStatus } from '../tracker/tracker';
 import { errorMessage } from '../util';
-import { adfToMarkdown, type AdfDoc, markdownToAdf } from './adf';
+import { adfToMarkdown, adfToText, type AdfDoc, markdownToAdf } from './adf';
 import { JiraClient, JiraError, type JiraUser } from './client';
 import type { JiraSettings } from './settings';
 
@@ -89,11 +89,34 @@ export class JiraTracker implements Tracker {
       number: Number(issue.id),
       title: issue.fields.summary ?? '',
       body: adfToMarkdown(issue.fields.description),
+      plainBody: adfToText(issue.fields.description),
       url: `${j.url.replace(/\/+$/, '')}/browse/${issue.key}`,
       comments: shown,
       hiddenComments: 0,
       readAt: new Date().toISOString(),
     };
+  }
+
+  async issueFieldValue(r: RepoSettings, key: string, fieldName: string): Promise<string | null> {
+    const j = jiraOf(r);
+    const fields = await this.client.fields(j);
+    const matches = fields.filter((field) => field.name.toLowerCase() === fieldName.toLowerCase());
+    if (matches.length !== 1)
+      throw new Error(
+        matches.length === 0
+          ? `The Jira issue field "${fieldName}" is missing or inaccessible.`
+          : `The Jira issue field "${fieldName}" is ambiguous.`,
+      );
+    const field = matches[0];
+    if (field?.schema?.type !== 'string') throw new Error(`The Jira issue field "${fieldName}" is not a text field.`);
+    const values = await this.client.issueField(j, key, field.id);
+    if (!(field.id in values))
+      throw new Error(`The Jira issue field "${fieldName}" is missing or inaccessible on ${key}.`);
+    const value = values[field.id];
+    if (value === null || value === undefined) return null;
+    if (typeof value !== 'string')
+      throw new Error(`The Jira issue field "${fieldName}" on ${key} is not a text value.`);
+    return value;
   }
 
   async setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void> {

@@ -317,9 +317,9 @@ sequenceDiagram
     F->>R: Start container for the code step (spec v2, checkpoint v2)
 ```
 
-- The first run gets the issue text. The factory checks the Mermaid syntax, then saves spec version 1, the checkpoint, and the commit of the default branch that the agent examined.
+- The first run gets the issue text. The factory checks the Mermaid syntax, then saves spec version 1, the checkpoint, and the commit of the base branch that the agent examined.
 - In the state `spec_review`, the factory adds a comment with the link `<task page>#spec` to the issue.
-- A revision run can start on a different runner. Its input is the issue text, the last spec version, the open comments with their blocks, and the last checkpoint (`/work/in/notes.md`). If the default branch has new commits, `/work/in/spec-base.txt` gives the commit of the last spec version and the current commit.
+- A revision run can start on a different runner. Its input is the issue text, the last spec version, the open comments with their blocks, and the last checkpoint (`/work/in/notes.md`). If the base branch has new commits, `/work/in/spec-base.txt` gives the commit of the last spec version and the current commit.
 - The agent writes the new spec, a reply to each comment, and new notes (`/work/out/notes.md`).
 - If a run fails or goes above a limit, the factory saves nothing from it.
 
@@ -379,7 +379,7 @@ Data and workflows:
 - The epic starts each story as a child `taskWorkflow`. The workflow ID of a story is `<workflow ID of the epic>/<key>`. The child result tells the epic about the merge. The poller does not start the stories.
 - An epic needs `github.write: true`, because the stories start from the epic branch on GitHub. With `github.write: false`, the activity `startEpic` fails.
 - The epic branch is `<prefix>/epic-<key>`. After the plan approval, the factory creates it from the default branch (or keeps the remote branch) in each repository of the task. When `commitSpec` is `true`, it commits the plan file in the main repository. It pushes the epic branch, then creates the story rows.
-- The task has a base branch. The preparation, the push, the sync, and the PR step use it. A usual task has the default branch, and a story has the epic branch. The bundle of a story also has the default branch, because a sync story merges it.
+- The task has a base branch. The preparation, the push, the sync, and the PR step use it. A new task reads the configured `baseBranch` source: a line with the configured prefix in the issue description or a named text field. No setting and `source: disabled` use the repository default branch. The factory checks a selected branch in the task repository and each `with` repository, then saves it before the first run. A retry of an initialized task does not select again. A custom base is not supported for an epic. The bundle of a story also has the default branch, because a sync story merges it.
 
 The plan:
 
@@ -458,7 +458,7 @@ The files of a run:
 | `/work/in/notes.md` | The checkpoint, if it exists. |
 | `/work/in/comments.json` | Spec step: the open comments with their blocks. |
 | `/work/in/problem.md` | Spec step: the problem report for **Change the spec**. |
-| `/work/in/spec-base.txt` | Spec step: the old and the new commit of the default branch. |
+| `/work/in/spec-base.txt` | Spec step: the old and the new commit of the base branch. |
 | `/work/in/instruction.md` | Code step: the instruction of a person for **Continue**, or the reason of a conflict round. |
 | `/work/in/check.sh` | Code step: the check script from the default branch. |
 | `/work/in/pr-review.json` | Triage, spec, and code steps: the remarks of the PR round. After the triage, each remark has `kind` and `reason`, and the file can have `sync`. |

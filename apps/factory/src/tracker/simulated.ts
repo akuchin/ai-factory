@@ -42,6 +42,10 @@ export class SimulatedTracker implements Tracker {
     };
   }
 
+  async issueFieldValue(): Promise<string | null> {
+    return null;
+  }
+
   async setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void> {
     this.statuses.push({ repo: r.repo, key, status });
   }

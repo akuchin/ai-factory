@@ -52,6 +52,38 @@ describe('loadConfig', () => {
     expect(config.temporal).toEqual(defaults.temporal);
   });
 
+  it('accepts disabled, description text, and named field base branch sources', () => {
+    const config = load(`${base}
+repositories:
+  - repo: org/disabled
+    tokenEnv: DISABLED_TOKEN
+    baseBranch: { source: disabled }
+  - repo: org/text
+    tokenEnv: TEXT_TOKEN
+    baseBranch: { source: text, prefix: "release: " }
+  - repo: org/field
+    tokenEnv: FIELD_TOKEN
+    baseBranch: { source: field, fieldName: "Release branch" }
+`);
+    expect(config.repositories.map((repo) => repo.baseBranch)).toEqual([
+      { source: 'disabled' },
+      { source: 'text', prefix: 'release: ' },
+      { source: 'field', fieldName: 'Release branch' },
+    ]);
+  });
+
+  it.each([
+    'baseBranch: { source: label, prefix: "release:" }',
+    'baseBranch: { source: text }',
+    'baseBranch: { source: text, prefix: " " }',
+    'baseBranch: { source: text, prefix: "release:", fieldName: "Base" }',
+    'baseBranch: { source: field, fieldName: "Base", prefix: "release:" }',
+    'baseBranch: { source: field, fieldName: " " }',
+    'baseBranch: { source: disabled, prefix: "ignored" }',
+  ])('rejects invalid base branch source configuration: %s', (source) => {
+    expect(() => load(`${base}repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n    ${source}\n`)).toThrow();
+  });
+
   it('fills the other fields of a block that has only some fields', () => {
     const config = load(`${base}claude: { image: 'custom:1' }\ntemporal: { namespace: n }\n${oneRepo}`);
     expect(config.claude).toEqual({ ...defaults.claude, image: 'custom:1' });

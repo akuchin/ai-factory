@@ -62,6 +62,19 @@ const JiraSiteSchema = z
   })
   .strict();
 const JiraProject = z.string().regex(/^[A-Z][A-Z0-9_]*$/, 'use a Jira project key: uppercase letters, digits, "_"');
+const BaseBranchSource = z.discriminatedUnion('source', [
+  z.object({ source: z.literal('disabled') }).strict(),
+  z
+    .object({
+      source: z.literal('text'),
+      prefix: z
+        .string()
+        .regex(/^[^\r\n]+$/)
+        .refine((value) => value.trim().length > 0, 'use a nonblank prefix'),
+    })
+    .strict(),
+  z.object({ source: z.literal('field'), fieldName: z.string().trim().min(1) }).strict(),
+]);
 const RepoJira = z
   .object({
     site: AppName,
@@ -410,6 +423,7 @@ export const FileSchema = z.object({
             .describe('The commit message rule of this repository.'),
           agent: AgentIdSchema.optional().describe('The agent of this repository.'),
           jira: RepoJira.optional().describe('The Jira project that gives the tasks of this repository.'),
+          baseBranch: BaseBranchSource.describe('The issue value that selects a task base branch.'),
           with: z.array(WithRepo).describe('More repositories of a task.'),
           access: z
             .object({ viewers: Roles, approvers: Roles })
@@ -460,6 +474,7 @@ export const ItemDefaults = z
   .strict();
 
 export type FileConfig = z.infer<typeof FileSchema>;
+export type BaseBranchConfig = FileConfig['repositories'][number]['baseBranch'];
 export type EnvironmentEnv = FileConfig['environments'][string]['env'];
 
 export function plainEnv(env: EnvironmentEnv): Record<string, string> {

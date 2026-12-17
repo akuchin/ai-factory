@@ -22,6 +22,7 @@ export type GitHubClient = Omit<CodeHost, 'withWrite' | 'commentOnPullRequest'> 
   setStatusLabel(r: RepoSettings, issueNumber: number, label: string): Promise<void>;
   comment(r: RepoSettings, issueNumber: number, body: string): Promise<void>;
   issueSnapshot(r: RepoSettings, number: number): Promise<IssueSnapshot>;
+  issueFieldValue(r: RepoSettings, key: string, fieldName: string): Promise<string | null>;
 };
 
 export const fakeGitHub = <K extends keyof GitHubClient>(methods: Pick<GitHubClient, K>): Pick<GitHubClient, K> =>
@@ -129,6 +130,7 @@ export function splitGitHub(github: GitHubClient): { tracker: Tracker; codeHost:
     write: github.write,
     withWrite: (write: boolean) => splitGitHub(github.withWrite(write)).tracker,
     issueSnapshot: (r: RepoSettings, n: number) => github.issueSnapshot(r, n),
+    issueFieldValue: (r: RepoSettings, key: string, fieldName: string) => github.issueFieldValue(r, key, fieldName),
     setStatus: (r: RepoSettings, n: number, status: string) => github.setStatusLabel(r, n, `factory-${status}`),
     comment: (r: RepoSettings, n: number, body: string) => github.comment(r, n, body),
   } as unknown as Tracker;

@@ -10,6 +10,7 @@ import {
   addTaskWithRepos,
   commitSpec,
   loadPipeline,
+  makeEpic,
   recordDecision,
   recordState,
   refreshScripts,
@@ -73,7 +74,7 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
     mergeStoryBranch: (input: Parameters<typeof mergeStoryBranch>[1]) =>
       withHeartbeat(() => mergeStoryBranch(deps, input)),
     cleanupEpic: (input: Parameters<typeof cleanupEpic>[1]) => cleanupEpic(deps, input),
-    makeEpic: (input: { taskId: number }) => deps.store.makeEpic(input.taskId),
+    makeEpic: (input: { taskId: number }) => makeEpic(deps, input),
     openEpicPr: (input: Parameters<typeof openEpicPr>[1]) => withHeartbeat(() => openEpicPr(deps, input)),
     createFixStory: (input: Parameters<typeof createFixStory>[1]) => createFixStory(deps, input),
     createSyncStory: (input: Parameters<typeof createSyncStory>[1]) => createSyncStory(deps, input),

@@ -55,6 +55,14 @@ If the code agent finds a blocking problem in the spec, the task waits in **Need
 
 ## The task branch
 
+Before the task starts, check the repository's `baseBranch` setting:
+
+- With `source: text`, put the configured prefix and branch on one line in the Jira description or GitHub issue body. For example, if the prefix is `AI-FACTORY-BASE:`, write `AI-FACTORY-BASE: bu-main`. The factory ignores leading spaces and prefix case. It keeps the case of the branch name. It does not read labels, titles or comments for this choice.
+- With `source: field`, put only the branch name in the configured Jira or GitHub organization text field. A missing, inaccessible, ambiguous or non-text field stops the task.
+- With no setting or `source: disabled`, the task uses the repository default branch.
+
+If no line matches or the field is empty, the factory uses the repository default branch. If more than one line matches, the prefix has no branch, or the branch is invalid or missing from the task repository or any `with` repository, correct the issue and select **Retry**. After the factory saves the selection, later edits do not change the base. A task with a custom base cannot become an epic.
+
 The agent container gets no GitHub token of a repository. Only a Copilot CLI agent gets its Copilot token, which has only the permission "Copilot Requests" (see [SECURITY.md](../SECURITY.md)). The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the task branch `<branchPrefix>/<issue>` (`factory/<issue>` by default) itself.
 
 Do not push to the task branch. The factory owns it. If you push to it, the factory does not push, and the task goes to `failed`. **Retry** overwrites the branch and removes your commits. **Cancel** keeps them. The merge commits of **Update branch** on GitHub are an exception: the factory keeps them. To ask for a change, write a comment in the dashboard or a comment on the PR.

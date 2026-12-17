@@ -6,6 +6,7 @@ import { type GitHubAuth, GitHubTokens, type InstallationRepositories } from './
 import type { CodeHost, CommitFile, GitAuthor, Probe } from './code-host';
 import type { JiraSettings } from '../jira/settings';
 import { fetchWithTimeout } from './fetch';
+import type { BaseBranchConfig } from '../config';
 
 type RepoRef = { repo: string; auth: GitHubAuth };
 
@@ -14,6 +15,7 @@ export interface RepoSettings {
   auth: GitHubAuth;
   label: string;
   authors: AuthorsMode;
+  baseBranch?: BaseBranchConfig;
   jira?: JiraSettings;
 }
 
@@ -321,7 +323,7 @@ export class GitHubCodeHost implements CodeHost {
 
   async upsertPullRequest(
     r: RepoSettings,
-    pr: { head: string; base: string; title: string; body: string; draft: boolean },
+    pr: { head: string; base: string; title: string; body: string; draft: boolean; enforceBase?: boolean },
   ): Promise<{ number: number; url: string; created: boolean }> {
     const gh = this.client(r);
     const { owner, repo } = this.split(r.repo);
@@ -334,10 +336,14 @@ export class GitHubCodeHost implements CodeHost {
     });
     const existing = open[0];
     if (existing) {
+      if (pr.enforceBase && existing.base.ref !== pr.base) {
+        throw new Error(`The existing PR #${existing.number} targets ${existing.base.ref}, not ${pr.base}.`);
+      }
       await gh.pulls.update({ owner, repo, pull_number: existing.number, title: pr.title, body: pr.body });
       return { number: existing.number, url: existing.html_url, created: false };
     }
-    const { data } = await gh.pulls.create({ owner, repo, ...pr });
+    const { enforceBase, ...request } = pr;
+    const { data } = await gh.pulls.create({ owner, repo, ...request });
     return { number: data.number, url: data.html_url, created: true };
   }
 

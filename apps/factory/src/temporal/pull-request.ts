@@ -92,7 +92,12 @@ async function pushAndUpsert(
   taskId: number,
   t: PushTarget,
   branch: string,
-  o: { title: string; draft: boolean; body: (commits: { sha: string; subject: string }[]) => string },
+  o: {
+    title: string;
+    draft: boolean;
+    enforceBase: boolean;
+    body: (commits: { sha: string; subject: string }[]) => string;
+  },
 ): Promise<{ number: number; url: string; created: boolean }> {
   const sha = await mirror.push(t.settings, branch, t.lease);
   await store.setPushedSha(taskId, t.key, sha);
@@ -101,6 +106,7 @@ async function pushAndUpsert(
     base: t.defaultBranch,
     title: o.title,
     draft: o.draft,
+    ...(o.enforceBase ? { enforceBase: true } : {}),
     body: o.body(t.commits),
   });
 }
@@ -349,6 +355,7 @@ export async function openPullRequest(
     const pr = await pushAndUpsert(deps, task.id, t, branch, {
       title: prTitle(task),
       draft: input.draft,
+      enforceBase: task.kind === 'task' && task.baseBranch !== null,
       body: (commits) => prBody({ ...common, partOf: issueLabel(task), findings: [], commits, ...extra }),
     });
     await store.setTaskRepoPr(task.id, t.key ?? '', pr.number, pr.url);
@@ -365,6 +372,7 @@ export async function openPullRequest(
     main = await pushAndUpsert(deps, task.id, mainTarget, task.branch, {
       title: prTitle(task),
       draft: input.draft,
+      enforceBase: task.kind === 'task' && task.baseBranch !== null,
       body: (commits) => prBody({ ...common, findings: input.findings, commits, evidence, related }),
     });
     lead = { repo: task.repo, ...main };

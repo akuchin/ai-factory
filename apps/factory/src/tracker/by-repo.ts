@@ -34,6 +34,10 @@ export class RepoTracker implements Tracker {
     return this.of(r).issueSnapshot(r, key);
   }
 
+  issueFieldValue(r: RepoSettings, key: string, fieldName: string): Promise<string | null> {
+    return this.of(r).issueFieldValue(r, key, fieldName);
+  }
+
   setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void> {
     return this.of(r).setStatus(r, key, status);
   }
