@@ -202,6 +202,17 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(c.id).toBe(a.id + 1);
     });
 
+    it('R5: targetBranch is null at first, setTargetBranch saves it, startedTaskExists follows the start', async () => {
+      const t = await newTask();
+      const key = String(t.number);
+      expect((await db.store.getTask(t.id))!.targetBranch).toBeNull();
+      await db.store.setTargetBranch(t.id, 'de-master');
+      expect((await db.store.getTask(t.id))!.targetBranch).toBe('de-master');
+      expect(await db.store.startedTaskExists(REPO, 'github', key)).toBe(false);
+      await db.store.markWorkflowStarted(t.id);
+      expect(await db.store.startedTaskExists(REPO, 'github', key)).toBe(true);
+    });
+
     it('T6: notifies on insert and on a new title, not on the same title', async () => {
       const spy = vi.spyOn(db.store.changes, 'notify');
       try {

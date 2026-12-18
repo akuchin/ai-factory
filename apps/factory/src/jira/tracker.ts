@@ -15,6 +15,13 @@ interface TriggerEvent {
   user: JiraUser | null;
 }
 
+function branchValue(raw: unknown): string[] {
+  const option = (raw as { value?: unknown } | null)?.value;
+  const text = [raw, option].find((v) => typeof v === 'string');
+  const trimmed = typeof text === 'string' ? text.trim() : '';
+  return trimmed ? [trimmed] : [];
+}
+
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const quote = (v: string) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
@@ -54,7 +61,12 @@ export class JiraTracker implements Tracker {
 
   async triggeredIssues(r: RepoSettings): Promise<TriggeredIssue[]> {
     const j = jiraOf(r);
-    const issues = await this.client.search(j, issuesIn(j, j.statuses.trigger), ['summary']);
+    const field = j.branchField ? await this.branchFieldId(j, j.branchField) : null;
+    const issues = await this.client.search(
+      j,
+      issuesIn(j, j.statuses.trigger),
+      field ? ['summary', field] : ['summary'],
+    );
     const out: TriggeredIssue[] = [];
     for (const issue of issues) {
       const trigger = await this.lastTrigger(j, issue.key);
@@ -66,9 +78,17 @@ export class JiraTracker implements Tracker {
         url: `${j.url.replace(/\/+$/, '')}/browse/${issue.key}`,
         author: trigger?.user?.displayName ?? 'unknown',
         trusted: true,
+        branchValues: field ? branchValue(issue.fields[field]) : [],
       });
     }
     return out;
+  }
+
+  private async branchFieldId(j: JiraSettings, wanted: string): Promise<string> {
+    const fields = await this.client.fields(j);
+    const found = fields.find((f) => f.id === wanted) ?? fields.find((f) => same(f.name, wanted));
+    if (!found) throw new Error(`jira.branchField "${wanted}" is not a field of the Jira site.`);
+    return found.id;
   }
 
   async triggeredAt(r: RepoSettings, key: string, notAfter: Date): Promise<Date | null> {
@@ -195,6 +215,10 @@ export class JiraTracker implements Tracker {
             message: `jira.statuses.${name} "${value}" is not a status of the project ${j.project}`,
           };
         }
+      }
+      if (j.branchField) {
+        step = 'the branch field';
+        await this.branchFieldId(j, j.branchField);
       }
       step = 'the transitions';
       const pairs: [string, string][] = [

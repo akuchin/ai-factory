@@ -44,6 +44,7 @@ export interface TaskRow {
   story: EpicStory | null;
   story_skipped: boolean;
   base_branch: string | null;
+  target_branch: string | null;
   merged_sha: string | null;
   repo: string;
   tracker: TrackerKind;
@@ -106,6 +107,7 @@ export function toTask(r: TaskRow): Task {
     story: r.story,
     storySkipped: r.story_skipped,
     baseBranch: r.base_branch,
+    targetBranch: r.target_branch,
     mergedSha: r.merged_sha,
     repo: r.repo,
     tracker: r.tracker,
@@ -232,6 +234,19 @@ export class TaskRepository {
        where id = $1`,
       [taskId, s.githubWrite, JSON.stringify(s.gitAuthor), s.commitMessage ? JSON.stringify(s.commitMessage) : null],
     );
+  }
+
+  async setTargetBranch(taskId: number, branch: string | null): Promise<void> {
+    const { rowCount } = await this.pool.query('update tasks set target_branch = $2 where id = $1', [taskId, branch]);
+    if ((rowCount ?? 0) > 0) await this.changes.notify('tasks');
+  }
+
+  async startedTaskExists(repo: string, tracker: TrackerKind, key: string): Promise<boolean> {
+    const { rows } = await this.pool.query(
+      "select 1 from tasks where repo = $1 and tracker = $2 and issue_key = $3 and story_key = '' and workflow_started",
+      [repo, tracker, key],
+    );
+    return rows.length > 0;
   }
 
   async markWorkflowStarted(taskId: number): Promise<void> {

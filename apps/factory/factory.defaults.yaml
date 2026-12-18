@@ -117,6 +117,8 @@ github:
   # true: the factory pushes the branch, opens the PR, and sets the status labels and comments.
   # The App or the token then needs Contents, Pull requests, and Issues with write access.
   write: false
+  # The label <prefix><branch> on a GitHub issue sets the target branch of the task.
+  branchLabelPrefix: "base:"
   # GitHub Apps by name. A repository selects one with "app". Write only the names of the variables:
   # the App ID, and the private key (the PEM file, or the PEM file in base64 on one line).
   # apps:
@@ -361,6 +363,9 @@ defaults:
     authors: trusted
     # Empty: no runner matches, and the runs of the repository wait with "No runners".
     runsOn: []
+    # The branches that a task can go to. "*" matches any text. The default branch is always permitted.
+    # Example: [master, "*-master"]. A GitHub label <branchLabelPrefix><branch> or a Jira field sets the branch.
+    branches: []
     # The task branches are <branchPrefix>/<issue>. Examples: factory/ng, ai-factory, team/bots.
     # Parts of lowercase letters, digits, "_", and "-", with a letter first, separated by "/".
     branchPrefix: factory

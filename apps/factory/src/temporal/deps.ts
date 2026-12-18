@@ -105,12 +105,17 @@ export interface BaseInfo {
   defaultBranch: string;
 }
 
-export async function baseOf(mirror: GitMirror, m: MirrorRepo, task: Pick<Task, 'baseBranch'>): Promise<BaseInfo> {
+export async function baseOf(
+  mirror: GitMirror,
+  m: MirrorRepo,
+  task: Pick<Task, 'baseBranch' | 'targetBranch' | 'repo'>,
+): Promise<BaseInfo> {
   const { defaultBranch, baseSha } = await mirror.fetch(m);
-  if (!task.baseBranch) return { baseBranch: defaultBranch, baseSha, defaultBranch };
-  const sha = await mirror.fetchBranch(m, task.baseBranch);
-  if (!sha) throw ApplicationFailure.nonRetryable(`The base branch ${task.baseBranch} of ${m.repo} does not exist.`);
-  return { baseBranch: task.baseBranch, baseSha: sha, defaultBranch };
+  const wanted = task.baseBranch ?? (m.repo === task.repo ? task.targetBranch : null);
+  if (!wanted) return { baseBranch: defaultBranch, baseSha, defaultBranch };
+  const sha = await mirror.fetchBranch(m, wanted);
+  if (!sha) throw ApplicationFailure.nonRetryable(`The base branch ${wanted} of ${m.repo} does not exist.`);
+  return { baseBranch: wanted, baseSha: sha, defaultBranch };
 }
 
 export const dec = new TextDecoder();

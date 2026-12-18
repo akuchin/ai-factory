@@ -47,6 +47,7 @@ export interface TaskDto {
   updatedAt: string;
   finishedAt: string | null;
   branch: string | null;
+  targetBranch: string | null;
   headSha: string | null;
   prNumber: number | null;
   prUrl: string | null;

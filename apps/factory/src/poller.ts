@@ -5,9 +5,10 @@ import {
   type Client,
 } from '@temporalio/client';
 import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
-import type { Config } from './config';
+import { branchLabelPrefix, type Config } from './config';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
+import { branchPatternMatches } from './domain/branches';
 import { type CommitMessage, taskPrefix } from './domain/commit-message';
 import { type FollowedPr, workflowIdFor } from './domain/task';
 import type { Tracker } from './tracker/tracker';
@@ -18,6 +19,7 @@ import {
   TRUSTED_ASSOCIATIONS,
   trustedAuthor,
 } from './github/github';
+import type { CodeHost } from './github/code-host';
 import type { PullRequestSource } from './github/pr-source';
 import { leadSettings, taskUrl } from './temporal/deps';
 import { publishStatus } from './temporal/status';
@@ -29,6 +31,11 @@ import { errorMessage, log } from './util';
 export const ISSUE_REFUSAL = 'AI Factory: the factory does not take this issue.';
 export const ISSUE_TITLE_REFUSAL = 'AI Factory: the factory does not start this issue. The title has no task prefix.';
 
+export const ISSUE_BRANCH_REFUSAL =
+  'AI Factory: the factory does not start this issue. The target branch is not correct.';
+
+type BranchDecision = { ok: true; branch: string | null } | { ok: false; reason: string };
+
 export class Poller {
   private stopTimer: (() => void) | null = null;
   private running = false;
@@ -36,6 +43,7 @@ export class Poller {
   private readonly untrusted = new Set<number>();
   private readonly refused = new Set<string>();
   private readonly titleRefused = new Set<string>();
+  private readonly branchRefused = new Set<string>();
   private readonly cancelSignaled = new Set<number>();
   private readonly conflictSignaled = new Set<number>();
 
@@ -45,6 +53,7 @@ export class Poller {
     private readonly tracker: Tracker,
     private readonly pullRequests: PullRequestSource,
     private readonly temporal: Client,
+    private readonly codeHost: CodeHost,
   ) {}
 
   start(): void {
@@ -82,12 +91,13 @@ export class Poller {
   }
 
   private async pollRepo(repo: Config['repositories'][number], config: Config): Promise<void> {
-    const issues = await this.tracker.triggeredIssues(repo);
+    const labelPrefix = branchLabelPrefix(config, repo);
+    const issues = await this.tracker.triggeredIssues({ ...repo, branchLabelPrefix: labelPrefix });
     const kind = repo.jira ? 'jira' : 'github';
     const keys = issues.map((i) => i.key);
     await this.store.syncLabelPresence(repo.repo, kind, keys);
     await this.cancelMovedOut(repo, kind, keys);
-    for (const { author, trusted, ...issue } of issues) {
+    for (const { author, trusted, branchValues, ...issue } of issues) {
       if (!trusted) {
         await this.refuseIssue(repo, issue.key, author);
         continue;
@@ -99,10 +109,22 @@ export class Poller {
         continue;
       }
       const commitMessage: CommitMessage | null = pattern !== undefined && prefix !== null ? { pattern, prefix } : null;
+      const id = `${repo.repo}#${issue.key}`;
+      let target: string | null | undefined;
+      if (!(await this.store.startedTaskExists(repo.repo, issue.tracker, issue.key))) {
+        const decision = await this.decideBranch(repo, branchValues);
+        if (!decision.ok) {
+          await this.refuseBranch(repo, issue.key, decision.reason);
+          continue;
+        }
+        this.branchRefused.delete(id);
+        target = decision.branch;
+      }
       const workflowId = workflowIdFor({ repo: repo.repo, tracker: issue.tracker, key: issue.key });
       const task = await this.store.ensureTask(repo.repo, issue, workflowId, 'task', repo.branchPrefix);
       if (!task.labeledAt) await this.readLabelTime(repo, issue.key, task);
       if (task.workflowStarted) continue;
+      if (target !== undefined) await this.store.setTargetBranch(task.id, target);
       await this.store.saveTaskSettings(task.id, {
         githubWrite: config.github.write,
         gitAuthor: repo.gitAuthor ?? config.gitAuthor,
@@ -187,6 +209,47 @@ export class Poller {
       );
     } catch (err) {
       log('poller', `${id}: cannot write the refusal comment: ${errorMessage(err)}`);
+    }
+  }
+
+  private async decideBranch(repo: Config['repositories'][number], values: string[]): Promise<BranchDecision> {
+    if (values.length === 0) return { ok: true, branch: null };
+    if (values.length > 1) {
+      return {
+        ok: false,
+        reason: `The issue has ${values.length} branch labels: ${values.map((v) => `\`${v}\``).join(', ')}. Keep only one.`,
+      };
+    }
+    const [value] = values as [string];
+    const { branch: defaultBranch } = await this.codeHost.defaultBranchReader(repo);
+    if (value === defaultBranch) return { ok: true, branch: null };
+    if (!branchPatternMatches(repo.branches, value)) {
+      return { ok: false, reason: `The branch \`${value}\` is not permitted.` };
+    }
+    if (!(await this.codeHost.branchExists(repo, value))) {
+      return { ok: false, reason: `The branch \`${value}\` does not exist in ${repo.repo}.` };
+    }
+    return { ok: true, branch: value };
+  }
+
+  private async refuseBranch(repo: Config['repositories'][number], key: string, reason: string): Promise<void> {
+    const id = `${repo.repo}#${key}`;
+    if (this.branchRefused.has(id)) return;
+    this.branchRefused.add(id);
+    log('poller', `${id}: ${reason} The task does not start.`);
+    if (!this.tracker.write) return;
+    try {
+      const issue = await this.tracker.issueSnapshot(repo, key);
+      if (issue.comments.some((c) => c.body.startsWith(ISSUE_BRANCH_REFUSAL))) return;
+      const permitted = ['the default branch', ...repo.branches.map((b) => `\`${b}\``)].join(', ');
+      await this.tracker.comment(
+        repo,
+        key,
+        `${ISSUE_BRANCH_REFUSAL}\n\n${reason} The permitted branches are: ${permitted}. ` +
+          'Change the branch label (or the Jira branch field) of the issue. The factory starts the task at the next poll.',
+      );
+    } catch (err) {
+      log('poller', `${id}: cannot write the branch comment: ${errorMessage(err)}`);
     }
   }
 

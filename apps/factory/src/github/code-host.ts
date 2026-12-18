@@ -19,6 +19,7 @@ export interface CodeHost {
   defaultBranchReader(
     r: RepoSettings,
   ): Promise<{ branch: string; sha: string; read: (path: string) => Promise<string | null> }>;
+  branchExists(r: RepoSettings, branch: string): Promise<boolean>;
   findOpenPullRequest(r: RepoSettings, head: string): Promise<{ number: number; url: string } | null>;
   resetBranch(r: RepoSettings, o: { branch: string; sha: string }): Promise<void>;
   commitFiles(

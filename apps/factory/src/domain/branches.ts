@@ -12,3 +12,11 @@ export const branchOf = (task: BranchKey & Pick<Task, 'storyKey'>) =>
 export const epicBranchFor = (t: BranchKey) => `${t.branchPrefix}/epic-${t.issueKey}`;
 
 export const isTaskBranch = (branch: string, branchPrefix: string) => branch.startsWith(`${branchPrefix}/`);
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const branchPatternMatches = (patterns: string[], name: string): boolean =>
+  patterns.some((p) => new RegExp(`^${p.split('*').map(escapeRegExp).join('.*')}$`, 's').test(name));
+
+export const branchValuesFromLabels = (labels: string[], prefix: string): string[] =>
+  labels.filter((l) => l.startsWith(prefix)).map((l) => l.slice(prefix.length).trim());

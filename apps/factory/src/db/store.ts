@@ -66,6 +66,8 @@ export class Store {
   ensureTask: TaskRepository['ensureTask'] = (...a) => this.tasks.ensureTask(...a);
   setLabeledAt: TaskRepository['setLabeledAt'] = (...a) => this.tasks.setLabeledAt(...a);
   saveTaskSettings: TaskRepository['saveTaskSettings'] = (...a) => this.tasks.saveTaskSettings(...a);
+  setTargetBranch: TaskRepository['setTargetBranch'] = (...a) => this.tasks.setTargetBranch(...a);
+  startedTaskExists: TaskRepository['startedTaskExists'] = (...a) => this.tasks.startedTaskExists(...a);
   markWorkflowStarted: TaskRepository['markWorkflowStarted'] = (...a) => this.tasks.markWorkflowStarted(...a);
   tasksWithoutPr: TaskRepository['tasksWithoutPr'] = (...a) => this.tasks.tasksWithoutPr(...a);
   syncLabelPresence: TaskRepository['syncLabelPresence'] = (...a) => this.tasks.syncLabelPresence(...a);

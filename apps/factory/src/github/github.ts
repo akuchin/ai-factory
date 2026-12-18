@@ -15,6 +15,7 @@ export interface RepoSettings {
   label: string;
   authors: AuthorsMode;
   jira?: JiraSettings;
+  branchLabelPrefix?: string;
 }
 
 const refuseOtherBranch = (branch: string) => {
@@ -339,6 +340,16 @@ export class GitHubCodeHost implements CodeHost {
     }
     const { data } = await gh.pulls.create({ owner, repo, ...pr });
     return { number: data.number, url: data.html_url, created: true };
+  }
+
+  async branchExists(r: RepoSettings, branch: string): Promise<boolean> {
+    try {
+      await this.client(r).repos.getBranch({ ...this.split(r.repo), branch });
+      return true;
+    } catch (err) {
+      if (httpStatus(err) === 404) return false;
+      throw err;
+    }
   }
 
   async findOpenPullRequest(r: RepoSettings, head: string): Promise<{ number: number; url: string } | null> {

@@ -67,6 +67,7 @@ const RepoJira = z
     site: AppName,
     project: JiraProject,
     filter: z.string().optional(),
+    branchField: z.string().min(1).optional(),
     statuses: z
       .object({
         trigger: z.string().min(1),
@@ -283,6 +284,7 @@ export const FileSchema = z.object({
   github: z
     .object({
       write: z.boolean(),
+      branchLabelPrefix: z.string().min(1),
       apps: z.record(AppName, z.object({ appIdEnv: EnvName, privateKeyEnv: EnvName }).strict()),
     })
     .strict()
@@ -401,6 +403,16 @@ export const FileSchema = z.object({
             .optional()
             .describe('The names of the MCP servers that this repository grants to its steps.'),
           gitAuthor: GitAuthor.optional().describe('The Git author of this repository.'),
+          branches: z
+            .array(z.string().min(1))
+            .describe(
+              'The branches that a task can go to. "*" matches any text. The default branch is always permitted.',
+            ),
+          github: z
+            .object({ branchLabelPrefix: z.string().min(1).optional() })
+            .strict()
+            .optional()
+            .describe('The GitHub settings of this repository.'),
           branchPrefix: BranchPrefix.describe(
             'The task branches of this repository and of its "with" repositories: <branchPrefix>/<issue>.',
           ),
@@ -524,6 +536,10 @@ export interface Config extends Omit<FileConfig, 'repositories'> {
   dashboardDir: string;
   sessionKey: string | null;
   secretEnvNames: string[];
+}
+
+export function branchLabelPrefix(config: Pick<Config, 'github'>, repo: Pick<RepoConfig, 'github'>): string {
+  return repo.github?.branchLabelPrefix ?? config.github.branchLabelPrefix;
 }
 
 export function agentFor(config: Pick<Config, 'agent'>, repo: Pick<RepoConfig, 'agent'>): string {

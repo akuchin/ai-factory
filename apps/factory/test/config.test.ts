@@ -32,7 +32,7 @@ describe('loadConfig', () => {
       image: AGENT_BASE_IMAGE,
       tools: { 'aqua:anthropics/claude-code': '2.1.323' },
     },
-    github: { write: false, apps: {} },
+    github: { write: false, branchLabelPrefix: 'base:', apps: {} },
     simulation: { stepSeconds: 12 },
     temporal: { namespace: 'default', taskQueue: 'factory', uiUrl: 'http://localhost:8233' },
   };

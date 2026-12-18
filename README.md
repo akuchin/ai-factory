@@ -96,6 +96,8 @@ The factory container runs as root. The container has the Docker socket of the h
 3. Open the task to see the live log, the time, and the cost. The page also shows the spec, the task branch, and the PR.
 4. Use **Stop** to cancel the current run. Use **Retry** to start the step again from the last checkpoint.
 
+To start the task from another branch than the default branch, add a label `base:<branch>` (see [A target branch for a task](docs/CONFIGURATION.md#a-target-branch-for-a-task)).
+
 The issue gets one status label:
 
 | Label | Meaning |

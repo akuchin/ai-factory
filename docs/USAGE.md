@@ -59,6 +59,17 @@ The agent container gets no GitHub token of a repository. Only a Copilot CLI age
 
 Do not push to the task branch. The factory owns it. If you push to it, the factory does not push, and the task goes to `failed`. **Retry** overwrites the branch and removes your commits. **Cancel** keeps them. The merge commits of **Update branch** on GitHub are an exception: the factory keeps them. To ask for a change, write a comment in the dashboard or a comment on the PR.
 
+## The target branch
+
+By default, a task starts from the default branch of the repository, and its PR goes to it. To use another branch, write it on the issue before the factory starts the task:
+
+- GitHub: add the label `base:<branch>`, for example `base:de-master`. The prefix is `github.branchLabelPrefix` (a repository can set its own).
+- Jira: set the field that `jira.branchField` names.
+
+The factory checks the value when it starts the task. The value must match `branches` of the repository (the default branch is always permitted), and the branch must exist. If the issue has two or more branch labels, or the value is not correct, the factory starts no task and writes one comment in the issue. Correct the issue: the next poll starts the task.
+
+The factory keeps the branch at the start. A change of the label or the field after the start does nothing. The task page shows "Target branch" when the task has one. The task branch starts from it, **Update branch** and the sync merge it, and the PR goes to it. The pipeline, the check, and the prepare script still come from the default branch.
+
 ## Reports page
 
 The **Reports** page shows the flow of the tasks for all repositories or for one repository. It does not count the stories of an epic: the epic is the unit.
