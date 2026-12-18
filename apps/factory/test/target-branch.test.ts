@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { branchPatternMatches } from '../src/domain/branches';
 import { baseOf } from '../src/temporal/deps';
+import { createFixStory, createSyncStory } from '../src/temporal/epic';
 import { taskRow } from './helpers/typed-fakes';
 import { branchLabelPrefix, parseConfigText } from '../src/config';
 
@@ -35,6 +36,26 @@ describe('baseOf with a target branch', () => {
       defaultBranch: 'master',
     });
     expect((await baseOf(mirror(), main, taskRow({ repo: 'o/a' }))).baseBranch).toBe('master');
+  });
+
+  it('R8: a "with" repository uses its configured branch, then the default branch', async () => {
+    const t = taskRow({ repo: 'o/a', targetBranch: 'de-master' });
+    const withBranch = { repo: 'o/b', branch: 'develop' } as never;
+    expect(await baseOf(mirror(), withBranch, t)).toEqual({
+      baseBranch: 'develop',
+      baseSha: 'sha-develop',
+      defaultBranch: 'master',
+    });
+    expect((await baseOf(mirror(), withBranch, taskRow({ repo: 'o/a', baseBranch: 'epic' }))).baseBranch).toBe('epic');
+  });
+
+  it('R11: a missing branch of a "with" repository names the repository and the branch', async () => {
+    await expect(
+      baseOf(mirror(false), { repo: 'o/b', branch: 'develop' } as never, taskRow({ repo: 'o/a' })),
+    ).rejects.toMatchObject({
+      nonRetryable: true,
+      message: 'The branch develop of o/b does not exist.',
+    });
   });
 
   it('R11: a "with" repository ignores targetBranch', async () => {
@@ -86,5 +107,48 @@ repositories:
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     expect(branchLabelPrefix(r.config, r.config.repositories[0] as never)).toBe('target:');
     expect(branchLabelPrefix(r.config, {})).toBe('base:');
+  });
+});
+
+describe('the story texts of an epic with a target branch', () => {
+  const setup = (exists: boolean) => {
+    const upsertStories = vi.fn(async (_id: number, _s: unknown[], _o: unknown) => [
+      { key: 'sync-1', taskId: 9, workflowId: 'w' },
+    ]);
+    const deps = {
+      config: { repositories: [{ repo: 'o/a', with: [] }] },
+      store: {
+        getTask: async () => taskRow({ id: 1, repo: 'o/a', kind: 'epic', targetBranch: 'de-master' }),
+        upsertStories,
+      },
+      mirror: {
+        fetch: async () => ({ defaultBranch: 'master', baseSha: 'd' }),
+        fetchBranch: async (_m: unknown, b: string) => (exists ? `sha-${b}` : null),
+      },
+    } as never;
+    return { deps, upsertStories };
+  };
+
+  it('R5: the sync story names the target branch', async () => {
+    const { deps, upsertStories } = setup(true);
+    await createSyncStory(deps, { taskId: 1, n: 1 });
+    const story = upsertStories.mock.calls[0]?.[1][0] as { title: string; body: string };
+    expect(story.title).toBe('Merge de-master into the epic branch');
+    expect(story.body).toContain('origin/de-master');
+  });
+
+  it('R5: the fix story names the target branch', async () => {
+    const { deps, upsertStories } = setup(true);
+    (deps as { store: Record<string, unknown> }).store.prReviewInput = async () => ({ reviews: [], comments: [] });
+    await createFixStory(deps, { taskId: 1, prRound: 1, conflict: 'a conflict' });
+    const story = upsertStories.mock.calls[0]?.[1][0] as { body: string };
+    expect(story.body).toContain('First merge the target branch: Merge origin/de-master');
+  });
+
+  it('R11: a missing target branch gives a non-retryable error', async () => {
+    await expect(createSyncStory(setup(false).deps, { taskId: 1, n: 1 })).rejects.toMatchObject({
+      nonRetryable: true,
+      message: 'The branch de-master of o/a does not exist.',
+    });
   });
 });

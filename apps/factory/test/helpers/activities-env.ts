@@ -499,7 +499,9 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     const o = join(dir, `origin-with-${i}.git`);
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', o]);
     git(work, 'push', '-q', o, 'main');
-    origins.set(repo, o);
+    const [name, branch] = repo.split('@');
+    if (branch) git(work, 'push', '-q', o, `main:refs/heads/${branch}`);
+    origins.set(name!, o);
   }
 
   const runner = opts.runner ?? (opts.docker ? dockerLikeRunner() : new SimulatedRunner('test-sim', 'local', 2));

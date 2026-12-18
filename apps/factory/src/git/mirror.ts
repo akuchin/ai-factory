@@ -42,6 +42,7 @@ export type RemoteMerges =
 export interface MirrorRepo {
   repo: string;
   auth: GitHubAuth;
+  branch?: string | null;
 }
 
 export class GitError extends Error {

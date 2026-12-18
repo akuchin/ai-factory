@@ -30,7 +30,7 @@ Add the label `factory` to the issue. The plan agent decides: one story gives a 
 2. The factory creates the branch `<branchPrefix>/epic-<issue>` (`factory/epic-<issue>` by default). Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
 3. The factory merges each story into the epic branch.
    A story gets no PR of its own: GitHub shows only the epic branch and the final PR. A story with open blocking findings gets a PR to the epic branch and waits for you (`epic.storyPr`).
-4. When all stories are merged, the factory opens one PR from the epic branch to the default branch. Its description has the summary of the plan and a table of the stories. Each `with` repository with new commits gets its own final PR. You review and merge it. Use a merge commit: the history keeps the stories, and one revert removes the epic. **Request changes** starts a fix story on the epic branch.
+4. When all stories are merged, the factory opens one PR from the epic branch to the target branch of the epic (the default branch, when the epic has none). Its description has the summary of the plan and a table of the stories. Each `with` repository with new commits gets its own final PR. You review and merge it. Use a merge commit: the history keeps the stories, and one revert removes the epic. **Request changes** starts a fix story on the epic branch.
 
 The epic page shows the progress, the cost, and two tabs:
 
@@ -46,7 +46,7 @@ If a story ends with no merge, or the default branch has a conflict with the epi
 - **Restart**: the story starts again from the epic branch.
 - **Skip**: the story counts as done, and the dependent stories can start.
 - **Retry sync**: you fixed the conflict by hand, and the factory runs the sync again.
-- **Resolve by agent**: a sync story merges the default branch and resolves the conflict or the failed check.
+- **Resolve by agent**: a sync story merges the target branch and resolves the conflict or the failed check.
 - **Replan**: the plan agent writes a new plan with your reason. The merged, running, and skipped stories do not change.
 
 See [Epics](PIPELINE.md#epics) in PIPELINE.md.

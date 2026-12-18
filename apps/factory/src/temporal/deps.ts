@@ -105,16 +105,19 @@ export interface BaseInfo {
   defaultBranch: string;
 }
 
+export const targetBranchOf = (m: MirrorRepo, task: Pick<Task, 'targetBranch' | 'repo'>): string | null =>
+  m.repo === task.repo ? task.targetBranch : (m.branch ?? null);
+
 export async function baseOf(
   mirror: GitMirror,
   m: MirrorRepo,
   task: Pick<Task, 'baseBranch' | 'targetBranch' | 'repo'>,
 ): Promise<BaseInfo> {
   const { defaultBranch, baseSha } = await mirror.fetch(m);
-  const wanted = task.baseBranch ?? (m.repo === task.repo ? task.targetBranch : null);
+  const wanted = task.baseBranch ?? targetBranchOf(m, task);
   if (!wanted) return { baseBranch: defaultBranch, baseSha, defaultBranch };
   const sha = await mirror.fetchBranch(m, wanted);
-  if (!sha) throw ApplicationFailure.nonRetryable(`The base branch ${wanted} of ${m.repo} does not exist.`);
+  if (!sha) throw ApplicationFailure.nonRetryable(`The branch ${wanted} of ${m.repo} does not exist.`);
   return { baseBranch: wanted, baseSha: sha, defaultBranch };
 }
 
@@ -132,7 +135,7 @@ export function repoOf(config: Config, repo: string) {
 export function leadSettings(main: ReturnType<typeof repoOf>, prRepo: string | null): RepoSettings {
   if (prRepo === null || prRepo === main.repo) return main;
   const w = main.with.find((x) => x.repo === prRepo);
-  return { repo: prRepo, auth: w?.auth ?? main.auth, label: main.label, authors: main.authors };
+  return { repo: prRepo, auth: w?.auth ?? main.auth, label: main.label, authors: main.authors, branch: w?.branch };
 }
 
 export const leadIsMain = (task: Pick<Task, 'repo' | 'prRepo'>): boolean =>

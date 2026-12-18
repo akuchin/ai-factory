@@ -187,6 +187,7 @@ repositories:
     expect(config.repositories[0]?.with).toEqual([
       {
         repo: 'org/tools',
+        branch: null,
         path: 'tools',
         description: null,
         always: false,
@@ -194,6 +195,7 @@ repositories:
       },
       {
         repo: 'org/sandboxes',
+        branch: null,
         path: 'sbx',
         description: null,
         always: false,
@@ -265,6 +267,38 @@ repositories:
 `),
     ).toThrow(error);
   });
+
+  it('R7: reads the branch of a with repository', () => {
+    const config = load(`${base}
+repositories:
+  - repo: org/main
+    tokenEnv: MAIN_TOKEN
+    with:
+      - org/a@develop
+      - { repo: org/b, branch: release/1.2 }
+      - org/c
+`);
+    expect(config.repositories[0]?.with.map((w) => [w.repo, w.branch])).toEqual([
+      ['org/a', 'develop'],
+      ['org/b', 'release/1.2'],
+      ['org/c', null],
+    ]);
+  });
+
+  it.each(['org/a@', 'org/a@a..b', 'org/a@a b', '{ repo: org/a, branch: "" }', '{ repo: org/a, branch: a..b }'])(
+    'R7: rejects the with item %s',
+    (item) => {
+      const entry = item.startsWith('{') ? item : `"${item}"`;
+      expect(() =>
+        load(`${base}
+repositories:
+  - repo: org/main
+    tokenEnv: MAIN_TOKEN
+    with: [${entry}]
+`),
+      ).toThrow();
+    },
+  );
 
   it('reads description and always of a with repository', () => {
     const config = load(`${base}

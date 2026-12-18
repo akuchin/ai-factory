@@ -114,7 +114,7 @@ export function checkRepository(
   );
 }
 
-type RepoRef = { repo: string; auth: GitHubAuth };
+type RepoRef = { repo: string; auth: GitHubAuth; branch?: string | null };
 type RepoTarget = RepoRef & { label: string; authors: AuthorsMode; jira?: JiraSettings };
 
 const failText = (p: Extract<Probe<unknown>, { ok: false }>, notFound: string): string =>
@@ -174,7 +174,7 @@ async function checkApp(
   return true;
 }
 
-async function checkWith(github: CodeHost, withRepos: RepoRef[]): Promise<RepoCheck> {
+async function checkWith(github: CodeHost, withRepos: RepoRef[], main: RepoTarget): Promise<RepoCheck> {
   const check: RepoCheck = {
     id: 'with_access',
     title: 'GitHub access to the "with" repositories',
@@ -209,7 +209,12 @@ async function checkWith(github: CodeHost, withRepos: RepoRef[]): Promise<RepoCh
     if (github.write && push === false) check.status = 'fail';
     const prs = await prAccessProblem(github, w);
     if (prs) check.status = 'fail';
-    lines.push(`${w.repo}: ${push === false ? 'read only' : 'access'}.${prs ? ` ${prs}` : ''}`);
+    const missingBranch =
+      w.branch && !(await github.branchExists({ ...w, label: main.label, authors: main.authors }, w.branch));
+    if (missingBranch) check.status = 'fail';
+    lines.push(
+      `${w.repo}: ${push === false ? 'read only' : 'access'}.${prs ? ` ${prs}` : ''}${missingBranch ? ` ${w.repo}: the branch ${w.branch} does not exist.` : ''}`,
+    );
   }
   check.detail = lines.join(' ');
   return check;
@@ -292,7 +297,7 @@ export async function diagnoseRepository(
   }
 
   await checkFolder(github, r, folder, validatePipeline);
-  if (withRepos.length) checks.push(await checkWith(github, withRepos));
+  if (withRepos.length) checks.push(await checkWith(github, withRepos, r));
   return checks;
 }
 

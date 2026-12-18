@@ -268,6 +268,7 @@ export function resolveRepositories(data: FileConfig): {
       if (wAuth)
         withRepos.push({
           repo: w.repo,
+          branch: w.branch ?? null,
           path: w.path ?? w.repo.split('/')[1] ?? '',
           description: w.description ?? null,
           always: w.always === true,

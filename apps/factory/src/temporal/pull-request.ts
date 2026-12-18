@@ -305,7 +305,7 @@ export async function openPullRequest(
   const withTargets: Prepared[] = [];
   for (const w of repo.with) {
     if (!withBranches.some((x) => x.repo === w.repo)) continue;
-    const settings = { repo: w.repo, auth: w.auth, label: repo.label, authors: repo.authors };
+    const settings = { repo: w.repo, auth: w.auth, label: repo.label, authors: repo.authors, branch: w.branch };
     withTargets.push(
       await preparePush(
         deps,

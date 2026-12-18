@@ -16,6 +16,7 @@ export interface RepoSettings {
   authors: AuthorsMode;
   jira?: JiraSettings;
   branchLabelPrefix?: string;
+  branch?: string | null;
 }
 
 const refuseOtherBranch = (branch: string) => {

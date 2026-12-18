@@ -190,6 +190,22 @@ describe('diagnoseRepository with Jira', () => {
     });
   });
 
+  it('R12: fails the check of a "with" repository whose branch does not exist', async () => {
+    const tracker = { probeTrigger: async () => ({ ok: true, value: null }) };
+    const branchExists = vi.fn(async (_r: unknown, b: string) => b === 'main');
+    const host = { ...(codeHost as object), branchExists } as never;
+    const auth = { kind: 'token' as const, tokenEnv: 'T' };
+    const run = (branch: string | null) =>
+      diagnoseRepository({ tracker: tracker as never, codeHost: host }, target(), undefined, [
+        { repo: 'o/lib', auth, branch },
+      ]);
+    const gone = (await run('develop')).find((c) => c.id === 'with_access');
+    expect(gone?.status).toBe('fail');
+    expect(gone?.detail).toContain('o/lib: the branch develop does not exist.');
+    expect((await run('main')).find((c) => c.id === 'with_access')?.status).toBe('ok');
+    expect((await run(null)).find((c) => c.id === 'with_access')?.status).toBe('ok');
+  });
+
   it('keeps the row "label" for a GitHub repository', async () => {
     const tracker = { probeTrigger: async () => ({ ok: true, value: null }) };
     const checks = await diagnoseRepository({ tracker: tracker as never, codeHost }, target());

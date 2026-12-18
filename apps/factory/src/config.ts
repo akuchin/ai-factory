@@ -77,9 +77,36 @@ const RepoJira = z
       .strict(),
   })
   .strict();
+const BranchName = z
+  .string()
+  .regex(/^[A-Za-z0-9._/-]+$/, 'use letters, digits, ".", "_", "/", and "-"')
+  .refine((b) => !b.includes('..'), 'a branch has no ".."');
+const WithRepoWithBranch = z
+  .string()
+  .regex(/^[^@]+@/, 'use owner/name@branch')
+  .transform((v, ctx) => {
+    const i = v.indexOf('@');
+    const repo = RepoName.safeParse(v.slice(0, i));
+    const branch = BranchName.safeParse(v.slice(i + 1));
+    if (!repo.success || !branch.success) {
+      ctx.addIssue({ code: 'custom', message: 'use owner/name@branch, with a correct branch' });
+      return z.NEVER;
+    }
+    return {
+      repo: repo.data,
+      branch: branch.data,
+      path: undefined,
+      tokenEnv: undefined,
+      app: undefined,
+      description: undefined,
+      always: undefined,
+    };
+  });
 const WithRepo = z.union([
+  WithRepoWithBranch,
   RepoName.transform((repo) => ({
     repo,
+    branch: undefined,
     path: undefined,
     tokenEnv: undefined,
     app: undefined,
@@ -89,6 +116,7 @@ const WithRepo = z.union([
   z
     .object({
       repo: RepoName,
+      branch: BranchName.optional(),
       path: WithPath.optional(),
       tokenEnv: EnvName.optional(),
       app: AppName.optional(),
@@ -502,6 +530,7 @@ export function repoEnvironment(
 
 export interface WithRepoConfig {
   repo: string;
+  branch: string | null;
   path: string;
   description: string | null;
   always: boolean;

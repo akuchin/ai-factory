@@ -190,7 +190,7 @@ Before each push of a usual task (the first PR and each PR round), when review a
 - A draft PR at the round limit has no sync.
 - A story of an epic runs the sync after its code and checks, before its merge into the epic branch. The base is the epic branch. The rules are the same as for a usual task: the check runs after a merge, a conflict gives a conflict round, and a failed check gives a fix round. A conflict counts against `epic.maxConflictRounds`.
 - The merge of a story accepts only a story tip that contains the current tip of the epic branch. If the epic branch moved, the story runs the sync again. This is not a conflict round.
-- The epic branch gets the default branch with the same sync, in the factory copy of all repositories. A conflict in one repository moves nothing, and the note names the files. A new merge gets the check, and the factory pushes it only after a passed check. A failed check pushes nothing, and the epic is in `epic_blocked` ("Retry sync", "Resolve by agent"). The factory does not use the GitHub merge API for this.
+- The epic branch gets the target branch (the default branch, when the epic has none) with the same sync, in the factory copy of all repositories. A conflict in one repository moves nothing, and the note names the files. A new merge gets the check, and the factory pushes it only after a passed check. A failed check pushes nothing, and the epic is in `epic_blocked` ("Retry sync", "Resolve by agent"). The factory does not use the GitHub merge API for this.
 - The final PR of an epic has a conflict round: **Resolve conflicts**, or `prConflict: auto`, runs the sync of the epic branch. A clean checked merge is pushed and the PR waits in `pr_ready` again. A conflict or a failed check gives `epic_blocked`.
 - A task that started before this version continues with no sync until it gets to a push for the first time after the update.
 - An epic that runs at the update of the epic sync must be done before the deploy: its workflow history changed.
@@ -230,7 +230,7 @@ A PR that waits in `pr_ready` can get a conflict when other PRs merge. The task 
 
 ### Epics
 
-An epic starts from the split run of a task with the label `factory` (`epic.autoSplit`). With `epic.autoSplit: false`, the repository has no epics. The step `plan` writes a plan of stories. A person always approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the default branch. See [Epics](DECISIONS.md#epics) in DECISIONS.md.
+An epic starts from the split run of a task with the label `factory` (`epic.autoSplit`). With `epic.autoSplit: false`, the repository has no epics. The step `plan` writes a plan of stories. A person always approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the target branch of the epic. See [Epics](DECISIONS.md#epics) in DECISIONS.md.
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
@@ -244,7 +244,7 @@ An epic starts from the split run of a task with the label `factory` (`epic.auto
 - With the default settings, the only spec file that an epic puts in the repository is its plan. See `epic.commitStorySpecs`. With `commitSpec: false`, an epic puts no spec file and no plan file in the repository: the epic branch starts at the tip of the default branch.
 - The factory merges a story into the epic branch when the check passes and the review and the QA have no blocking finding.
 - After the merge of the final PR, the factory deletes the epic branch and each story branch that it pushed.
-- Before each new group of stories, the factory merges the default branch into the epic branch. A conflict stops the epic until a person decides.
+- Before each new group of stories, the factory merges the target branch into the epic branch. A conflict stops the epic until a person decides.
 - An epic needs `github.write: true` with a real agent: the stories start from the epic branch on GitHub.
 
 ### specPath
