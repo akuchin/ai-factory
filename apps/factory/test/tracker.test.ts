@@ -82,6 +82,7 @@ describe('Poller with SimulatedTracker', () => {
     ...githubIssueRef(number, `#${number}`, `u${number}`),
     author: 'p',
     trusted,
+    branchValues: [] as string[],
   });
 
   function setup(issues: ReturnType<typeof issue>[]) {
@@ -91,6 +92,8 @@ describe('Poller with SimulatedTracker', () => {
       syncLabelPresence: vi.fn(async () => {}),
       ensureTask: vi.fn(async () => ({ id: 5, createdAt: new Date(), labeledAt: new Date(), workflowStarted: false })),
       markWorkflowStarted: vi.fn(),
+      startedTaskExists: vi.fn(async () => false),
+      setTargetBranch: vi.fn(async () => {}),
       saveTaskSettings: vi.fn(async () => {}),
       setLabeledAt: vi.fn(),
       listFollowedPrs: vi.fn(async () => []),
@@ -110,6 +113,7 @@ describe('Poller with SimulatedTracker', () => {
       tracker,
       { watch: vi.fn(), round: vi.fn() } as never,
       { workflow: { start } } as never,
+      {} as never,
     );
     return { poller, tracker, start };
   }

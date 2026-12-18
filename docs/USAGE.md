@@ -30,7 +30,7 @@ Add the label `factory` to the issue. The plan agent decides: one story gives a 
 2. The factory creates the branch `<branchPrefix>/epic-<issue>` (`factory/epic-<issue>` by default). Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
 3. The factory merges each story into the epic branch.
    A story gets no PR of its own: GitHub shows only the epic branch and the final PR. A story with open blocking findings gets a PR to the epic branch and waits for you (`epic.storyPr`).
-4. When all stories are merged, the factory opens one PR from the epic branch to the default branch. Its description has the summary of the plan and a table of the stories. Each `with` repository with new commits gets its own final PR. You review and merge it. Use a merge commit: the history keeps the stories, and one revert removes the epic. **Request changes** starts a fix story on the epic branch.
+4. When all stories are merged, the factory opens one PR from the epic branch to the target branch of the epic (the default branch, when the epic has none). Its description has the summary of the plan and a table of the stories. Each `with` repository with new commits gets its own final PR. You review and merge it. Use a merge commit: the history keeps the stories, and one revert removes the epic. **Request changes** starts a fix story on the epic branch.
 
 The epic page shows the progress, the cost, and two tabs:
 
@@ -46,7 +46,7 @@ If a story ends with no merge, or the default branch has a conflict with the epi
 - **Restart**: the story starts again from the epic branch.
 - **Skip**: the story counts as done, and the dependent stories can start.
 - **Retry sync**: you fixed the conflict by hand, and the factory runs the sync again.
-- **Resolve by agent**: a sync story merges the default branch and resolves the conflict or the failed check.
+- **Resolve by agent**: a sync story merges the target branch and resolves the conflict or the failed check.
 - **Replan**: the plan agent writes a new plan with your reason. The merged, running, and skipped stories do not change.
 
 See [Epics](PIPELINE.md#epics) in PIPELINE.md.
@@ -58,6 +58,17 @@ If the code agent finds a blocking problem in the spec, the task waits in **Need
 The agent container gets no GitHub token of a repository. Only a Copilot CLI agent gets its Copilot token, which has only the permission "Copilot Requests" (see [SECURITY.md](../SECURITY.md)). The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the task branch `<branchPrefix>/<issue>` (`factory/<issue>` by default) itself.
 
 Do not push to the task branch. The factory owns it. If you push to it, the factory does not push, and the task goes to `failed`. **Retry** overwrites the branch and removes your commits. **Cancel** keeps them. The merge commits of **Update branch** on GitHub are an exception: the factory keeps them. To ask for a change, write a comment in the dashboard or a comment on the PR.
+
+## The target branch
+
+By default, a task starts from the default branch of the repository, and its PR goes to it. To use another branch, write it on the issue before the factory starts the task:
+
+- GitHub: add the label `base:<branch>`, for example `base:de-master`. The prefix is `github.branchLabelPrefix` (a repository can set its own).
+- Jira: set the field that `jira.branchField` names.
+
+The factory checks the value when it starts the task. The value must match `branches` of the repository (the default branch is always permitted), and the branch must exist. If the issue has two or more branch labels, or the value is not correct, the factory starts no task and writes one comment in the issue. Correct the issue: the next poll starts the task.
+
+The factory keeps the branch at the start. A change of the label or the field after the start does nothing. The task page shows "Target branch" when the task has one. The task branch starts from it, **Update branch** and the sync merge it, and the PR goes to it. The pipeline, the check, and the prepare script still come from the default branch.
 
 ## Reports page
 

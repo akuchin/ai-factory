@@ -10,7 +10,7 @@ export const isFollowUpStory = (key: string) => key.startsWith(FIX_PREFIX) || ke
 
 export const mergeDefaultText = (defaultBranch: string) =>
   `Merge origin/${defaultBranch} into the task branch with "git merge origin/${defaultBranch}" and resolve each ` +
-  'conflict. Keep the behavior of the merged stories of the epic and the new behavior of the default branch.';
+  'conflict. Keep the behavior of the merged stories of the epic and the new behavior of the target branch.';
 
 export function fixStory(prRound: number, remarks: string[], merge: string): EpicStory {
   return {
@@ -32,7 +32,7 @@ export function syncStory(n: number, defaultBranch: string, problem = ''): EpicS
     key: syncStoryKey(n),
     title: `Merge ${defaultBranch} into the epic branch`,
     body:
-      `The sync of the epic branch with the default branch ${defaultBranch} failed. ${mergeDefaultText(defaultBranch)} ` +
+      `The sync of the epic branch with the target branch ${defaultBranch} failed. ${mergeDefaultText(defaultBranch)} ` +
       'Make no other change. The spec is only this merge.' +
       (problem ? `\n\nThe problem:\n${problem}` : ''),
     acceptance: [`The task branch contains origin/${defaultBranch}.`, 'The check of the project passes.'],

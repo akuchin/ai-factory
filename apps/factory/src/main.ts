@@ -157,7 +157,7 @@ async function main() {
     translator,
   });
 
-  const poller = new Poller(holder, store, tracker, pullRequests, temporal);
+  const poller = new Poller(holder, store, tracker, pullRequests, temporal, codeHost);
   const checker = new RepoChecker({ holder, store, tracker, codeHost, agentNames: Object.keys(agents) });
   const settings = new SettingsService({
     holder,

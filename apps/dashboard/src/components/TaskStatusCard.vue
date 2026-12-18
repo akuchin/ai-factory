@@ -87,6 +87,7 @@ const current = computed(() => stage(props.task));
     <p class="text-xs leading-relaxed text-muted">
       {{ task.step ?? 'no step' }} · <template v-if="task.prRound">PR round {{ task.prRound }} · </template>fix round
       {{ task.round }} · checkpoint v{{ task.checkpointVersion }}
+      <template v-if="task.targetBranch"><br>Target branch <code>{{ task.targetBranch }}</code></template>
       <template v-if="task.branch"
         ><br>Branch <code>{{ task.branch }}</code
         ><template v-if="task.headSha"> at <code>{{ shortSha(task.headSha) }}</code></template></template

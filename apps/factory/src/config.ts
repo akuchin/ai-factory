@@ -67,6 +67,7 @@ const RepoJira = z
     site: AppName,
     project: JiraProject,
     filter: z.string().optional(),
+    branchField: z.string().min(1).optional(),
     statuses: z
       .object({
         trigger: z.string().min(1),
@@ -76,9 +77,36 @@ const RepoJira = z
       .strict(),
   })
   .strict();
+const BranchName = z
+  .string()
+  .regex(/^[A-Za-z0-9._/-]+$/, 'use letters, digits, ".", "_", "/", and "-"')
+  .refine((b) => !b.includes('..'), 'a branch has no ".."');
+const WithRepoWithBranch = z
+  .string()
+  .regex(/^[^@]+@/, 'use owner/name@branch')
+  .transform((v, ctx) => {
+    const i = v.indexOf('@');
+    const repo = RepoName.safeParse(v.slice(0, i));
+    const branch = BranchName.safeParse(v.slice(i + 1));
+    if (!repo.success || !branch.success) {
+      ctx.addIssue({ code: 'custom', message: 'use owner/name@branch, with a correct branch' });
+      return z.NEVER;
+    }
+    return {
+      repo: repo.data,
+      branch: branch.data,
+      path: undefined,
+      tokenEnv: undefined,
+      app: undefined,
+      description: undefined,
+      always: undefined,
+    };
+  });
 const WithRepo = z.union([
+  WithRepoWithBranch,
   RepoName.transform((repo) => ({
     repo,
+    branch: undefined,
     path: undefined,
     tokenEnv: undefined,
     app: undefined,
@@ -88,6 +116,7 @@ const WithRepo = z.union([
   z
     .object({
       repo: RepoName,
+      branch: BranchName.optional(),
       path: WithPath.optional(),
       tokenEnv: EnvName.optional(),
       app: AppName.optional(),
@@ -283,6 +312,7 @@ export const FileSchema = z.object({
   github: z
     .object({
       write: z.boolean(),
+      branchLabelPrefix: z.string().min(1),
       apps: z.record(AppName, z.object({ appIdEnv: EnvName, privateKeyEnv: EnvName }).strict()),
     })
     .strict()
@@ -401,6 +431,16 @@ export const FileSchema = z.object({
             .optional()
             .describe('The names of the MCP servers that this repository grants to its steps.'),
           gitAuthor: GitAuthor.optional().describe('The Git author of this repository.'),
+          branches: z
+            .array(z.string().min(1))
+            .describe(
+              'The branches that a task can go to. "*" matches any text. The default branch is always permitted.',
+            ),
+          github: z
+            .object({ branchLabelPrefix: z.string().min(1).optional() })
+            .strict()
+            .optional()
+            .describe('The GitHub settings of this repository.'),
           branchPrefix: BranchPrefix.describe(
             'The task branches of this repository and of its "with" repositories: <branchPrefix>/<issue>.',
           ),
@@ -490,6 +530,7 @@ export function repoEnvironment(
 
 export interface WithRepoConfig {
   repo: string;
+  branch: string | null;
   path: string;
   description: string | null;
   always: boolean;
@@ -524,6 +565,10 @@ export interface Config extends Omit<FileConfig, 'repositories'> {
   dashboardDir: string;
   sessionKey: string | null;
   secretEnvNames: string[];
+}
+
+export function branchLabelPrefix(config: Pick<Config, 'github'>, repo: Pick<RepoConfig, 'github'>): string {
+  return repo.github?.branchLabelPrefix ?? config.github.branchLabelPrefix;
 }
 
 export function agentFor(config: Pick<Config, 'agent'>, repo: Pick<RepoConfig, 'agent'>): string {

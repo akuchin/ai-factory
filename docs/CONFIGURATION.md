@@ -244,6 +244,7 @@ repositories:
       project: PROJ                     # the Jira project key
       # filter: issuetype = "AI-Factory"   # optional JQL condition. The poll and the check of the transitions use only these issues
       # statuses: { trigger: AI-FACTORY, review: FOR REVIEW, merged: ACCEPTANCE }   # the defaults. merged: "" sets no status
+      # branchField: "Target branch"       # optional: the field that sets the target branch of a task (see A target branch for a task)
 ```
 
 3. Change the Jira workflow of the project:
@@ -312,6 +313,30 @@ To add a repository with a token:
 
 6. Optional: add `.ai-factory/pipeline.yaml` to the repository. See [Configure a repository](#configure-a-repository).
 
+### A target branch for a task
+
+A repository can have more than one long-lived branch that takes work, for example `master`, `de-master`, and `uk-master`. A person writes the branch on the issue, and the task starts from it. The PR goes to it. With no value, the task uses the default branch.
+
+```yaml
+github:
+  branchLabelPrefix: "base:"          # the label base:<branch> on a GitHub issue sets the branch. This is the default
+
+repositories:
+  - repo: your-org/app
+    branches: ["master", "*-master"]  # the branches that a task can go to. "*" matches any text, also "/"
+    github:
+      branchLabelPrefix: "target:"    # optional: the prefix of this repository
+    jira:
+      site: example
+      project: PROJ
+      branchField: customfield_10042  # the ID or the name of the Jira field, for example "Target branch"
+```
+
+- The default branch is always permitted. With no `branches`, only the default branch is permitted.
+- A Jira repository does not use a label prefix. The field can be a select list or a text field.
+- The row "Jira" of the Repositories page fails when `branchField` is not a field of the Jira site.
+- The main repository of a task, and the epic of a task with a target branch, use the target branch. A `with` repository uses its own branch (see [A task in more than one repository](#a-task-in-more-than-one-repository)). `.ai-factory/` always comes from the default branch.
+
 ### A task in more than one repository
 
 A repository can list more repositories in `with`. The issues and `.ai-factory/` stay in the main repository. The agent can change all repositories of the task.
@@ -324,13 +349,16 @@ repositories:
     with:
       - your-org/edge-terraform      # in /work/repo/edge-terraform
       - your-org/edge-workers
+      - your-org/edge-lib@develop    # the branch of the repository. Default: its default branch
       - repo: your-org/edge-sandboxes
         path: edge-sandboxes            # optional: the folder in /work/repo. Default: the repository name
         tokenEnv: SANDBOXES_GITHUB_TOKEN         # optional: app or tokenEnv. Default: the access of the main repository
         description: Sandboxes for tests         # optional: tells the spec agent what it is for. Default: the GitHub description
         always: true                             # optional: each run gets it, also with pipeline.withSelection: spec
+        branch: develop                          # optional: the same as your-org/edge-sandboxes@develop
 ```
 
+- A `with` repository with a branch (`owner/name@branch` or `branch:`): the task branch starts from this branch, **Update branch** and the sync merge it, and the PR of this repository goes to it. In an epic, the epic branch starts from it, and the final PR goes to it. A branch has letters, digits, `.`, `_`, `/`, and `-`, and no `..`. The label and the Jira field of the task do not change it. If the branch does not exist, the run stops with an error, and the row of the repository on the Repositories page fails.
 - Each repository in `with` is a separate Git checkout in `/work/repo/<path>`, on the same task branch `<branchPrefix>/<issue>` of the main repository. The default `branchPrefix` is `factory`.
 - The main repository ignores these folders. The factory writes them in `.git/info/exclude` of the main checkout.
 - The factory opens a PR in each repository that has new commits. The PR of the main repository closes the issue and lists the other PRs. A "Request changes" review of any PR of the task starts a PR round. For a PR in a `with` repository, the role of the reviewer in that repository decides.

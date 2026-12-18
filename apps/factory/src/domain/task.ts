@@ -40,6 +40,7 @@ export const commitPrefix = (task: Pick<Task, 'tracker' | 'issueKey' | 'commitMe
 export interface TriggeredIssue extends IssueRef {
   author: string;
   trusted: boolean;
+  branchValues: string[];
 }
 
 export interface GitAuthor {
@@ -55,6 +56,7 @@ export interface Task {
   story: EpicStory | null;
   storySkipped: boolean;
   baseBranch: string | null;
+  targetBranch: string | null;
   mergedSha: string | null;
   repo: string;
   tracker: TrackerKind;

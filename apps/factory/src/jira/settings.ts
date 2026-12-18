@@ -10,6 +10,7 @@ export interface JiraSettings {
   tokenEnv: string;
   project: string;
   filter?: string;
+  branchField?: string;
   statuses: JiraStatuses;
 }
 

@@ -200,6 +200,28 @@ describe('GitHubTracker trusted authors', () => {
     expect((await gh.triggeredIssues(repo)).map((i) => i.trusted)).toEqual([false, false]);
   });
 
+  it('R6: gives the labels with the prefix, without the prefix', async () => {
+    const issue = (labels: unknown[]) => ({
+      number: 1,
+      title: 't',
+      html_url: 'u',
+      user: user('owner'),
+      author_association: 'OWNER',
+      labels,
+    });
+    const gh = await client({
+      issues: {
+        listForRepo: async () => [
+          issue(['factory', 'base:de-master', { name: 'target:x' }, { name: 'base: uk-master ' }]),
+        ],
+      },
+    });
+    const own = { ...(repo as object), branchLabelPrefix: 'base:' } as never;
+    expect((await gh.triggeredIssues(own))[0]?.branchValues).toEqual(['de-master', 'uk-master']);
+    const other = { ...(repo as object), branchLabelPrefix: 'target:' } as never;
+    expect((await gh.triggeredIssues(other))[0]?.branchValues).toEqual(['x']);
+  });
+
   it('marks a labeled issue of a person with no access as not trusted', async () => {
     const issue = (number: number, login: string, association: string, type = 'User') => ({
       number,
@@ -219,9 +241,9 @@ describe('GitHubTracker trusted authors', () => {
       },
     });
     expect(await gh.triggeredIssues(repo)).toEqual([
-      { ...githubIssueRef(1, '#1', 'u1'), author: 'owner', trusted: true },
-      { ...githubIssueRef(2, '#2', 'u2'), author: 'stranger', trusted: false },
-      { ...githubIssueRef(3, '#3', 'u3'), author: 'ak-ai-factory[bot]', trusted: true },
+      { ...githubIssueRef(1, '#1', 'u1'), author: 'owner', trusted: true, branchValues: [] },
+      { ...githubIssueRef(2, '#2', 'u2'), author: 'stranger', trusted: false, branchValues: [] },
+      { ...githubIssueRef(3, '#3', 'u3'), author: 'ak-ai-factory[bot]', trusted: true, branchValues: [] },
     ]);
   });
 });

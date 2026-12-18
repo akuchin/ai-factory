@@ -1,4 +1,5 @@
 import type { IssueSnapshot } from '../domain/issue';
+import { branchValuesFromLabels } from '../domain/branches';
 import { githubIssueRef, type TriggeredIssue } from '../domain/task';
 import { staleStatusLabels, statusLabelColor } from '../domain/status-labels';
 import { httpStatus } from '../util';
@@ -30,6 +31,12 @@ export class GitHubTracker implements Tracker {
         ...githubIssueRef(i.number, i.title, i.html_url),
         author: i.user?.login ?? 'unknown',
         trusted: trustedAuthor(r.authors, i.author_association ?? 'NONE', i.user?.type),
+        branchValues: r.branchLabelPrefix
+          ? branchValuesFromLabels(
+              i.labels.map((l) => (typeof l === 'string' ? l : (l.name ?? ''))),
+              r.branchLabelPrefix,
+            )
+          : [],
       }));
   }
 

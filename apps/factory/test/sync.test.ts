@@ -89,14 +89,14 @@ describe('syncTaskBranch', () => {
     });
   }
 
-  function baseCommit(origin: string, path: string, content: string) {
+  function baseCommit(origin: string, path: string, content: string, branch = 'main') {
     work = work ?? mkdtempSync(join(tmpdir(), 'sync-work-'));
     const dir = join(work, String(Math.random()).slice(2));
     execFileSync('git', ['clone', '-q', origin, dir]);
     execFileSync('sh', ['-c', `printf '%s' "$2" > "$1"`, 'sh', join(dir, path), content]);
     git(dir, 'add', '-A');
     git(dir, '-c', 'user.name=P', '-c', 'user.email=p@example.com', 'commit', '-q', '-m', `Base: ${path}`);
-    git(dir, 'push', '-q', 'origin', 'HEAD:main');
+    git(dir, 'push', '-q', 'origin', `HEAD:${branch}`);
     return git(dir, 'rev-parse', 'HEAD');
   }
 
@@ -107,6 +107,32 @@ describe('syncTaskBranch', () => {
     checkedTips: Record<string, string> = {},
   ): Promise<SyncTaskResult> =>
     e.env.run(e.activities.syncTaskBranch, { taskId: 1, step, check, round: 0, prRound: 0, checkedTips });
+
+  it('R9: a with repository with a branch merges origin/<branch>, not the default branch', async () => {
+    const { e, step } = await setup({ withRepos: ['test/extra@develop'] });
+    await taskCommit(e, 'test/demo', 'main-task.txt', 'x');
+    const settings = { repo: 'test/extra', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
+    await e.mirror.fetch(settings);
+    await e.mirror.fetchBranch(settings, 'develop');
+    const tip = await e.mirror.commitFile('test/extra', {
+      branch: 'factory/1',
+      baseRef: 'refs/remotes/origin/develop',
+      path: 'task.txt',
+      content: 't',
+      message: 'Task',
+      author,
+    });
+    e.taskRepos.push({ repo: 'test/extra', branch: 'factory/1', headSha: tip, prNumber: null, prUrl: null });
+    const develop = baseCommit(e.origins.get('test/extra')!, 'dev.txt', 'd', 'develop');
+    baseCommit(e.origins.get('test/extra')!, 'main.txt', 'm', 'main');
+    const r = await sync(e, step, null);
+    expect(r.result).toBe('merged');
+    const merged = git(e.mirrorPathOf('test/extra'), 'rev-parse', 'refs/heads/factory/1');
+    expect(git(e.mirrorPathOf('test/extra'), 'rev-list', '--parents', '-n', '1', merged).split(' ').slice(1)).toEqual([
+      tip,
+      develop,
+    ]);
+  });
 
   it('R2/R6: a clean merge runs the check once on the merge commit with no agent', async () => {
     const { e, agent, checks, step } = await setup();

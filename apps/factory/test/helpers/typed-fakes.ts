@@ -151,6 +151,7 @@ export function taskRow(o: Partial<Task> = {}): Task {
     story: null,
     storySkipped: false,
     baseBranch: null,
+    targetBranch: null,
     mergedSha: null,
     repo: 'test/demo',
     issueNumber: 1,

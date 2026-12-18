@@ -4,7 +4,7 @@ import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import { type FollowedPr, githubIssueRef } from '../src/domain/task';
 import type { PrReview, PullRequestEnd } from '../src/github/github';
-import { ISSUE_REFUSAL, ISSUE_TITLE_REFUSAL, nextConflictBase, Poller } from '../src/poller';
+import { ISSUE_BRANCH_REFUSAL, ISSUE_REFUSAL, ISSUE_TITLE_REFUSAL, nextConflictBase, Poller } from '../src/poller';
 import { GitHubPullRequestSource, selectPullRequestSource } from '../src/github/pr-source';
 import { SimulatedPullRequestSource } from '../src/github/simulated-pr';
 import { trackerStatusOf } from '../src/tracker/tracker';
@@ -15,10 +15,10 @@ const ref = (number: number) => githubIssueRef(number, 't', 'u');
 const config = {
   pollIntervalSeconds: 30,
   temporal: { taskQueue: 'q' },
-  github: { write: true },
+  github: { write: true, branchLabelPrefix: 'base:' },
   repositories: [
-    { repo: 'o/a', label: 'factory', branchPrefix: 'factory', commitMessage: {}, with: [] },
-    { repo: 'o/b', label: 'factory', branchPrefix: 'factory', commitMessage: {} },
+    { repo: 'o/a', label: 'factory', branches: [], branchPrefix: 'factory', commitMessage: {}, with: [] },
+    { repo: 'o/b', label: 'factory', branches: [], branchPrefix: 'factory', commitMessage: {} },
   ],
 } as unknown as Config;
 
@@ -37,6 +37,9 @@ function setup(
     noPr?: { id: number; key: string; workflowId: string; since: Date }[];
     movedOut?: boolean;
     branchPrefix?: string;
+    branches?: string[];
+    existing?: string[];
+    started?: boolean;
   } = {},
 ) {
   const store = {
@@ -47,6 +50,8 @@ function setup(
     syncLabelPresence: vi.fn(async () => {}),
     ensureTask: vi.fn(),
     markWorkflowStarted: vi.fn(),
+    setTargetBranch: vi.fn(async () => {}),
+    startedTaskExists: vi.fn(async () => opts.started ?? false),
     saveTaskSettings: vi.fn(async () => {}),
     setLabeledAt: vi.fn(),
     tasksWithoutPr: vi.fn(async () => opts.noPr ?? []),
@@ -75,7 +80,7 @@ function setup(
     setStatus: vi.fn(async () => {}),
     comment: vi.fn(async () => {}),
     issueSnapshot: vi.fn(async () => ({ comments: [] as { body: string }[] })),
-    triggeredIssues: vi.fn(async (_repo: { label: string }): Promise<unknown[]> => []),
+    triggeredIssues: vi.fn(async (_repo: { label: string; repo: string }): Promise<unknown[]> => []),
     triggeredAt: vi.fn(),
     linkTask: vi.fn(async () => {}),
     movedOutByPerson: vi.fn(async () => opts.movedOut ?? false),
@@ -106,6 +111,10 @@ function setup(
       })),
     ),
   };
+  const codeHost = {
+    defaultBranchReader: vi.fn(async () => ({ branch: 'master', sha: 's', read: async () => null })),
+    branchExists: vi.fn(async (_r: unknown, b: string) => (opts.existing ?? ['de-master', 'uk-master']).includes(b)),
+  };
   const signals: { workflowId: string; event: unknown }[] = [];
   const temporal = {
     workflow: {
@@ -125,6 +134,7 @@ function setup(
       ...r,
       ...(opts.authors ? { authors: opts.authors } : {}),
       ...(opts.branchPrefix ? { branchPrefix: opts.branchPrefix } : {}),
+      ...(opts.branches ? { branches: opts.branches } : {}),
       ...(opts.jira && r.repo === 'o/a' ? { jira: { project: 'PROJ' } } : {}),
     })),
   } as unknown as Config);
@@ -137,8 +147,9 @@ function setup(
       new GitHubPullRequestSource(github as never),
     ),
     temporal as never,
+    codeHost as never,
   );
-  return { poller, store, github, signals, holder };
+  return { poller, store, github, signals, holder, codeHost };
 }
 
 const followed = (o: Partial<FollowedPr> = {}): FollowedPr => ({
@@ -170,6 +181,7 @@ const jiraIssue = (key: string, trusted = true) => ({
   url: `u/${key}`,
   author: 'p',
   trusted,
+  branchValues: [] as string[],
 });
 
 describe('Poller with Jira', () => {
@@ -258,7 +270,7 @@ describe('Poller', () => {
 
   it('gives the new task the branch prefix of the repository', async () => {
     const { poller, github, store } = setup({ branchPrefix: 'factory/ng' });
-    github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true }] as never);
+    github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true, branchValues: [] }] as never);
     store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
     await poller.pollAll();
     expect(store.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task', 'factory/ng');
@@ -267,7 +279,9 @@ describe('Poller', () => {
   it('starts a task for each issue with the label and never asks for another label', async () => {
     const { poller, github, store } = setup();
     github.triggeredIssues.mockImplementation((async (r: { label: string }) =>
-      r.label === 'factory-epic' ? [{ ...ref(6), trusted: true }] : [{ ...ref(5), trusted: true }]) as never);
+      r.label === 'factory-epic'
+        ? [{ ...ref(6), trusted: true, branchValues: [] }]
+        : [{ ...ref(5), trusted: true, branchValues: [] }]) as never);
     store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
     const { workflow } = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } })
       .temporal;
@@ -284,7 +298,7 @@ describe('Poller', () => {
 
   it('reads the label time of an epic with the label of the repository', async () => {
     const { poller, github, store } = setup();
-    github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true }] as never);
+    github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true, branchValues: [] }] as never);
     store.ensureTask.mockResolvedValue({ id: 1, kind: 'epic', createdAt: new Date(), workflowStarted: true });
     await poller.pollAll();
     expect(github.triggeredAt).toHaveBeenCalledWith(
@@ -302,7 +316,9 @@ describe('Poller', () => {
     const start = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } }).temporal
       .workflow.start;
     start.mockImplementation(async () => void order.push('start'));
-    github.triggeredIssues.mockImplementation(async () => [{ ...ref(7), author: 'owner', trusted: true }] as never);
+    github.triggeredIssues.mockImplementation(
+      async () => [{ ...ref(7), author: 'owner', trusted: true, branchValues: [] }] as never,
+    );
     const author = { name: 'N', email: 'n@example.com' };
     await holder.replace({
       ...config,
@@ -321,7 +337,9 @@ describe('Poller', () => {
 
   it('takes no issue of a person with no access and writes the refusal one time', async () => {
     const { poller, github, store } = setup();
-    github.triggeredIssues.mockResolvedValue([{ ...ref(8), author: 'stranger', trusted: false }] as never);
+    github.triggeredIssues.mockResolvedValue([
+      { ...ref(8), author: 'stranger', trusted: false, branchValues: [] },
+    ] as never);
     await poller.pollAll();
     await poller.pollAll();
     expect(store.ensureTask).not.toHaveBeenCalled();
@@ -346,7 +364,7 @@ describe('Poller', () => {
     const start = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } }).temporal
       .workflow.start;
     github.triggeredIssues.mockResolvedValue([
-      { ...githubIssueRef(9, 'Fix the login', 'u'), author: 'owner', trusted: true },
+      { ...githubIssueRef(9, 'Fix the login', 'u'), author: 'owner', trusted: true, branchValues: [] },
     ] as never);
     await poller.pollAll();
     await poller.pollAll();
@@ -360,7 +378,7 @@ describe('Poller', () => {
     );
     expect((github.comment.mock.calls[0] as unknown[])[2]).toContain('Change the title');
     github.triggeredIssues.mockResolvedValue([
-      { ...githubIssueRef(9, 'TECH Fix the login', 'u'), author: 'owner', trusted: true },
+      { ...githubIssueRef(9, 'TECH Fix the login', 'u'), author: 'owner', trusted: true, branchValues: [] },
     ] as never);
     store.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
     await poller.pollAll();
@@ -373,16 +391,94 @@ describe('Poller', () => {
 
   it('writes no second refusal after a restart and none with github.write off', async () => {
     const { poller, github } = setup();
-    github.triggeredIssues.mockResolvedValue([{ ...ref(8), author: 'stranger', trusted: false }] as never);
+    github.triggeredIssues.mockResolvedValue([
+      { ...ref(8), author: 'stranger', trusted: false, branchValues: [] },
+    ] as never);
     github.issueSnapshot.mockResolvedValue({ comments: [{ body: `${ISSUE_REFUSAL} The author ...` }] });
     await poller.pollAll();
     expect(github.comment).not.toHaveBeenCalled();
     const off = setup();
     off.github.write = false;
-    off.github.triggeredIssues.mockResolvedValue([{ ...ref(8), author: 'stranger', trusted: false }] as never);
+    off.github.triggeredIssues.mockResolvedValue([
+      { ...ref(8), author: 'stranger', trusted: false, branchValues: [] },
+    ] as never);
     await off.poller.pollAll();
     expect(off.github.issueSnapshot).not.toHaveBeenCalled();
     expect(off.github.comment).not.toHaveBeenCalled();
+  });
+
+  describe('the target branch', () => {
+    const issueWith = (number: number, branchValues: string[]) =>
+      ({ ...githubIssueRef(number, 't', 'u'), author: 'owner', trusted: true, branchValues }) as never;
+    const started = (store: ReturnType<typeof setup>['store']) =>
+      store.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
+    const onlyA = (github: ReturnType<typeof setup>['github'], issues: unknown[]) =>
+      github.triggeredIssues.mockImplementation(async (r) => (r.repo === 'o/a' ? issues : []) as never);
+
+    it('R7: saves a permitted branch before it starts the workflow', async () => {
+      const { poller, github, store } = setup({ branches: ['master', '*-master'] });
+      started(store);
+      onlyA(github, [issueWith(1, ['de-master'])]);
+      await poller.pollAll();
+      expect(store.setTargetBranch).toHaveBeenCalledWith(5, 'de-master');
+      const order = [store.setTargetBranch, store.markWorkflowStarted].map((m) => m.mock.invocationCallOrder[0]);
+      expect(order[0]).toBeLessThan(order[1] ?? 0);
+    });
+
+    it('R7: no value and the default branch give null', async () => {
+      const { poller, github, store } = setup();
+      started(store);
+      onlyA(github, [issueWith(1, []), issueWith(2, ['master'])]);
+      await poller.pollAll();
+      expect(store.setTargetBranch.mock.calls.map((c) => (c as unknown[])[1])).toContain(null);
+      expect(store.setTargetBranch).not.toHaveBeenCalledWith(5, 'master');
+    });
+
+    it.each([
+      ['two labels', ['de-master', 'uk-master'], ['master', '*-master'], 'has 2 branch labels'],
+      ['no pattern', ['dev'], ['master', '*-master'], 'is not permitted'],
+      ['empty list', ['de-master'], [], 'is not permitted'],
+      ['a missing branch', ['xx-master'], ['*-master'], 'does not exist'],
+    ])('R8: %s: one comment, no task, no start', async (_name, values, branches, text) => {
+      const { poller, github, store } = setup({ branches });
+      onlyA(github, [issueWith(1, values)]);
+      await poller.pollAll();
+      await poller.pollAll();
+      expect(store.ensureTask).not.toHaveBeenCalled();
+      expect(github.comment).toHaveBeenCalledTimes(1);
+      const body = (github.comment.mock.calls[0] as unknown[])[2] as string;
+      expect(body).toContain(ISSUE_BRANCH_REFUSAL);
+      expect(body).toContain(text);
+    });
+
+    it('R8: writes no second comment when the marker is in the issue', async () => {
+      const { poller, github } = setup({ branches: [] });
+      github.issueSnapshot.mockResolvedValue({ comments: [{ body: `${ISSUE_BRANCH_REFUSAL}\n\nx` }] });
+      onlyA(github, [issueWith(1, ['de-master'])]);
+      await poller.pollAll();
+      expect(github.comment).not.toHaveBeenCalled();
+    });
+
+    it('R8: starts the task after the correction', async () => {
+      const { poller, github, store } = setup({ branches: ['*-master'] });
+      started(store);
+      onlyA(github, [issueWith(1, ['dev'])]);
+      await poller.pollAll();
+      expect(store.ensureTask).not.toHaveBeenCalled();
+      onlyA(github, [issueWith(1, ['de-master'])]);
+      await poller.pollAll();
+      expect(store.setTargetBranch).toHaveBeenCalledWith(5, 'de-master');
+    });
+
+    it('R9: does not read or save the branch of a started task', async () => {
+      const { poller, github, store, codeHost } = setup({ started: true, branches: [] });
+      started(store);
+      onlyA(github, [issueWith(1, ['dev'])]);
+      await poller.pollAll();
+      expect(store.setTargetBranch).not.toHaveBeenCalled();
+      expect(codeHost.branchExists).not.toHaveBeenCalled();
+      expect(github.comment).not.toHaveBeenCalled();
+    });
   });
 
   it('T3: saves the result and does not notify', async () => {
@@ -539,7 +635,7 @@ describe('Poller', () => {
         final: true,
       });
       expect(merged.github.setStatus).toHaveBeenCalledWith(
-        { repo: 'o/a', label: 'factory', branchPrefix: 'factory', commitMessage: {}, with: [] },
+        { repo: 'o/a', label: 'factory', branches: [], branchPrefix: 'factory', commitMessage: {}, with: [] },
         '7',
         trackerStatusOf('merged'),
       );

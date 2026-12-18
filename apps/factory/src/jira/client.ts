@@ -47,7 +47,7 @@ export interface JiraIssue {
     description?: unknown;
     labels?: string[];
     status?: { name: string };
-  };
+  } & Record<string, unknown>;
 }
 
 export interface JiraTransition {
@@ -175,6 +175,10 @@ export class JiraClient {
       globalId: link.globalId,
       object: { url: link.url, title: link.title },
     });
+  }
+
+  fields(site: JiraSite): Promise<{ id: string; name: string }[]> {
+    return this.request(site, 'GET', '/rest/api/3/field');
   }
 
   myself(site: JiraSite): Promise<JiraUser> {

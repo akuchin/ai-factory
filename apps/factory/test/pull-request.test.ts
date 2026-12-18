@@ -791,3 +791,76 @@ describe('finishConflictRound', () => {
     expect(env.task.prConflictBase).toBeNull();
   });
 });
+
+describe('a usual task with a with repository branch', () => {
+  let env: Env | null = null;
+  afterEach(() => env?.cleanup());
+  const author = { name: 'Test', email: 'test@example.com' };
+  const settings = {
+    repo: 'test/extra',
+    auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' },
+    label: 'factory',
+    branch: 'develop',
+  };
+
+  const setup = async (o: { withRepos?: string[]; targetBranch?: string } = {}) => {
+    const { github, calls } = recordingGitHub();
+    const e = await activityEnv({
+      agents: { 'git-edit': new GitEditAgent({}) },
+      pipeline: defaultPipeline('git-edit'),
+      withRepos: o.withRepos ?? ['test/extra@develop'],
+      github,
+    });
+    env = e;
+    if (o.targetBranch) {
+      git(e.origin, 'branch', o.targetBranch, 'main');
+      e.task.targetBranch = o.targetBranch;
+    }
+    e.specs.push({ version: 1, content: '# Spec', mermaidErrors: [] });
+    await e.activities.commitSpec({ taskId: 1, version: 1 });
+    return { e, calls };
+  };
+
+  const changeWith = async (e: Env, baseRef: string) => {
+    await e.mirror.fetch(settings);
+    await e.mirror.fetchBranch(settings, 'develop');
+    const head = await e.mirror.commitFile('test/extra', {
+      branch: 'factory/1',
+      baseRef,
+      path: 'extra.txt',
+      content: 'extra\n',
+      message: 'Change extra',
+      author,
+    });
+    e.taskRepos.push({ repo: 'test/extra', branch: 'factory/1', headSha: head, prNumber: null, prUrl: null });
+    return head;
+  };
+
+  it('R9: the task branch of the with repository starts from develop and the PR has base develop', async () => {
+    const { e, calls } = await setup();
+    const head = await changeWith(e, 'refs/remotes/origin/develop');
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    const withPr = calls.upsertPullRequest.find((p) => p.repo === 'test/extra');
+    expect(withPr).toMatchObject({ head: 'factory/1', base: 'develop' });
+    expect(git(e.origins.get('test/extra')!, 'rev-parse', 'refs/heads/factory/1').trim()).toBe(head);
+    expect(git(e.mirrorPathOf('test/extra'), 'rev-list', '--count', 'origin/develop..factory/1').trim()).toBe('1');
+  });
+
+  it('R9: task.targetBranch does not change the base of the with repository', async () => {
+    const { e, calls } = await setup({ targetBranch: 'release' });
+    await changeWith(e, 'refs/remotes/origin/develop');
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(calls.upsertPullRequest.find((p) => p.repo === 'test/extra')?.base).toBe('develop');
+    expect(calls.upsertPullRequest.find((p) => p.repo === 'test/demo')?.base).toBe('release');
+  });
+
+  it('R9: a missing with branch is a non-retryable error', async () => {
+    const { e } = await setup();
+    await changeWith(e, 'refs/remotes/origin/develop');
+    git(e.origins.get('test/extra')!, 'branch', '-D', 'develop');
+    const err = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] }).catch((x) => x);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect(err.nonRetryable).toBe(true);
+    expect(err.message).toContain('develop');
+  });
+});

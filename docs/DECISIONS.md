@@ -109,12 +109,12 @@ A workflow that started on old code must replay on new code. Each change of the 
 
 ## Epics
 
-Decision: the split run of a task can make an epic. A plan step writes a plan of stories, and a person always approves it. The stories run on one epic branch. At the end, one PR merges the epic branch into the default branch. The parts and the states are in "Life of an epic" in `docs/ARCHITECTURE.md`.
+Decision: the split run of a task can make an epic. A plan step writes a plan of stories, and a person always approves it. The stories run on one epic branch. At the end, one PR merges the epic branch into the target branch of the epic (the default branch, when the epic has none). The parts and the states are in "Life of an epic" in `docs/ARCHITECTURE.md`.
 
 - An epic and a story are tasks. The epic workflow starts each story as a child task workflow. Reason: runs, logs, review, Stop, Retry, and Cancel work with no new code.
 - A story has no issue in the tracker. Reason: no noise in the tracker.
 - `.ai-factory/` comes only from the default branch, also for a story. Reason: a story must not change the commands of the next stories.
-- The factory merges the default branch into the epic branch. It does not rebase. Reason: a rebase changes the commits of the merged stories.
+- The factory merges the target branch into the epic branch. It does not rebase. Reason: a rebase changes the commits of the merged stories.
 
 ## Repositories and trackers
 

@@ -105,6 +105,7 @@ describe('JiraTracker.triggeredIssues', () => {
         url: 'https://example.atlassian.net/browse/PROJ-1',
         author: 'Cy Dee',
         trusted: true,
+        branchValues: [],
       },
       {
         tracker: 'jira',
@@ -114,6 +115,7 @@ describe('JiraTracker.triggeredIssues', () => {
         url: 'https://example.atlassian.net/browse/PROJ-2',
         author: 'unknown',
         trusted: true,
+        branchValues: [],
       },
     ]);
   });
@@ -129,6 +131,50 @@ describe('JiraTracker.triggeredIssues', () => {
     const issues = await tracker.triggeredIssues(settings());
     expect(issues.map((i) => i.trusted)).toEqual([true, true]);
     expect(sent.some((s) => s.path.includes('/user/groups'))).toBe(false);
+  });
+});
+
+describe('JiraTracker branch field', () => {
+  const search = (value: unknown) => ({
+    'POST /rest/api/3/search/jql': {
+      issues: [{ id: '1', key: 'PROJ-1', fields: { summary: 'S', customfield_10042: value } }],
+    },
+    'GET /rest/api/3/issue/PROJ-1/changelog': { values: [], isLast: true },
+    'GET /rest/api/3/field': [
+      { id: 'summary', name: 'Summary' },
+      { id: 'customfield_10042', name: 'Target branch' },
+    ],
+  });
+
+  it.each([
+    ['an option', { value: 'de-master' }, ['de-master']],
+    ['a text', '  uk-master ', ['uk-master']],
+    ['no value', null, []],
+    ['an empty text', ' ', []],
+  ])('R6: gives %s', async (_n, value, expected) => {
+    for (const field of ['customfield_10042', 'target BRANCH']) {
+      const { tracker, sent } = fakeJira(search(value));
+      const issues = await tracker.triggeredIssues(settings({}, { branchField: field }));
+      expect(issues[0]?.branchValues).toEqual(expected);
+      expect(sent.find((s) => s.path === '/rest/api/3/search/jql')?.body?.fields).toEqual([
+        'summary',
+        'customfield_10042',
+      ]);
+    }
+  });
+
+  it('R14: the check fails when branchField is not a field of the site', async () => {
+    const { tracker } = fakeJira({
+      ...search(null),
+      'GET /rest/api/3/myself': { displayName: 'Bot' },
+      'GET /rest/api/3/project/PROJ': { key: 'PROJ', name: 'P' },
+      'GET /rest/api/3/project/PROJ/statuses': [
+        { statuses: [{ name: 'AI-FACTORY' }, { name: 'FOR REVIEW' }, { name: 'ACCEPTANCE' }] },
+      ],
+    });
+    const result = await tracker.probeTrigger(settings({}, { branchField: 'Nope' }));
+    expect(result).toMatchObject({ ok: false });
+    expect((result as { message: string }).message).toContain('jira.branchField "Nope" is not a field');
   });
 });
 
