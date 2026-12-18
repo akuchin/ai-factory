@@ -196,7 +196,7 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 ### MCP servers for agents
 
 - Only the owner of the factory defines a server and grants it to a repository. A step can only make the list smaller. Reason: a server with write tools is a channel to send data out.
-- The spec, plan, and triage steps get only read-only servers with a `tools` list.
+- The spec, plan, and triage steps get only the servers with `readOnly: true`. Reason: the owner knows which servers only read data; a `tools` list makes the limit strict.
 - Each agent gets exactly the servers of the step, not the MCP files of the repository.
 
 ### Agent sandboxing

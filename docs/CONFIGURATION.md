@@ -409,6 +409,7 @@ steps:
 - In `env`, a string is a plain value: each step gets it, and `docker inspect` shows it. Only `{ secret: name }` is a secret. The factory refuses a string that is the name of a secret, for example the old form `AKAMAI_DEBUG_CLIENT: akamai-debug-client`.
 - A step gets only the secrets in its list, and only if the template grants them. The spec step gets no secrets.
 - The prepare script and the agent get the secrets. The check of the factory does not get them.
+- The repository checks show a failed check "Secrets" when the variable of a secret is not set or its file cannot be read. The check never reads the value.
 - The run log hides the values. The container has open network access, so the agent can read and send the secrets. Give only the secrets that a step needs, with the lowest permissions.
 - The repository of the project documents which secrets it needs and their permissions. For the Akamai workspace: `.ai-factory/README.md` in `edge-tools`.
 
@@ -452,7 +453,7 @@ steps:
 3. Optional: in `.ai-factory/pipeline.yaml`, set `steps.<step>.mcp` to give a step fewer servers. A repository cannot add a server. See [mcp](PIPELINE.md#mcp).
 4. A stdio server runs in the agent container: the image must have its command (`npx`, `uvx`).
 
-- A step gets all servers of its repository. The spec, plan, and triage steps get only the servers with `readOnly: true` and a `tools` list.
+- A step gets all servers of its repository. The spec, plan, and triage steps get only the servers with `readOnly: true`. `tools` is optional: with a list, the agent can use only these tools; with no list, it can use all tools of the server. A skipped server gives a warning in the run log.
 - Claude Code, Copilot CLI, and OpenCode get exactly these servers. They ignore the MCP files of the repository (`.mcp.json`, `.github/mcp.json`, `opencode.json`).
 - The factory reads the servers at the start of each step. A change of `factory.yaml` applies from the next step, with no restart.
 - The agent gets the token values in the variables `FACTORY_MCP_<NAME>` and can read them. `<NAME>` is the name of the secret in uppercase, with `_` in place of each `-`: the secret `figma-token` gives `FACTORY_MCP_FIGMA_TOKEN`. The answers of a server are untrusted text. Give only read-only servers and tokens when you can. See [SECURITY.md](../SECURITY.md).

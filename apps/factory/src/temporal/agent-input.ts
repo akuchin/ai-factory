@@ -223,7 +223,7 @@ export function loadMcp({ config, redactor }: Deps, repo: RepoConfig, step: Pipe
     emit('factory', {
       type: 'log',
       level: 'warn',
-      text: `MCP server ${name} is skipped: the repository does not grant it, or the step needs a read-only server with a tools list.`,
+      text: `MCP server ${name} is skipped: the repository does not grant it, or the step needs a server with readOnly: true.`,
     });
   }
   return mcp;

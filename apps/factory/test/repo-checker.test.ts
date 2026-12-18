@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
-import { diagnoseRepository, RepoChecker } from '../src/repo-checker';
+import { checkRepository, diagnoseRepository, RepoChecker } from '../src/repo-checker';
 
 const config = {
   checkIntervalSeconds: 60,
@@ -210,5 +210,44 @@ describe('diagnoseRepository with Jira', () => {
     const tracker = { probeTrigger: async () => ({ ok: true, value: null }) };
     const checks = await diagnoseRepository({ tracker: tracker as never, codeHost }, target());
     expect(checks.find((c) => c.id === 'label_exists')).toMatchObject({ status: 'ok', detail: 'Found.' });
+  });
+});
+
+describe('checkRepository secrets', () => {
+  const cfg = (secrets: boolean) =>
+    ({
+      secrets: { tok: { env: 'CHECK_TOK' } },
+      mcpServers: {},
+      environments: { e: { files: [], env: { A: { secret: 'tok' } } } },
+      repositories: [{ repo: 'o/a', environment: secrets ? 'e' : undefined }],
+    }) as unknown as Config;
+  const run = (c: Config, diagnose: unknown, env: NodeJS.ProcessEnv) =>
+    checkRepository(
+      { tracker: {} as never, codeHost: {} as never, agentNames: [], diagnose: diagnose as never },
+      c,
+      c.repositories[0] as never,
+      undefined,
+      env,
+    );
+  const ok = async () => [{ id: 'token_valid', title: 't', status: 'ok', detail: '' }];
+
+  it('fails with the secret and variable names', async () => {
+    const checks = await run(cfg(true), ok, {});
+    const s = checks.find((c) => c.id === 'secrets');
+    expect(s?.status).toBe('fail');
+    expect(s?.detail).toContain('tok');
+    expect(s?.detail).toContain('CHECK_TOK');
+  });
+
+  it('is ok with no value in the detail, and absent with no secret', async () => {
+    const s = (await run(cfg(true), ok, { CHECK_TOK: 'hunter2value' })).find((c) => c.id === 'secrets');
+    expect(s?.status).toBe('ok');
+    expect(s?.detail).not.toContain('hunter2value');
+    expect((await run(cfg(false), ok, {})).some((c) => c.id === 'secrets')).toBe(false);
+  });
+
+  it('still adds the check when the diagnosis stops early', async () => {
+    const early = async () => [{ id: 'token_valid', title: 't', status: 'fail', detail: 'x' }];
+    expect((await run(cfg(true), early, {})).map((c) => c.id)).toEqual(['token_valid', 'secrets']);
   });
 });

@@ -277,7 +277,7 @@ export interface RunnerDto {
 export type CheckStatus = 'ok' | 'fail' | 'note' | 'unknown';
 
 export interface RepoCheck {
-  id: 'token_valid' | 'token_access' | 'label_exists' | 'jira' | 'config_folder' | 'with_access';
+  id: 'token_valid' | 'token_access' | 'label_exists' | 'jira' | 'config_folder' | 'with_access' | 'secrets';
   title: string;
   status: CheckStatus;
   detail: string;

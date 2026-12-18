@@ -9,7 +9,7 @@ import type { CodeHost, Probe } from './github/code-host';
 import type { JiraSettings } from './jira/settings';
 import type { Tracker } from './tracker/tracker';
 import { repoMcpServers, tryBuildPipeline } from './pipeline/load';
-import { grantedSecrets } from './secrets';
+import { grantedSecrets, repoSecrets, secretSourceProblem } from './secrets';
 import { errorMessage, httpStatus, log } from './util';
 
 interface RepoCheckerDeps {
@@ -87,14 +87,31 @@ export class RepoChecker {
   }
 }
 
-export function checkRepository(
+function checkSecrets(
+  config: Config,
+  r: Config['repositories'][number],
+  processEnv: NodeJS.ProcessEnv,
+): RepoCheck | null {
+  const names = repoSecrets(config, r);
+  if (names.length === 0) return null;
+  const problems = names.flatMap((n) => secretSourceProblem(config, n, processEnv) ?? []);
+  return {
+    id: 'secrets',
+    title: 'The secrets of the factory are available',
+    status: problems.length ? 'fail' : 'ok',
+    detail: problems.length ? problems.join(' ') : `Available: ${names.join(', ')}.`,
+  };
+}
+
+export async function checkRepository(
   deps: { tracker: Tracker; codeHost: CodeHost; agentNames: string[]; diagnose?: typeof diagnoseRepository },
   config: Config,
   r: Config['repositories'][number],
   onVisibility?: (isPrivate: boolean) => void,
+  processEnv: NodeJS.ProcessEnv = process.env,
 ): Promise<RepoCheck[]> {
   const { tracker, codeHost, agentNames, diagnose = diagnoseRepository } = deps;
-  return diagnose(
+  const checks = await diagnose(
     { tracker, codeHost },
     r,
     async (text, read) => {
@@ -112,6 +129,8 @@ export function checkRepository(
     r.with,
     onVisibility,
   );
+  const secrets = checkSecrets(config, r, processEnv);
+  return secrets ? [...checks, secrets] : checks;
 }
 
 type RepoRef = { repo: string; auth: GitHubAuth; branch?: string | null };

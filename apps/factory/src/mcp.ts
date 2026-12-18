@@ -25,7 +25,7 @@ const READ_ONLY_ROLES: string[] = ['spec', 'plan', 'triage'];
 
 export const mcpVar = (secret: string) => `FACTORY_MCP_${secret.toUpperCase().replaceAll('-', '_')}`;
 
-const isReadOnlyWithTools = (s: McpServer) => s.readOnly === true && (s.tools?.length ?? 0) > 0;
+const isReadOnly = (s: McpServer) => s.readOnly === true;
 
 function withVars(values: Record<string, string> | undefined, used: Set<string>): Record<string, string> | undefined {
   if (!values) return undefined;
@@ -56,8 +56,8 @@ export function resolveStepMcp(
   }
   const chosen = names.filter((n) => {
     const server = config.mcpServers[n];
-    if (!server || !readOnlyRole || isReadOnlyWithTools(server)) return true;
-    if (listed) skipped.push(n);
+    if (!server || !readOnlyRole || isReadOnly(server)) return true;
+    skipped.push(n);
     return false;
   });
   const used = new Set<string>();
