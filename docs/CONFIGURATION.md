@@ -73,7 +73,7 @@ The quick start uses the simulated agent. For a real agent, do these steps:
 
    The default names are `ghcr.io/akuchin/ai-factory/<name>:1`. Only the author can pull them. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the images to your registry and set their names in `factory.yaml`: `claude.image`, `copilot.image`, and `opencode.image` give the image of a repository with no `environment`, and `environments.<name>.image` gives the image of a template.
 
-   `ai-factory-base` is the base image for an environment with `tools`: Debian, Git, mise, `mermaid-check`, `unzip`, `nc`, and `lsof`. It has no agent and no language: the installer puts them in each run (see [Tools from the tool cache](#tools-from-the-tool-cache)).
+   `ai-factory-base` is the base image for an environment with `tools`: Debian, Git, mise, `mermaid-check`, `unzip`, `nc`, and `lsof`. It has no agent and no language: the installer puts them in each run (see [Tools from the tool cache](#tools-from-the-tool-cache)). `PATH` has `/home/agent/.local/bin`: a command that `prepare` installs there (for example, with `uv tool install`) is available to `check` and to the agent.
 
    `agent-base` is the base image of the other images: Node.js, Git, Claude Code, Copilot CLI, OpenCode, and `mermaid-check`. The other images are examples of project images. They start from `agent-base` and add the tools of one project:
 

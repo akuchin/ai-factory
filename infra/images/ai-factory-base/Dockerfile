@@ -31,5 +31,6 @@ ENV MISE_DATA_DIR=/opt/mise \
     OPENCODE_DISABLE_LSP_DOWNLOAD=true
 
 USER agent
+ENV PATH=/home/agent/.local/bin:$PATH
 WORKDIR /work
 CMD ["sleep", "infinity"]
