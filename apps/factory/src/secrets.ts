@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { PipelineStep } from '@ai-factory/shared';
-import { type Config, type RepoConfig, secretEnv } from './config';
+import { type Config, type RepoConfig, SECRET_REF, secretEnv } from './config';
 import { errorMessage } from './util';
 
 const dec = new TextDecoder();
@@ -20,6 +20,42 @@ export function grantedSecrets(config: Pick<Config, 'environments'>, repo: Pick<
   const env = repo.environment ? config.environments[repo.environment] : undefined;
   if (!env) return [];
   return [...new Set([...env.files.map((f) => f.secret), ...Object.values(secretEnv(env.env))])];
+}
+
+export function repoSecrets(
+  config: Pick<Config, 'environments' | 'mcpServers'>,
+  repo: Pick<RepoConfig, 'environment' | 'mcp'>,
+): string[] {
+  const names = new Set(grantedSecrets(config, repo));
+  for (const n of repo.mcp ?? []) {
+    const server = config.mcpServers[n];
+    if (!server) continue;
+    const values = Object.values('command' in server ? (server.env ?? {}) : (server.headers ?? {}));
+    for (const v of values) for (const m of v.matchAll(SECRET_REF)) if (m[1]) names.add(m[1]);
+  }
+  return [...names];
+}
+
+export function secretSourceProblem(
+  config: Pick<Config, 'secrets'>,
+  name: string,
+  processEnv: NodeJS.ProcessEnv = process.env,
+): string | null {
+  const source = config.secrets[name];
+  if (!source) return `The secret ${name} does not exist in factory.yaml.`;
+  if ('file' in source) {
+    const path = expandHome(source.file);
+    try {
+      accessSync(path, constants.R_OK);
+      if (!statSync(path).isFile()) return `Cannot read the file ${path} of the secret ${name}: not a file.`;
+      return null;
+    } catch (err) {
+      return `Cannot read the file ${path} of the secret ${name}: ${(err as NodeJS.ErrnoException).code ?? 'error'}.`;
+    }
+  }
+  return processEnv[source.env]
+    ? null
+    : `The secret ${name} needs the environment variable ${source.env} of the factory. It is not set.`;
 }
 
 function expandHome(path: string): string {

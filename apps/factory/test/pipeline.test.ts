@@ -432,6 +432,7 @@ describe('mcp of a step', () => {
   const servers = [
     { name: 'figma', readOnly: true, tools: ['get'] },
     { name: 'write', tools: ['put'] },
+    { name: 'open', readOnly: true },
   ];
   const withMcp = (yaml: string) => buildPipeline(`version: 1\nsteps:\n${yaml}`, { ...opts, mcpServers: servers });
 
@@ -443,9 +444,14 @@ describe('mcp of a step', () => {
     expect(p.checks[1]?.mcp).toBeUndefined();
   });
 
+  it('accepts a read-only server with no tools for spec', async () => {
+    const p = await withMcp('  spec: { mcp: [open] }\n');
+    expect(p.spec.mcp).toEqual(['open']);
+  });
+
   it('rejects an unknown server and a server that is not read-only for spec, plan, and triage', async () => {
     await expect(withMcp('  code: { mcp: [nope] }\n')).rejects.toThrow(/step code lists the MCP server "nope"/);
     for (const step of ['spec', 'plan', 'triage'])
-      await expect(withMcp(`  ${step}: { mcp: [write] }\n`)).rejects.toThrow(/"readOnly: true"/);
+      await expect(withMcp(`  ${step}: { mcp: [write] }\n`)).rejects.toThrow(/needs "readOnly: true"\.(?!.*tools)/);
   });
 });

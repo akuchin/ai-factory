@@ -146,7 +146,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | `Tracker` | The source of the tasks. `RepoTracker` (`tracker/by-repo.ts`) sends each call to `JiraTracker` (`jira/tracker.ts`) for a repository with a `jira` block, else to `GitHubTracker`. |
 | `CodeHost` | The PRs, the reviews, the branches, and the files on GitHub. |
 | `Notifier` | `notifications/notifier.ts`. Runs one time at the start and after each `tasks` change event of the `ChangeHub`, one check at a time (an event during a check causes one more check). For each task in an attention state, or with a recorded reason, it calls `taskAttention` and records the reason with `claimReason` (one atomic statement). When the record changes to a reason that needs a person (not `stopped`) and `notifications.email` is set, it sends one plain-text email to each subscriber of the repository who has an address and can still view it (`can()` with the copy of the roles). The first start only records. A `MailSender` (`SmtpMailSender`, `nodemailer`) sends the mail. A failed send goes to the log and is not repeated. The workflow does not send email. |
-| `RepoChecker` | `repo-checker.ts`. Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A call during a running check gets that check. |
+| `RepoChecker` | `repo-checker.ts`. Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A check also tests that each secret that the repository can use has its variable set or its file readable. It never reads the value. A call during a running check gets that check. |
 | HTTP server | `http/server.ts` sets up Fastify and the login hooks. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
 | Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow. The comment commands keep the rules of the spec comments. A failure has a kind (conflict, bad input, forbidden), and the route maps it to an HTTP status. |
 | Queries | `queries/`. The read services of the reports and of the repositories. The start code gives them the environment, so no route reads `process.env`. |
@@ -768,7 +768,7 @@ flowchart TB
 
 - The container gets no host folders. Named volumes keep only build caches.
 - The spec, plan, and triage steps get no project secrets. They get only the secrets of their read-only MCP servers.
-- A step gets only the MCP servers of its repository (`repositories[].mcp`), and `steps.<step>.mcp` can make the list smaller. The spec, plan, and triage steps get only read-only servers with a `tools` list. The agents ignore the MCP files of the repository.
+- A step gets only the MCP servers of its repository (`repositories[].mcp`), and `steps.<step>.mcp` can make the list smaller. The spec, plan, and triage steps get only servers with `readOnly: true`. `tools` is optional. The agents ignore the MCP files of the repository.
 - The run log hides the secret values.
 
 Caution: the container has open network access. The agent can read and send the model token, the step secrets, and the MCP tokens. See "Agent sandboxing" in `docs/DECISIONS.md`.

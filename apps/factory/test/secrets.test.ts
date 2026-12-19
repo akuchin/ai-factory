@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Redactor } from '../src/events/log';
-import { grantedSecrets, resolveStepSecrets, SecretError, secretValues } from '../src/secrets';
+import {
+  grantedSecrets,
+  repoSecrets,
+  resolveStepSecrets,
+  secretSourceProblem,
+  SecretError,
+  secretValues,
+} from '../src/secrets';
 
 const dir = mkdtempSync(join(tmpdir(), 'factory-secrets-'));
 const edgercPath = join(dir, '.edgerc');
@@ -29,6 +36,42 @@ const config = {
   },
 };
 const repo = { repo: 'org/tools', environment: 'akamai-tools' };
+
+describe('secret sources', () => {
+  const full = {
+    ...config,
+    mcpServers: {
+      a: { command: ['x'], env: { K: `\${secret:mcp-a}`, L: `\${secret:api-token}` } },
+      b: { url: 'https://x', headers: { H: `Bearer \${secret:mcp-b}` } },
+      c: { url: 'https://x', headers: { H: `\${secret:mcp-c}` } },
+    },
+  } as never;
+
+  it('lists the environment secrets and the MCP references of granted servers once', () => {
+    expect(repoSecrets(full, { ...repo, mcp: ['a', 'b', 'gone'] })).toEqual([
+      'akamai-edgerc',
+      'api-token',
+      'mcp-a',
+      'mcp-b',
+    ]);
+  });
+
+  it('finds a problem with no read of the value', () => {
+    const cfg = { secrets: { ...config.secrets, 'no-file': { file: join(dir, 'missing') }, dir: { file: dir } } };
+    expect(secretSourceProblem(cfg, 'api-token', { API_SOURCE: 'topsecretvalue' })).toBeNull();
+    for (const env of [{}, { API_SOURCE: '' }]) {
+      const text = secretSourceProblem(cfg, 'api-token', env);
+      expect(text).toContain('api-token');
+      expect(text).toContain('API_SOURCE');
+    }
+    expect(secretSourceProblem(cfg, 'akamai-edgerc')).toBeNull();
+    expect(secretSourceProblem(cfg, 'no-file')).toMatch(/missing of the secret no-file: ENOENT/);
+    expect(secretSourceProblem(cfg, 'dir')).toContain('not a file');
+    expect(secretSourceProblem(cfg, 'nope')).toBe('The secret nope does not exist in factory.yaml.');
+    expect(secretSourceProblem(cfg, 'akamai-edgerc')).toBeNull();
+    expect(secretSourceProblem(cfg, 'no-file') ?? '').not.toContain('abcdefgh');
+  });
+});
 
 describe('project secrets', () => {
   it('lists the grants of the environment', () => {

@@ -36,13 +36,9 @@ export function mcpStepErrors(
       const server = repoServers.find((x) => x.name === name);
       if (!server) return [`The step ${step} lists the MCP server "${name}", but the repository does not have it.`];
       if (!READ_ONLY_ROLES.includes(step)) return [];
-      const missing = [
-        ...(server.readOnly === true ? [] : ['"readOnly: true"']),
-        ...(server.tools?.length ? [] : ['a non-empty "tools" list']),
-      ];
-      return missing.length
-        ? [`The step ${step} lists the MCP server "${name}", which needs ${missing.join(' and ')}.`]
-        : [];
+      return server.readOnly === true
+        ? []
+        : [`The step ${step} lists the MCP server "${name}", which needs "readOnly: true".`];
     }),
   );
 }

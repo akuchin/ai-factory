@@ -144,7 +144,7 @@ secrets: {}
 # MCP servers by name. A repository grants them in "mcp". Only the owner of the factory defines a server.
 # A server is stdio ("command", "env") or remote ("url", "headers"). Both can set "tools" and "readOnly".
 # A value of "env" or "headers" can have ${secret:<name>}: the name of a secret above. The agent gets the value
-# in a variable FACTORY_MCP_<NAME>. The steps spec, plan, and triage get only servers with readOnly: true and "tools".
+# in a variable FACTORY_MCP_<NAME>. The steps spec, plan, and triage get only servers with readOnly: true. "tools" is optional.
 # mcpServers:
 #   figma:
 #     command: [npx, -y, "figma-developer-mcp@0.13.2", --stdio, --no-telemetry]
