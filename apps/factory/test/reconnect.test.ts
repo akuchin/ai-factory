@@ -1,3 +1,4 @@
+import { fileRunLogStore } from '../src/events/run-log-store';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -280,7 +281,7 @@ describe('cleanup at the start', () => {
     f.state.expired = [
       { id: 'kept', runner: 'sim', logPath: join(mkdtempSync(join(tmpdir(), 'log-')), '1', 'kept.jsonl') },
     ];
-    await expireDetachedRuns({ store: f.store, pool, redactor: new Redactor([]) });
+    await expireDetachedRuns({ store: f.store, pool, redactor: new Redactor([]), runLogs: fileRunLogStore });
     expect(await runner.listOrphans(new Set())).toEqual([]);
     void kept;
   });

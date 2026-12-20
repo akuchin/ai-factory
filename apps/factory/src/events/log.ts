@@ -68,6 +68,23 @@ function lastSeq(path: string): number {
   }
 }
 
+export function parseEvents(lines: string[]): RunEvent[] {
+  const events: RunEvent[] = [];
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try {
+      events.push(JSON.parse(line) as RunEvent);
+    } catch {}
+  }
+  return events;
+}
+
+export function endsFinished(path: string): boolean {
+  if (!existsSync(path)) return false;
+  const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
+  return lines.some((line) => line.includes('"run.finished"') && parseEvents([line])[0]?.type === 'run.finished');
+}
+
 export class LogTail {
   private offset = 0;
   private rest = '';
@@ -93,14 +110,7 @@ export class LogTail {
       const text = this.rest + buf.toString('utf8');
       const lines = text.split('\n');
       this.rest = lines.pop() ?? '';
-      const events: RunEvent[] = [];
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          events.push(JSON.parse(line) as RunEvent);
-        } catch {}
-      }
-      return events;
+      return parseEvents(lines);
     } finally {
       await fh.close();
     }
