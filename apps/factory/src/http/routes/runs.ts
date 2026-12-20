@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import type { RunEvent } from '@ai-factory/shared';
 import { can } from '../access';
@@ -6,12 +7,15 @@ import { badBody } from '../bodies';
 import { parseUuid } from '../params';
 import { RunsParams, RunsQuery } from '../queries';
 import { sse } from '../sse';
-import { LogTail } from '../../events/log';
+import { LogTail, parseEvents } from '../../events/log';
 import { errorMessage, log } from '../../util';
 import type { RouteContext } from './context';
 
-export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'store' | 'holder' | 'changes'>): void {
-  const { store, holder, changes } = ctx;
+export function register(
+  app: FastifyInstance,
+  ctx: Pick<RouteContext, 'store' | 'holder' | 'changes' | 'runLogs'>,
+): void {
+  const { store, holder, changes, runLogs } = ctx;
 
   app.get('/api/runs/:runId/events', async (req, reply) => {
     const params = RunsParams.safeParse(req.params);
@@ -31,12 +35,38 @@ export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'store' |
     const stream = sse(reply, req);
     const tail = new LogTail(run.logPath);
     let finished = false;
-    const pump = async () => {
-      const events: RunEvent[] = await tail.read();
+    let lastSent = after;
+    let sawFile = false;
+    let askedStore = false;
+    const send = (events: RunEvent[]) => {
       for (const e of events) {
-        if (e.seq <= after) continue;
+        if (e.seq <= lastSent) continue;
+        lastSent = e.seq;
         stream.send(e, { id: e.seq });
         if (e.type === 'run.finished') finished = true;
+      }
+    };
+    const fromStore = async () => {
+      const text = await runLogs.read(run.taskId, run.id);
+      if (text === null) return false;
+      send(parseEvents(text.split('\n')));
+      return true;
+    };
+    const pump = async () => {
+      const events = await tail.read();
+      const exists = existsSync(run.logPath);
+      if (exists || events.length) sawFile = true;
+      send(events);
+      if (exists || finished) return;
+      if (sawFile) {
+        await fromStore();
+        finished = true;
+      } else if (!askedStore) {
+        askedStore = true;
+        finished = await fromStore().catch((err) => {
+          log('http', `cannot read the run log store: ${errorMessage(err)}`);
+          return false;
+        });
       }
     };
     await pump();

@@ -16,6 +16,7 @@ import type { RepositoryEditor } from '../settings/repository-editor';
 import type { SettingsService } from '../settings/service';
 import { requestUser, setupAuth } from './auth';
 import { registerSettingsRepositoryRoutes } from './settings-repositories';
+import { fileRunLogStore, type RunLogStore } from '../events/run-log-store';
 import type { Runner } from '../runner/types';
 import { registerSettingsRoutes } from './settings';
 import { registerToolLockRoutes } from './tool-locks';
@@ -51,6 +52,7 @@ interface ServerDeps {
   bootstrap?: RepositoryBootstrap;
   env?: NodeJS.ProcessEnv;
   runner?: Pick<Runner, 'lockTools'>;
+  runLogs?: RunLogStore;
 }
 
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
@@ -114,6 +116,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       repositories: createRepositoryQueries({ store, holder, env: deps.env ?? process.env }),
     },
     holder,
+    runLogs: deps.runLogs ?? fileRunLogStore,
     translator,
     oidc,
     changes: deps.changes,

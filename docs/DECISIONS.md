@@ -284,6 +284,7 @@ The factory develops its own repository. It must not weaken its own gates.
 
 - The move uses a dump, not a copy of the volume files. Reason: the hosts can have different CPU architectures.
 - The volume with the run logs and the Git mirrors moves too. Reason: with `github.write: false`, the task branches are only in the mirrors.
+- The logs of finished runs can go to an Azure Blob container. The run writes a local file until it ends. Reason: the data volume can be lost, and the factory cannot make the run logs again.
 - The export stops the factory and Temporal. Reason: two factories with the same data run the same tasks.
 
 ## Open questions

@@ -1,5 +1,8 @@
 import type { Store } from '../db/store';
-import type { Redactor } from '../events/log';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { endsFinished, type Redactor } from '../events/log';
+import { archiveRunLog, type RunLogStore } from '../events/run-log-store';
 import type { RunnerPool } from '../runner/pool';
 import type { Runner } from '../runner/types';
 import { closeInterruptedLogs } from '../temporal/activities';
@@ -28,7 +31,12 @@ export async function removeOrphanWorkspaces(
   }
 }
 
-export async function expireDetachedRuns(o: { store: Store; pool: RunnerPool; redactor: Redactor }): Promise<void> {
+export async function expireDetachedRuns(o: {
+  store: Store;
+  pool: RunnerPool;
+  redactor: Redactor;
+  runLogs: RunLogStore;
+}): Promise<void> {
   const expired = await o.store.expireDetached();
   if (!expired.length) return;
   log('main', `No step took ${expired.length} detached runs. Removing their containers.`);
@@ -41,14 +49,15 @@ export async function expireDetachedRuns(o: { store: Store; pool: RunnerPool; re
       log('main', `Cannot remove the containers of the detached runs on ${r.name}: ${errorMessage(err)}`);
     }
   }
-  closeInterruptedLogs(
+  await closeInterruptedLogs(
     expired.map((r) => r.logPath),
     o.redactor,
+    o.runLogs,
   );
 }
 
 export function scheduleDetachedExpiry(
-  o: { store: Store; pool: RunnerPool; redactor: Redactor },
+  o: { store: Store; pool: RunnerPool; redactor: Redactor; runLogs: RunLogStore },
   seconds: number,
 ): ReturnType<typeof setTimeout> {
   const timer = setTimeout(() => {
@@ -56,4 +65,28 @@ export function scheduleDetachedExpiry(
   }, seconds * 1000);
   timer.unref();
   return timer;
+}
+
+export async function archiveFinishedLogs(o: {
+  dataDir: string;
+  runLogs: RunLogStore;
+  redactor: Redactor;
+}): Promise<void> {
+  const root = join(o.dataDir, 'runs');
+  if (!existsSync(root)) return;
+  for (const dir of readdirSync(root)) {
+    const taskId = Number(dir);
+    if (!Number.isInteger(taskId)) continue;
+    let files: string[];
+    try {
+      files = readdirSync(join(root, dir)).filter((f) => f.endsWith('.jsonl'));
+    } catch {
+      continue;
+    }
+    for (const f of files) {
+      const path = join(root, dir, f);
+      if (endsFinished(path))
+        await archiveRunLog(o.runLogs, { path, taskId, runId: f.slice(0, -'.jsonl'.length) }, o.redactor);
+    }
+  }
 }

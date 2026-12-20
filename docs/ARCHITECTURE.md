@@ -642,6 +642,8 @@ erDiagram
 
 The `factory-data` volume contains the mirrors in `repos/` and the run logs in `runs/`.
 
+A run writes its log to a local file `runs/<task>/<run>.jsonl`. With `runLogs.store: azure-blob`, the factory uploads the file to the blob `<task>/<run>.jsonl` after `run.finished` and deletes the local file. When the upload fails, the file stays and the next start of the factory uploads it. The log route reads the local file, and else the blob.
+
 Data of the "Reports" page:
 
 - The store writes `task_state_log` when it sets the state of a task. The workflow code does not write it. A row with the same state and step as the last row is not written, so a repeated activity adds no row.

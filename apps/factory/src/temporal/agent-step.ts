@@ -23,7 +23,8 @@ import {
 import { checkNeededRepos } from '../agent/contract';
 import { STOPPED_RUN_ERROR } from '../db/runs';
 import { branchOf } from '../domain/branches';
-import { lastStreamLine, type Redactor, RunEventLog, runLogPath } from '../events/log';
+import { endsFinished, lastStreamLine, type Redactor, RunEventLog, runLogPath } from '../events/log';
+import { archiveRunLog, type RunLogStore } from '../events/run-log-store';
 import { workspaceSpec } from './workspace-spec';
 import { lockedToolsSpec } from './tool-locks';
 import { errorMessage, log } from '../util';
@@ -57,7 +58,11 @@ import { executeInWorkspace, findReconnect, type Reconnect, type RunAttempt, wit
 import { classifyAbort, makeFinish, type RunControl, startControl } from './run-control';
 import { keepsWork, persistResult, readEvidence, type SavedResult, taskTips } from './step-result';
 
-export function closeInterruptedLogs(paths: string[], redactor: Redactor): void {
+export async function closeInterruptedLogs(
+  paths: string[],
+  redactor: Redactor,
+  runLogs: RunLogStore | undefined,
+): Promise<void> {
   for (const path of paths) {
     const taskId = Number(basename(dirname(path)));
     const runId = basename(path, '.jsonl');
@@ -68,7 +73,13 @@ export function closeInterruptedLogs(paths: string[], redactor: Redactor): void 
       usage: ZERO_USAGE,
       error: `${STOPPED_RUN_ERROR} Temporal starts the step again.`,
     });
+    await archiveRunLog(runLogs, { path, taskId, runId }, redactor);
   }
+}
+
+async function archiveEnded(deps: Deps, path: string, taskId: number, runId: string): Promise<void> {
+  if (!endsFinished(path)) return;
+  await archiveRunLog(deps.runLogs, { path, taskId, runId }, deps.redactor);
 }
 
 async function runInSlot(
@@ -248,7 +259,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
   if (!agent) throw ApplicationFailure.nonRetryable(`The agent "${step.agent}" does not exist.`);
 
   const reconnect = await findReconnect(deps, ctx, taskId, step);
-  if (!reconnect) closeInterruptedLogs(await store.markInterrupted(taskId, step.name), redactor);
+  if (!reconnect) await closeInterruptedLogs(await store.markInterrupted(taskId, step.name), redactor, deps.runLogs);
   const previousOutcomes = await store.previousOutcomes(taskId, step.name);
   if (reconnect) previousOutcomes.pop();
 
@@ -347,6 +358,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
     return step.role === 'code' && usesRepository ? { ...stepped, tips: await taskTips(deps, task, repo) } : stepped;
   } finally {
     control.dispose();
+    await archiveEnded(deps, logPath, taskId, runId);
   }
 }
 
@@ -456,6 +468,7 @@ export async function runCheckOnly(
     return checked;
   } finally {
     control.dispose();
+    await archiveEnded(deps, events.path, taskId, runId);
   }
 }
 
@@ -473,7 +486,7 @@ async function startCheckRun(
   const { config, store, redactor } = deps;
   const { task, repo, agent, step, round } = o;
   const taskId = task.id;
-  closeInterruptedLogs(await store.markInterrupted(taskId, SYNC_STEP), redactor);
+  await closeInterruptedLogs(await store.markInterrupted(taskId, SYNC_STEP), redactor, deps.runLogs);
   const previousOutcomes = await store.previousOutcomes(taskId, SYNC_STEP);
   const issue = await taskIssue(deps, repo, task);
   const runId = randomUUID();

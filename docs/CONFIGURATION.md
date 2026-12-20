@@ -498,6 +498,24 @@ steps:
 
 Caution: do not write token values or App keys in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
 
+### Run logs in Azure Blob Storage
+
+By default, the factory keeps the log of each run as a file on the data volume. When the volume is lost, the logs are lost. With `runLogs.store: azure-blob`, the factory uploads the log to an Azure Blob container when the run ends, and deletes the local file. The dashboard shows the logs of finished runs from Azure. A change of `runLogs` needs a restart.
+
+```yaml
+# factory.yaml
+runLogs:
+  store: azure-blob        # file (default) or azure-blob
+  azureBlob:
+    account: examplelogs   # the storage account
+    container: run-logs
+```
+
+- The factory logs in with `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_CLIENT_SECRET` (or the `AZURE_FEDERATION_*` variables), as for the [Azure VM runners](#runners-on-demand). It does not need `AZURE_SUBSCRIPTION_ID`. The factory does not start when a variable is missing.
+- Give the identity the role "Storage Blob Data Contributor" on the container.
+- When an upload fails 3 times, the local file stays, the log gets a warning, and the next start of the factory tries again. The first start with `azure-blob` also uploads the logs of the old runs.
+- The factory never deletes blobs. Use a lifecycle rule of the storage account, for example: move to the cool tier after 30 days and delete after 365 days.
+
 ### Runner labels
 
 A run uses only a runner that has all labels in `runsOn` of its repository. The labels of a runner are its `labels` and its name.

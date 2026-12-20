@@ -1,3 +1,4 @@
+import { fileRunLogStore } from '../../src/events/run-log-store';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -569,6 +570,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     pool,
     agents,
     redactor: new Redactor([]),
+    runLogs: fileRunLogStore,
     translator: null,
   });
   const env = new MockActivityEnvironment();

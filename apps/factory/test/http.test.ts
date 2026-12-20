@@ -12,6 +12,7 @@ import type { Task } from '../src/domain/task';
 import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp, type ChangeSource } from '../src/http/server';
 import { LogTail, Redactor, RunEventLog } from '../src/events/log';
+import type { RunLogStore } from '../src/events/run-log-store';
 import { parseId, parseUuid } from '../src/http/params';
 import {
   asStore,
@@ -99,6 +100,7 @@ function setup(
     delay?: number;
     dashboardDir?: string;
     translator?: Translator | null;
+    runLogs?: RunLogStore;
   } = {},
 ) {
   const calls: string[] = [];
@@ -153,6 +155,7 @@ function setup(
     store: asStore(store),
     temporal: temporal as unknown as Client,
     translator: opts.translator,
+    runLogs: opts.runLogs,
     recheckRepositories: async () => void rechecks++,
     settings: {} as SettingsService,
     changes: opts.changes ?? { subscribe: () => () => undefined },
@@ -934,6 +937,84 @@ describe('run log stream with a real log file', () => {
     } finally {
       req.destroy();
       await app.close();
+    }
+  });
+});
+
+describe('run log stream from the run log store', () => {
+  const RUN = '00000000-0000-0000-0000-000000000003';
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const ids = (body: string) => [...body.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]));
+  const lines = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      JSON.stringify(
+        i === n - 1
+          ? { seq: i + 1, type: 'run.finished', outcome: 'succeeded' }
+          : { seq: i + 1, type: 'log', level: 'info', text: 'x' },
+      ),
+    ).join('\n');
+  const appWith = async (path: string, read: RunLogStore['read']) =>
+    setup({
+      store: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: path }) },
+      runLogs: { upload: async () => {}, read },
+    }).app;
+
+  it('R13: reads the events after "after" from the store when there is no local file', async () => {
+    const a = await appWith('/no/such/log.jsonl', async () => lines(4));
+    const r = await a.inject({ method: 'GET', url: `/api/runs/${RUN}/events?after=1` });
+    expect(ids(r.body)).toEqual([2, 3, 4]);
+    expect(r.body.trimEnd().endsWith('event: end\ndata: {}')).toBe(true);
+  });
+
+  it('R13: with no file and no log in the store, the stream stays open with no events', async () => {
+    const a = await appWith('/no/such/log.jsonl', async () => null);
+    await a.listen({ port: 0, host: '127.0.0.1' });
+    const port = (a.server.address() as { port: number }).port;
+    let text = '';
+    const req = request({ host: '127.0.0.1', port, path: `/api/runs/${RUN}/events` }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (c: string) => (text += c));
+    });
+    req.on('error', () => undefined);
+    req.end();
+    try {
+      await sleep(700);
+      expect(ids(text)).toEqual([]);
+      expect(text).not.toContain('event: end');
+    } finally {
+      req.destroy();
+      await a.close();
+    }
+  });
+
+  it('R14: reads the rest from the store when the file is deleted during the stream', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'run-stream-store-'));
+    const path = join(dir, 'run.jsonl');
+    const log = new RunEventLog(path, 1, RUN, new Redactor([]));
+    log.emit('agent', { type: 'log', level: 'info', text: 'x' });
+    log.emit('agent', { type: 'log', level: 'info', text: 'x' });
+    const a = await appWith(path, async () => lines(4));
+    await a.listen({ port: 0, host: '127.0.0.1' });
+    const port = (a.server.address() as { port: number }).port;
+    let text = '';
+    let ended = false;
+    const req = request({ host: '127.0.0.1', port, path: `/api/runs/${RUN}/events` }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (c: string) => (text += c));
+      res.on('end', () => (ended = true));
+    });
+    req.on('error', () => undefined);
+    req.end();
+    try {
+      for (let i = 0; i < 100 && ids(text).length < 2; i++) await sleep(50);
+      rmSync(path);
+      for (let i = 0; i < 100 && !ended; i++) await sleep(50);
+      expect(ids(text)).toEqual([1, 2, 3, 4]);
+      expect(text).toContain('event: end');
+    } finally {
+      req.destroy();
+      await a.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

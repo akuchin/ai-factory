@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Redactor } from '../src/events/log';
-import { AGENT_IDS, agentFor, loadConfig, parseConfigText, repoLanguages } from '../src/config';
+import { AGENT_IDS, RESTART_KEYS, agentFor, loadConfig, parseConfigText, repoLanguages } from '../src/config';
 import { AGENT_BASE_IMAGE, DEFAULTS } from './helpers/defaults';
 
 function load(yaml: string, extraEnv: Record<string, string> = {}) {
@@ -56,6 +56,20 @@ describe('loadConfig', () => {
     const config = load(`${base}claude: { image: 'custom:1' }\ntemporal: { namespace: n }\n${oneRepo}`);
     expect(config.claude).toEqual({ ...defaults.claude, image: 'custom:1' });
     expect(config.temporal).toEqual({ ...defaults.temporal, namespace: 'n' });
+  });
+
+  it('keeps the run logs in a file by default and rejects azure-blob with no account or container', () => {
+    expect(load(`${base}${oneRepo}`).runLogs).toEqual({ store: 'file' });
+    expect(RESTART_KEYS).toContain('runLogs');
+    const azure = 'runLogs:\n  store: azure-blob\n';
+    expect(() => load(`${base}${azure}${oneRepo}`)).toThrow(/runLogs.azureBlob/);
+    expect(() => load(`${base}${azure}  azureBlob: { account: a, container: '' }\n${oneRepo}`)).toThrow(
+      /runLogs.azureBlob/,
+    );
+    expect(load(`${base}${azure}  azureBlob: { account: a, container: c }\n${oneRepo}`).runLogs).toEqual({
+      store: 'azure-blob',
+      azureBlob: { account: 'a', container: 'c' },
+    });
   });
 
   it('has one list of agent IDs', () => {

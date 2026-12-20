@@ -300,6 +300,11 @@ runners:
   - name: sim-1
     type: simulated
 
+# Where the logs of finished runs are kept. file: the data volume.
+# azure-blob: an Azure Blob container; add azureBlob: { account: <storage account>, container: <container> }.
+runLogs:
+  store: file
+
 simulation:
   # The average time of one simulated step, in seconds.
   stepSeconds: 12

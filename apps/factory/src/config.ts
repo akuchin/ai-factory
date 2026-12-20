@@ -285,6 +285,25 @@ const NotificationsSchema = z
   })
   .strict();
 
+const RunLogsSchema = z
+  .object({
+    store: z.enum(['file', 'azure-blob']).describe('Where the logs of finished runs are kept: file or azure-blob.'),
+    azureBlob: z
+      .object({ account: z.string().trim().min(1), container: z.string().trim().min(1) })
+      .strict()
+      .optional()
+      .describe('The Azure storage account and the container. Needed for the store azure-blob.'),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.store === 'azure-blob' && !v.azureBlob)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['azureBlob'],
+        message: 'The store azure-blob needs azureBlob.account and azureBlob.container.',
+      });
+  });
+
 export const FileSchema = z.object({
   publicUrl: z.string().url().describe('The address that the browser uses.'),
   docsUrl: z
@@ -360,6 +379,7 @@ export const FileSchema = z.object({
   mcpServers: z
     .record(McpServerName, McpServer)
     .describe('The MCP servers by name. A repository grants them in "mcp".'),
+  runLogs: RunLogsSchema.describe('The store of the logs of finished runs.'),
   simulation: z
     .object({ stepSeconds: z.number().min(1) })
     .strict()
@@ -667,7 +687,7 @@ export function pipelineLayers(
   ];
 }
 
-export const RESTART_KEYS = ['runners', 'authProviders', 'temporal', 'publicUrl', 'simulation'] as const;
+export const RESTART_KEYS = ['runners', 'authProviders', 'temporal', 'publicUrl', 'simulation', 'runLogs'] as const;
 
 export const SETTING_KEYS = Object.keys(FileSchema.shape) as (keyof FileConfig)[];
 

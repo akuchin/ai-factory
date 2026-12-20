@@ -11,6 +11,7 @@ import { ConfigHolder, repositoryRows } from './config-holder';
 import { migrate } from './db/migrations';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
+import { makeRunLogStore, type RunLogStore } from './events/run-log-store';
 import { LocalGitMirror } from './git/mirror';
 import { GitHubTokens } from './github/auth';
 import { GitHubPullRequestSource, selectPullRequestSource } from './github/pr-source';
@@ -34,13 +35,18 @@ import { PromptService } from './prompts/service';
 import { Poller } from './poller';
 import { startReloadTimer } from './reload-timer';
 import { RepoChecker } from './repo-checker';
-import { markDetachedRuns, removeOrphanWorkspaces, scheduleDetachedExpiry } from './startup/cleanup';
+import {
+  archiveFinishedLogs,
+  markDetachedRuns,
+  removeOrphanWorkspaces,
+  scheduleDetachedExpiry,
+} from './startup/cleanup';
 import { dockerEndpointProblems } from './startup/docker-endpoint';
 import { startListeners } from './startup/listeners';
 import type { RunnerPool } from './runner/pool';
 import { startRunners } from './startup/runners';
 import { connectTemporal, createWorker } from './startup/worker';
-import { log, retry } from './util';
+import { errorMessage, log, retry } from './util';
 
 function logStart(config: Config, tokens: GitHubTokens) {
   log('main', `Repositories: ${config.repositories.map((r) => r.repo).join(', ')}`);
@@ -88,10 +94,12 @@ function startHttp(o: {
   bootstrap: RepositoryBootstrap;
   runner: RunnerPool;
   settings: SettingsService;
+  runLogs: RunLogStore;
 }) {
   const { holder, store, temporal, translator, checker, bootstrap, settings } = o;
   return startHttpServer({
     holder,
+    runLogs: o.runLogs,
     store,
     temporal,
     translator,
@@ -126,6 +134,7 @@ async function main() {
   const store = await connectStore(config);
 
   const redactor = new Redactor(config.secretEnvNames);
+  const runLogs = makeRunLogStore(config, process.env);
   const access = new GitHubAccess(() => holder.current().github.write, tokens);
   const tracker = new RepoTracker(new GitHubTracker(access), new JiraTracker(new JiraClient(config.github.write)));
   const codeHost = new GitHubCodeHost(access);
@@ -142,7 +151,10 @@ async function main() {
 
   const detached = await markDetachedRuns({ store, pool });
   await removeOrphanWorkspaces(runners, stoppedAtStart, detached);
-  scheduleDetachedExpiry({ store, pool, redactor }, config.reconnectSeconds);
+  scheduleDetachedExpiry({ store, pool, redactor, runLogs }, config.reconnectSeconds);
+  void archiveFinishedLogs({ dataDir: config.dataDir, runLogs, redactor }).catch((err) =>
+    log('main', `Cannot upload the run logs that stayed: ${errorMessage(err)}`),
+  );
 
   const { connection, temporal } = await connectTemporal(config);
   const worker = await createWorker(config, holder, {
@@ -154,6 +166,7 @@ async function main() {
     pool,
     agents,
     redactor,
+    runLogs,
     translator,
   });
 
@@ -177,6 +190,7 @@ async function main() {
     agentNames: Object.keys(agents),
     bootstrap: new RepositoryBootstrap(codeHost),
     runner: pool,
+    runLogs,
   });
 
   const notifier = new Notifier({ holder, store, sender: new SmtpMailSender(holder, process.env) });
