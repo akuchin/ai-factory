@@ -82,8 +82,7 @@ export function parseEvents(lines: string[]): RunEvent[] {
 export function endsFinished(path: string): boolean {
   if (!existsSync(path)) return false;
   const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
-  const last = lines[lines.length - 1];
-  return !!last && last.includes('"run.finished"') && parseEvents([last])[0]?.type === 'run.finished';
+  return lines.some((line) => line.includes('"run.finished"') && parseEvents([line])[0]?.type === 'run.finished');
 }
 
 export class LogTail {

@@ -102,6 +102,17 @@ describe('closeInterruptedLogs', () => {
 });
 
 describe('archiveFinishedLogs', () => {
+  it('R9b: uploads at the next start a log that has the upload warning', async () => {
+    const { dataDir, path, log, redactor } = setup();
+    finish(log);
+    await archiveRunLog(fakeStore(99).store, target(path), redactor, [1, 1]);
+    expect(existsSync(path)).toBe(true);
+    const fake = fakeStore();
+    await archiveFinishedLogs({ dataDir, runLogs: fake.store, redactor });
+    expect(fake.uploads.map((u) => u.runId)).toEqual(['run-1']);
+    expect(existsSync(path)).toBe(false);
+  });
+
   it('R11: uploads the finished logs and keeps the logs of runs in progress', async () => {
     const { dataDir, path, log, redactor } = setup();
     finish(log);
