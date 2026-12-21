@@ -232,7 +232,7 @@ export class SimulatedAgent implements Agent {
       resultText = JSON.stringify(triage, null, 2);
     }
     const questions: Record<string, Uint8Array> =
-      input.step.role === 'spec'
+      input.step.role === 'spec' || input.step.role === 'plan'
         ? { 'out/questions.json': enc.encode(JSON.stringify(simulatedQuestions(input, script), null, 2)) }
         : {};
     await runner.copyIn(
@@ -517,7 +517,8 @@ function simulatedTriage(agentInput: AgentInput): TriageResult {
 }
 
 function simulatedQuestions(input: AgentInput, script: SimScript): SpecQuestion[] {
-  if (simOutcome(script, 'spec', attemptIndex(input)) !== 'questions') return [];
+  const role = input.step.role === 'plan' ? 'plan' : 'spec';
+  if (simOutcome(script, role, attemptIndex(input)) !== 'questions') return [];
   return [
     {
       id: 'q1',

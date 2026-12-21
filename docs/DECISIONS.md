@@ -33,7 +33,7 @@ Rules for this file:
 ### Human in the loop
 
 - A person approves the spec before the code step, or the pipeline approves it automatically (`specApproval`).
-- A person always approves the plan of an epic.
+- A person approves the plan of an epic, or the pipeline approves it automatically (`epic.planApproval`).
 - No person takes part in the code step. A review agent and a QA agent check the code.
 - A person reviews and merges the PR on GitHub. The factory never merges a PR to the default branch.
 - A "Request changes" review of the PR starts a new round of the same task. Reason: the fix keeps the branch, the PR, and the history of the task.
@@ -109,7 +109,7 @@ A workflow that started on old code must replay on new code. Each change of the 
 
 ## Epics
 
-Decision: the split run of a task can make an epic. A plan step writes a plan of stories, and a person always approves it. The stories run on one epic branch. At the end, one PR merges the epic branch into the target branch of the epic (the default branch, when the epic has none). The parts and the states are in "Life of an epic" in `docs/ARCHITECTURE.md`.
+Decision: the split run of a task can make an epic. A plan step writes a plan of stories, and a person or the pipeline (`epic.planApproval`) approves it. The stories run on one epic branch. At the end, one PR merges the epic branch into the target branch of the epic (the default branch, when the epic has none). The parts and the states are in "Life of an epic" in `docs/ARCHITECTURE.md`.
 
 - An epic and a story are tasks. The epic workflow starts each story as a child task workflow. Reason: runs, logs, review, Stop, Retry, and Cancel work with no new code.
 - A story has no issue in the tracker. Reason: no noise in the tracker.

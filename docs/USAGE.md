@@ -26,7 +26,7 @@ The review languages come from `translation` in `factory.yaml`. See [Review lang
 
 Add the label `factory` to the issue. The plan agent decides: one story gives a usual task, more stories give an epic. An epic does this:
 
-1. The plan agent splits the issue into stories. You review the plan on the epic page, as a spec. **Approve** starts the epic.
+1. The plan agent splits the issue into stories. You review the plan on the epic page, as a spec: the page shows the open questions of the plan agent and the answer form. **Approve** starts the epic. With `epic.planApproval: questions` (the default), a plan with no open questions starts with no review, and a plan with open questions waits for your answers or for the timeout. With `auto`, no plan waits.
 2. The factory creates the branch `<branchPrefix>/epic-<issue>` (`factory/epic-<issue>` by default). Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
 3. The factory merges each story into the epic branch.
    A story gets no PR of its own: GitHub shows only the epic branch and the final PR. A story with open blocking findings gets a PR to the epic branch and waits for you (`epic.storyPr`).

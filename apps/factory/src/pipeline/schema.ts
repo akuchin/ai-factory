@@ -59,6 +59,7 @@ const Epic = z
     storyPr: z.enum(STORY_PR_MODES),
     autoSplit: z.boolean(),
     commitStorySpecs: z.boolean(),
+    planApproval: z.enum(SPEC_APPROVAL_MODES),
   })
   .strict();
 

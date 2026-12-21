@@ -3,6 +3,7 @@ import { withPrefix } from '../domain/commit-message';
 import {
   type ApprovalUser,
   issueLabel,
+  type SpecApprovalKind,
   type EpicPlan,
   type Finding,
   type PipelineCheck,
@@ -84,7 +85,7 @@ async function keptBranchOf(mirror: GitMirror, settings: RepoSettings, task: Pic
 
 export async function startEpic(
   allDeps: Deps,
-  input: { taskId: number; version: number; user?: ApprovalUser | null },
+  input: { taskId: number; version: number; user?: ApprovalUser | null; by?: SpecApprovalKind },
 ): Promise<{ plan: EpicPlan; stories: EpicStoryRef[] }> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
@@ -99,7 +100,7 @@ export async function startEpic(
   const { pipeline } = await store.getTaskExtra(task.id);
   const path = taskSpecPath(config, task, pipeline, 'epic');
   if (!usesRepository(deps, task)) {
-    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, 'person', input.user ?? null);
+    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, input.by ?? 'person', input.user ?? null);
   } else {
     if (!codeHost.write) {
       throw ApplicationFailure.nonRetryable(
@@ -127,7 +128,7 @@ export async function startEpic(
             author: taskSettings(deps, task).gitAuthor,
           });
         await store.setTaskBranch(task.id, branch, head);
-        await store.setApprovedSpec(task.id, input.version, path, head, 'person', input.user ?? null);
+        await store.setApprovedSpec(task.id, input.version, path, head, input.by ?? 'person', input.user ?? null);
       } else {
         await store.setTaskRepoBranch(task.id, t.key, branch, head);
       }

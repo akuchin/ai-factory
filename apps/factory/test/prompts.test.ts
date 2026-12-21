@@ -321,6 +321,13 @@ describe('prompt templates', () => {
       }
     });
 
+    it('tells the plan agent to write questions.json', () => {
+      const p = render({ ...base, role: 'plan', round: 1, inputs: ['issue.md'], specBase: null });
+      expect(AGENT_OUTPUTS.plan).toContain('questions.json');
+      expect(p).toContain('/work/out/questions.json');
+      expect(p).toContain('"recommended": 0');
+    });
+
     it('tells about needs_repos only with asksRepos', () => {
       const missing = [{ repo: 'acme/docs', path: 'docs', description: 'The guides' }];
       const on = render({ ...base, role: 'code', with: repos, asksRepos: true, missingWith: missing });

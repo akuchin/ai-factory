@@ -6,7 +6,13 @@ import {
   WorkflowIdReusePolicy,
 } from '@temporalio/workflow';
 import type { EpicSyncResult } from '../epic';
-import { type ApprovalUser, type EpicPlan, readyStories, type ResolvedPipeline } from '@ai-factory/shared';
+import {
+  type ApprovalUser,
+  type EpicPlan,
+  readyStories,
+  type ResolvedPipeline,
+  type SpecApprovalKind,
+} from '@ai-factory/shared';
 import { type EpicActionMessage, cancelSignal, epicActionSignal } from '../signals';
 import { errorText } from '../error-text';
 import type { SpecRun } from '../step-roles';
@@ -112,8 +118,8 @@ async function runStory(st: EpicState, key: string, note: string): Promise<'merg
   }
 }
 
-async function applyPlan(st: EpicState, version: number, user: ApprovalUser | null) {
-  const started = await guarded(st.w, 'epic', () => gitAct.startEpic({ taskId: st.taskId, version, user }));
+async function applyPlan(st: EpicState, version: number, user: ApprovalUser | null, by: SpecApprovalKind) {
+  const started = await guarded(st.w, 'epic', () => gitAct.startEpic({ taskId: st.taskId, version, user, by }));
   st.plan = started.plan;
   for (const s of started.stories) st.refs.set(s.key, s);
 }
@@ -150,13 +156,13 @@ async function applyAction(st: EpicState, a: EpicActionMessage | null): Promise<
     startedKeys.add(ref.key);
     await launch(st, ref.key);
   } else if (a?.action === 'replan') {
-    const { version, user } = await specStage(w, {
+    const { version, user, by } = await specStage(w, {
       pipeline: st.planPipeline,
       mode: 'replan',
       step: st.pipeline.plan,
       instruction: a.instruction || null,
     });
-    await applyPlan(st, version, user);
+    await applyPlan(st, version, user, by);
     for (const key of [...blocked.keys()]) if (key !== 'sync' && !refs.has(key)) blocked.delete(key);
     st.lastNote = '';
   }
@@ -336,7 +342,7 @@ export async function runEpic(
     w,
     taskId,
     pipeline,
-    planPipeline: { ...pipeline, specApproval: 'manual' },
+    planPipeline: { ...pipeline, specApproval: pipeline.epic.planApproval },
     refs: new Map(),
     running: new Set(),
     finished: [],
@@ -356,7 +362,7 @@ export async function runEpic(
 
   try {
     const firstPlan = await specStage(w, { pipeline: st.planPipeline, mode: 'new', step: pipeline.plan, first });
-    await applyPlan(st, firstPlan.version, firstPlan.user);
+    await applyPlan(st, firstPlan.version, firstPlan.user, firstPlan.by);
     await runStories(st);
     return await runFinalPr(st);
   } catch (err) {

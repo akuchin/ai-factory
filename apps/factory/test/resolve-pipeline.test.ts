@@ -17,7 +17,12 @@ describe('resolvePipeline', () => {
 
   it('sets the epic settings, with no automatic split', () => {
     const p = { ...full(), epic: undefined };
-    expect(resolvePipeline(p).epic).toEqual({ ...LEGACY_PIPELINE.epic, autoSplit: false, commitStorySpecs: true });
+    expect(resolvePipeline(p).epic).toEqual({
+      ...LEGACY_PIPELINE.epic,
+      autoSplit: false,
+      commitStorySpecs: true,
+      planApproval: 'manual',
+    });
     expect(resolvePipeline(p).epic.commitStorySpecs).toBe(true);
   });
 
@@ -29,6 +34,7 @@ describe('resolvePipeline', () => {
       storyPr: LEGACY_PIPELINE.epic.storyPr,
       autoSplit: false,
       commitStorySpecs: true,
+      planApproval: 'manual',
     });
   });
 
@@ -42,6 +48,11 @@ describe('resolvePipeline', () => {
     const p = full();
     expect(resolvePipeline({ ...p, commitSpec: undefined }).commitSpec).toBe(true);
     expect(resolvePipeline({ ...p, commitSpec: false }).commitSpec).toBe(false);
+  });
+
+  it('keeps a saved planApproval value', () => {
+    const p = full();
+    expect(resolvePipeline({ ...p, epic: { ...p.epic!, planApproval: 'auto' } }).epic.planApproval).toBe('auto');
   });
 
   it('keeps a saved commitStorySpecs value', () => {

@@ -240,6 +240,13 @@ steps:
     expect(p.check?.script).toContain('cargo test --workspace');
   });
 
+  it('reads epic.planApproval, with the default from factory.defaults.yaml', async () => {
+    expect((await buildPipeline('version: 1\n', opts)).epic?.planApproval).toBe('questions');
+    const auto = await buildPipeline('version: 1\nepic:\n  planApproval: auto\n', opts);
+    expect(auto.epic?.planApproval).toBe('auto');
+    await expect(buildPipeline('version: 1\nepic:\n  planApproval: other\n', opts)).rejects.toThrow(/planApproval/);
+  });
+
   it('reads the "questions" mode and its timeout', async () => {
     const p = await buildPipeline('version: 1\nspecApproval: questions\nquestionTimeoutMinutes: 60\n', opts);
     expect(p.specApproval).toBe('questions');

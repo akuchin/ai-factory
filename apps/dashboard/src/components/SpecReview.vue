@@ -367,7 +367,7 @@ const viewTabs = computed(() => [
       color="warning"
       variant="subtle"
       icon="i-lucide-triangle-alert"
-      :title="`The agent wrote no correct list of open questions for v${current.version}. Review the spec.`"
+      :title="`The agent wrote no correct list of open questions for v${current.version}. Review the ${task.kind === 'epic' ? 'plan' : 'spec'}.`"
     />
     <SpecQuestions
       v-if="current"

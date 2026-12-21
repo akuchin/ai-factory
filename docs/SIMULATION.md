@@ -28,7 +28,7 @@ Each key has an index. The result at the index applies. When the list is shorter
 
 | Key | Results | Index | Default |
 |---|---|---|---|
-| `plan` | `task`, `epic` (3 stories), `bigplan` (5 stories) | attempt of the plan step − 1 | `task` |
+| `plan` | `task`, `epic` (3 stories), `bigplan` (5 stories), `questions` (3 stories and the questions of the spec outcome `questions`) | attempt of the plan step − 1 | `task` |
 | `spec` | `ok`, `questions`, `mermaid` (a diagram that is not correct), `fail` | attempt of the spec step − 1 | `ok` |
 | `code` | `ok`, `fail`, `blocked` (until the spec has R5 or you give an instruction), `needs_repos` (the agent asks for another repository) | attempt of the code step − 1 | `ok` |
 | `review` | `approve` (or `ok`), `changes` (a blocking finding) | round | `approve` |
@@ -57,6 +57,7 @@ The markers are short forms of the same lines. A marker is `sim:` and lowercase 
 | `sim:check` | `check: [fail, ok]` |
 | `sim:epic` | `plan: epic` |
 | `sim:bigplan` | `plan: bigplan` |
+| `sim:planquestions` | `plan: [questions, epic]` |
 | `sim:prreview`, `sim:prspec`, `sim:prreply` | `pr: prreview`, `pr: prspec`, `pr: prreply` |
 | `sim:conflict` | `merge: [dirty]` (the badge "Conflict with main", or with the epic branch for a story) |
 
