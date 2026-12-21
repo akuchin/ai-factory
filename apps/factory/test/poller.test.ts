@@ -590,6 +590,35 @@ describe('Poller', () => {
       expect(eventsOf(t)).toHaveLength(1);
     });
 
+    it('sends the same result again after a close and a reopen', async () => {
+      const prs = [waiting()];
+      const t = setup({ followed: prs, checkRuns: [{ name: 'build', conclusion: 'failure' }] });
+      await t.poller.pollAll();
+      prs[0] = followed({ state: 'pr_closed' });
+      await t.poller.pollAll();
+      prs[0] = waiting();
+      await t.poller.pollAll();
+      expect(eventsOf(t).filter((e) => (e as { kind: string }).kind === 'checks')).toHaveLength(2);
+    });
+
+    it('sends the result again after a failed signal', async () => {
+      let fail = true;
+      const t = setup({
+        followed: [waiting()],
+        checkRuns: [{ name: 'build', conclusion: 'failure' }],
+        signal: async () => {
+          if (fail) {
+            fail = false;
+            throw new Error('Temporal is not available');
+          }
+        },
+      });
+      await t.poller.pollAll();
+      expect(eventsOf(t)).toEqual([]);
+      await t.poller.pollAll();
+      expect(eventsOf(t)).toEqual([{ kind: 'checks', headSha: 'sha-head', result: 'failed', names: ['build'] }]);
+    });
+
     it('sends a close and a review in pr_checks, not the checks', async () => {
       const closed = setup({
         followed: [waiting()],

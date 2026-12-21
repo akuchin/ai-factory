@@ -294,10 +294,13 @@ export class Poller {
 
   private async followPrs(repo: Config['repositories'][number]): Promise<void> {
     for (const pr of await this.store.listFollowedPrs(repo.repo)) {
+      if (pr.state !== 'pr_checks') this.checksSent.delete(pr.taskId);
       try {
         const found = await this.prEvent(repo, pr);
         if (!found) continue;
         await this.deliver(pr, found.event);
+        if (found.checksKey) this.checksSent.set(pr.taskId, found.checksKey);
+        else this.checksSent.delete(pr.taskId);
         if (found.end)
           await this.store.setPrEnd(pr.taskId, { mergedAt: found.end.mergedAt, closedAt: found.end.closedAt });
         if (found.event.kind !== 'review')
@@ -346,8 +349,10 @@ export class Poller {
       const checks = await this.pullRequests.checks(lead, task, others, ignore);
       const key = `${pr.prRound}|${checks.headSha}|${checks.result}|${checks.names.join(',')}`;
       if (this.checksSent.get(pr.taskId) === key) return null;
-      this.checksSent.set(pr.taskId, key);
-      return { event: { kind: 'checks', headSha: checks.headSha, result: checks.result, names: checks.names } };
+      return {
+        event: { kind: 'checks', headSha: checks.headSha, result: checks.result, names: checks.names },
+        checksKey: key,
+      };
     } catch (err) {
       log(
         'poller',
@@ -432,7 +437,7 @@ export class Poller {
   }
 }
 
-type FoundPrEvent = { event: PrEvent; end?: { mergedAt: Date | null; closedAt: Date | null } };
+type FoundPrEvent = { event: PrEvent; end?: { mergedAt: Date | null; closedAt: Date | null }; checksKey?: string };
 
 type MergeState = Pick<PullRequestEnd, 'mergeable' | 'mergeableState' | 'baseRef'>;
 
