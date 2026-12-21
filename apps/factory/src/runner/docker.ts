@@ -37,7 +37,7 @@ const TOOLS_OUT = '/out';
 const TOOLS_PROJECT = '/tmp/factory-tools';
 const SIDE_CONTAINERS = ['-docker', '-tools'];
 
-const TOOLS_SCRIPT = [
+export const TOOLS_SCRIPT = [
   'set -eu',
   `exec 9>${TOOLS_DIR}/.factory-lock`,
   // why: mise does not wait for a parallel install of an aqua tool, so a second install can end before the files are there.
@@ -51,10 +51,26 @@ const TOOLS_SCRIPT = [
   '  p=$(mise where "$t")',
   `  d=${TOOLS_OUT}/$(dirname "\${p#${TOOLS_DIR}/}")`,
   '  mkdir -p "$d"',
-  '  cp -a "$p" "$d/"',
-  '  for l in "$(dirname "$p")"/*; do',
-  '    if [ -L "$l" ] && [ "$(readlink -f "$l")" = "$p" ]; then cp -a "$l" "$d/"; fi',
-  '  done',
+  '  case "$t" in',
+  '    rust|core:rust)',
+  '      v=$(basename "$p")',
+  '      tc=""',
+  `      for c in ${TOOLS_DIR}/rustup/toolchains/"$v"-*; do [ -d "$c" ] && tc="$c" && break; done`,
+  '      if [ -z "$tc" ]; then echo "Cannot find the Rust toolchain $v in the tool cache." >&2; exit 1; fi',
+  `      mkdir -p ${TOOLS_OUT}/rustup/toolchains ${TOOLS_OUT}/cargo`,
+  `      cp -a "$tc" ${TOOLS_OUT}/rustup/toolchains/`,
+  `      rm -rf "${TOOLS_OUT}/rustup/toolchains/$(basename "$tc")/share/doc"`,
+  `      cp -a ${TOOLS_DIR}/rustup/settings.toml ${TOOLS_OUT}/rustup/`,
+  `      cp -a ${TOOLS_DIR}/cargo/bin ${TOOLS_OUT}/cargo/`,
+  '      cp -a "$p" "$d/"',
+  '      ;;',
+  '    *)',
+  '      cp -a "$p" "$d/"',
+  '      for l in "$(dirname "$p")"/*; do',
+  '        if [ -L "$l" ] && [ "$(readlink -f "$l")" = "$p" ]; then cp -a "$l" "$d/"; fi',
+  '      done',
+  '      ;;',
+  '  esac',
   'done',
   `chown -R ${AGENT_UID}:${AGENT_UID} ${TOOLS_OUT}`,
   'path=$(mise bin-paths | paste -sd: -)',
@@ -113,6 +129,28 @@ export function parseToolsEnv(stdout: string, imagePath: string): Record<string,
   const toolPath = typeof parsed.path === 'string' ? parsed.path : '';
   env.PATH = [toolPath, imagePath].filter(Boolean).join(':');
   return env;
+}
+
+const RUST_BACKEND = 'core:rust';
+const CARGO_BIN = `${TOOLS_DIR}/cargo/bin`;
+
+export function rustToolEnv(
+  lock: ToolLock[],
+  env: Record<string, string>,
+  vars: Record<string, string>,
+): Record<string, string> {
+  const rust = lock.find((l) => l.backend === RUST_BACKEND);
+  if (!rust) return env;
+  const out: Record<string, string> = {
+    ...env,
+    RUSTUP_HOME: `${TOOLS_DIR}/rustup`,
+    CARGO_HOME: `${TOOLS_DIR}/cargo`,
+    RUSTUP_TOOLCHAIN: rust.version,
+  };
+  if ('CARGO_HOME' in vars) delete out.CARGO_HOME;
+  const rest = (env.PATH ?? '').split(':').filter((p) => p && p !== CARGO_BIN);
+  out.PATH = [CARGO_BIN, ...rest].join(':');
+  return out;
 }
 
 interface InstalledTools {
@@ -211,7 +249,7 @@ export class DockerRunner implements Runner {
     for (const key of Object.keys(spec.env)) args.push('--env', key);
     for (const [key, value] of Object.entries(spec.vars ?? {})) args.push('--env', `${key}=${value}`);
     if (spec.tools) {
-      const tools = await this.installTools(name, labels, spec.image, spec.tools, emit, signal);
+      const tools = await this.installTools(name, labels, spec.image, spec.tools, spec.vars ?? {}, emit, signal);
       args.push('--volume', `${tools.volume}:${TOOLS_DIR}`);
       for (const [key, value] of Object.entries(tools.env)) args.push('--env', `${key}=${value}`);
     }
@@ -255,6 +293,7 @@ export class DockerRunner implements Runner {
     labels: string[],
     image: string,
     spec: ToolsSpec,
+    vars: Record<string, string>,
     emit: Emit,
     signal?: AbortSignal,
   ): Promise<InstalledTools> {
@@ -298,6 +337,10 @@ export class DockerRunner implements Runner {
         '--env',
         `MISE_CACHE_DIR=${TOOLS_DIR}/cache`,
         '--env',
+        `MISE_RUSTUP_HOME=${TOOLS_DIR}/rustup`,
+        '--env',
+        `MISE_CARGO_HOME=${TOOLS_DIR}/cargo`,
+        '--env',
         'MISE_YES=1',
         '--env',
         'MISE_LOCKED=1',
@@ -325,10 +368,11 @@ export class DockerRunner implements Runner {
       throw new Error(`Cannot install the tools (exit code ${r.exitCode}): ${lastLines}`);
     }
     const out = dec.decode(r.stdout);
-    const env = parseToolsEnv(out, dec.decode(imagePath.stdout).trim());
+    const locks = parseLockFile(spec.lock, spec.tools);
+    const env = rustToolEnv(locks, parseToolsEnv(out, dec.decode(imagePath.stdout).trim()), vars);
     const platform = parseToolsPlatform(out);
-    for (const l of parseLockFile(spec.lock, spec.tools)) {
-      const checksum = l.platforms[platform]?.checksum;
+    for (const l of locks) {
+      const checksum = l.backend === RUST_BACKEND ? 'checked by rustup' : l.platforms[platform]?.checksum;
       emit('runner', {
         type: 'log',
         level: 'info',

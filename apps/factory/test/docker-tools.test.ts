@@ -1,8 +1,9 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DockerRunner, parseToolsEnv, toolsToml } from '../src/runner/docker';
+import { DockerRunner, parseToolsEnv, TOOLS_SCRIPT, toolsToml } from '../src/runner/docker';
 import { lockFileText } from '../src/runner/tool-lock-file';
 import type { ToolLock, WorkspaceSpec } from '../src/runner/types';
 
@@ -176,5 +177,117 @@ describe('parseToolsEnv', () => {
 
   it('refuses an output with no JSON', () => {
     expect(() => parseToolsEnv('oops', '/usr/bin')).toThrow(/no tool environment: oops/);
+  });
+});
+
+const RUST_LOCK: ToolLock = {
+  tool: 'rust',
+  request: '1.92.0',
+  version: '1.92.0',
+  backend: 'core:rust',
+  platforms: {},
+  options: null,
+};
+const rustSpec = (vars: Record<string, string> = {}): WorkspaceSpec => ({
+  ...spec,
+  vars,
+  tools: { ...spec.tools!, tools: { rust: '1.92.0' }, lock: lockFileText([RUST_LOCK]) },
+});
+
+describe('DockerRunner Rust tool', () => {
+  it('sends the rustup folders to the installer and keeps the flock (T1, T2)', async () => {
+    const r = setup();
+    await r.start(rustSpec(), emit);
+    const install = log()[2] ?? '';
+    expect(install).toContain('--env MISE_RUSTUP_HOME=/opt/mise/rustup');
+    expect(install).toContain('--env MISE_CARGO_HOME=/opt/mise/cargo');
+    expect(TOOLS_SCRIPT).toContain('flock 9');
+    expect(TOOLS_SCRIPT).toContain('rustup/toolchains/"$v"-*');
+    expect(TOOLS_SCRIPT).toContain('share/doc');
+    expect(TOOLS_SCRIPT).toContain('rustup/settings.toml');
+    expect(TOOLS_SCRIPT).toContain('cargo/bin');
+    expect(TOOLS_SCRIPT).toContain('Cannot find the Rust toolchain');
+  });
+
+  it('gives the Rust variables and PATH to the agent container (T4)', async () => {
+    const r = setup();
+    await r.start(rustSpec(), emit);
+    const agent = log()[3] ?? '';
+    expect(agent).toContain('--env RUSTUP_HOME=/opt/mise/rustup');
+    expect(agent).toContain('--env CARGO_HOME=/opt/mise/cargo');
+    expect(agent).toContain('--env RUSTUP_TOOLCHAIN=1.92.0');
+    expect(agent).toContain(
+      '--env PATH=/opt/mise/cargo/bin:/opt/mise/installs/java/21/bin:/opt/mise/installs/node/24/bin:/usr/local/bin:/usr/bin:/bin',
+    );
+  });
+
+  it('lets CARGO_HOME of the environment win (T5)', async () => {
+    const r = setup();
+    await r.start(rustSpec({ CARGO_HOME: '/cache/cargo' }), emit);
+    const agent = log()[3] ?? '';
+    expect(agent).toContain('--env CARGO_HOME=/cache/cargo');
+    expect(agent).not.toContain('CARGO_HOME=/opt/mise/cargo');
+    expect(agent).toContain('--env PATH=/opt/mise/cargo/bin:');
+  });
+
+  it('gives no Rust variables for other tools (T6)', async () => {
+    const r = setup();
+    await r.start(spec, emit);
+    const agent = log()[3] ?? '';
+    expect(agent).not.toMatch(/RUSTUP|CARGO_HOME/);
+  });
+
+  it('writes the rustup check to the run log (T7)', async () => {
+    const r = setup();
+    const lines: string[] = [];
+    await r.start(rustSpec(), ((_s: string, e: { text?: string }) => lines.push(e.text ?? '')) as never);
+    expect(lines).toContain('Installed rust 1.92.0 (checked by rustup)');
+  });
+
+  it('copies only the selected toolchain without share/doc (T3)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rust-script-'));
+    const cache = join(root, 'cache');
+    const out = join(root, 'run');
+    const bin = join(root, 'bin');
+    const proj = join(root, 'proj');
+    for (const tc of ['1.92.0-x86_64-unknown-linux-gnu', '1.80.0-x86_64-unknown-linux-gnu']) {
+      mkdirSync(join(cache, 'rustup/toolchains', tc, 'share/doc'), { recursive: true });
+      mkdirSync(join(cache, 'rustup/toolchains', tc, 'bin'), { recursive: true });
+    }
+    mkdirSync(join(cache, 'rustup/downloads'), { recursive: true });
+    mkdirSync(join(cache, 'cargo/bin'), { recursive: true });
+    mkdirSync(join(cache, 'cargo/registry'), { recursive: true });
+    mkdirSync(join(cache, 'installs/rust'), { recursive: true });
+    mkdirSync(out);
+    mkdirSync(bin);
+    writeFileSync(join(cache, 'rustup/settings.toml'), 'x');
+    writeFileSync(join(cache, 'cargo/bin/cargo'), 'x');
+    symlinkSync(join(cache, 'cargo/bin'), join(cache, 'installs/rust/1.92.0'));
+    const fakes: Record<string, string> = {
+      mise: `case "$1" in where) echo ${cache}/installs/rust/1.92.0 ;; env) echo '{}' ;; esac`,
+      flock: 'exit 0',
+      chown: 'exit 0',
+      jq: 'cat',
+    };
+    for (const [name, body] of Object.entries(fakes)) {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    }
+    const script = TOOLS_SCRIPT.replaceAll('/opt/mise', cache)
+      .replaceAll(/\/out\b/g, out)
+      .replaceAll('/tmp/factory-tools', proj);
+    const r = spawnSync('sh', ['-c', script, 'sh', 'rust'], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FACTORY_TOOLS: '', FACTORY_TOOLS_LOCK: '' },
+      encoding: 'utf8',
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const tc = join(out, 'rustup/toolchains');
+    expect(existsSync(join(tc, '1.92.0-x86_64-unknown-linux-gnu/bin'))).toBe(true);
+    expect(existsSync(join(tc, '1.92.0-x86_64-unknown-linux-gnu/share/doc'))).toBe(false);
+    expect(existsSync(join(tc, '1.80.0-x86_64-unknown-linux-gnu'))).toBe(false);
+    expect(existsSync(join(out, 'rustup/settings.toml'))).toBe(true);
+    expect(existsSync(join(out, 'cargo/bin/cargo'))).toBe(true);
+    expect(existsSync(join(out, 'cargo/registry'))).toBe(false);
+    expect(existsSync(join(out, 'rustup/downloads'))).toBe(false);
   });
 });
