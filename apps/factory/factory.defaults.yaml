@@ -313,6 +313,16 @@ epicPlan:
   # The most stories that a plan of an epic can have.
   maxStories: 30
 
+ciFailureContext:
+  # The size limits of the failed CI checks that a "Request changes" round gives to the agent.
+  # The factory cuts a longer part and writes a mark at the cut.
+  summaryChars: 3000
+  annotations: 20
+  annotationChars: 500
+  logLines: 60
+  logChars: 6000
+  totalChars: 20000
+
 # The number of old versions of factory.yaml that the settings page keeps.
 settingsHistory: 20
 
@@ -440,6 +450,13 @@ pipeline:
   # The conflict round of a PR that waits in pr_ready. button: a person clicks "Resolve conflicts".
   # auto: the factory starts the round when it sees the conflict.
   prConflict: button
+  # The CI checks of the PR head commit at a "Request changes" round. off: the agent gets no CI result.
+  # button, auto: the failed checks go to the agent (the wait for the checks is set by the next keys).
+  prChecks: auto
+  maxCiRounds: 2
+  # The exact names of the checks and of the commit statuses that the factory ignores.
+  prChecksIgnore: []
+  prChecksTimeoutMinutes: 60
   # After a close with no merge, the task waits this number of days for a reopen.
   prClosedDays: 14
   # The project check after each successful code run. No "run": no check.

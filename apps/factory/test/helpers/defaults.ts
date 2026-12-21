@@ -1,3 +1,4 @@
+import type { CiLimits } from '../../src/domain/ci-failures';
 import { readFileSync } from 'node:fs';
 import { type EpicSettings, type ModelTier, type ResolvedPipeline, resolvePipeline } from '@ai-factory/shared';
 import { parse } from 'yaml';
@@ -17,6 +18,7 @@ export const DEFAULTS = parse(readFileSync(DEFAULTS_PATH, 'utf8')) as {
   opencode: AgentDefaults;
   pipeline: PipelineLayer;
   pipelineLimits: PipelineLimits;
+  ciFailureContext: CiLimits;
 };
 
 export const AGENT_BASE_IMAGE = DEFAULTS.claude.image;

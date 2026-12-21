@@ -211,6 +211,7 @@ function memoryStore(
   const triages: { prRound: number; triage: TriageResult; route: PrRoute }[] = [];
   const replied: number[] = [];
   const roundSyncs = new Map<number, PrRoundSync>();
+  const roundCiFailures = new Map<number, string>();
   const impl = fakeStore({
     pushedSha: async (_id, repo) => pushed.get(repo ?? '') ?? null,
     setPushedSha: async (_id, repo, sha) => void pushed.set(repo ?? '', sha),
@@ -242,6 +243,7 @@ function memoryStore(
       };
     },
     setPrRoundSync: async (_id, prRound, sync) => void roundSyncs.set(prRound, sync),
+    prRoundCiFailures: async (_id, prRound) => roundCiFailures.get(prRound) ?? null,
     saveTriage: async (_id, prRound, _run, triage, route) => {
       triages.push({ prRound, triage, route });
       const info = prRounds.find((x) => x.prRound === prRound);
@@ -393,6 +395,7 @@ function memoryStore(
     prReviews,
     prRounds,
     roundSyncs,
+    roundCiFailures,
     triages,
     replied,
   };
@@ -472,6 +475,7 @@ export function recordingGitHub(o: { created?: boolean } = {}) {
           mergeable: true,
           mergeableState: 'clean',
           baseRef: 'main',
+          headSha: 'sha-head',
         };
       },
       upsertPullRequest: async (r, pr) => {

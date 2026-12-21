@@ -53,7 +53,7 @@ open)
   token_name="factory ${name}"; token_name="${token_name:0:40}"
   desc="AI Factory: ${repo}. Contents, Pull requests, Issues: read and write."
   enc() { jq -rn --arg v "$1" '$v|@uri'; }
-  url="https://github.com/settings/personal-access-tokens/new?name=$(enc "$token_name")&description=$(enc "$desc")&target_name=$(enc "$owner")&expires_in=${days}&contents=write&pull_requests=write&issues=write"
+  url="https://github.com/settings/personal-access-tokens/new?name=$(enc "$token_name")&description=$(enc "$desc")&target_name=$(enc "$owner")&expires_in=${days}&contents=write&pull_requests=write&issues=write&checks=read&actions=read&statuses=read"
 
   echo "repository:      $repo"
   echo "gh account:      $account (access: $perm)"

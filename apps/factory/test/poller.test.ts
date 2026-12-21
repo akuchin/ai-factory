@@ -95,6 +95,7 @@ function setup(
         mergeable: true,
         mergeableState: 'clean',
         baseRef: 'main',
+        headSha: 'sha-head',
         ...opts.end,
       }),
     ),
@@ -702,6 +703,7 @@ describe('Poller', () => {
         mergeable: true,
         mergeableState: 'clean',
         baseRef: 'main',
+        headSha: 'sha-head',
         ...end,
       }));
       await t.poller.pollAll();

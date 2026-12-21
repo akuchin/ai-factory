@@ -277,6 +277,7 @@ describe('Store public methods', () => {
     'startPrRound',
     'prReviewInput',
     'setPrRoundSync',
+    'prRoundCiFailures',
     'prRoundInfo',
     'saveTriage',
     'listPrRounds',

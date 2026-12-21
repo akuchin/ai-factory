@@ -51,6 +51,10 @@ export interface Pipeline {
   prClosedDays?: number;
   maxConflictRounds?: number;
   prConflict?: PrConflictMode;
+  prChecks?: PrChecksMode;
+  maxCiRounds?: number;
+  prChecksIgnore?: string[];
+  prChecksTimeoutMinutes?: number;
   check: PipelineCheck | null;
   prepare: PipelineCheck | null;
   source: string;
@@ -73,6 +77,9 @@ export type HistoryMode = (typeof HISTORY_MODES)[number];
 
 export const PR_CONFLICT_MODES = ['button', 'auto'] as const;
 type PrConflictMode = (typeof PR_CONFLICT_MODES)[number];
+
+export const PR_CHECKS_MODES = ['off', 'button', 'auto'] as const;
+export type PrChecksMode = (typeof PR_CHECKS_MODES)[number];
 
 export const STORY_PR_MODES = ['on_problem', 'always'] as const;
 type StoryPrMode = (typeof STORY_PR_MODES)[number];
@@ -125,6 +132,10 @@ export interface ResolvedPipeline
     | 'maxPrRounds'
     | 'prClosedDays'
     | 'maxConflictRounds'
+    | 'prChecks'
+    | 'maxCiRounds'
+    | 'prChecksIgnore'
+    | 'prChecksTimeoutMinutes'
     | 'commitSpec'
     | 'withSelection'
     | 'history'
@@ -139,6 +150,10 @@ export interface ResolvedPipeline
   maxPrRounds: number;
   prClosedDays: number;
   maxConflictRounds: number;
+  prChecks: PrChecksMode;
+  maxCiRounds: number;
+  prChecksIgnore: string[];
+  prChecksTimeoutMinutes: number;
   commitSpec: boolean;
   withSelection: WithSelection;
   history: HistoryMode;
@@ -168,6 +183,10 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
     withSelection: p.withSelection ?? 'all',
     history: p.history ?? 'full',
     maxConflictRounds: p.maxConflictRounds ?? LEGACY_PIPELINE.epic.maxConflictRounds,
+    prChecks: p.prChecks ?? 'off',
+    maxCiRounds: p.maxCiRounds ?? 0,
+    prChecksIgnore: p.prChecksIgnore ?? [],
+    prChecksTimeoutMinutes: p.prChecksTimeoutMinutes ?? 60,
   };
 }
 

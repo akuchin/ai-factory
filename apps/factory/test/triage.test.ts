@@ -170,6 +170,7 @@ describe('the triage step', () => {
         getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prRepo: null, prConflictBase, withPrs: [] }),
         lastIssueBody: async () => 'sim:prreply',
         startPrRound: async () => undefined,
+        getTaskExtra: async () => ({ pipeline: null }),
       };
       const deps = {
         store,
@@ -292,7 +293,13 @@ describe('answerPrRound', () => {
     const e = await activityEnv({
       github: {
         ...rec.github,
-        pullRequestEnd: async () => ({ mergeable: true, mergeableState: 'clean', baseRef: 'main', ...end }),
+        pullRequestEnd: async () => ({
+          mergeable: true,
+          mergeableState: 'clean',
+          baseRef: 'main',
+          headSha: 'sha-head',
+          ...end,
+        }),
       },
     });
     env = e;

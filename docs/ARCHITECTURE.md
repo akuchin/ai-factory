@@ -150,7 +150,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | HTTP server | `http/server.ts` sets up Fastify and the login hooks. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
 | Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow. The comment commands keep the rules of the spec comments. A failure has a kind (conflict, bad input, forbidden), and the route maps it to an HTTP status. |
 | Queries | `queries/`. The read services of the reports and of the repositories. The start code gives them the environment, so no route reads `process.env`. |
-| `PullRequestSource` | `github/pr-source.ts`. Watches a PR and reads the reviews of a PR round. It has a GitHub source and a simulated source. A task with no PR number gets the simulated source. |
+| `PullRequestSource` | `github/pr-source.ts`. Watches a PR, reads the reviews of a PR round, and reads the failed CI checks of its head commit (`ciFailures`; the pure builder is `domain/ci-failures.ts`). It has a GitHub source and a simulated source. A task with no PR number gets the simulated source. |
 | `taskWorkflow` | Decides the order of the steps. It has no files, no network, and no clock, because Temporal replays it after a restart. |
 | Activities | Do all work with the outside world: GitHub, Git, the runners, the database, and the files. |
 | Pipeline loader | Reads `.ai-factory/pipeline.yaml` from the default branch and validates it. See `docs/PIPELINE.md`. |
@@ -407,6 +407,10 @@ The final PR:
 - When all stories are merged or skipped, the factory syncs the epic branch with the default branch, then opens a PR from the epic branch to the default branch. Each `with` repository with new commits gets its own final PR. With no new commit in any repository, no final PR opens.
 - A "Request changes" review of the final PR starts a PR round of the epic. The factory syncs the epic branch and makes the story `fix-<round>` with the remarks as its text. After its merge, the factory updates the final PR, answers the reviews, and requests the review again.
 
+### CI checks in a PR round
+
+At the start of a PR round, `startPrRound` reads the stored pipeline of the task. With `prChecks` not `off`, it calls `PullRequestSource.ciFailures`. The source reads the head SHA of each PR, the check runs, the commit statuses, and, for the failed check runs, the annotations and the log of the GitHub Actions job (GET requests only). The pure function `buildCiFailureContext` makes the size-limited Markdown. The store saves it in `pr_rounds.ci_failures`. `collectInputs` gives it to the triage step and the code step as `/work/in/ci-failures.md`, and `saveTriage` changes the route `reply` to `code`.
+
 ## One agent run
 
 The activity `runAgentStep` executes one run. The sequence is the same for each step.
@@ -463,6 +467,7 @@ The files of a run:
 | `/work/in/check.sh` | Code step: the check script from the default branch. |
 | `/work/in/pr-review.json` | Triage, spec, and code steps: the remarks of the PR round. After the triage, each remark has `kind` and `reason`, and the file can have `sync`. |
 | `/work/in/pr-tests.json` | QA step: the `test` remarks of the PR round. |
+| `/work/in/ci-failures.md` | Triage and code steps of a PR round with failed CI checks: the failed checks of the head commit, cut to a fixed size. |
 | `/work/in/epic.json` | Spec step of a story: the epic and the state of each story. |
 | `/work/in/commit-message.json`, `/work/in/hooks/commit-msg` | Each step with a repository: the commit message pattern and its hook. Only when the task has a pattern. |
 | `/work/repo` | The checkout of the main repository. |
@@ -632,7 +637,7 @@ erDiagram
 | `task_repos` | The other repositories of a task and their PRs. |
 | `pr_reviews` | The PR reviews of each PR round, with the PR, the kind and the reason of the triage, and the reply to the review text. |
 | `pr_review_comments` | The review threads of each PR round, with the PR, the kind and the reason of the triage, and the posted reply. |
-| `pr_rounds` | One row for each PR round: the route, the override of the reviewer, the triage run, and the result of the sync before the triage. |
+| `pr_rounds` | One row for each PR round: the route, the override of the reviewer, the triage run, the result of the sync before the triage, and `ci_failures`, the text of the failed CI checks that the agent gets (null: none). |
 | `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
 | `runners` | The runners and their last health check. |
 | `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |

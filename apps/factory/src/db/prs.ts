@@ -146,6 +146,7 @@ export class PrRepository {
     prRound: number,
     input: NewPrRound,
     override: PrRouteOverride | null = null,
+    ciFailures: string | null = null,
   ): Promise<void> {
     const lastReview = Math.max(...input.reviews.map((r) => r.id));
     await transaction(this.pool, async (client) => {
@@ -177,9 +178,9 @@ export class PrRepository {
         );
       }
       await client.query(
-        `insert into pr_rounds (task_id, pr_round, override, route) values ($1, $2, $3, $4)
+        `insert into pr_rounds (task_id, pr_round, override, route, ci_failures) values ($1, $2, $3, $4, $5)
          on conflict (task_id, pr_round) do nothing`,
-        [taskId, prRound, override, override === 'spec' ? 'spec' : null],
+        [taskId, prRound, override, override === 'spec' ? 'spec' : null, ciFailures],
       );
       await client.query(
         `update tasks set pr_round = $2, pr_review_id = greatest(coalesce(pr_review_id, 0), $3), updated_at = now()
@@ -220,6 +221,14 @@ export class PrRepository {
       comments: comments.rows.map((c) => withRepo(mark(c))),
       ...(sync ? { sync } : {}),
     };
+  }
+
+  async prRoundCiFailures(taskId: number, prRound: number): Promise<string | null> {
+    const { rows } = await this.pool.query<{ ci_failures: string | null }>(
+      'select ci_failures from pr_rounds where task_id = $1 and pr_round = $2',
+      [taskId, prRound],
+    );
+    return rows[0]?.ci_failures ?? null;
   }
 
   async setPrRoundSync(taskId: number, prRound: number, sync: PrRoundSync): Promise<void> {

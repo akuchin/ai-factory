@@ -3,10 +3,12 @@ import type { FollowedPr, Task } from '../domain/task';
 import type { Store } from '../db/store';
 import type { PrReview, RepoSettings } from './github';
 import { TRUSTED_ASSOCIATIONS } from './github';
-import type { PullRequestSource } from './pr-source';
+import type { CiSettings, OtherPr, PullRequestSource } from './pr-source';
+import { buildCiFailureContext, type CiCheckRun } from '../domain/ci-failures';
 import { parseSimScript, simOutcome } from '../agent/sim-script';
 
 const SIMULATED_REVIEW_ID = 1;
+const SIMULATED_HEAD_SHA = '0000000000000000000000000000000000000001';
 
 function prKind(issueBody: string) {
   const parsed = parseSimScript(issueBody);
@@ -55,6 +57,38 @@ export function simulatedPrRound(issueBody: string): NewPrRound {
   };
 }
 
+function simulatedCheckRuns(kind: 'pass' | 'fail' | 'pending'): CiCheckRun[] {
+  const run = (name: string, status: string, conclusion: string | null, summary: string | null): CiCheckRun => ({
+    name,
+    status,
+    conclusion,
+    detailsUrl: null,
+    outputTitle: null,
+    outputSummary: summary,
+    app: null,
+    annotations: [],
+    jobSteps: null,
+    log: null,
+  });
+  if (kind === 'pending') return [run('build', 'in_progress', null, null)];
+  if (kind === 'pass') return [run('build', 'completed', 'success', null)];
+  return [
+    {
+      ...run('build', 'completed', 'failure', 'Build failed: 1 error.'),
+      annotations: [
+        {
+          path: 'src/index.ts',
+          startLine: 12,
+          level: 'failure',
+          title: null,
+          message: "Cannot find name 'parseInput'.",
+        },
+      ],
+    },
+    run('lint', 'completed', 'success', null),
+  ];
+}
+
 export class SimulatedPullRequestSource implements PullRequestSource {
   constructor(private readonly store: Pick<Store, 'lastIssueBody'>) {}
 
@@ -70,6 +104,7 @@ export class SimulatedPullRequestSource implements PullRequestSource {
         mergeable: mergeableState === 'clean',
         mergeableState,
         baseRef: pr.baseBranch ?? 'main',
+        headSha: SIMULATED_HEAD_SHA,
       },
       reviews: async () =>
         simulatedReviewIds(body, pr.prReviewId).map((id) => ({
@@ -90,5 +125,15 @@ export class SimulatedPullRequestSource implements PullRequestSource {
 
   async round(_repo: RepoSettings, task: Task): Promise<NewPrRound> {
     return simulatedPrRound((await this.store.lastIssueBody(task.id)) ?? '');
+  }
+
+  async ciFailures(_repo: RepoSettings, task: Task, _others: OtherPr[], settings: CiSettings): Promise<string | null> {
+    const parsed = parseSimScript((await this.store.lastIssueBody(task.id)) ?? '');
+    const kind = parsed.ok ? simOutcome(parsed.script, 'ci', 0) : 'pass';
+    return buildCiFailureContext(
+      [{ repo: task.repo, number: 1, checkRuns: simulatedCheckRuns(kind), statuses: [] }],
+      settings.limits,
+      { names: settings.ignore, appId: null },
+    );
   }
 }

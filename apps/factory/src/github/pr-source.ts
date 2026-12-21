@@ -2,6 +2,15 @@ import type { FollowedPr, Task } from '../domain/task';
 import type { AuthorsMode } from '../config';
 import type { NewPrRound } from '../domain/pr';
 import type { CodeHost } from './code-host';
+import {
+  buildCiFailureContext,
+  type CiCheckRun,
+  type CiIgnore,
+  type CiLimits,
+  type CiPrData,
+  countsCheckRun,
+  isFailedCheckRun,
+} from '../domain/ci-failures';
 import { type PrReview, type PullRequestEnd, type RepoSettings, type ReviewThread, trustedAuthor } from './github';
 
 export interface PullRequestSource {
@@ -11,7 +20,19 @@ export interface PullRequestSource {
   ): Promise<{ end: PullRequestEnd; reviews: () => Promise<PrReview[]> } | null>;
   reviews(repo: RepoSettings, number: number): Promise<PrReview[]>;
   round(repo: RepoSettings, task: Task, reviewIds: number[], others?: OtherPr[]): Promise<NewPrRound>;
+  ciFailures(repo: RepoSettings, task: Task, others: OtherPr[], settings: CiSettings): Promise<string | null>;
 }
+
+export interface CiSettings {
+  limits: CiLimits;
+  ignore: string[];
+}
+
+const appIdOf = (repo: RepoSettings): number | null => {
+  if (repo.auth.kind !== 'app') return null;
+  const id = Number(process.env[repo.auth.appIdEnv]);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
 
 export interface OtherPr {
   repo: RepoSettings;
@@ -49,7 +70,17 @@ export function roundFromThreads(
   });
 }
 
-type GitHubPullRequests = Pick<CodeHost, 'pullRequestEnd' | 'listReviews' | 'reviewThreads'>;
+type GitHubPullRequests = Pick<
+  CodeHost,
+  | 'pullRequestEnd'
+  | 'listReviews'
+  | 'reviewThreads'
+  | 'listCheckRuns'
+  | 'listCheckAnnotations'
+  | 'actionsJob'
+  | 'actionsJobLog'
+  | 'combinedStatus'
+>;
 
 const numberOf = (pr: { prNumber: number | null }): number => {
   if (pr.prNumber === null) throw new Error('The GitHub source needs a PR number.');
@@ -83,12 +114,40 @@ export class GitHubPullRequestSource implements PullRequestSource {
     }
     return round;
   }
+
+  async ciFailures(repo: RepoSettings, task: Task, others: OtherPr[], settings: CiSettings): Promise<string | null> {
+    const data: CiPrData[] = [];
+    for (const pr of [{ repo, number: numberOf(task) }, ...others]) {
+      const ignore: CiIgnore = { names: settings.ignore, appId: appIdOf(pr.repo) };
+      const { headSha } = await this.github.pullRequestEnd(pr.repo, pr.number);
+      const runs = await this.github.listCheckRuns(pr.repo, headSha);
+      const statuses = await this.github.combinedStatus(pr.repo, headSha);
+      const checkRuns: CiCheckRun[] = [];
+      for (const run of runs) {
+        if (!countsCheckRun(run, ignore)) continue;
+        const base = { ...run, annotations: [], jobSteps: null, log: null };
+        if (!isFailedCheckRun(run)) {
+          checkRuns.push(base);
+          continue;
+        }
+        const annotations = await this.github.listCheckAnnotations(pr.repo, run.id);
+        const actions = run.app?.slug === 'github-actions';
+        const jobSteps = actions ? await this.github.actionsJob(pr.repo, run.id) : null;
+        const log = actions ? await this.github.actionsJobLog(pr.repo, run.id) : null;
+        checkRuns.push({ ...base, annotations, jobSteps, log });
+      }
+      data.push({ repo: pr.repo.repo, number: pr.number, checkRuns, statuses });
+    }
+    return buildCiFailureContext(data, settings.limits, { names: settings.ignore, appId: null });
+  }
 }
 
 export function selectPullRequestSource(simulated: PullRequestSource, github: PullRequestSource): PullRequestSource {
   return {
     watch: (repo, pr) => (pr.prNumber === null ? simulated : github).watch(repo, pr),
     reviews: (repo, number) => github.reviews(repo, number),
+    ciFailures: (repo, task, others, settings) =>
+      (task.prNumber === null ? simulated : github).ciFailures(repo, task, others, settings),
     round: (repo, task, reviewIds, others) =>
       (task.prNumber === null ? simulated : github).round(repo, task, reviewIds, others),
   };

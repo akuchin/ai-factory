@@ -1,6 +1,9 @@
-import { type PrRouteOverride, routeOverride } from '@ai-factory/shared';
+import { type PrRouteOverride, resolvePipeline, routeOverride } from '@ai-factory/shared';
+import type { Task } from '../domain/task';
+import type { OtherPr } from '../github/pr-source';
+import type { RepoSettings } from '../github/github';
 import type { PrReviewInput, PrRoundSync, PrTestCase } from '../domain/pr';
-import { log } from '../util';
+import { errorMessage, log } from '../util';
 import { type Deps, leadSettings, repoOf, requireTask } from './deps';
 import type { SyncTaskResult } from './sync';
 
@@ -21,10 +24,31 @@ export function checkoutPath(
   return dir && path !== null ? `${dir}/${path}` : path;
 }
 
-export async function startPrRound(
+async function readCiFailures(
   { config, store, pullRequests }: Deps,
+  { main, lead, others, task }: { main: ReturnType<typeof repoOf>; lead: RepoSettings; others: OtherPr[]; task: Task },
+): Promise<string | null> {
+  const stored = (await store.getTaskExtra(task.id)).pipeline;
+  if (!stored || resolvePipeline(stored).prChecks === 'off') return null;
+  try {
+    return await pullRequests.ciFailures(lead, task, others, {
+      limits: config.ciFailureContext,
+      ignore: resolvePipeline(stored).prChecksIgnore,
+    });
+  } catch (err) {
+    log(
+      'pr',
+      `task ${task.id}: warning: the factory could not read the CI checks of ${main.repo}: ${errorMessage(err)}`,
+    );
+    return null;
+  }
+}
+
+export async function startPrRound(
+  deps: Deps,
   input: { taskId: number; prRound: number; reviewIds: number[] },
 ): Promise<{ reviewers: string[]; comments: number; override: PrRouteOverride | null; conflictMark: boolean }> {
+  const { config, store, pullRequests } = deps;
   const task = await requireTask(store, input.taskId);
   const main = repoOf(config, task.repo);
   const lead = leadSettings(main, task.prRepo);
@@ -38,7 +62,8 @@ export async function startPrRound(
     if (!known.has(id)) round.reviews.push({ id, author: UNKNOWN_AUTHOR, body: '', url: null, submittedAt: null });
   }
   const override = routeOverride(round.reviews.map((r) => r.body));
-  await store.startPrRound(task.id, input.prRound, round, override);
+  const ciFailures = await readCiFailures(deps, { main, lead, others, task });
+  await store.startPrRound(task.id, input.prRound, round, override, ciFailures);
   const reviewers = [...new Set(round.reviews.map((r) => r.author))];
   log(
     'pr',

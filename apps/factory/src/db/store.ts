@@ -147,6 +147,7 @@ export class Store {
   setPushedSha: PrRepository['setPushedSha'] = (...a) => this.prs.setPushedSha(...a);
   startPrRound: PrRepository['startPrRound'] = (...a) => this.prs.startPrRound(...a);
   prReviewInput: PrRepository['prReviewInput'] = (...a) => this.prs.prReviewInput(...a);
+  prRoundCiFailures: PrRepository['prRoundCiFailures'] = (...a) => this.prs.prRoundCiFailures(...a);
   setPrRoundSync: PrRepository['setPrRoundSync'] = (...a) => this.prs.setPrRoundSync(...a);
   prRoundInfo: PrRepository['prRoundInfo'] = (...a) => this.prs.prRoundInfo(...a);
   saveTriage: PrRepository['saveTriage'] = (...a) => this.prs.saveTriage(...a);
