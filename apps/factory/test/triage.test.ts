@@ -65,7 +65,7 @@ describe('the triage step', () => {
             : [],
       })),
     );
-    e.prRounds.push({ prRound: 1, route: override === 'spec' ? 'spec' : null, override });
+    e.prRounds.push({ prRound: 1, route: override === 'spec' ? 'spec' : null, override, kind: 'review', ciFailed: [] });
     return e;
   };
   const triageStep = () => defaultPipeline('simulated').triage;
@@ -220,7 +220,7 @@ describe('the triage step', () => {
             : [],
       })),
     );
-    e.prRounds.push({ prRound: 1, route: null, override: null });
+    e.prRounds.push({ prRound: 1, route: null, override: null, kind: 'review', ciFailed: [] });
     const step = { ...triageStep(), agent: 'scripted' };
     const r = await e.run({ taskId: 1, step, round: 0, prRound: 1, findings: [] });
     expect(r.prRoute).toBe('code');
@@ -329,7 +329,7 @@ describe('answerPrRound', () => {
         },
       ],
     });
-    e.prRounds.push({ prRound: 1, route: 'reply', override: null });
+    e.prRounds.push({ prRound: 1, route: 'reply', override: null, kind: 'review', ciFailed: [] });
     return { e, calls: rec.calls };
   };
 

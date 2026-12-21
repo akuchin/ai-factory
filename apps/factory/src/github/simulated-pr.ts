@@ -3,8 +3,8 @@ import type { FollowedPr, Task } from '../domain/task';
 import type { Store } from '../db/store';
 import type { PrReview, RepoSettings } from './github';
 import { TRUSTED_ASSOCIATIONS } from './github';
-import type { CiSettings, OtherPr, PullRequestSource } from './pr-source';
-import { buildCiFailureContext, type CiCheckRun } from '../domain/ci-failures';
+import type { CiSettings, OtherPr, PrChecks, PullRequestSource } from './pr-source';
+import { buildCiFailureContext, type CiCheckRun, summarizeChecks } from '../domain/ci-failures';
 import { parseSimScript, simOutcome } from '../agent/sim-script';
 
 const SIMULATED_REVIEW_ID = 1;
@@ -93,7 +93,7 @@ export class SimulatedPullRequestSource implements PullRequestSource {
   constructor(private readonly store: Pick<Store, 'lastIssueBody'>) {}
 
   async watch(_repo: RepoSettings, pr: FollowedPr) {
-    if (pr.state !== 'pr_ready') return null;
+    if (pr.state !== 'pr_ready' && pr.state !== 'pr_checks') return null;
     const body = (await this.store.lastIssueBody(pr.taskId)) ?? '';
     const mergeableState = simulatedMergeState(body);
     return {
@@ -125,6 +125,19 @@ export class SimulatedPullRequestSource implements PullRequestSource {
 
   async round(_repo: RepoSettings, task: Task): Promise<NewPrRound> {
     return simulatedPrRound((await this.store.lastIssueBody(task.id)) ?? '');
+  }
+
+  async checks(_repo: RepoSettings, task: Task): Promise<PrChecks> {
+    const parsed = parseSimScript((await this.store.lastIssueBody(task.id)) ?? '');
+    let kind: 'pass' | 'fail' | 'pending' = 'pass';
+    if (parsed.ok && (task.prRound === 0 || (parsed.script.ci?.length ?? 0) > 1)) {
+      kind = simOutcome(parsed.script, 'ci', task.prRound);
+    }
+    const summary = summarizeChecks([{ checkRuns: simulatedCheckRuns(kind), statuses: [] }], {
+      names: [],
+      appId: null,
+    });
+    return { headSha: `${SIMULATED_HEAD_SHA}-${task.prRound}`, ...summary };
   }
 
   async ciFailures(_repo: RepoSettings, task: Task, _others: OtherPr[], settings: CiSettings): Promise<string | null> {

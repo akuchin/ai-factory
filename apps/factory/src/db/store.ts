@@ -142,6 +142,8 @@ export class Store {
   listTaskRepos: PrRepository['listTaskRepos'] = (...a) => this.prs.listTaskRepos(...a);
   setTaskPr: PrRepository['setTaskPr'] = (...a) => this.prs.setTaskPr(...a);
   listFollowedPrs: PrRepository['listFollowedPrs'] = (...a) => this.prs.listFollowedPrs(...a);
+  setPrChecksMark: PrRepository['setPrChecksMark'] = (...a) => this.prs.setPrChecksMark(...a);
+  startCiRound: PrRepository['startCiRound'] = (...a) => this.prs.startCiRound(...a);
   setPrConflict: PrRepository['setPrConflict'] = (...a) => this.prs.setPrConflict(...a);
   pushedSha: PrRepository['pushedSha'] = (...a) => this.prs.pushedSha(...a);
   setPushedSha: PrRepository['setPushedSha'] = (...a) => this.prs.setPushedSha(...a);

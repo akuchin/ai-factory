@@ -60,6 +60,23 @@ describe('resolveConflicts', () => {
   });
 });
 
+describe('fixChecks', () => {
+  it('sends the signal only for a usual task or an epic in pr_ready with the failed-check mark', async () => {
+    const s = setup();
+    const ok = { kind: 'task', prChecksFailed: ['build'] };
+    expect(await s.commands.fixChecks(t('coding', ok))).toMatchObject({ kind: 'conflict' });
+    expect(await s.commands.fixChecks(t('pr_checks', ok))).toMatchObject({ kind: 'conflict' });
+    expect(await s.commands.fixChecks(t('pr_ready', { ...ok, prChecksFailed: null }))).toMatchObject({
+      kind: 'conflict',
+    });
+    expect(await s.commands.fixChecks(t('pr_ready', { ...ok, kind: 'story' }))).toMatchObject({ kind: 'conflict' });
+    expect(s.sent).toEqual([]);
+    expect(await s.commands.fixChecks(t('pr_ready', ok))).toEqual({ ok: true });
+    expect(s.sent.map((x) => x.name)).toEqual(['fixChecks']);
+    expect(await s.commands.fixChecks(t('pr_ready', { ...ok, kind: 'epic' }))).toEqual({ ok: true });
+  });
+});
+
 describe('stop, retry, cancel', () => {
   it('send the signal in an allowed state', async () => {
     const s = setup();

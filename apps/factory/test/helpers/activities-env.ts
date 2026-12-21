@@ -248,7 +248,7 @@ function memoryStore(
       triages.push({ prRound, triage, route });
       const info = prRounds.find((x) => x.prRound === prRound);
       if (info) info.route = route;
-      else prRounds.push({ prRound, route, override: null });
+      else prRounds.push({ prRound, route, override: null, kind: 'review', ciFailed: [] });
     },
     unpostedPrReplies: async (_id, prRound) =>
       prReviews

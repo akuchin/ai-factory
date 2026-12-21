@@ -73,6 +73,48 @@ export async function startPrRound(
   return { reviewers, comments: round.comments.length, override, conflictMark: task.prConflictBase !== null };
 }
 
+export async function startCiRound(
+  deps: Deps,
+  input: { taskId: number; prRound: number; names: string[] | null },
+): Promise<{ started: boolean; names: string[] }> {
+  const { config, store } = deps;
+  const task = await requireTask(store, input.taskId);
+  const main = repoOf(config, task.repo);
+  const lead = leadSettings(main, task.prRepo);
+  const others = task.withPrs
+    .filter((p) => p.repo !== lead.repo)
+    .map((p) => ({ repo: leadSettings(main, p.repo), number: p.number }));
+  const ciFailures = await readCiFailures(deps, { main, lead, others, task });
+  const names = input.names ?? task.prChecksFailed ?? [];
+  if (!ciFailures) return { started: false, names };
+  await store.startCiRound(task.id, input.prRound, ciFailures, names);
+  log('pr', `task ${task.id}: CI round ${input.prRound} for the failed checks ${names.join(', ')}.`);
+  return { started: true, names };
+}
+
+export async function hasNoPrChecks(deps: Deps, input: { taskId: number }): Promise<boolean> {
+  const { config, store, pullRequests } = deps;
+  if (!pullRequests) return true;
+  try {
+    const task = await requireTask(store, input.taskId);
+    const main = repoOf(config, task.repo);
+    const lead = leadSettings(main, task.prRepo);
+    const others = task.withPrs
+      .filter((p) => p.repo !== lead.repo)
+      .map((p) => ({ repo: leadSettings(main, p.repo), number: p.number }));
+    const stored = (await store.getTaskExtra(task.id)).pipeline;
+    const ignore = stored ? resolvePipeline(stored).prChecksIgnore : [];
+    return (await pullRequests.checks(lead, task, others, ignore)).result === 'none';
+  } catch (err) {
+    log('pr', `task ${input.taskId}: warning: the first read of the CI checks failed: ${errorMessage(err)}`);
+    return false;
+  }
+}
+
+export async function setPrChecksMark(deps: Deps, input: { taskId: number; names: string[] | null }): Promise<void> {
+  await deps.store.setPrChecksMark(input.taskId, input.names);
+}
+
 export function prRoundSync(sync: SyncTaskResult): PrRoundSync {
   let check: PrRoundSync['check'] = 'none';
   if (sync.check) check = sync.check.passed ? 'passed' : 'failed';

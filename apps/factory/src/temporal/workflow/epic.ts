@@ -16,7 +16,7 @@ import {
 import { type EpicActionMessage, cancelSignal, epicActionSignal } from '../signals';
 import { errorText } from '../error-text';
 import type { SpecRun } from '../step-roles';
-import { followPr, nextPrRound } from './follow-pr';
+import { followPr, nextPrRound, startCiRound } from './follow-pr';
 import { act, gitAct } from './options';
 import {
   cancelled,
@@ -306,9 +306,13 @@ async function finalSync(st: EpicState): Promise<void> {
 async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
   const { w, taskId, pipeline } = st;
   const { rt } = w;
+  let waiting = false;
   for (;;) {
-    const pr = await guarded(w, 'pr', () => gitAct.openEpicPr({ taskId, prRound: rt.prRound }));
-    const next = await followPr(w, pipeline, pr.note, pr.ended ? { kind: pr.ended } : null, true);
+    const pr = waiting
+      ? { note: '', ended: undefined }
+      : await guarded(w, 'pr', () => gitAct.openEpicPr({ taskId, prRound: rt.prRound }));
+    const next = await followPr(w, pipeline, pr.note, pr.ended ? { kind: pr.ended } : null, true, waiting);
+    waiting = false;
     if ('end' in next) {
       if (next.end === 'merged') {
         await guarded(w, 'pr', () => act.cleanupEpic({ taskId }));
@@ -320,15 +324,27 @@ async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
       await finalSync(st);
       continue;
     }
-    await nextPrRound(w, pipeline, next.reviewIds);
+    const ci = 'ci' in next;
+    if ('ci' in next) {
+      if (!(await startCiRound(w, next.ci.names))) {
+        waiting = true;
+        continue;
+      }
+    } else {
+      await nextPrRound(w, pipeline, next.reviewIds);
+      const reviewIds = next.reviewIds;
+      const round = rt.prRound;
+      await guarded(w, 'pr', () => act.startPrRound({ taskId, prRound: round, reviewIds }));
+    }
     const prRound = rt.prRound;
-    const reviewIds = next.reviewIds;
-    await guarded(w, 'pr', () => act.startPrRound({ taskId, prRound, reviewIds }));
     const sync = await runEpicSync(st);
     const problem = SYNC_PROBLEMS.includes(sync.result) ? syncProblemText(sync) : null;
-    const fix = await guarded(w, 'pr', () => act.createFixStory({ taskId, prRound, conflict: problem }));
+    const fix = await guarded(w, 'pr', () =>
+      act.createFixStory({ taskId, prRound, conflict: problem, ...(ci ? { ci } : {}) }),
+    );
     st.refs.set(fix.key, fix);
-    await runStory(st, fix.key, `PR round ${prRound}: the story ${fix.key} fixes the review of the final PR.`);
+    const what = ci ? 'the CI checks' : 'the review';
+    await runStory(st, fix.key, `PR round ${prRound}: the story ${fix.key} fixes ${what} of the final PR.`);
   }
 }
 

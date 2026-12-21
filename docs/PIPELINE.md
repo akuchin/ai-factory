@@ -94,10 +94,11 @@ repositories:
 | `maxConflictRounds` | An integer from 0 to 5 | `2` | The maximum number of conflict rounds before one push of a usual task. A story of an epic uses `epic.maxConflictRounds` for its sync and its merge. See [Sync with the base branch](#sync-with-the-base-branch). |
 | `prConflict` | `button`, `auto` | `button` | The conflict round of a PR that waits in `pr_ready`. `button`: a person clicks **Resolve conflicts**. `auto`: the factory starts the round when it sees the conflict. See [Sync with the base branch](#sync-with-the-base-branch). |
 | `prClosedDays` | An integer from 1 to 90 | `14` | After a close of the PR with no merge, the task waits this number of days for a reopen. |
-| `prChecks` | `off`, `button`, `auto` | `auto` | The CI checks of the PR. `off`: the factory reads no CI result. Else a PR round reads the failed checks of the head commit of each PR and gives them to the agent. See [CI failures in a PR round](#ci-failures-in-a-pr-round). A task that started before this key existed keeps `off`. |
-| `maxCiRounds` | An integer from 0 to 10 | `2` | The maximum number of CI rounds after a failed check. It is for the wait of the checks and the CI round. |
+| `prChecks` | `off`, `button`, `auto` | `auto` | The CI checks of the PR. `off`: "PR ready" at once after a push, and the factory reads no CI result. `button`, `auto`: after each push the task waits in `pr_checks` for the checks. A failed check starts a CI round (`auto`) or waits for **Fix checks** (`button`). A "Request changes" round also gives the failed checks to the agent. See [PR checks and CI rounds](#pr-checks-and-ci-rounds). A task that started before this key existed keeps `off`. |
+| `maxCiRounds` | An integer from 0 to 10 | `2` | The maximum number of automatic CI rounds. CI rounds do not count against `maxPrRounds`. At the limit, the task goes to `pr_ready` with the failed-check mark, and **Fix checks** gives one more round. |
 | `prChecksIgnore` | A list of texts | `[]` | The exact names of the checks and the commit statuses that the factory ignores. |
-| `prChecksTimeoutMinutes` | An integer from 1 to 1440 | `60` | The time that the factory waits for the checks of a PR. It is for the wait of the checks and the CI round. |
+| `prChecksTimeoutMinutes` | An integer from 1 to 1440 | `60` | The time that a task waits in `pr_checks` for the end of the checks. Then it goes to `pr_ready` with a note that names the pending checks. |
+| `prChecksNoCheckMinutes` | An integer from 1 to 60 | `5` | After the push, the factory reads the checks once. A PR with no check goes to `pr_ready` at once, with a note. This is the time that the task waits when the poller later reports no check. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
 | `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
 | `epic` | An object | See [Epics](#epics) | The settings of an epic and its stories. See [Epics](#epics). |
@@ -209,6 +210,21 @@ A PR that waits in `pr_ready` can get a conflict when other PRs merge. The task 
 - A story of an epic and the final PR of an epic have no such round.
 - A "Request changes" review of a PR with the conflict mark starts a PR round with the sync before the triage (see [PR rounds](#pr-rounds)), not a conflict round.
 
+### PR checks and CI rounds
+
+With `prChecks` not `off`, a task goes to `pr_checks` ("PR checks") after each push to its PR: the first PR, a PR round, a conflict round, a CI round, and the final PR of an epic. A story PR inside an epic does not wait. The label is `factory-pr-checks`.
+
+- The poller reads the check runs and the commit statuses of the head commit of each PR of the task. It does not count the checks in `prChecksIgnore` and the check runs of its own GitHub App. It tells the workflow `passed`, `failed` (with the names), `pending`, or `none`, only when the result changes. A failed read gives a warning and no result.
+- `passed`: the task goes to `pr_ready` with the note "The CI checks passed.".
+- `none`: the task goes to `pr_ready` when no check showed up for `prChecksNoCheckMinutes`. The note tells that the PR has no CI checks. Before the wait, the workflow reads the checks once (activity `hasNoPrChecks`): a PR with no check goes to `pr_ready` at once. A failed first read sends no result: the task waits in `pr_checks`.
+- No `passed` or `failed` result for `prChecksTimeoutMinutes`: the task goes to `pr_ready`. The note names the pending checks.
+- `failed` with `auto` and fewer than `maxCiRounds` CI rounds: a CI round starts at once.
+- `failed` with `button`, or at `maxCiRounds`: the task goes to `pr_ready` with a note that names the failed checks and with the failed-check mark. **Fix checks** (dashboard, `POST /api/tasks/:id/fix-checks`) starts one CI round, also at the limit. It works only for a task in `pr_ready` with the mark.
+- A "Request changes" review, a merge, and a close act as in `pr_ready`. A reopen goes to `pr_checks` again.
+- The mark clears when a CI round, a PR round, or a conflict round starts, and when the task leaves `pr_ready`.
+
+A CI round is a PR round with no review. It runs the route `code`: the code agent gets `/work/in/ci-failures.md` and no review threads, then review, QA, check, and push. If the failure text is empty or its read fails, no round starts: the task goes to `pr_ready` with the mark. For the final PR of an epic, a CI round is a fix story with the failure text.
+
 ### CI failures in a PR round
 
 With `prChecks` not `off`, the start of a PR round reads the CI result of the head commit of each PR of the task (the lead PR and the PRs of the `with` repositories).
@@ -218,7 +234,7 @@ With `prChecks` not `off`, the start of a PR round reads the CI result of the he
 - The factory saves the text with the PR round. The triage step and the code step get it as `/work/in/ci-failures.md`. The agent must fix the cause and must not turn off a check.
 - A round with failed checks never has the route `reply`: the route becomes `code`.
 - A read error of GitHub gives a warning in the log. The round still starts, with no CI text.
-- The factory reads the CI result only when a "Request changes" round starts. It does not wait for the checks.
+- The factory reads this text when a "Request changes" round or a CI round starts.
 
 ### Triage of the PR review
 
@@ -412,10 +428,11 @@ maxPrRounds: 3                  # rounds after a "Request changes" review of the
 maxConflictRounds: 2            # code runs that resolve a conflict with the base branch before a push
 prConflict: button              # button: a person starts the conflict round of a waiting PR. auto: the factory.
 prClosedDays: 14                # a closed PR waits this number of days for a reopen
-prChecks: auto                  # off: no CI result for the agent. button, auto: the failed checks go to a PR round
+prChecks: auto                  # off: no wait. button: wait, then **Fix checks**. auto: wait, then a CI round
 maxCiRounds: 2                  # CI rounds after a failed check
 prChecksIgnore: []              # names of checks and statuses to ignore
-prChecksTimeoutMinutes: 60      # the wait for the checks of a PR
+prChecksTimeoutMinutes: 60      # the wait for the end of the checks of a PR
+prChecksNoCheckMinutes: 5       # the wait for the first check
 check:
   run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command
   maxMinutes: 40

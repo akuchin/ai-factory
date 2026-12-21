@@ -72,7 +72,7 @@ describe('label colors', () => {
     expect(created.map((c) => c.color)).toEqual(['d73a4a', 'c5def5', 'fbca04', '6f42c1']);
   });
 
-  it('uses the 5 labels and one color for each label', () => {
+  it('uses the 6 labels and one color for each label', () => {
     const table: Record<string, [string, string]> = {
       queued: ['factory-working', 'c5def5'],
       spec_running: ['factory-working', 'c5def5'],
@@ -85,13 +85,21 @@ describe('label colors', () => {
       epic_blocked: ['factory-needs-you', 'fbca04'],
       failed: ['factory-failed', 'd73a4a'],
       pr_ready: ['factory-pr-ready', '0e8a16'],
+      pr_checks: ['factory-pr-checks', 'bfd4f2'],
       merged: ['factory-done', '6f42c1'],
       pr_closed: ['factory-done', '6f42c1'],
       cancelled: ['factory-done', '6f42c1'],
     };
     for (const s of TASK_STATES) expect([TASK_STATE_INFO[s].label, TASK_STATE_INFO[s].color]).toEqual(table[s]);
     expect([...STATUS_LABELS].sort()).toEqual(
-      ['factory-done', 'factory-failed', 'factory-needs-you', 'factory-pr-ready', 'factory-working'].sort(),
+      [
+        'factory-done',
+        'factory-failed',
+        'factory-needs-you',
+        'factory-pr-checks',
+        'factory-pr-ready',
+        'factory-working',
+      ].sort(),
     );
   });
 });

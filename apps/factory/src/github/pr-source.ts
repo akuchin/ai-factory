@@ -8,8 +8,12 @@ import {
   type CiIgnore,
   type CiLimits,
   type CiPrData,
+  type ChecksResult,
+  type ChecksSummary,
+  mergeSummaries,
   countsCheckRun,
   isFailedCheckRun,
+  summarizeChecks,
 } from '../domain/ci-failures';
 import { type PrReview, type PullRequestEnd, type RepoSettings, type ReviewThread, trustedAuthor } from './github';
 
@@ -21,6 +25,13 @@ export interface PullRequestSource {
   reviews(repo: RepoSettings, number: number): Promise<PrReview[]>;
   round(repo: RepoSettings, task: Task, reviewIds: number[], others?: OtherPr[]): Promise<NewPrRound>;
   ciFailures(repo: RepoSettings, task: Task, others: OtherPr[], settings: CiSettings): Promise<string | null>;
+  checks(repo: RepoSettings, task: Task, others: OtherPr[], ignore: string[]): Promise<PrChecks>;
+}
+
+export interface PrChecks {
+  headSha: string;
+  result: ChecksResult;
+  names: string[];
 }
 
 export interface CiSettings {
@@ -115,6 +126,24 @@ export class GitHubPullRequestSource implements PullRequestSource {
     return round;
   }
 
+  async checks(repo: RepoSettings, task: Task, others: OtherPr[], ignore: string[]): Promise<PrChecks> {
+    const heads: string[] = [];
+    const summaries: ChecksSummary[] = [];
+    for (const pr of [{ repo, number: numberOf(task) }, ...others]) {
+      const { headSha } = await this.github.pullRequestEnd(pr.repo, pr.number);
+      heads.push(headSha);
+      const checkRuns = (await this.github.listCheckRuns(pr.repo, headSha)).map((run) => ({
+        ...run,
+        annotations: [],
+        jobSteps: null,
+        log: null,
+      }));
+      const statuses = await this.github.combinedStatus(pr.repo, headSha);
+      summaries.push(summarizeChecks([{ checkRuns, statuses }], { names: ignore, appId: appIdOf(pr.repo) }));
+    }
+    return { headSha: heads.join(','), ...mergeSummaries(summaries) };
+  }
+
   async ciFailures(repo: RepoSettings, task: Task, others: OtherPr[], settings: CiSettings): Promise<string | null> {
     const data: CiPrData[] = [];
     for (const pr of [{ repo, number: numberOf(task) }, ...others]) {
@@ -148,6 +177,8 @@ export function selectPullRequestSource(simulated: PullRequestSource, github: Pu
     reviews: (repo, number) => github.reviews(repo, number),
     ciFailures: (repo, task, others, settings) =>
       (task.prNumber === null ? simulated : github).ciFailures(repo, task, others, settings),
+    checks: (repo, task, others, ignore) =>
+      (task.prNumber === null ? simulated : github).checks(repo, task, others, ignore),
     round: (repo, task, reviewIds, others) =>
       (task.prNumber === null ? simulated : github).round(repo, task, reviewIds, others),
   };

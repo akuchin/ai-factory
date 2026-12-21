@@ -52,6 +52,9 @@ export const dateTime = (iso: string) =>
     minute: '2-digit',
   });
 
+export const canFixChecks = (t: { kind: string; state: TaskState; prChecksFailed: string[] | null }): boolean =>
+  (t.kind === 'task' || t.kind === 'epic') && t.state === 'pr_ready' && !!t.prChecksFailed;
+
 export const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export const taskWorkMs = (t: { runMs: number; activeRunStartedAt: string | null }, now: number): number =>

@@ -100,6 +100,7 @@ export interface Task {
   commitMessage: CommitMessage | null;
   branchPrefix: string;
   prConflictBase: string | null;
+  prChecksFailed: string[] | null;
 }
 
 export interface FollowedPr {
@@ -109,6 +110,7 @@ export interface FollowedPr {
   state: TaskState;
   workflowId: string;
   prReviewId: number | null;
+  prRound: number;
   prConflictBase: string | null;
   baseBranch: string | null;
   otherPrs: { repo: string; number: number }[];

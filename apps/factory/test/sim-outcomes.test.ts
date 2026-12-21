@@ -270,6 +270,9 @@ describe('the task workflow with a sim block', () => {
           return { accepted: true };
         },
         async recordDecision() {},
+        async hasNoPrChecks() {
+          return true;
+        },
         async syncTaskBranch() {
           return { result: 'up_to_date', note: 'The base branch has no new commits.', check: null, repos: [] };
         },

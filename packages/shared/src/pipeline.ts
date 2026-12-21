@@ -55,6 +55,7 @@ export interface Pipeline {
   maxCiRounds?: number;
   prChecksIgnore?: string[];
   prChecksTimeoutMinutes?: number;
+  prChecksNoCheckMinutes?: number;
   check: PipelineCheck | null;
   prepare: PipelineCheck | null;
   source: string;
@@ -136,6 +137,7 @@ export interface ResolvedPipeline
     | 'maxCiRounds'
     | 'prChecksIgnore'
     | 'prChecksTimeoutMinutes'
+    | 'prChecksNoCheckMinutes'
     | 'commitSpec'
     | 'withSelection'
     | 'history'
@@ -154,6 +156,7 @@ export interface ResolvedPipeline
   maxCiRounds: number;
   prChecksIgnore: string[];
   prChecksTimeoutMinutes: number;
+  prChecksNoCheckMinutes: number;
   commitSpec: boolean;
   withSelection: WithSelection;
   history: HistoryMode;
@@ -187,6 +190,7 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
     maxCiRounds: p.maxCiRounds ?? 0,
     prChecksIgnore: p.prChecksIgnore ?? [],
     prChecksTimeoutMinutes: p.prChecksTimeoutMinutes ?? 60,
+    prChecksNoCheckMinutes: p.prChecksNoCheckMinutes ?? 5,
   };
 }
 

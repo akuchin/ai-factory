@@ -59,6 +59,7 @@ export interface TaskDto {
   prClosedAt: string | null;
   prRound: number;
   prConflictBase: string | null;
+  prChecksFailed: string[] | null;
 }
 
 export interface FinishedTasksDto {
@@ -218,6 +219,8 @@ export interface PrRoundDto {
   prRound: number;
   route: PrRoute | null;
   override: PrRouteOverride | null;
+  kind: 'review' | 'ci';
+  ciFailed: string[];
 }
 
 interface TriageDto {

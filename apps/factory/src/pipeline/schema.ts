@@ -88,6 +88,7 @@ const Settings = z.object({
   maxCiRounds: z.number().int().min(0).max(10),
   prChecksIgnore: z.array(z.string().min(1)),
   prChecksTimeoutMinutes: z.number().int().min(1).max(1440),
+  prChecksNoCheckMinutes: z.number().int().min(1).max(60),
   prClosedDays: z.number().int().min(1).max(90),
 });
 

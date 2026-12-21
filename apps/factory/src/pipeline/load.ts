@@ -147,6 +147,7 @@ export function toPipeline(
     maxCiRounds: m.maxCiRounds,
     prChecksIgnore: m.prChecksIgnore,
     prChecksTimeoutMinutes: m.prChecksTimeoutMinutes,
+    prChecksNoCheckMinutes: m.prChecksNoCheckMinutes,
     ...scripts,
     source,
   };

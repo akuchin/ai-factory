@@ -137,3 +137,42 @@ export function buildCiFailureContext(data: CiPrData[], limits: CiLimits, ignore
   const text = `# Failed CI checks\n\n${parts.join('\n\n')}\n`;
   return cut(text, limits.totalChars, 'characters');
 }
+
+export type ChecksResult = 'passed' | 'failed' | 'pending' | 'none';
+
+export interface ChecksSummary {
+  result: ChecksResult;
+  names: string[];
+}
+
+export function mergeSummaries(list: ChecksSummary[]): ChecksSummary {
+  const names = (result: ChecksResult) => [...new Set(list.filter((s) => s.result === result).flatMap((s) => s.names))];
+  for (const result of ['failed', 'pending'] as const) {
+    if (list.some((s) => s.result === result)) return { result, names: names(result) };
+  }
+  return { result: list.some((s) => s.result === 'passed') ? 'passed' : 'none', names: [] };
+}
+
+export function summarizeChecks(data: Pick<CiPrData, 'checkRuns' | 'statuses'>[], ignore: CiIgnore): ChecksSummary {
+  const failed: string[] = [];
+  const pending: string[] = [];
+  let counted = 0;
+  for (const pr of data) {
+    for (const run of pr.checkRuns) {
+      if (!countsCheckRun(run, ignore)) continue;
+      counted++;
+      if (isFailedCheckRun(run)) failed.push(run.name);
+      else if (run.status !== 'completed') pending.push(run.name);
+    }
+    for (const status of pr.statuses) {
+      if (ignore.names.includes(status.context)) continue;
+      counted++;
+      if (isFailedStatus(status)) failed.push(status.context);
+      else if (status.state === 'pending') pending.push(status.context);
+    }
+  }
+  const unique = (names: string[]) => [...new Set(names)];
+  if (failed.length) return { result: 'failed', names: unique(failed) };
+  if (pending.length) return { result: 'pending', names: unique(pending) };
+  return { result: counted ? 'passed' : 'none', names: [] };
+}

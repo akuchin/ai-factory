@@ -24,6 +24,8 @@ export type PrEvent =
   | { kind: 'merged' }
   | { kind: 'closed' }
   | { kind: 'reopened' }
-  | { kind: 'review'; reviewIds: number[] };
+  | { kind: 'review'; reviewIds: number[] }
+  | { kind: 'checks'; headSha: string; result: 'passed' | 'failed' | 'pending' | 'none'; names: string[] };
 export const prEventSignal = defineSignal<[PrEvent]>('prEvent');
+export const fixChecksSignal = defineSignal('fixChecks');
 export const resolveConflictSignal = defineSignal<[{ source: 'person' | 'poller' }]>('resolveConflict');

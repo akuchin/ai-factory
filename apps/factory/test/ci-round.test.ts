@@ -130,7 +130,7 @@ describe('the triage route with failed checks', () => {
         comments: round.comments.map((c) => ({ ...c, reply: null, repliedAt: null, kind: null, kindReason: null })),
       })),
     );
-    e.prRounds.push({ prRound: 1, route: null, override: null });
+    e.prRounds.push({ prRound: 1, route: null, override: null, kind: 'review', ciFailed: [] });
     if (failures) e.roundCiFailures.set(1, failures);
     return e;
   };
@@ -228,6 +228,19 @@ describe('the simulation of the CI checks', () => {
     for (const body of ['', '```sim\nci: pass\n```', '```sim\nci: pending\n```']) {
       expect(await source(body).ciFailures({} as never, task, [], settings)).toBeNull();
     }
+  });
+
+  it('gives failed checks for the first head commit and passed checks after a CI round', async () => {
+    const first = await source('sim:cifail').checks({} as never, { id: 1, prRound: 0 } as never);
+    expect(first).toMatchObject({ result: 'failed', names: ['build'] });
+    const after = await source('sim:cifail').checks({} as never, { id: 1, prRound: 1 } as never);
+    expect(after).toMatchObject({ result: 'passed', names: [] });
+    expect(after.headSha).not.toBe(first.headSha);
+  });
+
+  it('gives pending checks for ci: pending', async () => {
+    const r = await source('```sim\nci: pending\n```').checks({} as never, { id: 1, prRound: 0 } as never);
+    expect(r).toMatchObject({ result: 'pending', names: ['build'] });
   });
 
   it('accepts the key ci in a block', () => {
