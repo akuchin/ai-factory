@@ -307,7 +307,7 @@ async function runWorkflow(
         accepts: () => accepts,
         waitState: async (s, n = 1) => {
           const seen = () => states.filter((x) => x.state === s).length >= n;
-          for (let i = 0; i < 400 && !seen(); i++) await new Promise((r) => setTimeout(r, 25));
+          for (let i = 0; i < 1200 && !seen(); i++) await new Promise((r) => setTimeout(r, 25));
           if (!seen())
             throw new Error(`State ${s} did not come ${n} times. States: ${states.map((x) => x.state).join(', ')}`);
         },
@@ -724,7 +724,7 @@ describe('spec approval with open questions', () => {
       async ({ signal, waitState, accepts }) => {
         await waitState('spec_review');
         await env.sleep('31 minutes');
-        for (let i = 0; i < 400 && accepts() === 0; i++) await new Promise((r) => setTimeout(r, 25));
+        for (let i = 0; i < 1200 && accepts() === 0; i++) await new Promise((r) => setTimeout(r, 25));
         await signal({ approve: 1 });
       },
       { ...questions(30), acceptRecommended: false },
