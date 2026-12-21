@@ -63,6 +63,7 @@ export interface EpicSettings {
   storyPr: StoryPrMode;
   autoSplit: boolean;
   commitStorySpecs: boolean;
+  planApproval: SpecApprovalMode;
 }
 
 export const WITH_SELECTIONS = ['all', 'spec'] as const;
@@ -88,7 +89,7 @@ export const LEGACY_PIPELINE = {
     maxConflictRounds: 2,
     storyPr: 'on_problem',
     autoSplit: true,
-  } as Omit<EpicSettings, 'commitStorySpecs'>,
+  } as Omit<EpicSettings, 'commitStorySpecs' | 'planApproval'>,
   triage: (agent: string): PipelineStep => ({
     name: 'triage',
     role: 'triage',
@@ -157,6 +158,7 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
       ...LEGACY_PIPELINE.epic,
       autoSplit: false,
       commitStorySpecs: true,
+      planApproval: 'manual',
       ...p.epic,
     },
     questionTimeoutMinutes: p.questionTimeoutMinutes ?? LEGACY_PIPELINE.questionTimeoutMinutes,

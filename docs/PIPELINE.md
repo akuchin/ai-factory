@@ -123,7 +123,7 @@ With `withSelection: spec`, an agent of the role `code`, `review`, `qa`, or `tri
 
 ### Open questions
 
-The spec agent writes the open questions of each spec version to `/work/out/questions.json`: at most 10 questions. Each question has 2 to 5 options and one recommended option. The spec text follows the recommended options. The dashboard shows the questions above the spec in all modes.
+The plan agent of an epic writes its open questions in the same way, and the plan goes through the same flow with `epic.planApproval` in place of `specApproval`. The spec agent writes the open questions of each spec version to `/work/out/questions.json`: at most 10 questions. Each question has 2 to 5 options and one recommended option. The spec text follows the recommended options. The dashboard shows the questions above the spec in all modes.
 
 With `specApproval: questions`:
 
@@ -230,11 +230,12 @@ A PR that waits in `pr_ready` can get a conflict when other PRs merge. The task 
 
 ### Epics
 
-An epic starts from the split run of a task with the label `factory` (`epic.autoSplit`). With `epic.autoSplit: false`, the repository has no epics. The step `plan` writes a plan of stories. A person always approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the target branch of the epic. See [Epics](DECISIONS.md#epics) in DECISIONS.md.
+An epic starts from the split run of a task with the label `factory` (`epic.autoSplit`). With `epic.autoSplit: false`, the repository has no epics. The step `plan` writes a plan of stories. `epic.planApproval` sets who approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the target branch of the epic. See [Epics](DECISIONS.md#epics) in DECISIONS.md.
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `epic.maxParallelStories` | An integer from 1 to 10 | `3` | The maximum number of stories that run at the same time. Two stories with a common area never run at the same time. |
+| `epic.planApproval` | `manual`, `auto`, `questions` | `questions` | The approval of the plan of an epic, as `specApproval` for a spec. `manual`: a person approves each plan version. `auto`: the factory approves with no review. `questions`: the factory approves a plan with no open questions; a plan with open questions waits for an answer or for `questionTimeoutMinutes`. It applies also to a plan after **Replan**. A task that started before this setting has `manual`. The split run with one story has no plan approval. |
 | `epic.storySpecApproval` | `manual`, `auto`, `questions` | `auto` | The spec approval of each story. It replaces `specApproval` for the stories. |
 | `epic.maxConflictRounds` | An integer from 0 to 5 | `2` | The code runs that merge the epic branch into a story branch: a conflict of the sync before the merge and a conflict at the merge. The count is for the whole story. After the last one, the story fails. **Retry** gives one more round. A round with no new commit has no review and QA: the factory tries the merge again at once. |
 | `epic.storyPr` | `on_problem`, `always` | `on_problem` | `on_problem`: a story has no PR. The factory merges the story branch into the epic branch with one squash commit and does not push the story branch. Only a story with open blocking findings gets a PR to the epic branch and waits for a person. `always`: each story has a PR, and the factory merges it. |

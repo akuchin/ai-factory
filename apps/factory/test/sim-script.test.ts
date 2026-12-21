@@ -48,7 +48,7 @@ describe('parseSimScript', () => {
 
   it('reads each outcome of each key as a value and as a list (R2)', () => {
     const all: Record<SimKey, string[]> = {
-      plan: ['task', 'epic', 'bigplan'],
+      plan: ['task', 'epic', 'bigplan', 'questions'],
       spec: ['ok', 'questions', 'mermaid', 'fail'],
       code: ['ok', 'fail', 'blocked'],
       review: ['approve', 'changes'],
@@ -106,6 +106,7 @@ describe('parseSimScript', () => {
       'sim:check': { check: ['fail', 'ok'] },
       'sim:epic': { plan: ['epic'] },
       'sim:bigplan': { plan: ['bigplan'] },
+      'sim:planquestions': { plan: ['questions', 'epic'] },
       'sim:prreview': { pr: ['prreview'] },
       'sim:prspec': { pr: ['prspec'] },
       'sim:prreply': { pr: ['prreply'] },

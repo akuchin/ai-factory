@@ -57,7 +57,7 @@ export async function specStage(
     const timed = questionsMode && clean && openQuestions !== null && openQuestions > 0 && timeoutMinutes > 0;
     const reviewStep = step.role === 'plan' ? 'plan' : 'spec';
     const reviewNote = timed
-      ? `Spec v${version} has ${openQuestions} open questions. ` +
+      ? `${what} v${version} has ${openQuestions} open questions. ` +
         `With no answer in ${formatMinutes(timeoutMinutes)} and no open comments, ` +
         'the factory takes the recommended options.'
       : `${what} v${version} waits for a review.`;

@@ -458,8 +458,12 @@ pipeline:
     plan: { model: strong, maxMinutes: 30, maxCostUsd: 3 }
   epic:
     maxParallelStories: 3
-    # The person approves the plan, so each story approves its spec automatically.
+    # The plan approval (planApproval) decides who approves the plan, so each story approves its spec automatically.
     storySpecApproval: auto
+    # The approval of the plan of an epic. manual: a person approves each plan version. auto: the factory approves
+    # with no review. questions: the factory approves a plan with no open questions; open questions wait for
+    # an answer or for questionTimeoutMinutes.
+    planApproval: questions
     # The code runs that resolve a conflict of a story with the epic branch: a conflict of the sync before
     # the merge and a conflict at the merge. The count is for the whole story.
     maxConflictRounds: 2
@@ -467,7 +471,7 @@ pipeline:
     storyPr: on_problem
     # true: a task with the task label first runs the plan step. More than one story: the task becomes an epic.
     autoSplit: true
-    # false: only the plan goes to the repository. The person approves the plan; the story specs stay on the task page.
+    # false: only the plan goes to the repository. The plan is approved; the story specs stay on the task page.
     commitStorySpecs: false
 
 # The highest values of the pipeline of each repository, after the merge of all layers. A higher value in any
