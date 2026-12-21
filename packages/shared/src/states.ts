@@ -8,6 +8,7 @@ export const TASK_STATES = [
   'stories_running',
   'epic_blocked',
   'pr_ready',
+  'pr_checks',
   'pr_closed',
   'merged',
   'stopped',
@@ -39,6 +40,7 @@ export const TASK_STATE_INFO: Record<TaskState, TaskStateInfo> = {
   stories_running: { label: 'factory-working', title: 'Stories', final: false, color: 'c5def5' },
   epic_blocked: { label: 'factory-needs-you', title: 'Epic blocked', final: false, color: 'fbca04' },
   pr_ready: { label: 'factory-pr-ready', title: 'PR ready', final: false, color: '0e8a16' },
+  pr_checks: { label: 'factory-pr-checks', title: 'PR checks', final: false, color: 'bfd4f2' },
   pr_closed: { label: 'factory-done', title: 'PR closed', final: true, color: '6f42c1' },
   merged: { label: 'factory-done', title: 'Merged', final: true, color: '6f42c1' },
   stopped: { label: 'factory-needs-you', title: 'Stopped', final: false, color: 'fbca04' },
@@ -58,6 +60,7 @@ export const STAGE_OF: Partial<Record<TaskState, number>> = {
   stories_running: 3,
   epic_blocked: 3,
   pr_ready: 5,
+  pr_checks: 5,
   pr_closed: 5,
   merged: 5,
 };
@@ -83,7 +86,7 @@ export const LABEL_TRACKED_STATES: readonly TaskState[] = [
 ];
 export const RETRYABLE_STATES: readonly TaskState[] = ['stopped', 'failed'];
 export const CANCELLABLE_STATES: readonly TaskState[] = TASK_STATES.filter((s) => !TASK_STATE_INFO[s].final);
-export const PR_FOLLOWED_STATES: readonly TaskState[] = ['pr_ready', 'pr_closed'];
+export const PR_FOLLOWED_STATES: readonly TaskState[] = ['pr_ready', 'pr_checks', 'pr_closed'];
 
 const RUN_STATES = ['running', 'detached', 'succeeded', 'failed', 'cancelled', 'interrupted'] as const;
 export type RunState = (typeof RUN_STATES)[number];

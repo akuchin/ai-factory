@@ -7,9 +7,9 @@ dependencies:
   version: 0.0.0
 - name: temporal
   repository: https://go.temporal.io/helm-charts
-  version: 1.8.0
+  version: 1.9.0
 - name: postgresql
   repository: oci://registry-1.docker.io/bitnamicharts
   version: 18.12.31
-digest: sha256:7e2dff95470f4631f5e4a1bb344bed42e59750f62e394d99f565fc2f46ccc699
-generated: "2026-12-04T06:28:00.255909+02:00"
+digest: sha256:36b5d31a6a911138805a3d668db7ed86e61dec3dca9ad76867b4c77344dbe254
+generated: "2026-12-15T02:14:14.071250687Z"

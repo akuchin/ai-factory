@@ -34,9 +34,10 @@ Rules for this file:
 
 - A person approves the spec before the code step, or the pipeline approves it automatically (`specApproval`).
 - The factory stops a task before the code step when the check already fails on the base commit. A person fixes the base branch and clicks **Retry**. Reason: the agent would get the failure as its own fault and use all fix rounds.
-- A person always approves the plan of an epic.
+- A person approves the plan of an epic, or the pipeline approves it automatically (`epic.planApproval`).
 - No person takes part in the code step. A review agent and a QA agent check the code.
 - A person reviews and merges the PR on GitHub. The factory never merges a PR to the default branch.
+- The factory gives "PR ready" only after the CI checks of the PR end, or after a time limit (`prChecks`). A failed check starts a CI round with no person, up to a limit, or waits for a person (`button`). Reason: the person reviews a PR with green CI.
 - A "Request changes" review of the PR starts a new round of the same task. Reason: the fix keeps the branch, the PR, and the history of the task.
 
 ### Scale
@@ -110,7 +111,7 @@ A workflow that started on old code must replay on new code. Each change of the 
 
 ## Epics
 
-Decision: the split run of a task can make an epic. A plan step writes a plan of stories, and a person always approves it. The stories run on one epic branch. At the end, one PR merges the epic branch into the target branch of the epic (the default branch, when the epic has none). The parts and the states are in "Life of an epic" in `docs/ARCHITECTURE.md`.
+Decision: the split run of a task can make an epic. A plan step writes a plan of stories, and a person or the pipeline (`epic.planApproval`) approves it. The stories run on one epic branch. At the end, one PR merges the epic branch into the target branch of the epic (the default branch, when the epic has none). The parts and the states are in "Life of an epic" in `docs/ARCHITECTURE.md`.
 
 - An epic and a story are tasks. The epic workflow starts each story as a child task workflow. Reason: runs, logs, review, Stop, Retry, and Cancel work with no new code.
 - A story has no issue in the tracker. Reason: no noise in the tracker.
@@ -315,7 +316,6 @@ These questions are open.
 
 ### Reactions and notifications
 
-- Reaction to a failed CI run of the PR.
 - Chat notifications to a person.
 
 ### Scale

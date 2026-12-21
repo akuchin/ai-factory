@@ -16,6 +16,7 @@ import {
   type PrEvent,
   prEventSignal,
   requestChangesSignal,
+  fixChecksSignal,
   resolveConflictSignal,
   resolveProblemSignal,
   retrySignal,
@@ -56,7 +57,8 @@ type Signal =
   | { approve: number; user?: { providerId: string; sub: string; name: string }; repos?: string[] }
   | { resolve: 'change_spec' | 'continue'; instruction?: string }
   | { pr: PrEvent }
-  | { conflict: 'person' | 'poller' };
+  | { conflict: 'person' | 'poller' }
+  | 'fixChecks';
 
 interface Driver {
   signal: (s: Signal) => Promise<void>;
@@ -84,6 +86,8 @@ async function runWorkflow(
     sync?: (call: number, checkedTips: Record<string, string>) => SyncTaskResult;
     story?: boolean;
     conflictMark?: boolean;
+    ciContext?: boolean;
+    noChecks?: boolean;
     onFailed?: (error: string) => void;
     baseline?: (call: number, force: boolean) => Partial<BaselineCheckResult>;
   } = {},
@@ -122,6 +126,8 @@ async function runWorkflow(
   const prCalls: { prRound?: number; overwrite?: boolean }[] = [];
   const prRounds: { prRound: number; reviewIds: number[] }[] = [];
   const answers: number[] = [];
+  const ciRounds: { prRound: number; names: string[] | null }[] = [];
+  const marks: (string[] | null)[] = [];
   const notes: string[] = [];
   const events: string[] = [];
   const syncs: { round: number; prRound: number; checkedTips?: Record<string, string> }[] = [];
@@ -134,6 +140,7 @@ async function runWorkflow(
     specApproval: 'auto',
     baselineCheck: false,
     epic: { ...DEFAULT_EPIC, autoSplit: false },
+    prChecks: 'off',
     ...opts.pipeline,
   };
 
@@ -212,6 +219,17 @@ async function runWorkflow(
           override: opts.override ?? null,
           conflictMark: opts.conflictMark ?? false,
         };
+      },
+      async startCiRound(i: { prRound: number; names: string[] | null }) {
+        ciRounds.push({ prRound: i.prRound, names: i.names });
+        events.push('ciRound');
+        return { started: opts.ciContext ?? true, names: i.names ?? ['build'] };
+      },
+      async hasNoPrChecks() {
+        return opts.noChecks ?? false;
+      },
+      async setPrChecksMark(i: { names: string[] | null }) {
+        marks.push(i.names);
       },
       async savePrRoundSync(i: { prRound: number; sync: SyncTaskResult }) {
         roundSyncs.push({ prRound: i.prRound, result: i.sync.result });
@@ -298,6 +316,7 @@ async function runWorkflow(
           if (s === 'retry') return handle.signal(retrySignal);
           if (s === 'cancel') return handle.signal(cancelSignal);
           if (s === 'requestChanges') return handle.signal(requestChangesSignal);
+          if (s === 'fixChecks') return handle.signal(fixChecksSignal);
           if ('approve' in s)
             return handle.signal(approveSpecSignal, { version: s.approve, user: s.user, repos: s.repos });
           if ('pr' in s) return handle.signal(prEventSignal, s.pr);
@@ -307,7 +326,7 @@ async function runWorkflow(
         accepts: () => accepts,
         waitState: async (s, n = 1) => {
           const seen = () => states.filter((x) => x.state === s).length >= n;
-          for (let i = 0; i < 400 && !seen(); i++) await new Promise((r) => setTimeout(r, 25));
+          for (let i = 0; i < 1200 && !seen(); i++) await new Promise((r) => setTimeout(r, 25));
           if (!seen())
             throw new Error(`State ${s} did not come ${n} times. States: ${states.map((x) => x.state).join(', ')}`);
         },
@@ -344,6 +363,8 @@ async function runWorkflow(
     accepts,
     prCalls,
     prRounds,
+    ciRounds,
+    marks,
     answers,
     syncs,
     finishes,
@@ -812,7 +833,7 @@ describe('spec approval with open questions', () => {
       async ({ signal, waitState, accepts }) => {
         await waitState('spec_review');
         await env.sleep('31 minutes');
-        for (let i = 0; i < 400 && accepts() === 0; i++) await new Promise((r) => setTimeout(r, 25));
+        for (let i = 0; i < 1200 && accepts() === 0; i++) await new Promise((r) => setTimeout(r, 25));
         await signal({ approve: 1 });
       },
       { ...questions(30), acceptRecommended: false },
@@ -1123,6 +1144,9 @@ describe('taskWorkflow after the PR', () => {
       maxPrRounds: undefined,
       prClosedDays: undefined,
       questionTimeoutMinutes: undefined,
+      prChecks: undefined,
+      maxCiRounds: undefined,
+      prChecksNoCheckMinutes: undefined,
     } as Pipeline;
     const { calls, counts } = await runWorkflow(
       {},
@@ -1273,6 +1297,200 @@ describe('taskWorkflow after the PR', () => {
     );
     expect(result).toMatchObject({ merged: true, prRounds: 1 });
     expect(states.at(-1)).toBe('merged');
+  });
+});
+
+describe('PR checks after a push', () => {
+  const checks = (result: 'passed' | 'failed' | 'pending' | 'none', ...names: string[]): Signal => ({
+    pr: { kind: 'checks', headSha: 'sha', result, names },
+  });
+  const auto = { prChecks: 'auto' as const, maxCiRounds: 2 };
+
+  it('goes to pr_checks and then to pr_ready with a note when the checks passed', async () => {
+    const { states, notes } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_checks');
+        await signal(checks('passed'));
+        await waitState('pr_ready');
+      },
+      { pipeline: auto },
+    );
+    expect(states.slice(-2)).toEqual(['pr_checks', 'pr_ready']);
+    expect(notes).toContain('The CI checks passed.');
+  });
+
+  it('goes to pr_ready at once with prChecks off', async () => {
+    const { states } = await runWorkflow({}, undefined, { pipeline: { prChecks: 'off' } });
+    expect(states).not.toContain('pr_checks');
+    expect(states.at(-1)).toBe('pr_ready');
+  });
+
+  it('goes to pr_ready at once when the first read finds no CI checks', async () => {
+    const { states, notes } = await runWorkflow({}, undefined, { pipeline: auto, noChecks: true });
+    expect(states).not.toContain('pr_checks');
+    expect(states.at(-1)).toBe('pr_ready');
+    expect(notes.some((n) => n.includes('The PR has no CI checks.'))).toBe(true);
+  });
+
+  it('a story does not go to pr_checks', async () => {
+    const { states } = await runWorkflow({}, undefined, { pipeline: auto, story: true });
+    expect(states).not.toContain('pr_checks');
+  });
+
+  it('waits prChecksNoCheckMinutes for the first check before it accepts "none"', async () => {
+    const { states, notes } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_checks');
+        await signal(checks('none'));
+        await env.sleep('2 minutes');
+        await signal(checks('none'));
+        await new Promise((r) => setTimeout(r, 200));
+        await env.sleep('4 minutes');
+        await waitState('pr_ready');
+      },
+      { pipeline: { ...auto, prChecksNoCheckMinutes: 5 } },
+    );
+    expect(states.slice(-2)).toEqual(['pr_checks', 'pr_ready']);
+    expect(notes).toContain('The PR has no CI checks.');
+  });
+
+  it('goes to pr_ready after the timeout and names the pending checks', async () => {
+    const { notes } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_checks');
+        await signal(checks('pending', 'build', 'lint'));
+        await env.sleep('61 minutes');
+        await waitState('pr_ready');
+      },
+      { pipeline: { ...auto, prChecksTimeoutMinutes: 60 } },
+    );
+    expect(notes.some((n) => n.includes('Pending checks: build, lint'))).toBe(true);
+  });
+
+  it('starts a CI round for a failed check with auto, then waits for the checks again', async () => {
+    const { states, ciRounds, calls, result, marks } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_checks');
+        await signal(checks('failed', 'build'));
+        await waitState('pr_checks', 2);
+        await signal(checks('passed'));
+        await waitState('pr_ready');
+      },
+      { pipeline: auto },
+    );
+    expect(ciRounds).toEqual([{ prRound: 1, names: ['build'] }]);
+    const codes = calls.filter((c) => c.step.role === 'code');
+    expect(codes).toHaveLength(2);
+    expect(codes[1]).toMatchObject({ prRound: 1, prReview: true, round: 0 });
+    expect(calls.filter((c) => c.step.role === 'triage')).toHaveLength(0);
+    expect(states.slice(-2)).toEqual(['pr_checks', 'pr_ready']);
+    expect(marks).toEqual([]);
+    expect(result).toMatchObject({ prRounds: 1 });
+  });
+
+  it('gives the mark with button and starts one round after "Fix checks"', async () => {
+    const { ciRounds, marks, notes } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_checks');
+        await signal(checks('failed', 'build'));
+        await waitState('pr_ready');
+        await signal('fixChecks');
+        await waitState('pr_checks', 2);
+        await signal(checks('passed'));
+        await waitState('pr_ready', 2);
+      },
+      { pipeline: { prChecks: 'button' } },
+    );
+    expect(marks[0]).toEqual(['build']);
+    expect(notes.some((n) => n.includes('The CI checks failed: build'))).toBe(true);
+    expect(ciRounds).toEqual([{ prRound: 1, names: null }]);
+  });
+
+  it('stops at maxCiRounds with the mark, and "Fix checks" gives one more round', async () => {
+    const { ciRounds, marks, notes } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_checks');
+        await signal(checks('failed', 'build'));
+        await waitState('pr_ready');
+        await signal('fixChecks');
+        await waitState('pr_checks', 2);
+        await signal(checks('passed'));
+        await waitState('pr_ready', 2);
+      },
+      { pipeline: { prChecks: 'auto', maxCiRounds: 0 } },
+    );
+    expect(marks[0]).toEqual(['build']);
+    expect(notes.some((n) => n.includes('limit of CI rounds (0)'))).toBe(true);
+    expect(ciRounds).toHaveLength(1);
+  });
+
+  it('gives pr_ready with the mark when the failure text is empty', async () => {
+    const { ciRounds, marks, notes } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_checks');
+        await signal(checks('failed', 'build'));
+        await waitState('pr_ready');
+      },
+      { pipeline: auto, ciContext: false },
+    );
+    expect(ciRounds).toHaveLength(1);
+    expect(marks.at(-1)).toEqual(['build']);
+    expect(notes.some((n) => n.includes('no CI failure text'))).toBe(true);
+  });
+
+  it('CI rounds do not count against maxPrRounds', async () => {
+    const { states, result } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_checks');
+        await signal(checks('failed', 'build'));
+        await waitState('pr_checks', 2);
+        await signal(checks('passed'));
+        await waitState('pr_ready');
+        await signal({ pr: { kind: 'review', reviewIds: [7] } });
+        await waitState('pr_checks', 3);
+        await signal(checks('passed'));
+        await waitState('pr_ready', 2);
+      },
+      { pipeline: { ...auto, maxPrRounds: 1 } },
+    );
+    expect(states.at(-1)).toBe('pr_ready');
+    expect(result).toMatchObject({ prRounds: 2 });
+  });
+
+  it('a review during pr_checks starts a PR round', async () => {
+    const { prRounds } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_checks');
+        await signal({ pr: { kind: 'review', reviewIds: [7] } });
+        await waitState('pr_checks', 2);
+        await signal(checks('passed'));
+        await waitState('pr_ready');
+      },
+      { pipeline: auto },
+    );
+    expect(prRounds).toEqual([{ prRound: 1, reviewIds: [7] }]);
+  });
+
+  it('a merge during pr_checks ends the task', async () => {
+    const { result, states } = await runWorkflow(
+      {},
+      async ({ signal, waitState }) => {
+        await waitState('pr_checks');
+        await signal({ pr: { kind: 'merged' } });
+      },
+      { pipeline: auto },
+    );
+    expect(states.at(-1)).toBe('merged');
+    expect(result).toMatchObject({ merged: true });
   });
 });
 

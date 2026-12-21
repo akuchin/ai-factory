@@ -146,6 +146,21 @@ describe('plan outcomes', () => {
   });
 });
 
+describe('plan questions', () => {
+  it('questions gives 3 stories and two questions, then epic gives none', async () => {
+    const first = await run('plan', block('plan: [questions, epic]'));
+    expect(first.plan?.stories).toHaveLength(3);
+    expect(JSON.parse(text(first, 'out/questions.json'))).toHaveLength(2);
+    const second = await run('plan', block('plan: [questions, epic]'), { attempt: 2 });
+    expect(JSON.parse(text(second, 'out/questions.json'))).toEqual([]);
+  });
+
+  it('the other plan outcomes write an empty list', async () => {
+    const r = await run('plan', block('plan: epic'));
+    expect(JSON.parse(text(r, 'out/questions.json'))).toEqual([]);
+  });
+});
+
 describe('pr outcomes', () => {
   it('none gives no review', () => {
     expect(simulatedReviewIds(block('pr: none'), null)).toEqual([]);
@@ -256,6 +271,9 @@ describe('the task workflow with a sim block', () => {
           return { accepted: true };
         },
         async recordDecision() {},
+        async hasNoPrChecks() {
+          return true;
+        },
         async syncTaskBranch() {
           return { result: 'up_to_date', note: 'The base branch has no new commits.', check: null, repos: [] };
         },

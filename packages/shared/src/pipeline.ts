@@ -52,6 +52,11 @@ export interface Pipeline {
   prClosedDays?: number;
   maxConflictRounds?: number;
   prConflict?: PrConflictMode;
+  prChecks?: PrChecksMode;
+  maxCiRounds?: number;
+  prChecksIgnore?: string[];
+  prChecksTimeoutMinutes?: number;
+  prChecksNoCheckMinutes?: number;
   check: PipelineCheck | null;
   prepare: PipelineCheck | null;
   source: string;
@@ -64,6 +69,7 @@ export interface EpicSettings {
   storyPr: StoryPrMode;
   autoSplit: boolean;
   commitStorySpecs: boolean;
+  planApproval: SpecApprovalMode;
 }
 
 export const WITH_SELECTIONS = ['all', 'spec'] as const;
@@ -73,6 +79,9 @@ export type HistoryMode = (typeof HISTORY_MODES)[number];
 
 export const PR_CONFLICT_MODES = ['button', 'auto'] as const;
 type PrConflictMode = (typeof PR_CONFLICT_MODES)[number];
+
+export const PR_CHECKS_MODES = ['off', 'button', 'auto'] as const;
+export type PrChecksMode = (typeof PR_CHECKS_MODES)[number];
 
 export const STORY_PR_MODES = ['on_problem', 'always'] as const;
 type StoryPrMode = (typeof STORY_PR_MODES)[number];
@@ -89,7 +98,7 @@ export const LEGACY_PIPELINE = {
     maxConflictRounds: 2,
     storyPr: 'on_problem',
     autoSplit: true,
-  } as Omit<EpicSettings, 'commitStorySpecs'>,
+  } as Omit<EpicSettings, 'commitStorySpecs' | 'planApproval'>,
   triage: (agent: string): PipelineStep => ({
     name: 'triage',
     role: 'triage',
@@ -125,6 +134,11 @@ export interface ResolvedPipeline
     | 'maxPrRounds'
     | 'prClosedDays'
     | 'maxConflictRounds'
+    | 'prChecks'
+    | 'maxCiRounds'
+    | 'prChecksIgnore'
+    | 'prChecksTimeoutMinutes'
+    | 'prChecksNoCheckMinutes'
     | 'commitSpec'
     | 'baselineCheck'
     | 'withSelection'
@@ -140,6 +154,11 @@ export interface ResolvedPipeline
   maxPrRounds: number;
   prClosedDays: number;
   maxConflictRounds: number;
+  prChecks: PrChecksMode;
+  maxCiRounds: number;
+  prChecksIgnore: string[];
+  prChecksTimeoutMinutes: number;
+  prChecksNoCheckMinutes: number;
   commitSpec: boolean;
   baselineCheck: boolean;
   withSelection: WithSelection;
@@ -160,6 +179,7 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
       ...LEGACY_PIPELINE.epic,
       autoSplit: false,
       commitStorySpecs: true,
+      planApproval: 'manual',
       ...p.epic,
     },
     questionTimeoutMinutes: p.questionTimeoutMinutes ?? LEGACY_PIPELINE.questionTimeoutMinutes,
@@ -170,6 +190,11 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
     withSelection: p.withSelection ?? 'all',
     history: p.history ?? 'full',
     maxConflictRounds: p.maxConflictRounds ?? LEGACY_PIPELINE.epic.maxConflictRounds,
+    prChecks: p.prChecks ?? 'off',
+    maxCiRounds: p.maxCiRounds ?? 0,
+    prChecksIgnore: p.prChecksIgnore ?? [],
+    prChecksTimeoutMinutes: p.prChecksTimeoutMinutes ?? 60,
+    prChecksNoCheckMinutes: p.prChecksNoCheckMinutes ?? 5,
   };
 }
 

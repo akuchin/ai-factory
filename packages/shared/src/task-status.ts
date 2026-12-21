@@ -14,6 +14,7 @@ const STATUS_OF: Record<TaskState, TaskStatus> = {
   epic_blocked: 'waiting_human',
   stopped: 'waiting_human',
   pr_ready: 'waiting_human',
+  pr_checks: 'active',
   failed: 'failed',
   merged: 'done',
   pr_closed: 'done',

@@ -62,6 +62,7 @@ export function fakeTaskActivities(opts: FakeTaskOptions = {}): Scenario['activi
     const pipeline: Pipeline = {
       ...defaultPipeline('simulated'),
       epic: { ...DEFAULT_EPIC, autoSplit: false },
+      prChecks: 'off',
       ...opts.pipeline,
     };
     return {

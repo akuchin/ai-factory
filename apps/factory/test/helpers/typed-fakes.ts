@@ -193,6 +193,7 @@ export function taskRow(o: Partial<Task> = {}): Task {
     commitMessage: null,
     branchPrefix: 'factory',
     prConflictBase: null,
+    prChecksFailed: null,
     ...o,
   };
 }

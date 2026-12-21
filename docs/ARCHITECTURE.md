@@ -150,7 +150,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | HTTP server | `http/server.ts` sets up Fastify and the login hooks. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
 | Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow. The comment commands keep the rules of the spec comments. A failure has a kind (conflict, bad input, forbidden), and the route maps it to an HTTP status. |
 | Queries | `queries/`. The read services of the reports and of the repositories. The start code gives them the environment, so no route reads `process.env`. |
-| `PullRequestSource` | `github/pr-source.ts`. Watches a PR and reads the reviews of a PR round. It has a GitHub source and a simulated source. A task with no PR number gets the simulated source. |
+| `PullRequestSource` | `github/pr-source.ts`. Watches a PR, reads the reviews of a PR round, and reads the failed CI checks of its head commit (`ciFailures`; the pure builder is `domain/ci-failures.ts`). It has a GitHub source and a simulated source. A task with no PR number gets the simulated source. |
 | `taskWorkflow` | Decides the order of the steps. It has no files, no network, and no clock, because Temporal replays it after a restart. |
 | Activities | Do all work with the outside world: GitHub, Git, the runners, the database, and the files. |
 | Pipeline loader | Reads `.ai-factory/pipeline.yaml` from the default branch and validates it. See `docs/PIPELINE.md`. |
@@ -218,6 +218,13 @@ stateDiagram-v2
     reviewing --> coding: blocking finding, round below the limit
     reviewing --> pr_ready: no blocking findings
     reviewing --> pr_ready: round limit, draft PR
+    reviewing --> pr_checks: push, prChecks not off
+    pr_checks --> pr_ready: checks passed, no check, or timeout
+    pr_checks --> coding: failed check, CI round
+    pr_checks --> coding: Request changes, PR round
+    pr_checks --> merged: merge
+    pr_checks --> pr_closed: close with no merge
+    pr_ready --> coding: Fix checks, CI round
     pr_ready --> coding: Request changes, PR round
     pr_ready --> coding: conflict round
     pr_ready --> failed: review above maxPrRounds
@@ -245,6 +252,7 @@ Notes:
 - **Retry** starts the failed or stopped step again from the last checkpoint. The diagram shows only some of these transitions.
 - **Cancel** moves each state that is not final to `cancelled`. The diagram does not show these transitions.
 - The states `stories_running` and `epic_blocked` are only for an epic. The diagram shows the epic path only in short. See "Life of an epic".
+- With `prChecks` not `off`, each push goes to `pr_checks` first. See "CI checks after a push".
 - A conflict round starts from `pr_ready` when the PR has a conflict: after **Resolve conflicts**, or after the signal of the poller when `prConflict` is `auto`.
 - The review step and the QA step run at the same time in the state `reviewing`.
 - The limits `maxFixRounds` and `maxSpecChanges` come from the pipeline. See `docs/PIPELINE.md`.
@@ -290,6 +298,7 @@ sequenceDiagram
 | **Change the spec**, **Continue** | `POST /api/tasks/:id/problem/resolve` | `resolveProblem` |
 | Answers to the spec questions | `POST /api/tasks/:id/spec/answers` | `approveSpec` when all answers are the recommended options and no comment is open, else `requestChanges` |
 | **Resolve conflicts** | `POST /api/tasks/:id/resolve-conflicts` | `resolveConflict` with the source `person` |
+| **Fix checks** | `POST /api/tasks/:id/fix-checks` | `fixChecks` |
 | Epic actions: **Skip**, **Restart**, **Replan**, the sync actions | `POST /api/tasks/:id/epic/action` | `epicAction` |
 
 The poller sends three signals with no person: `prEvent` (merge, close, reopen, new reviews), `resolveConflict` with the source `poller`, and `cancel` for a Jira issue that a person moved out of the trigger status.
@@ -366,6 +375,7 @@ An epic uses the task states:
 | `spec_review` | `factory-needs-you` | The plan waits for a person. |
 | `stories_running` | `factory-working` | Stories run. |
 | `epic_blocked` | `factory-needs-you` | A story ended with no merge, the sync with the default branch has a problem, or no story can start. |
+| `pr_checks` | `factory-pr-checks` | The final PR is open and the factory waits for its CI checks. |
 | `pr_ready` | `factory-pr-ready` | The final PR is open. |
 | `pr_closed` | `factory-done` | The final PR is closed with no merge. A reopen in `prClosedDays` continues the epic. |
 | `merged` | `factory-done` | The final PR is merged. |
@@ -406,6 +416,14 @@ The final PR:
 
 - When all stories are merged or skipped, the factory syncs the epic branch with the default branch, then opens a PR from the epic branch to the default branch. Each `with` repository with new commits gets its own final PR. With no new commit in any repository, no final PR opens.
 - A "Request changes" review of the final PR starts a PR round of the epic. The factory syncs the epic branch and makes the story `fix-<round>` with the remarks as its text. After its merge, the factory updates the final PR, answers the reviews, and requests the review again.
+
+### CI checks after a push
+
+With `prChecks` not `off`, `followPr` puts the task in `pr_checks` after each push of a task PR or of the final epic PR. The workflow first reads the checks once (`hasNoPrChecks`): no check gives `pr_ready` at once. A failed read sends no result: the task stays in `pr_checks`. The poller reads the PR in the state `pr_checks`: `PullRequestSource.checks` reads the check runs and the commit statuses of the head commit of each PR (the same reads and the pure `summarizeChecks` as for the failure text), and the poller sends the event `checks` (`passed`, `failed`, `pending`, `none`, with the names) when it differs from the last one that it sent for the task, the PR round, and the head commit. With no running workflow, the poller sends nothing. The workflow holds the two timers (`prChecksNoCheckMinutes`, `prChecksTimeoutMinutes`), so a restart does not reset them. A failure with `auto` returns `{ ci }` to `prRoundsStep` (or to `runFinalPr` for an epic). The activity `startCiRound` reads the failure text, saves a `pr_rounds` row with `kind = 'ci'`, and clears the mark `tasks.pr_checks_failed`. The code step reads the text as `/work/in/ci-failures.md`. The patch id `pr-checks` keeps the old behavior for the histories from before.
+
+### CI checks in a PR round
+
+At the start of a PR round, `startPrRound` reads the stored pipeline of the task. With `prChecks` not `off`, it calls `PullRequestSource.ciFailures`. The source reads the head SHA of each PR, the check runs, the commit statuses, and, for the failed check runs, the annotations and the log of the GitHub Actions job (GET requests only). The pure function `buildCiFailureContext` makes the size-limited Markdown. The store saves it in `pr_rounds.ci_failures`. `collectInputs` gives it to the triage step and the code step as `/work/in/ci-failures.md`, and `saveTriage` changes the route `reply` to `code`.
 
 ## One agent run
 
@@ -463,6 +481,7 @@ The files of a run:
 | `/work/in/check.sh` | Code step: the check script from the default branch. |
 | `/work/in/pr-review.json` | Triage, spec, and code steps: the remarks of the PR round. After the triage, each remark has `kind` and `reason`, and the file can have `sync`. |
 | `/work/in/pr-tests.json` | QA step: the `test` remarks of the PR round. |
+| `/work/in/ci-failures.md` | Triage and code steps of a PR round with failed CI checks: the failed checks of the head commit, cut to a fixed size. |
 | `/work/in/epic.json` | Spec step of a story: the epic and the state of each story. |
 | `/work/in/commit-message.json`, `/work/in/hooks/commit-msg` | Each step with a repository: the commit message pattern and its hook. Only when the task has a pattern. |
 | `/work/repo` | The checkout of the main repository. |
@@ -646,7 +665,7 @@ erDiagram
 | `task_repos` | The other repositories of a task and their PRs. |
 | `pr_reviews` | The PR reviews of each PR round, with the PR, the kind and the reason of the triage, and the reply to the review text. |
 | `pr_review_comments` | The review threads of each PR round, with the PR, the kind and the reason of the triage, and the posted reply. |
-| `pr_rounds` | One row for each PR round: the route, the override of the reviewer, the triage run, and the result of the sync before the triage. |
+| `pr_rounds` | One row for each PR round: the route, the override of the reviewer, the triage run, the result of the sync before the triage, and `ci_failures`, the text of the failed CI checks that the agent gets (null: none). |
 | `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
 | `runners` | The runners and their last health check. |
 | `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |
@@ -662,7 +681,7 @@ Data of the "Reports" page:
 
 - The store writes `task_state_log` when it sets the state of a task. The workflow code does not write it. A row with the same state and step as the last row is not written, so a repeated activity adds no row.
 - `tasks.labeled_at` is the time of the label from the issue events on GitHub, not the time of the poll. The factory reads the issue events one time for each task. With no "labeled" event, it uses the creation time of the task.
-- In `pr_ready` and `pr_closed`, the poller reads the lead PR of the task at each poll. The lead PR is in the main repository, or in a `with` repository when the main repository has no changes (`tasks.pr_repo`). The poller stops after the merge, or `prClosedDays` after a close, and sets `pr_merged_at` or `pr_closed_at`.
+- In `pr_ready`, `pr_checks`, and `pr_closed`, the poller reads the lead PR of the task at each poll. The lead PR is in the main repository, or in a `with` repository when the main repository has no changes (`tasks.pr_repo`). The poller stops after the merge, or `prClosedDays` after a close, and sets `pr_merged_at` or `pr_closed_at`.
 - "Rework per task" reads three more sources for the tasks that merged in the period. It counts the spec iterations and the returns to the spec from the full `task_state_log` of a task. It counts the fix rounds from the distinct (`pr_round`, `round`) pairs of its `runs` with `role = 'code'` and `round >= 1`, with the runs of the stories added to the epic. A fix round has the cause "failed check" when the code run of the previous round has a blocking finding with `source = 'check'`, or when that run is missing. It counts the PR rounds by kind from the `pr_rounds` rows created in the period: the `route`, and for `reply` the `sync` result (a conflict, or a merge with a failed check). No new table is necessary.
 
 ## Recovery after a restart

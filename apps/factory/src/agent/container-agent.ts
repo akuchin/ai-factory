@@ -11,10 +11,16 @@ import {
   ROLE_CONTRACTS,
 } from './contract';
 import { firstCredential } from './first-credential';
-import { agentInputs, EXECUTABLE_INPUTS, inputBundle, secretsInstallScript, secretsRemoveScript } from './inputs';
+import {
+  agentInputs,
+  EXECUTABLE_INPUTS,
+  inputBundle,
+  installSecretsCommand,
+  removeSecretsCommand,
+  startAgentCommand,
+} from './inputs';
 import { decideOutcome } from './outcome';
 import { AgentRunSession, makeLog } from './run-session';
-import { shQuote } from './shell';
 import { MAX_ERROR_TEXT, MAX_TEXT } from './text';
 import type { PromptService } from '../prompts/service';
 import { scriptRef, shortSha, writesSpec } from '@ai-factory/shared';
@@ -259,7 +265,7 @@ export abstract class ContainerAgent implements Agent {
     });
     await runner.copyIn(workspace, staged, { mode: 0o600, signal });
     await session.mustExec(
-      ['sh', '-c', secretsInstallScript(secretPaths)],
+      installSecretsCommand(secretPaths),
       (code) => `Cannot put the secret files in the container (exit code ${code})`,
     );
     emit('runner', { type: 'log', level: 'info', text: `Secret files: ${secretPaths.join(', ')}.` });
@@ -324,13 +330,12 @@ export abstract class ContainerAgent implements Agent {
       emit('runner', { type: 'log', level: 'info', text: 'Connected again to the agent process.' });
     } else {
       const model = this.modelFor(input.step.model);
-      const quoted = this.command(input, model).map(shQuote).join(' ');
       emit('agent', {
         type: 'message',
         role: 'system',
         text: `${this.label}, role ${input.step.role}, round ${input.round}, attempt ${input.attempt}.`,
       });
-      await runner.execDetached(workspace, ['sh', '-c', `cd /work/repo && exec ${quoted} < /work/in/prompt.md`], {
+      await runner.execDetached(workspace, startAgentCommand(this.command(input, model)), {
         signal,
         env: { ...secretEnv, ...input.mcp?.env, ...this.credentials() },
       });
@@ -352,7 +357,7 @@ export abstract class ContainerAgent implements Agent {
   private async removeSecrets(session: AgentRunSession, secretPaths: string[]): Promise<void> {
     if (!secretPaths.length) return;
     await session.mustExec(
-      ['sh', '-c', secretsRemoveScript(secretPaths)],
+      removeSecretsCommand(secretPaths),
       (code) => `Cannot remove the secret files (exit code ${code})`,
     );
   }

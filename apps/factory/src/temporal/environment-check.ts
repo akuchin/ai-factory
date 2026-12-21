@@ -9,7 +9,12 @@ import {
   shortSha,
 } from '@ai-factory/shared';
 import { agentTraits, type RepositoryInput } from '../agent/types';
-import { EXECUTABLE_INPUTS, environmentInputBundle, secretsInstallScript, secretsRemoveScript } from '../agent/inputs';
+import {
+  EXECUTABLE_INPUTS,
+  environmentInputBundle,
+  installSecretsCommand,
+  removeSecretsCommand,
+} from '../agent/inputs';
 import { pipelineLayers } from '../config';
 import { BOOTSTRAP_BRANCH } from '../domain/branches';
 import { originRef } from '../git/mirror';
@@ -325,7 +330,7 @@ async function runSteps(
       if (secrets.files.length) {
         const staged = Object.fromEntries(secrets.files.map((f, i) => [`in/secrets/${i}`, f.content]));
         await runner.copyIn(workspace, staged, { mode: 0o600, signal });
-        const installed = await run(['sh', '-c', secretsInstallScript(secretPaths)], 'secrets', 60, {});
+        const installed = await run(installSecretsCommand(secretPaths), 'secrets', 60, {});
         if (installed.exitCode !== 0) throw new Error('Cannot put the secret files in the container.');
       }
       const r = await run(['sh', '/work/in/prepare-run.sh'], 'prepare', prepare.maxSeconds, {
@@ -348,8 +353,7 @@ async function runSteps(
     } catch (err) {
       steps.add('prepare', 'fail', { seconds: secondsSince(started), detail: errorMessage(err) });
     } finally {
-      if (secretPaths.length)
-        await run(['sh', '-c', secretsRemoveScript(secretPaths)], 'secrets', 60, {}).catch(() => undefined);
+      if (secretPaths.length) await run(removeSecretsCommand(secretPaths), 'secrets', 60, {}).catch(() => undefined);
     }
     if (steps.failed) return;
   }

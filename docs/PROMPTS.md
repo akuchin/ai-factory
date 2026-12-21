@@ -108,6 +108,7 @@ To add a variable, add it to `PromptVars` and `toVars()`, then update this table
 | `hasCheck` | /work/in/check.sh is available: the check of the project. |
 | `hasComments` | Spec step: /work/in/comments.json is available: the open review comments. |
 | `hasPrReview` | /work/in/pr-review.json is available: the "Request changes" review of the PR. |
+| `hasCiFailures` | /work/in/ci-failures.md is available: the failed CI checks of the PR. |
 | `hasPrTests` | QA step: /work/in/pr-tests.json is available: the tests that the reviewer of the PR asked for. |
 | `hasSpecBase` | Spec step: the base branch moved after the last spec version. |
 | `specBaseShort` | Spec step: the first 12 characters of the commit of the last spec version. Empty if hasSpecBase is false. |

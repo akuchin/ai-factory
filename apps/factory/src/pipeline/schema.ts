@@ -1,6 +1,7 @@
 import {
   MODEL_TIERS,
   PR_CONFLICT_MODES,
+  PR_CHECKS_MODES,
   SPEC_APPROVAL_MODES,
   STORY_PR_MODES,
   HISTORY_MODES,
@@ -59,6 +60,7 @@ const Epic = z
     storyPr: z.enum(STORY_PR_MODES),
     autoSplit: z.boolean(),
     commitStorySpecs: z.boolean(),
+    planApproval: z.enum(SPEC_APPROVAL_MODES),
   })
   .strict();
 
@@ -83,6 +85,11 @@ const Settings = z.object({
   maxPrRounds: z.number().int().min(0).max(10),
   maxConflictRounds: z.number().int().min(0).max(5),
   prConflict: z.enum(PR_CONFLICT_MODES),
+  prChecks: z.enum(PR_CHECKS_MODES),
+  maxCiRounds: z.number().int().min(0).max(10),
+  prChecksIgnore: z.array(z.string().min(1)),
+  prChecksTimeoutMinutes: z.number().int().min(1).max(1440),
+  prChecksNoCheckMinutes: z.number().int().min(1).max(60),
   prClosedDays: z.number().int().min(1).max(90),
 });
 

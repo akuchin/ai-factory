@@ -1,9 +1,11 @@
 import { type Emit, type Finding, type PipelineCheck, scriptRef } from '@ai-factory/shared';
 import { execWithTimeout, type ExecWithTimeoutResult } from '../runner/exec-with-timeout';
 import type { Runner, Workspace } from '../runner/types';
+import { loadScript } from '../scripts';
 import { type CheckResult, dec, enc } from './deps';
 
 const CHECK_TAIL_LINES = 200;
+const RUN_CHECK_SCRIPT = loadScript('run-check.sh');
 
 type CheckRunOptions = {
   baseSha: string;
@@ -46,25 +48,20 @@ function execCheck(
   check: PipelineCheck,
   o: CheckRunOptions,
 ): Promise<ExecWithTimeoutResult> {
-  return execWithTimeout(
-    runner,
-    workspace,
-    ['sh', '-c', 'rm -f /work/out/check.json; mkdir -p /work/out; cd /work/repo && exec /work/check/check.sh'],
-    {
-      maxSeconds: check.maxSeconds,
-      signal: o.signal,
-      emit: o.emit,
-      prefix: 'check',
-      tailLines: CHECK_TAIL_LINES,
-      env: {
-        FACTORY_BASE_SHA: o.baseSha,
-        FACTORY_BRANCH: o.branch,
-        FACTORY_ROUND: String(o.round),
-        FACTORY_STEP: o.step,
-        FACTORY_WITH: o.withPaths.join(' '),
-      },
+  return execWithTimeout(runner, workspace, ['sh', '-c', RUN_CHECK_SCRIPT], {
+    maxSeconds: check.maxSeconds,
+    signal: o.signal,
+    emit: o.emit,
+    prefix: 'check',
+    tailLines: CHECK_TAIL_LINES,
+    env: {
+      FACTORY_BASE_SHA: o.baseSha,
+      FACTORY_BRANCH: o.branch,
+      FACTORY_ROUND: String(o.round),
+      FACTORY_STEP: o.step,
+      FACTORY_WITH: o.withPaths.join(' '),
     },
-  );
+  });
 }
 
 export type CheckRun = { exitCode: number; timedOut: boolean; seconds: number; tail: string[] };

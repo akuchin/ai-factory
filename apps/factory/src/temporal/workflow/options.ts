@@ -6,6 +6,7 @@ import type { PrEvent } from '../signals';
 
 export const WAITED_PR_EVENTS: Partial<Record<TaskState, PrEvent['kind'][]>> = {
   pr_ready: ['merged', 'closed', 'review'],
+  pr_checks: ['merged', 'closed', 'review', 'checks'],
   pr_closed: ['merged', 'reopened'],
 };
 
@@ -31,6 +32,7 @@ export const { translateSpec } = proxyActivities<Activities>({
  * Its round keeps the route of that time: a fix round in the code.
  */
 export const TRIAGE_PATCH = 'pr-triage';
+export const PR_CHECKS_PATCH = 'pr-checks';
 export const SPEC_TRANSLATION_PATCH = 'spec-translation';
 /** why: A history from before it schedules no activity after "Retry". */
 export const WITH_SELECTION_PATCH = 'with-selection';

@@ -55,6 +55,8 @@ interface Opts {
   storySyncConflicts?: number;
   syncCheckFails?: number;
   actErrors?: Partial<Record<'skipStory' | 'cleanupEpic' | 'makeEpic', number>>;
+  planQuestions?: number | null;
+  noApproval?: boolean;
 }
 
 async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
@@ -69,8 +71,12 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
   const syncs: number[] = [];
   const epicPrs: number[] = [];
   const fixes: number[] = [];
+  const ciRounds: number[] = [];
+  const ciFixes: number[] = [];
   const fixConflicts: (string | null | undefined)[] = [];
   const skips: number[] = [];
+  const startBy: (string | undefined)[] = [];
+  let accepts = 0;
   const actErrors = { ...opts.actErrors };
   const failAct = (name: 'skipStory' | 'cleanupEpic' | 'makeEpic') => {
     const left = actErrors[name] ?? 0;
@@ -82,6 +88,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     ...defaultPipeline('simulated'),
     specApproval: 'manual',
     baselineCheck: false,
+    prChecks: 'off',
     ...opts.pipeline,
   };
   let planVersion = 0;
@@ -144,7 +151,13 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
             planVersion--;
             return { ...ok, planStories: stories };
           }
-          return { ...ok, specVersion: planVersion, mermaidErrors: 0, openQuestions: null, planStories: stories };
+          return {
+            ...ok,
+            specVersion: planVersion,
+            mermaidErrors: 0,
+            openQuestions: opts.planQuestions ?? null,
+            planStories: stories,
+          };
         }
         if (input.step.role === 'spec') {
           specVersions[input.taskId] = (specVersions[input.taskId] ?? 0) + 1;
@@ -159,7 +172,8 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       async commitSpec() {
         return { path: 'p', sha: 's' };
       },
-      async startEpic(i: { version: number }) {
+      async startEpic(i: { version: number; by?: string }) {
+        startBy.push(i.by);
         const plan = plans[i.version] ?? { stories: [] };
         return { plan, stories: plan.stories.map((s) => refFor(s.key)) };
       },
@@ -240,8 +254,17 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       async startPrRound() {
         return { reviewers: ['alice'], comments: 1, override: null };
       },
-      async createFixStory(i: { prRound: number; conflict?: string | null }) {
+      async startCiRound(i: { prRound: number }) {
+        ciRounds.push(i.prRound);
+        return { started: true, names: ['build'] };
+      },
+      async hasNoPrChecks() {
+        return false;
+      },
+      async setPrChecksMark() {},
+      async createFixStory(i: { prRound: number; conflict?: string | null; ci?: boolean }) {
         fixes.push(i.prRound);
+        if (i.ci) ciFixes.push(i.prRound);
         fixConflicts.push(i.conflict);
         return refFor(`fix-${i.prRound}`);
       },
@@ -254,7 +277,8 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       },
       async recordDecision() {},
       async acceptRecommended() {
-        return { accepted: false };
+        accepts++;
+        return { accepted: true };
       },
       async answerPrRound() {
         return { note: 'replies' };
@@ -287,6 +311,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       merged: () => handle.signal(prEventSignal, { kind: 'merged' }),
       conflict: () => handle.signal(resolveConflictSignal, { source: 'person' }),
       review: (id) => handle.signal(prEventSignal, { kind: 'review', reviewIds: [id] }),
+      checks: (result, ...names) => handle.signal(prEventSignal, { kind: 'checks', headSha: 'sha', result, names }),
       cancelStory: async (key) => {
         await env.client.workflow.getHandle(`wf-${taskQueue}/${key}`).signal(cancelSignal);
       },
@@ -294,7 +319,8 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       waitStory: (key, s) =>
         waitFor(`State ${s} of ${key}`, () => states.some((x) => x.taskId === ids.get(key) && x.state === s)),
     };
-    if (!opts.asTask || ((opts.plan?.stories.length ?? 0) > 1 && !opts.actErrors?.makeEpic)) {
+    if (opts.noApproval) {
+    } else if (!opts.asTask || ((opts.plan?.stories.length ?? 0) > 1 && !opts.actErrors?.makeEpic)) {
       await driver.waitEpic('spec_review');
       await driver.approve(1);
     }
@@ -312,8 +338,12 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     storySyncs,
     epicPrs,
     fixes,
+    ciRounds,
+    ciFixes,
     fixConflicts,
     skips,
+    startBy,
+    accepts: () => accepts,
     ids,
     mergeKinds,
     prsOpened,
@@ -330,6 +360,7 @@ interface Driver {
   retry: () => Promise<void>;
   merged: () => Promise<void>;
   review: (id: number) => Promise<void>;
+  checks: (result: 'passed' | 'failed' | 'pending' | 'none', ...names: string[]) => Promise<void>;
   conflict: () => Promise<void>;
   cancelStory: (key: string) => Promise<void>;
   waitEpic: (s: TaskState, n?: number) => Promise<void>;
@@ -579,6 +610,21 @@ describe('epic workflow', () => {
     expect(r.epicPrs).toEqual([0, 1]);
   }, 60_000);
 
+  it('E6b: a failed check of the final PR runs a fix story with the CI text and counts against maxCiRounds', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan, pipeline: { prChecks: 'auto', maxCiRounds: 1 } }, async (h) => {
+      await h.waitEpic('pr_checks');
+      await h.checks('failed', 'build');
+      await h.waitEpic('pr_checks', 2);
+      await h.checks('failed', 'build');
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
+    expect(r.ciRounds).toEqual([1]);
+    expect(r.ciFixes).toEqual([1]);
+    expect(r.order).toEqual(['a', 'fix-1']);
+  }, 60_000);
+
   it('E6a: a sync conflict before the final PR blocks the epic, and the PR opens after "retry_sync"', async () => {
     const plan = { stories: [story('a')] };
     const r = await runEpic({ plan, syncConflicts: 1 }, async (h) => {
@@ -625,6 +671,102 @@ describe('epic workflow', () => {
     const replanRun = r.calls.filter((c) => c.step.role === 'plan')[1];
     expect(replanRun?.specMode).toBe('replan');
     expect(replanRun?.instruction).toBe('Do c, not b.');
+    expect(r.order).toEqual(['c']);
+  }, 60_000);
+
+  it('E13: with planApproval auto the stories start with no signal', async () => {
+    const r = await runEpic(
+      {
+        plan: { stories: [story('a')] },
+        noApproval: true,
+        pipeline: { epic: { ...DEFAULT_EPIC, planApproval: 'auto' } },
+      },
+      async (h) => {
+        await h.waitEpic('pr_ready');
+        await h.merged();
+      },
+    );
+    expect(r.epicStates).not.toContain('spec_review');
+    expect(r.startBy).toEqual(['auto']);
+    expect(r.order).toEqual(['a']);
+  }, 60_000);
+
+  it('E13a: with planApproval questions and no open questions the stories start with no signal', async () => {
+    const r = await runEpic(
+      {
+        plan: { stories: [story('a')] },
+        noApproval: true,
+        planQuestions: 0,
+        pipeline: { epic: { ...DEFAULT_EPIC, planApproval: 'questions' } },
+      },
+      async (h) => {
+        await h.waitEpic('pr_ready');
+        await h.merged();
+      },
+    );
+    expect(r.epicStates).not.toContain('spec_review');
+    expect(r.startBy).toEqual(['no_questions']);
+  }, 60_000);
+
+  it('E13b: with planApproval questions and open questions the plan waits, then the timeout approves', async () => {
+    const r = await runEpic(
+      {
+        plan: { stories: [story('a')] },
+        noApproval: true,
+        planQuestions: 2,
+        pipeline: { epic: { ...DEFAULT_EPIC, planApproval: 'questions' }, questionTimeoutMinutes: 30 },
+      },
+      async (h) => {
+        await h.waitEpic('spec_review');
+        await env.sleep('31 minutes');
+        await h.waitEpic('pr_ready');
+        await h.merged();
+      },
+    );
+    expect(r.accepts()).toBe(1);
+    expect(r.startBy).toEqual(['timeout']);
+  }, 60_000);
+
+  it('E13c: with planApproval questions and a missing questions file the plan waits for a person', async () => {
+    const r = await runEpic(
+      {
+        plan: { stories: [story('a')] },
+        planQuestions: null,
+        pipeline: { epic: { ...DEFAULT_EPIC, planApproval: 'questions' } },
+      },
+      async (h) => {
+        await h.waitEpic('pr_ready');
+        await h.merged();
+      },
+    );
+    expect(r.accepts()).toBe(0);
+    expect(r.startBy).toEqual(['person']);
+  }, 60_000);
+
+  it('E13d: a replan with planApproval auto starts the new stories with no signal', async () => {
+    const plan = { stories: [story('a'), story('b', ['a'])] };
+    const replan = { stories: [story('a'), story('c', ['a'])] };
+    const r = await runEpic(
+      {
+        plan,
+        replan,
+        cancelStory: 'a',
+        noApproval: true,
+        pipeline: { epic: { ...DEFAULT_EPIC, planApproval: 'auto' } },
+      },
+      async (h) => {
+        await h.waitStory('a', 'failed');
+        await h.cancelStory('a');
+        await h.waitEpic('epic_blocked');
+        await h.epic({ action: 'replan', instruction: 'Do c, not b.' });
+        await h.waitEpic('epic_blocked', 2);
+        await h.epic({ action: 'skip', key: 'a' });
+        await h.waitEpic('pr_ready');
+        await h.merged();
+      },
+    );
+    expect(r.epicStates).not.toContain('spec_review');
+    expect(r.startBy).toEqual(['auto', 'auto']);
     expect(r.order).toEqual(['c']);
   }, 60_000);
 

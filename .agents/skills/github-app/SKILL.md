@@ -1,6 +1,6 @@
 ---
 name: github-app
-description: Make a GitHub App for AI Factory (Contents, Issues, Pull requests - read and write, no webhook), install it on a repository, save its App ID and private key (mise.local.toml, compose.override.yaml), and check it. Use when the user asks for a GitHub App, a bot author of the PRs, "ai-factory[bot]", access for the factory without a personal token, or to add a repository to an App. For a fine-grained token, use the skill repo-token.
+description: Make a GitHub App for AI Factory (Contents, Issues, Pull requests - read and write; Checks, Actions, Commit statuses - read; no webhook), install it on a repository, save its App ID and private key (mise.local.toml, compose.override.yaml), and check it. Use when the user asks for a GitHub App, a bot author of the PRs, "ai-factory[bot]", access for the factory without a personal token, or to add a repository to an App. For a fine-grained token, use the skill repo-token.
 ---
 
 # GitHub App for the factory
@@ -22,7 +22,7 @@ The script is `.agents/skills/github-app/scripts/github-app.sh`. Run it from the
    - **Homepage URL**: the URL of the repository.
    - **Callback URL**, **Setup URL**: empty. **Request user authorization (OAuth) during installation**, **Enable Device Flow**: off.
    - **Webhook** → **Active**: off.
-   - **Repository permissions**: Contents, Issues, Pull requests — Read and write. Metadata is Read-only. All other permissions: No access.
+   - **Repository permissions**: Contents, Issues, Pull requests — Read and write. Checks, Actions, Commit statuses — Read-only (the factory reads the failed CI checks of a PR). Metadata is Read-only. All other permissions: No access.
    - **Subscribe to events**: none.
    - **Where can this GitHub App be installed?**: **Only on this account**.
    - **Create GitHub App**. Then copy the **App ID** (a number, not the Client ID) and click **Generate a private key**. The browser downloads a `.pem` file.

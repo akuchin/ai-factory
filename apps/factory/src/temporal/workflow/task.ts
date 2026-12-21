@@ -6,7 +6,7 @@ import type { SpecMode } from '../activities';
 import type { BaselineCheckResult } from '../baseline-check';
 import type { SyncRepo, SyncTaskResult } from '../sync';
 import { runEpic } from './epic';
-import { followPr, nextPrRound, publishPr, triagePrRound } from './follow-pr';
+import { followPr, nextPrRound, publishPr, startCiRound, triagePrRound } from './follow-pr';
 import { act, BASELINE_CHECK_PATCH, gitAct, WITH_SELECTION_PATCH } from './options';
 import {
   cancelled,
@@ -419,11 +419,23 @@ async function prRoundsStep(ctx: Ctx, cycle: Cycle, pr: PrState): Promise<TaskNe
   let roundSync: SyncTaskResult | null = null;
   let checkedTips = cycle.checkedTips;
   let scriptsNote: string | null = null;
+  let waiting = false;
   for (;;) {
-    const next = await followPr(w, pipeline, note, ended ? { kind: ended } : null, !input.story);
+    const next = await followPr(w, pipeline, note, ended ? { kind: ended } : null, !input.story, waiting);
+    waiting = false;
     if ('end' in next) return { step: 'done', result: taskResult(w, pr, next.end === 'merged') };
     if ('conflict' in next) {
       route = 'conflict';
+      break;
+    }
+    if ('ci' in next) {
+      if (!(await startCiRound(w, next.ci.names))) {
+        ended = undefined;
+        waiting = true;
+        continue;
+      }
+      route = 'code';
+      roundSync = null;
       break;
     }
 

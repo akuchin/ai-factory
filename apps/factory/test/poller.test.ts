@@ -9,6 +9,7 @@ import { GitHubPullRequestSource, selectPullRequestSource } from '../src/github/
 import { SimulatedPullRequestSource } from '../src/github/simulated-pr';
 import { trackerStatusOf } from '../src/tracker/tracker';
 import { taskWorkflow } from '../src/temporal/workflows';
+import { defaultPipeline } from './helpers/defaults';
 
 const ref = (number: number) => githubIssueRef(number, 't', 'u');
 
@@ -40,6 +41,11 @@ function setup(
     branches?: string[];
     existing?: string[];
     started?: boolean;
+    checkRuns?: Record<string, unknown>[];
+    statuses?: Record<string, unknown>[];
+    checksError?: boolean;
+    ignore?: string[];
+    app?: boolean;
   } = {},
 ) {
   const store = {
@@ -61,8 +67,13 @@ function setup(
       opts.setPrConflict ? opts.setPrConflict() : undefined,
     ),
     lastIssueBody: vi.fn(async () => opts.issueBody ?? null),
+    getTaskExtra: vi.fn(async () => ({
+      pipeline: { ...defaultPipeline('simulated'), prChecksIgnore: opts.ignore ?? [] },
+    })),
     getTask: vi.fn(async () => ({
       id: 5,
+      prNumber: opts.followed?.[0] ? opts.followed[0].prNumber : 9,
+      prRound: 0,
       round: 2,
       kind: 'task',
       repo: 'o/a',
@@ -95,8 +106,26 @@ function setup(
         mergeable: true,
         mergeableState: 'clean',
         baseRef: 'main',
+        headSha: 'sha-head',
         ...opts.end,
       }),
+    ),
+    listCheckRuns: vi.fn(async () => {
+      if (opts.checksError) throw new Error('Checks are not readable');
+      return (opts.checkRuns ?? []).map((r) => ({
+        id: 1,
+        name: 'build',
+        status: 'completed',
+        conclusion: 'success',
+        detailsUrl: null,
+        outputTitle: null,
+        outputSummary: null,
+        app: null,
+        ...r,
+      }));
+    }),
+    combinedStatus: vi.fn(async () =>
+      (opts.statuses ?? []).map((s) => ({ context: 'ci', state: 'success', description: null, targetUrl: null, ...s })),
     ),
     listReviews: vi.fn(async (_repo: { repo: string }, number: number) =>
       ((number === 9 ? opts.reviews : opts.otherReviews) ?? []).map((r) => ({
@@ -132,6 +161,9 @@ function setup(
     publicUrl: 'http://factory',
     repositories: config.repositories.map((r) => ({
       ...r,
+      ...(opts.app || opts.followed?.some((f) => f.state === 'pr_checks')
+        ? { auth: opts.app ? { kind: 'app', appIdEnv: 'TEST_APP_ID' } : { kind: 'token', tokenEnv: 'TEST_TOKEN' } }
+        : {}),
       ...(opts.authors ? { authors: opts.authors } : {}),
       ...(opts.branchPrefix ? { branchPrefix: opts.branchPrefix } : {}),
       ...(opts.branches ? { branches: opts.branches } : {}),
@@ -159,6 +191,7 @@ const followed = (o: Partial<FollowedPr> = {}): FollowedPr => ({
   state: 'pr_ready',
   workflowId: 'task:o/a#5',
   prReviewId: null,
+  prRound: 0,
   prConflictBase: null,
   baseBranch: null,
   otherPrs: [],
@@ -490,6 +523,127 @@ describe('Poller', () => {
     expect(store.notify).not.toHaveBeenCalled();
   });
 
+  describe('the PR checks', () => {
+    const waiting = () => followed({ state: 'pr_checks' });
+    const eventsOf = (t: { signals: { event: unknown }[] }) => t.signals.map((s) => s.event);
+
+    it('sends passed, failed with the names, pending, and none', async () => {
+      const cases: [Parameters<typeof setup>[0], unknown][] = [
+        [{ checkRuns: [{ name: 'build' }] }, { kind: 'checks', headSha: 'sha-head', result: 'passed', names: [] }],
+        [
+          { checkRuns: [{ name: 'build', conclusion: 'failure' }, { name: 'lint' }] },
+          { kind: 'checks', headSha: 'sha-head', result: 'failed', names: ['build'] },
+        ],
+        [
+          { checkRuns: [{ name: 'build', status: 'in_progress', conclusion: null }] },
+          { kind: 'checks', headSha: 'sha-head', result: 'pending', names: ['build'] },
+        ],
+        [{}, { kind: 'checks', headSha: 'sha-head', result: 'none', names: [] }],
+      ];
+      for (const [opts, event] of cases) {
+        const t = setup({ followed: [waiting()], ...opts });
+        await t.poller.pollAll();
+        expect(eventsOf(t)).toEqual([event]);
+      }
+    });
+
+    it('a failure wins over a pending check, and a commit status counts', async () => {
+      const t = setup({
+        followed: [waiting()],
+        checkRuns: [{ name: 'build', status: 'queued', conclusion: null }],
+        statuses: [{ context: 'ci/ext', state: 'failure' }],
+      });
+      await t.poller.pollAll();
+      expect(eventsOf(t)).toEqual([{ kind: 'checks', headSha: 'sha-head', result: 'failed', names: ['ci/ext'] }]);
+    });
+
+    it('does not count an ignored check', async () => {
+      const t = setup({
+        followed: [waiting()],
+        ignore: ['deploy'],
+        checkRuns: [{ name: 'deploy', conclusion: 'failure' }],
+        statuses: [{ context: 'deploy', state: 'failure' }],
+      });
+      await t.poller.pollAll();
+      expect(eventsOf(t)).toEqual([{ kind: 'checks', headSha: 'sha-head', result: 'none', names: [] }]);
+    });
+
+    it('does not count a check of the factory App', async () => {
+      vi.stubEnv('TEST_APP_ID', '77');
+      try {
+        const t = setup({
+          followed: [waiting()],
+          app: true,
+          checkRuns: [{ name: 'factory', conclusion: 'failure', app: { id: 77, slug: 'ai-factory' } }],
+        });
+        await t.poller.pollAll();
+        expect(eventsOf(t)).toEqual([{ kind: 'checks', headSha: 'sha-head', result: 'none', names: [] }]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('sends the same result only once', async () => {
+      const t = setup({ followed: [waiting()], checkRuns: [{ name: 'build', conclusion: 'failure' }] });
+      await t.poller.pollAll();
+      await t.poller.pollAll();
+      expect(eventsOf(t)).toHaveLength(1);
+    });
+
+    it('sends the same result again after a close and a reopen', async () => {
+      const prs = [waiting()];
+      const t = setup({ followed: prs, checkRuns: [{ name: 'build', conclusion: 'failure' }] });
+      await t.poller.pollAll();
+      prs[0] = followed({ state: 'pr_closed' });
+      await t.poller.pollAll();
+      prs[0] = waiting();
+      await t.poller.pollAll();
+      expect(eventsOf(t).filter((e) => (e as { kind: string }).kind === 'checks')).toHaveLength(2);
+    });
+
+    it('sends the result again after a failed signal', async () => {
+      let fail = true;
+      const t = setup({
+        followed: [waiting()],
+        checkRuns: [{ name: 'build', conclusion: 'failure' }],
+        signal: async () => {
+          if (fail) {
+            fail = false;
+            throw new Error('Temporal is not available');
+          }
+        },
+      });
+      await t.poller.pollAll();
+      expect(eventsOf(t)).toEqual([]);
+      await t.poller.pollAll();
+      expect(eventsOf(t)).toEqual([{ kind: 'checks', headSha: 'sha-head', result: 'failed', names: ['build'] }]);
+    });
+
+    it('sends a close and a review in pr_checks, not the checks', async () => {
+      const closed = setup({
+        followed: [waiting()],
+        end: { open: false, mergedAt: null, closedAt: new Date() },
+      });
+      await closed.poller.pollAll();
+      expect(eventsOf(closed)).toEqual([{ kind: 'closed' }]);
+      const review = setup({ followed: [waiting()], reviews: [{ id: 3 }], checkRuns: [] });
+      await review.poller.pollAll();
+      expect(eventsOf(review)).toEqual([{ kind: 'review', reviewIds: [3] }]);
+    });
+
+    it('a read error sends nothing', async () => {
+      const t = setup({ followed: [waiting()], checksError: true });
+      await t.poller.pollAll();
+      expect(eventsOf(t)).toEqual([]);
+    });
+
+    it('sends the simulated result of a simulated PR', async () => {
+      const t = setup({ followed: [followed({ state: 'pr_checks', prNumber: null })], issueBody: 'sim:cifail' });
+      await t.poller.pollAll();
+      expect(eventsOf(t)).toEqual([expect.objectContaining({ kind: 'checks', result: 'failed', names: ['build'] })]);
+    });
+  });
+
   describe('the PR follow-up', () => {
     it('P1: sends the merge and saves the end of the lead time', async () => {
       const mergedAt = new Date('2026-11-17T10:00:00Z');
@@ -702,6 +856,7 @@ describe('Poller', () => {
         mergeable: true,
         mergeableState: 'clean',
         baseRef: 'main',
+        headSha: 'sha-head',
         ...end,
       }));
       await t.poller.pollAll();

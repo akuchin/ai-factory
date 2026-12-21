@@ -60,6 +60,7 @@ export interface TaskDto {
   prClosedAt: string | null;
   prRound: number;
   prConflictBase: string | null;
+  prChecksFailed: string[] | null;
 }
 
 export interface FinishedTasksDto {
@@ -219,6 +220,8 @@ export interface PrRoundDto {
   prRound: number;
   route: PrRoute | null;
   override: PrRouteOverride | null;
+  kind: 'review' | 'ci';
+  ciFailed: string[];
 }
 
 interface TriageDto {
@@ -286,7 +289,8 @@ export interface RepoCheck {
     | 'config_folder'
     | 'with_access'
     | 'secrets'
-    | 'environment';
+    | 'environment'
+    | 'ci_read';
   title: string;
   status: CheckStatus;
   detail: string;

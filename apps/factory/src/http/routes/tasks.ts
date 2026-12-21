@@ -159,6 +159,11 @@ function registerActions(app: FastifyInstance, ctx: Pick<RouteContext, 'commands
   );
 
   app.post(
+    '/api/tasks/:id/fix-checks',
+    withTask('approve', async (task, _req, reply) => sendResult(reply, await commands.fixChecks(task))),
+  );
+
+  app.post(
     '/api/tasks/:id/cancel',
     withTask('approve', async (task, _req, reply) => sendResult(reply, await commands.cancel(task))),
   );

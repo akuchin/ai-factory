@@ -105,7 +105,8 @@ The issue gets one status label:
 | `factory-working` | An agent works, or the task waits for a runner. |
 | `factory-needs-you` | The task waits for a person: a spec review, a problem in the spec, an epic decision, or a stopped task. |
 | `factory-failed` | A step failed. Use **Retry**. |
-| `factory-pr-ready` | The PR is open. |
+| `factory-pr-checks` | The PR is open and the factory waits for its CI checks. |
+| `factory-pr-ready` | The PR is open and its CI checks ended. |
 | `factory-done` | The PR is merged or closed, or the task is cancelled. |
 
 A task goes through these steps:

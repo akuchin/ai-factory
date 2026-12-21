@@ -6,7 +6,7 @@ This page shows the full path of a task in one view. The top row has the start a
 
 ## The path
 
-1. **Plan.** A task with the label `factory` first runs the step `plan` (`epic.autoSplit: true`). One story: the task continues to the spec. More stories: the task becomes an epic, and a person approves the plan.
+1. **Plan.** A task with the label `factory` first runs the step `plan` (`epic.autoSplit: true`). One story: the task continues to the spec. More stories: the task becomes an epic, and the plan is approved by a person or by `epic.planApproval`.
 2. **Stories.** After the approval, the factory starts up to `epic.maxParallelStories` stories at the same time. Each story goes through the same spec, code, review, and QA as a task.
 3. **Spec.** The spec agent writes the spec and the open questions. `specApproval` tells if a person must review the spec. A story uses `epic.storySpecApproval` (default `auto`).
 4. **Code and checks.** The code agent commits and runs the check script. Review and QA run at the same time. A blocking finding starts a fix round.
@@ -26,7 +26,7 @@ The spec agent writes the open questions to `questions.json`. Each question has 
 
 | Point | When | What the person does |
 |---|---|---|
-| <span class="hitl">Approve plan</span> | The plan has more than one story | Approves the plan. `specApproval` does not apply to a plan. |
+| <span class="hitl">Approve plan</span> | `epic.planApproval: manual`, or `questions` with open questions | Approves the plan or answers the questions. `specApproval` does not apply to a plan. |
 | <span class="hitl">Approve spec</span> | `specApproval: manual`, or `questions` with open questions | Approves, answers the questions, or writes comments. |
 | <span class="hitl">Spec is wrong</span> | The code agent reports a blocking problem in the spec | Changes the spec, or continues with an instruction. |
 | <span class="hitl">Pull request</span> | The PR or the final epic PR is ready | Merges, or selects "Request changes" for a [PR round](./pr-round). |

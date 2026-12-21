@@ -10,8 +10,20 @@ const followed = (o: object) =>
 describe('selectPullRequestSource', () => {
   const make = () => {
     const call = (name: string) => vi.fn(async () => ({ name }) as never);
-    const sim = { watch: call('sim'), reviews: call('sim'), round: call('sim') };
-    const gh = { watch: call('gh'), reviews: call('gh'), round: call('gh') };
+    const sim = {
+      watch: call('sim'),
+      reviews: call('sim'),
+      round: call('sim'),
+      ciFailures: call('sim'),
+      checks: call('sim'),
+    };
+    const gh = {
+      watch: call('gh'),
+      reviews: call('gh'),
+      round: call('gh'),
+      ciFailures: call('gh'),
+      checks: call('gh'),
+    };
     return { sim, gh, source: selectPullRequestSource(sim, gh) };
   };
 
@@ -68,6 +80,11 @@ describe('GitHubPullRequestSource', () => {
       pullRequestEnd: vi.fn(),
       listReviews: async (r, n) => reviews[key(r, n)] ?? [],
       reviewThreads: async (r, n) => threads[key(r, n)] ?? [],
+      listCheckRuns: vi.fn(),
+      listCheckAnnotations: vi.fn(),
+      actionsJob: vi.fn(),
+      actionsJobLog: vi.fn(),
+      combinedStatus: vi.fn(),
     });
     const round = await source.round(
       settings('o/a'),

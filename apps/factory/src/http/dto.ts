@@ -16,6 +16,7 @@ export function toTaskDto(task: Task): TaskDto {
     prMergedAt: iso(t.prMergedAt),
     prClosedAt: iso(t.prClosedAt),
     prConflictBase: t.state === 'pr_ready' ? t.prConflictBase : null,
+    prChecksFailed: t.state === 'pr_ready' ? t.prChecksFailed : null,
   };
 }
 

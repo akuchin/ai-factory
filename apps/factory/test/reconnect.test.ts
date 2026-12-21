@@ -64,7 +64,7 @@ describe('DockerRunner detached exec', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fake-docker-'));
     writeFileSync(
       join(dir, 'docker'),
-      '#!/bin/sh\necho "$*" >> "$(dirname "$0")/log"\ncase "$*" in *"cat /work/run/exit"*) echo 7;; esac\nexit 0\n',
+      '#!/bin/sh\nprintf "%s" "$*" | tr "\\n" " " >> "$(dirname "$0")/log"\necho >> "$(dirname "$0")/log"\ncase "$*" in *"cat /work/run/exit"*) echo 7;; esac\nexit 0\n',
     );
     chmodSync(join(dir, 'docker'), 0o755);
     const runner = new DockerRunner(
@@ -83,8 +83,11 @@ describe('DockerRunner detached exec', () => {
     expect(log[0]).toMatch(/^exec --detach --workdir \/work --env KEY abc123 sh -c /);
     expect(log[0]).toContain('/work/run/stream.jsonl');
     expect(log[0]).toContain('mv /work/run/exit.tmp /work/run/exit');
-    expect(log[1]).toContain('tail -n +3 -F --pid=');
-    expect(log[2]).toContain('tail -n +3 /work/run/stream.jsonl');
+    expect(log[0]).toMatch(/\s+sh sh -c echo hi$/);
+    expect(log[1]).toContain('-F --pid=');
+    expect(log[1]).toMatch(/\s+sh 3$/);
+    expect(log[2]).not.toContain('-F');
+    expect(log[2]).toMatch(/stream\.jsonl\s+exit 0\s+sh 3$/);
     expect(log[3]).toBe('exec abc123 cat /work/run/exit');
   });
 });

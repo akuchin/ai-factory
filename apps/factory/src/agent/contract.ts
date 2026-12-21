@@ -202,7 +202,7 @@ export const ROLE_CONTRACTS: Record<StepRole, RoleContract> = {
     },
   },
   plan: {
-    outputs: ['result.json', 'plan.md', 'plan.json', 'replies.json', 'notes.md'],
+    outputs: ['result.json', 'plan.md', 'plan.json', 'questions.json', 'replies.json', 'notes.md'],
     read(out, { maxStories, withPaths, withSelection }) {
       if (!out['out/plan.md']) return { ok: false, error: 'The agent did not write out/plan.md.' };
       const parsed = parsePlan(out['out/plan.json'], maxStories, withSelection === 'spec' ? withPaths : null);

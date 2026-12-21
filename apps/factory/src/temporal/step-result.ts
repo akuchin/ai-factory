@@ -23,7 +23,7 @@ import type { Task } from '../domain/task';
 import { type MirrorRepo, originRef, tipIfMirrored } from '../git/mirror';
 import { checkMermaid } from '../pipeline/mermaid';
 import { errorMessage } from '../util';
-import { baseOf, type CheckResult, dec, type Deps, enc } from './deps';
+import { baseOf, type CheckResult, dec, type Deps } from './deps';
 
 const EVIDENCE_MAX = 20_000;
 
@@ -105,7 +105,7 @@ export async function persistResult(
   const oneStory = p.splitCheck && (result.plan?.stories.length ?? 0) <= 1;
   if (oneStory) emit('factory', { type: 'log', level: 'info', text: 'The plan has one story. The task stays a task.' });
   if (result.outcome === 'succeeded' && writesSpec(step.role) && specFile && !oneStory) {
-    const questionsFile = step.role === 'plan' ? enc.encode('[]') : result.outputs['out/questions.json'];
+    const questionsFile = result.outputs['out/questions.json'];
     saved = await saveSpecOutput(deps, {
       taskId: task.id,
       runId: p.runId,
@@ -169,10 +169,12 @@ async function saveTriage(
       triage.threads.find((x) => x.id === c.id) ?? { id: c.id, kind: 'code' as const, reason: missing, reply: null },
   );
   const { override } = await store.prRoundInfo(taskId, prRound);
-  const route = prRoute(
+  const failedChecks = (await store.prRoundCiFailures(taskId, prRound)) !== null;
+  const decided = prRoute(
     [...reviews, ...threads].map((x) => x.kind),
     override,
   );
+  const route: PrRoute = failedChecks && decided === 'reply' ? 'code' : decided;
   await store.saveTriage(taskId, prRound, runId, { reviews, threads }, route);
   const counts = TRIAGE_KINDS.map((k) => [k, [...reviews, ...threads].filter((x) => x.kind === k).length] as const)
     .filter(([, n]) => n > 0)
@@ -182,6 +184,7 @@ async function saveTriage(
     level: 'info',
     text:
       `Triage of PR round ${prRound}: ${counts.join(', ') || 'no remarks'}. Route: ${route}` +
+      `${route !== decided ? ' (the round has failed CI checks, so the route "reply" became "code")' : ''}` +
       `${override ? ` (the reviewer set "factory: ${override}")` : ''}.`,
   });
   return route;

@@ -95,6 +95,11 @@ repositories:
 | `maxConflictRounds` | An integer from 0 to 5 | `2` | The maximum number of conflict rounds before one push of a usual task. A story of an epic uses `epic.maxConflictRounds` for its sync and its merge. See [Sync with the base branch](#sync-with-the-base-branch). |
 | `prConflict` | `button`, `auto` | `button` | The conflict round of a PR that waits in `pr_ready`. `button`: a person clicks **Resolve conflicts**. `auto`: the factory starts the round when it sees the conflict. See [Sync with the base branch](#sync-with-the-base-branch). |
 | `prClosedDays` | An integer from 1 to 90 | `14` | After a close of the PR with no merge, the task waits this number of days for a reopen. |
+| `prChecks` | `off`, `button`, `auto` | `auto` | The CI checks of the PR. `off`: "PR ready" at once after a push, and the factory reads no CI result. `button`, `auto`: after each push the task waits in `pr_checks` for the checks. A failed check starts a CI round (`auto`) or waits for **Fix checks** (`button`). A "Request changes" round also gives the failed checks to the agent. See [PR checks and CI rounds](#pr-checks-and-ci-rounds). A task that started before this key existed keeps `off`. |
+| `maxCiRounds` | An integer from 0 to 10 | `2` | The maximum number of automatic CI rounds. CI rounds do not count against `maxPrRounds`. At the limit, the task goes to `pr_ready` with the failed-check mark, and **Fix checks** gives one more round. |
+| `prChecksIgnore` | A list of texts | `[]` | The exact names of the checks and the commit statuses that the factory ignores. |
+| `prChecksTimeoutMinutes` | An integer from 1 to 1440 | `60` | The time that a task waits in `pr_checks` for the end of the checks. Then it goes to `pr_ready` with a note that names the pending checks. |
+| `prChecksNoCheckMinutes` | An integer from 1 to 60 | `5` | After the push, the factory reads the checks once. A PR with no check goes to `pr_ready` at once, with a note. This is the time that the task waits when the poller later reports no check. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
 | `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
 | `epic` | An object | See [Epics](#epics) | The settings of an epic and its stories. See [Epics](#epics). |
@@ -124,7 +129,7 @@ With `withSelection: spec`, an agent of the role `code`, `review`, `qa`, or `tri
 
 ### Open questions
 
-The spec agent writes the open questions of each spec version to `/work/out/questions.json`: at most 10 questions. Each question has 2 to 5 options and one recommended option. The spec text follows the recommended options. The dashboard shows the questions above the spec in all modes.
+The plan agent of an epic writes its open questions in the same way, and the plan goes through the same flow with `epic.planApproval` in place of `specApproval`. The spec agent writes the open questions of each spec version to `/work/out/questions.json`: at most 10 questions. Each question has 2 to 5 options and one recommended option. The spec text follows the recommended options. The dashboard shows the questions above the spec in all modes.
 
 With `specApproval: questions`:
 
@@ -216,6 +221,32 @@ A PR that waits in `pr_ready` can get a conflict when other PRs merge. The task 
 - A story of an epic and the final PR of an epic have no such round.
 - A "Request changes" review of a PR with the conflict mark starts a PR round with the sync before the triage (see [PR rounds](#pr-rounds)), not a conflict round.
 
+### PR checks and CI rounds
+
+With `prChecks` not `off`, a task goes to `pr_checks` ("PR checks") after each push to its PR: the first PR, a PR round, a conflict round, a CI round, and the final PR of an epic. A story PR inside an epic does not wait. The label is `factory-pr-checks`.
+
+- The poller reads the check runs and the commit statuses of the head commit of each PR of the task. It does not count the checks in `prChecksIgnore` and the check runs of its own GitHub App. It tells the workflow `passed`, `failed` (with the names), `pending`, or `none`, only when the result changes. A failed read gives a warning and no result.
+- `passed`: the task goes to `pr_ready` with the note "The CI checks passed.".
+- `none`: the task goes to `pr_ready` when no check showed up for `prChecksNoCheckMinutes`. The note tells that the PR has no CI checks. Before the wait, the workflow reads the checks once (activity `hasNoPrChecks`): a PR with no check goes to `pr_ready` at once. A failed first read sends no result: the task waits in `pr_checks`.
+- No `passed` or `failed` result for `prChecksTimeoutMinutes`: the task goes to `pr_ready`. The note names the pending checks.
+- `failed` with `auto` and fewer than `maxCiRounds` CI rounds: a CI round starts at once.
+- `failed` with `button`, or at `maxCiRounds`: the task goes to `pr_ready` with a note that names the failed checks and with the failed-check mark. **Fix checks** (dashboard, `POST /api/tasks/:id/fix-checks`) starts one CI round, also at the limit. It works only for a task in `pr_ready` with the mark.
+- A "Request changes" review, a merge, and a close act as in `pr_ready`. A reopen goes to `pr_checks` again.
+- The mark clears when a CI round, a PR round, or a conflict round starts, and when the task leaves `pr_ready`.
+
+A CI round is a PR round with no review. It runs the route `code`: the code agent gets `/work/in/ci-failures.md` and no review threads, then review, QA, check, and push. If the failure text is empty or its read fails, no round starts: the task goes to `pr_ready` with the mark. For the final PR of an epic, a CI round is a fix story with the failure text.
+
+### CI failures in a PR round
+
+With `prChecks` not `off`, the start of a PR round reads the CI result of the head commit of each PR of the task (the lead PR and the PRs of the `with` repositories).
+
+- The factory counts a check run with the conclusion `failure`, `timed_out`, or `startup_failure`, and a commit status with the state `failure` or `error`. It does not count the checks in `prChecksIgnore` and the check runs of its own GitHub App.
+- For each failed check, the text has the name, the details URL, the title, the summary, the annotations (`path:line [level] message`), and, for a GitHub Actions job, the last lines of the log of the first failed step. The factory cuts each part and the full text to the sizes of `ciFailureContext` in `factory.yaml`, and writes a mark at each cut.
+- The factory saves the text with the PR round. The triage step and the code step get it as `/work/in/ci-failures.md`. The agent must fix the cause and must not turn off a check.
+- A round with failed checks never has the route `reply`: the route becomes `code`.
+- A read error of GitHub gives a warning in the log. The round still starts, with no CI text.
+- The factory reads this text when a "Request changes" round or a CI round starts.
+
 ### Triage of the PR review
 
 | Kind | Meaning | What happens |
@@ -241,11 +272,12 @@ A PR that waits in `pr_ready` can get a conflict when other PRs merge. The task 
 
 ### Epics
 
-An epic starts from the split run of a task with the label `factory` (`epic.autoSplit`). With `epic.autoSplit: false`, the repository has no epics. The step `plan` writes a plan of stories. A person always approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the target branch of the epic. See [Epics](DECISIONS.md#epics) in DECISIONS.md.
+An epic starts from the split run of a task with the label `factory` (`epic.autoSplit`). With `epic.autoSplit: false`, the repository has no epics. The step `plan` writes a plan of stories. `epic.planApproval` sets who approves the plan: `specApproval` does not apply to it. Then each story is a task on the epic branch `factory/epic-<issue>`, and one PR merges the epic branch into the target branch of the epic. See [Epics](DECISIONS.md#epics) in DECISIONS.md.
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `epic.maxParallelStories` | An integer from 1 to 10 | `3` | The maximum number of stories that run at the same time. Two stories with a common area never run at the same time. |
+| `epic.planApproval` | `manual`, `auto`, `questions` | `questions` | The approval of the plan of an epic, as `specApproval` for a spec. `manual`: a person approves each plan version. `auto`: the factory approves with no review. `questions`: the factory approves a plan with no open questions; a plan with open questions waits for an answer or for `questionTimeoutMinutes`. It applies also to a plan after **Replan**. A task that started before this setting has `manual`. The split run with one story has no plan approval. |
 | `epic.storySpecApproval` | `manual`, `auto`, `questions` | `auto` | The spec approval of each story. It replaces `specApproval` for the stories. |
 | `epic.maxConflictRounds` | An integer from 0 to 5 | `2` | The code runs that merge the epic branch into a story branch: a conflict of the sync before the merge and a conflict at the merge. The count is for the whole story. After the last one, the story fails. **Retry** gives one more round. A round with no new commit has no review and QA: the factory tries the merge again at once. |
 | `epic.storyPr` | `on_problem`, `always` | `on_problem` | `on_problem`: a story has no PR. The factory merges the story branch into the epic branch with one squash commit and does not push the story branch. Only a story with open blocking findings gets a PR to the epic branch and waits for a person. `always`: each story has a PR, and the factory merges it. |
@@ -408,6 +440,11 @@ maxPrRounds: 3                  # rounds after a "Request changes" review of the
 maxConflictRounds: 2            # code runs that resolve a conflict with the base branch before a push
 prConflict: button              # button: a person starts the conflict round of a waiting PR. auto: the factory.
 prClosedDays: 14                # a closed PR waits this number of days for a reopen
+prChecks: auto                  # off: no wait. button: wait, then **Fix checks**. auto: wait, then a CI round
+maxCiRounds: 2                  # CI rounds after a failed check
+prChecksIgnore: []              # names of checks and statuses to ignore
+prChecksTimeoutMinutes: 60      # the wait for the end of the checks of a PR
+prChecksNoCheckMinutes: 5       # the wait for the first check
 check:
   run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command
   maxMinutes: 40

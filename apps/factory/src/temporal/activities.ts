@@ -6,7 +6,7 @@ import { type EnvironmentCheckBranch, failEnvironmentCheck, runEnvironmentCheck 
 import { Context } from '@temporalio/activity';
 import { withHeartbeat } from './with-heartbeat';
 import { translateSpec } from './translate';
-import { savePrRoundSync, startPrRound } from './pr-review';
+import { hasNoPrChecks, savePrRoundSync, setPrChecksMark, startCiRound, startPrRound } from './pr-review';
 import { answerPrRound, finishConflictRound, openPullRequest } from './pull-request';
 import {
   acceptRecommended,
@@ -65,6 +65,9 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
       withHeartbeat(() => openPullRequest(deps, input)),
     finishConflictRound: (input: Parameters<typeof finishConflictRound>[1]) => finishConflictRound(deps, input),
     startPrRound: (input: Parameters<typeof startPrRound>[1]) => startPrRound(deps, input),
+    hasNoPrChecks: (input: Parameters<typeof hasNoPrChecks>[1]) => hasNoPrChecks(deps, input),
+    startCiRound: (input: Parameters<typeof startCiRound>[1]) => startCiRound(deps, input),
+    setPrChecksMark: (input: Parameters<typeof setPrChecksMark>[1]) => setPrChecksMark(deps, input),
     savePrRoundSync: (input: Parameters<typeof savePrRoundSync>[1]) => savePrRoundSync(deps, input),
     answerPrRound: (input: Parameters<typeof answerPrRound>[1]) => answerPrRound(deps, input),
     translateSpec: (input: Parameters<typeof translateSpec>[1]) => translateSpec(deps, input),

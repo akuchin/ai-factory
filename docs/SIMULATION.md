@@ -28,7 +28,7 @@ Each key has an index. The result at the index applies. When the list is shorter
 
 | Key | Results | Index | Default |
 |---|---|---|---|
-| `plan` | `task`, `epic` (3 stories), `bigplan` (5 stories) | attempt of the plan step − 1 | `task` |
+| `plan` | `task`, `epic` (3 stories), `bigplan` (5 stories), `questions` (3 stories and the questions of the spec outcome `questions`) | attempt of the plan step − 1 | `task` |
 | `spec` | `ok`, `questions`, `mermaid` (a diagram that is not correct), `fail` | attempt of the spec step − 1 | `ok` |
 | `code` | `ok`, `fail`, `blocked` (until the spec has R5 or you give an instruction), `needs_repos` (the agent asks for another repository) | attempt of the code step − 1 | `ok` |
 | `review` | `approve` (or `ok`), `changes` (a blocking finding) | round | `approve` |
@@ -36,8 +36,9 @@ Each key has an index. The result at the index applies. When the list is shorter
 | `check` | `ok`, `fail` (the pipeline must have a `check`) | round | `ok` |
 | `pr` | `none`, `prreview`, `prspec`, `prreply` | 0 | `none` |
 | `merge` | `clean`, `dirty` (the simulated PR has a conflict with its base branch while it is in `pr_ready`) | 0 | `clean` |
+| `ci` | `pass`, `fail`, `pending` (the simulated PR has a passed, a failed, or a pending check `build`) | 0 (the first head commit); after a CI round, `pass` unless the list has more than one item | `pass` |
 
-The keys `pr` and `merge` have an effect only when the task has no real PR, that is with `github.write: false` in `factory.yaml`. With a real PR, the factory reads the reviews and the merge state from GitHub.
+The keys `pr`, `merge`, and `ci` have an effect only when the task has no real PR, that is with `github.write: false` in `factory.yaml`. With a real PR, the factory reads the reviews and the merge state from GitHub.
 
 An error in the block (unknown key or result, empty list, duplicate key, a line with no `:`, a second block) fails the agent step with the line of the error.
 
@@ -57,8 +58,10 @@ The markers are short forms of the same lines. A marker is `sim:` and lowercase 
 | `sim:check` | `check: [fail, ok]` |
 | `sim:epic` | `plan: epic` |
 | `sim:bigplan` | `plan: bigplan` |
+| `sim:planquestions` | `plan: [questions, epic]` |
 | `sim:prreview`, `sim:prspec`, `sim:prreply` | `pr: prreview`, `pr: prspec`, `pr: prreply` |
 | `sim:conflict` | `merge: [dirty]` (the badge "Conflict with main", or with the epic branch for a story) |
+| `sim:cifail` | `ci: [fail]` (the simulated PR fails its first head commit, so the task runs a CI round and then has passed checks; a PR round gets the failed check `build` with a summary and the annotation `src/index.ts:12`, and the passed check `lint`) |
 
 The simulated epic plan writes the script of the epic, with no `plan` line, as a `sim` block in the body of each story.
 

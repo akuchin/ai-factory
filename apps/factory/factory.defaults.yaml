@@ -313,6 +313,16 @@ epicPlan:
   # The most stories that a plan of an epic can have.
   maxStories: 30
 
+ciFailureContext:
+  # The size limits of the failed CI checks that a "Request changes" round gives to the agent.
+  # The factory cuts a longer part and writes a mark at the cut.
+  summaryChars: 3000
+  annotations: 20
+  annotationChars: 500
+  logLines: 60
+  logChars: 6000
+  totalChars: 20000
+
 # The number of old versions of factory.yaml that the settings page keeps.
 settingsHistory: 20
 
@@ -442,6 +452,17 @@ pipeline:
   # The conflict round of a PR that waits in pr_ready. button: a person clicks "Resolve conflicts".
   # auto: the factory starts the round when it sees the conflict.
   prConflict: button
+  # The CI checks of the PR head commit. off: "PR ready" at once after a push, and the agent gets no CI result.
+  # button: the task waits in "PR checks" for the checks and a person clicks "Fix checks" after a failure.
+  # auto: the factory starts a CI round after a failure, up to maxCiRounds.
+  prChecks: auto
+  maxCiRounds: 2
+  # The exact names of the checks and of the commit statuses that the factory ignores.
+  prChecksIgnore: []
+  # Minutes that the task waits in "PR checks" for the end of the checks. Then it goes to "PR ready" with a note.
+  prChecksTimeoutMinutes: 60
+  # Minutes that the task waits when checks that were seen disappear. A PR with no check at the first read goes to "PR ready" at once.
+  prChecksNoCheckMinutes: 5
   # After a close with no merge, the task waits this number of days for a reopen.
   prClosedDays: 14
   # The project check after each successful code run. No "run": no check.
@@ -460,8 +481,12 @@ pipeline:
     plan: { model: strong, maxMinutes: 30, maxCostUsd: 3 }
   epic:
     maxParallelStories: 3
-    # The person approves the plan, so each story approves its spec automatically.
+    # The plan approval (planApproval) decides who approves the plan, so each story approves its spec automatically.
     storySpecApproval: auto
+    # The approval of the plan of an epic. manual: a person approves each plan version. auto: the factory approves
+    # with no review. questions: the factory approves a plan with no open questions; open questions wait for
+    # an answer or for questionTimeoutMinutes.
+    planApproval: questions
     # The code runs that resolve a conflict of a story with the epic branch: a conflict of the sync before
     # the merge and a conflict at the merge. The count is for the whole story.
     maxConflictRounds: 2
@@ -469,7 +494,7 @@ pipeline:
     storyPr: on_problem
     # true: a task with the task label first runs the plan step. More than one story: the task becomes an epic.
     autoSplit: true
-    # false: only the plan goes to the repository. The person approves the plan; the story specs stay on the task page.
+    # false: only the plan goes to the repository. The plan is approved; the story specs stay on the task page.
     commitStorySpecs: false
 
 # The highest values of the pipeline of each repository, after the merge of all layers. A higher value in any

@@ -9,6 +9,7 @@ import type { ApiTokenRepository } from '../db/api-tokens';
 import type { ProfileRepository } from '../db/profiles';
 import { type Config, configFilePath } from '../config';
 import type { ConfigHolder } from '../config-holder';
+import { readTemplate } from '../templates';
 import { errorMessage } from '../util';
 import { type User, NONE_USER, authMode, can, rolesFrom } from './access';
 import { badBody } from './bodies';
@@ -198,48 +199,7 @@ function registerLogin(app: FastifyInstance, targets: Targets, publicUrl: string
   });
 }
 
-const CALLBACK_PAGE = `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Login</title></head>
-<body>
-<p id="message">Logging in...</p>
-<script>
-(function () {
-  var message = document.getElementById('message');
-  var params = new URLSearchParams(location.hash.slice(1));
-  history.replaceState(null, '', location.pathname);
-  function fail(reason) {
-    message.textContent = reason + ' ';
-    var link = document.createElement('a');
-    link.href = '/';
-    link.textContent = 'Go to the login';
-    message.appendChild(link);
-  }
-  var idToken = params.get('id_token');
-  var state = params.get('state');
-  if (params.get('error') || !idToken || !state) {
-    fail('The login failed' + (params.get('error') ? ': ' + params.get('error') : '.'));
-    return;
-  }
-  fetch(location.pathname.replace('/callback/', '/token/'), {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ idToken: idToken, state: state }),
-  })
-    .then(function (res) {
-      return res.json().then(function (body) { return { ok: res.ok, body: body }; });
-    })
-    .then(function (r) {
-      if (r.ok) location.replace(r.body.returnTo);
-      else fail(r.body.error || 'The login failed.');
-    })
-    .catch(function () { fail('The login failed.'); });
-})();
-</script>
-</body>
-</html>
-`;
+const CALLBACK_PAGE = readTemplate('login-callback.html');
 
 function pickClaim(sources: unknown[], key: string): string | null {
   for (const source of sources) {

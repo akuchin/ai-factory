@@ -23,6 +23,7 @@ import {
   cancelSignal,
   prEventSignal,
   requestChangesSignal,
+  fixChecksSignal,
   resolveConflictSignal,
   retrySignal,
   stopSignal,
@@ -118,6 +119,9 @@ export function createRuntime(taskId: number) {
     lastReviewId: 0,
     prEvent: null as PrEvent | null,
     conflictRequest: null as 'person' | 'poller' | null,
+    checks: null as Extract<PrEvent, { kind: 'checks' }> | null,
+    ciRounds: 0,
+    fixChecksRequest: false,
   };
 
   setHandler(stopSignal, () => {
@@ -144,6 +148,10 @@ export function createRuntime(taskId: number) {
   });
   setHandler(prEventSignal, (e) => {
     if (!WAITED_PR_EVENTS[rt.current.state]?.includes(e.kind)) return;
+    if (e.kind === 'checks') {
+      rt.checks = e;
+      return;
+    }
     if (e.kind !== 'review') {
       rt.prEvent = e;
       return;
@@ -154,6 +162,9 @@ export function createRuntime(taskId: number) {
     if (fresh.length && (rt.prEvent === null || rt.prEvent.kind === 'review')) {
       rt.prEvent = { kind: 'review', reviewIds: [...new Set([...pending, ...fresh])] };
     }
+  });
+  setHandler(fixChecksSignal, () => {
+    if (rt.current.state === 'pr_ready') rt.fixChecksRequest = true;
   });
   setHandler(resolveConflictSignal, ({ source }) => {
     if (rt.current.state !== 'pr_ready') return;

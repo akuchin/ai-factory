@@ -27,6 +27,21 @@ export function fixStory(prRound: number, remarks: string[], merge: string): Epi
   };
 }
 
+export function ciFixStory(prRound: number, ciFailures: string, merge: string): EpicStory {
+  return {
+    key: fixStoryKey(prRound),
+    title: `Fix the CI checks of the final PR, round ${prRound}`,
+    body:
+      'The CI checks of the final PR of the epic failed. Change the code so that each failed check below passes. ' +
+      'Keep the behavior of the merged stories that the failures do not touch.\n\n' +
+      merge +
+      ciFailures,
+    acceptance: ['Each failed CI check passes.'],
+    dependsOn: [],
+    areas: [],
+  };
+}
+
 export function syncStory(n: number, defaultBranch: string, problem = ''): EpicStory {
   return {
     key: syncStoryKey(n),

@@ -65,6 +65,7 @@ interface CollectedInputs {
   check: PipelineCheck | null;
   prepare: AgentInput['prepare'];
   prReview: PrReviewInput | null;
+  ciFailures: string | null;
   prTests: PrTestCase[];
   epic: EpicContext | null;
   withSelection: WithSelection;
@@ -266,9 +267,26 @@ export async function collectInputs(
     (step.role === 'spec' && specModeOf(input) === 'pr_feedback');
   const prReview = wantsReview && prRound ? await store.prReviewInput(taskId, prRound) : null;
   const prTests = step.role === 'qa' && prRound ? prTestCases(await store.prReviewInput(taskId, prRound)) : [];
+  const ciFailures =
+    prReview && (step.role === 'triage' || step.role === 'code')
+      ? await store.prRoundCiFailures(taskId, prRound)
+      : null;
   const epic = step.role === 'triage' ? null : await epicContext(deps, run.task);
   const withSelection = stored ? resolvePipeline(stored).withSelection : 'all';
-  return { checkpoint, spec, comments, problem, specBase, check, prepare, prReview, prTests, epic, withSelection };
+  return {
+    checkpoint,
+    spec,
+    comments,
+    problem,
+    specBase,
+    check,
+    prepare,
+    prReview,
+    ciFailures,
+    prTests,
+    epic,
+    withSelection,
+  };
 }
 
 export function describeInput(parts: string[]): string {
@@ -285,6 +303,7 @@ export function inputParts(
     check: Pick<PipelineCheck, 'source' | 'sha'> | null;
     prepare: Pick<PipelineCheck, 'source' | 'sha'> | null;
     prReview?: { comments: unknown[] } | null;
+    ciFailures?: string | null;
     prTests?: unknown[];
     epic?: { stories: unknown[] } | null;
   },
@@ -300,6 +319,7 @@ export function inputParts(
     ...(input.instruction ? ['instruction of a person'] : []),
     ...(c.prReview ? [`PR review with ${c.prReview.comments.length} threads`] : []),
     ...(c.prTests?.length ? [`${c.prTests.length} tests of the PR review`] : []),
+    ...(c.ciFailures ? ['CI failures'] : []),
     ...(c.epic ? [`epic with ${c.epic.stories.length} stories`] : []),
     ...(c.check ? [`check (${scriptRef(c.check)})`] : []),
     ...(c.prepare ? [`prepare (${scriptRef(c.prepare)})`] : []),
@@ -326,6 +346,7 @@ export function buildAgentInput(
     check: c.check ? { script: c.check.script } : null,
     prepare: agentTraits(run.agent).usesWorkspaceInputs ? c.prepare : null,
     prReview: c.prReview,
+    ciFailures: c.ciFailures,
     prTests: c.prTests,
     epic: c.epic,
     ...(specModeOf(run.input) === 'split' ? { splitCheck: true } : {}),

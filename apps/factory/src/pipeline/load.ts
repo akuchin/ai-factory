@@ -144,6 +144,11 @@ export function toPipeline(
     prClosedDays: m.prClosedDays,
     maxConflictRounds: m.maxConflictRounds,
     prConflict: m.prConflict,
+    prChecks: m.prChecks,
+    maxCiRounds: m.maxCiRounds,
+    prChecksIgnore: m.prChecksIgnore,
+    prChecksTimeoutMinutes: m.prChecksTimeoutMinutes,
+    prChecksNoCheckMinutes: m.prChecksNoCheckMinutes,
     ...scripts,
     source,
   };

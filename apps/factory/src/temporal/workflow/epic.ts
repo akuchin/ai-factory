@@ -6,11 +6,17 @@ import {
   WorkflowIdReusePolicy,
 } from '@temporalio/workflow';
 import type { EpicSyncResult } from '../epic';
-import { type ApprovalUser, type EpicPlan, readyStories, type ResolvedPipeline } from '@ai-factory/shared';
+import {
+  type ApprovalUser,
+  type EpicPlan,
+  readyStories,
+  type ResolvedPipeline,
+  type SpecApprovalKind,
+} from '@ai-factory/shared';
 import { type EpicActionMessage, cancelSignal, epicActionSignal } from '../signals';
 import { errorText } from '../error-text';
 import type { SpecRun } from '../step-roles';
-import { followPr, nextPrRound } from './follow-pr';
+import { followPr, nextPrRound, startCiRound } from './follow-pr';
 import { act, gitAct } from './options';
 import {
   cancelled,
@@ -112,8 +118,8 @@ async function runStory(st: EpicState, key: string, note: string): Promise<'merg
   }
 }
 
-async function applyPlan(st: EpicState, version: number, user: ApprovalUser | null) {
-  const started = await guarded(st.w, 'epic', () => gitAct.startEpic({ taskId: st.taskId, version, user }));
+async function applyPlan(st: EpicState, version: number, user: ApprovalUser | null, by: SpecApprovalKind) {
+  const started = await guarded(st.w, 'epic', () => gitAct.startEpic({ taskId: st.taskId, version, user, by }));
   st.plan = started.plan;
   for (const s of started.stories) st.refs.set(s.key, s);
 }
@@ -150,13 +156,13 @@ async function applyAction(st: EpicState, a: EpicActionMessage | null): Promise<
     startedKeys.add(ref.key);
     await launch(st, ref.key);
   } else if (a?.action === 'replan') {
-    const { version, user } = await specStage(w, {
+    const { version, user, by } = await specStage(w, {
       pipeline: st.planPipeline,
       mode: 'replan',
       step: st.pipeline.plan,
       instruction: a.instruction || null,
     });
-    await applyPlan(st, version, user);
+    await applyPlan(st, version, user, by);
     for (const key of [...blocked.keys()]) if (key !== 'sync' && !refs.has(key)) blocked.delete(key);
     st.lastNote = '';
   }
@@ -300,9 +306,13 @@ async function finalSync(st: EpicState): Promise<void> {
 async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
   const { w, taskId, pipeline } = st;
   const { rt } = w;
+  let waiting = false;
   for (;;) {
-    const pr = await guarded(w, 'pr', () => gitAct.openEpicPr({ taskId, prRound: rt.prRound }));
-    const next = await followPr(w, pipeline, pr.note, pr.ended ? { kind: pr.ended } : null, true);
+    const pr = waiting
+      ? { note: '', ended: undefined }
+      : await guarded(w, 'pr', () => gitAct.openEpicPr({ taskId, prRound: rt.prRound }));
+    const next = await followPr(w, pipeline, pr.note, pr.ended ? { kind: pr.ended } : null, true, waiting);
+    waiting = false;
     if ('end' in next) {
       if (next.end === 'merged') {
         await guarded(w, 'pr', () => act.cleanupEpic({ taskId }));
@@ -314,15 +324,27 @@ async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
       await finalSync(st);
       continue;
     }
-    await nextPrRound(w, pipeline, next.reviewIds);
+    const ci = 'ci' in next;
+    if ('ci' in next) {
+      if (!(await startCiRound(w, next.ci.names))) {
+        waiting = true;
+        continue;
+      }
+    } else {
+      await nextPrRound(w, pipeline, next.reviewIds);
+      const reviewIds = next.reviewIds;
+      const round = rt.prRound;
+      await guarded(w, 'pr', () => act.startPrRound({ taskId, prRound: round, reviewIds }));
+    }
     const prRound = rt.prRound;
-    const reviewIds = next.reviewIds;
-    await guarded(w, 'pr', () => act.startPrRound({ taskId, prRound, reviewIds }));
     const sync = await runEpicSync(st);
     const problem = SYNC_PROBLEMS.includes(sync.result) ? syncProblemText(sync) : null;
-    const fix = await guarded(w, 'pr', () => act.createFixStory({ taskId, prRound, conflict: problem }));
+    const fix = await guarded(w, 'pr', () =>
+      act.createFixStory({ taskId, prRound, conflict: problem, ...(ci ? { ci } : {}) }),
+    );
     st.refs.set(fix.key, fix);
-    await runStory(st, fix.key, `PR round ${prRound}: the story ${fix.key} fixes the review of the final PR.`);
+    const what = ci ? 'the CI checks' : 'the review';
+    await runStory(st, fix.key, `PR round ${prRound}: the story ${fix.key} fixes ${what} of the final PR.`);
   }
 }
 
@@ -336,7 +358,7 @@ export async function runEpic(
     w,
     taskId,
     pipeline,
-    planPipeline: { ...pipeline, specApproval: 'manual' },
+    planPipeline: { ...pipeline, specApproval: pipeline.epic.planApproval },
     refs: new Map(),
     running: new Set(),
     finished: [],
@@ -356,7 +378,7 @@ export async function runEpic(
 
   try {
     const firstPlan = await specStage(w, { pipeline: st.planPipeline, mode: 'new', step: pipeline.plan, first });
-    await applyPlan(st, firstPlan.version, firstPlan.user);
+    await applyPlan(st, firstPlan.version, firstPlan.user, firstPlan.by);
     await runStories(st);
     return await runFinalPr(st);
   } catch (err) {

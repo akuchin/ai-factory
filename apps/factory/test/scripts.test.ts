@@ -5,10 +5,27 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { agentInputs, inputBundle } from '../src/agent/inputs';
+import { loadScript, renderTemplate } from '../src/scripts';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 
 const dir = fileURLToPath(new URL('../scripts/', import.meta.url));
 const files = ['setup.sh', 'prepare-run.sh', 'finish.sh', 'lib.sh'];
+const templates: Record<string, Record<string, string | number>> = {
+  'install-tools.sh': {
+    TOOLS_DIR: '/opt/mise',
+    TOOLS_OUT: '/out',
+    TOOLS_PROJECT: '/tmp/factory-tools',
+    AGENT_UID: 1000,
+  },
+  'lock-tools.sh': { TOOLS_PROJECT: '/tmp/factory-tools' },
+  'run-detached.sh': { RUN_DIR: '/work/run' },
+  'follow-stream.sh': { RUN_DIR: '/work/run' },
+  'read-stream.sh': { RUN_DIR: '/work/run' },
+  'probe-run.sh': { RUN_DIR: '/work/run' },
+  'install-secrets.sh': {},
+  'start-agent.sh': {},
+  'run-check.sh': {},
+};
 const hasShellcheck = spawnSync('shellcheck', ['--version']).status === 0;
 
 describe.skipIf(!hasShellcheck)('shellcheck of the container scripts', () => {
@@ -16,6 +33,61 @@ describe.skipIf(!hasShellcheck)('shellcheck of the container scripts', () => {
     const r = spawnSync('shellcheck', ['--shell=sh', '--external-sources', ...files], { cwd: dir, encoding: 'utf8' });
     expect(r.stdout + r.stderr).toBe('');
     expect(r.status).toBe(0);
+  });
+
+  it('reports no finding in the rendered templates', () => {
+    const out = mkdtempSync(join(tmpdir(), 'factory-scripts-'));
+    for (const [name, vars] of Object.entries(templates)) writeFileSync(join(out, name), loadScript(name, vars));
+    const r = spawnSync('shellcheck', ['--shell=sh', ...Object.keys(templates)], { cwd: out, encoding: 'utf8' });
+    expect(r.stdout + r.stderr).toBe('');
+    expect(r.status).toBe(0);
+  });
+});
+
+describe('the script templates', () => {
+  it('puts each value in place of its placeholder', () => {
+    expect(renderTemplate('t', 'cd {{DIR}} && ls {{DIR}}/{{N}}', { DIR: '/a', N: 2 })).toBe('cd /a && ls /a/2');
+  });
+
+  it('keeps the shell expansions', () => {
+    expect(renderTemplate('t', `echo \${A} $B {x}`, {})).toBe(`echo \${A} $B {x}`);
+  });
+
+  it('fails for a placeholder with no value and for a value with no placeholder', () => {
+    expect(() => renderTemplate('t', '{{A}}', {})).toThrow('has no value for {{A}}');
+    expect(() => renderTemplate('t', 'x', { A: 1 })).toThrow('does not use A');
+  });
+
+  it('has a value for each placeholder of each template', () => {
+    for (const [name, vars] of Object.entries(templates)) expect(loadScript(name, vars)).not.toMatch(/\{\{/);
+  });
+
+  it('runs the detached command and writes its output and exit code', () => {
+    const run = mkdtempSync(join(tmpdir(), 'factory-run-'));
+    const script = loadScript('run-detached.sh', { RUN_DIR: run });
+    const r = spawnSync('sh', [
+      '-c',
+      script,
+      'sh',
+      'sh',
+      '-c',
+      `printf '%s\\n' "$1"; echo err >&2; exit 3`,
+      'x',
+      `a b'c`,
+    ]);
+    expect(r.status).toBe(0);
+    expect(readFileSync(join(run, 'stream.jsonl'), 'utf8')).toBe(`a b'c\n`);
+    expect(readFileSync(join(run, 'stderr.log'), 'utf8')).toBe('err\n');
+    expect(readFileSync(join(run, 'exit'), 'utf8').trim()).toBe('3');
+    expect(readFileSync(join(run, 'pid'), 'utf8').trim()).toMatch(/^\d+$/);
+  });
+
+  it('reads the stream from a line and exits with 0 when there is no stream', () => {
+    const run = mkdtempSync(join(tmpdir(), 'factory-run-'));
+    const script = loadScript('read-stream.sh', { RUN_DIR: run });
+    expect(spawnSync('sh', ['-c', script, 'sh', '2'], { encoding: 'utf8' }).status).toBe(0);
+    writeFileSync(join(run, 'stream.jsonl'), 'a\nb\nc\n');
+    expect(spawnSync('sh', ['-c', script, 'sh', '2'], { encoding: 'utf8' }).stdout).toBe('b\nc\n');
   });
 });
 

@@ -28,7 +28,7 @@ The review languages come from `translation` in `factory.yaml`. See [Review lang
 
 Add the label `factory` to the issue. The plan agent decides: one story gives a usual task, more stories give an epic. An epic does this:
 
-1. The plan agent splits the issue into stories. You review the plan on the epic page, as a spec. **Approve** starts the epic.
+1. The plan agent splits the issue into stories. You review the plan on the epic page, as a spec: the page shows the open questions of the plan agent and the answer form. **Approve** starts the epic. With `epic.planApproval: questions` (the default), a plan with no open questions starts with no review, and a plan with open questions waits for your answers or for the timeout. With `auto`, no plan waits.
 2. The factory creates the branch `<branchPrefix>/epic-<issue>` (`factory/epic-<issue>` by default). Each story is a task with its own spec, code, review, and QA. The stories start when their dependencies are merged. The specs of the stories are approved automatically (`epic.storySpecApproval`).
 3. The factory merges each story into the epic branch.
    A story gets no PR of its own: GitHub shows only the epic branch and the final PR. A story with open blocking findings gets a PR to the epic branch and waits for you (`epic.storyPr`).
@@ -58,6 +58,19 @@ If the code agent finds a blocking problem in the spec, the task waits in **Need
 ## The check of the base branch
 
 Before the first code run, the factory runs the check on the base commit with no agent (setting `baselineCheck`, see [Baseline check](PIPELINE.md#baseline-check)). If it fails, the task stops in **Failed** at the step `baseline`, and the agent does not start. The error names the base branch and shows the findings and the last log lines: the cause is the base branch, not the agent. Fix the base branch, then click **Retry**: the factory runs the check again and starts the code run when it passes. **Cancel** ends the task. Other tasks on the same base commit use the stored result and run no check.
+
+## Failed checks in a PR round
+
+With `prChecks` not `off` (the default is `auto`), a **Request changes** review on a PR also gives the failed CI checks of the PR head commit to the agent. You do not copy the CI errors into the review. The agent gets the review, and the failed checks with their errors, files, and lines, and it must fix the cause. A round with a failed check always runs the code agent, also when the review asks for no code change. See [CI failures in a PR round](PIPELINE.md#ci-failures-in-a-pr-round).
+
+## PR checks and CI rounds
+
+With `prChecks` not `off`, a task shows "PR checks" after each push and waits for the CI checks of the PR. It shows "PR ready" only when the checks passed, when the PR has no checks at the first read (it then goes to "PR ready" at once), or when the wait is over (the note names the pending checks).
+
+- A failed check starts a **CI round** with `prChecks: auto`: the code agent gets the CI errors, and the task waits for the checks again. A limit (`maxCiRounds`) stops the loop.
+- With `prChecks: button`, or at the limit, the task shows "PR ready" with the badge "Failed checks: …". The button **Fix checks** starts one CI round.
+- The list "PR reviews" on the task page shows a CI round with the label "CI round" and the failed checks. CI rounds do not count against `maxPrRounds`.
+- See [PR checks and CI rounds](PIPELINE.md#pr-checks-and-ci-rounds).
 
 ## The task branch
 

@@ -50,3 +50,39 @@ describe('the check of the agent commits after the import', () => {
     expect((await run(['wip'], null)).findings).toEqual([]);
   });
 });
+
+describe('the questions of the plan step', () => {
+  it('saves out/questions.json of the plan run', async () => {
+    const saveSpec = vi.fn(async () => 1);
+    const deps = {
+      store: { saveSpec, applyReplies: vi.fn(async () => {}), addComment: vi.fn(async () => {}) },
+    } as unknown as Deps;
+    const questions = [{ id: 'q1', question: 'Which?', options: ['a', 'b'], recommended: 0 }];
+    const enc = new TextEncoder();
+    const result = {
+      outcome: 'succeeded',
+      findings: [],
+      outputs: {
+        'out/plan.md': enc.encode('## Summary\n\nx'),
+        'out/questions.json': enc.encode(JSON.stringify(questions)),
+      },
+      plan: { stories: [] },
+    } as never as AgentResult;
+    await persistResult(deps, {
+      task: taskRow({}),
+      repo: { repo: 'o/a', with: [] } as unknown as RepoConfig,
+      step: { role: 'plan' } as never,
+      runId: 'r',
+      result,
+      checkResult: null,
+      baseSha: null,
+      emit: vi.fn(),
+    });
+    expect(saveSpec).toHaveBeenCalledWith(
+      expect.anything(),
+      'r',
+      expect.anything(),
+      expect.objectContaining({ questions }),
+    );
+  });
+});

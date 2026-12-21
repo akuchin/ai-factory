@@ -3,6 +3,7 @@ import { withPrefix } from '../domain/commit-message';
 import {
   type ApprovalUser,
   issueLabel,
+  type SpecApprovalKind,
   type EpicPlan,
   type Finding,
   type PipelineCheck,
@@ -17,7 +18,7 @@ import { closesLine, type PrIssue } from '../github/pr';
 import { branchOf, epicBranchFor } from '../domain/branches';
 import { prTitle, type Task } from '../domain/task';
 import { SIMULATED_SHA } from '../domain/simulation';
-import { fixStory, fixStoryKey, isFollowUpStory, mergeDefaultText, syncStory } from '../domain/story';
+import { ciFixStory, fixStory, fixStoryKey, isFollowUpStory, mergeDefaultText, syncStory } from '../domain/story';
 import type { GitMirror } from '../git/git-mirror';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../github/github';
@@ -84,7 +85,7 @@ async function keptBranchOf(mirror: GitMirror, settings: RepoSettings, task: Pic
 
 export async function startEpic(
   allDeps: Deps,
-  input: { taskId: number; version: number; user?: ApprovalUser | null },
+  input: { taskId: number; version: number; user?: ApprovalUser | null; by?: SpecApprovalKind },
 ): Promise<{ plan: EpicPlan; stories: EpicStoryRef[] }> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
@@ -99,7 +100,7 @@ export async function startEpic(
   const { pipeline } = await store.getTaskExtra(task.id);
   const path = taskSpecPath(config, task, pipeline, 'epic');
   if (!usesRepository(deps, task)) {
-    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, 'person', input.user ?? null);
+    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, input.by ?? 'person', input.user ?? null);
   } else {
     if (!codeHost.write) {
       throw ApplicationFailure.nonRetryable(
@@ -127,7 +128,7 @@ export async function startEpic(
             author: taskSettings(deps, task).gitAuthor,
           });
         await store.setTaskBranch(task.id, branch, head);
-        await store.setApprovedSpec(task.id, input.version, path, head, 'person', input.user ?? null);
+        await store.setApprovedSpec(task.id, input.version, path, head, input.by ?? 'person', input.user ?? null);
       } else {
         await store.setTaskRepoBranch(task.id, t.key, branch, head);
       }
@@ -514,7 +515,7 @@ export async function openEpicPr(
 
 export async function createFixStory(
   deps: Deps,
-  input: { taskId: number; prRound: number; conflict?: string | null },
+  input: { taskId: number; prRound: number; conflict?: string | null; ci?: boolean },
 ): Promise<EpicStoryRef> {
   const { store, mirror } = deps;
   const task = await requireTask(store, input.taskId);
@@ -530,7 +531,9 @@ export async function createFixStory(
         `- ${c.path ?? 'the PR'}${c.line ? `:${c.line}` : ''} (${c.author}): ${c.body.replace(/\s+/g, ' ').trim()}`,
     ),
   ];
-  const story = fixStory(input.prRound, remarks, merge);
+  const ciFailures = input.ci ? await store.prRoundCiFailures(task.id, input.prRound) : null;
+  const story =
+    ciFailures === null ? fixStory(input.prRound, remarks, merge) : ciFixStory(input.prRound, ciFailures, merge);
   const [ref] = await store.upsertStories(task.id, [story], {
     baseBranch: epicBranchFor(task),
     workflowId: (key) => storyWorkflowId(task.workflowId, key),

@@ -1,4 +1,4 @@
-import type { RepoCheck } from '@ai-factory/shared';
+import { type PrChecksMode, type RepoCheck, resolvePipeline } from '@ai-factory/shared';
 import { type AuthorsMode, type Config, pipelineLayers } from './config';
 import { envNotSetMessage } from './env';
 import { startReloadTimer } from './reload-timer';
@@ -6,9 +6,10 @@ import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
 import type { GitHubAuth } from './github/auth';
 import type { CodeHost, Probe } from './github/code-host';
+import type { CiPermission } from './github/github';
 import type { JiraSettings } from './jira/settings';
 import type { Tracker } from './tracker/tracker';
-import { repoMcpServers, tryBuildPipeline } from './pipeline/load';
+import { mergePipeline, repoMcpServers, tryBuildPipeline } from './pipeline/load';
 import { grantedSecrets, repoSecrets, secretSourceProblem } from './secrets';
 import { errorMessage, httpStatus, log } from './util';
 
@@ -111,11 +112,12 @@ export async function checkRepository(
   processEnv: NodeJS.ProcessEnv = process.env,
 ): Promise<RepoCheck[]> {
   const { tracker, codeHost, agentNames, diagnose = diagnoseRepository } = deps;
+  const built: { prChecks: PrChecksMode | null } = { prChecks: null };
   const checks = await diagnose(
     { tracker, codeHost },
     r,
     async (text, read) => {
-      const built = await tryBuildPipeline(text, {
+      const tried = await tryBuildPipeline(text, {
         layers: pipelineLayers(config, r),
         limits: r.pipelineLimits,
         agents: agentNames,
@@ -124,13 +126,63 @@ export async function checkRepository(
         grantedSecrets: grantedSecrets(config, r),
         mcpServers: repoMcpServers(config.mcpServers, r.mcp),
       });
-      return built.ok ? null : built.error;
+      if (tried.ok) built.prChecks = resolvePipeline(tried.pipeline).prChecks;
+      return tried.ok ? null : tried.error;
     },
     r.with,
     onVisibility,
   );
+  const prChecks = built.prChecks ?? layerPrChecks(config, r);
+  const ci = prChecks !== 'off' && checks[0]?.status === 'ok' ? [await checkCiRead(codeHost, r)] : [];
   const secrets = checkSecrets(config, r, processEnv);
-  return secrets ? [...checks, secrets] : checks;
+  return ci.length || secrets ? [...checks, ...ci, ...(secrets ? [secrets] : [])] : checks;
+}
+
+function layerPrChecks(config: Config, r: Config['repositories'][number]): PrChecksMode {
+  try {
+    return mergePipeline(pipelineLayers(config, r)).prChecks;
+  } catch {
+    return 'off';
+  }
+}
+
+const CI_PERMISSIONS: Record<CiPermission, string> = {
+  checks: 'Checks: Read',
+  actions: 'Actions: Read',
+  statuses: 'Commit statuses: Read',
+};
+
+async function checkCiRead(github: CodeHost, r: RepoTarget): Promise<RepoCheck> {
+  const check: RepoCheck = {
+    id: 'ci_read',
+    title: 'Read access to the CI checks',
+    status: 'ok',
+    detail: 'The checks, the Actions logs, and the commit statuses can be read.',
+  };
+  let missing: CiPermission[];
+  if (r.auth.kind === 'app') {
+    const inst = await github.probeInstallation(r.repo, r.auth);
+    if (!inst.ok) {
+      check.status = 'unknown';
+      check.detail = inst.message;
+      return check;
+    }
+    const granted = (key: string) => ['read', 'write'].includes(inst.value.permissions[key] ?? '');
+    missing = (Object.keys(CI_PERMISSIONS) as CiPermission[]).filter((p) => !granted(p));
+  } else {
+    const probe = await github.probeCiRead(r);
+    if (!probe.ok) {
+      check.status = 'fail';
+      check.detail = `Cannot read the CI checks: ${probe.message}`;
+      return check;
+    }
+    missing = probe.value.forbidden;
+  }
+  if (missing.length) {
+    check.status = 'fail';
+    check.detail = `The ${r.auth.kind === 'app' ? 'App' : 'token'} needs the permissions ${missing.map((p) => `**${CI_PERMISSIONS[p]}**`).join(', ')}.`;
+  }
+  return check;
 }
 
 type RepoRef = { repo: string; auth: GitHubAuth; branch?: string | null };

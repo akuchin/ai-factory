@@ -4,7 +4,7 @@ import {
   WorkflowNotFoundError,
   type Client,
 } from '@temporalio/client';
-import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
+import { resolvePipeline, TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import { branchLabelPrefix, type Config } from './config';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
@@ -46,6 +46,7 @@ export class Poller {
   private readonly branchRefused = new Set<string>();
   private readonly cancelSignaled = new Set<number>();
   private readonly conflictSignaled = new Set<number>();
+  private readonly checksSent = new Map<number, string>();
 
   constructor(
     private readonly holder: ConfigHolder,
@@ -293,10 +294,13 @@ export class Poller {
 
   private async followPrs(repo: Config['repositories'][number]): Promise<void> {
     for (const pr of await this.store.listFollowedPrs(repo.repo)) {
+      if (pr.state !== 'pr_checks') this.checksSent.delete(pr.taskId);
       try {
         const found = await this.prEvent(repo, pr);
         if (!found) continue;
         await this.deliver(pr, found.event);
+        if (found.checksKey) this.checksSent.set(pr.taskId, found.checksKey);
+        else this.checksSent.delete(pr.taskId);
         if (found.end)
           await this.store.setPrEnd(pr.taskId, { mergedAt: found.end.mergedAt, closedAt: found.end.closedAt });
         if (found.event.kind !== 'review')
@@ -319,7 +323,8 @@ export class Poller {
     if (!watched) return null;
     const { end } = watched;
     if (end.mergedAt) return { event: { kind: 'merged' }, end };
-    if (!end.open) return pr.state === 'pr_ready' ? { event: { kind: 'closed' }, end } : null;
+    if (!end.open)
+      return pr.state === 'pr_ready' || pr.state === 'pr_checks' ? { event: { kind: 'closed' }, end } : null;
     if (pr.state === 'pr_closed') return { event: { kind: 'reopened' }, end: { mergedAt: null, closedAt: null } };
     if (pr.state === 'pr_ready') await this.requestConflictRound(pr, await this.markConflict(pr, end));
     const reviewIds = this.newReviews(pr, lead, pr.prNumber, await watched.reviews());
@@ -329,7 +334,32 @@ export class Poller {
         ...this.newReviews(pr, settings, other.number, await this.pullRequests.reviews(settings, other.number)),
       );
     }
-    return reviewIds.length ? { event: { kind: 'review', reviewIds } } : null;
+    if (reviewIds.length) return { event: { kind: 'review', reviewIds } };
+    return pr.state === 'pr_checks' ? this.checksEvent(repo, pr) : null;
+  }
+
+  private async checksEvent(repo: Config['repositories'][number], pr: FollowedPr): Promise<FoundPrEvent | null> {
+    const lead = leadSettings(repo, pr.prRepo);
+    try {
+      const task = await this.store.getTask(pr.taskId);
+      if (!task) return null;
+      const others = pr.otherPrs.map((o) => ({ repo: leadSettings(repo, o.repo), number: o.number }));
+      const stored = (await this.store.getTaskExtra(pr.taskId)).pipeline;
+      const ignore = stored ? resolvePipeline(stored).prChecksIgnore : [];
+      const checks = await this.pullRequests.checks(lead, task, others, ignore);
+      const key = `${pr.prRound}|${checks.headSha}|${checks.result}|${checks.names.join(',')}`;
+      if (this.checksSent.get(pr.taskId) === key) return null;
+      return {
+        event: { kind: 'checks', headSha: checks.headSha, result: checks.result, names: checks.names },
+        checksKey: key,
+      };
+    } catch (err) {
+      log(
+        'poller',
+        `${lead.repo}: PR #${pr.prNumber ?? 'simulated'} of task ${pr.taskId}: warning: cannot read the CI checks: ${errorMessage(err)}`,
+      );
+      return null;
+    }
   }
 
   private newReviews(pr: FollowedPr, settings: RepoSettings, number: number | null, reviews: PrReview[]): number[] {
@@ -387,6 +417,7 @@ export class Poller {
     } catch (err) {
       if (!(err instanceof WorkflowNotFoundError)) throw err;
     }
+    if (event.kind === 'checks') return;
     if (event.kind === 'review') {
       if (this.noWorkflow.has(pr.taskId)) return;
       this.noWorkflow.add(pr.taskId);
@@ -406,7 +437,7 @@ export class Poller {
   }
 }
 
-type FoundPrEvent = { event: PrEvent; end?: { mergedAt: Date | null; closedAt: Date | null } };
+type FoundPrEvent = { event: PrEvent; end?: { mergedAt: Date | null; closedAt: Date | null }; checksKey?: string };
 
 type MergeState = Pick<PullRequestEnd, 'mergeable' | 'mergeableState' | 'baseRef'>;
 
@@ -416,7 +447,7 @@ export function nextConflictBase(current: string | null, merge: MergeState): str
   return null;
 }
 
-const NO_WORKFLOW_STATE: Record<Exclude<PrEvent['kind'], 'review'>, [TaskState, string]> = {
+const NO_WORKFLOW_STATE: Record<Exclude<PrEvent['kind'], 'review' | 'checks'>, [TaskState, string]> = {
   merged: ['merged', 'The PR is merged.'],
   closed: ['pr_closed', 'The PR is closed with no merge.'],
   reopened: ['pr_ready', 'The PR is open again.'],
