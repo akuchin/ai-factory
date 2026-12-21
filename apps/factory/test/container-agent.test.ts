@@ -3,9 +3,8 @@ import { ClaudeCodeAgent } from '../src/agent/claude-code';
 import { ZERO_USAGE } from '@ai-factory/shared';
 import type { ContainerAgentSettings } from '../src/agent/container-agent';
 import { FindingsFile } from '../src/agent/contract';
-import { issueMarkdown, secretsInstallScript, secretsRemoveScript } from '../src/agent/inputs';
+import { installSecretsCommand, issueMarkdown, removeSecretsCommand, startAgentCommand } from '../src/agent/inputs';
 import { AgentRunSession, makeLog } from '../src/agent/run-session';
-import { shQuote } from '../src/agent/shell';
 import { type AgentContext, type RepositoryInput, failedResult } from '../src/agent/types';
 import { AbortError } from '../src/util';
 import { CopilotCliAgent } from '../src/agent/copilot-cli';
@@ -67,23 +66,19 @@ describe('the settings of a container agent', () => {
   });
 });
 
-describe('shQuote and the secret scripts', () => {
-  it('quotes a text', () => {
-    expect(shQuote('abc')).toBe(`'abc'`);
-    expect(shQuote('')).toBe(`''`);
-    expect(shQuote(`a'b`)).toBe(`'a'\\''b'`);
+describe('the secret and agent commands', () => {
+  it('gives each path as one argument of the script', () => {
+    const install = installSecretsCommand(['a/b.env', `a b'c`]);
+    expect(install.slice(0, 2)).toEqual(['sh', '-c']);
+    expect(install[2]).toContain('install -D -m 600 "/work/in/secrets/$i" "$p"');
+    expect(install.slice(3)).toEqual(['sh', 'a/b.env', `a b'c`]);
+    expect(removeSecretsCommand(['a/b.env', `a b'c`])).toEqual(['rm', '-f', '--', 'a/b.env', `a b'c`]);
   });
 
-  it('keeps the old scripts for the paths that the config permits', () => {
-    expect(secretsInstallScript(['a/b.env', 'c'])).toBe(
-      `set -eu\ninstall -D -m 600 /work/in/secrets/0 'a/b.env'\ninstall -D -m 600 /work/in/secrets/1 'c'\nrm -rf /work/in/secrets\n`,
-    );
-    expect(secretsRemoveScript(['a/b.env', 'c'])).toBe(`rm -f 'a/b.env' 'c'\n`);
-  });
-
-  it('gives a path with a quote or a space as one argument', () => {
-    expect(secretsInstallScript([`a b'c`])).toContain(`'a b'\\''c'\n`);
-    expect(secretsRemoveScript([`a b'c`])).toBe(`rm -f 'a b'\\''c'\n`);
+  it('starts the agent command with the prompt on stdin', () => {
+    const cmd = startAgentCommand(['claude', '-p', `it's`]);
+    expect(cmd[2]).toContain('exec "$@" < /work/in/prompt.md');
+    expect(cmd.slice(3)).toEqual(['sh', 'claude', '-p', `it's`]);
   });
 });
 
