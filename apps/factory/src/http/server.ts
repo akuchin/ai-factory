@@ -33,6 +33,8 @@ import { register as registerEpic } from './routes/epic';
 import { register as registerReports } from './routes/reports';
 import { register as registerRunners } from './routes/runners';
 import { register as registerRuns } from './routes/runs';
+import { register as registerEnvironmentCheck } from './routes/environment-check';
+import type { CodeHost } from '../github/code-host';
 import { register as registerSpec } from './routes/spec';
 import { register as registerTasks } from './routes/tasks';
 import type { Translator } from '../translation/types';
@@ -50,6 +52,7 @@ interface ServerDeps {
   settings: SettingsService;
   editor?: RepositoryEditor;
   bootstrap?: RepositoryBootstrap;
+  codeHost?: CodeHost;
   env?: NodeJS.ProcessEnv;
   runner?: Pick<Runner, 'lockTools'>;
   runLogs?: RunLogStore;
@@ -147,6 +150,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   if (deps.bootstrap) {
     registerBootstrap(app, { holder, settings: deps.settings, bootstrap: deps.bootstrap, requestUser });
   }
+
+  if (deps.codeHost) registerEnvironmentCheck(app, { holder, store, temporal, codeHost: deps.codeHost, requestUser });
 
   if (existsSync(startConfig.dashboardDir)) {
     await app.register(fastifyStatic, { root: startConfig.dashboardDir, wildcard: false });

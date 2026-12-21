@@ -3,5 +3,6 @@
  * Rule for that code: no files, no network, no clock. All work with the outside world is in activities.
  * Temporal runs it again from the history after a restart, so it must be deterministic.
  */
+export { environmentCheckWorkflow } from './workflow/environment-check';
 export { epicWorkflow } from './workflow/epic';
 export { type TaskWorkflowInput, taskWorkflow } from './workflow/task';

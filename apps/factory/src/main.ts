@@ -115,6 +115,7 @@ function startHttp(o: {
       env: process.env,
     }),
     bootstrap,
+    codeHost: o.codeHost,
     runner: o.runner,
     env: process.env,
   });

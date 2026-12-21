@@ -121,6 +121,7 @@ Decision: the split run of a task can make an epic. A plan step writes a plan of
 ### Project configuration
 
 - Each target repository has an `.ai-factory/` folder with the pipeline, the check, and the prepare script. The factory reads it only from the default branch. Reason: a PR cannot change the commands that run on the runners.
+- An admin can run the prepare script and the check of the bootstrap branch before the merge, with no agent. The run gets no project secrets. Reason: a person with push access can change the bootstrap branch, and the branch is not protected.
 - The image and the secrets of a project are not in `.ai-factory/`. The owner of the factory selects an environment template for each repository in `factory.yaml`. Reason: the owner controls what runs and which secrets it gets.
 
 ### Repository transfer
@@ -305,7 +306,7 @@ These questions are open.
 
 ### Test of a configuration change
 
-- The rule "read `.ai-factory/` only from the default branch" blocks a test before the merge. How can a person test a changed `.ai-factory/` before the merge?
+- The rule "read `.ai-factory/` only from the default branch" blocks a test before the merge. Only the bootstrap branch has a test now. How can a person test a changed `.ai-factory/` in another PR before the merge?
 
 ### Removed label on GitHub
 

@@ -109,3 +109,27 @@ export function agentInputs(files: FileBundle): string[] {
     .map((p) => p.slice('in/'.length))
     .filter((name) => !SCRIPT_INPUTS.has(name));
 }
+
+export function environmentInputBundle(o: {
+  repo: {
+    bundle: Uint8Array;
+    with: { path: string; repo: string; defaultBranch: string; baseSha: string; bundle: Uint8Array }[];
+  };
+  prepare: string | null;
+}): FileBundle {
+  const files: FileBundle = {
+    'in/setup.sh': enc.encode(SETUP_SCRIPT),
+    'in/lib.sh': enc.encode(LIB_SCRIPT),
+    'in/repo.bundle': o.repo.bundle,
+  };
+  if (o.prepare !== null) {
+    files['in/prepare.sh'] = enc.encode(o.prepare);
+    files['in/prepare-run.sh'] = enc.encode(PREPARE_SCRIPT);
+  }
+  if (o.repo.with.length) {
+    const lines = o.repo.with.map((w) => [w.path, w.repo, w.defaultBranch, '-', w.baseSha].join('\t'));
+    files['in/with.tsv'] = enc.encode(`${lines.join('\n')}\n`);
+    for (const w of o.repo.with) files[`in/with/${w.path}.bundle`] = w.bundle;
+  }
+  return files;
+}

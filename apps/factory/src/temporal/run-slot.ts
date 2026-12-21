@@ -21,6 +21,45 @@ export interface RunAttempt {
   error: unknown;
 }
 
+export interface SlotRequest {
+  labels: string[];
+  requiredType: string | null;
+  only?: string | null;
+  signal: AbortSignal;
+  heartbeat: () => void;
+  onWaiting: (text: string | null) => void;
+}
+
+export async function withSlot<T>(
+  { pool, config }: Pick<Deps, 'pool' | 'config'>,
+  o: SlotRequest,
+  fn: (runner: Runner, lease: Lease) => Promise<T>,
+): Promise<T> {
+  const only = o.only ?? null;
+  let shown = false;
+  const lease = await pool.acquire(
+    o.signal,
+    () => {
+      o.heartbeat();
+      if (shown) o.onWaiting(noRunnersText(o.labels));
+    },
+    (r) =>
+      (only === null || r.name === only) &&
+      (o.requiredType === null || r.type === o.requiredType) &&
+      runnerMatches({ name: r.name, labels: config.runners.find((c) => c.name === r.name)?.labels ?? [] }, o.labels),
+    (noMatch) => {
+      shown = noMatch;
+      o.onWaiting(noMatch ? noRunnersText(o.labels) : null);
+    },
+    only !== null,
+  );
+  try {
+    return await fn(lease.runner, lease);
+  } finally {
+    await lease.release();
+  }
+}
+
 export async function withRunnerSlot<T>(
   deps: Deps,
   ctx: Context,
@@ -29,9 +68,7 @@ export async function withRunnerSlot<T>(
   fn: (runner: Runner, lease: Lease) => Promise<T>,
   only: string | null = null,
 ): Promise<T> {
-  const { pool, store } = deps;
-  let lease: Lease | null = null;
-  const repoLabels = () => deps.config.repositories.find((r) => r.repo === run.task.repo)?.runsOn ?? [];
+  const { store } = deps;
   let shown: string | null = null;
   let writes: Promise<void> = Promise.resolve();
   const show = (text: string | null) => {
@@ -44,29 +81,19 @@ export async function withRunnerSlot<T>(
   };
   try {
     control.emit('factory', { type: 'log', level: 'info', text: `Waiting for a free runner slot.` });
-    lease = await pool.acquire(
-      control.signal,
-      () => {
-        ctx.heartbeat({ runId: run.base.runId, line: control.line() });
-        if (shown !== null) show(noRunnersText(repoLabels()));
+    return await withSlot(
+      deps,
+      {
+        labels: deps.config.repositories.find((r) => r.repo === run.task.repo)?.runsOn ?? [],
+        requiredType: agentTraits(run.agent).requiredRunnerType,
+        only,
+        signal: control.signal,
+        heartbeat: () => ctx.heartbeat({ runId: run.base.runId, line: control.line() }),
+        onWaiting: show,
       },
-      (r) => {
-        const required = agentTraits(run.agent).requiredRunnerType;
-        return (
-          (only === null || r.name === only) &&
-          (required === null || r.type === required) &&
-          runnerMatches(
-            { name: r.name, labels: deps.config.runners.find((c) => c.name === r.name)?.labels ?? [] },
-            repoLabels(),
-          )
-        );
-      },
-      (noMatch) => show(noMatch ? noRunnersText(repoLabels()) : null),
-      only !== null,
+      fn,
     );
-    return await fn(lease.runner, lease);
   } finally {
-    await lease?.release();
     await writes;
   }
 }

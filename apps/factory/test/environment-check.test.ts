@@ -1,0 +1,167 @@
+import { execFileSync } from 'node:child_process';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { EnvironmentCheckReport } from '@ai-factory/shared';
+import { Redactor } from '../src/events/log';
+import { runEnvironmentCheck } from '../src/temporal/environment-check';
+import type { Deps } from '../src/temporal/deps';
+import { activityEnv } from './helpers/activities-env';
+
+const PIPELINE = 'version: 1\ncheck:\n  run: .ai-factory/check.sh\nprepare:\n  run: .ai-factory/prepare.sh\n';
+
+interface Options {
+  files?: Record<string, string>;
+  secret?: string;
+  bootstrapFiles?: Record<string, string>;
+}
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  while (cleanups.length) cleanups.pop()?.();
+});
+
+async function setup(o: Options = {}) {
+  const env = await activityEnv();
+  cleanups.push(env.cleanup);
+  const files = o.files ?? {
+    '.ai-factory/pipeline.yaml': PIPELINE,
+    '.ai-factory/check.sh': 'make test\n',
+    '.ai-factory/prepare.sh': 'make deps\n',
+  };
+  const reader = (all: Record<string, string>) => async () => ({
+    branch: 'main',
+    sha: 'a'.repeat(40),
+    read: async (path: string) => all[path] ?? null,
+  });
+  let report: EnvironmentCheckReport | null = null;
+  const baselines: { repo: string; baseSha: string; passed: boolean; findings: unknown[] }[] = [];
+  const store = {
+    getEnvironmentCheck: async () => report,
+    finishEnvironmentCheck: async (_repo: string, r: EnvironmentCheckReport) => {
+      report = r;
+    },
+    setBaselineCheck: async (row: (typeof baselines)[number]) => {
+      const at = baselines.findIndex((b) => b.repo === row.repo && b.baseSha === row.baseSha);
+      if (at >= 0) baselines.splice(at, 1);
+      baselines.push(row);
+    },
+  };
+  const deps = {
+    config: env.config,
+    store,
+    codeHost: {
+      defaultBranchReader: reader(files),
+      branchReader: reader({ ...files, ...o.bootstrapFiles }),
+    },
+    mirror: env.mirror,
+    pool: env.pool,
+    agents: (env as unknown as { agents?: Deps['agents'] }).agents ?? {},
+    redactor: new Redactor([]),
+  } as unknown as Deps;
+  const { SimulatedAgent } = await import('../src/agent/simulated');
+  deps.agents = { simulated: new SimulatedAgent(0) };
+  if (o.secret) deps.redactor.add([o.secret]);
+  const run = (branch: 'default' | 'bootstrap' = 'default') =>
+    runEnvironmentCheck(
+      deps,
+      { repo: env.config.repositories[0]!.repo, branch },
+      {
+        signal: new AbortController().signal,
+        heartbeat: () => undefined,
+      },
+    );
+  return { run, baselines, env, deps };
+}
+
+const withScripts = (prepare: string, check: string) => ({
+  '.ai-factory/pipeline.yaml': PIPELINE,
+  '.ai-factory/check.sh': check,
+  '.ai-factory/prepare.sh': prepare,
+});
+
+describe('environment check', () => {
+  it('passes with five ok steps and writes the baseline row', async () => {
+    const t = await setup();
+    const report = await t.run();
+    expect(report.state).toBe('passed');
+    expect(report.steps.map((s) => [s.id, s.status])).toEqual([
+      ['runner', 'ok'],
+      ['workspace', 'ok'],
+      ['repository', 'ok'],
+      ['prepare', 'ok'],
+      ['check', 'ok'],
+    ]);
+    expect(report.sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(t.baselines).toHaveLength(1);
+    expect(t.baselines[0]).toMatchObject({ baseSha: report.sha, passed: true });
+    await t.run();
+    expect(t.baselines).toHaveLength(1);
+  });
+
+  it('fails the prepare step, skips the check, and lists the command not found line', async () => {
+    const t = await setup({ files: withScripts('sim-env:prepare-fail\n', 'make test\n') });
+    const report = await t.run();
+    expect(report.state).toBe('failed');
+    const prepare = report.steps.find((s) => s.id === 'prepare');
+    expect(prepare).toMatchObject({ status: 'fail', exitCode: 2 });
+    expect(prepare?.tail).toContain('sh: 3: pnpm: command not found');
+    expect(report.steps.find((s) => s.id === 'check')?.status).toBe('skipped');
+    expect(report.notFound).toEqual(['sh: 3: pnpm: command not found']);
+    expect(t.baselines).toHaveLength(0);
+  });
+
+  it('fails the check step with the tail and writes a failed baseline row', async () => {
+    const t = await setup({ files: withScripts('make deps\n', 'sim-env:check-fail\n') });
+    const report = await t.run();
+    expect(report.state).toBe('failed');
+    const check = report.steps.find((s) => s.id === 'check');
+    expect(check).toMatchObject({ status: 'fail', exitCode: 1 });
+    expect(check?.tail.join('\n')).toContain('1 test failed');
+    expect(t.baselines[0]).toMatchObject({ passed: false });
+  });
+
+  it('skips prepare and check when the pipeline has none', async () => {
+    const t = await setup({ files: { '.ai-factory/pipeline.yaml': 'version: 1\n' } });
+    const report = await t.run();
+    expect(report.state).toBe('passed');
+    expect(report.steps.find((s) => s.id === 'prepare')).toMatchObject({
+      status: 'skipped',
+      detail: 'The pipeline has no prepare script.',
+    });
+    expect(report.steps.find((s) => s.id === 'check')).toMatchObject({
+      status: 'skipped',
+      detail: 'The pipeline has no check.',
+    });
+    expect(t.baselines).toHaveLength(0);
+  });
+
+  it('redacts secret values in the report', async () => {
+    const t = await setup({ files: withScripts('make deps\n', 'sim-env:check-fail\n'), secret: 'ParserTest' });
+    const report = await t.run();
+    const text = JSON.stringify(report);
+    expect(text).not.toContain('ParserTest');
+    expect(text).toContain('***');
+  });
+
+  it('gives the bootstrap branch no project secrets and writes no baseline row', async () => {
+    const t = await setup();
+    execFileSync('git', [
+      '--git-dir',
+      t.env.origin,
+      'update-ref',
+      'refs/heads/ai-factory/bootstrap',
+      'refs/heads/main',
+    ]);
+    const report = await t.run('bootstrap');
+    expect(report).toMatchObject({ branch: 'bootstrap', state: 'passed', secrets: false });
+    expect(t.baselines).toHaveLength(0);
+  });
+
+  it('gives state error when the run throws', async () => {
+    const t = await setup();
+    (t.deps.codeHost as unknown as { defaultBranchReader: () => Promise<never> }).defaultBranchReader = async () => {
+      throw new Error('boom');
+    };
+    const report = await t.run();
+    expect(report).toMatchObject({ state: 'error', error: 'boom' });
+  });
+});

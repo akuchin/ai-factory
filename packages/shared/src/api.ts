@@ -1,5 +1,6 @@
 import type { TrackerKind } from './issue';
 import type { EpicDto, EpicPlan, EpicStory, StateLogEntryDto, StoryRefDto } from './epic';
+import type { EnvironmentCheckReport } from './environment-check';
 import type { Finding, Usage } from './events';
 import type { Pipeline, StepRole, WithSelection } from './pipeline';
 import type {
@@ -277,7 +278,15 @@ export interface RunnerDto {
 export type CheckStatus = 'ok' | 'fail' | 'note' | 'unknown';
 
 export interface RepoCheck {
-  id: 'token_valid' | 'token_access' | 'label_exists' | 'jira' | 'config_folder' | 'with_access' | 'secrets';
+  id:
+    | 'token_valid'
+    | 'token_access'
+    | 'label_exists'
+    | 'jira'
+    | 'config_folder'
+    | 'with_access'
+    | 'secrets'
+    | 'environment';
   title: string;
   status: CheckStatus;
   detail: string;
@@ -291,6 +300,7 @@ export interface RepositoryDto {
   auth: string;
   authPresent: boolean;
   checks: RepoCheck[];
+  environmentCheck: EnvironmentCheckReport | null;
   checkedAt: string | null;
   lastPollAt: string | null;
   lastPollError: string | null;

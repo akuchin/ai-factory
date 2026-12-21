@@ -1,6 +1,8 @@
 import { runAgentStep } from './agent-step';
 import type { Deps, StepInput } from './deps';
 import { syncTaskBranch } from './sync';
+import { type EnvironmentCheckBranch, failEnvironmentCheck, runEnvironmentCheck } from './environment-check';
+import { Context } from '@temporalio/activity';
 import { withHeartbeat } from './with-heartbeat';
 import { translateSpec } from './translate';
 import { savePrRoundSync, startPrRound } from './pr-review';
@@ -78,6 +80,16 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
     createFixStory: (input: Parameters<typeof createFixStory>[1]) => createFixStory(deps, input),
     createSyncStory: (input: Parameters<typeof createSyncStory>[1]) => createSyncStory(deps, input),
     skipStory: (input: Parameters<typeof skipStory>[1]) => skipStory(deps, input),
+    runEnvironmentCheck: async (input: { repo: string; branch: EnvironmentCheckBranch }): Promise<void> => {
+      const context = Context.current();
+      await withHeartbeat(async () => {
+        await runEnvironmentCheck(deps, input, {
+          signal: context.cancellationSignal,
+          heartbeat: () => context.heartbeat(),
+        });
+      });
+    },
+    failEnvironmentCheck: (input: { repo: string; error: string }) => failEnvironmentCheck(deps, input),
   };
 }
 

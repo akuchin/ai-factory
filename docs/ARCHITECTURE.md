@@ -541,6 +541,17 @@ The bootstrap PR adds a start version of `.ai-factory/` to a repository that has
 - The GitHub client writes files through the Git Data API only to the branch `ai-factory/bootstrap`, and refuses each other branch.
 - The factory never merges the bootstrap PR. Calls for one repository run one after the other.
 
+### Environment check
+
+The environment check tests the environment of a repository with no agent and no task. An admin starts it on the "Repositories" page: `POST /api/repositories/:owner/:name/environment-check` with `{ "branch": "default" | "bootstrap" }`. `GET` on the same path gives the last report.
+
+- The route writes the report with the state `running` in `environment_checks` (one row for each repository) and starts the workflow `environmentCheckWorkflow` with the ID `environment-check/<owner>/<name>`. A second start while a run is running gives `409`. The workflow has no relation to the task workflow.
+- The activity `runEnvironmentCheck` (`temporal/environment-check.ts`) reads `.ai-factory/pipeline.yaml` from the branch, takes a runner slot with the labels of the repository, starts the workspace of the environment template, checks out the commit with `setup.sh`, runs the prepare script, and runs the check script (`runCheckDetailed()` of `temporal/check.ts`). It writes no run log file and no `runs` row. It keeps the output in memory for the report: a step has a status, an exit code, a time, a detail, and the last 50 lines when it failed.
+- Each text of the report goes through the redactor before the database write. When the activity fails or the factory stops it, `failEnvironmentCheck` writes the state `error`.
+- A run on the default branch gives the prepare script the project secrets of the `code` step. A run on the bootstrap branch (`ai-factory/bootstrap`) gives no secrets.
+- A run on the default branch that reached the check writes one row in `baseline_checks` for the repository and the checked-out SHA: passed or failed, the findings, the log tail, and the times. A later run on the same SHA replaces the row.
+- `listRepositories()` adds the check `environment` ("The environment works") from the last report at read time, so the periodic checks of `RepoChecker` do not remove it.
+
 ## Live updates in the dashboard
 
 The dashboard uses two streams of Server-Sent Events (SSE).
@@ -587,6 +598,8 @@ PostgreSQL contains the database `factory` and the databases of Temporal. The di
 ```mermaid
 erDiagram
     repositories ||--o{ tasks : has
+    repositories ||--o| environment_checks : has
+    repositories ||--o{ baseline_checks : has
     tasks ||--o{ runs : has
     tasks ||--o{ checkpoints : has
     tasks ||--o{ spec_versions : has

@@ -282,13 +282,20 @@ export class GitHubCodeHost implements CodeHost {
   async defaultBranchReader(
     r: RepoSettings,
   ): Promise<{ branch: string; sha: string; read: (path: string) => Promise<string | null> }> {
+    const { data: repo } = await this.client(r).repos.get(this.split(r.repo));
+    return this.branchReader(r, repo.default_branch);
+  }
+
+  async branchReader(
+    r: RepoSettings,
+    name: string,
+  ): Promise<{ branch: string; sha: string; read: (path: string) => Promise<string | null> }> {
     const gh = this.client(r);
     const where = this.split(r.repo);
-    const { data: repo } = await gh.repos.get(where);
-    const { data: branch } = await gh.repos.getBranch({ ...where, branch: repo.default_branch });
+    const { data: branch } = await gh.repos.getBranch({ ...where, branch: name });
     const sha = branch.commit.sha;
     return {
-      branch: repo.default_branch,
+      branch: name,
       sha,
       read: async (path) => {
         try {
