@@ -18,6 +18,7 @@ import {
   type AgentResult,
   agentTraits,
   failedResult,
+  BASELINE_STEP,
   SYNC_STEP,
 } from '../agent/types';
 import { checkNeededRepos } from '../agent/contract';
@@ -25,6 +26,7 @@ import { STOPPED_RUN_ERROR } from '../db/runs';
 import { branchOf } from '../domain/branches';
 import { endsFinished, lastStreamLine, type Redactor, RunEventLog, runLogPath } from '../events/log';
 import { archiveRunLog, type RunLogStore } from '../events/run-log-store';
+import type { CheckRun } from './check';
 import { workspaceSpec } from './workspace-spec';
 import { lockedToolsSpec } from './tool-locks';
 import { errorMessage, log } from '../util';
@@ -372,12 +374,13 @@ export async function runCheckOnly(
     prRound: number;
     bases?: Record<string, BaseInfo>;
     branch?: string;
+    baseline?: boolean;
   },
-): Promise<CheckResult> {
+): Promise<CheckResult & { run?: CheckRun }> {
   const { config, store, agents } = deps;
   const ctx = Context.current();
   const { taskId, round } = input;
-  const step: ResolvedStep = { ...input.step, name: SYNC_STEP };
+  const step: ResolvedStep = { ...input.step, name: input.baseline ? BASELINE_STEP : SYNC_STEP };
   const task = await requireTask(store, taskId);
   const repo = repoOf(config, task.repo);
   const agent = agents[step.agent];
@@ -419,7 +422,13 @@ export async function runCheckOnly(
       const check = storedCheck(stored, input.check) ?? input.check;
       attempt = await withRunnerSlot(deps, ctx, run, control, async (runner) => {
         await store.setRunRunner(runId, runner.name);
-        emit('factory', { type: 'log', level: 'info', text: 'The check of the merge with the base branch. No agent.' });
+        emit('factory', {
+          type: 'log',
+          level: 'info',
+          text: input.baseline
+            ? 'The check of the base branch. No agent.'
+            : 'The check of the merge with the base branch. No agent.',
+        });
         return executeInWorkspace({
           runner,
           spec: await lockedToolsSpec(
@@ -459,13 +468,11 @@ export async function runCheckOnly(
         : (attempt.checkResult ?? { passed: true, findings: [] });
     const state = checked.passed ? 'succeeded' : 'failed';
     await finish(state, state, {
-      summary: checked.passed
-        ? 'The check passed on the merge with the base branch.'
-        : 'The check failed on the merge.',
+      summary: summaryOf(checked.passed, input.baseline === true),
       ...(checked.passed ? {} : { error: checked.findings[0]?.title }),
       findings: checked.findings,
     });
-    return checked;
+    return { ...checked, ...(input.baseline && attempt.checkRun ? { run: attempt.checkRun } : {}) };
   } finally {
     control.dispose();
     await archiveEnded(deps, events.path, taskId, runId);
@@ -486,8 +493,8 @@ async function startCheckRun(
   const { config, store, redactor } = deps;
   const { task, repo, agent, step, round } = o;
   const taskId = task.id;
-  await closeInterruptedLogs(await store.markInterrupted(taskId, SYNC_STEP), redactor, deps.runLogs);
-  const previousOutcomes = await store.previousOutcomes(taskId, SYNC_STEP);
+  await closeInterruptedLogs(await store.markInterrupted(taskId, step.name), redactor, deps.runLogs);
+  const previousOutcomes = await store.previousOutcomes(taskId, step.name);
   const issue = await taskIssue(deps, repo, task);
   const runId = randomUUID();
   const logPath = runLogPath(config.dataDir, taskId, runId);
@@ -496,7 +503,7 @@ async function startCheckRun(
   await store.startRun({
     id: runId,
     taskId,
-    step: SYNC_STEP,
+    step: step.name,
     role: step.role,
     round,
     prRound: o.prRound,
@@ -541,4 +548,9 @@ function checkInput(
 function checkInvoker(agent: Agent): (input: AgentInput, ctx: AgentContext) => Promise<AgentResult> {
   const prepareForCheck = agent.prepareForCheck;
   return prepareForCheck ? (i, c) => prepareForCheck.call(agent, i, c) : (i, c) => agent.run(i, c);
+}
+
+function summaryOf(passed: boolean, baseline: boolean): string {
+  if (baseline) return passed ? 'The check passed on the base branch.' : 'The check failed on the base branch.';
+  return passed ? 'The check passed on the merge with the base branch.' : 'The check failed on the merge.';
 }

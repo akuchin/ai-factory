@@ -1,6 +1,7 @@
 import { runAgentStep } from './agent-step';
 import type { Deps, StepInput } from './deps';
 import { syncTaskBranch } from './sync';
+import { runBaselineCheck } from './baseline-check';
 import { type EnvironmentCheckBranch, failEnvironmentCheck, runEnvironmentCheck } from './environment-check';
 import { Context } from '@temporalio/activity';
 import { withHeartbeat } from './with-heartbeat';
@@ -70,6 +71,8 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
     runAgentStep: (input: StepInput) => runAgentStep(deps, input),
     syncTaskBranch: (input: Parameters<typeof syncTaskBranch>[1]) => withHeartbeat(() => syncTaskBranch(deps, input)),
     startEpic: (input: Parameters<typeof startEpic>[1]) => withHeartbeat(() => startEpic(deps, input)),
+    runBaselineCheck: (input: Parameters<typeof runBaselineCheck>[1]) =>
+      withHeartbeat(() => runBaselineCheck(deps, input)),
     syncEpic: (input: Parameters<typeof syncEpic>[1]) => withHeartbeat(() => syncEpic(deps, input)),
     mergeStory: (input: Parameters<typeof mergeStory>[1]) => mergeStory(deps, input),
     mergeStoryBranch: (input: Parameters<typeof mergeStoryBranch>[1]) =>

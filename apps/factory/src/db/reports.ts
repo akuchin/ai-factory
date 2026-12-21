@@ -100,7 +100,7 @@ export class ReportRepository {
          exists (select 1 from jsonb_array_elements(r.findings) f
            where f->>'source' = 'check' and f->>'severity' = 'blocking') as check_blocking
        from runs r join tasks s on s.id = r.task_id
-       where r.role = 'code' and coalesce(s.epic_id, s.id) = any($1)
+       where r.role = 'code' and r.step <> 'baseline' and coalesce(s.epic_id, s.id) = any($1)
        order by task_id, r.pr_round, r.round, r.started_at`,
       [mergedIds],
     );

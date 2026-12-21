@@ -217,6 +217,7 @@ describe('the task workflow with a sim block', () => {
     const pipeline = {
       ...defaultPipeline('simulated'),
       specApproval: 'auto' as const,
+      baselineCheck: false,
       epic: { ...DEFAULT_EPIC, autoSplit: false },
     };
     const calls: { step: string; round: number }[] = [];

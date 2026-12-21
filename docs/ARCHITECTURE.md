@@ -550,6 +550,7 @@ The environment check tests the environment of a repository with no agent and no
 - Each text of the report goes through the redactor before the database write. When the activity fails or the factory stops it, `failEnvironmentCheck` writes the state `error`.
 - A run on the default branch gives the prepare script the project secrets of the `code` step. A run on the bootstrap branch (`ai-factory/bootstrap`) gives no secrets.
 - A run on the default branch that reached the check writes one row in `baseline_checks` for the repository and the checked-out SHA: passed or failed, the findings, the log tail, and the times. A later run on the same SHA replaces the row.
+- The baseline check of a task reads this table before the first code run. The activity `runBaselineCheck` (`temporal/baseline-check.ts`) takes the base branch and SHA of the task with `baseOf()`. It returns the stored row, or (with `force`, or with no row) it runs `runCheckOnly()` on the base commit with no agent, with the step name `baseline`, and writes the row with redacted findings and log tail. The task workflow calls it once, at the start of the first code step, behind a version marker and `baselineCheck`. A failed result puts the task in `failed` with step `baseline`; **Retry** calls the activity with `force`.
 - `listRepositories()` adds the check `environment` ("The environment works") from the last report at read time, so the periodic checks of `RepoChecker` do not remove it.
 
 ## Live updates in the dashboard

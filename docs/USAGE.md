@@ -55,6 +55,10 @@ See [Epics](PIPELINE.md#epics) in PIPELINE.md.
 
 If the code agent finds a blocking problem in the spec, the task waits in **Needs spec change**. Select **Change the spec** or **Continue** with an instruction. **Cancel** ends a task in each state that is not final. The branch and the PR stay.
 
+## The check of the base branch
+
+Before the first code run, the factory runs the check on the base commit with no agent (setting `baselineCheck`, see [Baseline check](PIPELINE.md#baseline-check)). If it fails, the task stops in **Failed** at the step `baseline`, and the agent does not start. The error names the base branch and shows the findings and the last log lines: the cause is the base branch, not the agent. Fix the base branch, then click **Retry**: the factory runs the check again and starts the code run when it passes. **Cancel** ends the task. Other tasks on the same base commit use the stored result and run no check.
+
 ## The task branch
 
 The agent container gets no GitHub token of a repository. Only a Copilot CLI agent gets its Copilot token, which has only the permission "Copilot Requests" (see [SECURITY.md](../SECURITY.md)). The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the task branch `<branchPrefix>/<issue>` (`factory/<issue>` by default) itself.

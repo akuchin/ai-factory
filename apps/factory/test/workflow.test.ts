@@ -8,6 +8,7 @@ import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { type Finding, LEGACY_PIPELINE, type Pipeline, type TaskState } from '@ai-factory/shared';
 import type { StepInput, StepResult } from '../src/temporal/activities';
 import type { SyncTaskResult } from '../src/temporal/sync';
+import type { BaselineCheckResult } from '../src/temporal/baseline-check';
 import type { AnyStepInput } from './helpers/step-types';
 import {
   approveSpecSignal,
@@ -84,6 +85,7 @@ async function runWorkflow(
     story?: boolean;
     conflictMark?: boolean;
     onFailed?: (error: string) => void;
+    baseline?: (call: number, force: boolean) => Partial<BaselineCheckResult>;
   } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number }[] = [];
@@ -124,11 +126,13 @@ async function runWorkflow(
   const events: string[] = [];
   const syncs: { round: number; prRound: number; checkedTips?: Record<string, string> }[] = [];
   const finishes: unknown[] = [];
+  const baselineCalls: boolean[] = [];
   const roundSyncs: { prRound: number; result: string }[] = [];
   let slowPending = opts.slowState !== undefined;
   const pipeline: Pipeline = {
     ...defaultPipeline('simulated'),
     specApproval: 'auto',
+    baselineCheck: false,
     epic: { ...DEFAULT_EPIC, autoSplit: false },
     ...opts.pipeline,
   };
@@ -236,6 +240,21 @@ async function runWorkflow(
           }
         );
       },
+      async runBaselineCheck(i: { force: boolean }): Promise<BaselineCheckResult> {
+        baselineCalls.push(i.force);
+        events.push('baseline');
+        return {
+          result: 'passed',
+          cached: false,
+          baseSha: 'a'.repeat(40),
+          baseBranch: 'main',
+          checkedAt: '2026-01-01T00:00:00.000Z',
+          findings: [],
+          logTail: [],
+          note: '',
+          ...opts.baseline?.(baselineCalls.length, i.force),
+        };
+      },
       async finishConflictRound(i: { repos: unknown[] }) {
         finishes.push(i.repos);
         events.push('finish');
@@ -328,6 +347,7 @@ async function runWorkflow(
     answers,
     syncs,
     finishes,
+    baselineCalls,
     roundSyncs,
     notes,
     events,
@@ -338,6 +358,95 @@ async function runWorkflow(
 }
 
 describe('taskWorkflow', () => {
+  describe('baseline check', () => {
+    const red: Partial<BaselineCheckResult> = {
+      result: 'failed',
+      baseSha: 'b'.repeat(40),
+      baseBranch: 'main',
+      findings: [{ source: 'check', severity: 'blocking', title: 'The check failed with exit code 2' }],
+      logTail: ['make: *** [test] Error 2'],
+    };
+
+    it('stops a failed result before the agent, with no code run and round 0', async () => {
+      let error = '';
+      const r = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await waitState('failed');
+          await signal('cancel');
+        },
+        { pipeline: { baselineCheck: true }, baseline: () => red, onFailed: (e) => (error = e) },
+      );
+      expect(r.counts.code).toBeUndefined();
+      expect(r.counts.review).toBeUndefined();
+      expect(r.baselineCalls).toEqual([false]);
+      expect(r.result.rounds).toBe(0);
+      expect(error.startsWith('The check fails on the base branch before any change of the agent.')).toBe(true);
+      expect(error).toContain('main (bbbbbbb)');
+      expect(error).toContain('The check failed with exit code 2');
+      expect(error).toContain('make: *** [test] Error 2');
+      expect(error).toContain('"Retry" runs the check on the base branch again.');
+      expect(r.states).toContain('failed');
+    });
+
+    it('runs the check again with force after Retry and starts the code run on a pass', async () => {
+      const r = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await waitState('failed');
+          await signal('retry');
+        },
+        { pipeline: { baselineCheck: true }, baseline: (n) => (n === 1 ? red : {}) },
+      );
+      expect(r.baselineCalls).toEqual([false, true]);
+      expect(r.counts.code).toBe(1);
+      expect(r.result.rounds).toBe(0);
+    });
+
+    it('stays at the stop while the result is failed', async () => {
+      const r = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await waitState('failed');
+          await signal('retry');
+          await waitState('failed', 2);
+          await signal('retry');
+        },
+        { pipeline: { baselineCheck: true }, baseline: (n) => (n <= 2 ? red : {}) },
+      );
+      expect(r.baselineCalls).toEqual([false, true, true]);
+      expect(r.counts.code).toBe(1);
+    });
+
+    it('runs once and starts the code run on a pass or a skip', async () => {
+      const r = await runWorkflow({}, undefined, {
+        pipeline: { baselineCheck: true },
+        baseline: () => ({ result: 'skipped' }),
+      });
+      expect(r.baselineCalls).toEqual([false]);
+      expect(r.counts.code).toBe(1);
+    });
+
+    it('does not call the activity when baselineCheck is false', async () => {
+      const r = await runWorkflow({}, undefined, { pipeline: { baselineCheck: false }, baseline: () => red });
+      expect(r.baselineCalls).toEqual([]);
+      expect(r.counts.code).toBe(1);
+    });
+
+    it('does not run again after a spec change from a blocked code run', async () => {
+      const r = await runWorkflow(
+        { code: (_i, n) => (n === 1 ? { step: 'code', outcome: 'blocked', summary: 'x', findings: [] } : ok('code')) },
+        async ({ signal, waitState }) => {
+          await waitState('needs_spec_change');
+          await signal({ resolve: 'change_spec', instruction: 'change' });
+        },
+        { pipeline: { baselineCheck: true } },
+      );
+      expect(r.counts.code).toBe(2);
+      expect(r.baselineCalls).toEqual([false]);
+    });
+  });
+
   describe('scripts of a new round', () => {
     const codeFails = (_i: AnyStepInput, n: number): StepResult =>
       n === 1

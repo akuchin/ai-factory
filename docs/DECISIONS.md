@@ -33,6 +33,7 @@ Rules for this file:
 ### Human in the loop
 
 - A person approves the spec before the code step, or the pipeline approves it automatically (`specApproval`).
+- The factory stops a task before the code step when the check already fails on the base commit. A person fixes the base branch and clicks **Retry**. Reason: the agent would get the failure as its own fault and use all fix rounds.
 - A person always approves the plan of an epic.
 - No person takes part in the code step. A review agent and a QA agent check the code.
 - A person reviews and merges the PR on GitHub. The factory never merges a PR to the default branch.

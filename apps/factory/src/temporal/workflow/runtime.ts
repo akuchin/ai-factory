@@ -75,6 +75,9 @@ function syncActivities(prepare: Pipeline['prepare'], check: Pipeline['check']) 
 export const syncActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
   syncActivities(prepare, check).syncTaskBranch;
 
+export const baselineActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
+  syncActivities(prepare, check).runBaselineCheck;
+
 export const syncEpicActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
   syncActivities(prepare, check).syncEpic;
 

@@ -17,6 +17,7 @@ import type { StepMcp } from '../mcp';
 import type { StepSecrets } from '../secrets';
 
 export const SYNC_STEP = 'sync';
+export const BASELINE_STEP = 'baseline';
 
 export interface ShallowInfo {
   root: string;

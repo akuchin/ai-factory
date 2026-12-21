@@ -78,7 +78,12 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     actErrors[name] = left - 1;
     throw ApplicationFailure.nonRetryable('The database is not available');
   };
-  const pipeline: Pipeline = { ...defaultPipeline('simulated'), specApproval: 'manual', ...opts.pipeline };
+  const pipeline: Pipeline = {
+    ...defaultPipeline('simulated'),
+    specApproval: 'manual',
+    baselineCheck: false,
+    ...opts.pipeline,
+  };
   let planVersion = 0;
   const specVersions: Record<number, number> = {};
   const mergeConflicts = { ...opts.mergeConflicts };

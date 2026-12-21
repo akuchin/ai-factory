@@ -136,6 +136,7 @@ export function toPipeline(
     questionTimeoutMinutes: m.questionTimeoutMinutes,
     specPath: m.specPath,
     commitSpec: m.commitSpec,
+    baselineCheck: m.baselineCheck,
     withSelection: m.withSelection,
     history: m.history,
     maxSpecChanges: m.maxSpecChanges,
