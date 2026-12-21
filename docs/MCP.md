@@ -72,7 +72,7 @@ The tool reads the log from the run log file, or from the run log store when the
 
 It gives the failed step, the error, the reason why a person must act, the newest failed run, the findings of the newest round, and the baseline result. The baseline result is the result of the check on the base commit of the newest spec version. It is `unknown` when the task has no spec or the factory did not check this commit. For a task that did not fail, the tool tells this and gives the same data.
 
-The three new tools only read. The factory hides the values of its known secrets in their answers.
+The three new tools only read. The factory hides the values of its known secrets in their answers. The factory allows 60 calls per minute for each user or token to these three tools. Over this limit, a tool answers "The factory answered 429". Wait and try again.
 
 ## Token
 

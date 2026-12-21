@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import type { FastifyInstance } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   type BaselineDto,
@@ -28,10 +29,37 @@ const LogQuery = z.object({
   grep: z.string().max(200).optional(),
 });
 
-export function register(
-  app: FastifyInstance,
-  ctx: Pick<RouteContext, 'store' | 'holder' | 'runLogs' | 'withTask'> & { redactor: Redactor },
-): void {
+const LIMIT_PER_WINDOW = 60;
+const LIMIT_WINDOW_MS = 60_000;
+const LIMIT_MESSAGE = 'Too many requests. Wait and try again.';
+
+type DiagnosticsContext = Pick<RouteContext, 'store' | 'holder' | 'runLogs' | 'withTask'> & { redactor: Redactor };
+
+function limitKey(req: FastifyRequest): string {
+  try {
+    const user = requestUser(req);
+    if (user.sub) return `${user.providerId}:${user.sub}`;
+  } catch {
+    return req.ip;
+  }
+  return req.ip;
+}
+
+export async function register(app: FastifyInstance, ctx: DiagnosticsContext): Promise<void> {
+  await app.register(async (scope) => {
+    await scope.register(rateLimit, {
+      max: LIMIT_PER_WINDOW,
+      timeWindow: LIMIT_WINDOW_MS,
+      // why: the user is known only after the login hook, so the limit runs in preHandler.
+      hook: 'preHandler',
+      keyGenerator: limitKey,
+      errorResponseBuilder: () => Object.assign(new Error(LIMIT_MESSAGE), { statusCode: 429 }),
+    });
+    routes(scope, ctx);
+  });
+}
+
+function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
   const { store, holder, runLogs, withTask, redactor } = ctx;
 
   app.get('/api/repositories/:owner/:name/checks', async (req, reply) => {

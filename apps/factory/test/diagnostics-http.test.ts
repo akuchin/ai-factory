@@ -244,3 +244,69 @@ describe('diagnostics routes', () => {
     expect(calls.filter((c) => /^(set|add|save|insert|update|start|finish|remove|delete|resolve)/.test(c))).toEqual([]);
   });
 });
+
+describe('diagnostics rate limit', () => {
+  let idp: OAuth2Server;
+  let sub = 'user-one';
+  let app: Awaited<ReturnType<typeof buildHttpApp>>;
+  const sessions = {} as Record<'one' | 'two', string>;
+
+  beforeAll(async () => {
+    idp = await startServer();
+    idp.service.on('beforeTokenSigning', (token) => {
+      token.payload.roles = ['a-view'];
+      token.payload.sub = sub;
+    });
+    idp.service.on('beforeUserinfo', (response) => {
+      response.body = { ...response.body, sub };
+    });
+    const store = {
+      listRepositories: async () => [repositoryRow({ repo: 'org/a' })],
+      getEnvironmentCheck: async () => null,
+      listTasks: async () => [],
+    };
+    app = await buildHttpApp({
+      holder: new ConfigHolder({
+        dashboardDir: '/no/such/dir',
+        publicUrl: PUBLIC,
+        reports: { defaultFrom: '-30 days' },
+        temporal: { uiUrl: 'http://t', namespace: 'default' },
+        runners: [],
+        translation: { languages: [] },
+        repositories: [{ repo: 'org/a', runsOn: [], access: { viewers: ['a-view'], approvers: [] } }],
+        admins: [],
+        authProviders: [provider('kc', idp.issuer.url as string)],
+        sessionKey: 'ab'.repeat(32),
+      } as unknown as Config),
+      store: asStore(store as never),
+      temporal: {} as unknown as Client,
+      recheckRepositories: async () => undefined,
+      settings: {} as SettingsService,
+      runLogs: { upload: async () => {}, read: async () => null },
+      redactor: new Redactor([]),
+      changes: { subscribe: () => () => undefined },
+    });
+    for (const name of ['one', 'two'] as const) {
+      sub = `user-${name}`;
+      const l = await login(app);
+      sessions[name] = l.session;
+    }
+  });
+  afterAll(async () => {
+    await app.close();
+    await idp.stop();
+  });
+
+  const get = (user: 'one' | 'two', url: string) =>
+    app.inject({ method: 'GET', url, cookies: { factory_session: sessions[user] } });
+
+  it('R8: gives 429 after 60 requests, only for this user and only on the diagnostic routes', async () => {
+    const url = '/api/repositories/org/a/checks';
+    for (let i = 0; i < 60; i++) expect((await get('one', url)).statusCode).toBe(200);
+    const over = await get('one', url);
+    expect(over.statusCode).toBe(429);
+    expect(over.json().error).toEqual(expect.any(String));
+    expect((await get('two', url)).statusCode).toBe(200);
+    expect((await get('one', '/api/tasks')).statusCode).not.toBe(429);
+  });
+});

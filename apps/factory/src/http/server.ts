@@ -141,7 +141,6 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   registerRuns(app, ctx);
   registerReports(app, ctx);
   registerRunners(app, ctx);
-  registerDiagnostics(app, { ...ctx, redactor: deps.redactor ?? new Redactor([]) });
 
   if (tokenKey) registerApiTokenRoutes(app, { holder, tokens: store.apiTokens, key: tokenKey, badBody });
 
@@ -176,6 +175,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     log('http', `error: ${errorMessage(err)}`);
     reply.code(500).send({ error: 'Internal server error.' });
   });
+
+  await registerDiagnostics(app, { ...ctx, redactor: deps.redactor ?? new Redactor([]) });
 
   return app;
 }

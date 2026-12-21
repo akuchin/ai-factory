@@ -2,6 +2,15 @@ import type { RunEvent } from './events';
 
 const MAX_LINE = 500;
 
+const joinLines = (text: string) =>
+  text.includes('\n')
+    ? text
+        .split('\n')
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+        .join(' ⏎ ')
+    : text;
+
 const firstLine = (text: string) => text.split('\n', 1)[0] ?? '';
 
 export function eventLine(e: RunEvent): string | null {
@@ -24,7 +33,7 @@ export function eventLine(e: RunEvent): string | null {
     }
   })();
   if (text === null) return null;
-  const line = text.replace(/\s*\n\s*/g, ' ⏎ ');
+  const line = joinLines(text);
   return line.length > MAX_LINE ? `${line.slice(0, MAX_LINE - 1)}…` : line;
 }
 
