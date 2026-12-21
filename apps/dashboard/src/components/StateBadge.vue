@@ -16,6 +16,7 @@ const COLOR: Record<TaskState | RunState, Color> = {
   stories_running: 'info',
   epic_blocked: 'warning',
   pr_ready: 'success',
+  pr_checks: 'info',
   pr_closed: 'neutral',
   merged: 'primary',
   stopped: 'warning',

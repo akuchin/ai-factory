@@ -53,6 +53,19 @@ See [Epics](PIPELINE.md#epics) in PIPELINE.md.
 
 If the code agent finds a blocking problem in the spec, the task waits in **Needs spec change**. Select **Change the spec** or **Continue** with an instruction. **Cancel** ends a task in each state that is not final. The branch and the PR stay.
 
+## Failed checks in a PR round
+
+With `prChecks` not `off` (the default is `auto`), a **Request changes** review on a PR also gives the failed CI checks of the PR head commit to the agent. You do not copy the CI errors into the review. The agent gets the review, and the failed checks with their errors, files, and lines, and it must fix the cause. A round with a failed check always runs the code agent, also when the review asks for no code change. See [CI failures in a PR round](PIPELINE.md#ci-failures-in-a-pr-round).
+
+## PR checks and CI rounds
+
+With `prChecks` not `off`, a task shows "PR checks" after each push and waits for the CI checks of the PR. It shows "PR ready" only when the checks passed, when the PR has no checks at the first read (it then goes to "PR ready" at once), or when the wait is over (the note names the pending checks).
+
+- A failed check starts a **CI round** with `prChecks: auto`: the code agent gets the CI errors, and the task waits for the checks again. A limit (`maxCiRounds`) stops the loop.
+- With `prChecks: button`, or at the limit, the task shows "PR ready" with the badge "Failed checks: …". The button **Fix checks** starts one CI round.
+- The list "PR reviews" on the task page shows a CI round with the label "CI round" and the failed checks. CI rounds do not count against `maxPrRounds`.
+- See [PR checks and CI rounds](PIPELINE.md#pr-checks-and-ci-rounds).
+
 ## The task branch
 
 The agent container gets no GitHub token of a repository. Only a Copilot CLI agent gets its Copilot token, which has only the permission "Copilot Requests" (see [SECURITY.md](../SECURITY.md)). The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the task branch `<branchPrefix>/<issue>` (`factory/<issue>` by default) itself.

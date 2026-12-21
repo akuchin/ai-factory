@@ -1,5 +1,6 @@
 import type { GitHubAuth, InstallationRepositories } from './auth';
-import type { PrReview, PullRequestEnd, RepoSettings, ReviewThread } from './github';
+import type { CiAnnotation, CiJobStep, CiStatus } from '../domain/ci-failures';
+import type { CheckRunInfo, CiPermission, PrReview, PullRequestEnd, RepoSettings, ReviewThread } from './github';
 
 export type Probe<T> = { ok: true; value: T } | { ok: false; status: number | undefined; message: string };
 
@@ -15,6 +16,12 @@ export interface CodeHost {
   pullRequestEnd(r: RepoSettings, number: number): Promise<PullRequestEnd>;
   listReviews(r: RepoSettings, number: number): Promise<PrReview[]>;
   reviewThreads(r: RepoSettings, number: number): Promise<ReviewThread[]>;
+  listCheckRuns(r: RepoSettings, sha: string): Promise<CheckRunInfo[]>;
+  listCheckAnnotations(r: RepoSettings, checkRunId: number): Promise<CiAnnotation[]>;
+  actionsJob(r: RepoSettings, jobId: number): Promise<CiJobStep[]>;
+  actionsJobLog(r: RepoSettings, jobId: number): Promise<string | null>;
+  combinedStatus(r: RepoSettings, sha: string): Promise<CiStatus[]>;
+  probeCiRead(r: RepoRef): Promise<Probe<{ forbidden: CiPermission[] }>>;
   repositoryDescription(r: RepoSettings): Promise<string | null>;
   defaultBranchReader(
     r: RepoSettings,

@@ -4,7 +4,7 @@ import type { TriggeredIssue } from '../domain/task';
 import type { Probe } from '../github/code-host';
 import type { RepoSettings } from '../github/github';
 
-export type TrackerStatus = 'working' | 'needs-you' | 'failed' | 'pr-ready' | 'merged' | 'done';
+export type TrackerStatus = 'working' | 'needs-you' | 'failed' | 'pr-ready' | 'pr-checks' | 'merged' | 'done';
 
 export function trackerStatusOf(state: TaskState): TrackerStatus {
   if (state === 'merged') return 'merged';

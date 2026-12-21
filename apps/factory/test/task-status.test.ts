@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TASK_STATES, TASK_STATUSES, type TaskState, type TaskStatus, taskStatus } from '@ai-factory/shared';
 
 const TABLE: Record<TaskStatus, TaskState[]> = {
-  active: ['queued', 'spec_running', 'coding', 'reviewing', 'stories_running'],
+  active: ['queued', 'spec_running', 'coding', 'reviewing', 'stories_running', 'pr_checks'],
   waiting_human: ['spec_review', 'needs_spec_change', 'epic_blocked', 'stopped', 'pr_ready'],
   failed: ['failed'],
   done: ['merged', 'pr_closed', 'cancelled'],

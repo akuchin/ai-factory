@@ -21,7 +21,7 @@ import { canApprove } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
-import { cost, errorText, taskWorkMs } from '../format';
+import { canFixChecks, cost, errorText, taskWorkMs } from '../format';
 import { bellState, getProfile, toggleBell } from '../profile';
 import StateBadge from '../components/StateBadge.vue';
 import AgentIcon from '../components/AgentIcon.vue';
@@ -127,7 +127,7 @@ watch(() => props.id, refresh);
 
 const confirmCancel = ref(false);
 
-async function act(action: 'stop' | 'retry' | 'cancel' | 'resolveConflicts') {
+async function act(action: 'stop' | 'retry' | 'cancel' | 'resolveConflicts' | 'fixChecks') {
   if (!task.value) return;
   confirmCancel.value = false;
   const id = task.value.id;
@@ -135,6 +135,7 @@ async function act(action: 'stop' | 'retry' | 'cancel' | 'resolveConflicts') {
     if (action === 'stop') return api.stop(id);
     if (action === 'retry') return api.retry(id);
     if (action === 'resolveConflicts') return api.resolveConflicts(id);
+    if (action === 'fixChecks') return api.fixChecks(id);
     return api.cancel(id);
   }, action);
 }
@@ -148,6 +149,7 @@ const canResolveConflicts = computed(() => {
   const t = task.value;
   return !!t && t.kind === 'task' && t.state === 'pr_ready' && !!t.prConflictBase && t.pipeline?.prConflict !== 'auto';
 });
+const showFixChecks = computed(() => !!task.value && canFixChecks(task.value));
 const canCancel = computed(() => !!task.value && CANCELLABLE_STATES.includes(task.value.state));
 const shownError = computed(() => {
   const t = task.value;
@@ -200,6 +202,12 @@ const wallMs = computed(() => {
           />
         </UTooltip>
         <UBadge v-if="task.kind === 'epic'" color="secondary" variant="subtle" label="epic" />
+        <UBadge
+          v-if="task.prChecksFailed"
+          color="error"
+          variant="subtle"
+          :label="`Failed checks: ${task.prChecksFailed.join(', ')}`"
+        />
         <UBadge
           v-if="task.prConflictBase"
           color="error"
@@ -264,6 +272,15 @@ const wallMs = computed(() => {
               :disabled="busy"
               :loading="isPending('resolveConflicts')"
               @click="act('resolveConflicts')"
+            />
+            <UButton
+              v-if="showFixChecks"
+              icon="i-lucide-wrench"
+              label="Fix checks"
+              class="flex-1 justify-center"
+              :disabled="busy"
+              :loading="isPending('fixChecks')"
+              @click="act('fixChecks')"
             />
             <UButton
               v-if="canCancel"

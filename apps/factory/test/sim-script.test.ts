@@ -54,6 +54,7 @@ describe('parseSimScript', () => {
       review: ['approve', 'changes'],
       qa: ['approve', 'changes'],
       check: ['ok', 'fail'],
+      ci: ['pass', 'fail', 'pending'],
       pr: ['none', 'prreview', 'prspec', 'prreply'],
       merge: ['clean', 'dirty'],
     };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SPEC_APPROVAL_KINDS, SPEC_APPROVAL_TITLES } from '@ai-factory/shared';
-import { powerColor, date, dateTime, errorText, stateNote, taskWorkMs } from '../src/format';
+import { canFixChecks, powerColor, date, dateTime, errorText, stateNote, taskWorkMs } from '../src/format';
 
 describe('errorText', () => {
   it('gives the message of an Error', () => expect(errorText(new Error('boom'))).toBe('boom'));
@@ -69,5 +69,16 @@ describe('powerColor', () => {
     expect(powerColor('starting')).toBe('warning');
     expect(powerColor('stopping')).toBe('warning');
     expect(powerColor('stopped')).toBe('info');
+  });
+});
+
+describe('canFixChecks', () => {
+  const base = { kind: 'task', state: 'pr_ready' as const, prChecksFailed: ['build'] };
+  it('shows the button only for a task in pr_ready with the failed-check mark', () => {
+    expect(canFixChecks(base)).toBe(true);
+    expect(canFixChecks({ ...base, kind: 'epic' })).toBe(true);
+    expect(canFixChecks({ ...base, prChecksFailed: null })).toBe(false);
+    expect(canFixChecks({ ...base, state: 'pr_checks' })).toBe(false);
+    expect(canFixChecks({ ...base, kind: 'story' })).toBe(false);
   });
 });

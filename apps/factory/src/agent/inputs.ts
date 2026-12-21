@@ -1,37 +1,31 @@
 import type { IssueSnapshot } from '../domain/issue';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import type { FileBundle } from '../runner/types';
-import { shQuote } from './shell';
+import { loadScript } from '../scripts';
 import { type AgentInput, type ShallowInfo, type RepositoryInput, withRoleFields } from './types';
 
 const enc = new TextEncoder();
 
-const SCRIPTS_DIR = new URL('../../scripts/', import.meta.url);
-
-function readScript(name: string): string {
-  try {
-    return readFileSync(new URL(name, SCRIPTS_DIR), 'utf8');
-  } catch (err) {
-    throw new Error(`The factory script ${name} is not in ${fileURLToPath(SCRIPTS_DIR)}.`, { cause: err });
-  }
-}
-
-const SETUP_SCRIPT = readScript('setup.sh');
-const PREPARE_SCRIPT = readScript('prepare-run.sh');
-const FINISH_SCRIPT = readScript('finish.sh');
-const LIB_SCRIPT = readScript('lib.sh');
-const COMMIT_MSG_HOOK = readScript('commit-msg');
+const SETUP_SCRIPT = loadScript('setup.sh');
+const PREPARE_SCRIPT = loadScript('prepare-run.sh');
+const FINISH_SCRIPT = loadScript('finish.sh');
+const LIB_SCRIPT = loadScript('lib.sh');
+const COMMIT_MSG_HOOK = loadScript('commit-msg');
 
 export const EXECUTABLE_INPUTS = ['in/check.sh', 'in/prepare.sh', 'in/hooks/commit-msg'];
 
-export function secretsInstallScript(paths: string[]): string {
-  const lines = paths.map((p, i) => `install -D -m 600 /work/in/secrets/${i} ${shQuote(p)}`);
-  return `set -eu\n${lines.join('\n')}\nrm -rf /work/in/secrets\n`;
+const INSTALL_SECRETS_SCRIPT = loadScript('install-secrets.sh');
+const START_AGENT_SCRIPT = loadScript('start-agent.sh');
+
+export function installSecretsCommand(paths: string[]): string[] {
+  return ['sh', '-c', INSTALL_SECRETS_SCRIPT, 'sh', ...paths];
 }
 
-export function secretsRemoveScript(paths: string[]): string {
-  return `rm -f ${paths.map(shQuote).join(' ')}\n`;
+export function removeSecretsCommand(paths: string[]): string[] {
+  return ['rm', '-f', '--', ...paths];
+}
+
+export function startAgentCommand(command: string[]): string[] {
+  return ['sh', '-c', START_AGENT_SCRIPT, 'sh', ...command];
 }
 
 export function issueMarkdown(issue: IssueSnapshot): string {
@@ -69,6 +63,7 @@ export function inputBundle(agentInput: AgentInput, repo: RepositoryInput): File
   if (input.instruction != null) files['in/instruction.md'] = enc.encode(input.instruction);
   if (input.prReview) files['in/pr-review.json'] = enc.encode(JSON.stringify(input.prReview, null, 2));
   if (input.prTests?.length) files['in/pr-tests.json'] = enc.encode(JSON.stringify(input.prTests, null, 2));
+  if (input.ciFailures) files['in/ci-failures.md'] = enc.encode(input.ciFailures);
   if (input.epic) files['in/epic.json'] = enc.encode(JSON.stringify(input.epic, null, 2));
   if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
   if (input.prepare) {

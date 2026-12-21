@@ -21,6 +21,7 @@ import {
 import { parseLockFile } from './tool-lock-file';
 import { packTar, unpackTar } from './tar';
 import { runProcess } from '../process';
+import { loadScript } from '../scripts';
 import { AbortError, abortableSleep, errorMessage } from '../util';
 
 const dec = new TextDecoder();
@@ -37,55 +38,14 @@ const TOOLS_OUT = '/out';
 const TOOLS_PROJECT = '/tmp/factory-tools';
 const SIDE_CONTAINERS = ['-docker', '-tools'];
 
-export const TOOLS_SCRIPT = [
-  'set -eu',
-  `exec 9>${TOOLS_DIR}/.factory-lock`,
-  // why: mise does not wait for a parallel install of an aqua tool, so a second install can end before the files are there.
-  'flock 9',
-  `mkdir -p ${TOOLS_PROJECT}`,
-  `cd ${TOOLS_PROJECT}`,
-  'printf "%s" "$FACTORY_TOOLS" > mise.toml',
-  'printf "%s" "$FACTORY_TOOLS_LOCK" > mise.lock',
-  'mise install >&2',
-  'for t in "$@"; do',
-  '  p=$(mise where "$t")',
-  `  d=${TOOLS_OUT}/$(dirname "\${p#${TOOLS_DIR}/}")`,
-  '  mkdir -p "$d"',
-  '  case "$t" in',
-  '    rust|core:rust)',
-  '      v=$(basename "$p")',
-  '      tc=""',
-  `      for c in ${TOOLS_DIR}/rustup/toolchains/"$v"-*; do [ -d "$c" ] && tc="$c" && break; done`,
-  '      if [ -z "$tc" ]; then echo "Cannot find the Rust toolchain $v in the tool cache." >&2; exit 1; fi',
-  `      mkdir -p ${TOOLS_OUT}/rustup/toolchains ${TOOLS_OUT}/cargo`,
-  `      cp -a "$tc" ${TOOLS_OUT}/rustup/toolchains/`,
-  `      rm -rf "${TOOLS_OUT}/rustup/toolchains/$(basename "$tc")/share/doc"`,
-  `      cp -a ${TOOLS_DIR}/rustup/settings.toml ${TOOLS_OUT}/rustup/`,
-  `      cp -a ${TOOLS_DIR}/cargo/bin ${TOOLS_OUT}/cargo/`,
-  '      cp -a "$p" "$d/"',
-  '      ;;',
-  '    *)',
-  '      cp -a "$p" "$d/"',
-  '      for l in "$(dirname "$p")"/*; do',
-  '        if [ -L "$l" ] && [ "$(readlink -f "$l")" = "$p" ]; then cp -a "$l" "$d/"; fi',
-  '      done',
-  '      ;;',
-  '  esac',
-  'done',
-  `chown -R ${AGENT_UID}:${AGENT_UID} ${TOOLS_OUT}`,
-  'path=$(mise bin-paths | paste -sd: -)',
-  'case "$(uname -m)" in x86_64) platform=linux-x64 ;; aarch64) platform=linux-arm64 ;; *) platform=$(uname -m) ;; esac',
-  `mise env --json | jq -c --arg path "$path" --arg platform "$platform" '{path: $path, platform: $platform, env: del(.PATH)}'`,
-].join('\n');
-
-const LOCK_SCRIPT = [
-  'set -eu',
-  `mkdir -p ${TOOLS_PROJECT}`,
-  `cd ${TOOLS_PROJECT}`,
-  'printf "%s" "$FACTORY_TOOLS" > mise.toml',
-  'mise lock --platform linux-x64,linux-arm64 $FACTORY_LOCK_FLAGS >&2',
-  'cat mise.lock',
-].join('\n');
+// why: install-tools.sh holds a flock on the tools volume. Mise does not wait for a parallel install of an aqua tool,
+// so a second install can end before the files are there.
+export const TOOLS_SCRIPT = loadScript('install-tools.sh', { TOOLS_DIR, TOOLS_OUT, TOOLS_PROJECT, AGENT_UID });
+const LOCK_SCRIPT = loadScript('lock-tools.sh', { TOOLS_PROJECT });
+const RUN_DETACHED_SCRIPT = loadScript('run-detached.sh', { RUN_DIR });
+const FOLLOW_STREAM_SCRIPT = loadScript('follow-stream.sh', { RUN_DIR });
+const READ_STREAM_SCRIPT = loadScript('read-stream.sh', { RUN_DIR });
+const PROBE_RUN_SCRIPT = loadScript('probe-run.sh', { RUN_DIR });
 
 export function parseToolsPlatform(stdout: string): string {
   const last = stdout.trim().split('\n').at(-1) ?? '';
@@ -157,8 +117,6 @@ interface InstalledTools {
   volume: string;
   env: Record<string, string>;
 }
-
-const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 class TimedOutError extends Error {}
 
@@ -548,26 +506,16 @@ export class DockerRunner implements Runner {
 
   async execDetached(ws: Workspace, cmd: string[], opts: DetachedOptions): Promise<void> {
     if (opts.signal.aborted) throw new AbortError();
-    const script = [
-      `mkdir -p ${RUN_DIR}`,
-      `echo $$ > ${RUN_DIR}/pid`,
-      `${cmd.map(quote).join(' ')} > ${RUN_DIR}/stream.jsonl 2> ${RUN_DIR}/stderr.log`,
-      `echo $? > ${RUN_DIR}/exit.tmp`,
-      `mv ${RUN_DIR}/exit.tmp ${RUN_DIR}/exit`,
-    ].join('; ');
     const args = ['exec', '--detach', '--workdir', WORK_DIR];
     for (const key of Object.keys(opts.env ?? {})) args.push('--env', key);
-    args.push(ws.id, 'sh', '-c', script);
+    args.push(ws.id, 'sh', '-c', RUN_DETACHED_SCRIPT, 'sh', ...cmd);
     await this.must(args, { env: opts.env, signal: opts.signal });
   }
 
   private async tailLines(ws: Workspace, from: number, follow: boolean, o: FollowOptions): Promise<number> {
     let next = from;
-    const waitForPid = `while [ ! -s ${RUN_DIR}/pid ]; do sleep 0.2; done`;
-    const tail = follow
-      ? `${waitForPid}; exec tail -n +${from} -F --pid=$(cat ${RUN_DIR}/pid) ${RUN_DIR}/stream.jsonl`
-      : `[ -e ${RUN_DIR}/stream.jsonl ] && exec tail -n +${from} ${RUN_DIR}/stream.jsonl; exit 0`;
-    await this.call(['exec', ws.id, 'sh', '-c', tail], {
+    const script = follow ? FOLLOW_STREAM_SCRIPT : READ_STREAM_SCRIPT;
+    await this.call(['exec', ws.id, 'sh', '-c', script, 'sh', String(from)], {
       signal: o.signal,
       timeout: false,
       onStdout: (line) => o.onStdout(line, next++),
@@ -614,13 +562,7 @@ export class DockerRunner implements Runner {
     if (!row) return { workspace: null, started: false, exited: false };
     const workspace = { id: row[0], runner: this.name, runId };
     if (row[2] !== 'running') return { workspace, started: false, exited: false };
-    const probe = await this.call([
-      'exec',
-      row[0],
-      'sh',
-      '-c',
-      `[ -e ${RUN_DIR}/stream.jsonl ] && echo started; [ -e ${RUN_DIR}/exit ] && echo exited; exit 0`,
-    ]);
+    const probe = await this.call(['exec', row[0], 'sh', '-c', PROBE_RUN_SCRIPT]);
     const words = dec.decode(probe.stdout).split(/\s+/);
     return { workspace, started: words.includes('started'), exited: words.includes('exited') };
   }

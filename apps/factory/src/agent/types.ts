@@ -61,6 +61,7 @@ export interface BaseAgentInput {
   findings: Finding[];
   spec: string | null;
   epic?: unknown;
+  ciFailures?: string | null;
   check: { script: string } | null;
   prepare: { script: string; source: string; maxSeconds: number } | null;
   secrets?: StepSecrets;

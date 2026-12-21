@@ -71,6 +71,8 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
   const syncs: number[] = [];
   const epicPrs: number[] = [];
   const fixes: number[] = [];
+  const ciRounds: number[] = [];
+  const ciFixes: number[] = [];
   const fixConflicts: (string | null | undefined)[] = [];
   const skips: number[] = [];
   const startBy: (string | undefined)[] = [];
@@ -82,7 +84,12 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     actErrors[name] = left - 1;
     throw ApplicationFailure.nonRetryable('The database is not available');
   };
-  const pipeline: Pipeline = { ...defaultPipeline('simulated'), specApproval: 'manual', ...opts.pipeline };
+  const pipeline: Pipeline = {
+    ...defaultPipeline('simulated'),
+    specApproval: 'manual',
+    prChecks: 'off',
+    ...opts.pipeline,
+  };
   let planVersion = 0;
   const specVersions: Record<number, number> = {};
   const mergeConflicts = { ...opts.mergeConflicts };
@@ -246,8 +253,17 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       async startPrRound() {
         return { reviewers: ['alice'], comments: 1, override: null };
       },
-      async createFixStory(i: { prRound: number; conflict?: string | null }) {
+      async startCiRound(i: { prRound: number }) {
+        ciRounds.push(i.prRound);
+        return { started: true, names: ['build'] };
+      },
+      async hasNoPrChecks() {
+        return false;
+      },
+      async setPrChecksMark() {},
+      async createFixStory(i: { prRound: number; conflict?: string | null; ci?: boolean }) {
         fixes.push(i.prRound);
+        if (i.ci) ciFixes.push(i.prRound);
         fixConflicts.push(i.conflict);
         return refFor(`fix-${i.prRound}`);
       },
@@ -294,6 +310,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       merged: () => handle.signal(prEventSignal, { kind: 'merged' }),
       conflict: () => handle.signal(resolveConflictSignal, { source: 'person' }),
       review: (id) => handle.signal(prEventSignal, { kind: 'review', reviewIds: [id] }),
+      checks: (result, ...names) => handle.signal(prEventSignal, { kind: 'checks', headSha: 'sha', result, names }),
       cancelStory: async (key) => {
         await env.client.workflow.getHandle(`wf-${taskQueue}/${key}`).signal(cancelSignal);
       },
@@ -320,6 +337,8 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     storySyncs,
     epicPrs,
     fixes,
+    ciRounds,
+    ciFixes,
     fixConflicts,
     skips,
     startBy,
@@ -340,6 +359,7 @@ interface Driver {
   retry: () => Promise<void>;
   merged: () => Promise<void>;
   review: (id: number) => Promise<void>;
+  checks: (result: 'passed' | 'failed' | 'pending' | 'none', ...names: string[]) => Promise<void>;
   conflict: () => Promise<void>;
   cancelStory: (key: string) => Promise<void>;
   waitEpic: (s: TaskState, n?: number) => Promise<void>;
@@ -587,6 +607,21 @@ describe('epic workflow', () => {
     expect(r.fixConflicts).toEqual([null]);
     expect(r.order).toEqual(['a', 'fix-1']);
     expect(r.epicPrs).toEqual([0, 1]);
+  }, 60_000);
+
+  it('E6b: a failed check of the final PR runs a fix story with the CI text and counts against maxCiRounds', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan, pipeline: { prChecks: 'auto', maxCiRounds: 1 } }, async (h) => {
+      await h.waitEpic('pr_checks');
+      await h.checks('failed', 'build');
+      await h.waitEpic('pr_checks', 2);
+      await h.checks('failed', 'build');
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
+    expect(r.ciRounds).toEqual([1]);
+    expect(r.ciFixes).toEqual([1]);
+    expect(r.order).toEqual(['a', 'fix-1']);
   }, 60_000);
 
   it('E6a: a sync conflict before the final PR blocks the epic, and the PR opens after "retry_sync"', async () => {

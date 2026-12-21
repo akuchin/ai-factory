@@ -288,7 +288,7 @@ Use `app` when you can. Use `tokenEnv` when the organization does not let you in
 To add a repository with an App:
 
 1. Make the App one time for each owner of repositories. The skill `github-app` tells the steps.
-   - **Permissions**: Contents, Issues, and Pull requests — Read and write. **Webhook**: not active.
+   - **Permissions**: Contents, Issues, and Pull requests — Read and write. Checks, Actions, and Commit statuses — Read (for the CI failures of a PR round; see `prChecks` in [PIPELINE.md](PIPELINE.md)). **Webhook**: not active.
    - **Where can this GitHub App be installed?**: **Only on this account**. A private App can be installed only on the account that owns it. An organization needs its own App.
 2. Install the App on the repository: **Install App** → **Only select repositories**. To add a repository later, select **Configure** on the installation.
 3. Add the App to `github.apps` and set its two variables (the App ID and the private key) in your shell, for example in `mise.local.toml`. `compose.yaml` passes `FACTORY_APP_ID` and `FACTORY_APP_KEY` of the App `personal`. For an App with other variable names, add the two variables to the `factory` service in `compose.override.yaml`:
@@ -308,7 +308,7 @@ To add a repository with a token:
 
 1. Make a fine-grained GitHub token at **GitHub → Settings → Developer settings → Fine-grained tokens**. The skill `repo-token` fills the form for you and does steps 3 and 4: ask the agent "make a token for <owner/repo>".
    - **Repository access**: select **Only select repositories** and select only this repository.
-   - **Permissions** for `github.write: true`: Contents, Pull requests, and Issues — Read and write.
+   - **Permissions** for `github.write: true`: Contents, Pull requests, and Issues — Read and write. Add Checks, Actions, and Commit statuses — Read. With `prChecks: off` in the pipeline, they are not needed.
 2. Add the entry to `repositories` in `factory.yaml`. Use a new variable name in `tokenEnv`, for example `MY_REPO_GITHUB_TOKEN`.
 3. Set the variable in your shell, for example in `mise.local.toml`.
 4. Add the variable to the `factory` service in `compose.override.yaml`. Git ignores this file, and Docker Compose merges it over `compose.yaml`. Make it from `compose.override.example.yaml` the first time. If you do not do this step, the factory container does not get the token.
@@ -504,6 +504,7 @@ steps:
 | `apiTokens` | `dayChoices`: the lifetimes in days of a new API token (default `[7, 30, 90, 365]`). `neverExpires`: `true` (default) permits a token with no expiry. `maxPerUser`: the most tokens of one user (default 10). See [API tokens](USAGE.md#api-tokens) in USAGE.md. |
 | `translation` | The review languages of the spec and the settings of the translator. See [Review languages](#review-languages). |
 | `epicPlan.maxStories` | The most stories that the plan of an epic can have. The factory refuses a larger plan. The default is 30. |
+| `ciFailureContext` | The size limits of the failed CI checks that a PR round gives to the agent: `summaryChars` (3000), `annotations` (20), `annotationChars` (500), `logLines` (60), `logChars` (6000), `totalChars` (20000). The factory cuts a longer part and writes a mark. Example: `ciFailureContext: { logLines: 100 }`. See [CI failures in a PR round](PIPELINE.md#ci-failures-in-a-pr-round). |
 | `configWatchSeconds` | The seconds between two reads of `factory.yaml`. When the file changed, the factory applies it as **Reload from file** does. The default is 30. |
 | `reports.defaultFrom` | The start of the period of the Reports page when the URL has none. The default is `-30 days`. See [Reports page](USAGE.md#reports-page) in USAGE.md. |
 | `settingsHistory` | The number of old versions of `factory.yaml` that a save keeps in `history/`. The default is 20. |

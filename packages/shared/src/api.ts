@@ -59,6 +59,7 @@ export interface TaskDto {
   prClosedAt: string | null;
   prRound: number;
   prConflictBase: string | null;
+  prChecksFailed: string[] | null;
 }
 
 export interface FinishedTasksDto {
@@ -218,6 +219,8 @@ export interface PrRoundDto {
   prRound: number;
   route: PrRoute | null;
   override: PrRouteOverride | null;
+  kind: 'review' | 'ci';
+  ciFailed: string[];
 }
 
 interface TriageDto {
@@ -277,7 +280,15 @@ export interface RunnerDto {
 export type CheckStatus = 'ok' | 'fail' | 'note' | 'unknown';
 
 export interface RepoCheck {
-  id: 'token_valid' | 'token_access' | 'label_exists' | 'jira' | 'config_folder' | 'with_access' | 'secrets';
+  id:
+    | 'token_valid'
+    | 'token_access'
+    | 'label_exists'
+    | 'jira'
+    | 'config_folder'
+    | 'with_access'
+    | 'secrets'
+    | 'ci_read';
   title: string;
   status: CheckStatus;
   detail: string;

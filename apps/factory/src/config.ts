@@ -388,6 +388,17 @@ export const FileSchema = z.object({
     .object({ maxStories: z.number().int().min(1) })
     .strict()
     .describe('The limit of the plan of an epic.'),
+  ciFailureContext: z
+    .object({
+      summaryChars: z.number().int().min(1),
+      annotations: z.number().int().min(0),
+      annotationChars: z.number().int().min(1),
+      logLines: z.number().int().min(0),
+      logChars: z.number().int().min(1),
+      totalChars: z.number().int().min(1),
+    })
+    .strict()
+    .describe('The size limits of the failed CI checks that a PR round gives to the agent.'),
   settingsHistory: z
     .number()
     .int()
