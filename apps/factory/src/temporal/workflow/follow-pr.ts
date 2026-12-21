@@ -130,7 +130,7 @@ export async function followPr(
     const settled = await settle(note);
     if ('ci' in settled) return settled;
     e = settled.event;
-    rt.prEvent = null;
+    if (e) rt.prEvent = null;
   }
   const accepted = () =>
     conflictRound &&
@@ -169,7 +169,7 @@ export async function followPr(
       const settled = await settle('The PR is open again.');
       if ('ci' in settled) return settled;
       e = settled.event;
-      rt.prEvent = null;
+      if (e) rt.prEvent = null;
     }
   }
 }

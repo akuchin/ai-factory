@@ -64,6 +64,8 @@ echo "== 3. The linter, the type check and the normal tests"
 [ -x "$BIOME" ] || { echo "$BIOME does not exist. Run pnpm install."; exit 1; }
 "$BIOME" ci --error-on-warnings .
 pnpm -r typecheck
+# Test workers of each package. Many tasks share the CPUs of one runner. Set a larger number on a free machine.
+export VITEST_MAX_WORKERS="${VITEST_MAX_WORKERS:-2}"
 pnpm -r test
 
 echo "== 4. The Helm chart"
