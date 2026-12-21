@@ -20,6 +20,9 @@ export interface FakeData {
   details: Record<number, TaskDetailDto>;
   events: Record<string, { text: string; hang?: boolean }>;
   status: Record<string, number>;
+  repoChecks: Record<string, unknown>;
+  runLogs: Record<string, unknown>;
+  failures: Record<number, unknown>;
 }
 
 export const task = (id: number, over: Partial<TaskDto> = {}): TaskDto =>
@@ -89,7 +92,16 @@ export interface Fake {
 }
 
 export async function startFake(): Promise<Fake> {
-  const data: FakeData = { live: [], finished: [], details: {}, events: {}, status: {} };
+  const data: FakeData = {
+    live: [],
+    finished: [],
+    details: {},
+    events: {},
+    status: {},
+    repoChecks: {},
+    runLogs: {},
+    failures: {},
+  };
   const requests: Recorded[] = [];
   const json = (res: ServerResponse, code: number, body: unknown) => {
     res.writeHead(code, { 'content-type': 'application/json' });
@@ -113,6 +125,21 @@ export async function startFake(): Promise<Fake> {
           (!q || t.title.toLowerCase().includes(q) || t.issueKey.toLowerCase().includes(q)),
       );
       return json(res, 200, { tasks: all.slice(offset, offset + limit), done: 0, cancelled: 0, total: all.length });
+    }
+    const rc = /^\/api\/repositories\/([^/]+)\/([^/]+)\/checks$/.exec(url.pathname);
+    if (rc) {
+      const d = data.repoChecks[`${rc[1]}/${rc[2]}`];
+      return d ? json(res, 200, d) : json(res, 404, { error: 'Repository not found.' });
+    }
+    const rl = /^\/api\/runs\/([^/]+)\/log$/.exec(url.pathname);
+    if (rl) {
+      const d = data.runLogs[rl[1] as string];
+      return d ? json(res, 200, d) : json(res, 404, { error: 'Run not found.' });
+    }
+    const tf = /^\/api\/tasks\/(\d+)\/failure$/.exec(url.pathname);
+    if (tf) {
+      const d = data.failures[Number(tf[1])];
+      return d ? json(res, 200, d) : json(res, 404, { error: 'Task not found.' });
     }
     const t = /^\/api\/tasks\/(\d+)$/.exec(url.pathname);
     if (t) {

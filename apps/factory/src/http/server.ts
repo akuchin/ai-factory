@@ -16,6 +16,7 @@ import type { RepositoryEditor } from '../settings/repository-editor';
 import type { SettingsService } from '../settings/service';
 import { requestUser, setupAuth } from './auth';
 import { registerSettingsRepositoryRoutes } from './settings-repositories';
+import { Redactor } from '../events/log';
 import { fileRunLogStore, type RunLogStore } from '../events/run-log-store';
 import type { Runner } from '../runner/types';
 import { registerSettingsRoutes } from './settings';
@@ -31,6 +32,7 @@ import { register as registerBootstrap } from './routes/bootstrap';
 import { register as registerComments } from './routes/comments';
 import { register as registerEpic } from './routes/epic';
 import { register as registerReports } from './routes/reports';
+import { register as registerDiagnostics } from './routes/diagnostics';
 import { register as registerRunners } from './routes/runners';
 import { register as registerRuns } from './routes/runs';
 import { register as registerEnvironmentCheck } from './routes/environment-check';
@@ -56,6 +58,7 @@ interface ServerDeps {
   env?: NodeJS.ProcessEnv;
   runner?: Pick<Runner, 'lockTools'>;
   runLogs?: RunLogStore;
+  redactor?: Redactor;
 }
 
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
@@ -138,6 +141,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   registerRuns(app, ctx);
   registerReports(app, ctx);
   registerRunners(app, ctx);
+  registerDiagnostics(app, { ...ctx, redactor: deps.redactor ?? new Redactor([]) });
 
   if (tokenKey) registerApiTokenRoutes(app, { holder, tokens: store.apiTokens, key: tokenKey, badBody });
 

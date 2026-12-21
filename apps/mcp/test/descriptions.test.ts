@@ -27,7 +27,14 @@ const descriptionsOf = (schema: unknown): string[] => {
 describe('tool descriptions', () => {
   it('are short and read only', async () => {
     const { tools } = await (await connect(fake.url)).listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['factory_status', 'factory_task', 'factory_tasks']);
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'factory_repo_checks',
+      'factory_run_log',
+      'factory_status',
+      'factory_task',
+      'factory_task_failure',
+      'factory_tasks',
+    ]);
     let size = 0;
     for (const t of tools) {
       size += (t.description ?? '').length + descriptionsOf(t.inputSchema).join('').length;

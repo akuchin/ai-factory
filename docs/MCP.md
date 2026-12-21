@@ -4,13 +4,16 @@ The MCP server `@kuca.dev/ai-factory-mcp` (`apps/mcp`) is a separate service. It
 
 ## Tools
 
-The server has three read-only tools:
+The server has six read-only tools:
 
 | Tool | Result |
 |---|---|
 | `factory_tasks` | A list of tasks: the live tasks first, then the finished tasks. |
 | `factory_task` | One task, with the spec, the runs, and the log. |
 | `factory_status` | The queue, the runners, the repositories, and the flow. |
+| `factory_repo_checks` | The checks of one repository and its last environment check. |
+| `factory_run_log` | The last lines of the log of one run. |
+| `factory_task_failure` | Why a task failed: the error, the failed run, the findings, and the baseline result. |
 
 Ask the agent, for example, "why did PROJ-123 fail?".
 
@@ -41,6 +44,35 @@ The summary tells why a person must act and gives the last error.
 |---|---|
 | `include` | The parts: `queue` (default), `runners`, `repositories`, `flow`. |
 | `period` | The start of the period of `flow`, for example `7d` or `2026-01-01`. The forms are the same as on the [Reports page](USAGE.md#reports-page). |
+
+### `factory_repo_checks`
+
+| Parameter | Value |
+|---|---|
+| `repo` | The repository as `owner/repo`. |
+
+It gives each check with its status and detail. It gives each step of the last environment check with the exit code, the time, the end of its log, and the `command not found` lines.
+
+### `factory_run_log`
+
+| Parameter | Value |
+|---|---|
+| `ref` | The task, in the same forms as in `factory_task`. |
+| `run` | The run id. Default: the newest run of the task. |
+| `tail` | The last lines, 1 to 500. Default 100. |
+| `grep` | Plain text, not case-sensitive. Only the lines with this text count. |
+
+The tool reads the log from the run log file, or from the run log store when the file is not there.
+
+### `factory_task_failure`
+
+| Parameter | Value |
+|---|---|
+| `ref` | The task, in the same forms as in `factory_task`. |
+
+It gives the failed step, the error, the reason why a person must act, the newest failed run, the findings of the newest round, and the baseline result. The baseline result is the result of the check on the base commit of the newest spec version. It is `unknown` when the task has no spec or the factory did not check this commit. For a task that did not fail, the tool tells this and gives the same data.
+
+The three new tools only read. The factory hides the values of its known secrets in their answers.
 
 ## Token
 
