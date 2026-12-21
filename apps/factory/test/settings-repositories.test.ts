@@ -63,6 +63,7 @@ function setup(opts: { text?: string; live?: ReturnType<typeof taskRow>[]; write
     missingEnv: () => null,
     probeUser: probeOk({ login: 'bot' }),
     probeRepository: probeOk({ fullName: 'org/x', isPrivate: true, push: true }),
+    probeCiRead: probeOk({ forbidden: [] }),
     probePullRequestList: probeOk(null),
     probeConfigFolder: probeOk({ entries: 3, read: async () => null }),
     createLabel: async (_r: unknown, name: string) => {
@@ -297,6 +298,7 @@ describe('check', () => {
       ['token_access', 'ok'],
       ['label_exists', 'ok'],
       ['config_folder', 'note'],
+      ['ci_read', 'ok'],
     ]);
     expect(s.stored).toEqual([]);
     const unset = (await (

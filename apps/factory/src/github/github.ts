@@ -6,6 +6,7 @@ import { type GitHubAuth, GitHubTokens, type InstallationRepositories } from './
 import type { CodeHost, CommitFile, GitAuthor, Probe } from './code-host';
 import type { JiraSettings } from '../jira/settings';
 import { fetchWithTimeout } from './fetch';
+import type { CiAnnotation, CiJobStep, CiStatus } from '../domain/ci-failures';
 
 type RepoRef = { repo: string; auth: GitHubAuth };
 
@@ -115,6 +116,19 @@ interface ThreadsAnswer {
   } | null;
 }
 
+export type CiPermission = 'checks' | 'actions' | 'statuses';
+
+export interface CheckRunInfo {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  outputTitle: string | null;
+  outputSummary: string | null;
+  detailsUrl: string | null;
+  app: { id: number | null; slug: string | null } | null;
+}
+
 export interface PullRequestEnd {
   open: boolean;
   mergedAt: Date | null;
@@ -122,6 +136,7 @@ export interface PullRequestEnd {
   mergeable: boolean | null;
   mergeableState: string | null;
   baseRef: string;
+  headSha: string;
 }
 
 type WriteMode = 'base' | 'on' | 'off';
@@ -239,7 +254,101 @@ export class GitHubCodeHost implements CodeHost {
       mergeable: data.mergeable ?? null,
       mergeableState: data.mergeable_state ?? null,
       baseRef: data.base.ref,
+      headSha: data.head.sha,
     };
+  }
+
+  async listCheckRuns(r: RepoSettings, sha: string): Promise<CheckRunInfo[]> {
+    const gh = this.client(r);
+    const items = await gh.paginate(gh.checks.listForRef, {
+      ...this.split(r.repo),
+      ref: sha,
+      filter: 'latest',
+      per_page: 100,
+    });
+    return items.map((x) => ({
+      id: x.id,
+      name: x.name,
+      status: x.status,
+      conclusion: x.conclusion ?? null,
+      outputTitle: x.output?.title ?? null,
+      outputSummary: x.output?.summary ?? null,
+      detailsUrl: x.details_url ?? x.html_url ?? null,
+      app: x.app ? { id: x.app.id, slug: x.app.slug ?? null } : null,
+    }));
+  }
+
+  async listCheckAnnotations(r: RepoSettings, checkRunId: number): Promise<CiAnnotation[]> {
+    const gh = this.client(r);
+    const items = await gh.paginate(gh.checks.listAnnotations, {
+      ...this.split(r.repo),
+      check_run_id: checkRunId,
+      per_page: 100,
+    });
+    return items.map((x) => ({
+      path: x.path,
+      startLine: x.start_line,
+      level: x.annotation_level ?? 'notice',
+      title: x.title ?? null,
+      message: x.message ?? '',
+    }));
+  }
+
+  async actionsJob(r: RepoSettings, jobId: number): Promise<CiJobStep[]> {
+    const { data } = await this.client(r).actions.getJobForWorkflowRun({ ...this.split(r.repo), job_id: jobId });
+    return (data.steps ?? []).map((s) => ({
+      name: s.name,
+      conclusion: s.conclusion ?? null,
+      startedAt: s.started_at ?? null,
+      completedAt: s.completed_at ?? null,
+    }));
+  }
+
+  async actionsJobLog(r: RepoSettings, jobId: number): Promise<string | null> {
+    try {
+      const { data } = await this.client(r).actions.downloadJobLogsForWorkflowRun({
+        ...this.split(r.repo),
+        job_id: jobId,
+      });
+      return String(data);
+    } catch (err) {
+      // why: GitHub deletes old logs: it gives 404 or 410 for them.
+      if (httpStatus(err) === 404 || httpStatus(err) === 410) return null;
+      throw err;
+    }
+  }
+
+  async combinedStatus(r: RepoSettings, sha: string): Promise<CiStatus[]> {
+    const gh = this.client(r);
+    const items = await gh.paginate(gh.repos.getCombinedStatusForRef, {
+      ...this.split(r.repo),
+      ref: sha,
+      per_page: 100,
+    });
+    return items.map((x) => ({
+      context: x.context,
+      state: x.state,
+      description: x.description ?? null,
+      targetUrl: x.target_url ?? null,
+    }));
+  }
+
+  async probeCiRead(r: RepoRef): Promise<Probe<{ forbidden: CiPermission[] }>> {
+    const gh = this.client(r);
+    const where = this.split(r.repo);
+    const reads: [CiPermission, () => Promise<unknown>][] = [
+      ['checks', () => gh.checks.listForRef({ ...where, ref: 'HEAD', per_page: 1 })],
+      ['statuses', () => gh.repos.getCombinedStatusForRef({ ...where, ref: 'HEAD', per_page: 1 })],
+      ['actions', () => gh.actions.listWorkflowRunsForRepo({ ...where, per_page: 1 })],
+    ];
+    const forbidden: CiPermission[] = [];
+    for (const [name, read] of reads) {
+      const result = await this.probe(read);
+      if (result.ok) continue;
+      if (result.status !== 403) return result;
+      forbidden.push(name);
+    }
+    return { ok: true, value: { forbidden } };
   }
 
   async listReviews(r: RepoSettings, number: number): Promise<PrReview[]> {

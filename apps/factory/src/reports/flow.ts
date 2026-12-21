@@ -46,6 +46,7 @@ const STAGE_OF: Record<TaskState, LeadStage> = {
   stopped: 'blocked',
   cancelled: 'blocked',
   pr_ready: 'pr_review',
+  pr_checks: 'pr_review',
   pr_closed: 'pr_review',
   merged: 'pr_review',
 };

@@ -38,6 +38,7 @@ export const PromptVars = z.strictObject({
   hasCheck: z.boolean().describe('/work/in/check.sh is available: the check of the project.'),
   hasComments: z.boolean().describe('Spec step: /work/in/comments.json is available: the open review comments.'),
   hasPrReview: z.boolean().describe('/work/in/pr-review.json is available: the "Request changes" review of the PR.'),
+  hasCiFailures: z.boolean().describe('/work/in/ci-failures.md is available: the failed CI checks of the PR.'),
   hasPrTests: z
     .boolean()
     .describe('QA step: /work/in/pr-tests.json is available: the tests that the reviewer of the PR asked for.'),
@@ -108,6 +109,7 @@ export function toVars(c: PromptContext): PromptVars {
     hasCheck: c.inputs.includes('check.sh'),
     hasComments: c.inputs.includes('comments.json'),
     hasPrReview: c.inputs.includes('pr-review.json'),
+    hasCiFailures: c.inputs.includes('ci-failures.md'),
     hasPrTests: c.inputs.includes('pr-tests.json'),
     hasSpecBase: c.specBase !== null,
     specBaseShort: c.specBase ? c.specBase.old.slice(0, 12) : '',

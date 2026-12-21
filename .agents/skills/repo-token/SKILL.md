@@ -1,6 +1,6 @@
 ---
 name: repo-token
-description: Make a fine-grained GitHub token for one repository of AI Factory (Contents, Pull requests, Issues - read and write) and connect it to the factory (mise.local.toml, compose.override.yaml, check of factory.yaml). Use when the user gives a GitHub repository and asks for a token, a PAT, access for the factory, or "add a repository to the factory".
+description: Make a fine-grained GitHub token for one repository of AI Factory (Contents, Pull requests, Issues - read and write; Checks, Actions, Commit statuses - read) and connect it to the factory (mise.local.toml, compose.override.yaml, check of factory.yaml). Use when the user gives a GitHub repository and asks for a token, a PAT, access for the factory, or "add a repository to the factory".
 ---
 
 # Token for a factory repository
@@ -9,7 +9,7 @@ A GitHub App is the first choice: see the skill `github-app`. Use a token when t
 
 GitHub has no API that makes a fine-grained personal access token. `gh` cannot make one.
 This skill opens the GitHub form with all values filled from the URL: the name, the description,
-the owner, the expiry, and the permissions Contents, Pull requests, Issues (read and write).
+the owner, the expiry, and the permissions Contents, Pull requests, Issues (read and write) and Checks, Actions, Commit statuses (read).
 The user does only two things in the browser:
 
 1. **Repository access** → **Only select repositories** → select the repository. The URL cannot fill this field.

@@ -35,7 +35,7 @@ export async function recordState(
   },
 ): Promise<void> {
   await deps.store.setTaskState(input.taskId, { ...input, final: TASK_STATE_INFO[input.state].final });
-  if (input.state !== 'pr_ready') await publishStatus(deps, input.taskId, input.state, input.error);
+  await publishStatus(deps, input.taskId, input.state, input.error);
 }
 
 type Built = { ok: true; pipeline: Pipeline } | { ok: false; error: string };

@@ -69,6 +69,7 @@ export function inputBundle(agentInput: AgentInput, repo: RepositoryInput): File
   if (input.instruction != null) files['in/instruction.md'] = enc.encode(input.instruction);
   if (input.prReview) files['in/pr-review.json'] = enc.encode(JSON.stringify(input.prReview, null, 2));
   if (input.prTests?.length) files['in/pr-tests.json'] = enc.encode(JSON.stringify(input.prTests, null, 2));
+  if (input.ciFailures) files['in/ci-failures.md'] = enc.encode(input.ciFailures);
   if (input.epic) files['in/epic.json'] = enc.encode(JSON.stringify(input.epic, null, 2));
   if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
   if (input.prepare) {

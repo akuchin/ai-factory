@@ -80,6 +80,7 @@ export interface TaskRow {
   pr_round: number;
   pr_review_id: number | null;
   pr_conflict_base: string | null;
+  pr_checks_failed: string[] | null;
   github_write: boolean | null;
   git_author: GitAuthor | null;
   commit_message: CommitMessage | null;
@@ -147,6 +148,7 @@ export function toTask(r: TaskRow): Task {
     prRound: r.pr_round,
     prReviewId: r.pr_review_id,
     prConflictBase: r.pr_conflict_base,
+    prChecksFailed: r.pr_checks_failed,
     githubWrite: r.github_write,
     gitAuthor: r.git_author,
     commitMessage: r.commit_message,
@@ -291,6 +293,7 @@ export class TaskRepository {
     await this.pool.query(
       `with u as (
          update tasks set state = $2, step = $3, round = $4, note = $5, error = $6, updated_at = now(),
+           pr_checks_failed = case when $2 = 'pr_ready' then pr_checks_failed end,
            finished_at = case when $7 then coalesce(finished_at, now()) else null end
          where id = $1 returning id
        )

@@ -65,7 +65,7 @@ describe('the triage step', () => {
             : [],
       })),
     );
-    e.prRounds.push({ prRound: 1, route: override === 'spec' ? 'spec' : null, override });
+    e.prRounds.push({ prRound: 1, route: override === 'spec' ? 'spec' : null, override, kind: 'review', ciFailed: [] });
     return e;
   };
   const triageStep = () => defaultPipeline('simulated').triage;
@@ -170,6 +170,7 @@ describe('the triage step', () => {
         getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prRepo: null, prConflictBase, withPrs: [] }),
         lastIssueBody: async () => 'sim:prreply',
         startPrRound: async () => undefined,
+        getTaskExtra: async () => ({ pipeline: null }),
       };
       const deps = {
         store,
@@ -219,7 +220,7 @@ describe('the triage step', () => {
             : [],
       })),
     );
-    e.prRounds.push({ prRound: 1, route: null, override: null });
+    e.prRounds.push({ prRound: 1, route: null, override: null, kind: 'review', ciFailed: [] });
     const step = { ...triageStep(), agent: 'scripted' };
     const r = await e.run({ taskId: 1, step, round: 0, prRound: 1, findings: [] });
     expect(r.prRoute).toBe('code');
@@ -292,7 +293,13 @@ describe('answerPrRound', () => {
     const e = await activityEnv({
       github: {
         ...rec.github,
-        pullRequestEnd: async () => ({ mergeable: true, mergeableState: 'clean', baseRef: 'main', ...end }),
+        pullRequestEnd: async () => ({
+          mergeable: true,
+          mergeableState: 'clean',
+          baseRef: 'main',
+          headSha: 'sha-head',
+          ...end,
+        }),
       },
     });
     env = e;
@@ -322,7 +329,7 @@ describe('answerPrRound', () => {
         },
       ],
     });
-    e.prRounds.push({ prRound: 1, route: 'reply', override: null });
+    e.prRounds.push({ prRound: 1, route: 'reply', override: null, kind: 'review', ciFailed: [] });
     return { e, calls: rec.calls };
   };
 

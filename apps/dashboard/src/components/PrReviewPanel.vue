@@ -9,6 +9,7 @@ const props = defineProps<{ task: TaskDetailDto }>();
 const rounds = computed(() => {
   const byRound = new Map<number, TaskDetailDto['prReviews']>();
   for (const r of props.task.prReviews) byRound.set(r.prRound, [...(byRound.get(r.prRound) ?? []), r]);
+  for (const r of props.task.prRounds) if (r.kind === 'ci') byRound.set(r.prRound, []);
   return [...byRound.entries()]
     .sort(([a], [b]) => b - a)
     .map(([prRound, reviews]) => ({
@@ -25,6 +26,7 @@ const ROUTE_TEXT: Record<PrRoute, string> = {
   reply: 'only replies, no push',
 };
 const KIND_TEXT: Record<TriageKind, string> = { code: 'code', test: 'test', spec: 'spec', no_change: 'no change' };
+const reviewRounds = computed(() => props.task.prRound - props.task.prRounds.filter((x) => x.kind === 'ci').length);
 const limit = computed(() => props.task.pipeline?.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds);
 </script>
 
@@ -32,7 +34,7 @@ const limit = computed(() => props.task.pipeline?.maxPrRounds ?? LEGACY_PIPELINE
   <UCard v-if="rounds.length" id="pr-reviews" class="mb-3.5" :ui="{ body: 'flex flex-col gap-2 sm:p-4' }">
     <h2 class="flex flex-wrap items-baseline gap-2 text-[15px] font-semibold">
       PR reviews
-      <span class="text-xs font-normal text-muted">PR rounds: {{ task.prRound }} of {{ limit }}</span>
+      <span class="text-xs font-normal text-muted">PR rounds: {{ reviewRounds }} of {{ limit }}</span>
     </h2>
     <UCollapsible v-for="(r, i) in rounds" :key="r.prRound" :default-open="i === 0">
       <UButton
@@ -45,11 +47,15 @@ const limit = computed(() => props.task.pipeline?.maxPrRounds ?? LEGACY_PIPELINE
       >
         <span class="flex flex-wrap items-baseline gap-2.5 text-left">
           <b>PR round {{ r.prRound }}</b>
-          <span class="text-xs font-normal text-muted">
+          <span v-if="r.info?.kind === 'ci'" class="text-xs font-normal text-muted">
+            CI round · failed checks: {{ r.info.ciFailed.join(', ') || 'unknown' }}
+          </span>
+          <span v-else class="text-xs font-normal text-muted">
             "Request changes" of {{ [...new Set(r.reviews.map((x) => x.author))].join(', ') }} ·
             {{ r.comments.length }} threads
           </span>
-          <UBadge v-if="r.info?.route" color="neutral" variant="subtle">
+          <UBadge v-if="r.info?.kind === 'ci'" color="neutral" variant="subtle" label="CI round" />
+          <UBadge v-else-if="r.info?.route" color="neutral" variant="subtle">
             Triage: {{ ROUTE_TEXT[r.info.route]
             }}<template v-if="r.info.override"> (factory: {{ r.info.override }})</template>
           </UBadge>

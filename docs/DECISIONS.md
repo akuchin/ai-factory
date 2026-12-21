@@ -36,6 +36,7 @@ Rules for this file:
 - A person approves the plan of an epic, or the pipeline approves it automatically (`epic.planApproval`).
 - No person takes part in the code step. A review agent and a QA agent check the code.
 - A person reviews and merges the PR on GitHub. The factory never merges a PR to the default branch.
+- The factory gives "PR ready" only after the CI checks of the PR end, or after a time limit (`prChecks`). A failed check starts a CI round with no person, up to a limit, or waits for a person (`button`). Reason: the person reviews a PR with green CI.
 - A "Request changes" review of the PR starts a new round of the same task. Reason: the fix keeps the branch, the PR, and the history of the task.
 
 ### Scale
@@ -313,7 +314,6 @@ These questions are open.
 
 ### Reactions and notifications
 
-- Reaction to a failed CI run of the PR.
 - Chat notifications to a person.
 
 ### Scale

@@ -100,6 +100,7 @@ describe('GitHubCodeHost.pullRequestEnd', () => {
       mergeable: false,
       mergeable_state: 'dirty',
       base: { ref: 'dev' },
+      head: { sha: 'abc' },
     });
     expect(await gh.pullRequestEnd(repo, 3)).toEqual({
       open: true,
@@ -108,6 +109,7 @@ describe('GitHubCodeHost.pullRequestEnd', () => {
       mergeable: false,
       mergeableState: 'dirty',
       baseRef: 'dev',
+      headSha: 'abc',
     });
     answer({
       state: 'open',
@@ -116,6 +118,7 @@ describe('GitHubCodeHost.pullRequestEnd', () => {
       mergeable: null,
       mergeable_state: 'unknown',
       base: { ref: 'main' },
+      head: { sha: 'abc' },
     });
     expect(await gh.pullRequestEnd(repo, 3)).toMatchObject({
       mergeable: null,

@@ -16,6 +16,7 @@ import {
   type EpicActionMessage,
   epicActionSignal,
   requestChangesSignal,
+  fixChecksSignal,
   resolveConflictSignal,
   resolveProblemSignal,
   retrySignal,
@@ -103,6 +104,15 @@ function runControlCommands(temporal: SignalClient) {
       if (task.state !== 'pr_ready') return conflict(`A task in the state "${task.state}" has no conflict round.`);
       if (task.prConflictBase === null) return conflict('The PR has no conflict with the base branch.');
       await signal(task).signal(resolveConflictSignal, { source: 'person' });
+      return { ok: true };
+    },
+
+    async fixChecks(task: Task): Promise<CommandResult> {
+      if (task.kind !== 'task' && task.kind !== 'epic') return conflict('Only a usual task or an epic has a CI round.');
+      if (task.state !== 'pr_ready')
+        return conflict(`A task in the state "${task.state}" has no failed CI checks to fix.`);
+      if (task.prChecksFailed === null) return conflict('The PR has no failed CI check.');
+      await signal(task).signal(fixChecksSignal);
       return { ok: true };
     },
 
