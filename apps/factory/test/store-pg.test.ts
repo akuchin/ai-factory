@@ -623,7 +623,9 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         { id: 90, reply: 'Because.', prRepo: null, prNumber: null },
         { id: 101, reply: null, prRepo: null, prNumber: null },
       ]);
-      expect(await db.store.listPrRounds(t.id)).toEqual([{ prRound: 1, route: 'code', override: 'code' }]);
+      expect(await db.store.listPrRounds(t.id)).toEqual([
+        { prRound: 1, route: 'code', override: 'code', kind: 'review', ciFailed: [] },
+      ]);
       const [dto] = await db.store.listPrReviews(t.id);
       expect(dto).toMatchObject({ kind: 'test', kindReason: 'A test.', reply: null });
     });
