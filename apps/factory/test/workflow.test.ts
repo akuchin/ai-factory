@@ -544,6 +544,20 @@ describe('taskWorkflow', () => {
     expect(counts.spec).toBe(1);
   });
 
+  it('a merge during the state save of pr_ready ends the task', async () => {
+    const { result } = await runWorkflow({}, undefined, { slowState: 'pr_ready' });
+    expect(result).toMatchObject({ merged: true });
+  });
+
+  it('a merge during the state save of pr_ready ends the task when the PR has no CI checks', async () => {
+    const { result } = await runWorkflow({}, undefined, {
+      slowState: 'pr_ready',
+      noChecks: true,
+      pipeline: { prChecks: 'auto' },
+    });
+    expect(result).toMatchObject({ merged: true });
+  });
+
   it('cancel during the state save starts no agent step', async () => {
     const { result, states, counts } = await runWorkflow(
       {},
