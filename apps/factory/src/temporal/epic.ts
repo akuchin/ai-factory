@@ -531,9 +531,11 @@ export async function createFixStory(
         `- ${c.path ?? 'the PR'}${c.line ? `:${c.line}` : ''} (${c.author}): ${c.body.replace(/\s+/g, ' ').trim()}`,
     ),
   ];
-  const ciFailures = input.ci ? await store.prRoundCiFailures(task.id, input.prRound) : null;
+  const ciFailures = await store.prRoundCiFailures(task.id, input.prRound);
   const story =
-    ciFailures === null ? fixStory(input.prRound, remarks, merge) : ciFixStory(input.prRound, ciFailures, merge);
+    input.ci && ciFailures !== null
+      ? ciFixStory(input.prRound, ciFailures, merge)
+      : fixStory(input.prRound, remarks, merge, ciFailures);
   const [ref] = await store.upsertStories(task.id, [story], {
     baseBranch: epicBranchFor(task),
     workflowId: (key) => storyWorkflowId(task.workflowId, key),

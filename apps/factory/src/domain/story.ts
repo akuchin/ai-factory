@@ -12,7 +12,10 @@ export const mergeDefaultText = (defaultBranch: string) =>
   `Merge origin/${defaultBranch} into the task branch with "git merge origin/${defaultBranch}" and resolve each ` +
   'conflict. Keep the behavior of the merged stories of the epic and the new behavior of the target branch.';
 
-export function fixStory(prRound: number, remarks: string[], merge: string): EpicStory {
+export function fixStory(prRound: number, remarks: string[], merge: string, ciFailures: string | null): EpicStory {
+  const failedChecks = ciFailures
+    ? `\n\nThe CI checks of the final PR also failed. Change the code so that each failed check below passes.\n\n${ciFailures}`
+    : '';
   return {
     key: fixStoryKey(prRound),
     title: `Fix the review of the final PR, round ${prRound}`,
@@ -20,8 +23,12 @@ export function fixStory(prRound: number, remarks: string[], merge: string): Epi
       'A reviewer selected "Request changes" on the final PR of the epic. Change the code for each remark below. ' +
       'Keep the behavior of the merged stories that the remarks do not touch.\n\n' +
       merge +
-      (remarks.join('\n') || '- The review has no text. Read the review on GitHub.'),
-    acceptance: ['Each remark of the review is fixed, or the PR description tells why not.'],
+      (remarks.join('\n') || '- The review has no text. Read the review on GitHub.') +
+      failedChecks,
+    acceptance: [
+      'Each remark of the review is fixed, or the PR description tells why not.',
+      ...(ciFailures ? ['Each failed CI check passes.'] : []),
+    ],
     dependsOn: [],
     areas: [],
   };

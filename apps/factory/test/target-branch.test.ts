@@ -140,9 +140,49 @@ describe('the story texts of an epic with a target branch', () => {
   it('R5: the fix story names the target branch', async () => {
     const { deps, upsertStories } = setup(true);
     (deps as { store: Record<string, unknown> }).store.prReviewInput = async () => ({ reviews: [], comments: [] });
+    (deps as { store: Record<string, unknown> }).store.prRoundCiFailures = async () => null;
     await createFixStory(deps, { taskId: 1, prRound: 1, conflict: 'a conflict' });
     const story = upsertStories.mock.calls[0]?.[1][0] as { body: string };
     expect(story.body).toContain('First merge the target branch: Merge origin/de-master');
+  });
+
+  const reviewRound = (ciFailures: string | null) => {
+    const { deps, upsertStories } = setup(true);
+    const store = (deps as { store: Record<string, unknown> }).store;
+    store.prReviewInput = async () => ({
+      reviews: [{ id: 1, author: 'ann', body: 'ci/cd failed', url: null, submittedAt: null }],
+      comments: [],
+    });
+    store.prRoundCiFailures = async () => ciFailures;
+    return { deps, upsertStories };
+  };
+
+  it('the fix story of a review round has the remarks and the failed CI checks of the round', async () => {
+    const { deps, upsertStories } = reviewRound('## Check "CodeQL" of o/a#9: failure');
+    await createFixStory(deps, { taskId: 1, prRound: 2 });
+    const story = upsertStories.mock.calls[0]?.[1][0] as { title: string; body: string; acceptance: string[] };
+    expect(story.title).toBe('Fix the review of the final PR, round 2');
+    expect(story.body).toContain('- Review of ann: ci/cd failed');
+    expect(story.body).toContain('The CI checks of the final PR also failed.');
+    expect(story.body).toContain('## Check "CodeQL" of o/a#9: failure');
+    expect(story.acceptance).toContain('Each failed CI check passes.');
+  });
+
+  it('the fix story of a review round with no failed CI check has only the remarks', async () => {
+    const { deps, upsertStories } = reviewRound(null);
+    await createFixStory(deps, { taskId: 1, prRound: 2 });
+    const story = upsertStories.mock.calls[0]?.[1][0] as { body: string; acceptance: string[] };
+    expect(story.body).toContain('- Review of ann: ci/cd failed');
+    expect(story.body).not.toContain('CI checks');
+    expect(story.acceptance).toEqual(['Each remark of the review is fixed, or the PR description tells why not.']);
+  });
+
+  it('the fix story of a CI round has only the failed CI checks', async () => {
+    const { deps, upsertStories } = reviewRound('## Check "check" of o/a#9: failure');
+    await createFixStory(deps, { taskId: 1, prRound: 2, ci: true });
+    const story = upsertStories.mock.calls[0]?.[1][0] as { title: string; body: string };
+    expect(story.title).toBe('Fix the CI checks of the final PR, round 2');
+    expect(story.body).not.toContain('ci/cd failed');
   });
 
   it('R11: a missing target branch gives a non-retryable error', async () => {

@@ -235,6 +235,8 @@ With `prChecks` not `off`, the start of a PR round reads the CI result of the he
 - A round with failed checks never has the route `reply`: the route becomes `code`.
 - A read error of GitHub gives a warning in the log. The round still starts, with no CI text.
 - The factory reads this text when a "Request changes" round or a CI round starts.
+- In an epic, the fix story of a "Request changes" round has the remarks of the review and this text.
+- A task that started before `prChecks` existed has `prChecks: off`. Its review round gets no CI text: write the failed checks in the review.
 
 ### Triage of the PR review
 
