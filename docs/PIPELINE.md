@@ -86,6 +86,7 @@ repositories:
 | `questionTimeoutMinutes` | An integer from 0 to 10080 | `180` | Only for `questions`. The time that the factory waits for the answers. After this time, it takes the recommended options. `0`: wait with no limit. |
 | `specPath` | A relative path | `docs/specs/{issue}-{slug}.md` | The path of the spec file in the repository. See [specPath](#specpath). |
 | `commitSpec` | `true`, `false` | `true` | `false`: the factory commits no spec file and no epic plan file, for each kind of task. The spec stays in the factory database and on the task page, and the agents get it as `in/spec.md`. The PR shows the spec version and the task page link. A task that started before this setting has `true`. |
+| `baselineCheck` | `true`, `false` | `true` | `true`: before the first code run of a task, the factory runs the prepare script and the check on the base commit, with no agent. If the check fails, the task stops in `failed` before the agent and names the base branch as the cause. The factory keeps the result for each repository and base commit, so other tasks on the same commit do not run it again. It runs once for each task, also for a story of an epic (with the epic branch as the base). It does nothing when the pipeline has no check. A task that started before this setting has `false`. |
 | `withSelection` | `all`, `spec` | `all` | `all`: each run gets all `with` repositories. `spec`: the spec and plan agents get all of them and write `out/repos.json`, a JSON array of `path` values. The factory stores the list with the spec version. A person can change it with checkboxes at the approval. The later runs get the approved list, the repositories with `always: true`, and the repositories that already have commits of the task. A run with no list (no file) gets all repositories. See [Repository selection](#repository-selection). A task that started before this setting has `all`. |
 | `history` | `full`, `shallow` | `full` | `full`: each run gets the full Git history of each repository. `shallow`: each run gets only the commits from the newest commit that all refs of the run share (the base branch, the task branch, the default branch of a story, and for a spec or plan run the last spec base) up to the branch tips. Merge, `git diff origin/<base>...HEAD`, and the return of new commits work. `git log` and `git blame` show no older commits, and the container has no tags. A build that reads old history or tags (for example `git describe`) can fail with `shallow`. When there is no shared commit, or the short history is not smaller, the run gets the full history and the log has `Full history: <reason>.`. A task that started before this setting has `full`. |
 | `maxFixRounds` | An integer from 0 to 10 | `3` | The maximum number of fix rounds. A fix round is one more code run after a blocking finding. See [Round limits](#round-limits). |
@@ -171,6 +172,16 @@ After the PR, the task waits for the merge, the close, or a review with the stat
 - A PR round with a sync before the triage counts once against `maxPrRounds`. A conflict of the sync before the triage does not count against `maxConflictRounds`.
 - A task that was in a PR round before this version has no sync before the triage in that round.
 - The conflict round of a waiting PR (see [Sync with the base branch](#sync-with-the-base-branch)) is not a PR round. It does not count against `maxPrRounds`.
+
+### Baseline check
+
+When `baselineCheck` is `true`, the factory checks the base commit once, before the first code run of a task. It runs the prepare script and the check script on the base commit (the default branch, the target branch, or the epic branch of a story) in the container, with no agent. The run has the step name `baseline` on the task page, and `FACTORY_STEP` is `baseline`.
+
+- The factory keeps the result for the repository and the base commit. A task on the same commit uses the stored result and runs nothing. A stored failed result also stops the task.
+- If the prepare script or the check fails, the task goes to `failed` with step `baseline`. The error says "The check fails on the base branch before any change of the agent", and gives the base branch, the findings, and the last log lines. No agent runs, and no fix round starts.
+- **Retry** ignores the stored result, reads the base branch again, and runs the check again. A pass starts the code run.
+- A spec change, a fix round, a conflict round, and a PR round do not run it again.
+- The step is skipped when the pipeline has no check or the code agent does not use a repository.
 
 ### Sync with the base branch
 
@@ -422,6 +433,7 @@ version: 1
 specApproval: manual            # manual: a person approves each spec. auto: no review.
 specPath: docs/specs/{issue}-{slug}.md
 commitSpec: true                # false: no spec and no plan file in the repository
+baselineCheck: true             # false: no check of the base commit before the first code run
 withSelection: all              # spec: the spec agent selects the with repositories
 history: full                   # shallow: the runs get only the recent commits that the task needs
 maxFixRounds: 3                 # code runs after blocking findings

@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { Changes } from './changes';
 import { RepositoryRepository } from './repositories';
+import { EnvironmentCheckRepository } from './environment-checks';
 import { TaskRepository } from './tasks';
 import { StoryRepository } from './stories';
 import { RunRepository } from './runs';
@@ -17,6 +18,7 @@ import { ToolLockRepository } from './tool-locks';
 export class Store {
   readonly changes: Changes;
   readonly repositories: RepositoryRepository;
+  readonly environmentChecks: EnvironmentCheckRepository;
   readonly tasks: TaskRepository;
   readonly stories: StoryRepository;
   readonly runs: RunRepository;
@@ -33,6 +35,7 @@ export class Store {
   constructor(readonly pool: pg.Pool) {
     this.changes = new Changes(pool);
     this.repositories = new RepositoryRepository(pool, this.changes);
+    this.environmentChecks = new EnvironmentCheckRepository(pool, this.changes);
     this.tasks = new TaskRepository(pool, this.changes);
     this.stories = new StoryRepository(pool, this.changes);
     this.runs = new RunRepository(pool, this.changes);
@@ -62,6 +65,19 @@ export class Store {
   setRepoPoll: RepositoryRepository['setRepoPoll'] = (...a) => this.repositories.setRepoPoll(...a);
   setRepoChecks: RepositoryRepository['setRepoChecks'] = (...a) => this.repositories.setRepoChecks(...a);
   listRepositories: RepositoryRepository['listRepositories'] = (...a) => this.repositories.listRepositories(...a);
+
+  startEnvironmentCheck: EnvironmentCheckRepository['startEnvironmentCheck'] = (...a) =>
+    this.environmentChecks.startEnvironmentCheck(...a);
+  finishEnvironmentCheck: EnvironmentCheckRepository['finishEnvironmentCheck'] = (...a) =>
+    this.environmentChecks.finishEnvironmentCheck(...a);
+  getEnvironmentCheck: EnvironmentCheckRepository['getEnvironmentCheck'] = (...a) =>
+    this.environmentChecks.getEnvironmentCheck(...a);
+  listEnvironmentChecks: EnvironmentCheckRepository['listEnvironmentChecks'] = (...a) =>
+    this.environmentChecks.listEnvironmentChecks(...a);
+  setBaselineCheck: EnvironmentCheckRepository['setBaselineCheck'] = (...a) =>
+    this.environmentChecks.setBaselineCheck(...a);
+  getBaselineCheck: EnvironmentCheckRepository['getBaselineCheck'] = (...a) =>
+    this.environmentChecks.getBaselineCheck(...a);
 
   ensureTask: TaskRepository['ensureTask'] = (...a) => this.tasks.ensureTask(...a);
   setLabeledAt: TaskRepository['setLabeledAt'] = (...a) => this.tasks.setLabeledAt(...a);

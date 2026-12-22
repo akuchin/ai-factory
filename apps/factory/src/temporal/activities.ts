@@ -1,6 +1,9 @@
 import { runAgentStep } from './agent-step';
 import type { Deps, StepInput } from './deps';
 import { syncTaskBranch } from './sync';
+import { runBaselineCheck } from './baseline-check';
+import { type EnvironmentCheckBranch, failEnvironmentCheck, runEnvironmentCheck } from './environment-check';
+import { Context } from '@temporalio/activity';
 import { withHeartbeat } from './with-heartbeat';
 import { translateSpec } from './translate';
 import { hasNoPrChecks, savePrRoundSync, setPrChecksMark, startCiRound, startPrRound } from './pr-review';
@@ -71,6 +74,8 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
     runAgentStep: (input: StepInput) => runAgentStep(deps, input),
     syncTaskBranch: (input: Parameters<typeof syncTaskBranch>[1]) => withHeartbeat(() => syncTaskBranch(deps, input)),
     startEpic: (input: Parameters<typeof startEpic>[1]) => withHeartbeat(() => startEpic(deps, input)),
+    runBaselineCheck: (input: Parameters<typeof runBaselineCheck>[1]) =>
+      withHeartbeat(() => runBaselineCheck(deps, input)),
     syncEpic: (input: Parameters<typeof syncEpic>[1]) => withHeartbeat(() => syncEpic(deps, input)),
     mergeStory: (input: Parameters<typeof mergeStory>[1]) => mergeStory(deps, input),
     mergeStoryBranch: (input: Parameters<typeof mergeStoryBranch>[1]) =>
@@ -81,6 +86,16 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
     createFixStory: (input: Parameters<typeof createFixStory>[1]) => createFixStory(deps, input),
     createSyncStory: (input: Parameters<typeof createSyncStory>[1]) => createSyncStory(deps, input),
     skipStory: (input: Parameters<typeof skipStory>[1]) => skipStory(deps, input),
+    runEnvironmentCheck: async (input: { repo: string; branch: EnvironmentCheckBranch }): Promise<void> => {
+      const context = Context.current();
+      await withHeartbeat(async () => {
+        await runEnvironmentCheck(deps, input, {
+          signal: context.cancellationSignal,
+          heartbeat: () => context.heartbeat(),
+        });
+      });
+    },
+    failEnvironmentCheck: (input: { repo: string; error: string }) => failEnvironmentCheck(deps, input),
   };
 }
 

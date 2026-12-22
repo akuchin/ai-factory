@@ -16,6 +16,7 @@ import type { RepositoryEditor } from '../settings/repository-editor';
 import type { SettingsService } from '../settings/service';
 import { requestUser, setupAuth } from './auth';
 import { registerSettingsRepositoryRoutes } from './settings-repositories';
+import { Redactor } from '../events/log';
 import { fileRunLogStore, type RunLogStore } from '../events/run-log-store';
 import type { Runner } from '../runner/types';
 import { registerSettingsRoutes } from './settings';
@@ -31,8 +32,11 @@ import { register as registerBootstrap } from './routes/bootstrap';
 import { register as registerComments } from './routes/comments';
 import { register as registerEpic } from './routes/epic';
 import { register as registerReports } from './routes/reports';
+import { register as registerDiagnostics } from './routes/diagnostics';
 import { register as registerRunners } from './routes/runners';
 import { register as registerRuns } from './routes/runs';
+import { register as registerEnvironmentCheck } from './routes/environment-check';
+import type { CodeHost } from '../github/code-host';
 import { register as registerSpec } from './routes/spec';
 import { register as registerTasks } from './routes/tasks';
 import type { Translator } from '../translation/types';
@@ -50,9 +54,11 @@ interface ServerDeps {
   settings: SettingsService;
   editor?: RepositoryEditor;
   bootstrap?: RepositoryBootstrap;
+  codeHost?: CodeHost;
   env?: NodeJS.ProcessEnv;
   runner?: Pick<Runner, 'lockTools'>;
   runLogs?: RunLogStore;
+  redactor?: Redactor;
 }
 
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
@@ -148,6 +154,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     registerBootstrap(app, { holder, settings: deps.settings, bootstrap: deps.bootstrap, requestUser });
   }
 
+  if (deps.codeHost) registerEnvironmentCheck(app, { holder, store, temporal, codeHost: deps.codeHost, requestUser });
+
   if (existsSync(startConfig.dashboardDir)) {
     await app.register(fastifyStatic, { root: startConfig.dashboardDir, wildcard: false });
     app.setNotFoundHandler((req, reply) => {
@@ -167,6 +175,8 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     log('http', `error: ${errorMessage(err)}`);
     reply.code(500).send({ error: 'Internal server error.' });
   });
+
+  await registerDiagnostics(app, { ...ctx, redactor: deps.redactor ?? new Redactor([]) });
 
   return app;
 }

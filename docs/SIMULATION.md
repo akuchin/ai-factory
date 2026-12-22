@@ -67,6 +67,17 @@ The simulated epic plan writes the script of the epic, with no `plan` line, as a
 
 The simulated translator fails for a text that contains `sim:translation-fail`. Do not write `sim:fail-translation`: it contains the marker `sim:fail`.
 
+## Markers for the environment check
+
+The environment check (see [Usage](USAGE.md)) has no issue, so it has no `sim` block. The simulated runner reads two markers in the text of the scripts of the repository:
+
+| Marker | Where | Result |
+| --- | --- | --- |
+| `sim-env:prepare-fail` | the prepare script | exit code 2, and the line `sh: 3: pnpm: command not found` |
+| `sim-env:check-fail` | the check script | exit code 1, and the failed-test lines of the simulated check |
+
+With no marker, all steps pass.
+
 ## Make test issues with `sim:seed`
 
 `apps/factory/sim-scenarios.yaml` is a catalog of test cases for the simulated agent. Each scenario has a name, a title, a description, and a `sim` block. One command makes a GitHub issue for each scenario:

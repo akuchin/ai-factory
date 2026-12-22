@@ -1134,4 +1134,50 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await expect(db.pool.query("update runners set power_state = 'broken' where name = 'rp-c'")).rejects.toThrow();
     });
   });
+
+  describe('Environment checks', () => {
+    const report = (repo: string, state: 'running' | 'passed' = 'running') => ({
+      repo,
+      branch: 'default' as const,
+      sha: 'a'.repeat(40),
+      state,
+      startedAt: '2026-01-01T00:00:00.000Z',
+      finishedAt: state === 'running' ? null : '2026-01-01T00:01:00.000Z',
+      runner: null,
+      image: null,
+      secrets: false,
+      steps: [],
+      notFound: [],
+      error: null,
+    });
+    const sha = 'b'.repeat(40);
+
+    it('EC1: the start refuses a second run, the finish allows the next, and the list has the check', async () => {
+      await db.store.syncRepositories([{ repo: 'ec/one', label: 'factory', auth: 'token T' }]);
+      expect(await db.store.startEnvironmentCheck('ec/one', report('ec/one'))).toBe(true);
+      expect(await db.store.startEnvironmentCheck('ec/one', report('ec/one'))).toBe(false);
+      const running = (await db.store.listRepositories()).find((r) => r.repo === 'ec/one');
+      expect(running?.checks.find((c) => c.id === 'environment')).toMatchObject({ status: 'unknown' });
+      await db.store.finishEnvironmentCheck('ec/one', report('ec/one', 'passed'));
+      expect((await db.store.getEnvironmentCheck('ec/one'))?.state).toBe('passed');
+      const done = (await db.store.listRepositories()).find((r) => r.repo === 'ec/one');
+      expect(done?.checks.find((c) => c.id === 'environment')).toMatchObject({ status: 'ok' });
+      await db.store.setRepoChecks('ec/one', []);
+      const kept = (await db.store.listRepositories()).find((r) => r.repo === 'ec/one');
+      expect(kept?.checks.filter((c) => c.id === 'environment')).toHaveLength(1);
+      expect(await db.store.startEnvironmentCheck('ec/one', report('ec/one'))).toBe(true);
+    });
+
+    it('EC2: a second baseline row for the same SHA replaces the first, and the delete cascades', async () => {
+      await db.store.syncRepositories([{ repo: 'ec/two', label: 'factory', auth: 'token T' }]);
+      const row = { repo: 'ec/two', baseSha: sha, findings: [], logTail: ['x'], seconds: 3, checkedAt: new Date() };
+      await db.store.setBaselineCheck({ ...row, passed: true });
+      await db.store.setBaselineCheck({ ...row, passed: false });
+      expect((await db.store.getBaselineCheck('ec/two', sha))?.passed).toBe(false);
+      await db.store.startEnvironmentCheck('ec/two', report('ec/two'));
+      await db.store.syncRepositories([{ repo: 'ec/one', label: 'factory', auth: 'token T' }]);
+      expect(await db.store.getBaselineCheck('ec/two', sha)).toBeNull();
+      expect(await db.store.getEnvironmentCheck('ec/two')).toBeNull();
+    });
+  });
 });

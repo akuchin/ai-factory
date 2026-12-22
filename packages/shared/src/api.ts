@@ -1,5 +1,6 @@
 import type { TrackerKind } from './issue';
 import type { EpicDto, EpicPlan, EpicStory, StateLogEntryDto, StoryRefDto } from './epic';
+import type { EnvironmentCheckReport } from './environment-check';
 import type { Finding, Usage } from './events';
 import type { Pipeline, StepRole, WithSelection } from './pipeline';
 import type {
@@ -288,6 +289,7 @@ export interface RepoCheck {
     | 'config_folder'
     | 'with_access'
     | 'secrets'
+    | 'environment'
     | 'ci_read';
   title: string;
   status: CheckStatus;
@@ -302,6 +304,7 @@ export interface RepositoryDto {
   auth: string;
   authPresent: boolean;
   checks: RepoCheck[];
+  environmentCheck: EnvironmentCheckReport | null;
   checkedAt: string | null;
   lastPollAt: string | null;
   lastPollError: string | null;
@@ -535,4 +538,41 @@ export interface NewApiTokenDto extends ApiTokenDto {
 
 export interface AdminApiTokenDto extends ApiTokenDto {
   owner: { providerId: string; sub: string; name: string };
+}
+
+export interface RepoChecksDto {
+  repo: string;
+  checkedAt: string | null;
+  checks: RepoCheck[];
+  environmentCheck: EnvironmentCheckReport | null;
+}
+
+export interface RunLogDto {
+  runId: string;
+  taskId: number;
+  role: StepRole;
+  finished: boolean;
+  lines: string[];
+}
+
+export interface BaselineDto {
+  passed: boolean;
+  findings: Finding[];
+  logTail: string[];
+  seconds: number;
+  checkedAt: string;
+}
+
+export interface TaskFailureDto {
+  taskId: number;
+  repo: string;
+  state: TaskState;
+  failed: boolean;
+  step: string | null;
+  error: string | null;
+  attention: AttentionDto | null;
+  failedRun: { id: string; role: StepRole; error: string | null } | null;
+  findings: (Finding & { runId: string })[];
+  baseSha: string | null;
+  baseline: BaselineDto | null;
 }

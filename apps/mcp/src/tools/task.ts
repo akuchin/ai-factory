@@ -1,10 +1,10 @@
 import type { FinishedTasksDto, TaskDetailDto, TaskDto } from '@ai-factory/shared';
-import { ATTENTION_TITLES, taskStatus } from '@ai-factory/shared';
+import { ATTENTION_TITLES, newestRound, selectLines, taskStatus } from '@ai-factory/shared';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { FactoryClient } from '../client';
 import { ToolInputError, oneLine, result, span, toolError, untrusted, usd } from '../format';
-import { readRunEvents, selectLines } from '../log';
+import { readRunEvents } from '../log';
 import { REF_FORMS, type TaskRef, parseRef } from '../ref';
 import { FINISHED_PAGE, TASK_ITEM, dashboardBase, taskItem } from './common';
 
@@ -152,14 +152,6 @@ export async function resolveTask(client: FactoryClient, refText: string): Promi
   return { id: newest.id, others: all.slice(1).map((t) => t.id) };
 }
 
-function newestRound(detail: TaskDetailDto) {
-  const runs = detail.runs;
-  const prRound = Math.max(0, ...runs.map((r) => r.prRound));
-  const inPr = runs.filter((r) => r.prRound === prRound);
-  const round = Math.max(0, ...inPr.map((r) => r.round));
-  return inPr.filter((r) => r.round === round);
-}
-
 function runOutcome(r: TaskDetailDto['runs'][number]): string | null {
   return r.state === 'running' ? null : r.state;
 }
@@ -249,7 +241,7 @@ function plan(d: TaskDetailDto, out: Structured, text: string[]): void {
 }
 
 function findings(d: TaskDetailDto, out: Structured, text: string[]): void {
-  const list = newestRound(d).flatMap((r) => r.findings.map((f) => ({ runId: r.id, ...f })));
+  const list = newestRound(d.runs).flatMap((r) => r.findings.map((f) => ({ runId: r.id, ...f })));
   out.findings = list.map(({ source: _source, ...f }) => f);
   text.push(
     list.length

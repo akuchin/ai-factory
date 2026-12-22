@@ -44,6 +44,7 @@ export interface Pipeline {
   questionTimeoutMinutes?: number;
   specPath: string;
   commitSpec?: boolean;
+  baselineCheck?: boolean;
   withSelection?: WithSelection;
   history?: HistoryMode;
   maxSpecChanges: number;
@@ -139,6 +140,7 @@ export interface ResolvedPipeline
     | 'prChecksTimeoutMinutes'
     | 'prChecksNoCheckMinutes'
     | 'commitSpec'
+    | 'baselineCheck'
     | 'withSelection'
     | 'history'
   > {
@@ -158,6 +160,7 @@ export interface ResolvedPipeline
   prChecksTimeoutMinutes: number;
   prChecksNoCheckMinutes: number;
   commitSpec: boolean;
+  baselineCheck: boolean;
   withSelection: WithSelection;
   history: HistoryMode;
 }
@@ -183,6 +186,7 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
     maxPrRounds: p.maxPrRounds ?? LEGACY_PIPELINE.maxPrRounds,
     prClosedDays: p.prClosedDays ?? LEGACY_PIPELINE.prClosedDays,
     commitSpec: p.commitSpec ?? true,
+    baselineCheck: p.baselineCheck ?? false,
     withSelection: p.withSelection ?? 'all',
     history: p.history ?? 'full',
     maxConflictRounds: p.maxConflictRounds ?? LEGACY_PIPELINE.epic.maxConflictRounds,

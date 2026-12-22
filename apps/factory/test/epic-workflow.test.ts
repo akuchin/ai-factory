@@ -87,6 +87,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
   const pipeline: Pipeline = {
     ...defaultPipeline('simulated'),
     specApproval: 'manual',
+    baselineCheck: false,
     prChecks: 'off',
     ...opts.pipeline,
   };

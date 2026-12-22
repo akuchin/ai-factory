@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   appendItems,
   bootstrapState,
+  environmentButton,
   buildItem,
   combinedPatch,
   emptyForm,
@@ -198,5 +200,28 @@ describe('schemaEnum and appendItems', () => {
 
   it('makes a patch of two texts', () => {
     expect(combinedPatch('a\n', 'b\n')).toContain('-a\n+b');
+  });
+});
+
+describe('environmentButton', () => {
+  it('shows the button only for an admin', () => {
+    expect(environmentButton(null, true).shown).toBe(true);
+    expect(environmentButton(null, false).shown).toBe(false);
+  });
+  it('turns the button off and changes the label while a run is running', () => {
+    expect(environmentButton({ state: 'running' }, true)).toMatchObject({
+      disabled: true,
+      label: 'Checking environment…',
+    });
+    expect(environmentButton({ state: 'passed' }, true)).toMatchObject({ disabled: false, label: 'Check environment' });
+  });
+});
+
+describe('EnvironmentCheck.vue', () => {
+  const source = readFileSync(new URL('../src/components/repositories/EnvironmentCheck.vue', import.meta.url), 'utf8');
+  it('shows the steps, the log tail, the findings, and the not found lines', () => {
+    for (const part of ['s.exitCode', 's.seconds', 's.tail', 's.findings', 'report.notFound']) {
+      expect(source).toContain(part);
+    }
   });
 });

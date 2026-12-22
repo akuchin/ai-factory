@@ -436,6 +436,8 @@ pipeline:
   specPath: docs/specs/{issue}-{slug}.md
   # false: the factory commits no spec and no plan file. The spec stays on the task page.
   commitSpec: true
+  # true: before the first code run, the factory runs the prepare script and the check on the base commit, with no agent. A red base stops the task.
+  baselineCheck: true
   # all: each run gets all "with" repositories. spec: the spec agent selects them and a person can change the list.
   withSelection: all
   # full: each run gets the full Git history. shallow: only the commits from the common commit of the run refs.

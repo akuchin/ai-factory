@@ -1,5 +1,6 @@
 import type {
   AdminApiTokenDto,
+  EnvironmentCheckReport,
   ApiTokenDto,
   AnswerQuestionsRequest,
   ApiTokenListDto,
@@ -82,6 +83,9 @@ export interface BootstrapResult {
   created: boolean;
   pr: BootstrapPr;
 }
+export type EnvironmentBranch = 'default' | 'bootstrap';
+const environmentCheckPath = (repo: string) =>
+  `/api/repositories/${repo.split('/').map(encodeURIComponent).join('/')}/environment-check`;
 const bootstrapPath = (repo: string) =>
   `/api/repositories/${repo.split('/').map(encodeURIComponent).join('/')}/bootstrap`;
 
@@ -167,6 +171,8 @@ export const api = {
     request<RepositoryImportDto>('POST', '/api/settings/repositories/import', { text }),
   bootstrap: (repo: string, item?: object) =>
     request<BootstrapResult>('POST', bootstrapPath(repo), item ? { item } : {}),
+  startEnvironmentCheck: (repo: string, branch: EnvironmentBranch) =>
+    request<EnvironmentCheckReport>('POST', environmentCheckPath(repo), { branch }),
   bootstrapPr: (repo: string) => request<{ pr: BootstrapPr | null }>('GET', bootstrapPath(repo)),
   flowReport: (q: { repo: string | null; from: string | null; to: string }) =>
     request<FlowReportDto>(

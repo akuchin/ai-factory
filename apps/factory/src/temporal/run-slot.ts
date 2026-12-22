@@ -1,13 +1,20 @@
 import type { Context } from '@temporalio/activity';
 import type { PipelineCheck, ResolvedStep } from '@ai-factory/shared';
-import { type AgentContext, type AgentInput, type AgentResult, agentTraits, SYNC_STEP } from '../agent/types';
+import {
+  type AgentContext,
+  type AgentInput,
+  type AgentResult,
+  agentTraits,
+  BASELINE_STEP,
+  SYNC_STEP,
+} from '../agent/types';
 import type { Store } from '../db/store';
 import type { Runner, Workspace, WorkspaceSpec } from '../runner/types';
 import { noRunnersText, runnerMatches } from '../runner/labels';
 import type { Lease } from '../runner/pool';
 import { errorMessage, log } from '../util';
 import type { RunContext } from './agent-input';
-import { runCheck } from './check';
+import { type CheckRun, runCheckDetailed } from './check';
 import type { CheckResult, Deps } from './deps';
 import type { RunControl } from './run-control';
 
@@ -16,9 +23,49 @@ type RunRecord = NonNullable<Awaited<ReturnType<Store['findReconnectRun']>>>;
 export interface RunAttempt {
   result: AgentResult | null;
   checkResult: CheckResult | null;
+  checkRun?: CheckRun;
   baseSha: string | null;
   runPaths?: string[];
   error: unknown;
+}
+
+export interface SlotRequest {
+  labels: string[];
+  requiredType: string | null;
+  only?: string | null;
+  signal: AbortSignal;
+  heartbeat: () => void;
+  onWaiting: (text: string | null) => void;
+}
+
+export async function withSlot<T>(
+  { pool, config }: Pick<Deps, 'pool' | 'config'>,
+  o: SlotRequest,
+  fn: (runner: Runner, lease: Lease) => Promise<T>,
+): Promise<T> {
+  const only = o.only ?? null;
+  let shown = false;
+  const lease = await pool.acquire(
+    o.signal,
+    () => {
+      o.heartbeat();
+      if (shown) o.onWaiting(noRunnersText(o.labels));
+    },
+    (r) =>
+      (only === null || r.name === only) &&
+      (o.requiredType === null || r.type === o.requiredType) &&
+      runnerMatches({ name: r.name, labels: config.runners.find((c) => c.name === r.name)?.labels ?? [] }, o.labels),
+    (noMatch) => {
+      shown = noMatch;
+      o.onWaiting(noMatch ? noRunnersText(o.labels) : null);
+    },
+    only !== null,
+  );
+  try {
+    return await fn(lease.runner, lease);
+  } finally {
+    await lease.release();
+  }
 }
 
 export async function withRunnerSlot<T>(
@@ -29,9 +76,7 @@ export async function withRunnerSlot<T>(
   fn: (runner: Runner, lease: Lease) => Promise<T>,
   only: string | null = null,
 ): Promise<T> {
-  const { pool, store } = deps;
-  let lease: Lease | null = null;
-  const repoLabels = () => deps.config.repositories.find((r) => r.repo === run.task.repo)?.runsOn ?? [];
+  const { store } = deps;
   let shown: string | null = null;
   let writes: Promise<void> = Promise.resolve();
   const show = (text: string | null) => {
@@ -44,29 +89,19 @@ export async function withRunnerSlot<T>(
   };
   try {
     control.emit('factory', { type: 'log', level: 'info', text: `Waiting for a free runner slot.` });
-    lease = await pool.acquire(
-      control.signal,
-      () => {
-        ctx.heartbeat({ runId: run.base.runId, line: control.line() });
-        if (shown !== null) show(noRunnersText(repoLabels()));
+    return await withSlot(
+      deps,
+      {
+        labels: deps.config.repositories.find((r) => r.repo === run.task.repo)?.runsOn ?? [],
+        requiredType: agentTraits(run.agent).requiredRunnerType,
+        only,
+        signal: control.signal,
+        heartbeat: () => ctx.heartbeat({ runId: run.base.runId, line: control.line() }),
+        onWaiting: show,
       },
-      (r) => {
-        const required = agentTraits(run.agent).requiredRunnerType;
-        return (
-          (only === null || r.name === only) &&
-          (required === null || r.type === required) &&
-          runnerMatches(
-            { name: r.name, labels: deps.config.runners.find((c) => c.name === r.name)?.labels ?? [] },
-            repoLabels(),
-          )
-        );
-      },
-      (noMatch) => show(noMatch ? noRunnersText(repoLabels()) : null),
-      only !== null,
+      fn,
     );
-    return await fn(lease.runner, lease);
   } finally {
-    await lease?.release();
     await writes;
   }
 }
@@ -87,6 +122,7 @@ export async function executeInWorkspace(o: {
   const { emit, signal } = control;
   let result: AgentResult | null = null;
   let checkResult: CheckResult | null = null;
+  let checkRun: CheckRun | undefined;
   try {
     const workspace = o.reconnect ?? (await runner.start(o.spec, emit, signal));
     try {
@@ -98,15 +134,17 @@ export async function executeInWorkspace(o: {
         ...(o.reconnect ? { reconnect: true } : {}),
       });
       if (check && result.outcome === 'succeeded' && !signal.aborted) {
-        checkResult = await runCheck(runner, workspace, check, {
+        const detailed = await runCheckDetailed(runner, workspace, check, {
           baseSha: o.baseSha ?? '',
           branch: o.branch,
           round: agentInput.round,
-          step: agentInput.step.name === SYNC_STEP ? SYNC_STEP : agentInput.step.role,
+          step: [SYNC_STEP, BASELINE_STEP].includes(agentInput.step.name) ? agentInput.step.name : agentInput.step.role,
           withPaths: (agentInput.repository?.with ?? []).map((w) => w.path),
           signal,
           emit,
         });
+        checkResult = { passed: detailed.passed, findings: detailed.findings };
+        checkRun = detailed.run;
       } else if (agentInput.step.role === 'code' && !check && result.outcome === 'succeeded') {
         emit('factory', {
           type: 'log',
@@ -123,9 +161,9 @@ export async function executeInWorkspace(o: {
       }
     }
   } catch (error) {
-    return { result, checkResult, error };
+    return { result, checkResult, checkRun, error };
   }
-  return { result, checkResult, error: null };
+  return { result, checkResult, checkRun, error: null };
 }
 
 export interface Reconnect {

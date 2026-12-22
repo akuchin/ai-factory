@@ -1,7 +1,8 @@
 import type pg from 'pg';
-import type { RepoCheck, RepositoryDto } from '@ai-factory/shared';
+import type { EnvironmentCheckReport, RepoCheck, RepositoryDto } from '@ai-factory/shared';
 import { iso } from '../util';
 import { transaction } from './sql';
+import { environmentCheckOf } from './environment-checks';
 import type { Changes } from './changes';
 
 export interface RepositoryRow {
@@ -51,12 +52,16 @@ export class RepositoryRepository {
   }
 
   async listRepositories(): Promise<Omit<RepositoryDto, 'authPresent' | 'runsOn' | 'runners'>[]> {
-    const { rows } = await this.pool.query<RepositoryRow>('select * from repositories order by repo');
+    const { rows } = await this.pool.query<RepositoryRow & { env_report: EnvironmentCheckReport | null }>(
+      `select r.*, e.report as env_report from repositories r
+       left join environment_checks e on e.repo = r.repo order by r.repo`,
+    );
     return rows.map((r) => ({
       repo: r.repo,
       label: r.label,
       auth: r.auth,
-      checks: r.checks,
+      checks: [...r.checks.filter((c) => c.id !== 'environment'), environmentCheckOf(r.env_report)],
+      environmentCheck: r.env_report,
       checkedAt: iso(r.checked_at),
       lastPollAt: iso(r.last_poll_at),
       lastPollError: r.last_poll_error,

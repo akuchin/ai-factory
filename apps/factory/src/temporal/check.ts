@@ -64,12 +64,24 @@ function execCheck(
   });
 }
 
+export type CheckRun = { exitCode: number; timedOut: boolean; seconds: number; tail: string[] };
+
 export async function runCheck(
   runner: Runner,
   workspace: Workspace,
   check: PipelineCheck,
   o: CheckRunOptions,
 ): Promise<CheckResult> {
+  const { passed, findings } = await runCheckDetailed(runner, workspace, check, o);
+  return { passed, findings };
+}
+
+export async function runCheckDetailed(
+  runner: Runner,
+  workspace: Workspace,
+  check: PipelineCheck,
+  o: CheckRunOptions,
+): Promise<CheckResult & { run: CheckRun }> {
   const { emit } = o;
   emit('factory', {
     type: 'log',
@@ -86,9 +98,10 @@ export async function runCheck(
     },
   );
   const { exitCode, timedOut, tail, seconds } = await execCheck(runner, workspace, check, o);
+  const run = { exitCode, timedOut, seconds, tail };
   if (exitCode === 0) {
     emit('factory', { type: 'log', level: 'info', text: `The check passed in ${seconds} s.` });
-    return { passed: true, findings: [] };
+    return { passed: true, findings: [], run };
   }
 
   let findings: Finding[] = [];
@@ -110,5 +123,5 @@ export async function runCheck(
   findings.unshift(summary);
   for (const f of findings) emit('factory', { type: 'finding', finding: f });
   emit('factory', { type: 'log', level: 'warn', text: `${summary.title} after ${seconds} s.` });
-  return { passed: false, findings };
+  return { passed: false, findings, run };
 }

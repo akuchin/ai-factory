@@ -212,3 +212,14 @@ export function appendItems(text: string, items: Item[]): string {
 
 export const combinedPatch = (before: string, after: string): string =>
   createTwoFilesPatch('factory.yaml', 'factory.yaml', before, after, 'current', 'new');
+
+export interface EnvironmentButton {
+  shown: boolean;
+  disabled: boolean;
+  label: string;
+}
+
+export function environmentButton(report: { state: string } | null, admin: boolean): EnvironmentButton {
+  const running = report?.state === 'running';
+  return { shown: admin, disabled: running, label: running ? 'Checking environment…' : 'Check environment' };
+}

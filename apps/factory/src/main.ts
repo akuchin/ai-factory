@@ -95,11 +95,13 @@ function startHttp(o: {
   runner: RunnerPool;
   settings: SettingsService;
   runLogs: RunLogStore;
+  redactor: Redactor;
 }) {
   const { holder, store, temporal, translator, checker, bootstrap, settings } = o;
   return startHttpServer({
     holder,
     runLogs: o.runLogs,
+    redactor: o.redactor,
     store,
     temporal,
     translator,
@@ -115,6 +117,7 @@ function startHttp(o: {
       env: process.env,
     }),
     bootstrap,
+    codeHost: o.codeHost,
     runner: o.runner,
     env: process.env,
   });
@@ -191,6 +194,7 @@ async function main() {
     bootstrap: new RepositoryBootstrap(codeHost),
     runner: pool,
     runLogs,
+    redactor,
   });
 
   const notifier = new Notifier({ holder, store, sender: new SmtpMailSender(holder, process.env) });

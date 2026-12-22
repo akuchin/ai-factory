@@ -7,6 +7,7 @@ import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { ago } from '../format';
 import BootstrapButton from '../components/repositories/BootstrapButton.vue';
+import EnvironmentCheck from '../components/repositories/EnvironmentCheck.vue';
 import ExportDialog from '../components/repositories/ExportDialog.vue';
 import ImportDialog from '../components/repositories/ImportDialog.vue';
 import RemoveDialog from '../components/repositories/RemoveDialog.vue';
@@ -165,6 +166,7 @@ const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
       </li>
       <li v-if="r.checks.length === 0" class="text-muted">No check results yet.</li>
     </ul>
+    <EnvironmentCheck :repo="r.repo" :report="r.environmentCheck" :admin="isAdmin(me)" />
     <div v-if="isAdmin(me)" class="flex flex-wrap items-center gap-2">
       <UButton size="xs" color="neutral" variant="outline" label="Edit" @click="openItem('edit', r.repo)" />
       <UButton size="xs" color="neutral" variant="outline" label="Duplicate" @click="openItem('duplicate', r.repo)" />

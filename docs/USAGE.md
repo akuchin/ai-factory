@@ -10,6 +10,8 @@ The top bar has the pages **Board**, **Runners**, **Repositories**, and **Report
 - **Task page**: the sidebar shows the status, the actions that the state permits, and the runs by round, the newest first. The main column shows the problems, the PR reviews, the spec or the plan, and the pipeline. A click on a run opens it in the main column with its summary and evidence. **Open log** shows the log over the full window. The URL keeps the open run (`?run=<run ID>`). An old link with `?log=<run ID>` opens the same run.
 - **Runners**: a card for each runner of `factory.yaml`: the state (`online` or not), the power state of a runner on demand with its last start and stop, the labels, the type, the host, the time of the last contact, the busy slots of all slots, and the active runs with a link to each task. One run uses one slot.
 - **Repositories**: each repository with its checks: the token or the App key is valid, the token has access or the App is installed, the trigger label exists (for Jira: the Jira check), and `.ai-factory/pipeline.yaml` is correct. A repository with `with` repositories gets one more check. **Check again** runs the checks again. An admin can edit the repositories here: **Add repository**, **Edit**, **Duplicate**, **Remove**, **Export**, and **Import**. **Create label** makes the missing trigger label, and **Bootstrap `.ai-factory/`** opens a PR with a start `.ai-factory/` folder. See [Add a repository from the dashboard](CONFIGURATION.md#add-a-repository-from-the-dashboard).
+
+  An admin can also click **Check environment**. The factory then starts the container of the repository (the same image, runner, and preparation as for a task), checks out the default branch, runs the prepare script and then the check script, and starts no agent. The check "The environment works" shows the result and the time. Below the checks, the page shows the report of the last run: one line for each step (`runner`, `workspace`, `repository`, `prepare`, `check`) with its status, exit code, and time, the last 50 lines of a failed step, the findings of `out/check.json`, and the lines with "command not found". While a run is running, the button is off. The periodic checks do not start a run. The report keeps only these log tails, not a full run log. A run on the default branch gives the prepare script the project secrets of the `code` step. When the bootstrap PR is open, the admin can select the bootstrap branch: this run gets no project secrets.
 - **Theme**: Catppuccin, Nord, or GitHub (the default), each with a light and a dark variant. The button in the top bar changes the color mode. Before the first click, the color mode follows the system.
 
 ## Review a spec
@@ -52,6 +54,10 @@ If a story ends with no merge, or the default branch has a conflict with the epi
 See [Epics](PIPELINE.md#epics) in PIPELINE.md.
 
 If the code agent finds a blocking problem in the spec, the task waits in **Needs spec change**. Select **Change the spec** or **Continue** with an instruction. **Cancel** ends a task in each state that is not final. The branch and the PR stay.
+
+## The check of the base branch
+
+Before the first code run, the factory runs the check on the base commit with no agent (setting `baselineCheck`, see [Baseline check](PIPELINE.md#baseline-check)). If it fails, the task stops in **Failed** at the step `baseline`, and the agent does not start. The error names the base branch and shows the findings and the last log lines: the cause is the base branch, not the agent. Fix the base branch, then click **Retry**: the factory runs the check again and starts the code run when it passes. **Cancel** ends the task. Other tasks on the same base commit use the stored result and run no check.
 
 ## Failed checks in a PR round
 
