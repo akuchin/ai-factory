@@ -77,6 +77,8 @@ pnpm docs:build      # build the documentation site
 pnpm docs:diagrams   # make the diagrams of the documentation site
 ```
 
+A schema change is a new file in `apps/factory/migrations` with the next free number. Do not change an applied file. Before the merge, make sure that no other branch has the same number. A parallel branch can have a lower number than an applied one: the start applies it.
+
 See [docs/site/README.md](site/README.md) for the documentation site.
 
 To release the MCP server, see [Release](MCP.md#release) in MCP.md.

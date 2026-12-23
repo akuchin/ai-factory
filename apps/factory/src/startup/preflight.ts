@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { Connection } from '@temporalio/client';
 import { type Config, loadConfig } from '../config';
+import { type MigrationStatus, migrationStatus } from '../db/migrations';
 import { Store } from '../db/store';
 import { GitHubTokens } from '../github/auth';
 import { errorMessage } from '../util';
@@ -11,6 +12,7 @@ export type PreflightResult = { ok: boolean; lines: string[] };
 export type PreflightDeps = {
   postgres: (config: Config) => Promise<void>;
   temporal: (config: Config) => Promise<void>;
+  migrations: (config: Config) => Promise<MigrationStatus>;
 };
 
 async function postgres(config: Config): Promise<void> {
@@ -31,7 +33,16 @@ async function temporal(config: Config): Promise<void> {
   }
 }
 
-export const liveDeps: PreflightDeps = { postgres, temporal };
+async function migrations(config: Config): Promise<MigrationStatus> {
+  const store = Store.connect(config.databaseUrl);
+  try {
+    return await migrationStatus(store.pool);
+  } finally {
+    await store.close();
+  }
+}
+
+export const liveDeps: PreflightDeps = { postgres, temporal, migrations };
 
 export async function preflight(env: NodeJS.ProcessEnv, deps: PreflightDeps = liveDeps): Promise<PreflightResult> {
   let config: Config;
@@ -55,13 +66,31 @@ export async function preflight(env: NodeJS.ProcessEnv, deps: PreflightDeps = li
     ['PostgreSQL', deps.postgres],
     ['Temporal', deps.temporal],
   ] as const;
+  let postgresOk = false;
   for (const [name, check] of checks) {
     try {
       await check(config);
       lines.push(`${name}: OK.`);
+      if (name === 'PostgreSQL') postgresOk = true;
     } catch (err) {
       ok = false;
       lines.push(`${name}: ${errorMessage(err)}`);
+    }
+  }
+  if (postgresOk) {
+    try {
+      const status = await deps.migrations(config);
+      if (status.unknown.length > 0) {
+        ok = false;
+        lines.push(`Migrations: the database has migrations that are not in this image: ${status.unknown.join(', ')}.`);
+      } else if (status.pending.length > 0) {
+        lines.push(`Migrations: OK (the start applies ${status.pending.join(', ')}).`);
+      } else {
+        lines.push('Migrations: OK (nothing to apply).');
+      }
+    } catch (err) {
+      ok = false;
+      lines.push(`Migrations: ${errorMessage(err)}`);
     }
   }
   return { ok, lines };
