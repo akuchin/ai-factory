@@ -139,6 +139,21 @@ claude:
 - The first run with a new version text needs the network of the runner one more time, for the lock.
 - `tools` can be on any image, also on an image of `agent-base`. The tools of the run go before the tools of the image in `PATH`.
 - With no `tools` (the default), the run has no installer and uses only the image, as before.
+- Rust: `rust: "1.92.0"` installs the toolchain in the tool cache (`/opt/mise/rustup` and `/opt/mise/cargo`). Each run gets a copy of its version only, with no documentation, and the variables `RUSTUP_HOME`, `CARGO_HOME`, `RUSTUP_TOOLCHAIN`. The run forces the locked version, so a `rust-toolchain.toml` of the repository cannot select another toolchain. The lock keeps only the version: rustup checks the downloads. The image needs a linker, for example `build-essential`. To keep the cargo download cache in a volume, set `CARGO_HOME` in `env` (it replaces the factory value):
+
+  ```yaml
+  environments:
+    rust:
+      image: my-base-with-build-essential
+      tools:
+        rust: "1.92.0"
+      volumes:
+        - name: factory-cache-rust
+          path: /cache
+      env:
+        CARGO_HOME: /cache/cargo
+        CARGO_TARGET_DIR: /cache/target
+  ```
 - The first run on a runner host downloads the tools (for example about 30 seconds for Claude Code, Java, and Node.js). The next runs only copy them (a few seconds).
 - The volume of an environment must not use `/opt/mise`, and no environment can mount the tool cache volume.
 - `ai-factory-base` sets no cache paths. Mount the cache volume on `/cache` and set the cache paths in `env`, for example `UV_CACHE_DIR: /cache/uv` or `npm_config_store_dir: /cache/pnpm-store`. Do not mount a volume on a folder that the image does not have, for example `/home/agent/.gradle`: Docker makes this folder for root, and the agent cannot write to it.

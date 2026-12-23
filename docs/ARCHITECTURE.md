@@ -514,9 +514,11 @@ With `tools` in the environment template, the workspace spec has the tools of th
 1. Reads `PATH` of the image of the workspace in a short container of this image.
 2. Makes the volume `<container>-tools` with the labels of the run.
 3. Runs the installer container `<container>-tools` of `toolcache.image` as root, with the tool cache volume on `/opt/mise` and the run volume on `/out`. The container gets `mise.toml` and the lock text in variables, writes them in the project folder `/tmp/factory-tools`, and sets `MISE_LOCKED=1`. With a `flock` on the cache, it runs `mise install`, copies the folder of each tool (and the links of mise to it) to the same path in `/out`, and prints the bin paths and the variables of the tools as JSON.
+   For `rust`, the installer sets `MISE_RUSTUP_HOME=/opt/mise/rustup` and `MISE_CARGO_HOME=/opt/mise/cargo`, so rustup installs into the tool cache. The script copies only the toolchain of the locked version (with no `share/doc`), `rustup/settings.toml`, `cargo/bin`, and the mise link to the run volume. It fails with an error that names the Rust toolchain if the toolchain is missing.
 4. Starts the workspace with the run volume on `/opt/mise`, so each path stays the same, and with `PATH` (the tool paths before the image path) and the tool variables.
+   For `rust`, the workspace also gets `RUSTUP_HOME`, `CARGO_HOME`, and `RUSTUP_TOOLCHAIN` (the locked version), and `/opt/mise/cargo/bin` at the start of `PATH`. A `CARGO_HOME` in the `env` of the environment replaces the factory value.
 
-The removal of the run deletes the volumes with the label of the run. The cleanup at the start also finds a volume with no container. The run log has one line `Installed <tool> <version> (<checksum>)` for each tool. A failed installation fails the start of the run with the last lines of the installer. A checksum that does not match, or a missing lock entry, fails it with an error that names the tool and links to `/settings/tools`.
+The removal of the run deletes the volumes with the label of the run. The cleanup at the start also finds a volume with no container. The run log has one line `Installed <tool> <version> (<checksum>)` for each tool. For `rust`, the text in the parentheses is `checked by rustup`. A failed installation fails the start of the run with the last lines of the installer. A checksum that does not match, or a missing lock entry, fails it with an error that names the tool and links to `/settings/tools`.
 
 ## Git data flow
 

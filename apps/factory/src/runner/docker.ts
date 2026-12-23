@@ -40,7 +40,7 @@ const SIDE_CONTAINERS = ['-docker', '-tools'];
 
 // why: install-tools.sh holds a flock on the tools volume. Mise does not wait for a parallel install of an aqua tool,
 // so a second install can end before the files are there.
-const TOOLS_SCRIPT = loadScript('install-tools.sh', { TOOLS_DIR, TOOLS_OUT, TOOLS_PROJECT, AGENT_UID });
+export const TOOLS_SCRIPT = loadScript('install-tools.sh', { TOOLS_DIR, TOOLS_OUT, TOOLS_PROJECT, AGENT_UID });
 const LOCK_SCRIPT = loadScript('lock-tools.sh', { TOOLS_PROJECT });
 const RUN_DETACHED_SCRIPT = loadScript('run-detached.sh', { RUN_DIR });
 const FOLLOW_STREAM_SCRIPT = loadScript('follow-stream.sh', { RUN_DIR });
@@ -89,6 +89,28 @@ export function parseToolsEnv(stdout: string, imagePath: string): Record<string,
   const toolPath = typeof parsed.path === 'string' ? parsed.path : '';
   env.PATH = [toolPath, imagePath].filter(Boolean).join(':');
   return env;
+}
+
+const RUST_BACKEND = 'core:rust';
+const CARGO_BIN = `${TOOLS_DIR}/cargo/bin`;
+
+export function rustToolEnv(
+  lock: ToolLock[],
+  env: Record<string, string>,
+  vars: Record<string, string>,
+): Record<string, string> {
+  const rust = lock.find((l) => l.backend === RUST_BACKEND);
+  if (!rust) return env;
+  const out: Record<string, string> = {
+    ...env,
+    RUSTUP_HOME: `${TOOLS_DIR}/rustup`,
+    CARGO_HOME: `${TOOLS_DIR}/cargo`,
+    RUSTUP_TOOLCHAIN: rust.version,
+  };
+  if ('CARGO_HOME' in vars) delete out.CARGO_HOME;
+  const rest = (env.PATH ?? '').split(':').filter((p) => p && p !== CARGO_BIN);
+  out.PATH = [CARGO_BIN, ...rest].join(':');
+  return out;
 }
 
 interface InstalledTools {
@@ -185,7 +207,7 @@ export class DockerRunner implements Runner {
     for (const key of Object.keys(spec.env)) args.push('--env', key);
     for (const [key, value] of Object.entries(spec.vars ?? {})) args.push('--env', `${key}=${value}`);
     if (spec.tools) {
-      const tools = await this.installTools(name, labels, spec.image, spec.tools, emit, signal);
+      const tools = await this.installTools(name, labels, spec.image, spec.tools, spec.vars ?? {}, emit, signal);
       args.push('--volume', `${tools.volume}:${TOOLS_DIR}`);
       for (const [key, value] of Object.entries(tools.env)) args.push('--env', `${key}=${value}`);
     }
@@ -229,6 +251,7 @@ export class DockerRunner implements Runner {
     labels: string[],
     image: string,
     spec: ToolsSpec,
+    vars: Record<string, string>,
     emit: Emit,
     signal?: AbortSignal,
   ): Promise<InstalledTools> {
@@ -272,6 +295,10 @@ export class DockerRunner implements Runner {
         '--env',
         `MISE_CACHE_DIR=${TOOLS_DIR}/cache`,
         '--env',
+        `MISE_RUSTUP_HOME=${TOOLS_DIR}/rustup`,
+        '--env',
+        `MISE_CARGO_HOME=${TOOLS_DIR}/cargo`,
+        '--env',
         'MISE_YES=1',
         '--env',
         'MISE_LOCKED=1',
@@ -299,10 +326,11 @@ export class DockerRunner implements Runner {
       throw new Error(`Cannot install the tools (exit code ${r.exitCode}): ${lastLines}`);
     }
     const out = dec.decode(r.stdout);
-    const env = parseToolsEnv(out, dec.decode(imagePath.stdout).trim());
+    const locks = parseLockFile(spec.lock, spec.tools);
+    const env = rustToolEnv(locks, parseToolsEnv(out, dec.decode(imagePath.stdout).trim()), vars);
     const platform = parseToolsPlatform(out);
-    for (const l of parseLockFile(spec.lock, spec.tools)) {
-      const checksum = l.platforms[platform]?.checksum;
+    for (const l of locks) {
+      const checksum = l.backend === RUST_BACKEND ? 'checked by rustup' : l.platforms[platform]?.checksum;
       emit('runner', {
         type: 'log',
         level: 'info',
