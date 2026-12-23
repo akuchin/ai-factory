@@ -1,6 +1,14 @@
-import { type ModelTier, type Usage, ZERO_USAGE } from '@ai-factory/shared';
-import { execWithTimeout } from '../runner/exec-with-timeout';
-import type { FileBundle } from '../runner/types';
+import {
+  type ModelTier,
+  type Usage,
+  ZERO_USAGE,
+  scriptRef,
+  shortSha,
+  writesSpec,
+  type Finding,
+} from '@ai-factory/shared';
+import type { FileBundle } from '../files/bundle';
+import { NO_SECRETS, type StepSecrets } from '../secrets';
 import { AbortError } from '../util';
 import {
   collectBundles,
@@ -12,31 +20,22 @@ import {
 } from './contract';
 import { type CredentialItem, firstCredential } from './first-credential';
 import type { AgentType } from '../config';
-import {
-  agentInputs,
-  EXECUTABLE_INPUTS,
-  inputBundle,
-  installSecretsCommand,
-  removeSecretsCommand,
-  startAgentCommand,
-} from './inputs';
+import { agentInputs, inputBundle, installSecretsCommand, removeSecretsCommand, startAgentCommand } from './inputs';
 import { decideOutcome } from './outcome';
 import { AgentRunSession, makeLog } from './run-session';
 import { MAX_ERROR_TEXT, MAX_TEXT } from './text';
 import type { PromptService } from '../prompts/service';
-import { scriptRef, shortSha, writesSpec } from '@ai-factory/shared';
-import type { Finding } from '@ai-factory/shared';
 import {
   type Agent,
   type AgentContext,
   type AgentInput,
-  withRoleFields,
   type AgentResult,
   type AgentStream,
   type RepositoryInput,
   failedResult,
   SYNC_STEP,
 } from './types';
+import { copyInputs, copySecrets, runPrepareScript, scriptEnv, workspaceEnv } from './workspace';
 
 const enc = new TextEncoder();
 
@@ -45,6 +44,11 @@ export interface ContainerAgentSettings {
   credentialEnv: CredentialItem[];
   image: string;
   tools?: Record<string, string>;
+}
+
+interface PreparedSession {
+  session: AgentRunSession;
+  secrets: StepSecrets;
 }
 
 function shallowRootOf(repo: RepositoryInput): string {
@@ -111,14 +115,14 @@ export abstract class ContainerAgent implements Agent {
   async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
     const { runner, workspace, emit } = ctx;
     const prepared = ctx.reconnect
-      ? this.reconnectSession(input, ctx)
+      ? this.openSession(input, ctx)
       : await this.prepareWorkspace(input, ctx, input.step.role);
     if ('failed' in prepared) return prepared.failed;
-    const { session, secretPaths, secretEnv } = prepared;
+    const { session, secrets } = prepared;
 
     const parser = this.stream();
-    const agentRun = await this.runAgentProcess(input, secretEnv, parser, session, !!ctx.reconnect);
-    await this.removeSecrets(session, secretPaths);
+    const agentRun = await this.runAgentProcess(input, secrets.env, parser, session, !!ctx.reconnect);
+    await this.removeSecrets(session, secrets);
     if (parser.result?.text)
       emit('agent', { type: 'message', role: 'assistant', text: parser.result.text.slice(0, MAX_TEXT) });
     if (input.step.role === 'code')
@@ -136,7 +140,7 @@ export abstract class ContainerAgent implements Agent {
   async prepareForCheck(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
     const prepared = await this.prepareWorkspace(input, ctx, SYNC_STEP);
     if ('failed' in prepared) return prepared.failed;
-    await this.removeSecrets(prepared.session, prepared.secretPaths);
+    await this.removeSecrets(prepared.session, prepared.secrets);
     return {
       outcome: 'succeeded',
       summary: 'The workspace is ready for the check.',
@@ -147,52 +151,21 @@ export abstract class ContainerAgent implements Agent {
     };
   }
 
-  private reconnectSession(
-    input: AgentInput,
-    ctx: AgentContext,
-  ): { session: AgentRunSession; secretPaths: string[]; secretEnv: Record<string, string> } {
+  private openSession(input: AgentInput, ctx: AgentContext): PreparedSession {
     const repo = input.repository;
     if (!repo) throw new Error(`The ${this.label} agent needs the repository.`);
-    const secrets = input.secrets ?? { files: [], env: {} };
-    const session = new AgentRunSession(ctx, repo, makeLog(ctx.emit), {
-      FACTORY_GIT_NAME: repo.gitAuthor.name,
-      FACTORY_GIT_EMAIL: repo.gitAuthor.email,
-      FACTORY_REPO_URL: `https://github.com/${input.issue.repo}.git`,
-      FACTORY_BASE: repo.defaultBranch,
-      FACTORY_BRANCH: repo.branch,
-      FACTORY_BRANCH_TIP: repo.branchTip ?? '',
-      FACTORY_START: repo.branchTip ?? repo.baseSha,
-      FACTORY_MAIN: repo.mainBranch ?? '',
-    });
-    return { session, secretPaths: secrets.files.map((f) => f.path), secretEnv: secrets.env };
+    const session = new AgentRunSession(ctx, repo, makeLog(ctx.emit), workspaceEnv(input.issue.repo, repo));
+    return { session, secrets: input.secrets ?? NO_SECRETS };
   }
 
   private async prepareWorkspace(
     input: AgentInput,
     ctx: AgentContext,
     stepName: string,
-  ): Promise<
-    { session: AgentRunSession; secretPaths: string[]; secretEnv: Record<string, string> } | { failed: AgentResult }
-  > {
-    const { emit } = ctx;
-    const repo = input.repository;
-    if (!repo) throw new Error(`The ${this.label} agent needs the repository.`);
-    const secrets = input.secrets ?? { files: [], env: {} };
-    const secretPaths = secrets.files.map((f) => f.path);
-
-    const files = await this.copyInput(input, repo, secretPaths, secrets.env, ctx);
-    emit('runner', { type: 'log', level: 'info', text: `Copied the input: ${Object.keys(files).join(', ')}.` });
-
-    const session = new AgentRunSession(ctx, repo, makeLog(emit), {
-      FACTORY_GIT_NAME: repo.gitAuthor.name,
-      FACTORY_GIT_EMAIL: repo.gitAuthor.email,
-      FACTORY_REPO_URL: `https://github.com/${input.issue.repo}.git`,
-      FACTORY_BASE: repo.defaultBranch,
-      FACTORY_BRANCH: repo.branch,
-      FACTORY_BRANCH_TIP: repo.branchTip ?? '',
-      FACTORY_START: repo.branchTip ?? repo.baseSha,
-      FACTORY_MAIN: repo.mainBranch ?? '',
-    });
+  ): Promise<PreparedSession | { failed: AgentResult }> {
+    const prepared = this.openSession(input, ctx);
+    const { session, secrets } = prepared;
+    await this.copyInput(input, session.repo, secrets, ctx);
     const mcpFiles = this.mcpConfig(input);
     if (Object.keys(mcpFiles).length)
       await ctx.runner.copyIn(ctx.workspace, mcpFiles, { mode: 0o600, signal: ctx.signal });
@@ -201,20 +174,18 @@ export abstract class ContainerAgent implements Agent {
       (code) => `The repository setup failed with exit code ${code}`,
       session.gitEnv,
     );
-    await this.installSecrets(session, secrets.files, secretPaths);
-    const failed = await this.runPrepare(input, repo, secrets.env, ctx, stepName);
-    if (failed) return { failed };
-    return { session, secretPaths, secretEnv: secrets.env };
+    await this.installSecrets(session, secrets);
+    const failed = await this.runPrepare(input, session.repo, secrets.env, ctx, stepName);
+    return failed ? { failed } : prepared;
   }
 
   private async copyInput(
     input: AgentInput,
     repo: RepositoryInput,
-    secretPaths: string[],
-    secretEnv: Record<string, string>,
+    secrets: StepSecrets,
     ctx: AgentContext,
-  ): Promise<FileBundle> {
-    const { runner, workspace, emit, signal } = ctx;
+  ): Promise<void> {
+    const { emit } = ctx;
     const files = inputBundle(input, repo);
     const { text: prompt, templates } = this.prompts.render({
       role: input.step.role,
@@ -222,13 +193,13 @@ export abstract class ContainerAgent implements Agent {
       defaultBranch: repo.defaultBranch,
       round: input.round,
       inputs: agentInputs(files),
-      specBase: withRoleFields(input).specBase ?? null,
-      secrets: [...secretPaths, ...Object.keys(secretEnv).map((n) => `$${n}`)],
+      specBase: input.specBase ?? null,
+      secrets: [...secrets.files.map((f) => f.path), ...Object.keys(secrets.env).map((n) => `$${n}`)],
       mcp: (input.mcp?.servers ?? []).map((s) => ({ name: s.name, tools: s.tools })),
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
-      splitCheck: withRoleFields(input).splitCheck ?? false,
-      mergeBase: withRoleFields(input).mergeBase ?? false,
+      splitCheck: input.splitCheck ?? false,
+      mergeBase: input.mergeBase ?? false,
       commitPrefix: repo.commitPrefix ?? '',
       shallowRoot: shallowRootOf(repo),
       selectsRepos: input.withSelection === 'spec' && writesSpec(input.step.role),
@@ -246,36 +217,19 @@ export abstract class ContainerAgent implements Agent {
     });
     emit('factory', { type: 'log', level: 'info', text: `Prompt (${templates.join(', ')}):\n${prompt}` });
     files['in/prompt.md'] = enc.encode(prompt);
-    // why: The project scripts are executable, so their "#!" line selects the interpreter (for example bash).
-    const scripts: FileBundle = {};
-    for (const k of EXECUTABLE_INPUTS)
-      if (files[k]) {
-        scripts[k] = files[k];
-        delete files[k];
-      }
-    await runner.copyIn(workspace, files, { signal });
-    if (Object.keys(scripts).length) await runner.copyIn(workspace, scripts, { mode: 0o755, signal });
-    Object.assign(files, scripts);
-    return files;
+    const copied = await copyInputs(ctx, files);
+    emit('runner', { type: 'log', level: 'info', text: `Copied the input: ${copied.join(', ')}.` });
   }
 
-  private async installSecrets(
-    session: AgentRunSession,
-    secretFiles: { path: string; content: Uint8Array }[],
-    secretPaths: string[],
-  ): Promise<void> {
-    if (!secretFiles.length) return;
-    const { runner, workspace, emit, signal } = session.ctx;
-    const staged: FileBundle = {};
-    secretFiles.forEach((f, i) => {
-      staged[`in/secrets/${i}`] = f.content;
-    });
-    await runner.copyIn(workspace, staged, { mode: 0o600, signal });
+  private async installSecrets(session: AgentRunSession, { files }: StepSecrets): Promise<void> {
+    if (!files.length) return;
+    const paths = files.map((f) => f.path);
+    await copySecrets(session.ctx, files);
     await session.mustExec(
-      installSecretsCommand(secretPaths),
+      installSecretsCommand(paths),
       (code) => `Cannot put the secret files in the container (exit code ${code})`,
     );
-    emit('runner', { type: 'log', level: 'info', text: `Secret files: ${secretPaths.join(', ')}.` });
+    session.ctx.emit('runner', { type: 'log', level: 'info', text: `Secret files: ${paths.join(', ')}.` });
   }
 
   private async runPrepare(
@@ -287,37 +241,25 @@ export abstract class ContainerAgent implements Agent {
   ): Promise<AgentResult | null> {
     const p = input.prepare;
     if (!p) return null;
-    const { runner, workspace, emit, signal } = ctx;
+    const { emit } = ctx;
     emit('factory', {
       type: 'log',
       level: 'info',
       text: `Running the prepare script of the project (${scriptRef(p)}, limit ${p.maxSeconds} s).`,
     });
-    const { exitCode, timedOut, tail, seconds } = await execWithTimeout(
-      runner,
-      workspace,
-      ['sh', '/work/in/prepare-run.sh'],
-      {
-        maxSeconds: p.maxSeconds,
-        signal,
-        emit,
-        prefix: 'prepare',
-        tailLines: 20,
-        skipBlankLines: true,
-        env: {
-          ...secretEnv,
-          FACTORY_BASE_SHA: repo.baseSha,
-          FACTORY_BRANCH: repo.branch,
-          FACTORY_ROUND: String(input.round),
-          FACTORY_STEP: stepName,
-          FACTORY_WITH: repo.with.map((w) => w.path).join(' '),
-        },
-      },
-    );
-    if (timedOut || exitCode !== 0) {
-      const why = timedOut ? `went above its limit of ${p.maxSeconds} s` : `failed with exit code ${exitCode}`;
+    const { failure, tail, seconds } = await runPrepareScript(ctx, p, {
+      ...secretEnv,
+      ...scriptEnv({
+        baseSha: repo.baseSha,
+        branch: repo.branch,
+        round: input.round,
+        step: stepName,
+        withPaths: repo.with.map((w) => w.path),
+      }),
+    });
+    if (failure) {
       const last = tail.slice(-5).join(' | ');
-      return failedResult(`The prepare script ${scriptRef(p)} ${why}${last ? `: ${last}` : '.'}`, {
+      return failedResult(`${failure}${last ? `: ${last}` : '.'}`, {
         summary: 'The prepare script of the project failed. The agent did not start.',
       });
     }
@@ -361,10 +303,10 @@ export abstract class ContainerAgent implements Agent {
     return agentRun;
   }
 
-  private async removeSecrets(session: AgentRunSession, secretPaths: string[]): Promise<void> {
-    if (!secretPaths.length) return;
+  private async removeSecrets(session: AgentRunSession, { files }: StepSecrets): Promise<void> {
+    if (!files.length) return;
     await session.mustExec(
-      removeSecretsCommand(secretPaths),
+      removeSecretsCommand(files.map((f) => f.path)),
       (code) => `Cannot remove the secret files (exit code ${code})`,
     );
   }
@@ -402,8 +344,7 @@ export abstract class ContainerAgent implements Agent {
     if (!read.ok) return fail(read.error);
     const { findings = [] as Finding[], plan, triage, repos } = read;
     const replies =
-      (writesSpec(role) && withRoleFields(input).comments?.length) ||
-      (role === 'code' && withRoleFields(input).prReview?.comments.length)
+      (writesSpec(role) && input.comments?.length) || (role === 'code' && input.prReview?.comments.length)
         ? readReplies(out, emit)
         : undefined;
     const { branchBundle, withBundles, branchHasCommits } = collectBundles(out, session.repo);

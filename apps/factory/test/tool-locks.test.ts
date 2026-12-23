@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StoredToolLock, ToolPair } from '../src/db/tool-locks';
 import { parseLockFile } from '../src/runner/tool-lock-file';
 import type { ToolLock, WorkspaceSpec } from '../src/runner/types';
-import { lockedToolsSpec } from '../src/temporal/tool-locks';
+import { lockedToolsSpec } from '../src/runner/locked-tools';
 import { workspaceSpec } from '../src/temporal/workspace-spec';
 
 const mk = (tool: string, request: string, version: string): ToolLock => ({

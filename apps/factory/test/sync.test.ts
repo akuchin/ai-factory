@@ -302,9 +302,7 @@ describe('syncEpic and the merge of a story', () => {
       pipeline,
     });
     env = e;
-    const mergeBranch = vi.fn();
-    Object.assign(github, { mergeBranch });
-    return { e, checks, step: pipeline.code, mergeBranch };
+    return { e, checks, step: pipeline.code };
   }
 
   function commit(origin: string, branch: string, path: string, content: string, from = 'main') {
@@ -329,7 +327,7 @@ describe('syncEpic and the merge of a story', () => {
   ): Promise<EpicSyncResult> => e.env.run(e.activities.syncEpic, { taskId: 1, step, check, round: 0, prRound: 0 });
 
   it('R5, R7: a new merge is checked, then pushed with no GitHub merge', async () => {
-    const { e, checks, step, mergeBranch } = await setup();
+    const { e, checks, step } = await setup();
     const epicTip = commit(e.origin, EPIC, 'epic.txt', 'e');
     commit(e.origin, 'main', 'base.txt', 'b');
     const r = await syncEpic(e, step, CHECK);
@@ -339,7 +337,6 @@ describe('syncEpic and the merge of a story', () => {
     const pushed = originTip(e, 'test/demo', EPIC);
     expect(pushed).not.toBe(epicTip);
     expect(git(e.origin, 'rev-list', '--parents', '-n', '1', pushed).split(' ')[1]).toBe(epicTip);
-    expect(mergeBranch).not.toHaveBeenCalled();
   });
 
   it('R8: an epic branch that has the default branch gives up_to_date and no check', async () => {

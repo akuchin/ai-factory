@@ -9,6 +9,7 @@ import type { RepositoryBootstrap } from '../src/bootstrap/bootstrap';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import type { Task } from '../src/domain/task';
+import type { CodeHost } from '../src/github/code-host';
 import { Redactor, RunEventLog } from '../src/events/log';
 import type { RepositoryEditor } from '../src/settings/repository-editor';
 import type { SettingsService } from '../src/settings/service';
@@ -65,6 +66,7 @@ describe('route access', () => {
     },
   };
   const editorCalls: string[] = [];
+  const environmentChecks: string[] = [];
   const editorStub = Object.fromEntries(
     ['preview', 'installations', 'check', 'label', 'export', 'import'].map((name) => [
       name,
@@ -163,10 +165,18 @@ describe('route access', () => {
           resolveComment: async () => true,
           removeOpenComment: async () => true,
           saveAnswers: async () => undefined,
+          getOnboarding: async () => null,
+          startEnvironmentCheck: async (repo) => {
+            environmentChecks.push(repo);
+            return true;
+          },
         }),
       ),
       temporal: {
-        workflow: { getHandle: () => ({ signal: async (s: { name: string }) => void signals.push(s.name) }) },
+        workflow: {
+          getHandle: () => ({ signal: async (s: { name: string }) => void signals.push(s.name) }),
+          start: async () => undefined,
+        },
       } as unknown as Client,
       recheckRepositories: async () => void rechecks++,
       settings: settingsStub as unknown as SettingsService,
@@ -174,7 +184,9 @@ describe('route access', () => {
       bootstrap: {
         openPullRequest: async () => ({ kind: 'write_off' }),
         openPullRequestOf: async () => null,
+        serial: (_repo: string, job: () => Promise<unknown>) => job(),
       } as unknown as RepositoryBootstrap,
+      codeHost: {} as CodeHost,
       changes: { subscribe: () => () => undefined },
     });
     for (const [name, r] of Object.entries(USERS)) {
@@ -352,6 +364,18 @@ describe('route access', () => {
     expect(rechecks).toBe(before);
     expect((await as('admin', 'POST', '/api/repositories/recheck')).statusCode).toBe(200);
     expect(rechecks).toBe(before + 1);
+  });
+
+  it('lets only an admin start an environment check', async () => {
+    const url = '/api/repositories/org/a/environment-check';
+    for (const user of ['nobody', 'viewer', 'approver'] as const) {
+      const denied = await as(user, 'POST', url);
+      expect(denied.statusCode).toBe(403);
+      expect(denied.json()).toEqual({ error: 'Only an admin can check the environment.' });
+    }
+    expect(environmentChecks).toEqual([]);
+    expect((await as('admin', 'POST', url)).statusCode).toBe(202);
+    expect(environmentChecks).toEqual(['org/a']);
   });
 
   it('T8: hides the stories of a hidden repository', async () => {

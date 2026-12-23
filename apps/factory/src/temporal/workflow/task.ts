@@ -26,20 +26,7 @@ import {
   waitFor,
 } from './runtime';
 import { specStage } from './spec-stage';
-
-export interface TaskWorkflowInput {
-  taskId: number;
-  story?: boolean;
-}
-
-export interface TaskWorkflowResult {
-  draft: boolean;
-  rounds: number;
-  openFindings: number;
-  cancelled?: boolean;
-  merged?: boolean;
-  prRounds?: number;
-}
+import type { TaskWorkflowInput, TaskWorkflowResult } from './task-types';
 
 interface Cycle {
   readonly specChanges: number;
@@ -116,7 +103,7 @@ const taskResult = (w: Runtime, p: { draft: boolean; openFindings: number }, mer
   prRounds: w.rt.prRound,
 });
 
-export function baselineStopText(r: BaselineCheckResult): string {
+function baselineStopText(r: BaselineCheckResult): string {
   const sha = r.baseSha.slice(0, 7);
   const titles = r.findings.slice(0, 10).map((f) => `- ${f.title}`);
   const tail = r.logTail.slice(-20);

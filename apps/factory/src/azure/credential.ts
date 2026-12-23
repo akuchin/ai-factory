@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { ClientAssertionCredential, ClientSecretCredential, type TokenCredential } from '@azure/identity';
 import { AZURE_FEDERATION_ENV } from '../config';
 import { errorMessage } from '../util';
-import { federationAssertion } from './azure-federation';
+import { federationAssertion } from './federation';
 
 export function azureCredential(env: NodeJS.ProcessEnv, o: { user: string; extraEnv?: string[] }): TokenCredential {
   const login = env.AZURE_CLIENT_SECRET ? [] : AZURE_FEDERATION_ENV;

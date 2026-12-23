@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import type { RepositoryDto } from '@ai-factory/shared';
 import { api } from '../../api';
 import { useAsyncAction } from '../../composables/useAsyncAction';
+import RepositoriesField from './RepositoriesField.vue';
 
 const props = defineProps<{
   id: string;
@@ -34,17 +35,7 @@ async function submit() {
         <UFormField label="Name" required>
           <UInput v-model="title" class="w-full" :maxlength="100" />
         </UFormField>
-        <UFormField label="Repositories" required help="The token reads only these repositories.">
-          <USelectMenu
-            v-model="selected"
-            multiple
-            value-key="repo"
-            label-key="repo"
-            :items="options"
-            class="w-full"
-            placeholder="Select repositories"
-          />
-        </UFormField>
+        <RepositoriesField v-model="selected" :options="options" />
       </div>
     </template>
     <template #footer>

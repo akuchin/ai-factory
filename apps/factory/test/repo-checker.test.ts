@@ -1,16 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
-import { checkRepository, diagnoseRepository, RepoChecker } from '../src/repo-checker';
+import { RepoChecker } from '../src/repo-checker';
+import { checkRepository, diagnoseRepository } from '../src/repo-diagnosis';
 
 const config = {
   checkIntervalSeconds: 60,
   repositories: [{ repo: 'o/a' }, { repo: 'o/b' }],
 } as unknown as Config;
 
-function setup(opts: { check?: (repo: string) => Promise<unknown>; set?: () => Promise<void> } = {}) {
+function setup(opts: { check?: (repo: string) => Promise<unknown[]>; set?: () => Promise<void> } = {}) {
   const check = vi.fn((_github: unknown, r: { repo: string }) =>
-    opts.check ? opts.check(r.repo) : Promise.resolve({ repo: r.repo }),
+    opts.check ? opts.check(r.repo) : Promise.resolve([{ repo: r.repo }]),
   );
   const setRepoChecks = vi.fn((_repo: string, _res: unknown) => (opts.set ? opts.set() : Promise.resolve()));
   const holder = new ConfigHolder(config);
@@ -34,7 +35,7 @@ describe('RepoChecker', () => {
     const { checker, check } = setup({
       check: async (repo) => {
         await gate;
-        return { repo };
+        return [{ repo }];
       },
     });
     const p1 = checker.checkAll();
@@ -55,7 +56,7 @@ describe('RepoChecker', () => {
     const { checker, setRepoChecks } = setup({
       check: async (repo) => {
         if (repo === 'o/a') throw new Error('boom');
-        return { repo };
+        return [{ repo }];
       },
     });
     await expect(checker.checkAll()).resolves.toBeUndefined();

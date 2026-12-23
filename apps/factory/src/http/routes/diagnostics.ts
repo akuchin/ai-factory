@@ -1,3 +1,4 @@
+import { findRepo } from '../../config/select';
 import { existsSync } from 'node:fs';
 import rateLimit from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -13,15 +14,14 @@ import {
   taskStatus,
 } from '@ai-factory/shared';
 import { taskAttention } from '../../domain/attention';
-import { LogTail, parseEvents } from '../../events/log';
-import { can } from '../access';
+import { LogTail, parseEvents, type Redactor } from '../../events/log';
+import { can } from '../../access/access';
 import { requestUser } from '../auth';
 import { badBody } from '../bodies';
 import { toTaskDto } from '../dto';
-import { parseUuid } from '../params';
 import { BootstrapParams, RunsParams } from '../queries';
 import { redactDeep } from '../redact';
-import type { Redactor } from '../../events/log';
+import { viewableRun } from '../viewable-run';
 import type { RouteContext } from './context';
 
 const LogQuery = z.object({
@@ -67,7 +67,7 @@ function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
     if (!params.success) return badBody(reply, params.error);
     const repo = `${params.data.owner}/${params.data.name}`;
     const config = holder.current();
-    if (!can(requestUser(req), 'view', repo, config) || !config.repositories.some((r) => r.repo === repo)) {
+    if (!can(requestUser(req), 'view', repo, config) || !findRepo(config, repo)) {
       return reply.code(404).send({ error: 'Repository not found.' });
     }
     const row = (await store.listRepositories()).find((r) => r.repo === repo);
@@ -85,13 +85,8 @@ function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
     if (!params.success) return badBody(reply, params.error);
     const query = LogQuery.safeParse(req.query);
     if (!query.success) return badBody(reply, query.error);
-    const runId = parseUuid(params.data.runId);
-    if (runId === null) return reply.code(400).send({ error: 'The run ID must be a UUID.' });
-    const run = await store.getRun(runId);
-    const task = run && (await store.getTask(run.taskId));
-    if (!run || !task || !can(requestUser(req), 'view', task.repo, holder.current())) {
-      return reply.code(404).send({ error: 'Run not found.' });
-    }
+    const run = await viewableRun(ctx, params.data.runId, req, reply);
+    if (!run) return reply;
     let events: RunEvent[] = [];
     if (existsSync(run.logPath)) events = await new LogTail(run.logPath).read();
     else {

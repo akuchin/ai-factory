@@ -7,6 +7,8 @@ import {
   RETRYABLE_STATES,
   STOPPABLE_STATES,
 } from '@ai-factory/shared';
+import { findRepo } from '../config/select';
+import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import type { Task } from '../domain/task';
 import { checkAnswers } from '../domain/spec-comments';
@@ -23,7 +25,11 @@ import {
   stopSignal,
 } from '../temporal/signals';
 
-export type CommandError = { ok: false; kind: 'conflict' | 'bad_input' | 'forbidden'; error: string };
+export type CommandError = {
+  ok: false;
+  kind: 'conflict' | 'bad_input' | 'forbidden' | 'not_found' | 'failed' | 'unavailable';
+  error: string;
+};
 export type CommandResult<T = object> = ({ ok: true } & T) | CommandError;
 
 export interface SignalClient {
@@ -46,6 +52,7 @@ type PrecheckAction = 'approveSpec' | 'answerQuestions' | 'epicAction' | 'resolv
 export interface TaskCommandsDeps {
   store: Pick<Store, 'latestSpec' | 'getSpecVersion' | 'saveAnswers' | 'addComment' | 'openComments' | 'getTaskExtra'>;
   temporal: SignalClient;
+  holder: Pick<ConfigHolder, 'current'>;
 }
 
 const conflict = (error: string): CommandError => ({ ok: false, kind: 'conflict', error });
@@ -126,15 +133,23 @@ function runControlCommands(temporal: SignalClient) {
   };
 }
 
-function specCommands({ store, temporal }: TaskCommandsDeps) {
+function specCommands({ store, temporal, holder }: TaskCommandsDeps) {
   const signal = signalOf(temporal);
+  const withPathsError = (task: Task, paths: string[]): CommandError | null => {
+    const known = (findRepo(holder.current(), task.repo)?.with ?? []).map((w) => w.path);
+    const unknown = paths.filter((p) => !known.includes(p));
+    if (!unknown.length) return null;
+    return badInput(
+      `Not a path of a "with" repository: ${unknown.join(', ')}. The correct paths: ${known.join(', ') || '(none)'}.`,
+    );
+  };
   return {
     async approveSpec(
       task: Task,
       input: { version: number; repos?: string[] },
       approval: { user?: ApprovalUser },
     ): Promise<CommandResult> {
-      const wrong = precheck('approveSpec', task);
+      const wrong = precheck('approveSpec', task) ?? withPathsError(task, input.repos ?? []);
       if (wrong) return wrong;
       const latest = await store.latestSpec(task.id);
       if (!latest || latest.version !== input.version) {

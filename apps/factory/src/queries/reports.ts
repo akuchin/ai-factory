@@ -1,3 +1,4 @@
+import { findRepo } from '../config/select';
 import { parsePeriod } from '@ai-factory/shared';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
@@ -18,7 +19,7 @@ export function createReportQueries({ store, holder }: ReportQueriesDeps) {
     async flowReport(rights: ViewerRights, query: { repo?: string; from?: string; to?: string }) {
       const repo = query.repo ? query.repo : null;
       const config = holder.current();
-      if (repo && (!config.repositories.some((r) => r.repo === repo) || !rights.canView(repo))) {
+      if (repo && (!findRepo(config, repo) || !rights.canView(repo))) {
         return { ok: false as const, error: `The repository ${repo} is not in factory.yaml.` };
       }
       let repos: string[] | null = null;

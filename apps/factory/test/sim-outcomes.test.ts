@@ -5,7 +5,7 @@ import { installTestRuntime } from './helpers/temporal-runtime';
 import { workflowBundle } from './helpers/workflow-bundle';
 import { prRoute, type TriageKind } from '@ai-factory/shared';
 import { SimulatedAgent } from '../src/agent/simulated';
-import type { AgentInput, AgentResult, CodeAgentInput } from '../src/agent/types';
+import type { AgentInput, AgentResult } from '../src/agent/types';
 import { simulatedReviewIds, simulatedPrRound } from '../src/github/simulated-pr';
 import { checkMermaid } from '../src/pipeline/mermaid';
 import { SimulatedRunner } from '../src/runner/simulated';
@@ -27,7 +27,7 @@ interface Opts {
   spec?: string | null;
   instruction?: string | null;
   splitCheck?: boolean;
-  prReview?: CodeAgentInput['prReview'];
+  prReview?: AgentInput['prReview'];
 }
 
 const stepOf = (role: Role) => {
@@ -174,7 +174,7 @@ describe('pr outcomes', () => {
     const prReview = {
       reviews: round.reviews.map((r) => ({ ...r, kind: null, kindReason: null, reply: null })),
       comments: round.comments.map((c) => ({ ...c, reply: null, repliedAt: null, kind: null, kindReason: null })),
-    } as unknown as CodeAgentInput['prReview'];
+    } as unknown as AgentInput['prReview'];
     const r = await run('triage', body, { prReview });
     expect(r.outcome).toBe('succeeded');
     const kinds: TriageKind[] = [...r.triage!.reviews, ...r.triage!.threads].map((x) => x.kind);

@@ -1,28 +1,28 @@
 import type { Emit } from '@ai-factory/shared';
-import type {
-  CopyInOptions,
-  CopyOutOptions,
-  DetachedOptions,
-  ExecOptions,
-  FileBundle,
-  FollowOptions,
-  LockToolsOptions,
-  Runner,
-  RunnerHealth,
-  ToolLock,
-  Workspace,
-  WorkspaceSpec,
-  WorkspaceState,
+import {
+  type CopyInOptions,
+  type CopyOutOptions,
+  type DetachedOptions,
+  type ExecOptions,
+  type FollowOptions,
+  type LockToolsOptions,
+  type Runner,
+  type RunnerHealth,
+  type ToolLock,
+  type Workspace,
+  type WorkspaceSpec,
+  type WorkspaceState,
+  TOOL_PLATFORMS,
 } from './types';
-import { TOOL_PLATFORMS } from './types';
+import type { FileBundle } from '../files/bundle';
 import { createHash } from 'node:crypto';
 import { AbortError, abortableSleep } from '../util';
+import { defaultResponder, type SimulatedResponder } from './simulated-responder';
 
 const STREAM = 'run/stream.jsonl';
 const EXIT = 'run/exit';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
-import { defaultResponder, type SimulatedResponder } from './simulated-responder';
 
 export class SimulatedRunner implements Runner {
   readonly type = 'simulated';
@@ -54,22 +54,17 @@ export class SimulatedRunner implements Runner {
   }
 
   async exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }> {
-    const w = this.get(ws);
-    const sim = this.responder(cmd, { files: w.files, env: opts.env ?? {} });
-    const lines = sim.stdout.length > 0 ? sim.stdout : [''];
-    const pause = sim.durationMs / lines.length;
+    const { lines, pause, exitCode } = this.simulate(this.get(ws).files, cmd, opts.env);
     for (const line of lines) {
       await abortableSleep(pause, opts.signal);
       opts.onStdout?.(line);
     }
-    return { exitCode: sim.exitCode };
+    return { exitCode };
   }
 
   async execDetached(ws: Workspace, cmd: string[], opts: DetachedOptions): Promise<void> {
     const w = this.get(ws);
-    const sim = this.responder(cmd, { files: w.files, env: opts.env ?? {} });
-    const lines = sim.stdout.length > 0 ? sim.stdout : [''];
-    const pause = sim.durationMs / lines.length;
+    const { lines, pause, exitCode } = this.simulate(w.files, cmd, opts.env);
     w.files.set(STREAM, new Uint8Array());
     void (async () => {
       for (const line of lines) {
@@ -77,7 +72,7 @@ export class SimulatedRunner implements Runner {
         if (!this.workspaces.has(ws.id)) return;
         w.files.set(STREAM, enc.encode(`${dec.decode(w.files.get(STREAM))}${line}\n`));
       }
-      w.files.set(EXIT, enc.encode(String(sim.exitCode)));
+      w.files.set(EXIT, enc.encode(String(exitCode)));
     })();
   }
 
@@ -151,6 +146,12 @@ export class SimulatedRunner implements Runner {
 
   async health(): Promise<RunnerHealth> {
     return { ok: true, detail: `${this.workspaces.size} workspaces in memory` };
+  }
+
+  private simulate(files: Map<string, Uint8Array>, cmd: string[], env: Record<string, string> = {}) {
+    const sim = this.responder(cmd, { files, env });
+    const lines = sim.stdout.length > 0 ? sim.stdout : [''];
+    return { lines, pause: sim.durationMs / lines.length, exitCode: sim.exitCode };
   }
 
   private get(ws: Workspace) {

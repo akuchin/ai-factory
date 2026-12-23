@@ -1,7 +1,7 @@
 import type { IssueSnapshot } from '../domain/issue';
-import type { FileBundle } from '../runner/types';
+import type { FileBundle } from '../files/bundle';
 import { loadScript } from '../scripts';
-import { type AgentInput, type ShallowInfo, type RepositoryInput, withRoleFields } from './types';
+import type { AgentInput, RepositoryInput, ShallowInfo } from './types';
 
 const enc = new TextEncoder();
 
@@ -39,8 +39,22 @@ export function issueMarkdown(issue: IssueSnapshot): string {
 const checkoutFile = (base: string, c: { shallow?: ShallowInfo }): string =>
   `${base}${c.shallow ? '.git.tar' : '.bundle'}`;
 
-export function inputBundle(agentInput: AgentInput, repo: RepositoryInput): FileBundle {
-  const input = withRoleFields(agentInput);
+function prepareFiles(prepare: { script: string } | null | undefined): FileBundle {
+  if (!prepare) return {};
+  return { 'in/prepare.sh': enc.encode(prepare.script), 'in/prepare-run.sh': enc.encode(PREPARE_SCRIPT) };
+}
+
+function withFiles(checkouts: RepositoryInput['with']): FileBundle {
+  if (!checkouts.length) return {};
+  const lines = checkouts.map((w) =>
+    [w.path, w.repo, w.defaultBranch, w.branchTip ?? '-', w.branchTip ?? w.baseSha].join('\t'),
+  );
+  const files: FileBundle = { 'in/with.tsv': enc.encode(`${lines.join('\n')}\n`) };
+  for (const w of checkouts) files[checkoutFile(`in/with/${w.path}`, w)] = w.bundle;
+  return files;
+}
+
+export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundle {
   const files: FileBundle = {
     'in/setup.sh': enc.encode(SETUP_SCRIPT),
     'in/finish.sh': enc.encode(FINISH_SCRIPT),
@@ -70,23 +84,13 @@ export function inputBundle(agentInput: AgentInput, repo: RepositoryInput): File
   if (input.ciFailures) files['in/ci-failures.md'] = enc.encode(input.ciFailures);
   if (input.epic) files['in/epic.json'] = enc.encode(JSON.stringify(input.epic, null, 2));
   if (input.check) files['in/check.sh'] = enc.encode(input.check.script);
-  if (input.prepare) {
-    files['in/prepare.sh'] = enc.encode(input.prepare.script);
-    files['in/prepare-run.sh'] = enc.encode(PREPARE_SCRIPT);
-  }
+  Object.assign(files, prepareFiles(input.prepare));
   if (repo.commitMessage) {
     const { pattern, flags, prefix } = repo.commitMessage;
     files['in/commit-message.json'] = enc.encode(JSON.stringify({ pattern, flags, prefix }, null, 2));
     files['in/hooks/commit-msg'] = enc.encode(COMMIT_MSG_HOOK);
   }
-  if (repo.with.length) {
-    const lines = repo.with.map((w) =>
-      [w.path, w.repo, w.defaultBranch, w.branchTip ?? '-', w.branchTip ?? w.baseSha].join('\t'),
-    );
-    files['in/with.tsv'] = enc.encode(`${lines.join('\n')}\n`);
-    for (const w of repo.with) files[checkoutFile(`in/with/${w.path}`, w)] = w.bundle;
-  }
-  return files;
+  return Object.assign(files, withFiles(repo.with));
 }
 
 const SCRIPT_INPUTS = new Set([
@@ -109,26 +113,15 @@ export function agentInputs(files: FileBundle): string[] {
     .filter((name) => !SCRIPT_INPUTS.has(name));
 }
 
-export function environmentInputBundle(o: {
-  repo: {
-    bundle: Uint8Array;
-    with: { path: string; repo: string; defaultBranch: string; baseSha: string; bundle: Uint8Array }[];
-  };
-  prepare: string | null;
-}): FileBundle {
-  const files: FileBundle = {
+export function environmentInputBundle(
+  repo: RepositoryInput,
+  prepare: { script: string } | null | undefined,
+): FileBundle {
+  return {
     'in/setup.sh': enc.encode(SETUP_SCRIPT),
     'in/lib.sh': enc.encode(LIB_SCRIPT),
-    'in/repo.bundle': o.repo.bundle,
+    [checkoutFile('in/repo', repo)]: repo.bundle,
+    ...prepareFiles(prepare),
+    ...withFiles(repo.with),
   };
-  if (o.prepare !== null) {
-    files['in/prepare.sh'] = enc.encode(o.prepare);
-    files['in/prepare-run.sh'] = enc.encode(PREPARE_SCRIPT);
-  }
-  if (o.repo.with.length) {
-    const lines = o.repo.with.map((w) => [w.path, w.repo, w.defaultBranch, '-', w.baseSha].join('\t'));
-    files['in/with.tsv'] = enc.encode(`${lines.join('\n')}\n`);
-    for (const w of o.repo.with) files[`in/with/${w.path}.bundle`] = w.bundle;
-  }
-  return files;
 }

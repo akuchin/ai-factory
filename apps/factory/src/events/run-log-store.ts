@@ -1,7 +1,7 @@
 import { readdirSync, rmSync, rmdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Config } from '../config';
-import { azureCredential } from '../runner/azure-credential';
+import { azureCredential } from '../azure/credential';
 import { errorMessage } from '../util';
 import { type Redactor, RunEventLog } from './log';
 

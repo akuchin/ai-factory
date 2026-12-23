@@ -1,4 +1,6 @@
+import { findRepo } from '../config/select';
 import type { Config } from '../config';
+import { isObject } from '../merge';
 
 export type User = {
   providerId: string;
@@ -16,8 +18,6 @@ export type Action = 'view' | 'approve' | 'admin';
 export function authMode(config: Pick<Config, 'authProviders'>): 'none' | 'oidc' {
   return config.authProviders.length === 0 ? 'none' : 'oidc';
 }
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function rolesAt(claims: unknown, place: string | string[]): string[] {
   let value: unknown = claims;
@@ -46,7 +46,7 @@ export function can(
   const has = (roles: string[]) => user.roles.some((r) => roles.includes(r));
   if (has(config.admins)) return true;
   if (action === 'admin' || repo === null) return false;
-  const access = config.repositories.find((r) => r.repo === repo)?.access;
+  const access = findRepo(config, repo)?.access;
   if (!access) return false;
   return action === 'approve' ? has(access.approvers) : has(access.viewers) || has(access.approvers);
 }

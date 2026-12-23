@@ -5,6 +5,7 @@ import {
   issueLabel,
   type SpecApprovalKind,
   type EpicPlan,
+  type EpicStory,
   type Finding,
   type PipelineCheck,
   type ResolvedStep,
@@ -21,24 +22,12 @@ import { SIMULATED_SHA } from '../domain/simulation';
 import { ciFixStory, fixStory, fixStoryKey, isFollowUpStory, mergeDefaultText, syncStory } from '../domain/story';
 import type { GitMirror } from '../git/git-mirror';
 import { originRef } from '../git/mirror';
-import type { RepoSettings } from '../github/github';
+import type { RepoSettings } from '../config/repo-settings';
 import { errorMessage, log } from '../util';
-import {
-  type Deps,
-  commitsSpec,
-  forTask,
-  leadIsMain,
-  leadRepoOf,
-  leadSettings,
-  repoOf,
-  requireTask,
-  taskSettings,
-  taskSpecPath,
-  targetBranchOf,
-  taskUrl,
-} from './deps';
-import { answerReviews } from './pull-request';
-import { publishStatus } from './status';
+import { baseOf, type Deps, forTask, repoOf, requireTask, taskSettings, taskSpecPath } from './deps';
+import { commitsSpec, leadIsMain, leadSettings, targetBranchOf, taskUrl } from '../task-repo';
+import { answerReviews, hasPr, prEnded } from './pull-request';
+import { publishStatus } from '../tracker/publish-status';
 import { summarySection } from './story';
 import { type SyncRepo, type SyncTarget, syncWithBase } from './sync';
 
@@ -59,25 +48,12 @@ function targets(deps: Deps, task: Task): { settings: RepoSettings; key: string 
   const repo = repoOf(deps.config, task.repo);
   return [
     { settings: repo, key: null },
-    ...repo.with.map((w) => ({
-      settings: { repo: w.repo, auth: w.auth, label: repo.label, authors: repo.authors, branch: w.branch },
-      key: w.repo,
-    })),
+    ...repo.with.map((w) => ({ settings: leadSettings(repo, w.repo), key: w.repo })),
   ];
 }
 
-async function epicBaseOf(
-  mirror: GitMirror,
-  settings: RepoSettings,
-  task: Pick<Task, 'repo' | 'targetBranch'>,
-): Promise<{ branch: string; sha: string }> {
-  const { defaultBranch, baseSha } = await mirror.fetch(settings);
-  const wanted = targetBranchOf(settings, task);
-  if (!wanted) return { branch: defaultBranch, sha: baseSha };
-  const sha = await mirror.fetchBranch(settings, wanted);
-  if (!sha) throw ApplicationFailure.nonRetryable(`The branch ${wanted} of ${settings.repo} does not exist.`);
-  return { branch: wanted, sha };
-}
+const epicBaseOf = (mirror: GitMirror, settings: RepoSettings, task: Pick<Task, 'repo' | 'targetBranch'>) =>
+  baseOf(mirror, settings, { repo: task.repo, targetBranch: task.targetBranch, baseBranch: null });
 
 async function keptBranchOf(mirror: GitMirror, settings: RepoSettings, task: Pick<Task, 'repo' | 'targetBranch'>) {
   return targetBranchOf(settings, task) ?? (await mirror.fetch(settings)).defaultBranch;
@@ -109,7 +85,7 @@ export async function startEpic(
     }
     const repo = repoOf(config, task.repo);
     for (const t of targets(deps, task)) {
-      const { branch: defaultBranch } = await epicBaseOf(mirror, t.settings, task);
+      const { baseBranch: defaultBranch } = await epicBaseOf(mirror, t.settings, task);
       const remote = await mirror.fetchBranch(t.settings, branch);
       if (remote) await mirror.setBranch(t.settings.repo, branch, remote);
       else await mirror.createBranch(t.settings.repo, branch, originRef(defaultBranch));
@@ -168,10 +144,6 @@ interface EpicSyncInput {
 }
 
 export async function syncEpic(allDeps: Deps, input: EpicSyncInput): Promise<EpicSyncResult> {
-  return syncEpicBranch(allDeps, input);
-}
-
-async function syncEpicBranch(allDeps: Deps, input: EpicSyncInput): Promise<EpicSyncResult> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
   const { mirror, store, codeHost } = deps;
@@ -194,7 +166,7 @@ async function syncEpicBranch(allDeps: Deps, input: EpicSyncInput): Promise<Epic
     syncTargets.push({
       settings: { repo: t.settings.repo, auth: t.settings.auth },
       key: t.key,
-      base: { baseBranch: base.branch, baseSha: base.sha, defaultBranch: base.branch },
+      base: { ...base, defaultBranch: base.baseBranch },
     });
   }
   if (!syncTargets.length) return upToDate(`The epic branch ${branch} does not exist.`);
@@ -257,6 +229,11 @@ async function epicMoved(deps: Deps, task: Task, parts: { settings: RepoSettings
   return false;
 }
 
+async function markMerged({ store }: Deps, task: Task, note: string): Promise<MergeStoryResult> {
+  await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
+  return { merged: true, note };
+}
+
 export async function mergeStory(allDeps: Deps, input: { taskId: number }): Promise<MergeStoryResult> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
@@ -270,8 +247,7 @@ export async function mergeStory(allDeps: Deps, input: { taskId: number }): Prom
     ...(task.prNumber !== null && leadIsMain(task) ? [{ settings: repo as RepoSettings, number: task.prNumber }] : []),
   ];
   if (!codeHost.write || !prs.length) {
-    await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
-    return { merged: true, note: 'Simulated merge into the epic branch.' };
+    return markMerged(deps, task, 'Simulated merge into the epic branch.');
   }
   const ends = new Map<string, Awaited<ReturnType<typeof codeHost.pullRequestEnd>>>();
   for (const pr of prs) {
@@ -303,8 +279,7 @@ export async function mergeStory(allDeps: Deps, input: { taskId: number }): Prom
     log('epic', `task ${task.id}: merged ${pr.settings.repo}#${pr.number} into ${task.baseBranch}.`);
     await deleteQuietly(deps, task, pr.settings, branchOf(task));
   }
-  await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
-  return { merged: true, note: `The factory merged the PR into ${task.baseBranch}.` };
+  return markMerged(deps, task, `The factory merged the PR into ${task.baseBranch}.`);
 }
 
 async function keepsTargetBranch(deps: Deps, task: Task, settings: RepoSettings): Promise<boolean> {
@@ -326,8 +301,7 @@ export async function mergeStoryBranch(allDeps: Deps, input: { taskId: number })
   const deps = forTask(allDeps, task);
   const { config, store, mirror, codeHost } = deps;
   if (!codeHost.write || !usesRepository(deps, task) || !task.baseBranch) {
-    await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
-    return { merged: true, note: 'Simulated merge into the epic branch.' };
+    return markMerged(deps, task, 'Simulated merge into the epic branch.');
   }
   const branch = branchOf(task);
   const withBranches = await store.listTaskRepos(task.id);
@@ -361,8 +335,7 @@ export async function mergeStoryBranch(allDeps: Deps, input: { taskId: number })
   }
   const main = commits.find((c) => c.t.key === null);
   if (main) await store.setMergedSha(task.id, main.sha);
-  await store.setPrEnd(task.id, { mergedAt: new Date(), closedAt: null });
-  return { merged: true, note: `The factory merged the story into ${task.baseBranch} with no PR.` };
+  return markMerged(deps, task, `The factory merged the story into ${task.baseBranch} with no PR.`);
 }
 
 async function deleteQuietly(deps: Deps, task: Task, settings: RepoSettings, branch: string): Promise<void> {
@@ -443,11 +416,9 @@ export async function openEpicPr(
     return { note };
   }
   const repo = repoOf(config, task.repo);
-  if (input.prRound > 0 && task.prNumber !== null) {
-    const end = await codeHost.pullRequestEnd(leadRepoOf(config, task), task.prNumber);
-    if (!end.open) {
-      await store.setPrEnd(task.id, end);
-      const ended = end.mergedAt ? 'merged' : 'closed';
+  if (input.prRound > 0 && hasPr(task)) {
+    const ended = await prEnded(deps, task);
+    if (ended) {
       return { note: `The final PR #${task.prNumber} was ${ended} during PR round ${input.prRound}.`, ended };
     }
   }
@@ -462,7 +433,7 @@ export async function openEpicPr(
   const opened: string[] = [];
   let main: { number: number; url: string; created: boolean } | null = null;
   for (const t of targets(deps, task)) {
-    const { branch: targetBranch } = await epicBaseOf(mirror, t.settings, task);
+    const { baseBranch: targetBranch } = await epicBaseOf(mirror, t.settings, task);
     const head = await mirror.fetchBranch(t.settings, branch);
     if (!head) continue;
     await mirror.setBranch(t.settings.repo, branch, head);
@@ -513,6 +484,15 @@ export async function openEpicPr(
   return { note: `Final PR ${opened.join(', ')}.` };
 }
 
+async function addFollowUpStory({ store }: Deps, task: Task, story: EpicStory): Promise<EpicStoryRef> {
+  const [ref] = await store.upsertStories(task.id, [story], {
+    baseBranch: epicBranchFor(task),
+    workflowId: (key) => storyWorkflowId(task.workflowId, key),
+  });
+  if (!ref) throw new Error(`The story ${story.key} was not created.`);
+  return ref;
+}
+
 export async function createFixStory(
   deps: Deps,
   input: { taskId: number; prRound: number; conflict?: string | null; ci?: boolean },
@@ -520,7 +500,7 @@ export async function createFixStory(
   const { store, mirror } = deps;
   const task = await requireTask(store, input.taskId);
   const merge = input.conflict
-    ? `First merge the target branch: ${mergeDefaultText((await epicBaseOf(mirror, repoOf(deps.config, task.repo), task)).branch)} ` +
+    ? `First merge the target branch: ${mergeDefaultText((await epicBaseOf(mirror, repoOf(deps.config, task.repo), task)).baseBranch)} ` +
       `(${input.conflict})\n\n`
     : '';
   const review = await store.prReviewInput(task.id, input.prRound);
@@ -536,28 +516,18 @@ export async function createFixStory(
     input.ci && ciFailures !== null
       ? ciFixStory(input.prRound, ciFailures, merge)
       : fixStory(input.prRound, remarks, merge, ciFailures);
-  const [ref] = await store.upsertStories(task.id, [story], {
-    baseBranch: epicBranchFor(task),
-    workflowId: (key) => storyWorkflowId(task.workflowId, key),
-  });
-  if (!ref) throw new Error('The fix story was not created.');
-  return ref;
+  return addFollowUpStory(deps, task, story);
 }
 
 export async function createSyncStory(
   deps: Deps,
   input: { taskId: number; n: number; problem?: EpicSyncResult | null },
 ): Promise<EpicStoryRef> {
-  const { store, mirror } = deps;
-  const task = await requireTask(store, input.taskId);
-  const { branch: targetBranch } = await epicBaseOf(mirror, repoOf(deps.config, task.repo), task);
+  const { mirror } = deps;
+  const task = await requireTask(deps.store, input.taskId);
+  const { baseBranch: targetBranch } = await epicBaseOf(mirror, repoOf(deps.config, task.repo), task);
   const story = syncStory(input.n, targetBranch, syncProblemLines(input.problem ?? null));
-  const [ref] = await store.upsertStories(task.id, [story], {
-    baseBranch: epicBranchFor(task),
-    workflowId: (key) => storyWorkflowId(task.workflowId, key),
-  });
-  if (!ref) throw new Error('The sync story was not created.');
-  return ref;
+  return addFollowUpStory(deps, task, story);
 }
 
 function syncProblemLines(problem: EpicSyncResult | null): string {

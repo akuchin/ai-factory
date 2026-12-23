@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { CheckStatus, RepositoryDto, RunnerDto } from '@ai-factory/shared';
+import type { RepositoryDto, RunnerDto } from '@ai-factory/shared';
 import { api, useChanges } from '../api';
 import { isAdmin } from '../auth';
 import { useMe } from '../composables/useMe';
@@ -8,6 +8,7 @@ import { useAsyncAction } from '../composables/useAsyncAction';
 import { ago } from '../format';
 import BootstrapButton from '../components/repositories/BootstrapButton.vue';
 import OnboardingReport from '../components/repositories/OnboardingReport.vue';
+import CheckItem from '../components/repositories/CheckItem.vue';
 import EnvironmentCheck from '../components/repositories/EnvironmentCheck.vue';
 import ExportDialog from '../components/repositories/ExportDialog.vue';
 import ImportDialog from '../components/repositories/ImportDialog.vue';
@@ -76,19 +77,6 @@ const matching = (r: RepositoryDto) => runners.value.filter((x) => r.runners.inc
 async function recheck() {
   if (await run(() => api.recheck())) await refresh();
 }
-
-const ICON: Record<CheckStatus, string> = {
-  ok: 'i-lucide-check',
-  fail: 'i-lucide-x',
-  note: 'i-lucide-info',
-  unknown: 'i-lucide-circle-help',
-};
-const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
-  ok: 'success',
-  fail: 'error',
-  note: 'info',
-  unknown: 'neutral',
-};
 </script>
 
 <template>
@@ -159,13 +147,7 @@ const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
       <span v-else class="text-error">No runners</span>
     </div>
     <ul class="grid gap-2">
-      <li v-for="c in r.checks" :key="c.id" class="flex items-start gap-2.5">
-        <UBadge :color="COLOR[c.status]" variant="subtle" :icon="ICON[c.status]" square class="shrink-0" />
-        <div>
-          <div>{{ c.title }}</div>
-          <div class="text-xs text-muted">{{ c.detail }}</div>
-        </div>
-      </li>
+      <CheckItem v-for="c in r.checks" :key="c.id" :check="c" />
       <li v-if="r.checks.length === 0" class="text-muted">No check results yet.</li>
     </ul>
     <EnvironmentCheck :repo="r.repo" :report="r.environmentCheck" :admin="isAdmin(me)" />

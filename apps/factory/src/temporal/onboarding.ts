@@ -13,17 +13,17 @@ import { type AgentInput, type AgentResult, agentTraits, type OnboardingInput } 
 import { commitBootstrapFiles, openBootstrapPr } from '../bootstrap/bootstrap';
 import { onboardingPrBody } from '../bootstrap/pr-body';
 import { readProposal } from '../bootstrap/proposal';
-import { type Config, permittedAgents, pipelineLayers } from '../config';
+import type { Config } from '../config';
 import { EMPTY_WORK, type OnboardingWork } from '../db/onboarding';
 import { RunEventLog } from '../events/log';
-import { PIPELINE_PATH, tryBuildPipeline } from '../pipeline/load';
-import { grantedSecrets } from '../secrets';
+import { PIPELINE_PATH } from '../pipeline/load';
+import { buildRepoPipeline } from '../pipeline/repo-pipeline';
 import { errorMessage, log } from '../util';
 import { type Deps, repoOf } from './deps';
 import { checkoutRepository, failEnvironmentCheck, runEnvironmentCheck, startedReport } from './environment-check';
 import { decideAbort, startControl } from './run-control';
 import { withSlot } from './run-slot';
-import { lockedToolsSpec } from './tool-locks';
+import { lockedToolsSpec } from '../runner/locked-tools';
 import { workspaceSpec } from './workspace-spec';
 
 export interface OnboardingLimits {
@@ -71,19 +71,6 @@ function feedbackOf({ errors, smoke }: OnboardingWork): OnboardingInput['feedbac
   return smoke ? { smoke } : null;
 }
 
-function buildOptions(deps: Deps, name: string) {
-  const { config, agents } = deps;
-  const repo = repoOf(config, name);
-  return {
-    layers: pipelineLayers(config, repo),
-    limits: repo.pipelineLimits,
-    agents: Object.keys(agents),
-    permittedAgents: permittedAgents(config, repo, Object.keys(agents)),
-    grantedSecrets: grantedSecrets(config, repo),
-    mcpServers: repo.mcp ?? [],
-  };
-}
-
 const addUsage = (a: Usage, b: Usage): Usage => ({
   inputTokens: a.inputTokens + b.inputTokens,
   outputTokens: a.outputTokens + b.outputTokens,
@@ -110,11 +97,8 @@ export async function runOnboardingAgent(
     await store.saveOnboarding(input.repo, report);
     return { kind: 'stop', reason: safe };
   };
-  const built = await tryBuildPipeline(null, {
-    ...buildOptions(deps, input.repo),
-    readFile: reader.read,
-    source: 'default',
-  });
+  const agentNames = Object.keys(deps.agents);
+  const built = await buildRepoPipeline(config, repo, agentNames, { text: null, read: reader.read });
   if (!built.ok) return stop(built.error);
   const code = resolvePipeline(built.pipeline).code;
   const agent = deps.agents[code.agent];
@@ -222,10 +206,9 @@ export async function runOnboardingAgent(
   const proposal = await readProposal(done.outputs, {
     redact: (text) => redactor.redact(text),
     build: (text, readProposed) =>
-      tryBuildPipeline(text, {
-        ...buildOptions(deps, input.repo),
-        readFile: async (path) => readProposed(path) ?? (await reader.read(path)),
-        source: PIPELINE_PATH,
+      buildRepoPipeline(config, repo, agentNames, {
+        text,
+        read: async (path) => readProposed(path) ?? (await reader.read(path)),
       }),
   });
   report.problems = proposal.problems;

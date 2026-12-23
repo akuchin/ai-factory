@@ -1,19 +1,14 @@
 import { type PrRouteOverride, resolvePipeline, routeOverride } from '@ai-factory/shared';
 import type { Task } from '../domain/task';
+import type { RepoSettings } from '../config/repo-settings';
+import type { PrRoundSync } from '../domain/pr';
 import type { OtherPr } from '../github/pr-source';
-import type { RepoSettings } from '../github/github';
-import type { PrReviewInput, PrRoundSync, PrTestCase } from '../domain/pr';
 import { errorMessage, log } from '../util';
-import { type Deps, leadSettings, repoOf, requireTask } from './deps';
+import { type Deps, repoOf, requireTask } from './deps';
+import { ignoredChecks, prTargets } from '../task-repo';
 import type { SyncTaskResult } from './sync';
 
 export const UNKNOWN_AUTHOR = 'unknown';
-
-export function prTestCases(input: PrReviewInput): PrTestCase[] {
-  return [...input.reviews.map((r) => ({ ...r, path: null, line: null })), ...input.comments].flatMap((x) =>
-    x.kind === 'test' ? [{ id: x.id, path: x.path, line: x.line, remark: x.body, reason: x.reason ?? '' }] : [],
-  );
-}
 
 export function checkoutPath(
   main: ReturnType<typeof repoOf>,
@@ -33,7 +28,7 @@ async function readCiFailures(
   try {
     return await pullRequests.ciFailures(lead, task, others, {
       limits: config.ciFailureContext,
-      ignore: resolvePipeline(stored).prChecksIgnore,
+      ignore: ignoredChecks(stored),
     });
   } catch (err) {
     log(
@@ -51,10 +46,7 @@ export async function startPrRound(
   const { config, store, pullRequests } = deps;
   const task = await requireTask(store, input.taskId);
   const main = repoOf(config, task.repo);
-  const lead = leadSettings(main, task.prRepo);
-  const others = task.withPrs
-    .filter((p) => p.repo !== lead.repo)
-    .map((p) => ({ repo: leadSettings(main, p.repo), number: p.number }));
+  const { lead, others } = prTargets(main, task.prRepo, task.withPrs);
   const round = await pullRequests.round(lead, task, input.reviewIds, others);
   round.comments = round.comments.map((c) => ({ ...c, path: checkoutPath(main, c.prRepo, c.path) }));
   const known = new Set(round.reviews.map((r) => r.id));
@@ -80,10 +72,7 @@ export async function startCiRound(
   const { config, store } = deps;
   const task = await requireTask(store, input.taskId);
   const main = repoOf(config, task.repo);
-  const lead = leadSettings(main, task.prRepo);
-  const others = task.withPrs
-    .filter((p) => p.repo !== lead.repo)
-    .map((p) => ({ repo: leadSettings(main, p.repo), number: p.number }));
+  const { lead, others } = prTargets(main, task.prRepo, task.withPrs);
   const ciFailures = await readCiFailures(deps, { main, lead, others, task });
   const names = input.names ?? task.prChecksFailed ?? [];
   if (!ciFailures) return { started: false, names };
@@ -98,13 +87,9 @@ export async function hasNoPrChecks(deps: Deps, input: { taskId: number }): Prom
   try {
     const task = await requireTask(store, input.taskId);
     const main = repoOf(config, task.repo);
-    const lead = leadSettings(main, task.prRepo);
-    const others = task.withPrs
-      .filter((p) => p.repo !== lead.repo)
-      .map((p) => ({ repo: leadSettings(main, p.repo), number: p.number }));
+    const { lead, others } = prTargets(main, task.prRepo, task.withPrs);
     const stored = (await store.getTaskExtra(task.id)).pipeline;
-    const ignore = stored ? resolvePipeline(stored).prChecksIgnore : [];
-    return (await pullRequests.checks(lead, task, others, ignore)).result === 'none';
+    return (await pullRequests.checks(lead, task, others, ignoredChecks(stored))).result === 'none';
   } catch (err) {
     log('pr', `task ${input.taskId}: warning: the first read of the CI checks failed: ${errorMessage(err)}`);
     return false;

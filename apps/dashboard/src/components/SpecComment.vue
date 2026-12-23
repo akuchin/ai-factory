@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { SpecCommentDto, SpecCommentState } from '@ai-factory/shared';
+import type { SpecCommentDto } from '@ai-factory/shared';
+import { COMMENT_STATE_COLOR } from '../comment-state';
 import { time } from '../format';
 import { commentBody, translated, type Translations } from '../translation';
 
@@ -16,12 +17,6 @@ defineProps<{
   lang: SpecLang;
 }>();
 defineEmits<{ remove: []; resolve: [] }>();
-
-const STATE_COLOR: Record<SpecCommentState, 'warning' | 'info' | 'success'> = {
-  open: 'warning',
-  answered: 'info',
-  resolved: 'success',
-};
 </script>
 
 <template>
@@ -35,7 +30,7 @@ const STATE_COLOR: Record<SpecCommentState, 'warning' | 'info' | 'success'> = {
       ↳ <b>agent</b> (v{{ comment.replyVersion }}): {{ translated(comment.reply, translations ?? null) }}
     </div>
     <div class="flex flex-wrap items-center gap-1.5">
-      <UBadge :color="STATE_COLOR[comment.state]" variant="subtle" :label="comment.state" />
+      <UBadge :color="COMMENT_STATE_COLOR[comment.state]" variant="subtle" :label="comment.state" />
       <UBadge v-if="!comment.translated" color="warning" variant="subtle" label="not translated" />
       <UButton
         v-if="canRemove"

@@ -1,3 +1,4 @@
+import { findRepo } from '../config/select';
 import type { Context } from '@temporalio/activity';
 import type { PipelineCheck, ResolvedStep } from '@ai-factory/shared';
 import {
@@ -92,7 +93,7 @@ export async function withRunnerSlot<T>(
     return await withSlot(
       deps,
       {
-        labels: deps.config.repositories.find((r) => r.repo === run.task.repo)?.runsOn ?? [],
+        labels: findRepo(deps.config, run.task.repo)?.runsOn ?? [],
         requiredType: agentTraits(run.agent).requiredRunnerType,
         only,
         signal: control.signal,

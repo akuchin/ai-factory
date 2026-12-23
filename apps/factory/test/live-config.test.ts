@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Config } from '../src/config';
 import { createActivities } from '../src/temporal/activities';
-import { publishStatus } from '../src/temporal/status';
+import { publishStatus } from '../src/tracker/publish-status';
 import { SimulatedTracker } from '../src/tracker/simulated';
 
 const configWith = (...repos: string[]) =>

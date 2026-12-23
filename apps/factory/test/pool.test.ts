@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Store } from '../src/db/store';
 import { type PoolPowerState, RunnerPool } from '../src/runner/pool';
-import type { PowerProvider, PowerState } from '../src/runner/power';
+import type { PowerProvider, PowerState } from '../src/runner/power-provider';
 import type { Runner } from '../src/runner/types';
 
 const runner = { name: 'r1', slots: 1 } as Runner;

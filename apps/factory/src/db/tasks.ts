@@ -12,7 +12,8 @@ import {
   type SpecApprovalKind,
 } from '@ai-factory/shared';
 import type { CommitMessage } from '../domain/commit-message';
-import type { GitAuthor, IssueRef, Task } from '../domain/task';
+import type { GitAuthor, Task } from '../domain/task';
+import type { IssueRef } from '../domain/issue';
 import { totalCostSql } from './cost';
 import { firstRow } from './sql';
 import type { Changes } from './changes';
@@ -91,7 +92,7 @@ export interface TaskRow {
   with_prs: WithPrDto[] | null;
 }
 
-export interface EnsuredTaskRow {
+interface EnsuredTaskRow {
   id: number;
   kind: TaskKind;
   workflow_started: boolean;
@@ -163,7 +164,7 @@ export interface FinishedFilter {
   states: readonly TaskState[];
 }
 
-export function finishedWhere(f: FinishedFilter): { sql: string; params: unknown[] } {
+function finishedWhere(f: FinishedFilter): { sql: string; params: unknown[] } {
   const text = f.text?.trim() ?? '';
   const pattern = text ? `%${text.replace(/[\\%_]/g, '\\$&')}%` : null;
   return {

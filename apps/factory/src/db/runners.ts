@@ -4,7 +4,7 @@ import { iso } from '../util';
 import { transaction } from './sql';
 import type { Changes } from './changes';
 
-export interface RunnerRow {
+interface RunnerRow {
   name: string;
   type: string;
   host: string;

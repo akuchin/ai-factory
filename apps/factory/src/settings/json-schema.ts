@@ -3,11 +3,11 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 import type { SettingsSchemaDto } from '@ai-factory/shared';
 import { DEFAULTS_PATH, FileSchema } from '../config';
+import { isObject } from '../merge';
 
 type Json = Record<string, unknown>;
 
-const asMap = (v: unknown): Json | undefined =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : undefined;
+const asMap = (v: unknown): Json | undefined => (isObject(v) ? v : undefined);
 const asList = (v: unknown): Json[] => (Array.isArray(v) ? v.map(asMap).filter((x): x is Json => x !== undefined) : []);
 
 function acceptsNull(schema: Json): boolean {

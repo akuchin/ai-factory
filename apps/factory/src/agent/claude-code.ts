@@ -1,12 +1,7 @@
 import { ClaudeStreamParser } from './claude-stream';
 import { claudeHookSettings, claudeMcpFile } from './mcp-config';
 import { ContainerAgent } from './container-agent';
-import type { AgentStream } from './types';
-import type { AgentInput } from './types';
-
-export const CLAUDE_TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
-
-export const ANTHROPIC_KEY_ENV = 'ANTHROPIC_API_KEY';
+import type { AgentStream, AgentInput } from './types';
 
 const MCP_FILE = 'mcp.json';
 

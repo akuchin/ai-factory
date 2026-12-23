@@ -20,32 +20,24 @@ import {
 import type { RepoConfig, WithRepoConfig } from '../config';
 import { compilePattern } from '../domain/commit-message';
 import { branchOf } from '../domain/branches';
-import type { PrReviewInput, PrTestCase } from '../domain/pr';
+import { type PrReviewInput, type PrTestCase, prTestCases } from '../domain/pr';
 import { commitPrefix, type Task } from '../domain/task';
-import { type MirrorRepo, originRef, tipIfMirrored } from '../git/mirror';
-import type { StepMcp } from '../mcp';
-import { describeMcp, NO_MCP, resolveStepMcp } from '../mcp';
+import { originRef, tipIfMirrored } from '../git/mirror';
+import type { MirrorRepo } from '../git/git-mirror';
+import { type StepMcp, describeMcp, NO_MCP, resolveStepMcp } from '../mcp';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
-import {
-  type BaseInfo,
-  baseOf,
-  dec,
-  type Deps,
-  type SpecMode,
-  type StepInput,
-  storedCheck,
-  taskSettings,
-} from './deps';
+import { type BaseInfo, baseOf, dec, type Deps, taskSettings } from './deps';
+import { errorMessage } from '../util';
+import { retryCommentTranslations } from '../translation/comments';
+import { type EpicContext, epicContext } from './story';
+import { leadSettings, storedCheck } from '../task-repo';
+import type { SpecMode, StepInput } from './step-types';
 import { isCodeInput, isPlanInput, isSpecInput } from './step-roles';
 
 export const specModeOf = (input: StepInput): SpecMode | undefined => (isSpecInput(input) ? input.specMode : undefined);
 
 const instructionOf = (input: StepInput): string | null =>
   (isCodeInput(input) || isPlanInput(input) ? input.instruction : null) ?? null;
-import { errorMessage } from '../util';
-import { retryCommentTranslations } from '../translation/comments';
-import { prTestCases } from './pr-review';
-import { type EpicContext, epicContext } from './story';
 
 export interface RunContext {
   input: StepInput;
@@ -86,8 +78,6 @@ export function describeCheckout(
   return `${head} Bundle: ${mb} MB.`;
 }
 
-export type RepositoryScope = 'all' | 'selected';
-
 async function descriptionOf(
   deps: Deps,
   task: Task,
@@ -97,12 +87,7 @@ async function descriptionOf(
 ): Promise<string | null> {
   if (w.description) return w.description;
   try {
-    return await taskSettings(deps, task).codeHost.repositoryDescription({
-      repo: w.repo,
-      auth: w.auth,
-      label: repo.label,
-      authors: repo.authors,
-    });
+    return await taskSettings(deps, task).codeHost.repositoryDescription(leadSettings(repo, w.repo));
   } catch (err) {
     emit('factory', {
       type: 'log',
@@ -118,17 +103,15 @@ export async function prepareRepository(
   repo: RepoConfig,
   task: Task,
   emit: Emit,
-  bases: Record<string, BaseInfo> | undefined,
-  branch: string | undefined,
-  scope: RepositoryScope,
+  o: { scope: 'all' | 'selected'; bases?: Record<string, BaseInfo>; branch?: string },
 ): Promise<RepositoryInput> {
   const { mirror, store } = deps;
-  branch ??= branchOf(task);
+  const { scope, bases } = o;
+  const branch = o.branch ?? branchOf(task);
   const extra = await store.getTaskExtra(task.id);
   const selected = scope === 'selected' ? extra.withRepos : null;
-  const describes =
-    scope === 'all' && extra.pipeline !== null && resolvePipeline(extra.pipeline).withSelection === 'spec';
   const pipeline = extra.pipeline === null ? null : resolvePipeline(extra.pipeline);
+  const describes = scope === 'all' && pipeline?.withSelection === 'spec';
   const shallow = pipeline?.history === 'shallow';
   const specBaseSha =
     shallow && scope === 'all' ? ((await store.listSpecVersions(task.id)).at(-1)?.baseSha ?? null) : null;
@@ -136,9 +119,12 @@ export async function prepareRepository(
     const base = bases?.[m.repo] ?? (await baseOf(mirror, m, task));
     const { baseBranch: defaultBranch, baseSha } = base;
     const tip = await mirror.tip(m.repo, branch);
-    const extra = defaultBranch !== base.defaultBranch ? [originRef(base.defaultBranch)] : [];
-    const refs = [originRef(defaultBranch), ...extra, ...(tip ? [`refs/heads/${branch}`] : [])];
-    const mainBranch = extra.length ? base.defaultBranch : null;
+    const mainBranch = defaultBranch !== base.defaultBranch ? base.defaultBranch : null;
+    const refs = [
+      originRef(defaultBranch),
+      ...(mainBranch ? [originRef(mainBranch)] : []),
+      ...(tip ? [`refs/heads/${branch}`] : []),
+    ];
     if (!shallow) {
       return { defaultBranch, baseSha, tip, bundle: await mirror.bundle(m.repo, refs), mainBranch };
     }
@@ -233,11 +219,27 @@ export function loadMcp({ config, redactor }: Deps, repo: RepoConfig, step: Pipe
   return mcp;
 }
 
+export async function sendComments(
+  { store, translators }: Deps,
+  { input, base, repo }: RunContext,
+  emit: Emit,
+): Promise<CollectedInputs['comments']> {
+  const { taskId, runId, step } = base;
+  if (!writesSpec(step.role) || !['revise', 'replan'].includes(specModeOf(input) ?? '')) return [];
+  await retryCommentTranslations(store, translators?.forRepo(repo.repo) ?? null, taskId, emit);
+  const comments = await store.openComments(taskId);
+  await store.markCommentsSent(
+    comments.map((c) => c.id),
+    runId,
+  );
+  return comments;
+}
+
 export async function collectInputs(
   deps: Deps,
   run: RunContext,
   baseSha: string | null,
-  emit: Emit,
+  comments: CollectedInputs['comments'],
 ): Promise<CollectedInputs> {
   const { store } = deps;
   const { input, base } = run;
@@ -245,14 +247,6 @@ export async function collectInputs(
   const checkpoint = await store.latestCheckpoint(taskId);
   const lastSpec = (await store.listSpecVersions(taskId)).at(-1) ?? null;
   const spec = writesSpec(step.role) && (specModeOf(input) ?? 'new') === 'new' ? null : lastSpec;
-  const readsComments = writesSpec(step.role) && (specModeOf(input) === 'revise' || specModeOf(input) === 'replan');
-  if (readsComments)
-    await retryCommentTranslations(store, deps.translators?.forRepo(run.repo.repo) ?? null, taskId, emit);
-  const comments = readsComments ? await store.openComments(taskId) : [];
-  await store.markCommentsSent(
-    comments.map((c) => c.id),
-    base.runId,
-  );
   const problem =
     step.role === 'spec' && specModeOf(input) === 'problem'
       ? ((await store.latestProblem(taskId))?.content ?? null)

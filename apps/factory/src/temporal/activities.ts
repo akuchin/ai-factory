@@ -1,5 +1,6 @@
 import { runAgentStep } from './agent-step';
-import type { Deps, StepInput } from './deps';
+import type { Deps } from './deps';
+import type { StepInput } from './step-types';
 import { syncTaskBranch } from './sync';
 import { runBaselineCheck } from './baseline-check';
 import { type EnvironmentCheckBranch, failEnvironmentCheck, runEnvironmentCheck } from './environment-check';
@@ -36,10 +37,11 @@ import {
   syncEpic,
 } from './epic';
 
-export { closeInterruptedLogs } from './agent-step';
+export { closeInterruptedLogs } from './open-run';
 export { describeInput, inputParts } from './agent-input';
 export { parseCheckFindings } from './check';
-export type { Deps, SpecMode, StepInput, StepResult } from './deps';
+export type { Deps } from './deps';
+export type { SpecMode, StepInput, StepResult } from './step-types';
 export { decideAbort } from './run-control';
 
 type LegacyGithubDeps = Omit<Deps, 'tracker' | 'codeHost'> &

@@ -30,7 +30,7 @@ import {
   waitFor,
 } from './runtime';
 import { specStage } from './spec-stage';
-import type { TaskWorkflowInput, TaskWorkflowResult, taskWorkflow } from './task';
+import type { TaskWorkflowInput, TaskWorkflowResult } from './task-types';
 
 interface EpicWorkflowResult {
   merged: boolean;
@@ -83,7 +83,7 @@ async function launch(st: EpicState, key: string): Promise<void> {
   if (!ref) throw new Error(`The story ${key} has no task.`);
   st.running.add(key);
   // why: The name, not the function: task.ts imports this file for the auto split.
-  const child = await startChild<typeof taskWorkflow>('taskWorkflow', {
+  const child = await startChild<(input: TaskWorkflowInput) => Promise<TaskWorkflowResult>>('taskWorkflow', {
     workflowId: ref.workflowId,
     args: [{ taskId: ref.taskId, story: true }],
     parentClosePolicy: ParentClosePolicy.ABANDON,

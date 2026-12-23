@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import type { Owner } from './api-tokens';
 
-export interface ProfileRow {
+interface ProfileRow {
   provider_id: string;
   sub: string;
   user_name: string;

@@ -1,13 +1,6 @@
+import type { IssueRef } from './issue';
 import { type CommitMessage, withPrefix } from './commit-message';
 import type { EpicStory, TaskKind, TaskState, TrackerKind, WithPrDto } from '@ai-factory/shared';
-
-export interface IssueRef {
-  tracker: TrackerKind;
-  key: string;
-  number: number | null;
-  title: string;
-  url: string;
-}
 
 export const githubIssueRef = (number: number, title: string, url: string): IssueRef => ({
   tracker: 'github',

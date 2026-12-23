@@ -1,7 +1,7 @@
 import type { IssueSnapshot } from '../domain/issue';
 import type { TriggeredIssue } from '../domain/task';
-import type { Probe } from '../github/code-host';
-import type { RepoSettings } from '../github/github';
+import type { Probe } from '../net/probe';
+import type { RepoSettings } from '../config/repo-settings';
 import type { Tracker, TrackerStatus } from './tracker';
 
 export class RepoTracker implements Tracker {

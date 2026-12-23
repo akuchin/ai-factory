@@ -5,7 +5,7 @@ import type pg from 'pg';
 import { errorMessage } from '../util';
 import { withClient } from './client';
 
-export const MIGRATIONS_DIR = fileURLToPath(new URL('../../migrations', import.meta.url));
+const MIGRATIONS_DIR = fileURLToPath(new URL('../../migrations', import.meta.url));
 const MIGRATIONS_TABLE = 'pgmigrations';
 
 export type MigrationStatus = { pending: string[]; unknown: string[] };

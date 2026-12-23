@@ -1,13 +1,50 @@
 import type { GitHubAuth, InstallationRepositories } from './auth';
 import type { CiAnnotation, CiJobStep, CiStatus } from '../domain/ci-failures';
-import type { CheckRunInfo, CiPermission, PrReview, PullRequestEnd, RepoSettings, ReviewThread } from './github';
+import type { RepoRef, RepoSettings } from '../config/repo-settings';
+import type { GitAuthor } from '../domain/task';
+import type { Probe } from '../net/probe';
 
-export type Probe<T> = { ok: true; value: T } | { ok: false; status: number | undefined; message: string };
-
-export type GitAuthor = { name: string; email: string };
 export type CommitFile = { path: string; content: string; executable: boolean };
 
-type RepoRef = { repo: string; auth: GitHubAuth };
+export interface PrReview {
+  id: number;
+  state: string;
+  author: string;
+  association: string;
+  body: string;
+  url: string | null;
+  submittedAt: Date | null;
+}
+
+export interface ReviewThread {
+  resolved: boolean;
+  path: string | null;
+  line: number | null;
+  comments: { id: number; author: string; association: string; bot: boolean; body: string; reviewId: number | null }[];
+}
+
+export type CiPermission = 'checks' | 'actions' | 'statuses';
+
+export interface CheckRunInfo {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  outputTitle: string | null;
+  outputSummary: string | null;
+  detailsUrl: string | null;
+  app: { id: number | null; slug: string | null } | null;
+}
+
+export interface PullRequestEnd {
+  open: boolean;
+  mergedAt: Date | null;
+  closedAt: Date | null;
+  mergeable: boolean | null;
+  mergeableState: string | null;
+  baseRef: string;
+  headSha: string;
+}
 
 export interface CodeHost {
   readonly write: boolean;
@@ -53,10 +90,6 @@ export interface CodeHost {
   createLabel(r: RepoSettings, name: string): Promise<{ created: boolean }>;
   listInstallationRepositories(auth: Extract<GitHubAuth, { kind: 'app' }>): Promise<InstallationRepositories[]>;
   deleteBranch(r: RepoSettings, branch: string, branchPrefix: string): Promise<void>;
-  mergeBranch(
-    r: RepoSettings,
-    o: { base: string; head: string; message: string },
-  ): Promise<{ result: 'merged' | 'nothing'; sha: string | null } | { result: 'conflict'; reason: string }>;
 
   missingEnv(auth: GitHubAuth): string | null;
   probeUser(r: RepoRef): Promise<Probe<{ login: string }>>;

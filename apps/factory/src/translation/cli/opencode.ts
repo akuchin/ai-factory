@@ -18,10 +18,6 @@ export class OpenCodeTranslator extends CliTranslator {
   }
 
   protected answer(stdout: string): { text: string; costUsd: number } {
-    const parser = new OpenCodeStreamParser();
-    for (const line of stdout.split('\n')) parser.push(line);
-    const r = parser.result;
-    if (!r || r.isError) throw new Error(`${this.label} returned an error: ${(r?.text ?? 'no result').slice(0, 300)}`);
-    return { text: r.text, costUsd: parser.usage().costUsd };
+    return this.streamAnswer(new OpenCodeStreamParser(), stdout);
   }
 }

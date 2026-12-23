@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ClaudeStreamParser } from '../src/agent/claude-stream';
 import { estimateCost } from '../src/agent/prices';
-import { packTar, unpackTar } from '../src/runner/tar';
+import { packTar, unpackTar } from '../src/files/tar';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();

@@ -9,15 +9,7 @@ import {
   ZERO_USAGE,
 } from '@ai-factory/shared';
 import type { PrRoundSync, TriageResult } from '../domain/pr';
-import {
-  type Agent,
-  type AgentContext,
-  type AgentInput,
-  type AgentResult,
-  type SpecAgentInput,
-  failedResult,
-  withRoleFields,
-} from './types';
+import { type Agent, type AgentContext, type AgentInput, type AgentResult, failedResult } from './types';
 import { abortableSleep } from '../util';
 import { estimateCost } from './prices';
 import { formatSimScript, parseSimScript, type SimScript, simOutcome } from './sim-script';
@@ -259,7 +251,7 @@ export class SimulatedAgent implements Agent {
     const triage = input.step.role === 'triage' ? simulatedTriage(input) : undefined;
     let resultPath = `out/${input.step.name}.md`;
     let resultText = `# ${input.step.name}\n\nSimulated result.\n`;
-    const plan = input.step.role === 'plan' ? simulatedPlan(input as SpecAgentInput, script) : undefined;
+    const plan = input.step.role === 'plan' ? simulatedPlan(input, script) : undefined;
     if (plan) {
       resultPath = 'out/plan.md';
       resultText = simulatedPlanText(input, plan);
@@ -302,8 +294,7 @@ export class SimulatedAgent implements Agent {
     };
   }
 
-  private replies(agentInput: AgentInput): AgentResult['replies'] {
-    const input = withRoleFields(agentInput);
+  private replies(input: AgentInput): AgentResult['replies'] {
     if (input.step.role === 'spec' || input.step.role === 'plan') {
       return (input.comments ?? []).map((c) => ({
         id: c.id,
@@ -320,8 +311,7 @@ export class SimulatedAgent implements Agent {
     return undefined;
   }
 
-  private blocked(agentInput: AgentInput, script: SimScript): boolean {
-    const input = withRoleFields(agentInput);
+  private blocked(input: AgentInput, script: SimScript): boolean {
     return (
       simOutcome(script, 'code', attemptIndex(input)) === 'blocked' &&
       (input.instruction ?? null) === null &&
@@ -329,8 +319,7 @@ export class SimulatedAgent implements Agent {
     );
   }
 
-  private summary(agentInput: AgentInput, findings: Finding[]): string {
-    const input = withRoleFields(agentInput);
+  private summary(input: AgentInput, findings: Finding[]): string {
     const blocking = findings.filter((f) => f.severity === 'blocking').length;
     switch (input.step.role) {
       case 'onboarding':
@@ -482,7 +471,7 @@ export class SimulatedAgent implements Agent {
   }
 }
 
-function simulatedPlan(input: SpecAgentInput, script: SimScript): EpicPlan {
+function simulatedPlan(input: AgentInput, script: SimScript): EpicPlan {
   const { plan: _plan, ...storyScript } = script;
   const simBlock = formatSimScript(storyScript);
   const story = (key: string, title: string, dependsOn: string[], areas: string[]) => ({
@@ -504,7 +493,7 @@ function simulatedPlan(input: SpecAgentInput, script: SimScript): EpicPlan {
     stories.push(story('docs', 'Document the records', ['api', 'cli'], ['docs']));
     stories.push(story('metrics', 'Count the records', ['api'], ['src/http/metrics']));
   }
-  if (input.comments.some((c) => /split/i.test(c.body))) {
+  if (input.comments?.some((c) => /split/i.test(c.body))) {
     stories.push(story('cleanup', 'Remove the old record files', ['api'], ['src/legacy']));
   }
   return { stories };
@@ -537,8 +526,7 @@ function simulatedKind(text: string, sync: PrRoundSync | undefined): TriageKind 
 
 const SIMULATED_ANSWER = 'No change: the check stops a parse of an empty file.';
 
-function simulatedTriage(agentInput: AgentInput): TriageResult {
-  const input = withRoleFields(agentInput);
+function simulatedTriage(input: AgentInput): TriageResult {
   const review = input.prReview ?? { reviews: [], comments: [] };
   return {
     reviews: review.reviews
@@ -578,8 +566,7 @@ function simulatedQuestions(input: AgentInput, script: SimScript): SpecQuestion[
   ];
 }
 
-function simulatedSpec(agentInput: AgentInput, script: SimScript): string {
-  const input = withRoleFields(agentInput);
+function simulatedSpec(input: AgentInput, script: SimScript): string {
   const brokenDiagram = simOutcome(script, 'spec', attemptIndex(input)) === 'mermaid';
   const diagram = brokenDiagram
     ? 'sequenceDiagram\n  CLI->>Parser parse(text)'

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { diffLines } from 'diff';
 import {
@@ -10,20 +10,23 @@ import {
   splitBlocks,
   type SpecApprovalKind,
   type SpecCommentDto,
-  type SpecCommentState,
   type TaskDetailDto,
 } from '@ai-factory/shared';
 import { api } from '../api';
-import { canApprove, canRemoveComment } from '../auth';
+import { canApprove } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
-import { errorText, time } from '../format';
+import { type CommentText, useCommentComposer } from '../composables/useCommentComposer';
+import { useSpecTranslation } from '../composables/useSpecTranslation';
+import { time } from '../format';
 import { checkedPaths, repoRows, showsRepoChoice, toggleRepo } from '../repoChoice';
 import { readSpecLang, writeSpecLang, type SpecLang } from '../storage';
-import { blockView, translated, type Translations } from '../translation';
+import { blockView } from '../translation';
+import CommentComposer from './CommentComposer.vue';
 import MarkdownBlock from './MarkdownBlock.vue';
-import SpecComment from './SpecComment.vue';
+import SpecCommentList from './SpecCommentList.vue';
 import SpecQuestions from './SpecQuestions.vue';
+import SpecReplies from './SpecReplies.vue';
 
 const props = defineProps<{ task: TaskDetailDto }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -39,14 +42,8 @@ const lang = computed<SpecLang>(() =>
 const setLang = (l: SpecLang) => {
   chosenLang.value = l;
   writeSpecLang(l);
-  staged.value = null;
 };
-const composer = ref<string | null>(null);
-const draft = ref('');
-const generalDraft = ref('');
-const staged = ref<{ key: string; english: string | null; error: string | null } | null>(null);
-const englishText = ref('');
-const translatingComment = ref(false);
+const openBlockId = ref<string | null>(null);
 const { busy, isPending, error, run } = useAsyncAction({
   revision: () => props.task,
   refresh: () => emit('changed'),
@@ -108,37 +105,13 @@ const generalComments = computed(() =>
 );
 const replies = computed(() => props.task.comments.filter((c) => c.replyVersion === current.value?.version));
 
-const maps = ref(new Map<string, Translations>());
-const translating = ref(false);
-const translationError = ref<string | null>(null);
-const mapKey = computed(() =>
-  current.value ? `${lang.value}:${current.value.version}:${replies.value.length}` : null,
-);
-const translations = computed(() =>
-  lang.value === 'en' || mapKey.value === null ? null : (maps.value.get(mapKey.value) ?? null),
-);
-watch(
-  [lang, mapKey, view],
-  async () => {
-    const key = mapKey.value;
-    const version = current.value?.version;
-    const l = lang.value;
-    translationError.value = null;
-    translating.value = false;
-    if (l === 'en' || view.value !== 'document' || key === null || version === undefined) return;
-    if (maps.value.has(key)) return;
-    translating.value = true;
-    try {
-      const dto = await api.specTranslation(props.task.id, version, l);
-      maps.value.set(key, dto.translations);
-    } catch (e) {
-      if (mapKey.value === key && lang.value === l) translationError.value = errorText(e);
-    } finally {
-      if (mapKey.value === key) translating.value = false;
-    }
-  },
-  { immediate: true },
-);
+const { translations, translating, translationError } = useSpecTranslation({
+  taskId: () => props.task.id,
+  spec: () => current.value,
+  lang: () => lang.value,
+  replyCount: () => replies.value.length,
+  shown: () => view.value === 'document',
+});
 const openCount = computed(() => props.task.comments.filter((c) => c.state === 'open').length);
 const openOld = computed(() =>
   props.task.comments.filter((c) => c.state === 'open' && c.version !== latest.value?.version),
@@ -159,60 +132,35 @@ const approved = computed(() => props.task.approvedSpec);
 function blockClass(blockId: string, index: number) {
   const fade = collapsible.value && !expanded.value && index === shownBlocks.value.length - 1;
   let tone = 'border-transparent hover:bg-elevated';
-  if (composer.value === blockId) tone = 'border-primary bg-primary/10';
+  if (openBlockId.value === blockId) tone = 'border-primary bg-primary/10';
   else if (commentsOf(blockId).length) tone = 'border-warning hover:bg-elevated';
   return [tone, { 'mask-[linear-gradient(to_bottom,black_40%,transparent)]': fade }];
 }
 
-function openComposer(blockId: string) {
-  composer.value = composer.value === blockId ? null : blockId;
-  draft.value = '';
-  staged.value = null;
-}
-
-const saveComment = (
-  blockId: string,
-  text: Ref<string>,
-  body: string,
-  extra: { bodyOriginal?: string; lang?: string; translated?: boolean },
-) =>
+const saveComment = (blockId: string, comment: CommentText, onSaved: () => void) =>
   run(async () => {
-    if (!current.value || !body.trim()) return;
-    await api.addComment(props.task.id, { version: current.value.version, blockId, body: body.trim(), ...extra });
-    text.value = '';
-    staged.value = null;
-    if (blockId) composer.value = null;
+    if (!current.value) return;
+    await api.addComment(props.task.id, { version: current.value.version, blockId, ...comment });
+    onSaved();
   }, `comment:${blockId}`);
 
-const addComment = async (blockId: string, text: Ref<string>) => {
-  const original = text.value.trim();
-  if (!current.value || !original) return;
-  if (lang.value === 'en') return saveComment(blockId, text, original, {});
-  translatingComment.value = true;
-  const l = lang.value;
-  try {
-    const { text: english } = await api.translateComment(props.task.id, original, l);
-    if (lang.value === l) {
-      englishText.value = english;
-      staged.value = { key: blockId, english, error: null };
-    }
-  } catch (e) {
-    if (lang.value === l) staged.value = { key: blockId, english: null, error: errorText(e) };
-  } finally {
-    translatingComment.value = false;
-  }
-};
-const saveEnglish = (blockId: string, text: Ref<string>) =>
-  saveComment(blockId, text, englishText.value, { bodyOriginal: text.value.trim(), lang: lang.value });
-const saveUntranslated = (blockId: string, text: Ref<string>) =>
-  saveComment(blockId, text, text.value, { bodyOriginal: text.value.trim(), lang: lang.value, translated: false });
-const stagedFor = (key: string) => (staged.value?.key === key ? staged.value : null);
-const commentOnSpec = () => addComment('', generalDraft);
-const commentOnBlock = (blockId: string) => addComment(blockId, draft);
-const saveEnglishOnSpec = () => saveEnglish('', generalDraft);
-const saveEnglishOnBlock = (blockId: string) => saveEnglish(blockId, draft);
-const saveUntranslatedOnSpec = () => saveUntranslated('', generalDraft);
-const saveUntranslatedOnBlock = (blockId: string) => saveUntranslated(blockId, draft);
+const composerContext = { taskId: () => props.task.id, lang: () => lang.value };
+const generalComposer = useCommentComposer({
+  ...composerContext,
+  save: (comment, onSaved) => saveComment('', comment, onSaved),
+});
+const blockComposer = useCommentComposer({
+  ...composerContext,
+  save: (comment) => openBlockId.value !== null && saveComment(openBlockId.value, comment, closeBlockComposer),
+});
+function closeBlockComposer() {
+  openBlockId.value = null;
+  blockComposer.reset();
+}
+function toggleBlockComposer(blockId: string) {
+  openBlockId.value = openBlockId.value === blockId ? null : blockId;
+  blockComposer.reset();
+}
 const removeComment = (c: SpecCommentDto) => run(() => api.removeComment(props.task.id, c.id), `remove:${c.id}`);
 const resolveComment = (c: SpecCommentDto) => run(() => api.resolveComment(props.task.id, c.id), `resolve:${c.id}`);
 const editedRepos = ref<string[] | null>(null);
@@ -242,15 +190,6 @@ const APPROVED_BY: Record<SpecApprovalKind, string> = {
   auto: 'automatically',
   no_questions: 'automatically: the agent had no open questions',
   timeout: 'automatically: no answer before the timeout, so the factory took the recommended options',
-};
-
-const quoteOf = (text: string) =>
-  !text ? 'General comment' : (text.split('\n').find((l) => l.trim() && !/^\s*```/.test(l)) ?? text);
-
-const STATE_COLOR: Record<SpecCommentState, 'warning' | 'info' | 'success'> = {
-  open: 'warning',
-  answered: 'info',
-  resolved: 'success',
 };
 
 const versionTabs = computed(() =>
@@ -379,32 +318,16 @@ const viewTabs = computed(() => [
       @send="sendAnswers"
     />
 
-    <div v-if="replies.length" class="flex flex-col gap-1.5">
-      <h3 class="text-[13px] font-semibold text-highlighted">Replies of the agent in v{{ current?.version }}</h3>
-      <div
-        v-for="c in replies"
-        :id="`reply-${c.id}`"
-        :key="c.id"
-        class="flex flex-col gap-1 border border-default bg-default px-2.5 py-1.5 github:rounded-md"
-      >
-        <div class="truncate font-mono text-xs text-muted">{{ quoteOf(c.blockText) }}</div>
-        <div><b>{{ c.author }}</b> (v{{ c.version }}): {{ c.body }}</div>
-        <div class="whitespace-pre-wrap text-muted">↳ <b>agent</b>: {{ translated(c.reply ?? '', translations) }}</div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <UBadge :color="STATE_COLOR[c.state]" variant="subtle" :label="c.state" />
-          <UButton
-            v-if="c.state === 'answered' && inReview"
-            size="xs"
-            color="neutral"
-            variant="outline"
-            label="Resolve"
-            :disabled="busy"
-            :loading="isPending(`resolve:${c.id}`)"
-            @click="resolveComment(c)"
-          />
-        </div>
-      </div>
-    </div>
+    <SpecReplies
+      v-if="replies.length"
+      :replies="replies"
+      :version="current?.version"
+      :in-review="inReview"
+      :busy="busy"
+      :is-pending="isPending"
+      :translations="translations"
+      @resolve="resolveComment"
+    />
 
     <UAlert
       v-if="reviewing && openOld.length"
@@ -433,63 +356,25 @@ const viewTabs = computed(() => [
     <div v-else class="flex flex-col">
       <div v-if="generalComments.length || reviewing" class="mb-2.5">
         <h3 v-if="generalComments.length" class="mb-1 text-[13px] font-semibold text-highlighted">General comments</h3>
-        <SpecComment
-          v-for="c in generalComments"
-          :key="c.id"
-          :comment="c"
-          :can-remove="c.state === 'open' && reviewing && canRemoveComment(me, task.repo, c.mine)"
-          :can-resolve="c.state === 'answered' && inReview"
+        <SpecCommentList
+          :comments="generalComments"
+          :repo="task.repo"
+          :reviewing="reviewing"
+          :in-review="inReview"
           :busy="busy"
-          :removing="isPending(`remove:${c.id}`)"
-          :resolving="isPending(`resolve:${c.id}`)"
+          :is-pending="isPending"
           :translations="translations"
           :lang="lang"
-          @remove="removeComment(c)"
-          @resolve="resolveComment(c)"
+          @remove="removeComment"
+          @resolve="resolveComment"
         />
-        <div v-if="reviewing" class="mt-1.5 mb-1 flex flex-col gap-1.5">
-          <UTextarea
-            v-model="generalDraft"
-            :rows="3"
-            :readonly="!!stagedFor('')"
-            placeholder="Comment on the whole spec"
-            class="w-full"
-            @keydown.meta.enter="commentOnSpec()"
-          />
-          <div v-if="stagedFor('')" class="flex flex-col gap-1.5">
-            <template v-if="stagedFor('')?.english !== null">
-              <div class="text-xs text-muted">English text for the agent. Check it and correct it.</div>
-              <UTextarea v-model="englishText" :rows="3" class="w-full" />
-            </template>
-            <UAlert v-else color="error" variant="subtle" :title="stagedFor('')?.error ?? ''" />
-            <div class="flex flex-wrap items-center gap-2">
-              <UButton
-                v-if="stagedFor('')?.english !== null"
-                label="Save"
-                :disabled="busy || !englishText.trim()"
-                :loading="isPending('comment:')"
-                @click="saveEnglishOnSpec()"
-              />
-              <UButton
-                v-else
-                label="Save untranslated"
-                :disabled="busy"
-                :loading="isPending('comment:')"
-                @click="saveUntranslatedOnSpec()"
-              />
-              <UButton color="neutral" variant="outline" label="Back" @click="staged = null" />
-            </div>
-          </div>
-          <div v-if="!stagedFor('')" class="flex flex-wrap items-center gap-2">
-            <UButton
-              label="Add comment"
-              :disabled="busy || translatingComment || !generalDraft.trim()"
-              :loading="(translatingComment && staged === null) || isPending('comment:')"
-              @click="commentOnSpec()"
-            />
-            <span class="flex items-center gap-0.5"><UKbd value="⌘" /><UKbd value="Enter" /></span>
-          </div>
-        </div>
+        <CommentComposer
+          v-if="reviewing"
+          :composer="generalComposer"
+          placeholder="Comment on the whole spec"
+          :busy="busy"
+          :saving="isPending('comment:')"
+        />
       </div>
       <div
         v-for="(b, i) in shownBlocks"
@@ -518,77 +403,33 @@ const viewTabs = computed(() => [
                 variant="ghost"
                 icon="i-lucide-message-square"
                 aria-label="Comment on this block"
-                @click="openComposer(b.id)"
+                @click="toggleBlockComposer(b.id)"
               />
             </UTooltip>
           </div>
         </div>
-        <SpecComment
-          v-for="c in commentsOf(b.id)"
-          :key="c.id"
-          :comment="c"
-          :can-remove="c.state === 'open' && reviewing && canRemoveComment(me, task.repo, c.mine)"
-          :can-resolve="c.state === 'answered' && inReview"
+        <SpecCommentList
+          :comments="commentsOf(b.id)"
+          :repo="task.repo"
+          :reviewing="reviewing"
+          :in-review="inReview"
           :busy="busy"
-          :removing="isPending(`remove:${c.id}`)"
-          :resolving="isPending(`resolve:${c.id}`)"
+          :is-pending="isPending"
           :translations="translations"
           :lang="lang"
-          @remove="removeComment(c)"
-          @resolve="resolveComment(c)"
+          @remove="removeComment"
+          @resolve="resolveComment"
         />
-        <div v-if="composer === b.id" class="mt-1.5 mb-1 ml-3 flex flex-col gap-1.5">
-          <UTextarea
-            v-model="draft"
-            :rows="3"
-            :readonly="!!stagedFor(b.id)"
-            placeholder="What must change in this block?"
-            class="w-full"
-            @keydown.meta.enter="commentOnBlock(b.id)"
-          />
-          <div v-if="stagedFor(b.id)" class="flex flex-col gap-1.5">
-            <template v-if="stagedFor(b.id)?.english !== null">
-              <div class="text-xs text-muted">English text for the agent. Check it and correct it.</div>
-              <UTextarea v-model="englishText" :rows="3" class="w-full" />
-            </template>
-            <UAlert v-else color="error" variant="subtle" :title="stagedFor(b.id)?.error ?? ''" />
-            <div class="flex flex-wrap items-center gap-2">
-              <UButton
-                v-if="stagedFor(b.id)?.english !== null"
-                label="Save"
-                :disabled="busy || !englishText.trim()"
-                :loading="isPending(`comment:${b.id}`)"
-                @click="saveEnglishOnBlock(b.id)"
-              />
-              <UButton
-                v-else
-                label="Save untranslated"
-                :disabled="busy"
-                :loading="isPending(`comment:${b.id}`)"
-                @click="saveUntranslatedOnBlock(b.id)"
-              />
-              <UButton color="neutral" variant="outline" label="Back" @click="staged = null" />
-            </div>
-          </div>
-          <div v-if="!stagedFor(b.id)" class="flex flex-wrap items-center gap-2">
-            <UButton
-              label="Add comment"
-              :disabled="busy || translatingComment || !draft.trim()"
-              :loading="(translatingComment && staged === null) || isPending(`comment:${b.id}`)"
-              @click="commentOnBlock(b.id)"
-            />
-            <UButton
-              color="neutral"
-              variant="outline"
-              label="Cancel"
-              @click="
-                composer = null;
-                staged = null;
-              "
-            />
-            <span class="flex items-center gap-0.5"><UKbd value="⌘" /><UKbd value="Enter" /></span>
-          </div>
-        </div>
+        <CommentComposer
+          v-if="openBlockId === b.id"
+          class="ml-3"
+          :composer="blockComposer"
+          placeholder="What must change in this block?"
+          :busy="busy"
+          :saving="isPending(`comment:${b.id}`)"
+          cancellable
+          @cancel="closeBlockComposer"
+        />
       </div>
       <UButton
         v-if="collapsible"

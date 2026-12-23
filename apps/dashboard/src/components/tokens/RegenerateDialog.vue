@@ -4,6 +4,7 @@ import type { NewApiTokenDto, RepositoryDto } from '@ai-factory/shared';
 import { api } from '../../api';
 import { useAsyncAction } from '../../composables/useAsyncAction';
 import { lifetimeDays, lifetimeItems } from './lifetime';
+import RepositoriesField from './RepositoriesField.vue';
 
 const props = defineProps<{
   id: string;
@@ -38,17 +39,7 @@ async function submit() {
         <UFormField label="Expires">
           <USelect v-model="days" :items="items" class="w-full" />
         </UFormField>
-        <UFormField label="Repositories" required help="The token reads only these repositories.">
-          <USelectMenu
-            v-model="selected"
-            multiple
-            value-key="repo"
-            label-key="repo"
-            :items="options"
-            class="w-full"
-            placeholder="Select repositories"
-          />
-        </UFormField>
+        <RepositoriesField v-model="selected" :options="options" />
       </div>
     </template>
     <template #footer>

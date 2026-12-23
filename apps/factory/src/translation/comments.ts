@@ -1,6 +1,7 @@
 import type { Emit } from '@ai-factory/shared';
 import type { Store } from '../db/store';
 import { errorMessage } from '../util';
+import { translateToEnglish } from './to-english';
 import type { Translator } from './types';
 
 export async function retryCommentTranslations(
@@ -13,9 +14,11 @@ export async function retryCommentTranslations(
   for (const c of await store.openComments(taskId)) {
     if (c.translated || !c.lang) continue;
     try {
-      const english = (await translator.translateComment(c.bodyOriginal ?? c.body, c.lang, 'en')).trim();
-      if (!english) throw new Error('The translator returned an empty text.');
-      await store.setCommentTranslation(taskId, c.id, english);
+      await store.setCommentTranslation(
+        taskId,
+        c.id,
+        await translateToEnglish(translator, c.bodyOriginal ?? c.body, c.lang),
+      );
     } catch (err) {
       emit('factory', {
         type: 'log',

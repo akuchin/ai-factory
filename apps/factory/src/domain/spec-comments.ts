@@ -6,7 +6,7 @@ import {
   type SpecVersionDto,
 } from '@ai-factory/shared';
 
-export type NewComment = {
+type NewComment = {
   version: number;
   blockId: string;
   blockText: string;

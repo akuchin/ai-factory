@@ -3,7 +3,7 @@ import { readFactoryFile } from './templates';
 const SCRIPTS_DIR = new URL('../scripts/', import.meta.url);
 const PLACEHOLDER = /\{\{([A-Z_][A-Z0-9_]*)\}\}/g;
 
-export function readScript(name: string): string {
+function readScript(name: string): string {
   return readFactoryFile(SCRIPTS_DIR, name);
 }
 

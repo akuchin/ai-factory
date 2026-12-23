@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { StepInput } from '../src/temporal/deps';
+import type { StepInput } from '../src/temporal/step-types';
 import {
   baseInput,
   codeInput,

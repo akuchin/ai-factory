@@ -1,5 +1,6 @@
-import type { CodeHost, CommitFile, GitAuthor } from '../../src/github/code-host';
-import type { RepoSettings } from '../../src/github/github';
+import type { CodeHost, CommitFile } from '../../src/github/code-host';
+import type { GitAuthor } from '../../src/domain/task';
+import type { RepoSettings } from '../../src/config/repo-settings';
 
 export interface MemoryCommit {
   sha: string;

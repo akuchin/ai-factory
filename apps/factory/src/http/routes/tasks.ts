@@ -1,3 +1,4 @@
+import { findRepo } from '../../config/select';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   FINISHED_GROUP_STATES,
@@ -9,10 +10,10 @@ import {
   type TaskStateDto,
   resolvePipeline,
 } from '@ai-factory/shared';
-import { NONE_USER } from '../access';
+import { NONE_USER } from '../../access/access';
 import { toTaskDto } from '../dto';
 import { epicDetail, storyDetail } from '../epic';
-import { ResolveProblemBody } from '../bodies';
+import { badBody, ResolveProblemBody } from '../bodies';
 import { FinishedTasksQuery } from '../queries';
 import { repoLanguages } from '../../config';
 import { taskAttention } from '../../domain/attention';
@@ -22,7 +23,7 @@ import { type RouteContext, sendResult } from './context';
 
 export function register(
   app: FastifyInstance,
-  ctx: Pick<RouteContext, 'store' | 'commands' | 'holder' | 'oidc' | 'withTask' | 'badBody' | 'sameUser' | 'visible'>,
+  ctx: Pick<RouteContext, 'store' | 'commands' | 'holder' | 'oidc' | 'withTask' | 'sameUser' | 'visible'>,
 ): void {
   registerReads(app, ctx);
   registerActions(app, ctx);
@@ -30,9 +31,9 @@ export function register(
 
 function registerReads(
   app: FastifyInstance,
-  ctx: Pick<RouteContext, 'store' | 'holder' | 'oidc' | 'withTask' | 'badBody' | 'sameUser' | 'visible'>,
+  ctx: Pick<RouteContext, 'store' | 'holder' | 'oidc' | 'withTask' | 'sameUser' | 'visible'>,
 ): void {
-  const { store, holder, oidc, withTask, badBody, sameUser, visible } = ctx;
+  const { store, holder, oidc, withTask, sameUser, visible } = ctx;
 
   const visibleRepos = async (req: FastifyRequest) => (await store.taskRepos()).filter(visible(requestUser(req)));
 
@@ -90,7 +91,7 @@ function registerReads(
         return !oidc && author === NONE_USER.name;
       };
       const { withRepos: selectedRepos, ...extraRest } = extra;
-      const choices = (holder.current().repositories.find((r) => r.repo === task.repo)?.with ?? []).map((w) => ({
+      const choices = (findRepo(holder.current(), task.repo)?.with ?? []).map((w) => ({
         repo: w.repo,
         path: w.path,
         always: w.always,
@@ -140,8 +141,8 @@ function registerReads(
   );
 }
 
-function registerActions(app: FastifyInstance, ctx: Pick<RouteContext, 'commands' | 'withTask' | 'badBody'>): void {
-  const { commands, withTask, badBody } = ctx;
+function registerActions(app: FastifyInstance, ctx: Pick<RouteContext, 'commands' | 'withTask'>): void {
+  const { commands, withTask } = ctx;
 
   app.post(
     '/api/tasks/:id/stop',

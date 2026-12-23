@@ -1,11 +1,19 @@
 import { dirname, posix } from 'node:path';
 import type { Emit } from '@ai-factory/shared';
+import type { FileBundle } from '../files/bundle';
+import { packTar, unpackTar } from '../files/tar';
+import { loadScript } from '../scripts';
+import { AbortError, errorMessage } from '../util';
+import { DockerCli, type PullPolicy, stdoutText } from './docker-cli';
+import { DIND_ALIAS, startDind } from './docker-dind';
+import { findRunContainer, listLabeledRuns, removeRun, runLabel } from './docker-objects';
+import { followStream } from './docker-stream';
+import { type InstalledTools, installTools, lockTools } from './docker-tools';
 import {
   type CopyInOptions,
   type CopyOutOptions,
   type DetachedOptions,
   type ExecOptions,
-  type FileBundle,
   type FollowOptions,
   type LockToolsOptions,
   RUN_DIR,
@@ -18,147 +26,26 @@ import {
   type WorkspaceSpec,
   type WorkspaceState,
 } from './types';
-import { parseLockFile } from './tool-lock-file';
-import { packTar, unpackTar } from './tar';
-import { runProcess } from '../process';
-import { loadScript } from '../scripts';
-import { AbortError, abortableSleep, errorMessage } from '../util';
 
-const dec = new TextDecoder();
+export { type InstalledTools, runLabel };
 
 const WORK_DIR = '/work';
-const LABEL = 'ai-factory.run';
-const DIND_IMAGE = 'docker:29.9.2-dind';
-const DIND_ALIAS = 'docker';
-const DIND_READY_SECONDS = 60;
-const STDERR_LIMIT = 64_000;
-const FOLLOW_IDLE_LIMIT = 10;
-const AGENT_UID = 1000;
-const TOOLS_OUT = '/out';
-const TOOLS_PROJECT = '/tmp/factory-tools';
-const SIDE_CONTAINERS = ['-docker', '-tools'];
-
-// why: install-tools.sh holds a flock on the tools volume. Mise does not wait for a parallel install of an aqua tool,
-// so a second install can end before the files are there.
-const TOOLS_SCRIPT = loadScript('install-tools.sh', { TOOLS_DIR, TOOLS_OUT, TOOLS_PROJECT, AGENT_UID });
-const LOCK_SCRIPT = loadScript('lock-tools.sh', { TOOLS_PROJECT });
 const RUN_DETACHED_SCRIPT = loadScript('run-detached.sh', { RUN_DIR });
-const FOLLOW_STREAM_SCRIPT = loadScript('follow-stream.sh', { RUN_DIR });
-const READ_STREAM_SCRIPT = loadScript('read-stream.sh', { RUN_DIR });
 const PROBE_RUN_SCRIPT = loadScript('probe-run.sh', { RUN_DIR });
-
-export function parseToolsPlatform(stdout: string): string {
-  const last = stdout.trim().split('\n').at(-1) ?? '';
-  try {
-    const parsed = JSON.parse(last) as { platform?: unknown };
-    return typeof parsed.platform === 'string' ? parsed.platform : '';
-  } catch {
-    return '';
-  }
-}
-
-export function lockMismatchError(stderr: string, tools: string[], lockPage: string): Error | null {
-  const line = stderr
-    .trim()
-    .split('\n')
-    .filter((l) => /checksum|lockfile/i.test(l))
-    .at(-1);
-  if (line === undefined) return null;
-  const named = tools.find((t) => line.includes(t));
-  return new Error(`The tool ${named ?? tools.join(', ')} does not match its lock: ${line.trim()}. See ${lockPage}.`);
-}
-
-export function toolsToml(tools: Record<string, string>): string {
-  const lines = Object.entries(tools).map(([name, version]) => `${JSON.stringify(name)} = ${JSON.stringify(version)}`);
-  return ['[tools]', ...lines, ''].join('\n');
-}
-
-export function parseToolsEnv(stdout: string, imagePath: string): Record<string, string> {
-  const last = stdout.trim().split('\n').at(-1) ?? '';
-  let parsed: { path?: unknown; env?: unknown };
-  try {
-    parsed = JSON.parse(last);
-  } catch {
-    throw new Error(`The installer gave no tool environment: ${last.slice(0, 500)}`);
-  }
-  const env: Record<string, string> = {};
-  const values = parsed.env && typeof parsed.env === 'object' ? Object.entries(parsed.env) : [];
-  for (const [key, value] of values) {
-    if (typeof value === 'string' && /^[A-Z_][A-Z0-9_]*$/.test(key) && !key.startsWith('MISE_')) env[key] = value;
-  }
-  const toolPath = typeof parsed.path === 'string' ? parsed.path : '';
-  env.PATH = [toolPath, imagePath].filter(Boolean).join(':');
-  return env;
-}
-
-export interface InstalledTools {
-  volume: string;
-  env: Record<string, string>;
-}
-
-export const runLabel = (runId: string): string[] => ['--label', `${LABEL}=${runId}`];
-
-class TimedOutError extends Error {}
-
-interface DockerCall {
-  input?: Uint8Array;
-  env?: Record<string, string>;
-  signal?: AbortSignal;
-  timeout?: boolean;
-  onStdout?: (line: string) => void;
-  onStderr?: (line: string) => void;
-}
-
-interface DockerResult {
-  exitCode: number;
-  stdout: Uint8Array;
-  stderr: string;
-}
 
 export class DockerRunner implements Runner {
   readonly type = 'docker';
+  private readonly cli: DockerCli;
 
   constructor(
     readonly name: string,
     readonly host: string,
     readonly slots: number,
-    private readonly env: NodeJS.ProcessEnv = process.env,
-    private readonly pull: 'always' | 'missing' | 'never',
-    private readonly commandSeconds: number,
-  ) {}
-
-  private call(args: string[], opts: DockerCall = {}): Promise<DockerResult> {
-    const env: NodeJS.ProcessEnv = { ...this.env, ...opts.env };
-    if (this.host !== 'local') env.DOCKER_HOST = this.host;
-    return runProcess('docker', args, {
-      env,
-      stdin: opts.input ?? '',
-      signal: opts.signal,
-      timeoutMs: opts.timeout === false ? undefined : this.commandSeconds * 1000,
-      onStdout: opts.onStdout,
-      onStderr: opts.onStderr,
-      stderrLimit: STDERR_LIMIT,
-    })
-      .then((r) => {
-        if (r.timedOut) {
-          const lastLines = r.stderr.trim().split('\n').slice(-5).join('\n');
-          throw new TimedOutError(
-            `docker ${args.slice(0, 2).join(' ')} did not end in ${this.commandSeconds} s on runner ${this.name}: ${lastLines}`,
-          );
-        }
-        return { exitCode: r.exitCode, stdout: new Uint8Array(r.stdout), stderr: r.stderr };
-      })
-      .catch((err) => {
-        throw err instanceof AbortError || err instanceof TimedOutError
-          ? err
-          : new Error(`Cannot start the docker command: ${err.message}`);
-      });
-  }
-
-  private async must(args: string[], opts: DockerCall = {}): Promise<DockerResult> {
-    const r = await this.call(args, opts);
-    if (r.exitCode !== 0) throw new Error(`docker ${args[0]} failed (exit code ${r.exitCode}): ${r.stderr.trim()}`);
-    return r;
+    env: NodeJS.ProcessEnv = process.env,
+    private readonly pull: PullPolicy,
+    commandSeconds: number,
+  ) {
+    this.cli = new DockerCli(name, host, env, commandSeconds);
   }
 
   async start(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace> {
@@ -167,7 +54,7 @@ export class DockerRunner implements Runner {
       return await this.startRun(spec, emit, signal);
     } catch (err) {
       try {
-        await this.removeRun(spec.runId);
+        await removeRun(this.cli, spec.runId);
       } catch (cleanupErr) {
         emit('runner', {
           type: 'log',
@@ -187,12 +74,12 @@ export class DockerRunner implements Runner {
     for (const key of Object.keys(spec.env)) args.push('--env', key);
     for (const [key, value] of Object.entries(spec.vars ?? {})) args.push('--env', `${key}=${value}`);
     if (spec.tools) {
-      const tools = await this.installTools(name, labels, spec.image, spec.tools, emit, signal);
+      const tools = await installTools(this.cli, this.pull, name, labels, spec.image, spec.tools, emit, signal);
       args.push('--volume', `${tools.volume}:${TOOLS_DIR}`);
       for (const [key, value] of Object.entries(tools.env)) args.push('--env', `${key}=${value}`);
     }
     if (spec.docker) {
-      await this.startDind(name, labels, emit, signal);
+      await startDind(this.cli, name, labels, emit, signal);
       args.push(
         '--network',
         name,
@@ -209,7 +96,7 @@ export class DockerRunner implements Runner {
       level: 'info',
       text: `Starting container ${name} (image ${spec.image}) on ${this.host}.`,
     });
-    const r = await this.call(args, { env: spec.env, signal, timeout: false });
+    const r = await this.cli.call(args, { env: spec.env, signal, timeout: false });
     if (signal?.aborted) throw new AbortError();
     if (r.exitCode !== 0) {
       const hint = /No such image|pull access denied|not found/i.test(r.stderr)
@@ -217,7 +104,7 @@ export class DockerRunner implements Runner {
         : '';
       throw new Error(`Cannot start the container: ${r.stderr.trim()}${hint}`);
     }
-    const id = dec.decode(r.stdout).trim().slice(0, 12);
+    const id = stdoutText(r).trim().slice(0, 12);
     emit('runner', {
       type: 'log',
       level: 'info',
@@ -227,231 +114,12 @@ export class DockerRunner implements Runner {
   }
 
   async installRunTools(runId: string, image: string, spec: ToolsSpec, signal: AbortSignal): Promise<InstalledTools> {
-    return this.installTools(runId, runLabel(runId), image, spec, () => undefined, signal);
-  }
-
-  private async installTools(
-    name: string,
-    labels: string[],
-    image: string,
-    spec: ToolsSpec,
-    emit: Emit,
-    signal?: AbortSignal,
-  ): Promise<InstalledTools> {
-    if (!spec.lock) throw new Error('Cannot install the tools: the run has no lock for them.');
-    const names = Object.keys(spec.tools);
-    emit('runner', {
-      type: 'log',
-      level: 'info',
-      text: `Installing the tools with ${spec.image}: ${names.map((t) => `${t}@${spec.tools[t]}`).join(', ')}.`,
-    });
-    const started = Date.now();
-    const imagePath = await this.must(
-      ['run', '--rm', `--pull=${this.pull}`, '--entrypoint', 'printenv', image, 'PATH'],
-      {
-        signal,
-        timeout: false,
-      },
-    );
-    if (signal?.aborted) throw new AbortError();
-    const volume = `${name}-tools`;
-    await this.must(['volume', 'create', ...labels, volume], { signal });
-    if (signal?.aborted) throw new AbortError();
-    const r = await this.call(
-      [
-        'run',
-        '--rm',
-        `--pull=${this.pull}`,
-        '--name',
-        volume,
-        ...labels,
-        '--user',
-        'root',
-        '--workdir',
-        '/',
-        '--volume',
-        `${spec.volume}:${TOOLS_DIR}`,
-        '--volume',
-        `${volume}:${TOOLS_OUT}`,
-        '--env',
-        `MISE_DATA_DIR=${TOOLS_DIR}`,
-        '--env',
-        `MISE_CACHE_DIR=${TOOLS_DIR}/cache`,
-        '--env',
-        'MISE_YES=1',
-        '--env',
-        'MISE_LOCKED=1',
-        '--env',
-        `MISE_TRUSTED_CONFIG_PATHS=${TOOLS_PROJECT}`,
-        '--env',
-        `FACTORY_TOOLS=${toolsToml(spec.tools)}`,
-        '--env',
-        `FACTORY_TOOLS_LOCK=${spec.lock}`,
-        '--entrypoint',
-        'sh',
-        spec.image,
-        '-c',
-        TOOLS_SCRIPT,
-        'sh',
-        ...names,
-      ],
-      { signal, timeout: false },
-    );
-    if (signal?.aborted) throw new AbortError();
-    if (r.exitCode !== 0) {
-      const mismatch = lockMismatchError(r.stderr, names, spec.lockPage);
-      if (mismatch) throw mismatch;
-      const lastLines = r.stderr.trim().split('\n').slice(-10).join('\n');
-      throw new Error(`Cannot install the tools (exit code ${r.exitCode}): ${lastLines}`);
-    }
-    const out = dec.decode(r.stdout);
-    const env = parseToolsEnv(out, dec.decode(imagePath.stdout).trim());
-    const platform = parseToolsPlatform(out);
-    for (const l of parseLockFile(spec.lock, spec.tools)) {
-      const checksum = l.platforms[platform]?.checksum;
-      emit('runner', {
-        type: 'log',
-        level: 'info',
-        text: `Installed ${l.tool} ${l.version} (${typeof checksum === 'string' ? checksum : 'no checksum'})`,
-      });
-    }
-    emit('runner', {
-      type: 'log',
-      level: 'info',
-      text: `Installed the tools in ${Math.round((Date.now() - started) / 1000)} s.`,
-    });
-    return { volume, env };
-  }
-
-  async lockTools(image: string, tools: Record<string, string>, opts: LockToolsOptions): Promise<ToolLock[]> {
-    const r = await this.call(
-      [
-        'run',
-        '--rm',
-        `--pull=${this.pull}`,
-        '--label',
-        'ai-factory.lock=tools',
-        '--workdir',
-        '/',
-        '--env',
-        'MISE_YES=1',
-        '--env',
-        `MISE_TRUSTED_CONFIG_PATHS=${TOOLS_PROJECT}`,
-        '--env',
-        `FACTORY_TOOLS=${toolsToml(tools)}`,
-        '--env',
-        `FACTORY_LOCK_FLAGS=${opts.bump ? '--bump' : ''}`,
-        '--entrypoint',
-        'sh',
-        image,
-        '-c',
-        LOCK_SCRIPT,
-      ],
-      { signal: opts.signal, timeout: false },
-    );
-    if (opts.signal?.aborted) throw new AbortError();
-    if (r.exitCode !== 0) {
-      const lastLines = r.stderr.trim().split('\n').slice(-10).join('\n');
-      throw new Error(`Cannot lock the tools (exit code ${r.exitCode}): ${lastLines}`);
-    }
-    return parseLockFile(dec.decode(r.stdout), tools);
-  }
-
-  private async startDind(name: string, labels: string[], emit: Emit, signal?: AbortSignal): Promise<void> {
-    emit('runner', {
-      type: 'log',
-      level: 'info',
-      text: `Starting the Docker daemon of the run (${DIND_IMAGE}).`,
-    });
-    await this.must(['network', 'create', ...labels, name], { signal });
-    if (signal?.aborted) throw new AbortError();
-    await this.must(
-      [
-        'run',
-        '--detach',
-        '--privileged',
-        '--name',
-        `${name}-docker`,
-        ...labels,
-        '--network',
-        name,
-        '--network-alias',
-        DIND_ALIAS,
-        '--env',
-        'DOCKER_TLS_CERTDIR=',
-        DIND_IMAGE,
-      ],
-      { signal, timeout: false },
-    );
-    if (signal?.aborted) throw new AbortError();
-    for (let i = 0; i < DIND_READY_SECONDS; i++) {
-      const r = await this.call(['exec', `${name}-docker`, 'docker', 'version', '--format', '{{.Server.Version}}'], {
-        signal,
-      });
-      if (signal?.aborted) throw new AbortError();
-      if (r.exitCode === 0) {
-        emit('runner', {
-          type: 'log',
-          level: 'info',
-          text: `The Docker daemon of the run is ready (Docker ${dec.decode(r.stdout).trim()}).`,
-        });
-        return;
-      }
-      let detail = '';
-      try {
-        const s = await this.call(['inspect', '-f', '{{.State.Running}}', `${name}-docker`], { signal });
-        if (signal?.aborted) throw new AbortError();
-        if (s.exitCode !== 0) detail = s.stderr.trim();
-        else if (dec.decode(s.stdout).trim() === 'false') detail = 'The container is not running.';
-        else detail = '';
-        if (s.exitCode === 0 && detail === '') {
-          await abortableSleep(1000, signal);
-          continue;
-        }
-      } catch (err) {
-        if (err instanceof AbortError) throw err;
-        detail = errorMessage(err);
-      }
-      throw new Error(`The Docker daemon of the run stopped before it was ready. ${detail}`.trim());
-    }
-    throw new Error(`The Docker daemon of the run did not start in ${DIND_READY_SECONDS} s.`);
-  }
-
-  private async removeRun(runId: string): Promise<void> {
-    const filter = `label=${LABEL}=${runId}`;
-    const out = dec.decode(
-      (await this.must(['ps', '--all', '--filter', filter, '--format', '{{.ID}}\t{{.Networks}}'])).stdout,
-    );
-    const rows = out
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => line.split('\t') as [string, string?]);
-    const ids = rows.map(([id]) => id);
-    if (ids.length) {
-      const r = await this.call(['rm', '--force', '--volumes', ...ids]);
-      if (r.exitCode !== 0 && !/No such container/i.test(r.stderr))
-        throw new Error(`docker rm failed: ${r.stderr.trim()}`);
-    }
-    const onOwnNetwork = rows.some(([, nets]) =>
-      (nets ?? '').split(',').some((n) => n.trim() !== '' && n.trim() !== 'bridge'),
-    );
-    if (!ids.length || onOwnNetwork) await this.removeLabeled('network', filter, /No such network|not found/i);
-    await this.removeLabeled('volume', filter, /No such volume|not found/i);
-  }
-
-  private async removeLabeled(kind: 'network' | 'volume', filter: string, missing: RegExp): Promise<void> {
-    const names = dec
-      .decode((await this.must([kind, 'ls', '--quiet', '--filter', filter])).stdout)
-      .split('\n')
-      .filter(Boolean);
-    if (!names.length) return;
-    const r = await this.call([kind, 'rm', ...names]);
-    if (r.exitCode !== 0 && !missing.test(r.stderr)) throw new Error(`docker ${kind} rm failed: ${r.stderr.trim()}`);
+    return installTools(this.cli, this.pull, runId, runLabel(runId), image, spec, () => undefined, signal);
   }
 
   async copyIn(ws: Workspace, files: FileBundle, opts: CopyInOptions = {}): Promise<void> {
     if (Object.keys(files).length === 0) return;
-    const r = await this.call(['cp', '-a', '-', `${ws.id}:${WORK_DIR}`], {
+    const r = await this.cli.call(['cp', '-a', '-', `${ws.id}:${WORK_DIR}`], {
       input: packTar(files, opts.mode),
       signal: opts.signal,
     });
@@ -465,11 +133,11 @@ export class DockerRunner implements Runner {
     for (const key of Object.keys(opts.env ?? {})) args.push('--env', key);
     args.push(ws.id, ...cmd);
     const onAbort = () => {
-      void this.call(['kill', ws.id]).catch(() => undefined);
+      void this.cli.call(['kill', ws.id]).catch(() => undefined);
     };
     opts.signal.addEventListener('abort', onAbort, { once: true });
     try {
-      const r = await this.call(args, {
+      const r = await this.cli.call(args, {
         env: opts.env,
         signal: opts.signal,
         timeout: false,
@@ -487,68 +155,27 @@ export class DockerRunner implements Runner {
     const args = ['exec', '--detach', '--workdir', WORK_DIR];
     for (const key of Object.keys(opts.env ?? {})) args.push('--env', key);
     args.push(ws.id, 'sh', '-c', RUN_DETACHED_SCRIPT, 'sh', ...cmd);
-    await this.must(args, { env: opts.env, signal: opts.signal });
-  }
-
-  private async tailLines(ws: Workspace, from: number, follow: boolean, o: FollowOptions): Promise<number> {
-    let next = from;
-    const script = follow ? FOLLOW_STREAM_SCRIPT : READ_STREAM_SCRIPT;
-    await this.call(['exec', ws.id, 'sh', '-c', script, 'sh', String(from)], {
-      signal: o.signal,
-      timeout: false,
-      onStdout: (line) => o.onStdout(line, next++),
-      onStderr: () => undefined,
-    });
-    return next;
+    await this.cli.must(args, { env: opts.env, signal: opts.signal });
   }
 
   async follow(ws: Workspace, opts: FollowOptions): Promise<{ exitCode: number }> {
-    let next = opts.fromLine;
-    let idle = 0;
-    for (;;) {
-      if (opts.signal.aborted) throw new AbortError();
-      const before = next;
-      next = await this.tailLines(ws, next, true, { ...opts, fromLine: next });
-      next = await this.tailLines(ws, next, false, { ...opts, fromLine: next });
-      const exit = await this.call(['exec', ws.id, 'cat', `${RUN_DIR}/exit`], { signal: opts.signal });
-      if (exit.exitCode === 0) return { exitCode: Number(dec.decode(exit.stdout).trim()) };
-      idle = next === before ? idle + 1 : 0;
-      if (idle >= FOLLOW_IDLE_LIMIT)
-        throw new Error(`The agent process of ${ws.id} gave no exit code and no output: ${exit.stderr.trim()}`);
-      await abortableSleep(1000, opts.signal);
-    }
+    return followStream(this.cli, ws, opts);
   }
 
   async inspect(runId: string): Promise<WorkspaceState> {
-    const out = dec.decode(
-      (
-        await this.must([
-          'ps',
-          '--all',
-          '--filter',
-          `label=${LABEL}=${runId}`,
-          '--format',
-          '{{.ID}}\t{{.Names}}\t{{.State}}',
-        ])
-      ).stdout,
-    );
-    const row = out
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => l.split('\t') as [string, string, string])
-      .find(([, name]) => !SIDE_CONTAINERS.some((suffix) => name.endsWith(suffix)));
-    if (!row) return { workspace: null, started: false, exited: false };
-    const workspace = { id: row[0], runner: this.name, runId };
-    if (row[2] !== 'running') return { workspace, started: false, exited: false };
-    const probe = await this.call(['exec', row[0], 'sh', '-c', PROBE_RUN_SCRIPT]);
-    const words = dec.decode(probe.stdout).split(/\s+/);
+    const found = await findRunContainer(this.cli, runId);
+    if (!found) return { workspace: null, started: false, exited: false };
+    const workspace = { id: found.id, runner: this.name, runId };
+    if (found.state !== 'running') return { workspace, started: false, exited: false };
+    const probe = await this.cli.call(['exec', found.id, 'sh', '-c', PROBE_RUN_SCRIPT]);
+    const words = stdoutText(probe).split(/\s+/);
     return { workspace, started: words.includes('started'), exited: words.includes('exited') };
   }
 
   async copyOut(ws: Workspace, paths: string[], opts: CopyOutOptions = {}): Promise<FileBundle> {
     const out: FileBundle = {};
     for (const path of paths) {
-      const r = await this.call(['cp', `${ws.id}:${posix.join(WORK_DIR, path)}`, '-'], { signal: opts.signal });
+      const r = await this.cli.call(['cp', `${ws.id}:${posix.join(WORK_DIR, path)}`, '-'], { signal: opts.signal });
       if (opts.signal?.aborted) throw new AbortError();
       if (r.exitCode !== 0) {
         if (/Could not find|No such/i.test(r.stderr)) continue;
@@ -563,54 +190,22 @@ export class DockerRunner implements Runner {
   }
 
   async remove(ws: Workspace): Promise<void> {
-    await this.removeRun(ws.runId);
+    await removeRun(this.cli, ws.runId);
   }
 
   async listOrphans(activeRunIds: Set<string>): Promise<Workspace[]> {
-    const rows = async (args: string[]) =>
-      dec
-        .decode((await this.must(args)).stdout)
-        .split('\n')
-        .filter(Boolean)
-        .map((line) => line.split('\t') as [string, string]);
-    const containers = await rows([
-      'ps',
-      '--all',
-      '--filter',
-      `label=${LABEL}`,
-      '--format',
-      `{{.ID}}\t{{.Label "${LABEL}"}}`,
-    ]);
-    const networks = await rows([
-      'network',
-      'ls',
-      '--filter',
-      `label=${LABEL}`,
-      '--format',
-      `{{.Name}}\t{{.Label "${LABEL}"}}`,
-    ]);
-    const volumes = await rows([
-      'volume',
-      'ls',
-      '--filter',
-      `label=${LABEL}`,
-      '--format',
-      `{{.Name}}\t{{.Label "${LABEL}"}}`,
-    ]);
-    const seen = new Set(containers.map(([, runId]) => runId));
-    const extra = [...networks, ...volumes].filter(([, runId]) => {
-      if (seen.has(runId)) return false;
-      seen.add(runId);
-      return true;
-    });
-    return [...containers, ...extra]
-      .filter(([, runId]) => !activeRunIds.has(runId))
-      .map(([id, runId]) => ({ id, runner: this.name, runId }));
+    return (await listLabeledRuns(this.cli))
+      .filter(({ runId }) => !activeRunIds.has(runId))
+      .map(({ id, runId }) => ({ id, runner: this.name, runId }));
+  }
+
+  async lockTools(image: string, tools: Record<string, string>, opts: LockToolsOptions): Promise<ToolLock[]> {
+    return lockTools(this.cli, this.pull, image, tools, opts);
   }
 
   async health(signal?: AbortSignal): Promise<RunnerHealth> {
     try {
-      const r = await this.call(['version', '--format', '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}'], {
+      const r = await this.cli.call(['version', '--format', '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}'], {
         signal,
       });
       if (r.exitCode !== 0)
@@ -618,7 +213,7 @@ export class DockerRunner implements Runner {
           ok: false,
           detail: r.stderr.trim() || 'docker version failed',
         };
-      return { ok: true, detail: `Docker ${dec.decode(r.stdout).trim()}` };
+      return { ok: true, detail: `Docker ${stdoutText(r).trim()}` };
     } catch (err) {
       return { ok: false, detail: errorMessage(err) };
     }

@@ -12,7 +12,7 @@ import type { Store } from '../../src/db/store';
 import type { Task } from '../../src/domain/task';
 import type { CodeHost } from '../../src/github/code-host';
 import type { IssueSnapshot } from '../../src/domain/issue';
-import type { RepoSettings } from '../../src/github/github';
+import type { RepoSettings } from '../../src/config/repo-settings';
 import type { Tracker } from '../../src/tracker/tracker';
 
 export const fakeStore = <K extends keyof Store>(methods: Pick<Store, K>): Pick<Store, K> => methods;

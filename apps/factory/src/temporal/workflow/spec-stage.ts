@@ -13,7 +13,7 @@ export interface SpecStageOptions {
   first?: SpecRun | null;
 }
 
-export function formatMinutes(m: number): string {
+function formatMinutes(m: number): string {
   return m % 60 === 0 ? `${m / 60} h` : `${m} min`;
 }
 

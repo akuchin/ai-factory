@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from '../github/fetch';
+import { fetchWithTimeout } from '../net/fetch';
 import type { AdfDoc } from './adf';
 import type { JiraSite } from './settings';
 
@@ -19,7 +19,7 @@ export interface JiraUser {
   displayName: string;
 }
 
-export interface JiraChangeItem {
+interface JiraChangeItem {
   field: string;
   fromString?: string | null;
   toString?: string | null;

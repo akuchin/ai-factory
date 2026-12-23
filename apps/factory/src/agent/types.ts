@@ -10,11 +10,13 @@ import {
   type StepRole,
   type Usage,
   ZERO_USAGE,
+  type EpicPlan,
+  type WithSelection,
 } from '@ai-factory/shared';
-import type { EpicPlan, WithSelection } from '@ai-factory/shared';
 import type { IssueSnapshot } from '../domain/issue';
 import type { PrReviewInput, PrTestCase, TriageResult } from '../domain/pr';
-import type { FileBundle, Runner, Workspace } from '../runner/types';
+import type { Runner, Workspace } from '../runner/types';
+import type { FileBundle } from '../files/bundle';
 import type { StepMcp } from '../mcp';
 import type { StepSecrets } from '../secrets';
 
@@ -61,7 +63,7 @@ export interface WithCheckoutInput {
   description?: string | null;
 }
 
-export interface BaseAgentInput {
+export interface AgentInput {
   taskId: number;
   runId: string;
   step: AgentStep;
@@ -81,37 +83,15 @@ export interface BaseAgentInput {
   repository?: RepositoryInput;
   withSelection?: WithSelection;
   onboarding?: OnboardingInput;
-}
-
-export interface SpecAgentInput extends BaseAgentInput {
-  comments: { id: number; blockText: string; body: string; author: string }[];
-  problem: string | null;
-  specBase: { old: string; current: string } | null;
+  comments?: { id: number; blockText: string; body: string; author: string }[];
+  problem?: string | null;
+  specBase?: { old: string; current: string } | null;
   prReview?: PrReviewInput | null;
-  splitCheck?: boolean;
+  prTests?: PrTestCase[] | null;
   instruction?: string | null;
-}
-
-export interface CodeAgentInput extends BaseAgentInput {
-  instruction: string | null;
-  prReview?: PrReviewInput | null;
+  splitCheck?: boolean;
   mergeBase?: boolean;
 }
-
-export interface QaAgentInput extends BaseAgentInput {
-  prTests?: PrTestCase[] | null;
-}
-
-export type AgentInput = SpecAgentInput | CodeAgentInput | QaAgentInput | BaseAgentInput;
-
-export type RoleFieldsInput = BaseAgentInput & Partial<SpecAgentInput & CodeAgentInput & QaAgentInput>;
-
-export const withRoleFields = (i: AgentInput): RoleFieldsInput => i as RoleFieldsInput;
-
-export const isSpecAgentInput = (i: AgentInput): i is SpecAgentInput =>
-  i.step.role === 'spec' || i.step.role === 'plan';
-export const isCodeAgentInput = (i: AgentInput): i is CodeAgentInput => i.step.role === 'code';
-export const isQaAgentInput = (i: AgentInput): i is QaAgentInput => i.step.role === 'qa';
 
 export interface AgentContext {
   runner: Runner;

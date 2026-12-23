@@ -1,6 +1,6 @@
-import type { Client } from '@temporalio/client';
-import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { findRepo } from '../../config/select';
+import { type Client, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
+import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { EnvironmentCheckReport } from '@ai-factory/shared';
 import { badBody } from '../bodies';
@@ -12,7 +12,9 @@ import { BOOTSTRAP_BRANCH } from '../../domain/branches';
 import type { CodeHost } from '../../github/code-host';
 import { environmentCheckWorkflow } from '../../temporal/workflows';
 import { errorMessage } from '../../util';
-import { can, type User } from '../access';
+import { can } from '../../access/access';
+import { requestUser } from '../auth';
+import { adminGuard } from '../guards';
 
 const Body = z.object({ branch: z.enum(['default', 'bootstrap']).default('default') }).strict();
 
@@ -27,25 +29,23 @@ export function register(
     store: Store;
     temporal: Client;
     codeHost: CodeHost;
-    requestUser: (req: FastifyRequest) => User;
     bootstrap?: RepositoryBootstrap;
   },
 ): void {
-  const { holder, store, temporal, codeHost, requestUser, bootstrap } = deps;
+  const { holder, store, temporal, codeHost, bootstrap } = deps;
   const serial = <T>(repo: string, job: () => Promise<T>) => (bootstrap ? bootstrap.serial(repo, job) : job());
+  const admin = adminGuard(holder, 'Only an admin can check the environment.');
   const url = '/api/repositories/:owner/:name/environment-check';
 
   app.post(url, async (req, reply) => {
+    if (!admin(req, reply)) return reply;
     const config = holder.current();
-    if (!can(requestUser(req), 'admin', null, config)) {
-      return reply.code(403).send({ error: 'Only an admin can check the environment.' });
-    }
     const params = BootstrapParams.safeParse(req.params);
     if (!params.success) return badBody(reply, params.error);
     const body = Body.safeParse(req.body ?? {});
     if (!body.success) return badBody(reply, body.error);
     const name = `${params.data.owner}/${params.data.name}`;
-    const repo = config.repositories.find((r) => r.repo === name);
+    const repo = findRepo(config, name);
     if (!repo) return reply.code(404).send({ error: 'Repository not found.' });
     const { branch } = body.data;
     if (branch === 'bootstrap' && !(await codeHost.branchExists(repo, BOOTSTRAP_BRANCH))) {
@@ -94,7 +94,7 @@ export function register(
     if (!params.success) return badBody(reply, params.error);
     const name = `${params.data.owner}/${params.data.name}`;
     const config = holder.current();
-    if (!can(requestUser(req), 'view', name, config) || !config.repositories.some((r) => r.repo === name)) {
+    if (!can(requestUser(req), 'view', name, config) || !findRepo(config, name)) {
       return reply.code(404).send({ error: 'Repository not found.' });
     }
     return (await store.getEnvironmentCheck(name)) ?? null;

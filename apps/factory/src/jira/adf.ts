@@ -1,11 +1,11 @@
 import { markdownToAdf as libraryMarkdownToAdf } from 'marklassian';
 
-export interface AdfMark {
+interface AdfMark {
   type: string;
   attrs?: Record<string, unknown>;
 }
 
-export interface AdfNode {
+interface AdfNode {
   type: string;
   text?: string;
   attrs?: Record<string, unknown>;

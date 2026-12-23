@@ -20,9 +20,7 @@ export class ClaudeCliTranslator extends CliTranslator {
       v = null;
     }
     if (typeof v !== 'object' || v === null) throw new Error(`${this.label} did not give one JSON object.`);
-    if (v.is_error === true || typeof v.result !== 'string') {
-      throw new Error(`${this.label} returned an error: ${String(v.result ?? 'no result').slice(0, 300)}`);
-    }
+    if (v.is_error === true || typeof v.result !== 'string') throw this.answerError(v.result);
     return { text: v.result, costUsd: typeof v.total_cost_usd === 'number' ? v.total_cost_usd : 0 };
   }
 }

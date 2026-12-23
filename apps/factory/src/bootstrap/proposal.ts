@@ -1,7 +1,7 @@
 import { parse } from 'yaml';
 import { z } from 'zod';
 import type { OnboardingNote, Pipeline } from '@ai-factory/shared';
-import type { FileBundle } from '../runner/types';
+import type { FileBundle } from '../files/bundle';
 
 const DIR = 'out/ai-factory/';
 const REPORT = 'out/report.json';

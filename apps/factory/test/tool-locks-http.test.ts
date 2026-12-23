@@ -2,8 +2,8 @@ import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { ConfigHolder } from '../src/config-holder';
 import type { StoredToolLock } from '../src/db/tool-locks';
-import { registerToolLockRoutes } from '../src/http/tool-locks';
-import type { User } from '../src/http/access';
+import { register } from '../src/http/routes/tool-locks';
+import type { User } from '../src/access/access';
 import type { ToolLock } from '../src/runner/types';
 
 const admin: User = { providerId: 'p', sub: 'a', name: 'Ada', email: null, roles: ['admin'] };
@@ -46,7 +46,11 @@ function setup(user: User, opts: { fail?: Error; skip?: string; replaceError?: {
   };
   const holder = new ConfigHolder({ admins: ['admin'], repositories: [], toolcache: { image: 'base' } } as never);
   const app = Fastify();
-  registerToolLockRoutes(app, { holder, toolLocks, runner, requestUser: () => user });
+  app.decorateRequest('tokenUser', null);
+  app.addHook('onRequest', async (req) => {
+    req.tokenUser = user;
+  });
+  register(app, { holder, toolLocks, runner });
   return { app, rows, calls };
 }
 

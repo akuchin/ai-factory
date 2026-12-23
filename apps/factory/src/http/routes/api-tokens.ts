@@ -1,51 +1,19 @@
-import { createHmac, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { ZodError } from 'zod';
 import type { AdminApiTokenDto, ApiTokenDto, ApiTokenListDto, NewApiTokenDto } from '@ai-factory/shared';
-import type { ConfigHolder } from '../config-holder';
-import type { ApiTokenRepository, ApiTokenRow } from '../db/api-tokens';
-import { type User, can } from './access';
-import { checkRepos } from './check-repos';
-import { CreateApiTokenBody, RegenerateApiTokenBody, UpdateApiTokenBody } from './bodies';
-import { AdminTokensQuery, IdParams } from './queries';
-import { sessionUser } from './auth';
+import type { ConfigHolder } from '../../config-holder';
+import type { ApiTokenRepository, ApiTokenRow } from '../../db/api-tokens';
+import { type User, can } from '../../access/access';
+import { checkRepos } from '../../access/check-repos';
+import { badBody, CreateApiTokenBody, RegenerateApiTokenBody, UpdateApiTokenBody } from '../bodies';
+import { AdminTokensQuery, IdParams } from '../queries';
+import { sessionUser } from '../auth';
+import { adminGuard } from '../guards';
+import { isExpired, newTokenValue, tokenHash, tokenPrefix } from '../token';
 
-const PREFIX_LENGTH = 12;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function tokenKey(sessionKeyHex: string): Buffer {
-  return Buffer.from(
-    hkdfSync('sha256', Buffer.from(sessionKeyHex, 'hex'), Buffer.alloc(0), 'ai-factory api tokens', 32),
-  );
-}
-
-export function newTokenValue(): string {
-  return `aif_${randomBytes(32).toString('base64url')}`;
-}
-
-export function tokenHash(key: Buffer, value: string): string {
-  return createHmac('sha256', key).update(value).digest('hex');
-}
-
-export function tokenPrefix(value: string): string {
-  return value.slice(0, PREFIX_LENGTH);
-}
-
-export function tokenUserOf(row: ApiTokenRow): User {
-  return {
-    providerId: row.provider_id,
-    sub: row.sub,
-    name: row.user_name,
-    email: null,
-    roles: row.roles,
-    tokenRepos: row.repos,
-  };
-}
-
-export const isExpired = (row: Pick<ApiTokenRow, 'expires_at'>) =>
-  row.expires_at !== null && row.expires_at.getTime() <= Date.now();
-
-export function toDto(row: ApiTokenRow): ApiTokenDto {
+function toDto(row: ApiTokenRow): ApiTokenDto {
   return {
     id: row.id,
     name: row.name,
@@ -69,11 +37,11 @@ interface Deps {
   holder: ConfigHolder;
   tokens: ApiTokenRepository;
   key: Buffer;
-  badBody: (reply: FastifyReply, error: ZodError) => FastifyReply;
 }
 
-export function registerApiTokenRoutes(app: FastifyInstance, deps: Deps): void {
-  const { holder, tokens, key, badBody } = deps;
+export function register(app: FastifyInstance, deps: Deps): void {
+  const { holder, tokens, key } = deps;
+  const admin = adminGuard(holder, 'Only an admin can list all API tokens.', sessionUser);
   const notFound = (reply: FastifyReply) => reply.code(404).send({ error: 'Token not found.' });
   const owner = (user: User) => ({ providerId: user.providerId, sub: user.sub });
   const idOf = (req: FastifyRequest) => {
@@ -174,10 +142,7 @@ export function registerApiTokenRoutes(app: FastifyInstance, deps: Deps): void {
   });
 
   app.get('/api/admin/tokens', async (req, reply): Promise<AdminApiTokenDto[] | FastifyReply> => {
-    const user = sessionUser(req);
-    if (!can(user, 'admin', null, holder.current())) {
-      return reply.code(403).send({ error: 'Only an admin can list all API tokens.' });
-    }
+    if (!admin(req, reply)) return reply;
     const query = AdminTokensQuery.safeParse(req.query);
     if (!query.success) return badBody(reply, query.error);
     const rows = await tokens.listAll({ user: query.data.user, repo: query.data.repo });

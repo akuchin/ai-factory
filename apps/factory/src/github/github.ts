@@ -3,23 +3,22 @@ import type { AuthorsMode } from '../config';
 import { BOOTSTRAP_BRANCH, isTaskBranch } from '../domain/branches';
 import { errorMessage, httpStatus } from '../util';
 import { type GitHubAuth, GitHubTokens, type InstallationRepositories } from './auth';
-import type { CodeHost, CommitFile, GitAuthor, Probe } from './code-host';
-import type { JiraSettings } from '../jira/settings';
-import { fetchWithTimeout } from './fetch';
+import type { RepoRef, RepoSettings } from '../config/repo-settings';
+import type { GitAuthor } from '../domain/task';
+import type { Probe } from '../net/probe';
+import type {
+  CheckRunInfo,
+  CiPermission,
+  CodeHost,
+  CommitFile,
+  PrReview,
+  PullRequestEnd,
+  ReviewThread,
+} from './code-host';
+import { fetchWithTimeout } from '../net/fetch';
 import type { CiAnnotation, CiJobStep, CiStatus } from '../domain/ci-failures';
 
 type CombinedStatus = RestEndpointMethodTypes['repos']['getCombinedStatusForRef']['response']['data'];
-type RepoRef = { repo: string; auth: GitHubAuth };
-
-export interface RepoSettings {
-  repo: string;
-  auth: GitHubAuth;
-  label: string;
-  authors: AuthorsMode;
-  jira?: JiraSettings;
-  branchLabelPrefix?: string;
-  branch?: string | null;
-}
 
 const refuseOtherBranch = (branch: string) => {
   if (branch !== BOOTSTRAP_BRANCH) {
@@ -37,7 +36,6 @@ const ALLOWED_WRITES = new Set([
   'POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies',
   'POST /repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers',
   'PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge',
-  'POST /repos/{owner}/{repo}/merges',
   'DELETE /repos/{owner}/{repo}/git/refs/{ref}',
   'POST /repos/{owner}/{repo}/git/refs',
   'PATCH /repos/{owner}/{repo}/git/refs/{ref}',
@@ -56,23 +54,6 @@ export function trustedAuthor(authors: AuthorsMode, association: string, userTyp
   if (authors === 'any') return true;
   // why: a GitHub App writes as a Bot only on a repository where an admin installed it, so a Bot is not a stranger.
   return TRUSTED_ASSOCIATIONS.includes(association) || userType === 'Bot';
-}
-
-export interface PrReview {
-  id: number;
-  state: string;
-  author: string;
-  association: string;
-  body: string;
-  url: string | null;
-  submittedAt: Date | null;
-}
-
-export interface ReviewThread {
-  resolved: boolean;
-  path: string | null;
-  line: number | null;
-  comments: { id: number; author: string; association: string; bot: boolean; body: string; reviewId: number | null }[];
 }
 
 const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
@@ -117,29 +98,6 @@ interface ThreadsAnswer {
   } | null;
 }
 
-export type CiPermission = 'checks' | 'actions' | 'statuses';
-
-export interface CheckRunInfo {
-  id: number;
-  name: string;
-  status: string;
-  conclusion: string | null;
-  outputTitle: string | null;
-  outputSummary: string | null;
-  detailsUrl: string | null;
-  app: { id: number | null; slug: string | null } | null;
-}
-
-export interface PullRequestEnd {
-  open: boolean;
-  mergedAt: Date | null;
-  closedAt: Date | null;
-  mergeable: boolean | null;
-  mergeableState: string | null;
-  baseRef: string;
-  headSha: string;
-}
-
 type WriteMode = 'base' | 'on' | 'off';
 
 function authKey(auth: GitHubAuth): string {
@@ -154,12 +112,13 @@ export class GitHubAccess {
     readonly tokens: GitHubTokens = new GitHubTokens(),
     private readonly clients = new Map<string, Octokit>(),
     private readonly mode: WriteMode = 'base',
+    readonly descriptions = new Map<string, { value: string | null; at: number }>(),
   ) {
     this.writeSetting = typeof write === 'function' ? write : () => write;
   }
 
   withWrite(write: boolean): GitHubAccess {
-    return new GitHubAccess(write, this.tokens, this.clients, write ? 'on' : 'off');
+    return new GitHubAccess(write, this.tokens, this.clients, write ? 'on' : 'off', this.descriptions);
   }
 
   get write(): boolean {
@@ -207,17 +166,16 @@ export class GitHubAccess {
 }
 
 const DESCRIPTION_TTL_MS = 10 * 60 * 1000;
-const descriptionCache = new Map<string, { value: string | null; at: number }>();
 
 export class GitHubCodeHost implements CodeHost {
   constructor(private readonly access: GitHubAccess) {}
 
   async repositoryDescription(r: RepoSettings): Promise<string | null> {
-    const hit = descriptionCache.get(r.repo);
+    const hit = this.access.descriptions.get(r.repo);
     if (hit && Date.now() - hit.at < DESCRIPTION_TTL_MS) return hit.value;
     const { data } = await this.client(r).repos.get(this.split(r.repo));
     const value = data.description?.trim() || null;
-    descriptionCache.set(r.repo, { value, at: Date.now() });
+    this.access.descriptions.set(r.repo, { value, at: Date.now() });
     return value;
   }
 
@@ -446,17 +404,10 @@ export class GitHubCodeHost implements CodeHost {
   ): Promise<{ number: number; url: string; created: boolean }> {
     const gh = this.client(r);
     const { owner, repo } = this.split(r.repo);
-    const { data: open } = await gh.pulls.list({
-      owner,
-      repo,
-      state: 'open',
-      head: `${owner}:${pr.head}`,
-      per_page: 1,
-    });
-    const existing = open[0];
+    const existing = await this.findOpenPullRequest(r, pr.head);
     if (existing) {
       await gh.pulls.update({ owner, repo, pull_number: existing.number, title: pr.title, body: pr.body });
-      return { number: existing.number, url: existing.html_url, created: false };
+      return { number: existing.number, url: existing.url, created: false };
     }
     const { data } = await gh.pulls.create({ owner, repo, ...pr });
     return { number: data.number, url: data.html_url, created: true };
@@ -585,25 +536,6 @@ export class GitHubCodeHost implements CodeHost {
     }
   }
 
-  async mergeBranch(
-    r: RepoSettings,
-    o: { base: string; head: string; message: string },
-  ): Promise<{ result: 'merged' | 'nothing'; sha: string | null } | { result: 'conflict'; reason: string }> {
-    try {
-      const res = await this.client(r).repos.merge({
-        ...this.split(r.repo),
-        base: o.base,
-        head: o.head,
-        commit_message: o.message,
-      });
-      if ((res.status as number) === 204) return { result: 'nothing', sha: null };
-      return { result: 'merged', sha: res.data?.sha ?? null };
-    } catch (err) {
-      if (httpStatus(err) === 409) return { result: 'conflict', reason: errorMessage(err) };
-      throw err;
-    }
-  }
-
   missingEnv(auth: GitHubAuth): string | null {
     return this.tokens.missingEnv(auth);
   }
@@ -644,18 +576,4 @@ export class GitHubCodeHost implements CodeHost {
       return { entries: Array.isArray(data) ? data.length : null, read };
     });
   }
-}
-
-export function lastLabeledAt(
-  events: { event?: string | null; created_at?: string | null; label?: { name?: string | null } | null }[],
-  label: string,
-  notAfter: Date,
-): Date | null {
-  let last: Date | null = null;
-  for (const e of events) {
-    if (e.event !== 'labeled' || e.label?.name !== label || !e.created_at) continue;
-    const at = new Date(e.created_at);
-    if (at <= notAfter && (!last || at > last)) last = at;
-  }
-  return last;
 }

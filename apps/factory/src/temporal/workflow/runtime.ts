@@ -31,7 +31,7 @@ import {
 import { errorText } from '../error-text';
 import { HEARTBEAT_TIMEOUT } from '../heartbeat';
 import type { Activities, SpecMode, StepInput, StepResult } from '../activities';
-import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from '../deps';
+import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from '../step-types';
 import { baseInput, codeInput, planInput, readCode, readPlan, readSpec, readTriage, specInput } from '../step-roles';
 import { act, NEEDS_REPOS_PATCH, RETRY_SCRIPTS_PATCH, ROUND_SCRIPTS_PATCH, WAITED_PR_EVENTS } from './options';
 
@@ -47,7 +47,7 @@ export type StepExtras = {
   scriptsNote?: string | null;
 };
 
-export function agentStep(step: ResolvedStep, check: Pipeline['check']) {
+function agentStep(step: ResolvedStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
   return proxyActivities<Activities>({
     // why: The agent stops itself at maxSeconds. This timeout is the last guard.
@@ -82,7 +82,7 @@ export const baselineActivity = (prepare: Pipeline['prepare'], check: Pipeline['
 export const syncEpicActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
   syncActivities(prepare, check).syncEpic;
 
-export function inputFor(c: Parameters<typeof baseInput>[0], extras: StepExtras): StepInput {
+function inputFor(c: Parameters<typeof baseInput>[0], extras: StepExtras): StepInput {
   switch (c.step.role) {
     case 'spec':
       return specInput(c, extras.specMode ?? 'new');

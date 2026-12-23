@@ -1,6 +1,6 @@
 import type { StoredToolLock, ToolPair } from '../db/tool-locks';
-import type { ToolLock, Runner, WorkspaceSpec } from '../runner/types';
-import { lockFileText } from '../runner/tool-lock-file';
+import type { ToolLock, Runner, WorkspaceSpec } from './types';
+import { lockFileText } from './tool-lock-file';
 
 export interface ToolLockStore {
   toolLocks: {

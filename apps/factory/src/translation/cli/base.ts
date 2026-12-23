@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import type { TranslationLang } from '@ai-factory/shared';
 import type { ContainerAgentSettings } from '../../agent/container-agent';
 import { firstCredential } from '../../agent/first-credential';
+import type { AgentStream } from '../../agent/types';
 import type { Config } from '../../config';
 import { FACTORY_PROMPTS_DIR } from '../../prompts/source';
 import { errorMessage, log } from '../../util';
@@ -75,6 +76,17 @@ export abstract class CliTranslator implements Translator {
   protected abstract command(model: string | null): string[];
 
   protected abstract answer(stdout: string): { text: string; costUsd: number };
+
+  protected streamAnswer(parser: AgentStream, stdout: string): { text: string; costUsd: number } {
+    for (const line of stdout.split('\n')) parser.push(line);
+    const r = parser.result;
+    if (!r || r.isError) throw this.answerError(r?.text);
+    return { text: r.text, costUsd: parser.usage().costUsd };
+  }
+
+  protected answerError(text: unknown): Error {
+    return new Error(`${this.label} returned an error: ${String(text ?? 'no result').slice(0, 300)}`);
+  }
 
   translateBlocks(lang: TranslationLang, items: TranslationItem[]): Promise<{ hash: string; text: string }[]> {
     return this.call(`Target language: ${lang}`, items);

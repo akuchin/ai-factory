@@ -4,7 +4,7 @@ const FIX_PREFIX = 'fix-';
 const SYNC_PREFIX = 'sync-';
 
 export const fixStoryKey = (prRound: number) => `${FIX_PREFIX}${prRound}`;
-export const syncStoryKey = (n: number) => `${SYNC_PREFIX}${n}`;
+const syncStoryKey = (n: number) => `${SYNC_PREFIX}${n}`;
 
 export const isFollowUpStory = (key: string) => key.startsWith(FIX_PREFIX) || key.startsWith(SYNC_PREFIX);
 

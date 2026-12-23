@@ -1,9 +1,8 @@
-import type { VirtualMachinesOperations } from '@azure/arm-compute';
-import { ComputeManagementClient } from '@azure/arm-compute';
+import { type VirtualMachinesOperations, ComputeManagementClient } from '@azure/arm-compute';
 import type { PowerConfig } from '../config';
 import { errorMessage } from '../util';
-import { azureCredential } from './azure-credential';
-import type { PowerProvider, PowerState } from './power';
+import { azureCredential } from '../azure/credential';
+import type { PowerProvider, PowerState } from './power-provider';
 
 type VmClient = Pick<VirtualMachinesOperations, 'instanceView' | 'beginStart' | 'beginDeallocate'>;
 

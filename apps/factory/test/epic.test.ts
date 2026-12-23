@@ -7,10 +7,10 @@ import {
   readyStories,
   shortAreas,
   storyWait,
+  type Pipeline,
 } from '@ai-factory/shared';
 import { defaultPipeline } from './helpers/defaults';
-import type { Pipeline } from '@ai-factory/shared';
-import { commitsSpec } from '../src/temporal/deps';
+import { commitsSpec } from '../src/task-repo';
 import { parsePlan } from '../src/agent/contract';
 import { epicPrBody } from '../src/temporal/epic';
 import { summarySection } from '../src/temporal/story';

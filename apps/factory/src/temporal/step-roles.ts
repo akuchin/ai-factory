@@ -10,7 +10,7 @@ import type {
   SpecStepResult,
   StepInput,
   TriageStepResult,
-} from './deps';
+} from './step-types';
 
 interface Common {
   taskId: number;

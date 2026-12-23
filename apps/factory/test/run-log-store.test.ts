@@ -12,8 +12,8 @@ import {
   type RunLogStore,
 } from '../src/events/run-log-store';
 import { archiveFinishedLogs } from '../src/startup/cleanup';
-import { closeInterruptedLogs } from '../src/temporal/agent-step';
-import { azureCredential } from '../src/runner/azure-credential';
+import { closeInterruptedLogs } from '../src/temporal/open-run';
+import { azureCredential } from '../src/azure/credential';
 
 const finish = (log: RunEventLog) =>
   log.emit('agent', { type: 'run.finished', outcome: 'succeeded', durationMs: 1, usage: ZERO_USAGE });

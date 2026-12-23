@@ -4,7 +4,22 @@ import { githubIssueRef, type TriggeredIssue } from '../domain/task';
 import { staleStatusLabels, statusLabelColor } from '../domain/status-labels';
 import { httpStatus } from '../util';
 import type { Tracker, TrackerStatus } from '../tracker/tracker';
-import { type GitHubAccess, lastLabeledAt, type RepoSettings, trustedAuthor } from './github';
+import { type GitHubAccess, trustedAuthor } from './github';
+import type { RepoSettings } from '../config/repo-settings';
+
+export function lastLabeledAt(
+  events: { event?: string | null; created_at?: string | null; label?: { name?: string | null } | null }[],
+  label: string,
+  notAfter: Date,
+): Date | null {
+  let last: Date | null = null;
+  for (const e of events) {
+    if (e.event !== 'labeled' || e.label?.name !== label || !e.created_at) continue;
+    const at = new Date(e.created_at);
+    if (at <= notAfter && (!last || at > last)) last = at;
+  }
+  return last;
+}
 
 export class GitHubTracker implements Tracker {
   constructor(private readonly access: GitHubAccess) {}

@@ -7,7 +7,7 @@ import type { CiSettings } from '../src/github/pr-source';
 import { simulatedPrRound, SimulatedPullRequestSource } from '../src/github/simulated-pr';
 import { parseSimScript } from '../src/agent/sim-script';
 import { mergePipeline } from '../src/pipeline/load';
-import { checkRepository } from '../src/repo-checker';
+import { checkRepository } from '../src/repo-diagnosis';
 import type { Deps } from '../src/temporal/deps';
 import { startPrRound } from '../src/temporal/pr-review';
 import { PromptService } from '../src/prompts/service';

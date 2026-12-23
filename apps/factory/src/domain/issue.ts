@@ -1,3 +1,5 @@
+import type { TrackerKind } from '@ai-factory/shared';
+
 export interface IssueSnapshot {
   repo: string;
   number: number;
@@ -7,4 +9,12 @@ export interface IssueSnapshot {
   comments: { author: string; body: string; createdAt: string }[];
   hiddenComments?: number;
   readAt: string;
+}
+
+export interface IssueRef {
+  tracker: TrackerKind;
+  key: string;
+  number: number | null;
+  title: string;
+  url: string;
 }

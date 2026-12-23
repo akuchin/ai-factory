@@ -14,7 +14,7 @@ import { iso } from '../util';
 import { firstRow } from './sql';
 import type { Changes } from './changes';
 
-export interface SpecVersionRow {
+interface SpecVersionRow {
   version: number;
   content: string;
   base_sha: string | null;
@@ -27,7 +27,7 @@ export interface SpecVersionRow {
   repos: string[] | null;
 }
 
-export function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
+function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
   return {
     version: r.version,
     content: r.content,
@@ -42,7 +42,7 @@ export function toSpecVersion(r: SpecVersionRow): SpecVersionDto {
   };
 }
 
-export interface SpecProblemRow {
+interface SpecProblemRow {
   id: number;
   run_id: string;
   content: string;
@@ -52,7 +52,7 @@ export interface SpecProblemRow {
   resolved_at: Date | null;
 }
 
-export function toProblem(r: SpecProblemRow): SpecProblemDto {
+function toProblem(r: SpecProblemRow): SpecProblemDto {
   return {
     id: r.id,
     runId: r.run_id,

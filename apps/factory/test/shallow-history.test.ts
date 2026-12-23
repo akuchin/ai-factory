@@ -7,11 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { inputBundle } from '../src/agent/inputs';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 import { LocalGitMirror } from '../src/git/mirror';
-import { packTar, unpackTar } from '../src/runner/tar';
+import { packTar, unpackTar } from '../src/files/tar';
 import { describeCheckout } from '../src/temporal/agent-input';
 
-vi.mock('../src/runner/tar', async (original) => {
-  const real = await original<typeof import('../src/runner/tar')>();
+vi.mock('../src/files/tar', async (original) => {
+  const real = await original<typeof import('../src/files/tar')>();
   return { ...real, packTar: vi.fn(real.packTar) };
 });
 
@@ -190,7 +190,7 @@ describe('shallowRepository', () => {
   it('removes the temporary folder after an error', async () => {
     w.commits(5, 'a');
     w.push('main', MAIN);
-    const { packTar: mocked } = await import('../src/runner/tar');
+    const { packTar: mocked } = await import('../src/files/tar');
     vi.mocked(mocked).mockImplementationOnce(() => {
       throw new Error('pack failed');
     });

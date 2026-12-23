@@ -1,21 +1,19 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { ZodError } from 'zod';
+import type { FastifyInstance } from 'fastify';
 import type { ProfileDto } from '@ai-factory/shared';
-import type { ConfigHolder } from '../config-holder';
-import type { ProfileRepository } from '../db/profiles';
-import { type User, can } from './access';
-import { ProfileBody, SubscriptionParams } from './bodies';
-import { sessionUser } from './auth';
-import { checkRepos } from './check-repos';
+import type { ConfigHolder } from '../../config-holder';
+import type { ProfileRepository } from '../../db/profiles';
+import { type User, can } from '../../access/access';
+import { badBody, ProfileBody, SubscriptionParams } from '../bodies';
+import { sessionUser } from '../auth';
+import { checkRepos } from '../../access/check-repos';
 
 interface Deps {
   holder: ConfigHolder;
   profiles: ProfileRepository;
-  badBody: (reply: FastifyReply, error: ZodError) => FastifyReply;
 }
 
-export function registerProfileRoutes(app: FastifyInstance, deps: Deps): void {
-  const { holder, profiles, badBody } = deps;
+export function register(app: FastifyInstance, deps: Deps): void {
+  const { holder, profiles } = deps;
   const owner = (user: User) => ({ providerId: user.providerId, sub: user.sub });
 
   const dtoOf = async (user: User): Promise<ProfileDto> => {

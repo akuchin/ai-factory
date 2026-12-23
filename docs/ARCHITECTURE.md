@@ -77,7 +77,7 @@ Important rules:
 flowchart TB
     subgraph proc["factory process"]
         main["main.ts<br/>start and recovery"]
-        poller["Poller<br/>poller.ts"]
+        poller["Poller<br/>poller/poller.ts"]
         http["HTTP server<br/>http/server.ts, http/routes/, Fastify"]
         worker["Temporal worker"]
         wf["taskWorkflow<br/>temporal/workflow/task.ts"]
@@ -146,10 +146,10 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | `Tracker` | The source of the tasks. `RepoTracker` (`tracker/by-repo.ts`) sends each call to `JiraTracker` (`jira/tracker.ts`) for a repository with a `jira` block, else to `GitHubTracker`. |
 | `CodeHost` | The PRs, the reviews, the branches, and the files on GitHub. |
 | `Notifier` | `notifications/notifier.ts`. Runs one time at the start and after each `tasks` change event of the `ChangeHub`, one check at a time (an event during a check causes one more check). For each task in an attention state, or with a recorded reason, it calls `taskAttention` and records the reason with `claimReason` (one atomic statement). When the record changes to a reason that needs a person (not `stopped`) and `notifications.email` is set, it sends one plain-text email to each subscriber of the repository who has an address and can still view it (`can()` with the copy of the roles). The first start only records. A `MailSender` (`SmtpMailSender`, `nodemailer`) sends the mail. A failed send goes to the log and is not repeated. The workflow does not send email. |
-| `RepoChecker` | `repo-checker.ts`. Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A check also tests that each secret that the repository can use has its variable set or its file readable. It never reads the value. A call during a running check gets that check. |
-| HTTP server | `http/server.ts` sets up Fastify and the login hooks. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
-| Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow. The comment commands keep the rules of the spec comments. A failure has a kind (conflict, bad input, forbidden), and the route maps it to an HTTP status. |
-| Queries | `queries/`. The read services of the reports and of the repositories. The start code gives them the environment, so no route reads `process.env`. |
+| `RepoChecker` | `repo-checker.ts` has the timer, and `repo-diagnosis.ts` has the checks. Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A check also tests that each secret that the repository can use has its variable set or its file readable. It never reads the value. A call during a running check gets that check. |
+| HTTP server | `http/server.ts` sets up Fastify and the login hooks. `http/auth.ts` keeps the session and the API token login, and `http/login.ts` has the login routes of the OIDC providers. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
+| Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow. The comment commands keep the rules of the spec comments and translate a comment. A failure has a kind (for example conflict, bad input, or forbidden), and the route maps it to an HTTP status. |
+| Queries | `queries/`. The read services of the reports, of the repositories, and of the spec translation. The start code gives them the environment, so no route reads `process.env`. |
 | `PullRequestSource` | `github/pr-source.ts`. Watches a PR, reads the reviews of a PR round, and reads the failed CI checks of its head commit (`ciFailures`; the pure builder is `domain/ci-failures.ts`). It has a GitHub source and a simulated source. A task with no PR number gets the simulated source. |
 | `taskWorkflow` | Decides the order of the steps. It has no files, no network, and no clock, because Temporal replays it after a restart. |
 | Activities | Do all work with the outside world: GitHub, Git, the runners, the database, and the files. |
@@ -175,9 +175,9 @@ The dashboard (`apps/dashboard`) is a Vue application. The factory serves its bu
 
 `apps/factory/src/domain/` has the business types and rules with no I/O:
 
-- `task.ts`: `Task`, `IssueRef`, `TriggeredIssue`, `FollowedPr`, `workflowIdFor`, and the PR title.
+- `task.ts`: `Task`, `TriggeredIssue`, `FollowedPr`, `workflowIdFor`, and the PR title.
 - `pr.ts`: the PR review, PR round, and triage types.
-- `issue.ts`: `IssueSnapshot`.
+- `issue.ts`: `IssueRef` and `IssueSnapshot`.
 - `branches.ts`: `branchFor`, `branchOf`, `epicBranchFor`, and `BOOTSTRAP_BRANCH`.
 - `story.ts`: the keys and the texts of the fix and sync stories.
 - `commit-message.ts`: the commit message pattern and the task prefix.
@@ -190,7 +190,10 @@ The dashboard (`apps/dashboard`) is a Vue application. The factory serves its bu
 - `domain/` imports only `@ai-factory/shared` and other files of `domain/`. It has no index file: each user imports the file that it needs.
 - Code outside `db/` imports `db/store` for `Store`. It imports `STOPPED_RUN_ERROR` and `NewRun` from `db/runs`, `CHANGES_CHANNEL` from `db/changes`, `StoredComment` from `db/comments`, and `FinishedFilter` from `db/tasks`. These are the only names that it takes from the repositories.
 - `commands/` imports nothing from `http/`, and only `temporal/signals` from `temporal/`. `reports/` imports nothing from `db/`. Only simulation code, `main.ts`, and `startup/` import the simulated agent, runner, and pull requests.
-- `noRestrictedImports` in `biome.json` checks the import rules of `domain/`, `commands/`, `reports/`, `temporal/workflow/`, and the simulation code.
+- The entry points `http/`, `temporal/`, `poller/`, and `startup/` are above the other folders. The other folders import nothing from them, except `commands/` (see above).
+- `agent/`, `azure/`, `config/`, `files/`, `git/`, `github/`, `jira/`, `net/`, `pipeline/`, and `prompts/` are the lowest folders. They import nothing from the entry points, `db/`, `commands/`, and `queries/`. The simulated PR source is the exception: it reads the store.
+- `temporal/` and `poller/` import nothing from `http/` and `startup/`. `temporal/` also imports nothing from `poller/`.
+- `noRestrictedImports` in `biome.json` checks these import rules. `noImportCycles` refuses a cycle of imports, also a cycle of types only.
 
 ## Life of a task
 
@@ -766,7 +769,7 @@ Checks of a request:
 
 - In the `oidc` mode, each `/api/` route except `/api/health` and `/api/auth/*` needs a session or an API token (`401`). A `POST`, `PUT`, `PATCH`, or `DELETE` needs an `Origin` header equal to the origin of `publicUrl` (`403`).
 - `GET /api/me` gives the mode, the user, and the rights. The dashboard hides the buttons that the rights do not permit. The server still decides.
-- `can()` in `http/access.ts` decides the rights from the roles and from `access.viewers`, `access.approvers`, and `admins`. An approver is also a viewer.
+- `can()` in `access/access.ts` decides the rights from the roles and from `access.viewers`, `access.approvers`, and `admins`. An approver is also a viewer.
 - A task route asks `can()` about the main repository of the task. A task that the user cannot view gives `404`, as a missing task. A viewer on an approver action gets `403`, before the state and body checks. The other repositories of a task add no check.
 - The lists, the epic and story details, the reports, and the live log keep only the visible repositories. `?repo=` with a hidden repository gives the same `400` as an unknown repository. Only an admin can recheck the repositories.
 - On `401`, the dashboard opens the login: the provider directly when there is one provider, or `/login`. After the logout, it shows `/login?loggedOut=1`. A closed board stream starts a check of `/api/me`.
@@ -843,7 +846,7 @@ The parts of the factory read the configuration from `ConfigHolder` at each oper
 - A reload swaps the configuration in one step and calls the listeners in the order of registration. A listener error is logged and does not stop the next listeners.
 - The poller and the repository checker restart their timers when their interval changes. After a swap, the factory updates the repository rows and checks only the new and the changed repositories.
 - One function checks a text with the same steps as the start of the factory. It gives the configuration, or the list of all errors. The key of an error is the path of the value in the file, for example `repositories.2.label`.
-- A reload keeps the old values of the restart keys (`RESTART_KEYS` in `config.ts`) and of the settings from the environment. The answer lists the changed restart keys. `GET /api/settings` gives `restartNeeded`: the restart keys of the last applied text. The list stays until the restart.
+- A reload keeps the old values of the restart keys (`RESTART_KEYS` in `config/schema.ts`) and of the settings from the environment. The answer lists the changed restart keys. `GET /api/settings` gives `restartNeeded`: the restart keys of the last applied text. The list stays until the restart.
 - The answer lists the variables that the text uses and that are not set. This is a warning, except for the variables that the start also needs.
 - When the repository of a task is not in `factory.yaml`, the task goes to `failed` with an error. "Retry" starts it again after the repository is added.
 

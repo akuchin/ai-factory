@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
-import { EpicActionBody } from '../bodies';
+import { badBody, EpicActionBody } from '../bodies';
 import { type RouteContext, sendResult } from './context';
 
-export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'commands' | 'withTask' | 'badBody'>): void {
-  const { commands, withTask, badBody } = ctx;
+export function register(app: FastifyInstance, ctx: Pick<RouteContext, 'commands' | 'withTask'>): void {
+  const { commands, withTask } = ctx;
 
   app.post(
     '/api/tasks/:id/epic/action',

@@ -1,5 +1,6 @@
 import { type Emit, type Finding, type PipelineCheck, scriptRef } from '@ai-factory/shared';
-import { execWithTimeout, type ExecWithTimeoutResult } from '../runner/exec-with-timeout';
+import { type ScriptRun, scriptEnv } from '../agent/workspace';
+import { execWithTimeout } from '../runner/exec-with-timeout';
 import type { Runner, Workspace } from '../runner/types';
 import { loadScript } from '../scripts';
 import { type CheckResult, dec, enc } from './deps';
@@ -7,15 +8,7 @@ import { type CheckResult, dec, enc } from './deps';
 const CHECK_TAIL_LINES = 200;
 const RUN_CHECK_SCRIPT = loadScript('run-check.sh');
 
-type CheckRunOptions = {
-  baseSha: string;
-  branch: string;
-  round: number;
-  step: string;
-  withPaths: string[];
-  signal: AbortSignal;
-  emit: Emit;
-};
+type CheckRunOptions = ScriptRun & { signal: AbortSignal; emit: Emit };
 
 export function parseCheckFindings(raw: Uint8Array, emit: Emit): Finding[] {
   const findings: Finding[] = [];
@@ -42,39 +35,7 @@ export function parseCheckFindings(raw: Uint8Array, emit: Emit): Finding[] {
   return findings;
 }
 
-function execCheck(
-  runner: Runner,
-  workspace: Workspace,
-  check: PipelineCheck,
-  o: CheckRunOptions,
-): Promise<ExecWithTimeoutResult> {
-  return execWithTimeout(runner, workspace, ['sh', '-c', RUN_CHECK_SCRIPT], {
-    maxSeconds: check.maxSeconds,
-    signal: o.signal,
-    emit: o.emit,
-    prefix: 'check',
-    tailLines: CHECK_TAIL_LINES,
-    env: {
-      FACTORY_BASE_SHA: o.baseSha,
-      FACTORY_BRANCH: o.branch,
-      FACTORY_ROUND: String(o.round),
-      FACTORY_STEP: o.step,
-      FACTORY_WITH: o.withPaths.join(' '),
-    },
-  });
-}
-
 export type CheckRun = { exitCode: number; timedOut: boolean; seconds: number; tail: string[] };
-
-export async function runCheck(
-  runner: Runner,
-  workspace: Workspace,
-  check: PipelineCheck,
-  o: CheckRunOptions,
-): Promise<CheckResult> {
-  const { passed, findings } = await runCheckDetailed(runner, workspace, check, o);
-  return { passed, findings };
-}
 
 export async function runCheckDetailed(
   runner: Runner,
@@ -97,8 +58,15 @@ export async function runCheckDetailed(
       signal: o.signal,
     },
   );
-  const { exitCode, timedOut, tail, seconds } = await execCheck(runner, workspace, check, o);
-  const run = { exitCode, timedOut, seconds, tail };
+  const run: CheckRun = await execWithTimeout(runner, workspace, ['sh', '-c', RUN_CHECK_SCRIPT], {
+    maxSeconds: check.maxSeconds,
+    signal: o.signal,
+    emit,
+    prefix: 'check',
+    tailLines: CHECK_TAIL_LINES,
+    env: scriptEnv(o),
+  });
+  const { exitCode, timedOut, tail, seconds } = run;
   if (exitCode === 0) {
     emit('factory', { type: 'log', level: 'info', text: `The check passed in ${seconds} s.` });
     return { passed: true, findings: [], run };

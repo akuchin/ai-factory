@@ -1,3 +1,4 @@
+import { findRepo } from '../config/select';
 import { agentFor, configuredAgent, type Config } from '../config';
 import { ClaudeCliTranslator } from './cli/claude';
 import { CopilotCliTranslator } from './cli/copilot';
@@ -30,7 +31,7 @@ export interface RepoTranslators {
 function liveTranslator(holder: Source, repo: string, tools: CliTools, env: NodeJS.ProcessEnv): Translator {
   const current = () => {
     const config = holder.current();
-    const own = config.repositories.find((r) => r.repo === repo);
+    const own = findRepo(config, repo);
     return translatorFor(config, own ? agentFor(config, own) : config.agent, tools, env);
   };
   return {

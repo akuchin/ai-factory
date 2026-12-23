@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { agentsOf, SIMULATED_AGENT } from '../../config';
-import { can } from '../access';
 import { requestUser } from '../auth';
+import { adminGuard } from '../guards';
 import type { RouteContext } from './context';
 
 export function register(
@@ -9,6 +9,7 @@ export function register(
   ctx: Pick<RouteContext, 'holder' | 'queries' | 'recheckRepositories' | 'visible'>,
 ): void {
   const { holder, queries, recheckRepositories, visible } = ctx;
+  const admin = adminGuard(holder, 'Only an admin can recheck the repositories.');
 
   app.get('/api/runners', async () => queries.repositories.listRunners());
 
@@ -20,9 +21,7 @@ export function register(
   app.get('/api/repositories', async (req) => queries.repositories.listRepositories(visible(requestUser(req))));
 
   app.post('/api/repositories/recheck', async (req, reply) => {
-    if (!can(requestUser(req), 'admin', null, holder.current())) {
-      return reply.code(403).send({ error: 'Only an admin can recheck the repositories.' });
-    }
+    if (!admin(req, reply)) return reply;
     await recheckRepositories();
     return { ok: true };
   });

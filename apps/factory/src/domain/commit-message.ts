@@ -1,4 +1,4 @@
-import type { IssueRef } from './task';
+import type { IssueRef } from './issue';
 
 export interface CommitMessage {
   pattern: string;
@@ -17,7 +17,7 @@ export function compilePattern(source: string): CompiledPattern {
   return { source: cleaned, flags: cleaned.length === source.length ? '' : 'i' };
 }
 
-export function patternRegExp(source: string): RegExp {
+function patternRegExp(source: string): RegExp {
   const { source: s, flags } = compilePattern(source);
   return new RegExp(s, flags);
 }

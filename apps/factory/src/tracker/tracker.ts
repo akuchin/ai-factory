@@ -1,8 +1,8 @@
 import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import type { IssueSnapshot } from '../domain/issue';
-import type { TriggeredIssue } from '../domain/task';
-import type { Probe } from '../github/code-host';
-import type { RepoSettings } from '../github/github';
+import type { Task, TriggeredIssue } from '../domain/task';
+import type { Probe } from '../net/probe';
+import type { RepoSettings } from '../config/repo-settings';
 
 export type TrackerStatus = 'working' | 'needs-you' | 'failed' | 'pr-ready' | 'pr-checks' | 'merged' | 'done';
 
@@ -23,3 +23,6 @@ export interface Tracker {
   movedOutByPerson(r: RepoSettings, key: string, since: Date): Promise<boolean>;
   probeTrigger(r: RepoSettings): Promise<Probe<{ notes: string[] } | null>>;
 }
+
+export const taskTracker = (tracker: Tracker, task: Task): Tracker =>
+  typeof task.githubWrite === 'boolean' ? tracker.withWrite(task.githubWrite) : tracker;

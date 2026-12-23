@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import {
   FIX_ROUND_CAUSES,
   FIX_ROUND_CAUSE_TITLES,
@@ -21,21 +21,21 @@ import KpiStrip, { type Kpi } from '../components/KpiStrip.vue';
 import StageBar from '../components/StageBar.vue';
 import TrendChart from '../components/TrendChart.vue';
 import { useAsyncAction } from '../composables/useAsyncAction';
+import { useQueryState } from '../composables/useQueryState';
 import { cost, date, dateTime, duration } from '../format';
 
 const route = useRoute();
-const router = useRouter();
+const { queryText, setQuery } = useQueryState();
 const repos = ref<string[]>([]);
 const report = ref<FlowReportDto | null>(null);
 const { busy: loading, error, run } = useAsyncAction();
 
-const q = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '');
-const repo = computed(() => q('repo') || null);
+const repo = computed(() => queryText('repo') || null);
 const defaultFrom = ref('');
 const PRESETS = computed(() => ['-7 days', defaultFrom.value, '-3 months'].filter(Boolean));
 const hasFrom = computed(() => route.query.from !== undefined);
-const fromText = computed(() => (hasFrom.value ? q('from') : (report.value?.fromText ?? '')));
-const toText = computed(() => q('to'));
+const fromText = computed(() => (hasFrom.value ? queryText('from') : (report.value?.fromText ?? '')));
+const toText = computed(() => queryText('to'));
 
 const fromInput = ref(fromText.value);
 const toInput = ref(toText.value);
@@ -45,11 +45,6 @@ watch(toText, (v) => (toInput.value = v));
 const period = computed(() => parsePeriod(fromText.value, toText.value));
 const periodError = computed(() => (period.value.ok ? null : period.value.error));
 
-function setQuery(patch: Record<string, string | null>) {
-  const next: Record<string, string> = {};
-  for (const [k, v] of Object.entries({ ...route.query, ...patch })) if (typeof v === 'string' && v !== '') next[k] = v;
-  void router.replace({ query: next });
-}
 const applyPeriod = () => setQuery({ from: fromInput.value.trim(), to: toInput.value.trim() || null });
 const preset = (p: string) => setQuery({ from: p, to: null });
 

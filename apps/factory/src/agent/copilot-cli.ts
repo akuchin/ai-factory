@@ -1,14 +1,11 @@
 import { type Usage, ZERO_USAGE } from '@ai-factory/shared';
+import { COPILOT_TOKEN_ENV } from './credentials';
 import { copilotMcpFile } from './mcp-config';
 import { ContainerAgent } from './container-agent';
-import type { AgentStream } from './types';
+import type { AgentStream, AgentContext, AgentInput } from './types';
 import { CopilotStreamParser, nanoAiuToUsd, USD_PER_AI_CREDIT } from './copilot-stream';
-import type { AgentContext, AgentInput } from './types';
 
 const dec = new TextDecoder();
-
-/** why: Copilot CLI reads the token only from this variable. */
-export const COPILOT_TOKEN_ENV = 'COPILOT_GITHUB_TOKEN';
 
 const MIN_AI_CREDITS = 30;
 

@@ -6,7 +6,7 @@ import type { Changes } from './changes';
 
 export type StoredComment = SpecCommentDto & { identity: { providerId: string; sub: string } | null };
 
-export interface SpecCommentRow {
+interface SpecCommentRow {
   id: number;
   version: number;
   block_id: string;
@@ -24,7 +24,7 @@ export interface SpecCommentRow {
   created_at: Date;
 }
 
-export function toComment(r: SpecCommentRow): StoredComment {
+function toComment(r: SpecCommentRow): StoredComment {
   return {
     identity:
       r.author_provider !== null && r.author_sub !== null ? { providerId: r.author_provider, sub: r.author_sub } : null,

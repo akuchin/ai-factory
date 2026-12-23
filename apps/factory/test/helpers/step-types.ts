@@ -6,7 +6,7 @@ import type {
   SpecStepResult,
   StepResult,
   TriageStepResult,
-} from '../../src/temporal/deps';
+} from '../../src/temporal/step-types';
 
 export type AnyStepInput = BaseStepInput &
   Pick<SpecStepInput, 'specMode'> &

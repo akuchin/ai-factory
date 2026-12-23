@@ -3,14 +3,11 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { FactoryClient } from '../client';
 import { ToolInputError, result, toolError, untrusted } from '../format';
-import { resolveTask } from './task';
+import { REF } from './common';
+import { resolveTask } from './resolve-task';
 
 const input = {
-  ref: z
-    .string()
-    .min(1)
-    .max(300)
-    .describe('Task id, dashboard URL .../tasks/<id>, owner/repo#42, GitHub PR URL, or issue key like PROJ-123.'),
+  ref: REF,
   run: z.string().max(100).optional().describe('Run id. Default: the newest run of the task.'),
   tail: z.number().int().min(1).max(500).default(100).describe('Last lines, 1 to 500.'),
   grep: z.string().max(200).optional().describe('Plain text, case-insensitive.'),

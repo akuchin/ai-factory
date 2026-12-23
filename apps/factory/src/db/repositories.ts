@@ -5,7 +5,7 @@ import { transaction } from './sql';
 import { environmentCheckOf } from './environment-checks';
 import type { Changes } from './changes';
 
-export interface RepositoryRow {
+interface RepositoryRow {
   repo: string;
   label: string;
   auth: string;

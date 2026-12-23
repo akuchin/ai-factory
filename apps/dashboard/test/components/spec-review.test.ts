@@ -169,3 +169,126 @@ describe('the answers to the questions', () => {
     expect(findButton(/answers/)).toBeUndefined();
   });
 });
+
+describe('the comment composer', () => {
+  const GENERAL = 'textarea[placeholder="Comment on the whole spec"]';
+  const BLOCK = 'textarea[placeholder="What must change in this block?"]';
+  const TRANSLATE = '/api/tasks/7/comments/translate';
+  const area = (selector: string) => document.querySelector<HTMLTextAreaElement>(selector);
+  const twoBlocks = { specVersions: [specVersion(1), specVersion(2, { content: 'Text of version 2\n\nSecond\n' })] };
+  const inRussian = { ...twoBlocks, translationLangs: ['ru', 'uk'] as TaskDetailDto['translationLangs'] };
+
+  const answerPost = (path: string, answer: () => Promise<{ status: number; body: unknown }>) => {
+    const next = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url !== path || init.method !== 'POST') return next(url, init);
+      const { status, body } = await answer();
+      return { ok: status < 400, status, statusText: '', json: async () => body };
+    });
+  };
+  const heldTranslation = () => {
+    const { promise, resolve } = Promise.withResolvers<{ status: number; body: unknown }>();
+    answerPost(TRANSLATE, () => promise);
+    return async () => {
+      resolve({ status: 200, body: { text: 'English text' } });
+      await flushPromises();
+    };
+  };
+  const toggleBlock = async (index: number) => {
+    const buttons = document.querySelectorAll<HTMLButtonElement>('button[aria-label="Comment on this block"]');
+    buttons.item(index).click();
+    await flushPromises();
+  };
+
+  const submitBlock = async () => {
+    area(BLOCK)?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+    await flushPromises();
+  };
+
+  it('saves the checked English text with the original text', async () => {
+    const sent = await open(inRussian);
+    await version('RU');
+    const answer = heldTranslation();
+    await input(area(GENERAL), 'Текст');
+    await click('Add comment');
+    expect(button('Add comment').disabled).toBe(true);
+    await answer();
+    await click('Save');
+    expect(sent).toEqual([
+      {
+        method: 'POST',
+        path: '/api/tasks/7/comments',
+        body: { version: 2, blockId: '', body: 'English text', bodyOriginal: 'Текст', lang: 'ru' },
+      },
+    ]);
+  });
+
+  it('drops the English text when the language changes', async () => {
+    await open(inRussian);
+    await version('RU');
+    const answer = heldTranslation();
+    await input(area(GENERAL), 'Текст');
+    await click('Add comment');
+    await answer();
+    expect(findButton('Save')).toBeDefined();
+    await version('UK');
+    expect(findButton('Save')).toBeUndefined();
+    expect(area(GENERAL)?.value).toBe('Текст');
+  });
+
+  it('ignores a late translation for the old language', async () => {
+    await open(inRussian);
+    await version('RU');
+    const answer = heldTranslation();
+    await input(area(GENERAL), 'Текст');
+    await click('Add comment');
+    await version('UK');
+    await answer();
+    expect(findButton('Save')).toBeUndefined();
+    expect(button('Add comment').disabled).toBe(false);
+  });
+
+  it('ignores a late translation for a block that is not open now', async () => {
+    await open(inRussian);
+    await version('RU');
+    const answer = heldTranslation();
+    await toggleBlock(0);
+    await input(area(BLOCK), 'Текст');
+    await submitBlock();
+    await toggleBlock(1);
+    await answer();
+    expect(findButton('Save')).toBeUndefined();
+  });
+
+  it('opens one block at a time, with an empty text', async () => {
+    await open(twoBlocks);
+    await toggleBlock(0);
+    await input(area(BLOCK), 'For the first block');
+    await toggleBlock(1);
+    expect(document.querySelectorAll(BLOCK)).toHaveLength(1);
+    expect(area(BLOCK)?.value).toBe('');
+  });
+
+  it('keeps the text after a failed save, and closes the block after a good one', async () => {
+    await open(twoBlocks);
+    let status = 500;
+    answerPost('/api/tasks/7/comments', async () => ({ status, body: { error: 'disk full' } }));
+    await toggleBlock(0);
+    await input(area(BLOCK), 'Change it');
+    await submitBlock();
+    expect(document.body.textContent).toContain('disk full');
+    expect(area(BLOCK)?.value).toBe('Change it');
+    status = 200;
+    await submitBlock();
+    expect(area(BLOCK)).toBeNull();
+  });
+
+  it('keeps the text while the person looks at the changes', async () => {
+    await open(twoBlocks);
+    await input(area(GENERAL), 'Half a comment');
+    await version('Changes from v1');
+    expect(area(GENERAL)).toBeNull();
+    await version('Document');
+    expect(area(GENERAL)?.value).toBe('Half a comment');
+  });
+});

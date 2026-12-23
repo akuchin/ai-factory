@@ -1,4 +1,5 @@
-import { aiCreditsFor, COPILOT_TOKEN_ENV } from '../../agent/copilot-cli';
+import { aiCreditsFor } from '../../agent/copilot-cli';
+import { COPILOT_TOKEN_ENV } from '../../agent/credentials';
 import { CopilotStreamParser } from '../../agent/copilot-stream';
 import { CliTranslator } from './base';
 
@@ -16,10 +17,6 @@ export class CopilotCliTranslator extends CliTranslator {
   }
 
   protected answer(stdout: string): { text: string; costUsd: number } {
-    const parser = new CopilotStreamParser();
-    for (const line of stdout.split('\n')) parser.push(line);
-    const r = parser.result;
-    if (!r || r.isError) throw new Error(`${this.label} returned an error: ${(r?.text ?? 'no result').slice(0, 300)}`);
-    return { text: r.text, costUsd: parser.usage().costUsd };
+    return this.streamAnswer(new CopilotStreamParser(), stdout);
   }
 }

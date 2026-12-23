@@ -1,27 +1,14 @@
 import type { TaskFailureDto } from '@ai-factory/shared';
-import { ATTENTION_TITLES } from '@ai-factory/shared';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { FactoryClient } from '../client';
-import { oneLine, result, toolError, untrusted } from '../format';
-import { resolveTask } from './task';
+import { result, toolError, untrusted } from '../format';
+import { ATTENTION, FINDING, REF, attentionItem, attentionLines, findingLine, withoutSource } from './common';
+import { resolveTask } from './resolve-task';
 
 const input = {
-  ref: z
-    .string()
-    .min(1)
-    .max(300)
-    .describe('Task id, dashboard URL .../tasks/<id>, owner/repo#42, GitHub PR URL, or issue key like PROJ-123.'),
+  ref: REF,
 };
-
-const FINDING = z.object({
-  runId: z.string(),
-  severity: z.string(),
-  title: z.string(),
-  detail: z.string().optional(),
-  file: z.string().optional(),
-  line: z.number().optional(),
-});
 
 const output = {
   taskId: z.number(),
@@ -30,7 +17,7 @@ const output = {
   failed: z.boolean(),
   step: z.string().nullable(),
   error: z.string().nullable(),
-  attention: z.object({ reason: z.string(), title: z.string(), details: z.array(z.string()) }).nullable(),
+  attention: ATTENTION.nullable(),
   failedRun: z.object({ id: z.string(), role: z.string(), error: z.string().nullable() }).nullable(),
   findings: z.array(FINDING),
   baseSha: z.string().nullable(),
@@ -63,10 +50,8 @@ export function registerTaskFailure(server: McpServer, client: FactoryClient): v
       try {
         const { id } = await resolveTask(client, args.ref);
         const f = await client.getJson<TaskFailureDto>(`/api/tasks/${id}/failure`);
-        const attention = f.attention
-          ? { reason: f.attention.reason, title: ATTENTION_TITLES[f.attention.reason], details: f.attention.details }
-          : null;
-        const findings = f.findings.map(({ source: _source, ...x }) => x);
+        const attention = attentionItem(f.attention);
+        const findings = f.findings.map(withoutSource);
         const structured = { ...f, attention, findings };
         const text = [
           `#${f.taskId} (${f.repo}) state=${f.state} step=${f.step ?? '-'} base=${f.baseSha ?? 'unknown'}`,
@@ -76,14 +61,10 @@ export function registerTaskFailure(server: McpServer, client: FactoryClient): v
         ];
         const data: string[] = [];
         if (f.error) data.push(`Error: ${f.error}`);
-        if (attention) data.push(`Attention: ${attention.title}`, ...attention.details.map((d) => `- ${d}`));
+        if (attention) data.push(...attentionLines(attention));
         if (f.failedRun)
           data.push(`Failed run ${f.failedRun.id} (${f.failedRun.role}): ${f.failedRun.error ?? 'no error text'}`);
-        for (const x of findings) {
-          data.push(
-            `[${x.severity}] ${x.title}${x.file ? ` (${x.file}${x.line ? `:${x.line}` : ''})` : ''}${x.detail ? `: ${oneLine(x.detail, 300)}` : ''}`,
-          );
-        }
+        data.push(...findings.map(findingLine));
         if (data.length) text.push(untrusted('task failure', data.join('\n')));
         if (f.baseline) {
           const b = f.baseline;

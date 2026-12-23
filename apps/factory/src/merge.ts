@@ -1,4 +1,7 @@
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export const asMap = (v: unknown): Record<string, unknown> | null => (isObject(v) ? v : null);
 
 export function mergeLayers(...layers: unknown[]): unknown {
   return layers.reduce(mergeTwo, undefined);

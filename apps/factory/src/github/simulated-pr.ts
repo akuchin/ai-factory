@@ -1,7 +1,8 @@
 import type { NewPrRound } from '../domain/pr';
 import type { FollowedPr, Task } from '../domain/task';
 import type { Store } from '../db/store';
-import type { PrReview, RepoSettings } from './github';
+import type { PrReview } from './code-host';
+import type { RepoSettings } from '../config/repo-settings';
 import { TRUSTED_ASSOCIATIONS } from './github';
 import type { CiSettings, OtherPr, PrChecks, PullRequestSource } from './pr-source';
 import { buildCiFailureContext, type CiCheckRun, summarizeChecks } from '../domain/ci-failures';

@@ -3,7 +3,7 @@ import { FINDING_SEVERITIES, RUN_OUTCOMES, TRIAGE_KINDS } from '@ai-factory/shar
 import { describe, expect, it } from 'vitest';
 import { AGENT_OUTPUTS, REPO_ASKING_ROLES, ROLE_CONTRACTS } from '../src/agent/contract';
 import { agentInputs, inputBundle } from '../src/agent/inputs';
-import type { AgentInput, RepositoryInput, SpecAgentInput } from '../src/agent/types';
+import type { AgentInput, RepositoryInput } from '../src/agent/types';
 import { checkTemplate, parseTemplate, PromptService } from '../src/prompts/service';
 import { FilePromptSource, promptFile, type PromptSource } from '../src/prompts/source';
 import { type PromptContext, varsTable } from '../src/prompts/vars';
@@ -293,7 +293,7 @@ describe('prompt templates', () => {
     } as unknown as AgentInput;
     const names = agentInputs(inputBundle(input, repo));
     for (const role of ROLES) {
-      const p = render({ ...base, role, inputs: names, specBase: (input as SpecAgentInput).specBase });
+      const p = render({ ...base, role, inputs: names, specBase: input.specBase ?? null });
       for (const name of names) expect(p).toContain(`- /work/in/${name}: `);
     }
   });

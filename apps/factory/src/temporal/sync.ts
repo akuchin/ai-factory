@@ -1,8 +1,9 @@
 import { withPrefix } from '../domain/commit-message';
 import type { Finding, PipelineCheck, ResolvedStep } from '@ai-factory/shared';
-import { type MirrorRepo, originRef, type SyncPlan } from '../git/mirror';
+import { originRef } from '../git/mirror';
+import type { MirrorRepo, RemoteMerges, SyncPlan } from '../git/git-mirror';
 import { log } from '../util';
-import { runCheckOnly } from './agent-step';
+import { runCheckOnly } from './check-step';
 import type { Task } from '../domain/task';
 import { type BaseInfo, baseOf, type Deps, forTask, repoOf, requireTask, taskSettings } from './deps';
 
@@ -33,10 +34,6 @@ export interface SyncRepo {
 const describe = (repo: string, multi: boolean, text: string) => (multi ? `${repo}: ${text}` : text);
 
 export async function syncTaskBranch(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult> {
-  return sync(allDeps, input);
-}
-
-async function sync(allDeps: Deps, input: SyncTaskInput): Promise<SyncTaskResult> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
   const { config, store, codeHost, mirror } = deps;
@@ -65,7 +62,18 @@ export interface SyncTarget {
   base: BaseInfo;
 }
 
-export interface SyncCore {
+export async function takeRemote(deps: Deps, task: Task, t: SyncTarget, branch: string): Promise<RemoteMerges> {
+  return deps.mirror.takeRemoteMerges(t.settings.repo, {
+    branch,
+    remoteRef: originRef(branch),
+    pushed: await deps.store.pushedSha(task.id, t.key),
+    baseRef: originRef(t.base.baseBranch),
+    message: withPrefix(`Merge ${branch} into ${branch}`, task.commitMessage),
+    author: taskSettings(deps, task).gitAuthor,
+  });
+}
+
+interface SyncCore {
   step: ResolvedStep;
   check: PipelineCheck | null;
   round: number;
@@ -77,7 +85,7 @@ export interface SyncCore {
 }
 
 export async function syncWithBase(deps: Deps, task: Task, input: SyncCore): Promise<SyncTaskResult> {
-  const { store, mirror } = deps;
+  const { mirror } = deps;
   const { branch, targets } = input;
   const multi = targets.length > 1;
   const author = taskSettings(deps, task).gitAuthor;
@@ -88,14 +96,7 @@ export async function syncWithBase(deps: Deps, task: Task, input: SyncCore): Pro
   const takeConflicts = new Map<SyncTarget, string[]>();
   for (const t of input.takeRemote ? targets : []) {
     await mirror.fetchBranch(t.settings, branch);
-    const taken = await mirror.takeRemoteMerges(t.settings.repo, {
-      branch,
-      remoteRef: originRef(branch),
-      pushed: await store.pushedSha(task.id, t.key),
-      baseRef: baseRef(t),
-      message: withPrefix(`Merge ${branch} into ${branch}`, task.commitMessage),
-      author,
-    });
+    const taken = await takeRemote(deps, task, t, branch);
     if (taken.result === 'moved' || taken.result === 'merged') took.push(t.base.baseBranch);
     if (taken.result === 'conflict') takeConflicts.set(t, taken.files);
   }
@@ -147,13 +148,9 @@ export async function syncWithBase(deps: Deps, task: Task, input: SyncCore): Pro
   );
   const mergedText = multi ? mergedNote.join('; ') : `Merged ${merged[0]?.t.base.baseBranch} with no conflict`;
   const baseNote = merged.length ? `${mergedText}.` : 'The base branch has no new commits.';
-  if (!merged.length && !unchecked) {
-    const note = `${baseNote}${takenNote}`;
-    log('sync', `task ${task.id}: ${note}`);
-    return { result, note, check: null, repos, tips };
-  }
   const note = `${baseNote}${takenNote}`;
   log('sync', `task ${task.id}: ${note}`);
+  if (!merged.length && !unchecked) return { result, note, check: null, repos, tips };
   if (!input.check) {
     if (merged.length)
       log('sync', `task ${task.id}: the pipeline has no check. The factory pushes the merge with no check.`);

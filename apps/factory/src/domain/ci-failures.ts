@@ -62,7 +62,7 @@ const LOG_TIME = /^\ufeff?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) ?/;
 export const isFailedCheckRun = (c: Pick<CiCheckRun, 'status' | 'conclusion'>): boolean =>
   c.status === 'completed' && c.conclusion !== null && FAILED_CONCLUSIONS.includes(c.conclusion);
 
-export const isFailedStatus = (s: Pick<CiStatus, 'state'>): boolean => FAILED_STATES.includes(s.state);
+const isFailedStatus = (s: Pick<CiStatus, 'state'>): boolean => FAILED_STATES.includes(s.state);
 
 export const countsCheckRun = (c: Pick<CiCheckRun, 'name' | 'app'>, ignore: CiIgnore): boolean =>
   !ignore.names.includes(c.name) && !(ignore.appId !== null && c.app?.id === ignore.appId);

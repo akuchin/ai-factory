@@ -1,3 +1,4 @@
+import { findRepo } from '../config/select';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import { authEnvNames } from '../github/auth';
@@ -25,8 +26,8 @@ export function createRepositoryQueries({ store, holder, env }: RepositoryQuerie
         .filter((r) => canView(r.repo))
         .map((r) => {
           const config = holder.current();
-          const auth = config.repositories.find((c) => c.repo === r.repo)?.auth;
-          const runsOn = config.repositories.find((c) => c.repo === r.repo)?.runsOn ?? [];
+          const auth = findRepo(config, r.repo)?.auth;
+          const runsOn = findRepo(config, r.repo)?.runsOn ?? [];
           const runners = config.runners.filter((c) => runnerMatches(c, runsOn)).map((c) => c.name);
           return {
             ...r,

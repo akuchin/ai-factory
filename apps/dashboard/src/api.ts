@@ -44,36 +44,34 @@ import { goToLogin } from './auth';
 import type { EpicAction } from './epic';
 import { settingsStatus, type SettingsWrite } from './settings';
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const send = method !== 'GET';
+async function send(method: string, path: string, body?: unknown): Promise<{ res: Response; answer: unknown }> {
+  const withBody = method !== 'GET';
   const res = await fetch(path, {
     method,
-    headers: send ? { 'content-type': 'application/json' } : {},
-    body: send ? JSON.stringify(body ?? {}) : undefined,
+    headers: withBody ? { 'content-type': 'application/json' } : {},
+    body: withBody ? JSON.stringify(body ?? {}) : undefined,
   });
   if (res.status === 401) {
     await goToLogin();
     throw new Error('Log in first.');
   }
-  const answer = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((answer as { error?: string }).error ?? `${res.status} ${res.statusText}`);
+  return { res, answer: await res.json().catch(() => ({})) };
+}
+
+const failure = (res: Response, answer: unknown) =>
+  new Error((answer as { error?: string }).error ?? `${res.status} ${res.statusText}`);
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const { res, answer } = await send(method, path, body);
+  if (!res.ok) throw failure(res, answer);
   return answer as T;
 }
 
-async function settingsWrite<T>(method: string, path: string, body?: unknown): Promise<SettingsWrite<T>> {
-  const res = await fetch(path, {
-    method,
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body ?? {}),
-  });
-  if (res.status === 401) {
-    await goToLogin();
-    throw new Error('Log in first.');
-  }
-  const answer = await res.json().catch(() => ({}));
+async function settingsWrite<T>(method: 'PUT' | 'POST', path: string, body?: unknown): Promise<SettingsWrite<T>> {
+  const { res, answer } = await send(method, path, body);
   const kind = settingsStatus(res.status, answer);
-  if (kind) return kind as SettingsWrite<T>;
-  throw new Error((answer as { error?: string }).error ?? `${res.status} ${res.statusText}`);
+  if (!kind) throw failure(res, answer);
+  return kind as SettingsWrite<T>;
 }
 
 export type PreviewRequest = { op: 'add' | 'replace'; items: object[] } | { op: 'remove'; items: string[] };

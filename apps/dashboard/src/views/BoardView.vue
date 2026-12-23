@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
 import type { TableColumn } from '@nuxt/ui';
 import {
   DONE_STATES,
@@ -18,6 +17,7 @@ import { canApprove } from '../auth';
 import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
+import { useQueryState } from '../composables/useQueryState';
 import { readStored, writeStored } from '../storage';
 import { BOARD_PAGE_SIZE, boardLoader, pageCount, pageWindow } from '../board';
 import { stage, stagePartTone } from '../stage';
@@ -43,18 +43,11 @@ type Filter = 'all' | Exclude<Group, 'attention'>;
 const FILTER_VALUES: readonly Filter[] = ['all', 'active', 'done', 'cancelled'];
 const ALL_REPOS = 'all';
 
-const route = useRoute();
-const router = useRouter();
-const queryText = (k: string) => (typeof route.query[k] === 'string' ? (route.query[k] as string) : '');
+const { queryText, setQuery } = useQueryState();
 const filter = computed<Filter>(() => FILTER_VALUES.find((f) => f === queryText('tab')) ?? 'all');
 const repo = computed(() => queryText('repo') || null);
 const search = computed(() => queryText('q'));
 const page = computed(() => Math.max(1, Math.floor(Number(queryText('page'))) || 1));
-function setQuery(patch: Record<string, string | null>) {
-  const next: Record<string, string> = {};
-  for (const [k, v] of Object.entries({ ...route.query, ...patch })) if (typeof v === 'string' && v !== '') next[k] = v;
-  void router.replace({ query: next });
-}
 
 const searchInput = ref(search.value);
 watch(search, (v) => (searchInput.value = v));

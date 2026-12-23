@@ -1,10 +1,17 @@
+import { translateToEnglish } from '../translation/to-english';
 import { checkNewComment } from '../domain/spec-comments';
 import type { Store } from '../db/store';
 import type { Task } from '../domain/task';
+import type { ConfigHolder } from '../config-holder';
+import type { RepoTranslators } from '../translation/select';
+import { errorMessage, log } from '../util';
+import { reviewLanguage } from './review-language';
 import type { CommandError, CommandResult } from './task-commands';
 
 export interface CommentCommandsDeps {
   store: Pick<Store, 'getSpecVersion' | 'addComment' | 'commentAuthor' | 'removeOpenComment' | 'resolveComment'>;
+  holder: Pick<ConfigHolder, 'current'>;
+  translators: RepoTranslators | null;
 }
 
 type NewCommentInput = Parameters<typeof checkNewComment>[0];
@@ -16,7 +23,9 @@ export interface DeleteActor {
   canApprove: boolean;
 }
 
-export function createCommentCommands({ store }: CommentCommandsDeps) {
+const badInput = (error: string): CommandError => ({ ok: false, kind: 'bad_input', error });
+
+export function createCommentCommands({ store, holder, translators }: CommentCommandsDeps) {
   const reviewError = (task: Task): CommandError | null =>
     task.state === 'spec_review'
       ? null
@@ -26,10 +35,31 @@ export function createCommentCommands({ store }: CommentCommandsDeps) {
     reviewError,
 
     async add(task: Task, input: NewCommentInput, author: Author) {
+      if (input.bodyOriginal?.trim()) {
+        const language = reviewLanguage(holder.current(), task.repo, input.lang);
+        if (!language.ok) return language;
+      } else if (input.lang !== undefined) {
+        return badInput('A comment with no original text has no language.');
+      }
       const checked = await checkNewComment(input, (v) => store.getSpecVersion(task.id, v));
       if (!checked.ok) return checked;
       const saved = await store.addComment({ taskId: task.id, ...checked.comment, ...author });
       return { ok: true as const, saved };
+    },
+
+    async translate(task: Task, input: { text: string; lang: string }): Promise<CommandResult<{ text: string }>> {
+      const language = reviewLanguage(holder.current(), task.repo, input.lang);
+      if (!language.ok) return language;
+      const text = input.text.trim();
+      if (!text) return badInput('Write the comment text.');
+      const translator = translators?.forRepo(task.repo);
+      if (!translator) return { ok: false, kind: 'unavailable', error: 'The factory has no translator.' };
+      try {
+        return { ok: true, text: await translateToEnglish(translator, text, input.lang) };
+      } catch (err) {
+        log('http', `Translation of a comment of task ${task.id} failed: ${errorMessage(err)}`);
+        return { ok: false, kind: 'failed', error: `The translation failed: ${errorMessage(err)}` };
+      }
     },
 
     async remove(task: Task, commentId: number, actor: DeleteActor): Promise<CommandResult> {

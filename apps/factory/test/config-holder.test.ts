@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
-import { ConfigHolder, onRepositoriesReplaced } from '../src/config-holder';
+import { ConfigHolder } from '../src/config-holder';
+import { onRepositoriesReplaced } from '../src/startup/listeners';
 
 const cfg = (repositories: unknown[] = [], extra: object = {}) => ({ repositories, ...extra }) as unknown as Config;
 

@@ -2,15 +2,23 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { type GitHubAuth, GitHubTokens } from '../github/auth';
-import type { GitMirror as GitMirrorApi } from './git-mirror';
+import { GitHubTokens } from '../github/auth';
+import type { GitAuthor } from '../domain/task';
+import type {
+  CommitFileInput,
+  GitMirror as GitMirrorApi,
+  KeptParentInput,
+  MirrorRepo,
+  RemoteMerges,
+  RemoteMergesInput,
+  ShallowResult,
+  SquashInput,
+  SyncInput,
+  SyncPlan,
+} from './git-mirror';
 import { type ProcessResult, runProcess } from '../process';
-import { packTar } from '../runner/tar';
-import type { FileBundle } from '../runner/types';
-
-export type ShallowResult =
-  | { kind: 'shallow'; tar: Uint8Array; root: string; commits: number }
-  | { kind: 'full'; bundle: Uint8Array; reason: string };
+import { packTar } from '../files/tar';
+import type { FileBundle } from '../files/bundle';
 
 async function readTree(root: string, dir = root): Promise<FileBundle> {
   const files: FileBundle = {};
@@ -28,23 +36,6 @@ function conflictFiles(stdout: string): string[] {
   return (stdout.split('\n\n')[0] ?? '').split('\n').slice(1).filter(Boolean);
 }
 
-export type SyncPlan = { base: string; tip: string } & (
-  | { result: 'up_to_date' }
-  | { result: 'unchecked' }
-  | { result: 'merged'; sha: string }
-  | { result: 'conflict'; files: string[] }
-);
-
-export type RemoteMerges =
-  | { result: 'none' | 'moved' | 'merged' | 'foreign' }
-  | { result: 'conflict'; files: string[] };
-
-export interface MirrorRepo {
-  repo: string;
-  auth: GitHubAuth;
-  branch?: string | null;
-}
-
 export class GitError extends Error {
   constructor(
     message: string,
@@ -57,7 +48,7 @@ export class GitError extends Error {
   }
 }
 
-function authorEnv(author: { name: string; email: string }): NodeJS.ProcessEnv {
+function authorEnv(author: GitAuthor): NodeJS.ProcessEnv {
   return {
     GIT_AUTHOR_NAME: author.name,
     GIT_AUTHOR_EMAIL: author.email,
@@ -181,48 +172,21 @@ export class LocalGitMirror implements GitMirrorApi {
     });
   }
 
-  squashCommit(
-    repo: string,
-    c: {
-      baseRef: string;
-      branch: string;
-      message: string;
-      author: { name: string; email: string };
-      keepRef?: string;
-    },
-  ): Promise<{ sha: string } | { conflict: string }> {
+  squashCommit(repo: string, c: SquashInput): Promise<{ sha: string } | { conflict: string }> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
       const base = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
       const kept = c.keepRef ? await this.newMergeBase(dir, base, c.keepRef, `refs/heads/${c.branch}`) : null;
-      let tree: string;
-      try {
-        const out = await this.git(dir, ['merge-tree', '--write-tree', '--name-only', base, `refs/heads/${c.branch}`]);
-        tree = out.split('\n')[0] ?? '';
-      } catch (err) {
-        if (err instanceof GitError && err.exitCode === 1) {
-          const files = conflictFiles(err.stdout);
-          return { conflict: `a merge conflict in ${files.slice(0, 5).join(', ') || 'some files'}` };
-        }
-        throw err;
+      const merged = await this.mergeTree(dir, base, `refs/heads/${c.branch}`);
+      if ('conflict' in merged) {
+        return { conflict: `a merge conflict in ${merged.conflict.slice(0, 5).join(', ') || 'some files'}` };
       }
-      const who = authorEnv(c.author);
-      const parents = ['-p', base, ...(kept ? ['-p', kept] : [])];
-      const sha = await this.git(dir, ['commit-tree', tree, ...parents, '-F', '-'], who, `${c.message}\n`);
+      const sha = await this.commitTree(dir, merged.tree, [base, ...(kept ? [kept] : [])], c.message, c.author);
       return { sha };
     });
   }
 
-  planSync(
-    repo: string,
-    c: {
-      baseRef: string;
-      branch: string;
-      message: string;
-      author: { name: string; email: string };
-      checkedTip?: string;
-    },
-  ): Promise<SyncPlan> {
+  planSync(repo: string, c: SyncInput): Promise<SyncPlan> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
       const base = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
@@ -243,17 +207,7 @@ export class LocalGitMirror implements GitMirrorApi {
     });
   }
 
-  takeRemoteMerges(
-    repo: string,
-    c: {
-      branch: string;
-      remoteRef: string;
-      pushed: string | null;
-      baseRef: string;
-      message: string;
-      author: { name: string; email: string };
-    },
-  ): Promise<RemoteMerges> {
+  takeRemoteMerges(repo: string, c: RemoteMergesInput): Promise<RemoteMerges> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
       const remote = await this.revIfExists(dir, c.remoteRef);
@@ -284,38 +238,44 @@ export class LocalGitMirror implements GitMirrorApi {
     });
   }
 
+  private async mergeTree(dir: string, a: string, b: string): Promise<{ tree: string } | { conflict: string[] }> {
+    try {
+      const out = await this.git(dir, ['merge-tree', '--write-tree', '--name-only', a, b]);
+      return { tree: out.split('\n')[0] ?? '' };
+    } catch (err) {
+      if (err instanceof GitError && err.exitCode === 1) return { conflict: conflictFiles(err.stdout) };
+      throw err;
+    }
+  }
+
+  private commitTree(dir: string, tree: string, parents: string[], message: string, author: GitAuthor) {
+    const args = ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-F', '-'];
+    return this.git(dir, args, authorEnv(author), `${message}\n`);
+  }
+
   private async mergeCommit(
     dir: string,
     tip: string,
     other: string,
     message: string,
-    author: { name: string; email: string },
+    author: GitAuthor,
   ): Promise<{ sha: string } | { conflict: string[] }> {
-    let tree: string;
+    const merged = await this.mergeTree(dir, tip, other);
+    if ('conflict' in merged) return merged;
+    return { sha: await this.commitTree(dir, merged.tree, [tip, other], message, author) };
+  }
+
+  private async gitOrNull(dir: string, args: string[]): Promise<string | null> {
     try {
-      const out = await this.git(dir, ['merge-tree', '--write-tree', '--name-only', tip, other]);
-      tree = out.split('\n')[0] ?? '';
+      return await this.git(dir, args);
     } catch (err) {
-      if (err instanceof GitError && err.exitCode === 1) return { conflict: conflictFiles(err.stdout) };
+      if (err instanceof GitError && err.exitCode === 1) return null;
       throw err;
     }
-    const sha = await this.git(
-      dir,
-      ['commit-tree', tree, '-p', tip, '-p', other, '-F', '-'],
-      authorEnv(author),
-      `${message}\n`,
-    );
-    return { sha };
   }
 
   private async isAncestor(dir: string, a: string, b: string): Promise<boolean> {
-    try {
-      await this.git(dir, ['merge-base', '--is-ancestor', a, b]);
-      return true;
-    } catch (err) {
-      if (err instanceof GitError && err.exitCode === 1) return false;
-      throw err;
-    }
+    return (await this.gitOrNull(dir, ['merge-base', '--is-ancestor', a, b])) !== null;
   }
 
   contains(repo: string, ancestorRef: string, branch: string): Promise<boolean> {
@@ -326,7 +286,7 @@ export class LocalGitMirror implements GitMirrorApi {
     });
   }
 
-  keptParent(repo: string, c: { baseRef: string; branch: string; keepRef: string }): Promise<string | null> {
+  keptParent(repo: string, c: KeptParentInput): Promise<string | null> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
       const base = await this.git(dir, ['rev-parse', '--verify', c.baseRef]);
@@ -335,20 +295,8 @@ export class LocalGitMirror implements GitMirrorApi {
   }
 
   private async newMergeBase(dir: string, base: string, keepRef: string, branch: string): Promise<string | null> {
-    let mb: string;
-    try {
-      mb = await this.git(dir, ['merge-base', keepRef, branch]);
-    } catch (err) {
-      if (err instanceof GitError && err.exitCode === 1) return null;
-      throw err;
-    }
-    try {
-      await this.git(dir, ['merge-base', '--is-ancestor', mb, base]);
-      return null;
-    } catch (err) {
-      if (err instanceof GitError && err.exitCode === 1) return mb;
-      throw err;
-    }
+    const mb = await this.gitOrNull(dir, ['merge-base', keepRef, branch]);
+    return mb === null || (await this.isAncestor(dir, mb, base)) ? null : mb;
   }
 
   tip(repo: string, branch: string): Promise<string | null> {
@@ -357,50 +305,37 @@ export class LocalGitMirror implements GitMirrorApi {
     });
   }
 
-  private async revIfExists(dir: string, ref: string): Promise<string | null> {
-    try {
-      return await this.git(dir, ['rev-parse', '--verify', '--quiet', ref]);
-    } catch (err) {
-      if (err instanceof GitError && err.exitCode === 1) return null;
-      throw err;
-    }
+  private revIfExists(dir: string, ref: string): Promise<string | null> {
+    return this.gitOrNull(dir, ['rev-parse', '--verify', '--quiet', ref]);
   }
 
   bundle(repo: string, refs: string[]): Promise<Uint8Array> {
-    return this.serial(repo, async () => {
-      const dir = this.path(repo);
-      const file = join(dir, `tmp-${randomUUID()}.bundle`);
-      try {
-        await this.git(dir, ['bundle', 'create', '--quiet', file, ...refs]);
-        return new Uint8Array(await readFile(file));
-      } finally {
-        await rm(file, { force: true });
-      }
-    });
+    return this.serial(repo, () => this.createBundle(this.path(repo), refs));
+  }
+
+  private async createBundle(dir: string, refs: string[]): Promise<Uint8Array> {
+    const file = join(dir, `tmp-${randomUUID()}.bundle`);
+    try {
+      await this.git(dir, ['bundle', 'create', '--quiet', file, ...refs]);
+      return new Uint8Array(await readFile(file));
+    } finally {
+      await rm(file, { force: true });
+    }
   }
 
   shallowRepository(repo: string, refs: string[], extraCommits: string[] = []): Promise<ShallowResult> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
-      const full = async (reason: string): Promise<ShallowResult> => {
-        const file = join(dir, `tmp-${randomUUID()}.bundle`);
-        try {
-          await this.git(dir, ['bundle', 'create', '--quiet', file, ...refs]);
-          return { kind: 'full', bundle: new Uint8Array(await readFile(file)), reason };
-        } finally {
-          await rm(file, { force: true });
-        }
-      };
+      const full = async (reason: string): Promise<ShallowResult> => ({
+        kind: 'full',
+        bundle: await this.createBundle(dir, refs),
+        reason,
+      });
       const tips = await Promise.all(refs.map((r) => this.git(dir, ['rev-parse', '--verify', `${r}^{commit}`])));
       const known: string[] = [];
       for (const sha of extraCommits) if (await this.revIfExists(dir, `${sha}^{commit}`)) known.push(sha);
-      let root: string;
-      try {
-        root = await this.git(dir, ['merge-base', '--octopus', ...tips, ...known]);
-      } catch (err) {
-        if (err instanceof GitError && err.exitCode === 1) return full('no common commit of the refs');
-        throw err;
-      }
+      const root = await this.gitOrNull(dir, ['merge-base', '--octopus', ...tips, ...known]);
+      if (root === null) return full('no common commit of the refs');
       const depths = await Promise.all(
         refs.map(async (r) => ({
           ref: r,
@@ -466,17 +401,7 @@ export class LocalGitMirror implements GitMirrorApi {
     });
   }
 
-  commitFile(
-    repo: string,
-    c: {
-      branch: string;
-      baseRef: string;
-      path: string;
-      content: string;
-      message: string;
-      author: { name: string; email: string };
-    },
-  ): Promise<string> {
+  commitFile(repo: string, c: CommitFileInput): Promise<string> {
     return this.serial(repo, async () => {
       const dir = this.path(repo);
       const found = await this.revIfExists(dir, `refs/heads/${c.branch}`);
@@ -491,8 +416,7 @@ export class LocalGitMirror implements GitMirrorApi {
         const tree = await this.git(dir, ['write-tree'], env);
         const parentTree = await this.git(dir, ['rev-parse', `${parent}^{tree}`]);
         if (tree === parentTree && old) return old;
-        const who = authorEnv(c.author);
-        const commit = await this.git(dir, ['commit-tree', tree, '-p', parent, '-F', '-'], who, `${c.message}\n`);
+        const commit = await this.commitTree(dir, tree, [parent], c.message, c.author);
         await this.git(dir, ['update-ref', `refs/heads/${c.branch}`, commit, old || '0'.repeat(40)]);
         return commit;
       } finally {
@@ -505,14 +429,6 @@ export class LocalGitMirror implements GitMirrorApi {
     return this.serial(repo, async () => {
       const out = await this.git(this.path(repo), ['diff', '--name-only', `${baseRef}...refs/heads/${branch}`]);
       return out.split('\n').filter(Boolean);
-    });
-  }
-
-  remoteSha(r: MirrorRepo, branch: string): Promise<string | null> {
-    return this.serial(r.repo, async () => {
-      const dir = await this.ensure(r);
-      const out = await this.git(dir, ['ls-remote', 'origin', `refs/heads/${branch}`], await this.authEnv(r));
-      return out.split(/\s+/)[0] || null;
     });
   }
 

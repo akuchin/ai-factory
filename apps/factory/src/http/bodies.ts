@@ -2,7 +2,7 @@ import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { EPIC_ACTIONS } from '@ai-factory/shared';
 
-export const MAX_TEXT = 10_000;
+const MAX_TEXT = 10_000;
 
 export function badBody(reply: FastifyReply, error: z.ZodError): FastifyReply {
   const issues = error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');

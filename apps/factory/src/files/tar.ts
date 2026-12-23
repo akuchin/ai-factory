@@ -1,4 +1,4 @@
-import type { FileBundle } from './types';
+import type { FileBundle } from './bundle';
 
 const BLOCK = 512;
 const enc = new TextEncoder();

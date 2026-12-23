@@ -4,7 +4,7 @@ node_modules/
 dist/
 data/
 factory.yaml
-config/
+/config/
 mise.local.toml
 compose.override.yaml
 .DS_Store

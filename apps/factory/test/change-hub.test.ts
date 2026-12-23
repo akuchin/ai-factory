@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StreamMessage } from '@ai-factory/shared';
-import { ChangeHub, type ListenClient } from '../src/http/server';
+import { ChangeHub, type ListenClient } from '../src/events/change-hub';
 
 class Fake implements ListenClient {
   ended = 0;

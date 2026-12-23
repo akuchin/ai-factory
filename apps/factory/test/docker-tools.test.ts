@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseToolsEnv, toolsToml } from '../src/runner/docker';
+import { parseToolsEnv, toolsToml } from '../src/runner/docker-tools';
 import { lockFileText } from '../src/runner/tool-lock-file';
 import type { ToolLock, WorkspaceSpec } from '../src/runner/types';
 import { flagValues, scriptedDocker } from './helpers/fake-docker';

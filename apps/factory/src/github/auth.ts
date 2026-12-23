@@ -1,6 +1,6 @@
 import { createPrivateKey, type KeyObject, sign } from 'node:crypto';
 import { requireEnv } from '../env';
-import { fetchWithTimeout } from './fetch';
+import { fetchWithTimeout } from '../net/fetch';
 
 export type GitHubAuth =
   | { kind: 'token'; tokenEnv: string }

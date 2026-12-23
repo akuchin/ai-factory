@@ -25,7 +25,12 @@
   "overrides": [
     {
       "includes": ["apps/*/src/**", "packages/*/src/**"],
-      "linter": { "rules": { "style": { "noNonNullAssertion": "error" } } }
+      "linter": {
+        "rules": {
+          "style": { "noNonNullAssertion": "error" },
+          "suspicious": { "noImportCycles": { "level": "error", "options": { "ignoreTypes": false } } }
+        }
+      }
     },
     {
       "includes": ["**/test/**"],
@@ -54,6 +59,133 @@
               "level": "error",
               "options": {
                 "patterns": [
+                  {
+                    "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
+                    "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/factory/src/access/**",
+        "apps/factory/src/bootstrap/**",
+        "apps/factory/src/events/**",
+        "apps/factory/src/notifications/**",
+        "apps/factory/src/queries/**",
+        "apps/factory/src/settings/**",
+        "apps/factory/src/tracker/**",
+        "apps/factory/src/runner/**",
+        "apps/factory/src/translation/**",
+        "!apps/factory/src/*/simulated*.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/http/**", "**/temporal/**", "**/poller/**", "**/startup/**"],
+                    "message": "Only the entry points import http/, temporal/, poller/, and startup/."
+                  },
+                  {
+                    "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
+                    "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/factory/src/agent/**",
+        "apps/factory/src/azure/**",
+        "apps/factory/src/config/**",
+        "apps/factory/src/files/**",
+        "apps/factory/src/git/**",
+        "apps/factory/src/github/**",
+        "apps/factory/src/jira/**",
+        "apps/factory/src/net/**",
+        "apps/factory/src/pipeline/**",
+        "apps/factory/src/prompts/**",
+        "!apps/factory/src/*/simulated*.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/http/**",
+                      "**/temporal/**",
+                      "**/poller/**",
+                      "**/startup/**",
+                      "**/commands/**",
+                      "**/queries/**",
+                      "**/db/**"
+                    ],
+                    "message": "This folder is below the database and the entry points: it imports none of them."
+                  },
+                  {
+                    "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
+                    "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/factory/src/temporal/*.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/http/**", "**/poller/**", "**/startup/**"],
+                    "message": "temporal/ imports nothing from http/, poller/, and startup/."
+                  },
+                  {
+                    "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
+                    "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/factory/src/poller/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/http/**", "**/startup/**"],
+                    "message": "poller/ imports nothing from http/ and startup/."
+                  },
                   {
                     "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
                     "message": "Only simulation code, main.ts, and startup/ import simulation code."

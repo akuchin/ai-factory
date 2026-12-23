@@ -8,7 +8,7 @@ import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
-import { NONE_USER } from '../src/http/access';
+import { NONE_USER } from '../src/access/access';
 import { requestUser } from '../src/http/auth';
 import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';

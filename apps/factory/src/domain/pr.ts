@@ -44,7 +44,7 @@ export interface PrTarget {
   prNumber: number | null;
 }
 
-export interface PrRef {
+interface PrRef {
   prRepo?: string;
   prNumber?: number;
 }
@@ -52,4 +52,10 @@ export interface PrRef {
 export interface NewPrRound {
   reviews: (PrReviewInput['reviews'][number] & { url: string | null; submittedAt: Date | null } & PrRef)[];
   comments: (PrReviewInput['comments'][number] & { reviewId: number | null } & PrRef)[];
+}
+
+export function prTestCases(input: PrReviewInput): PrTestCase[] {
+  return [...input.reviews.map((r) => ({ ...r, path: null, line: null })), ...input.comments].flatMap((x) =>
+    x.kind === 'test' ? [{ id: x.id, path: x.path, line: x.line, remark: x.body, reason: x.reason ?? '' }] : [],
+  );
 }

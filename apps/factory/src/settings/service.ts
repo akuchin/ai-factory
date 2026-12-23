@@ -36,6 +36,12 @@ function historyName(date: Date): string {
     .replace(/[-:]/g, '')}.yaml`;
 }
 
+interface LoadedFile {
+  bytes: Buffer;
+  text: string;
+  hash: string;
+}
+
 interface Checked extends SettingsCheckDto {
   next: Config | null;
 }
@@ -63,24 +69,29 @@ export class SettingsService {
   }
 
   async readFile(): Promise<SettingsFileDto> {
-    const bytes = await readFile(this.path);
+    const { text, hash } = await this.load();
     return {
-      text: bytes.toString('utf8'),
-      hash: sha256(bytes),
+      text,
+      hash,
       readOnly: this.readOnly,
       restartNeeded: this.restartNeeded,
     };
   }
 
+  private async load(): Promise<LoadedFile> {
+    const bytes = await readFile(this.path);
+    return { bytes, text: bytes.toString('utf8'), hash: sha256(bytes) };
+  }
+
   async rememberFile(): Promise<void> {
-    this.checkedHash = sha256(await readFile(this.path));
+    this.checkedHash = (await this.load()).hash;
   }
 
   checkFile(): Promise<void> {
     return this.serial(async () => {
-      let bytes: Buffer;
+      let file: LoadedFile;
       try {
-        bytes = await readFile(this.path);
+        file = await this.load();
       } catch (err) {
         const message = errorMessage(err);
         if (message !== this.lastReadError) log('settings', `Cannot read the configuration file: ${message}`);
@@ -88,11 +99,10 @@ export class SettingsService {
         return;
       }
       this.lastReadError = null;
-      const hash = sha256(bytes);
-      if (hash === this.checkedHash) return;
+      if (file.hash === this.checkedHash) return;
       log('settings', `${this.path} changed on disk.`);
-      this.checkedHash = hash;
-      await this.applyNow(bytes.toString('utf8'));
+      this.checkedHash = file.hash;
+      await this.applyNow(file.text);
     });
   }
 
@@ -102,18 +112,17 @@ export class SettingsService {
   ): Promise<{ kind: 'conflict'; hash: string | null } | { kind: 'readOnly' } | SettingsSaveDto> {
     if (this.readOnly) return Promise.resolve({ kind: 'readOnly' });
     return this.serial(async () => {
-      let old: Buffer;
+      let old: LoadedFile;
       try {
-        old = await readFile(this.path);
+        old = await this.load();
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'conflict', hash: null };
         throw err;
       }
-      const current = sha256(old);
-      if (current !== hash) return { kind: 'conflict', hash: current };
+      if (old.hash !== hash) return { kind: 'conflict', hash: old.hash };
       const bytes = Buffer.from(text, 'utf8');
       const result = await this.applyNow(text, async () => {
-        await this.keepHistory(old);
+        await this.keepHistory(old.bytes);
         await this.writeAtomic(bytes);
       });
       this.checkedHash = sha256(bytes);
@@ -218,14 +227,14 @@ export class SettingsService {
 
   reload(): Promise<SettingsReloadDto> {
     return this.serial(async () => {
-      let bytes: Buffer;
+      let file: LoadedFile;
       try {
-        bytes = await readFile(this.path);
+        file = await this.load();
       } catch (err) {
         return this.refuse([{ key: '', message: `Cannot read the configuration file: ${errorMessage(err)}` }]);
       }
-      this.checkedHash = sha256(bytes);
-      return this.applyNow(bytes.toString('utf8'));
+      this.checkedHash = file.hash;
+      return this.applyNow(file.text);
     });
   }
 

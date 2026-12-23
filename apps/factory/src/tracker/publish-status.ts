@@ -1,10 +1,13 @@
+import type { Config } from '../config';
+import { requireRepo } from '../config/select';
+import type { Store } from '../db/store';
 import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import { errorMessage, log } from '../util';
-import { trackerStatusOf } from '../tracker/tracker';
-import { type Deps, repoOf, taskTracker, taskUrl } from './deps';
+import { type Tracker, trackerStatusOf, taskTracker } from './tracker';
+import { taskUrl } from '../task-repo';
 
 export async function publishStatus(
-  deps: Pick<Deps, 'config' | 'store' | 'tracker'>,
+  deps: { config: Config; store: Pick<Store, 'getTask' | 'setStatusLabel'>; tracker: Tracker },
   taskId: number,
   state: TaskState,
   error?: string,
@@ -16,7 +19,7 @@ export async function publishStatus(
   if (!tracker.write) return;
   const label = TASK_STATE_INFO[state].label;
   try {
-    const repo = repoOf(config, task.repo);
+    const repo = requireRepo(config, task.repo);
     if (task.statusLabel !== label || state === 'merged') {
       await tracker.setStatus(repo, task.issueKey, trackerStatusOf(state));
       await store.setStatusLabel(taskId, label);

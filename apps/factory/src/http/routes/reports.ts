@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { can } from '../access';
+import { can } from '../../access/access';
 import { requestUser } from '../auth';
 import { badBody } from '../bodies';
 import { ReportsQuery } from '../queries';

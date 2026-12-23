@@ -21,7 +21,7 @@ export interface NewRun {
   logPath: string;
 }
 
-export interface RunRow {
+interface RunRow {
   id: string;
   task_id: number;
   step: string;
@@ -49,7 +49,7 @@ export interface RunRow {
   finished_at: Date | null;
 }
 
-export function toRun(r: RunRow): RunDto {
+function toRun(r: RunRow): RunDto {
   return {
     id: r.id,
     taskId: r.task_id,

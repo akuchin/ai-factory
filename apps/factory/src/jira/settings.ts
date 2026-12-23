@@ -1,4 +1,4 @@
-export interface JiraStatuses {
+interface JiraStatuses {
   trigger: string;
   review: string;
   merged: string;

@@ -1,3 +1,4 @@
+import { findRepo } from '../config/select';
 import { ApplicationFailure } from '@temporalio/common';
 import { withPrefix } from '../domain/commit-message';
 import {
@@ -13,15 +14,16 @@ import {
   type TaskState,
 } from '@ai-factory/shared';
 import { SIMULATED_SHA } from '../domain/simulation';
-import { agentFor, permittedAgents, pipelineLayers } from '../config';
+import { agentFor } from '../config';
 import { agentTraits } from '../agent/types';
 import { branchOf, epicBranchFor } from '../domain/branches';
 import { originRef } from '../git/mirror';
-import { PIPELINE_PATH, tryBuildPipeline } from '../pipeline/load';
-import { grantedSecrets } from '../secrets';
+import { PIPELINE_PATH } from '../pipeline/load';
+import { buildRepoPipeline } from '../pipeline/repo-pipeline';
 import { errorMessage, log } from '../util';
-import { baseOf, commitsSpec, type Deps, repoOf, requireTask, taskSettings, taskSpecPath, taskUrl } from './deps';
-import { publishStatus } from './status';
+import { baseOf, type Deps, repoOf, requireTask, taskSettings, taskSpecPath } from './deps';
+import { commitsSpec, taskUrl } from '../task-repo';
+import { publishStatus } from '../tracker/publish-status';
 
 export async function recordState(
   deps: Deps,
@@ -44,23 +46,16 @@ async function buildPipeline({ config, store, codeHost, agents }: Deps, taskId: 
   const task = await requireTask(store, taskId);
   const repo = repoOf(config, task.repo);
   const reader = await codeHost.defaultBranchReader(repo);
-  const text = await reader.read(PIPELINE_PATH);
-  return tryBuildPipeline(text, {
-    layers: pipelineLayers(config, repo),
-    limits: repo.pipelineLimits,
-    agents: Object.keys(agents),
-    permittedAgents: permittedAgents(config, repo, Object.keys(agents)),
-    readFile: reader.read,
-    sha: shortSha(reader.sha),
-    source: text === null ? 'default' : `${PIPELINE_PATH}@${shortSha(reader.sha)}`,
-    grantedSecrets: grantedSecrets(config, repo),
-    mcpServers: repo.mcp ?? [],
+  return buildRepoPipeline(config, repo, Object.keys(agents), {
+    text: await reader.read(PIPELINE_PATH),
+    read: reader.read,
+    sha: reader.sha,
   });
 }
 
 export async function loadPipeline(deps: Deps, input: { taskId: number }): Promise<Built> {
   const task = await requireTask(deps.store, input.taskId);
-  if (!deps.config.repositories.some((r) => r.repo === task.repo)) {
+  if (!findRepo(deps.config, task.repo)) {
     return { ok: false, error: `The repository ${task.repo} is not in factory.yaml.` };
   }
   const built = await buildPipeline(deps, input.taskId);

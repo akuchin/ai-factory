@@ -1,6 +1,6 @@
 import type { RunnerPowerState } from '@ai-factory/shared';
 import type { Store } from '../db/store';
-import type { PowerProvider } from './power';
+import type { PowerProvider } from './power-provider';
 import type { LockToolsOptions, Runner, ToolLock } from './types';
 import { abortableSleep, errorMessage, log } from '../util';
 

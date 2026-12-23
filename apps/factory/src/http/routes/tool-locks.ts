@@ -1,31 +1,27 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { ConfigHolder } from '../config-holder';
-import type { StoredToolLock, ToolLockRepository } from '../db/tool-locks';
-import type { Runner } from '../runner/types';
-import { can, type User } from './access';
-import { toToolLockDto } from './dto';
-import { parseId } from './params';
-import { IdParams } from './queries';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { ConfigHolder } from '../../config-holder';
+import type { StoredToolLock, ToolLockRepository } from '../../db/tool-locks';
+import type { Runner } from '../../runner/types';
+import { requestUser } from '../auth';
+import { toToolLockDto } from '../dto';
+import { adminGuard } from '../guards';
+import { parseId } from '../params';
+import { IdParams } from '../queries';
 
 const isFloating = (l: StoredToolLock) => l.request !== l.version;
 const isCurrent = (l: StoredToolLock) => l.replacedAt === null;
 const UNIQUE_VIOLATION = '23505';
 
-export function registerToolLockRoutes(
+export function register(
   app: FastifyInstance,
   deps: {
     holder: ConfigHolder;
     toolLocks: Pick<ToolLockRepository, 'listToolLocks' | 'replaceToolLock'>;
     runner: Pick<Runner, 'lockTools'>;
-    requestUser: (req: FastifyRequest) => User;
   },
 ) {
-  const { holder, toolLocks, runner, requestUser } = deps;
-  const admin = (req: FastifyRequest, reply: FastifyReply): boolean => {
-    if (can(requestUser(req), 'admin', null, holder.current())) return true;
-    void reply.code(403).send({ error: 'Only an admin can re-lock the tools.' });
-    return false;
-  };
+  const { holder, toolLocks, runner } = deps;
+  const admin = adminGuard(holder, 'Only an admin can re-lock the tools.');
   const list = async () => (await toolLocks.listToolLocks()).map(toToolLockDto);
 
   async function relock(rows: StoredToolLock[], userName: string) {

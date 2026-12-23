@@ -10,7 +10,7 @@ import { agentNamesOf, type Config, parseConfigText, type RepoConfig } from '../
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import type { CodeHost } from '../github/code-host';
-import { checkRepository } from '../repo-checker';
+import { checkRepository } from '../repo-diagnosis';
 import { runnerMatches } from '../runner/labels';
 import type { Tracker } from '../tracker/tracker';
 import { errorMessage, httpStatus } from '../util';

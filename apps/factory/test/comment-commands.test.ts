@@ -16,7 +16,8 @@ function setup(commentAuthor: typeof author | null | undefined = author) {
     },
     resolveComment: async () => true,
   };
-  return { commands: createCommentCommands({ store: store as never }), removed };
+  const holder = { current: () => ({ translation: { languages: [] }, repositories: [] }) as never };
+  return { commands: createCommentCommands({ store: store as never, holder, translators: null }), removed };
 }
 
 const mine = { loginOn: true, isAuthor: (a: typeof author) => a.sub === 'a', canApprove: false };

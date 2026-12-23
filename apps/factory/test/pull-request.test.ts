@@ -640,10 +640,7 @@ describe('openPullRequest after a push of a person and in a PR round', () => {
     expect(git(e.origin, 'rev-parse', 'refs/heads/factory/1').trim()).toBe(e.branches[0]!.head);
   });
 
-  it('R10: takes "Update branch" of a person: no conflict, and the push keeps the merge', async () => {
-    const { github, calls } = recordingGitHub();
-    const e = await ready(github);
-    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+  const updateBranch = (e: Env): string => {
     const clone = `${e.origin}-update`;
     const who = ['-c', 'user.name=P', '-c', 'user.email=p@example.com'];
     execFileSync('git', ['clone', '-q', e.origin, clone]);
@@ -652,12 +649,46 @@ describe('openPullRequest after a push of a person and in a PR round', () => {
     execFileSync('git', ['-C', clone, 'checkout', '-q', 'factory/1']);
     execFileSync('git', ['-C', clone, ...who, 'merge', '-q', '--no-ff', '-m', 'Merge branch main', 'origin/main']);
     execFileSync('git', ['-C', clone, 'push', '-q', 'origin', 'factory/1']);
-    const merge = git(clone, 'rev-parse', 'HEAD').trim();
+    return git(clone, 'rev-parse', 'HEAD').trim();
+  };
+
+  it('R10: takes "Update branch" of a person: no conflict, and the push keeps the merge', async () => {
+    const { github, calls } = recordingGitHub();
+    const e = await ready(github);
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    const merge = updateBranch(e);
 
     const r = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
     expect(r.conflict).toBeUndefined();
     expect(calls.upsertPullRequest).toHaveLength(2);
     expect(git(e.origin, 'rev-parse', 'refs/heads/factory/1').trim()).toBe(merge);
+  });
+
+  it('gives the commit prefix of the task to the merge of a remote branch that moved before the push', async () => {
+    const e = await ready(recordingGitHub().github);
+    e.task.commitMessage = { pattern: '^(TECH)', prefix: 'TECH' };
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    const pushed = git(e.mirrorPath, 'rev-parse', 'factory/1').trim();
+    const local = git(
+      e.mirrorPath,
+      '-c',
+      'user.name=A',
+      '-c',
+      'user.email=a@example.com',
+      'commit-tree',
+      'factory/1^{tree}',
+      '-p',
+      pushed,
+      '-m',
+      'TECH Work of the agent',
+    ).trim();
+    git(e.mirrorPath, 'update-ref', 'refs/heads/factory/1', local);
+    const merge = updateBranch(e);
+
+    const r = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(r.conflict).toBeUndefined();
+    expect(git(e.origin, 'log', '-1', '--format=%P', 'factory/1').trim()).toBe(`${local} ${merge}`);
+    expect(git(e.origin, 'log', '-1', '--format=%s', 'factory/1').trim()).toBe('TECH Merge factory/1 into factory/1');
   });
 
   it('P2: pushes again with no check when the remote branch is at the last push', async () => {

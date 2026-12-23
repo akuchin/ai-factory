@@ -1,25 +1,14 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { ConfigHolder } from '../config-holder';
-import { settingsJsonSchema } from '../settings/json-schema';
-import type { SettingsService } from '../settings/service';
-import { can, type User } from './access';
-import { badBody, SettingsSaveBody, SettingsTextBody } from './bodies';
-import { SettingsNameParams } from './queries';
+import type { FastifyInstance } from 'fastify';
+import type { ConfigHolder } from '../../config-holder';
+import { settingsJsonSchema } from '../../settings/json-schema';
+import type { SettingsService } from '../../settings/service';
+import { adminGuard } from '../guards';
+import { badBody, SettingsSaveBody, SettingsTextBody } from '../bodies';
+import { SettingsNameParams } from '../queries';
 
-export function adminGuard(holder: ConfigHolder, requestUser: (req: FastifyRequest) => User, what = 'the settings') {
-  return (req: FastifyRequest, reply: FastifyReply): boolean => {
-    if (can(requestUser(req), 'admin', null, holder.current())) return true;
-    void reply.code(403).send({ error: `Only an admin can use ${what}.` });
-    return false;
-  };
-}
-
-export function registerSettingsRoutes(
-  app: FastifyInstance,
-  deps: { holder: ConfigHolder; settings: SettingsService; requestUser: (req: FastifyRequest) => User },
-) {
-  const { holder, settings, requestUser } = deps;
-  const admin = adminGuard(holder, requestUser);
+export function register(app: FastifyInstance, deps: { holder: ConfigHolder; settings: SettingsService }) {
+  const { holder, settings } = deps;
+  const admin = adminGuard(holder, 'Only an admin can use the settings.');
 
   app.get('/api/settings', async (req, reply) => {
     if (!admin(req, reply)) return reply;
@@ -34,10 +23,7 @@ export function registerSettingsRoutes(
   app.post('/api/settings/validate', async (req, reply) => {
     if (!admin(req, reply)) return reply;
     const parsed = SettingsTextBody.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
-      return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
-    }
+    if (!parsed.success) return badBody(reply, parsed.error);
     return settings.validate(parsed.data.text);
   });
 
@@ -50,10 +36,7 @@ export function registerSettingsRoutes(
   app.put('/api/settings', async (req, reply) => {
     if (!admin(req, reply)) return reply;
     const parsed = SettingsSaveBody.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
-      return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
-    }
+    if (!parsed.success) return badBody(reply, parsed.error);
     let result: Awaited<ReturnType<SettingsService['save']>>;
     try {
       result = await settings.save(parsed.data.text, parsed.data.hash);

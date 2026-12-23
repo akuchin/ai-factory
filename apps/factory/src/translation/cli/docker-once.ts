@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { type ProcessResult, runProcess } from '../../process';
 import { AbortError } from '../../util';
 
@@ -20,11 +19,6 @@ interface RunOnceResult {
 const STDERR_TAIL_LINES = 5;
 const STDERR_MAX_CHARS = 64_000;
 
-function removeContainer(name: string): void {
-  const rm = spawn('docker', ['rm', '-f', name], { stdio: 'ignore' });
-  rm.on('error', () => undefined);
-}
-
 export async function runOnce(args: string[], o: RunOnceOptions): Promise<RunOnceResult> {
   let r: ProcessResult;
   try {
@@ -33,7 +27,7 @@ export async function runOnce(args: string[], o: RunOnceOptions): Promise<RunOnc
       stdin: o.stdin,
       signal: o.signal,
       timeoutMs: o.maxSeconds * 1000,
-      onStop: () => removeContainer(o.containerName),
+      onStop: () => void runProcess('docker', ['rm', '-f', o.containerName]).catch(() => undefined),
       stderrLimit: STDERR_MAX_CHARS,
     });
   } catch (err) {

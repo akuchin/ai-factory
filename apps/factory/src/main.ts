@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { Client } from '@temporalio/client';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
-import { type Config, loadConfig } from './config';
-import { ConfigHolder, repositoryRows } from './config-holder';
+import { type Config, configFilePath, loadConfig } from './config';
+import { ConfigHolder } from './config-holder';
+import { repositoryRows, startListeners } from './startup/listeners';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
 import { makeRunLogStore, type RunLogStore } from './events/run-log-store';
@@ -22,15 +22,14 @@ import type { CodeHost } from './github/code-host';
 import { SimulatedPullRequestSource } from './github/simulated-pr';
 import { AgentRegistry } from './agent/registry';
 import { localCliTools } from './translation/cli/tools';
-import { liveTranslators } from './translation/select';
-import type { RepoTranslators } from './translation/select';
+import { liveTranslators, type RepoTranslators } from './translation/select';
 import { startHttpServer } from './http/server';
 import { SmtpMailSender } from './notifications/mail-sender';
 import { Notifier } from './notifications/notifier';
 import { RepositoryEditor } from './settings/repository-editor';
 import { SettingsService } from './settings/service';
 import { PromptService } from './prompts/service';
-import { Poller } from './poller';
+import { Poller } from './poller/poller';
 import { startReloadTimer } from './reload-timer';
 import { RepoChecker } from './repo-checker';
 import {
@@ -40,7 +39,6 @@ import {
   scheduleDetachedExpiry,
 } from './startup/cleanup';
 import { dockerEndpointProblems } from './startup/docker-endpoint';
-import { startListeners } from './startup/listeners';
 import type { RunnerPool } from './runner/pool';
 import { startRunners } from './startup/runners';
 import { prepareStore } from './startup/store';
@@ -176,7 +174,7 @@ async function main() {
   const checker = new RepoChecker({ holder, store, tracker, codeHost, agentNames: () => Object.keys(agents) });
   const settings = new SettingsService({
     holder,
-    path: resolve(process.env.FACTORY_CONFIG ?? 'factory.yaml'),
+    path: configFilePath(process.env),
     readOnly: process.env.FACTORY_CONFIG_READONLY === 'true',
   });
   await settings.rememberFile();

@@ -1,7 +1,7 @@
 import type { FollowedPr, Task } from '../domain/task';
 import type { AuthorsMode } from '../config';
 import type { NewPrRound } from '../domain/pr';
-import type { CodeHost } from './code-host';
+import type { CodeHost, PrReview, PullRequestEnd, ReviewThread } from './code-host';
 import {
   buildCiFailureContext,
   type CiCheckRun,
@@ -15,7 +15,8 @@ import {
   isFailedCheckRun,
   summarizeChecks,
 } from '../domain/ci-failures';
-import { type PrReview, type PullRequestEnd, type RepoSettings, type ReviewThread, trustedAuthor } from './github';
+import { trustedAuthor } from './github';
+import type { RepoSettings } from '../config/repo-settings';
 
 export interface PullRequestSource {
   watch(

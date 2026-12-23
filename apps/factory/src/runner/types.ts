@@ -1,6 +1,8 @@
 import type { Emit } from '@ai-factory/shared';
 
-export type FileBundle = Record<string, Uint8Array>;
+import type { FileBundle } from '../files/bundle';
+
+export type { FileBundle };
 
 export interface WorkspaceSpec {
   taskId: number;

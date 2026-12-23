@@ -1,7 +1,10 @@
-import type { AgentType } from '../config';
-import { ANTHROPIC_KEY_ENV, CLAUDE_TOKEN_ENV } from './claude-code';
-import { COPILOT_TOKEN_ENV } from './copilot-cli';
+import type { AgentType } from '../config/schema';
 import { type CredentialItem, type CredentialPair, credentialPairs } from './first-credential';
+
+export const CLAUDE_TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
+export const ANTHROPIC_KEY_ENV = 'ANTHROPIC_API_KEY';
+// why: Copilot CLI reads the token only from this variable.
+export const COPILOT_TOKEN_ENV = 'COPILOT_GITHUB_TOKEN';
 
 export const AGENT_CREDENTIAL_VARS: readonly string[] = [CLAUDE_TOKEN_ENV, ANTHROPIC_KEY_ENV, COPILOT_TOKEN_ENV];
 

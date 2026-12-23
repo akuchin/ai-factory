@@ -10,20 +10,21 @@ import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import { createReportQueries } from '../queries/reports';
 import { createRepositoryQueries } from '../queries/repositories';
+import { createSpecTranslationQueries } from '../queries/spec-translation';
 import type { Task } from '../domain/task';
-import { type Action, type User, NONE_USER, authMode, can } from './access';
+import { type Action, type User, NONE_USER, authMode, can } from '../access/access';
 import type { RepositoryEditor } from '../settings/repository-editor';
 import type { SettingsService } from '../settings/service';
 import { requestUser, setupAuth } from './auth';
-import { registerSettingsRepositoryRoutes } from './settings-repositories';
+import { register as registerSettingsRepositories } from './routes/settings-repositories';
 import { Redactor } from '../events/log';
 import { fileRunLogStore, type RunLogStore } from '../events/run-log-store';
 import type { Runner } from '../runner/types';
-import { registerSettingsRoutes } from './settings';
-import { registerToolLockRoutes } from './tool-locks';
-import { registerApiTokenRoutes } from './api-tokens';
-import { registerProfileRoutes } from './profile';
-import { type ChangeSource, ChangeHub } from './change-hub';
+import { register as registerSettings } from './routes/settings';
+import { register as registerToolLocks } from './routes/tool-locks';
+import { register as registerApiTokens } from './routes/api-tokens';
+import { register as registerProfile } from './routes/profile';
+import { type ChangeSource, ChangeHub } from '../events/change-hub';
 import { badBody } from './bodies';
 import { parseId } from './params';
 import { IdParams } from './queries';
@@ -42,8 +43,7 @@ import { register as registerTasks } from './routes/tasks';
 import type { RepoTranslators } from '../translation/select';
 import { errorMessage, log } from '../util';
 
-export { ChangeHub } from './change-hub';
-export type { ChangeHubOptions, ChangeSource, ListenClient } from './change-hub';
+export { ChangeHub } from '../events/change-hub';
 
 interface ServerDeps {
   holder: ConfigHolder;
@@ -115,20 +115,19 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   const ctx: RouteContext = {
     store,
-    commands: createTaskCommands({ store, temporal }),
-    comments: createCommentCommands({ store }),
+    commands: createTaskCommands({ store, temporal, holder }),
+    comments: createCommentCommands({ store, holder, translators }),
     queries: {
       reports: createReportQueries({ store, holder }),
       repositories: createRepositoryQueries({ store, holder, env: deps.env ?? process.env }),
+      specTranslation: createSpecTranslationQueries({ store, holder, translators }),
     },
     holder,
     runLogs: deps.runLogs ?? fileRunLogStore,
-    translators,
     oidc,
     changes: deps.changes,
     recheckRepositories: deps.recheckRepositories,
     withTask,
-    badBody,
     authorOf,
     approvalOf,
     sameUser,
@@ -142,35 +141,22 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
   registerReports(app, ctx);
   registerRunners(app, ctx);
 
-  if (tokenKey) registerApiTokenRoutes(app, { holder, tokens: store.apiTokens, key: tokenKey, badBody });
-
-  registerProfileRoutes(app, { holder, profiles: store.profiles, badBody });
-
-  registerSettingsRoutes(app, { holder, settings: deps.settings, requestUser });
-  if (deps.runner)
-    registerToolLockRoutes(app, { holder, toolLocks: store.toolLocks, runner: deps.runner, requestUser });
-  if (deps.editor) registerSettingsRepositoryRoutes(app, { holder, editor: deps.editor, requestUser });
-  if (deps.bootstrap) {
+  registerProfile(app, { holder, profiles: store.profiles });
+  registerSettings(app, { holder, settings: deps.settings });
+  if (tokenKey) registerApiTokens(app, { holder, tokens: store.apiTokens, key: tokenKey });
+  if (deps.runner) registerToolLocks(app, { holder, toolLocks: store.toolLocks, runner: deps.runner });
+  if (deps.editor) registerSettingsRepositories(app, { holder, editor: deps.editor });
+  if (deps.bootstrap)
     registerBootstrap(app, {
       holder,
       settings: deps.settings,
       bootstrap: deps.bootstrap,
-      requestUser,
       store,
       temporal,
       codeHost: deps.codeHost,
     });
-  }
-
   if (deps.codeHost)
-    registerEnvironmentCheck(app, {
-      holder,
-      store,
-      temporal,
-      codeHost: deps.codeHost,
-      requestUser,
-      bootstrap: deps.bootstrap,
-    });
+    registerEnvironmentCheck(app, { holder, store, temporal, codeHost: deps.codeHost, bootstrap: deps.bootstrap });
 
   if (existsSync(startConfig.dashboardDir)) {
     await app.register(fastifyStatic, { root: startConfig.dashboardDir, wildcard: false });

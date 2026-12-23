@@ -9,7 +9,7 @@ import { GitHubTokens } from '../src/github/auth';
 import { RepoTracker } from '../src/tracker/by-repo';
 import { SimulatedTracker } from '../src/tracker/simulated';
 import { trackerStatusOf } from '../src/tracker/tracker';
-import { publishStatus } from '../src/temporal/status';
+import { publishStatus } from '../src/tracker/publish-status';
 
 const repo = { repo: 'o/a', label: 'factory', authors: 'trusted', auth: { kind: 'token', tokenEnv: 'T' } } as never;
 

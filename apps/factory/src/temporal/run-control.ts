@@ -14,7 +14,7 @@ import type { Store } from '../db/store';
 import type { RunEventLog } from '../events/log';
 import { SecretError } from '../secrets';
 import { errorMessage } from '../util';
-import type { StepResult } from './deps';
+import type { StepResult } from './step-types';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 
 type AbortReason = 'stop' | 'shutdown' | 'time_limit' | 'cost_limit';

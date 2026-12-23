@@ -1,10 +1,11 @@
 import { BOOTSTRAP_BRANCH } from '../domain/branches';
-import type { CodeHost, CommitFile, GitAuthor } from '../github/code-host';
-import type { RepoSettings } from '../github/github';
+import type { CodeHost, CommitFile } from '../github/code-host';
+import type { GitAuthor } from '../domain/task';
+import type { RepoSettings } from '../config/repo-settings';
 import { readTemplate } from '../templates';
 import { readBootstrapFiles } from './templates';
 
-export const BOOTSTRAP_TITLE = 'Add .ai-factory/ for AI Factory';
+const BOOTSTRAP_TITLE = 'Add .ai-factory/ for AI Factory';
 const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
 
 export interface BootstrapPr {

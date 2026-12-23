@@ -1,27 +1,16 @@
 import { type Finding, issueLabel, shortSha, TASK_STATE_INFO, TRIAGE_KINDS, type TriageKind } from '@ai-factory/shared';
 import { BASELINE_STEP, SYNC_STEP } from '../agent/types';
 import { originRef } from '../git/mirror';
-import type { RepoSettings } from '../github/github';
+import type { RepoSettings } from '../config/repo-settings';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
 import type { PrTarget } from '../domain/pr';
 import { prTitle, type Task } from '../domain/task';
-import {
-  baseOf,
-  commitsSpec,
-  type Deps,
-  forTask,
-  leadIsMain,
-  leadRepoOf,
-  leadSettings,
-  repoOf,
-  requireTask,
-  taskSettings,
-  taskUrl,
-} from './deps';
+import { baseOf, type Deps, forTask, leadRepoOf, repoOf, requireTask } from './deps';
+import { commitsSpec, leadIsMain, leadSettings, taskUrl } from '../task-repo';
 import { UNKNOWN_AUTHOR } from './pr-review';
-import { publishStatus } from './status';
-import type { SyncRepo } from './sync';
+import { publishStatus } from '../tracker/publish-status';
+import { type SyncRepo, takeRemote } from './sync';
 
 async function approvedSpecLink(deps: Deps, task: Task) {
   const taskId = task.id;
@@ -61,30 +50,26 @@ async function preparePush(
 ): Promise<Prepared> {
   const { mirror, store } = deps;
   const taskId = task.id;
-  const defaultBranch = synced?.baseBranch ?? (await baseOf(mirror, settings, task)).baseBranch;
+  const base = synced
+    ? { baseBranch: synced.baseBranch, baseSha: synced.baseSha, defaultBranch: synced.baseBranch }
+    : await baseOf(mirror, settings, task);
+  const defaultBranch = base.baseBranch;
   const pushed = overwrite ? null : await store.pushedSha(taskId, key);
   const remote = overwrite ? null : await mirror.fetchBranch(settings, branch);
   const taken =
     pushed !== null && remote !== null && remote !== pushed
-      ? await mirror.takeRemoteMerges(settings.repo, {
-          branch,
-          remoteRef: originRef(branch),
-          pushed,
-          baseRef: originRef(defaultBranch),
-          message: `Merge ${branch} into ${branch}`,
-          author: taskSettings(deps, task).gitAuthor,
-        })
+      ? await takeRemote(deps, task, { settings, key, base }, branch)
       : null;
   const commits = await mirror.log(settings.repo, originRef(defaultBranch), branch);
-  const base = { settings, key, defaultBranch, commits };
-  if (overwrite) return { ...base, conflict: null };
+  const target = { settings, key, defaultBranch, commits };
+  if (overwrite) return { ...target, conflict: null };
   if (pushed !== null && remote !== null && taken && (taken.result === 'foreign' || taken.result === 'conflict')) {
     return {
-      ...base,
+      ...target,
       conflict: `${settings.repo}: ${branch} is at ${shortSha(remote)}, the last push of the factory is ${shortSha(pushed)}`,
     };
   }
-  return { ...base, lease: remote ?? '', conflict: null };
+  return { ...target, lease: remote ?? '', conflict: null };
 }
 
 async function pushAndUpsert(
@@ -106,13 +91,13 @@ async function pushAndUpsert(
 }
 
 export async function answerReviews(
-  allDeps: Deps,
+  deps: Deps,
   task: Task,
   pr: number,
   p: { prRound: number; draft: boolean; summaries: string[] },
   leadRepo?: RepoSettings,
 ): Promise<void> {
-  const { config, store, codeHost } = forTask(allDeps, task);
+  const { config, store, codeHost } = deps;
   const main = repoOf(config, task.repo);
   const lead = { repo: leadRepo ?? leadRepoOf(config, task), number: pr };
   const targets = new Map<string, { repo: RepoSettings; number: number }>([[prKey(lead), lead]]);
@@ -184,24 +169,34 @@ export async function answerReviews(
 
 const prKey = (t: { repo: RepoSettings; number: number }) => `${t.repo.repo}#${t.number}`;
 
+export async function prEnded(
+  { config, store, codeHost }: Deps,
+  task: Task & { prNumber: number },
+): Promise<'merged' | 'closed' | null> {
+  const end = await codeHost.pullRequestEnd(leadRepoOf(config, task), task.prNumber);
+  if (end.open) return null;
+  await store.setPrEnd(task.id, end);
+  return end.mergedAt ? 'merged' : 'closed';
+}
+
+export const hasPr = (task: Task): task is Task & { prNumber: number } => task.prNumber !== null;
+
 export async function answerPrRound(
   allDeps: Deps,
   input: { taskId: number; prRound: number },
 ): Promise<{ note: string; ended?: 'merged' | 'closed' }> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
-  const { config, store, codeHost } = deps;
-  if (!codeHost.write || task.prNumber === null) {
-    const why = task.prNumber === null ? 'no PR' : 'GitHub writes are off';
+  const { codeHost } = deps;
+  if (!codeHost.write || !hasPr(task)) {
+    const why = !hasPr(task) ? 'no PR' : 'GitHub writes are off';
     const note = `PR round ${input.prRound}: only replies, no change of the code. Simulated replies (${why}).`;
     log('pr', `task ${task.id}: ${note}`);
     await publishStatus(deps, input.taskId, 'pr_ready');
     return { note };
   }
-  const end = await codeHost.pullRequestEnd(leadRepoOf(config, task), task.prNumber);
-  if (!end.open) {
-    await store.setPrEnd(task.id, end);
-    const ended = end.mergedAt ? 'merged' : 'closed';
+  const ended = await prEnded(deps, task);
+  if (ended) {
     const note = `No replies: the PR #${task.prNumber} was ${ended} during PR round ${input.prRound}.`;
     log('pr', `task ${task.id}: ${note}`);
     return { note, ended };
@@ -214,12 +209,12 @@ export async function answerPrRound(
 }
 
 async function announcePullRequests(
-  allDeps: Deps,
+  deps: Deps,
   task: Task,
   all: { repo: string; url: string; created: boolean }[],
   draft: boolean,
 ): Promise<void> {
-  const { config, store, tracker } = forTask(allDeps, task);
+  const { config, store, tracker } = deps;
   if (task.kind === 'story') return;
   try {
     const repo = repoOf(config, task.repo);
@@ -241,6 +236,92 @@ async function announcePullRequests(
   } catch (err) {
     log('github', `task ${task.id}: cannot publish the PR status: ${errorMessage(err)}`);
   }
+}
+
+type TaskRun = Awaited<ReturnType<Deps['store']['listRuns']>>[number];
+
+const codeRuns = (runs: TaskRun[]): TaskRun[] =>
+  runs.filter((r) => r.role === 'code' && r.step !== SYNC_STEP && r.step !== BASELINE_STEP && r.state === 'succeeded');
+
+interface OpenedPr {
+  repo: string;
+  number: number;
+  url: string;
+  created: boolean;
+}
+
+async function prepareTargets(
+  deps: Deps,
+  task: Task,
+  branch: string,
+  overwrite: boolean,
+  synced: SyncRepo[],
+): Promise<Prepared[]> {
+  const repo = repoOf(deps.config, task.repo);
+  const withBranches = await deps.store.listTaskRepos(task.id);
+  const syncedOf = (name: string) => synced.find((r) => r.repo === name);
+  const targets: Prepared[] = [];
+  for (const w of repo.with) {
+    if (!withBranches.some((x) => x.repo === w.repo)) continue;
+    const settings = leadSettings(repo, w.repo);
+    targets.push(await preparePush(deps, task, settings, w.repo, branch, overwrite, syncedOf(w.repo)));
+  }
+  if (task.branch) targets.push(await preparePush(deps, task, repo, null, task.branch, overwrite, syncedOf(task.repo)));
+  return targets;
+}
+
+async function bodyFacts(deps: Deps, task: Task, runs: TaskRun[], draft: boolean) {
+  const { config, store } = deps;
+  return {
+    issue: task,
+    taskUrl: taskUrl(config, task.id),
+    draft,
+    codeSummaries: codeRuns(runs).map((r) => ({ round: r.round, prRound: r.prRound, summary: r.summary ?? '' })),
+    spec: await approvedSpecLink(deps, task),
+    answers: specAnswers(await store.listSpecVersions(task.id)),
+    instructions: (await store.listProblems(task.id)).flatMap((p) =>
+      p.action === 'continue' && p.instruction ? [p.instruction] : [],
+    ),
+    ...(task.kind === 'story' && task.epicId !== null
+      ? { story: { key: task.storyKey, epicUrl: taskUrl(config, task.epicId) } }
+      : {}),
+  };
+}
+
+async function openChanged(
+  deps: Deps,
+  task: Task,
+  branch: string,
+  targets: Prepared[],
+  runs: TaskRun[],
+  o: { draft: boolean; findings: Finding[] },
+): Promise<{ lead: OpenedPr | null; all: OpenedPr[] }> {
+  const changed = targets.filter((t) => t.commits.length);
+  const main = changed.find((t) => t.key === null) ?? null;
+  const leadTarget = main ?? changed[0];
+  if (!leadTarget) return { lead: null, all: [] };
+  const facts = await bodyFacts(deps, task, runs, o.draft);
+  const open = async (t: Prepared, extra: Partial<Parameters<typeof prBody>[0]>): Promise<OpenedPr> => {
+    const pr = await pushAndUpsert(deps, task.id, t, branch, {
+      title: prTitle(task),
+      draft: o.draft,
+      body: (commits) => prBody({ ...facts, findings: [], commits, ...extra }),
+    });
+    if (t.key !== null) await deps.store.setTaskRepoPr(task.id, t.key, pr.number, pr.url);
+    return { repo: t.key ?? task.repo, ...pr };
+  };
+  const partOf = issueLabel(task);
+  const others: OpenedPr[] = [];
+  for (const t of changed) {
+    if (t !== leadTarget) others.push(await open(t, { partOf, mainCloses: main !== null }));
+  }
+  const lead = await open(leadTarget, {
+    ...(main ? {} : { partOf, closes: partOf }),
+    findings: o.findings,
+    evidence: prEvidence(runs),
+    related: others.map(({ repo, number, url }) => ({ repo, number, url })),
+  });
+  return { lead, all: main ? [lead, ...others] : [...others, lead] };
 }
 
 export async function openPullRequest(
@@ -273,65 +354,16 @@ export async function openPullRequest(
     return { note };
   }
 
-  const repo = repoOf(config, task.repo);
-  if (prRound > 0 && task.prNumber !== null) {
-    const end = await codeHost.pullRequestEnd(leadRepoOf(config, task), task.prNumber);
-    if (!end.open) {
-      await store.setPrEnd(task.id, end);
-      const ended = end.mergedAt ? 'merged' : 'closed';
+  if (prRound > 0 && hasPr(task)) {
+    const ended = await prEnded(deps, task);
+    if (ended) {
       const note = `No push: the PR #${task.prNumber} was ${ended} during PR round ${prRound}.`;
       log('pr', `task ${task.id}: ${note}`);
       return { note, ended };
     }
   }
-  const runs = await store.listRuns(task.id);
-  const common = {
-    issue: task,
-    taskUrl: taskUrl(config, task.id),
-    draft: input.draft,
-    codeSummaries: runs
-      .filter((r) => r.role === 'code' && r.step !== SYNC_STEP && r.step !== BASELINE_STEP && r.state === 'succeeded')
-      .map((r) => ({ round: r.round, prRound: r.prRound, summary: r.summary ?? '' })),
-    spec: await approvedSpecLink(deps, task),
-    answers: specAnswers(await store.listSpecVersions(task.id)),
-    instructions: (await store.listProblems(task.id)).flatMap((p) =>
-      p.action === 'continue' && p.instruction ? [p.instruction] : [],
-    ),
-    ...(task.kind === 'story' && task.epicId !== null
-      ? { story: { key: task.storyKey, epicUrl: taskUrl(config, task.epicId) } }
-      : {}),
-  };
-  const overwrite = input.overwrite ?? false;
-  const withTargets: Prepared[] = [];
-  for (const w of repo.with) {
-    if (!withBranches.some((x) => x.repo === w.repo)) continue;
-    const settings = { repo: w.repo, auth: w.auth, label: repo.label, authors: repo.authors, branch: w.branch };
-    withTargets.push(
-      await preparePush(
-        deps,
-        task,
-        settings,
-        w.repo,
-        branch,
-        overwrite,
-        input.repos?.find((r) => r.repo === w.repo),
-      ),
-    );
-  }
-  const mainTarget = task.branch
-    ? await preparePush(
-        deps,
-        task,
-        repo,
-        null,
-        task.branch,
-        overwrite,
-        input.repos?.find((r) => r.repo === task.repo),
-      )
-    : null;
-  const conflicts = [...withTargets, ...(mainTarget ? [mainTarget] : [])].flatMap((t) =>
-    t.conflict ? [t.conflict] : [],
-  );
+  const targets = await prepareTargets(deps, task, branch, input.overwrite ?? false, input.repos ?? []);
+  const conflicts = targets.flatMap((t) => (t.conflict ? [t.conflict] : []));
   if (conflicts.length) {
     const conflict =
       `The task branch has commits that the factory did not push (${conflicts.join('; ')}). ` +
@@ -340,64 +372,22 @@ export async function openPullRequest(
     return { note: conflict, conflict };
   }
 
-  const evidence = prEvidence(runs);
-  const mainChanged = mainTarget !== null && task.branch !== null && mainTarget.commits.length > 0;
-  const withChanged = withTargets.filter((t) => t.commits.length && t.key !== null);
-  const leadWith = mainChanged ? null : (withChanged[0] ?? null);
-  const opened: { repo: string; number: number; url: string; created: boolean }[] = [];
-  const openWith = async (t: Prepared, extra: Partial<Parameters<typeof prBody>[0]>) => {
-    const pr = await pushAndUpsert(deps, task.id, t, branch, {
-      title: prTitle(task),
-      draft: input.draft,
-      body: (commits) => prBody({ ...common, partOf: issueLabel(task), findings: [], commits, ...extra }),
-    });
-    await store.setTaskRepoPr(task.id, t.key ?? '', pr.number, pr.url);
-    return { repo: t.key ?? '', ...pr };
-  };
-  for (const t of withChanged) {
-    if (t === leadWith) continue;
-    opened.push(await openWith(t, { mainCloses: mainChanged }));
-  }
-  const related = opened.map((o) => ({ repo: o.repo, number: o.number, url: o.url }));
-  let main: { number: number; url: string; created: boolean } | null = null;
-  let lead: { repo: string; number: number; url: string; created: boolean } | undefined;
-  if (mainChanged && mainTarget && task.branch) {
-    main = await pushAndUpsert(deps, task.id, mainTarget, task.branch, {
-      title: prTitle(task),
-      draft: input.draft,
-      body: (commits) => prBody({ ...common, findings: input.findings, commits, evidence, related }),
-    });
-    lead = { repo: task.repo, ...main };
-  } else if (leadWith) {
-    lead = await openWith(leadWith, {
-      closes: issueLabel(task),
-      findings: input.findings,
-      evidence,
-      related,
-    });
-    opened.push(lead);
-  }
+  const runs = await store.listRuns(task.id);
+  const { lead, all } = await openChanged(deps, task, branch, targets, runs, input);
   if (!lead) {
     const note = 'No PR: the task branches have no new commits.';
     log('pr', `task ${task.id}: ${note}`);
     await publishStatus(deps, input.taskId, 'pr_ready');
     return { note };
   }
-  const leadRepo = leadSettings(repo, lead.repo === task.repo ? null : lead.repo);
-  await store.setTaskPr(task.id, lead.number, lead.url, lead.repo === task.repo ? null : lead.repo);
-  const all = [...(main ? [{ repo: task.repo, ...main }] : []), ...opened];
+  const prRepo = lead.repo === task.repo ? null : lead.repo;
+  await store.setTaskPr(task.id, lead.number, lead.url, prRepo);
   await announcePullRequests(deps, task, all, input.draft);
   if (prRound > 0) {
-    const summaries = runs
-      .filter(
-        (r) =>
-          r.role === 'code' &&
-          r.step !== SYNC_STEP &&
-          r.step !== BASELINE_STEP &&
-          r.state === 'succeeded' &&
-          r.prRound === prRound,
-      )
+    const summaries = codeRuns(runs)
+      .filter((r) => r.prRound === prRound)
       .map((r) => r.summary ?? '');
+    const leadRepo = leadSettings(repoOf(config, task.repo), prRepo);
     await answerReviews(deps, task, lead.number, { prRound, draft: input.draft, summaries }, leadRepo);
   }
   const prs = all.map((x) => `${x.repo}#${x.number}`).join(', ');

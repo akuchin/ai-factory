@@ -10,7 +10,7 @@ import {
 } from '@ai-factory/shared';
 import { z } from 'zod';
 import type { TriageResult } from '../domain/pr';
-import type { FileBundle } from '../runner/types';
+import type { FileBundle } from '../files/bundle';
 import type { DeclaredResult } from './outcome';
 import type { AgentResult, AgentRole, RepositoryInput } from './types';
 
@@ -36,35 +36,20 @@ export const FindingsFile = z.array(
   }),
 );
 
-const TriageKindField = z.enum(TRIAGE_KINDS).catch('code');
-export const TriageFile = z.object({
-  reviews: z
-    .array(
-      z.object({
-        id: z.number().int(),
-        kind: TriageKindField,
-        reason: z.string().default(''),
-        reply: z
-          .string()
-          .nullish()
-          .transform((r) => r?.trim() || null),
-      }),
-    )
-    .default([]),
-  threads: z
-    .array(
-      z.object({
-        id: z.number().int(),
-        kind: TriageKindField,
-        reason: z.string().default(''),
-        reply: z
-          .string()
-          .nullish()
-          .transform((r) => r?.trim() || null),
-      }),
-    )
-    .default([]),
-});
+const TriageItems = z
+  .array(
+    z.object({
+      id: z.number().int(),
+      kind: z.enum(TRIAGE_KINDS).catch('code'),
+      reason: z.string().default(''),
+      reply: z
+        .string()
+        .nullish()
+        .transform((r) => r?.trim() || null),
+    }),
+  )
+  .default([]);
+export const TriageFile = z.object({ reviews: TriageItems, threads: TriageItems });
 
 const PlanFile = z.object({
   stories: z.array(
@@ -80,6 +65,16 @@ const PlanFile = z.object({
   ),
 });
 
+function parseFile<S extends z.ZodType>(schema: S, raw: Uint8Array | undefined) {
+  let json: unknown = null;
+  try {
+    if (raw) json = JSON.parse(dec.decode(raw));
+  } catch {
+    json = null;
+  }
+  return schema.safeParse(json);
+}
+
 const wrongRepos = (names: string[], withPaths: string[]) => names.filter((n) => !withPaths.includes(n));
 
 const unknownReposText = (names: string[], withPaths: string[]) =>
@@ -90,7 +85,7 @@ export function parseRepos(
   withPaths: string[],
 ): { ok: true; repos: string[] | null } | { ok: false; error: string } {
   if (!raw) return { ok: true, repos: null };
-  const parsed = z.array(z.string()).safeParse(safeJson(dec.decode(raw)));
+  const parsed = parseFile(z.array(z.string()), raw);
   if (!parsed.success)
     return { ok: false, error: 'out/repos.json is not correct: use a JSON array of "path" strings.' };
   const wrong = wrongRepos(parsed.data, withPaths);
@@ -128,7 +123,7 @@ export function parsePlan(
   withPaths: string[] | null = null,
 ): { ok: true; plan: z.infer<typeof PlanFile> } | { ok: false; error: string } {
   if (!raw) return { ok: false, error: 'The agent did not write out/plan.json.' };
-  const parsed = PlanFile.safeParse(safeJson(dec.decode(raw)));
+  const parsed = parseFile(PlanFile, raw);
   if (!parsed.success) return { ok: false, error: `out/plan.json is not correct: ${z.prettifyError(parsed.error)}` };
   const problems = planProblems(parsed.data, maxStories);
   if (problems.length) return { ok: false, error: `out/plan.json is not correct: ${problems.join(' ')}` };
@@ -195,9 +190,8 @@ export const ROLE_CONTRACTS: Record<AgentRole, RoleContract> = {
   triage: {
     outputs: ['result.json', 'triage.json', 'repos.json'],
     read(out) {
-      const raw = out['out/triage.json'];
-      const parsed = raw ? TriageFile.safeParse(safeJson(dec.decode(raw))) : null;
-      return parsed?.success
+      const parsed = parseFile(TriageFile, out['out/triage.json']);
+      return parsed.success
         ? { ok: true, triage: parsed.data }
         : { ok: false, error: 'The agent did not write a correct out/triage.json.' };
     },
@@ -221,25 +215,23 @@ export const SCRIPT_OUTPUTS = ['branch.bundle', 'check.json'];
 export function readDeclared(out: FileBundle, emit: Emit): DeclaredResult | null {
   const raw = out['out/result.json'];
   if (!raw) return null;
-  const parsed = ResultFile.safeParse(safeJson(dec.decode(raw)));
+  const parsed = parseFile(ResultFile, raw);
   if (parsed.success) return parsed.data;
   emit('factory', { type: 'log', level: 'warn', text: 'out/result.json is not correct. The factory ignores it.' });
   return null;
 }
 
 function readFindings(out: FileBundle, role: StepRole, emit: Emit): Finding[] | null {
-  const raw = out['out/findings.json'];
-  const parsed = raw ? FindingsFile.safeParse(safeJson(dec.decode(raw))) : null;
-  if (!parsed?.success) return null;
+  const parsed = parseFile(FindingsFile, out['out/findings.json']);
+  if (!parsed.success) return null;
   const findings = parsed.data.map((f) => ({ ...f, source: role }));
   for (const f of findings) emit('agent', { type: 'finding', finding: f });
   return findings;
 }
 
 export function readReplies(out: FileBundle, emit: Emit): { id: number; reply: string }[] | undefined {
-  const raw = out['out/replies.json'];
-  const parsed = raw ? RepliesFile.safeParse(safeJson(dec.decode(raw))) : null;
-  if (parsed?.success) return parsed.data;
+  const parsed = parseFile(RepliesFile, out['out/replies.json']);
+  if (parsed.success) return parsed.data;
   emit('factory', {
     type: 'log',
     level: 'warn',
@@ -258,12 +250,4 @@ export function collectBundles(out: FileBundle, repo: RepositoryInput) {
   const branchHasCommits =
     !!branchBundle || !!repo.branchTip || Object.keys(withBundles).length > 0 || repo.with.some((w) => w.branchTip);
   return { branchBundle, withBundles, branchHasCommits };
-}
-
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 }

@@ -1,7 +1,7 @@
 import type { Config } from '../../config';
 import { DockerRunner, type InstalledTools } from '../../runner/docker';
 import { TOOLS_DIR } from '../../runner/types';
-import { lockedToolsSpec, type ToolLockStore } from '../../temporal/tool-locks';
+import { lockedToolsSpec, type ToolLockStore } from '../../runner/locked-tools';
 
 export interface CliTools {
   install(runId: string, image: string, tools: Record<string, string>): Promise<InstalledTools>;

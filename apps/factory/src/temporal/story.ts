@@ -2,7 +2,8 @@ import type { IssueSnapshot } from '../domain/issue';
 import type { RepoConfig } from '../config';
 import { epicBranchFor } from '../domain/branches';
 import { githubIssueNumber, type Task } from '../domain/task';
-import { type Deps, taskUrl } from './deps';
+import type { Deps } from './deps';
+import { taskUrl } from '../task-repo';
 
 export async function taskIssue(deps: Deps, repo: RepoConfig, task: Task): Promise<IssueSnapshot> {
   const epic = await deps.tracker.issueSnapshot(repo, task.issueKey);

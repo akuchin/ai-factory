@@ -1,6 +1,6 @@
 import { type Finding, resolvePipeline } from '@ai-factory/shared';
 import { agentTraits } from '../agent/types';
-import { runCheckOnly } from './agent-step';
+import { runCheckOnly } from './check-step';
 import { baseOf, type Deps, forTask, repoOf, requireTask } from './deps';
 
 const TAIL_LINES = 50;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { RepoSettings } from '../src/github/github';
+import type { RepoSettings } from '../src/config/repo-settings';
 import { JiraClient } from '../src/jira/client';
 import type { JiraSettings } from '../src/jira/settings';
 import { JiraTracker } from '../src/jira/tracker';

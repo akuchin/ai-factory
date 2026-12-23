@@ -1,34 +1,27 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
-import type { ConfigHolder } from '../config-holder';
-import { EditorError, type RepositoryEditor } from '../settings/repository-editor';
-import type { User } from './access';
+import type { ConfigHolder } from '../../config-holder';
+import { EditorError, type RepositoryEditor } from '../../settings/repository-editor';
 import {
   badBody,
   RepositoryExportBody,
   RepositoryImportBody,
   RepositoryItemBody,
   RepositoryPreviewBody,
-} from './bodies';
-import { AppQuery } from './queries';
-import { adminGuard } from './settings';
+} from '../bodies';
+import { AppQuery } from '../queries';
+import { adminGuard } from '../guards';
 
-export function registerSettingsRepositoryRoutes(
-  app: FastifyInstance,
-  deps: { holder: ConfigHolder; editor: RepositoryEditor; requestUser: (req: FastifyRequest) => User },
-) {
-  const { holder, editor, requestUser } = deps;
-  const admin = adminGuard(holder, requestUser, 'the repository settings');
+export function register(app: FastifyInstance, deps: { holder: ConfigHolder; editor: RepositoryEditor }) {
+  const { holder, editor } = deps;
+  const admin = adminGuard(holder, 'Only an admin can use the repository settings.');
   const base = '/api/settings/repositories';
 
   function post<S extends z.ZodType>(path: string, schema: S, run: (body: z.infer<S>) => Promise<unknown>) {
     app.post(`${base}/${path}`, async (req, reply) => {
       if (!admin(req, reply)) return reply;
       const parsed = schema.safeParse(req.body ?? {});
-      if (!parsed.success) {
-        const issues = parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ');
-        return reply.code(400).send({ error: `Wrong request body: ${issues}.` });
-      }
+      if (!parsed.success) return badBody(reply, parsed.error);
       try {
         return await run(parsed.data);
       } catch (err) {

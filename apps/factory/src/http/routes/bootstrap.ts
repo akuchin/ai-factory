@@ -1,5 +1,6 @@
 import { type Client, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { findRepo } from '../../config/select';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { parseDocument } from 'yaml';
 import { z } from 'zod';
 import { badBody } from '../bodies';
@@ -14,7 +15,7 @@ import { PIPELINE_PATH } from '../../pipeline/load';
 import { startedOnboarding } from '../../temporal/onboarding';
 import { onboardingWorkflow } from '../../temporal/workflows';
 import { errorMessage, log } from '../../util';
-import { can, type User } from '../access';
+import { adminGuard } from '../guards';
 
 const Body = z
   .object({ item: z.unknown().optional(), mode: z.enum(['template', 'agent']).default('template') })
@@ -46,25 +47,20 @@ export function register(
     holder: ConfigHolder;
     settings: SettingsService;
     bootstrap: RepositoryBootstrap;
-    requestUser: (req: FastifyRequest) => User;
     store: Store;
     temporal: Client;
     codeHost?: CodeHost;
   },
 ): void {
-  const { holder, settings, bootstrap, requestUser, store, temporal, codeHost } = deps;
+  const { holder, settings, bootstrap, store, temporal, codeHost } = deps;
   const onboardingRuns = async (repo: string) => (await store.getOnboarding(repo))?.report.state === 'running';
   const url = '/api/repositories/:owner/:name/bootstrap';
-  const admin = (req: FastifyRequest, reply: FastifyReply) => {
-    if (can(requestUser(req), 'admin', null, holder.current())) return true;
-    void reply.code(403).send({ error: 'Only an admin can use the bootstrap.' });
-    return false;
-  };
+  const admin = adminGuard(holder, 'Only an admin can use the bootstrap.');
 
   const resolve = async (name: string, item: unknown): Promise<Resolved> => {
     if (item === undefined) {
       const config = holder.current();
-      const repo = config.repositories.find((r) => r.repo === name);
+      const repo = findRepo(config, name);
       return repo ? { ok: true, repo, config } : { ok: false, code: 404, error: 'Repository not found.' };
     }
     if ((item as { repo?: unknown } | null)?.repo !== name) {
@@ -76,7 +72,7 @@ export function register(
       const errors = parsed.errors.map((e) => (e.key ? `${e.key}: ${e.message}` : e.message));
       return { ok: false, code: 400, error: errors.join('; ') };
     }
-    const repo = parsed.config.repositories.find((r) => r.repo === name);
+    const repo = findRepo(parsed.config, name);
     if (!repo) return { ok: false, code: 400, error: `The item must have repo: ${name}.` };
     return { ok: true, repo, config: parsed.config };
   };

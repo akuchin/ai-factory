@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authMode, can, NONE_USER, rolesFrom, type User } from '../src/http/access';
+import { authMode, can, NONE_USER, rolesFrom, type User } from '../src/access/access';
 
 describe('rolesFrom', () => {
   it('reads a top-level claim', () => {
