@@ -1,5 +1,6 @@
 import { ApplicationFailure, proxyActivities } from '@temporalio/workflow';
 import type { Activities } from '../activities';
+import { errorText } from '../error-text';
 import { HEARTBEAT_TIMEOUT } from '../heartbeat';
 
 export interface EnvironmentCheckWorkflowInput {
@@ -22,7 +23,7 @@ export async function environmentCheckWorkflow(input: EnvironmentCheckWorkflowIn
   try {
     await runEnvironmentCheck(input);
   } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
+    const error = errorText(err);
     await failEnvironmentCheck({ repo: input.repo, error });
     throw ApplicationFailure.nonRetryable(error);
   }
