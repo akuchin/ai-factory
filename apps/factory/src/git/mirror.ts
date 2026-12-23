@@ -352,6 +352,9 @@ export class LocalGitMirror implements GitMirrorApi {
             '-c',
             'fetch.unpackLimit=1',
             'fetch',
+            // why: The background maintenance of git repacks the repository and rewrites its shallow file.
+            // The next fetch then stops, or the tar gets a half of the change.
+            '--no-auto-maintenance',
             '--quiet',
             '--no-tags',
             '--depth',

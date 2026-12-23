@@ -146,6 +146,20 @@ describe('shallowRepository', () => {
     expect(fork).not.toBe(r.root);
   });
 
+  it('starts no background maintenance, which changes the repository during the next fetch or the tar', async () => {
+    w.commits(5, 'a');
+    w.push('main', MAIN);
+    w.commit('t');
+    w.push('main', BRANCH);
+    const trace = join(w.data, 'trace');
+    const mirror = new LocalGitMirror(w.data, { ...process.env, GIT_TRACE: trace });
+    const r = await mirror.shallowRepository(REPO, [MAIN, BRANCH]);
+    expect(r.kind).toBe('shallow');
+    const commands = readFileSync(trace, 'utf8');
+    expect(commands).toContain('--depth');
+    expect(commands).not.toContain('git maintenance run');
+  });
+
   it('goes down to an older spec base and ignores a spec base that is not in the mirror', async () => {
     const early = w.commits(4, 'a');
     w.commits(4, 'b');
