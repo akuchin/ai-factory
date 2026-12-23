@@ -7,7 +7,6 @@ import {
   CANCELLABLE_STATES,
   issueLabel,
   LEGACY_PIPELINE,
-  NEEDS_PERSON_STATES,
   ERROR_SHOWN_STATES,
   RETRYABLE_STATES,
   scriptRef,
@@ -35,6 +34,7 @@ import EpicPanel from '../components/EpicPanel.vue';
 import RunList from '../components/RunList.vue';
 import TaskTimeline from '../components/TaskTimeline.vue';
 import { readStored, writeStored } from '../storage';
+import { hasPersonWait } from '../timeline';
 
 const props = defineProps<{ id: number }>();
 
@@ -42,10 +42,7 @@ const route = useRoute();
 const router = useRouter();
 const task = ref<TaskDetailDto | null>(null);
 const showTimeline = computed(
-  () =>
-    !!task.value &&
-    !task.value.epic &&
-    (task.value.runs.length > 1 || task.value.history.some((e) => NEEDS_PERSON_STATES.includes(e.state))),
+  () => !!task.value && !task.value.epic && (task.value.runs.length > 1 || hasPersonWait(task.value.history)),
 );
 const TIMELINE_KEY = 'task.timeline';
 const timelineOpen = ref(readStored(TIMELINE_KEY) === 'open');

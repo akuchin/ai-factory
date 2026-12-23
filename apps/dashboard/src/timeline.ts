@@ -22,15 +22,14 @@ export interface TimelineRow {
   end: { state: TaskState; at: number } | null;
 }
 
-function stateKind(state: TaskState, epic: boolean): SpanKind {
-  if (NEEDS_PERSON_STATES.includes(state)) return 'person';
+function stateKind(state: TaskState): SpanKind {
+  if (state === 'pr_ready' || NEEDS_PERSON_STATES.includes(state)) return 'person';
   if (state === 'queued') return 'queued';
   if (state === 'stories_running') return 'stories';
-  if (state === 'pr_ready' && epic) return 'person';
   return 'work';
 }
 
-export function stateRow(key: string, history: StateLogEntryDto[], epic: boolean, now: number): TimelineRow {
+export function stateRow(key: string, history: StateLogEntryDto[], now: number): TimelineRow {
   const first = history.findIndex((e) => e.state !== 'queued');
   const entries = first < 0 ? [] : history.slice(first);
   const spans: Span[] = [];
@@ -43,7 +42,7 @@ export function stateRow(key: string, history: StateLogEntryDto[], epic: boolean
     }
     const next = entries[i + 1];
     spans.push({
-      kind: stateKind(e.state, epic),
+      kind: stateKind(e.state),
       title: TASK_STATE_INFO[e.state].title,
       from: at,
       to: next ? Date.parse(next.at) : now,
@@ -51,6 +50,8 @@ export function stateRow(key: string, history: StateLogEntryDto[], epic: boolean
   });
   return { key, spans, end };
 }
+
+export const hasPersonWait = (history: StateLogEntryDto[]) => history.some((e) => stateKind(e.state) === 'person');
 
 const ROLE_ORDER: StepRole[] = ['plan', 'spec', 'code', 'review', 'qa', 'triage'];
 const FAILED_RUNS: readonly RunDto['state'][] = ['failed', 'interrupted', 'cancelled'];

@@ -11,9 +11,9 @@ const props = defineProps<{ epic: EpicDto; history: StateLogEntryDto[] }>();
 const now = useNow(30_000);
 
 const rows = computed<ChartRow[]>(() => [
-  { row: stateRow('epic', props.history, true, now.value), label: 'Epic' },
+  { row: stateRow('epic', props.history, now.value), label: 'Epic' },
   ...[...props.epic.stories, ...props.epic.fixStories].map((s) => ({
-    row: stateRow(s.key, s.history, false, now.value),
+    row: stateRow(s.key, s.history, now.value),
     label: s.key,
     mono: true,
     hint: s.title,

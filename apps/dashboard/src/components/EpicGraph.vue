@@ -41,7 +41,7 @@ const TONE: Record<CardTone, { icon: string; iconClass: string; card: string }> 
 const tone = (s: EpicStoryDto) => TONE[cardTone(s)];
 
 const spent = (s: EpicStoryDto) => {
-  const ms = activeMs(stateRow(s.key, s.history, false, now.value));
+  const ms = activeMs(stateRow(s.key, s.history, now.value));
   return ms === null ? null : duration(ms);
 };
 

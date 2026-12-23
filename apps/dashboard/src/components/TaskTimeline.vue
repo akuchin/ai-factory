@@ -11,7 +11,7 @@ const props = defineProps<{ task: Pick<TaskDetailDto, 'history' | 'runs'> }>();
 const now = useNow(30_000);
 
 const rows = computed<ChartRow[]>(() => [
-  { row: stateRow('task', props.task.history, false, now.value), label: 'Task' },
+  { row: stateRow('task', props.task.history, now.value), label: 'Task' },
   ...runRows(props.task.runs, now.value).map((row) => {
     const runs = props.task.runs.filter((r) => r.role === row.key);
     const usd = runs.reduce((n, r) => n + r.usage.costUsd, 0);

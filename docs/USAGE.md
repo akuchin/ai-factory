@@ -37,9 +37,9 @@ Add the label `factory` to the issue. The plan agent decides: one story gives a 
 The epic page shows the progress, the cost, and two tabs:
 
 - **Plan**: a graph of story cards. A card shows the state, the cost, and the time of the story. A story that did not start shows why it waits: `after <keys>` (dependencies), `area busy: <areas> (<key>)` (a running story has a common area), or `story limit: <n> running`. Hover on a card to see its dependencies.
-- **Timeline**: a row for the epic and a row for each story. A green bar is the work of an agent, a striped bar is a wait for a person, and a gray bar is the queue. A long period with no work is a short striped column with its length.
+- **Timeline**: a row for the epic and a row for each story. A green bar is the work of an agent, a striped bar is a wait for a person, which includes an open PR that is ready for review, and a gray bar is the queue. A long period with no work is a short striped column with its length.
 
-The task page of a task with more than one run, or with a wait for a person, has a **Timeline** section: the state log and a row for each role with a bar for each run.
+The task page of a task with more than one run, or with a wait for a person (this includes the wait for the PR review), has a **Timeline** section: the state log and a row for each role with a bar for each run.
 
 On the board, "Needs you" shows each story that waits for you as a separate card. The table groups the stories under their epic. Click the chevron to hide or show them.
 
