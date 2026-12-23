@@ -2,7 +2,7 @@ import type { TaskState } from './states';
 
 export type StepRole = 'spec' | 'code' | 'review' | 'qa' | 'triage' | 'plan';
 
-export const writesSpec = (role: StepRole) => role === 'spec' || role === 'plan';
+export const writesSpec = (role: StepRole | 'onboarding') => role === 'spec' || role === 'plan';
 
 export const MODEL_TIERS = ['x-strong', 'strong', 'base', 'light'] as const;
 export type ModelTier = (typeof MODEL_TIERS)[number];

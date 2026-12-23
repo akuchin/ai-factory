@@ -1,4 +1,5 @@
-import type { RunOutcome, StepRole } from '@ai-factory/shared';
+import type { RunOutcome } from '@ai-factory/shared';
+import type { AgentRole } from './types';
 import { MAX_SUMMARY } from './text';
 
 export interface DeclaredResult {
@@ -8,7 +9,7 @@ export interface DeclaredResult {
 }
 
 export interface OutcomeInput {
-  role: StepRole;
+  role: AgentRole;
   declared: DeclaredResult | null;
   lastAnswer: string;
   branchHasCommits: boolean;

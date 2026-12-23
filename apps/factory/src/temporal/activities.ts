@@ -4,6 +4,13 @@ import { syncTaskBranch } from './sync';
 import { runBaselineCheck } from './baseline-check';
 import { type EnvironmentCheckBranch, failEnvironmentCheck, runEnvironmentCheck } from './environment-check';
 import { Context } from '@temporalio/activity';
+import {
+  commitOnboardingFiles,
+  failOnboarding,
+  openOnboardingPullRequest,
+  runOnboardingAgent,
+  runOnboardingSmoke,
+} from './onboarding';
 import { withHeartbeat } from './with-heartbeat';
 import { translateSpec } from './translate';
 import { hasNoPrChecks, savePrRoundSync, setPrChecksMark, startCiRound, startPrRound } from './pr-review';
@@ -95,6 +102,23 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
         });
       });
     },
+    runOnboardingAgent: (input: Parameters<typeof runOnboardingAgent>[1]) => {
+      const context = Context.current();
+      return withHeartbeat(() => runOnboardingAgent(deps, input, context));
+    },
+    commitOnboardingFiles: (input: Parameters<typeof commitOnboardingFiles>[1]) => commitOnboardingFiles(deps, input),
+    runOnboardingSmoke: (input: Parameters<typeof runOnboardingSmoke>[1]) => {
+      const context = Context.current();
+      return withHeartbeat(() =>
+        runOnboardingSmoke(deps, input, {
+          signal: context.cancellationSignal,
+          heartbeat: () => context.heartbeat(),
+        }),
+      );
+    },
+    openOnboardingPullRequest: (input: Parameters<typeof openOnboardingPullRequest>[1]) =>
+      openOnboardingPullRequest(deps, input),
+    failOnboarding: (input: { repo: string; error: string }) => failOnboarding(deps, input),
     failEnvironmentCheck: (input: { repo: string; error: string }) => failEnvironmentCheck(deps, input),
   };
 }

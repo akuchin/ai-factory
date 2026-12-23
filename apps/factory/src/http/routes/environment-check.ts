@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { EnvironmentCheckReport } from '@ai-factory/shared';
 import { badBody } from '../bodies';
 import { BootstrapParams } from '../queries';
+import type { RepositoryBootstrap } from '../../bootstrap/bootstrap';
 import type { ConfigHolder } from '../../config-holder';
 import type { Store } from '../../db/store';
 import { BOOTSTRAP_BRANCH } from '../../domain/branches';
@@ -16,6 +17,7 @@ import { can, type User } from '../access';
 const Body = z.object({ branch: z.enum(['default', 'bootstrap']).default('default') }).strict();
 
 const RUNNING = 'An environment check of this repository is running.';
+const ONBOARDING = 'An onboarding run of this repository is running.';
 const NO_BOOTSTRAP = 'The bootstrap branch does not exist.';
 
 export function register(
@@ -26,9 +28,11 @@ export function register(
     temporal: Client;
     codeHost: CodeHost;
     requestUser: (req: FastifyRequest) => User;
+    bootstrap?: RepositoryBootstrap;
   },
 ): void {
-  const { holder, store, temporal, codeHost, requestUser } = deps;
+  const { holder, store, temporal, codeHost, requestUser, bootstrap } = deps;
+  const serial = <T>(repo: string, job: () => Promise<T>) => (bootstrap ? bootstrap.serial(repo, job) : job());
   const url = '/api/repositories/:owner/:name/environment-check';
 
   app.post(url, async (req, reply) => {
@@ -61,7 +65,11 @@ export function register(
       notFound: [],
       error: null,
     };
-    if (!(await store.startEnvironmentCheck(name, report))) return reply.code(409).send({ error: RUNNING });
+    const refused = await serial(name, async () => {
+      if ((await store.getOnboarding(name))?.report.state === 'running') return ONBOARDING;
+      return (await store.startEnvironmentCheck(name, report)) ? null : RUNNING;
+    });
+    if (refused) return reply.code(409).send({ error: refused });
     try {
       await temporal.workflow.start(environmentCheckWorkflow, {
         taskQueue: config.temporal.taskQueue,

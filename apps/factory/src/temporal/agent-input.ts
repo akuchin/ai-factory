@@ -2,6 +2,7 @@ import {
   type Emit,
   type PipelineCheck,
   type PipelineStep,
+  type ResolvedStep,
   resolvePipeline,
   scriptRef,
   type WithSelection,
@@ -51,7 +52,9 @@ export interface RunContext {
   task: Task;
   repo: RepoConfig;
   agent: Agent;
-  base: Pick<AgentInput, 'taskId' | 'runId' | 'step' | 'round' | 'attempt' | 'previousOutcomes' | 'issue'>;
+  base: Pick<AgentInput, 'taskId' | 'runId' | 'round' | 'attempt' | 'previousOutcomes' | 'issue'> & {
+    step: ResolvedStep;
+  };
   modelTier: NonNullable<PipelineStep['model']>;
   model: string | null;
 }

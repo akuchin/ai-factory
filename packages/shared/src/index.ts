@@ -12,5 +12,6 @@ export * from './board';
 export * from './issue';
 export * from './task-status';
 export * from './environment-check';
+export * from './onboarding';
 export * from './log-lines';
 export * from './newest-round';

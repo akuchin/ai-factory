@@ -37,6 +37,7 @@ Rules for this file:
 - A person approves the plan of an epic, or the pipeline approves it automatically (`epic.planApproval`).
 - No person takes part in the code step. A review agent and a QA agent check the code.
 - A person reviews and merges the PR on GitHub. The factory never merges a PR to the default branch.
+- An agent can propose the first `.ai-factory/` of a repository (the onboarding run). A person reviews and merges it. Reason: an agent in the real environment finds commands that work there, but the scripts run on the runners with the project secrets after the merge.
 - The factory gives "PR ready" only after the CI checks of the PR end, or after a time limit (`prChecks`). A failed check starts a CI round with no person, up to a limit, or waits for a person (`button`). Reason: the person reviews a PR with green CI.
 - A "Request changes" review of the PR starts a new round of the same task. Reason: the fix keeps the branch, the PR, and the history of the task.
 
@@ -123,7 +124,7 @@ Decision: the split run of a task can make an epic. A plan step writes a plan of
 ### Project configuration
 
 - Each target repository has an `.ai-factory/` folder with the pipeline, the check, and the prepare script. The factory reads it only from the default branch. Reason: a PR cannot change the commands that run on the runners.
-- An admin can run the prepare script and the check of the bootstrap branch before the merge, with no agent. The run gets no project secrets. Reason: a person with push access can change the bootstrap branch, and the branch is not protected.
+- The prepare script and the check of the bootstrap branch can run before the merge: an admin starts a run with no agent, and an onboarding run starts it for the files of its agent. The run gets no project secrets. Reason: a person with push access can change the bootstrap branch, and the branch is not protected.
 - The image and the secrets of a project are not in `.ai-factory/`. The owner of the factory selects an environment template for each repository in `factory.yaml`. Reason: the owner controls what runs and which secrets it gets.
 
 ### Repository transfer

@@ -5,4 +5,5 @@
  */
 export { environmentCheckWorkflow } from './workflow/environment-check';
 export { epicWorkflow } from './workflow/epic';
+export { onboardingWorkflow } from './workflow/onboarding';
 export { type TaskWorkflowInput, taskWorkflow } from './workflow/task';

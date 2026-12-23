@@ -12,7 +12,7 @@ import { z } from 'zod';
 import type { TriageResult } from '../domain/pr';
 import type { FileBundle } from '../runner/types';
 import type { DeclaredResult } from './outcome';
-import type { AgentResult, RepositoryInput } from './types';
+import type { AgentResult, AgentRole, RepositoryInput } from './types';
 
 const dec = new TextDecoder();
 
@@ -103,14 +103,14 @@ export const REPO_ASKING_ROLES: StepRole[] = ['code', 'review', 'qa', 'triage'];
 export function checkNeededRepos(
   raw: Uint8Array | undefined,
   o: {
-    role: StepRole;
+    role: AgentRole;
     withSelection: WithSelection | undefined;
     withPaths: string[];
     runPaths: string[];
   },
 ): { ok: true; repos: string[] } | { ok: false; error: string } {
   const fail = (error: string) => ({ ok: false as const, error });
-  if (!REPO_ASKING_ROLES.includes(o.role))
+  if (!(REPO_ASKING_ROLES as AgentRole[]).includes(o.role))
     return fail(`The agent asked for repositories, but the role "${o.role}" cannot ask for them.`);
   if (o.withSelection !== 'spec')
     return fail('The agent asked for repositories, but the pipeline setting withSelection is not "spec".');
@@ -175,7 +175,8 @@ function findingsContract(role: StepRole, outputs: string[]): RoleContract {
   };
 }
 
-export const ROLE_CONTRACTS: Record<StepRole, RoleContract> = {
+export const ROLE_CONTRACTS: Record<AgentRole, RoleContract> = {
+  onboarding: { outputs: ['result.json', 'ai-factory', 'report.json'], read: () => NOTHING },
   spec: {
     outputs: ['result.json', 'spec.md', 'questions.json', 'replies.json', 'notes.md', 'repos.json'],
     read(out, { withPaths, withSelection }) {
@@ -213,7 +214,7 @@ export const ROLE_CONTRACTS: Record<StepRole, RoleContract> = {
 
 export const AGENT_OUTPUTS = Object.fromEntries(
   Object.entries(ROLE_CONTRACTS).map(([role, c]) => [role, c.outputs]),
-) as Record<StepRole, string[]>;
+) as Record<AgentRole, string[]>;
 
 export const SCRIPT_OUTPUTS = ['branch.bundle', 'check.json'];
 

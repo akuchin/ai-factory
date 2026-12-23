@@ -1,4 +1,4 @@
-import type { StepRole } from '@ai-factory/shared';
+import type { AgentRole } from '../agent/types';
 import Mustache from 'mustache';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
@@ -16,10 +16,20 @@ const FACTORY_IDS = [
   'contract/check',
   'contract/triage',
   'contract/plan',
+  'contract/onboarding',
 ] as const;
-const ROLE_IDS = ['role/spec', 'role/code', 'role/review', 'role/qa', 'role/triage', 'role/plan'] as const;
+const ROLE_IDS = [
+  'role/spec',
+  'role/code',
+  'role/review',
+  'role/qa',
+  'role/triage',
+  'role/plan',
+  'role/onboarding',
+] as const;
 
-const CONTRACT_OF: Record<StepRole, string> = {
+const CONTRACT_OF: Record<AgentRole, string> = {
+  onboarding: 'contract/onboarding',
   spec: 'contract/spec',
   code: 'contract/code',
   review: 'contract/check',
@@ -28,7 +38,7 @@ const CONTRACT_OF: Record<StepRole, string> = {
   plan: 'contract/plan',
 };
 
-const WRITES_NOTES: ReadonlySet<StepRole> = new Set(['spec', 'code', 'plan']);
+const WRITES_NOTES: ReadonlySet<AgentRole> = new Set(['spec', 'code', 'plan']);
 
 const RENDER_OPTIONS = { escape: (s: string) => s };
 
@@ -40,6 +50,7 @@ const RoleTexts = z.strictObject({
   qa: z.string().min(1).optional(),
   triage: z.string().min(1).optional(),
   plan: z.string().min(1).optional(),
+  onboarding: z.string().min(1).optional(),
 });
 
 const InputsFile = z.strictObject({

@@ -2,6 +2,7 @@ import pg from 'pg';
 import { Changes } from './changes';
 import { RepositoryRepository } from './repositories';
 import { EnvironmentCheckRepository } from './environment-checks';
+import { OnboardingRepository } from './onboarding';
 import { TaskRepository } from './tasks';
 import { StoryRepository } from './stories';
 import { RunRepository } from './runs';
@@ -19,6 +20,7 @@ export class Store {
   readonly changes: Changes;
   readonly repositories: RepositoryRepository;
   readonly environmentChecks: EnvironmentCheckRepository;
+  readonly onboarding: OnboardingRepository;
   readonly tasks: TaskRepository;
   readonly stories: StoryRepository;
   readonly runs: RunRepository;
@@ -36,6 +38,7 @@ export class Store {
     this.changes = new Changes(pool);
     this.repositories = new RepositoryRepository(pool, this.changes);
     this.environmentChecks = new EnvironmentCheckRepository(pool, this.changes);
+    this.onboarding = new OnboardingRepository(pool, this.changes);
     this.tasks = new TaskRepository(pool, this.changes);
     this.stories = new StoryRepository(pool, this.changes);
     this.runs = new RunRepository(pool, this.changes);
@@ -64,6 +67,10 @@ export class Store {
   setRepoPoll: RepositoryRepository['setRepoPoll'] = (...a) => this.repositories.setRepoPoll(...a);
   setRepoChecks: RepositoryRepository['setRepoChecks'] = (...a) => this.repositories.setRepoChecks(...a);
   listRepositories: RepositoryRepository['listRepositories'] = (...a) => this.repositories.listRepositories(...a);
+
+  startOnboarding: OnboardingRepository['startOnboarding'] = (...a) => this.onboarding.startOnboarding(...a);
+  saveOnboarding: OnboardingRepository['saveOnboarding'] = (...a) => this.onboarding.saveOnboarding(...a);
+  getOnboarding: OnboardingRepository['getOnboarding'] = (...a) => this.onboarding.getOnboarding(...a);
 
   startEnvironmentCheck: EnvironmentCheckRepository['startEnvironmentCheck'] = (...a) =>
     this.environmentChecks.startEnvironmentCheck(...a);

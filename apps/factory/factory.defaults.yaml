@@ -363,6 +363,17 @@ translation:
   # The time limit of one translation run, in seconds. The factory stops the container after it.
   maxSeconds: 300
 
+# The onboarding run: an agent writes .ai-factory/ of a repository ("Bootstrap .ai-factory/", "With an agent").
+onboarding:
+  # The model level of the agent (docs/PIPELINE.md lists the levels).
+  model: strong
+  # The number of agent runs, 1 to 5. An environment check of the files follows each one.
+  maxRounds: 3
+  # The time limit of one agent run, in minutes.
+  maxMinutes: 60
+  # The cost limit of one agent run, in USD.
+  maxCostUsd: 5
+
 temporal:
   namespace: default
   taskQueue: factory

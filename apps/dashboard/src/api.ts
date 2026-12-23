@@ -37,6 +37,7 @@ import type {
   TaskDetailDto,
   TaskDto,
   UiConfigDto,
+  OnboardingReport,
 } from '@ai-factory/shared';
 import { onBeforeUnmount, onMounted } from 'vue';
 import { goToLogin } from './auth';
@@ -175,6 +176,7 @@ export const api = {
     request<BootstrapResult>('POST', bootstrapPath(repo), item ? { item } : {}),
   startEnvironmentCheck: (repo: string, branch: EnvironmentBranch) =>
     request<EnvironmentCheckReport>('POST', environmentCheckPath(repo), { branch }),
+  startOnboarding: (repo: string) => request<OnboardingReport>('POST', bootstrapPath(repo), { mode: 'agent' }),
   bootstrapPr: (repo: string) => request<{ pr: BootstrapPr | null }>('GET', bootstrapPath(repo)),
   flowReport: (q: { repo: string | null; from: string | null; to: string }) =>
     request<FlowReportDto>(

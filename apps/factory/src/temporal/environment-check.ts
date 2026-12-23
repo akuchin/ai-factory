@@ -98,7 +98,7 @@ class Steps {
   }
 }
 
-async function checkoutRepository(deps: Deps, repo: ReturnType<typeof repoOf>, branch: EnvironmentCheckBranch) {
+export async function checkoutRepository(deps: Deps, repo: ReturnType<typeof repoOf>, branch: EnvironmentCheckBranch) {
   const { mirror } = deps;
   const main = await mirror.fetch({ repo: repo.repo, auth: repo.auth });
   let defaultBranch = main.defaultBranch;

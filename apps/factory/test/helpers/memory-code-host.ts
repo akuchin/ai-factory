@@ -48,6 +48,18 @@ export class MemoryCodeHost {
     };
   }
 
+  async branchReader(_r: RepoSettings, branch: string) {
+    const sha = this.branches.get(branch);
+    if (!sha) throw new Error(`No branch ${branch}.`);
+    const files = this.commits.get(sha)?.files ?? [];
+    return {
+      branch,
+      sha,
+      read: async (path: string) =>
+        files.find((f) => f.path === path)?.content ?? this.defaultBranchFiles.get(path) ?? null,
+    };
+  }
+
   async findOpenPullRequest(_r: RepoSettings, head: string) {
     const pr = this.prs.find((p) => p.open && p.head === head);
     return pr ? { number: pr.number, url: pr.url } : null;

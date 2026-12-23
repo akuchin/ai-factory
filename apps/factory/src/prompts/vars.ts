@@ -1,8 +1,8 @@
-import type { StepRole } from '@ai-factory/shared';
+import type { AgentRole } from '../agent/types';
 import { z } from 'zod';
 
 export interface PromptContext {
-  role: StepRole;
+  role: AgentRole;
   branch: string;
   defaultBranch: string;
   round: number;

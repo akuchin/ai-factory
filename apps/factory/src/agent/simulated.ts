@@ -79,6 +79,7 @@ export class SimulatedAgent implements Agent {
       },
       { signal },
     );
+    if (input.step.role === 'onboarding') return this.onboard(input, ctx, random, usage);
     const notesIn = input.checkpoint ? dec.decode(input.checkpoint) : '';
     emit('agent', {
       type: 'message',
@@ -143,6 +144,44 @@ export class SimulatedAgent implements Agent {
     }
 
     return this.succeeded(input, ctx, script, notesIn, usage);
+  }
+
+  private async onboard(
+    input: AgentInput,
+    ctx: AgentContext,
+    random: () => number,
+    usage: Usage,
+  ): Promise<AgentResult> {
+    const { emit, runner, workspace, signal } = ctx;
+    const actions: Action[] = [
+      { kind: 'think', text: 'I look for the build and test commands of the project.' },
+      { kind: 'exec', cmd: ['./gradlew', 'test'], stdout: ['BUILD SUCCESSFUL in 11s'] },
+    ];
+    await this.perform(actions, (this.stepSeconds * 1000) / (actions.length + 1), ctx, random, usage);
+    const feedback = input.onboarding?.feedback;
+    const marker = feedback && 'smoke' in feedback ? '' : '# sim-env:check-fail\n';
+    const report = {
+      problems: [],
+      decisions: [{ title: 'Time limit of the check', detail: 'Selected 10 minutes: the tests are short.' }],
+    };
+    const files = {
+      'out/ai-factory/pipeline.yaml': 'version: 1\ncheck:\n  run: .ai-factory/check.sh\n  maxMinutes: 10\n',
+      'out/ai-factory/check.sh': `#!/bin/sh\nset -eu\n${marker}./gradlew test\n`,
+      'out/report.json': JSON.stringify(report),
+    };
+    const bundle = Object.fromEntries(Object.entries(files).map(([name, text]) => [name, enc.encode(text)]));
+    await runner.copyIn(workspace, bundle, { signal });
+    const out = await runner.copyOut(workspace, Object.keys(files), { signal });
+    for (const [name, content] of Object.entries(out)) emit('agent', { type: 'artifact', name, bytes: content.length });
+    return {
+      outcome: 'succeeded',
+      summary: 'Wrote .ai-factory/.',
+      checkpoint: null,
+      outputs: out,
+      findings: [],
+      usage,
+      model: this.modelFor(input.step.model),
+    };
   }
 
   private async perform(
@@ -294,6 +333,8 @@ export class SimulatedAgent implements Agent {
     const input = withRoleFields(agentInput);
     const blocking = findings.filter((f) => f.severity === 'blocking').length;
     switch (input.step.role) {
+      case 'onboarding':
+        return 'Wrote .ai-factory/.';
       case 'spec':
         if (input.problem) return 'Changed the spec for the problem report: added R5.';
         if (input.prReview) return 'Changed the spec for the PR review: the parser reads the file as a stream.';
@@ -357,6 +398,8 @@ export class SimulatedAgent implements Agent {
 
   private script(input: AgentInput, script: SimScript): Action[] {
     switch (input.step.role) {
+      case 'onboarding':
+        return [];
       case 'spec':
         return [
           { kind: 'think', text: 'I read the issue and examine the repository structure.' },
