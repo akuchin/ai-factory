@@ -39,7 +39,7 @@ import { register as registerEnvironmentCheck } from './routes/environment-check
 import type { CodeHost } from '../github/code-host';
 import { register as registerSpec } from './routes/spec';
 import { register as registerTasks } from './routes/tasks';
-import type { Translator } from '../translation/types';
+import type { RepoTranslators } from '../translation/select';
 import { errorMessage, log } from '../util';
 
 export { ChangeHub } from './change-hub';
@@ -49,7 +49,7 @@ interface ServerDeps {
   holder: ConfigHolder;
   store: Store;
   temporal: Client;
-  translator?: Translator | null;
+  translators?: RepoTranslators | null;
   recheckRepositories: () => Promise<void>;
   settings: SettingsService;
   editor?: RepositoryEditor;
@@ -64,7 +64,7 @@ interface ServerDeps {
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
   const { holder, store, temporal } = deps;
   const startConfig = holder.current();
-  const translator = deps.translator ?? null;
+  const translators = deps.translators ?? null;
   const app = Fastify({ logger: false });
   const tokenKey = await setupAuth(app, holder, { tokens: store.apiTokens, profiles: store.profiles });
 
@@ -123,7 +123,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     },
     holder,
     runLogs: deps.runLogs ?? fileRunLogStore,
-    translator,
+    translators,
     oidc,
     changes: deps.changes,
     recheckRepositories: deps.recheckRepositories,

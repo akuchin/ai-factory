@@ -12,13 +12,20 @@ interface AgentDefaults {
   image: string;
 }
 
-export const DEFAULTS = parse(readFileSync(DEFAULTS_PATH, 'utf8')) as {
-  claude: AgentDefaults;
-  copilot: AgentDefaults;
-  opencode: AgentDefaults;
+const RAW = parse(readFileSync(DEFAULTS_PATH, 'utf8')) as {
+  claude: { 'claude-code': AgentDefaults };
+  copilot: { 'copilot-cli': AgentDefaults };
+  opencode: { opencode: AgentDefaults };
   pipeline: PipelineLayer;
   pipelineLimits: PipelineLimits;
   ciFailureContext: CiLimits;
+};
+
+export const DEFAULTS = {
+  ...RAW,
+  claude: RAW.claude['claude-code'],
+  copilot: RAW.copilot['copilot-cli'],
+  opencode: RAW.opencode.opencode,
 };
 
 export const AGENT_BASE_IMAGE = DEFAULTS.claude.image;

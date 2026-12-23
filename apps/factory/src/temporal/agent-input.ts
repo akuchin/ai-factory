@@ -243,7 +243,8 @@ export async function collectInputs(
   const lastSpec = (await store.listSpecVersions(taskId)).at(-1) ?? null;
   const spec = writesSpec(step.role) && (specModeOf(input) ?? 'new') === 'new' ? null : lastSpec;
   const readsComments = writesSpec(step.role) && (specModeOf(input) === 'revise' || specModeOf(input) === 'replan');
-  if (readsComments) await retryCommentTranslations(store, deps.translator, taskId, emit);
+  if (readsComments)
+    await retryCommentTranslations(store, deps.translators?.forRepo(run.repo.repo) ?? null, taskId, emit);
   const comments = readsComments ? await store.openComments(taskId) : [];
   await store.markCommentsSent(
     comments.map((c) => c.id),

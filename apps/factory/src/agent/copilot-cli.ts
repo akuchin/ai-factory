@@ -44,13 +44,10 @@ export function usageFromFile(file: UsageFile): Usage {
 }
 
 export class CopilotCliAgent extends ContainerAgent {
-  readonly id = 'copilot-cli';
+  readonly type = 'copilot-cli' as const;
   protected readonly label = 'Copilot CLI';
 
-  protected credentials(): Record<string, string> {
-    const [, value] = this.firstCredential();
-    return { [COPILOT_TOKEN_ENV]: value };
-  }
+  protected readonly defaultCredentialAs = COPILOT_TOKEN_ENV;
 
   protected mcpConfig(input: AgentInput): Record<string, Uint8Array> {
     const servers = input.mcp?.servers ?? [];

@@ -1,6 +1,14 @@
 import { resolve } from 'node:path';
-import { AGENT_CREDENTIAL_VARS } from './agent/credentials';
+import { AGENT_CREDENTIAL_VARS, pairsOf, permittedAs } from './agent/credentials';
 import {
+  agentFor,
+  agentNamesOf,
+  agentsOf,
+  AGENT_SECTIONS,
+  type AgentSection,
+  configuredAgent,
+  SECTION_TYPES,
+  SIMULATED_AGENT,
   AZURE_ENV,
   type Config,
   type ConfigError,
@@ -25,30 +33,91 @@ export function agentErrors(config: {
   agent: string;
   repositories: { agent?: string }[];
   runners: { type: string }[];
+  claude: Config['claude'];
+  copilot: Config['copilot'];
+  opencode: Config['opencode'];
 }): ConfigError[] {
   if (config.runners.some((r) => r.type === 'docker')) return [];
   const message = (a: string) =>
     `the agent "${a}" needs a runner of the type "docker". Restart the factory to add one.`;
+  const needsDocker = (a: string) => configuredAgent(config, a) !== undefined;
   return [
-    ...(config.agent !== 'simulated' ? [{ key: 'agent', message: message(config.agent) }] : []),
+    ...(needsDocker(config.agent) ? [{ key: 'agent', message: message(config.agent) }] : []),
     ...config.repositories.flatMap((r, i) =>
-      r.agent && r.agent !== 'simulated' ? [{ key: `repositories.${i}.agent`, message: message(r.agent) }] : [],
+      r.agent && needsDocker(r.agent) ? [{ key: `repositories.${i}.agent`, message: message(r.agent) }] : [],
     ),
   ];
+}
+
+function stepAgents(layer: { steps?: Record<string, { agent?: string } | undefined> } | undefined): string[] {
+  return Object.values(layer?.steps ?? {}).flatMap((s) => (s?.agent ? [s.agent] : []));
+}
+
+export function permittedAgents(
+  config: Pick<Config, 'agent' | 'pipeline' | AgentSection>,
+  repo: Pick<RepoConfig, 'agent' | 'pipeline'>,
+  registered: string[] = [],
+): string[] {
+  const unconfigured = registered.filter((name) => !agentNamesOf(config).includes(name));
+  return [
+    ...new Set([agentFor(config, repo), ...stepAgents(config.pipeline), ...stepAgents(repo.pipeline), ...unconfigured]),
+  ];
+}
+
+export function agentConfigErrors(data: FileConfig): ConfigError[] {
+  const errors: ConfigError[] = [];
+  const seen = new Map<string, string>();
+  for (const section of AGENT_SECTIONS) {
+    for (const [name, settings] of Object.entries(data[section])) {
+      const key = `${section}.${name}`;
+      const other = seen.get(name);
+      if (name === SIMULATED_AGENT) errors.push({ key, message: `the name "${SIMULATED_AGENT}" is reserved` });
+      else if (other) errors.push({ key, message: `the name "${name}" is also in "${other}": use a name once` });
+      seen.set(name, section);
+      const type = SECTION_TYPES[section];
+      const accepted = permittedAs(type);
+      pairsOf(type, settings.credentialEnv).forEach((p, i) => {
+        if (accepted && !accepted(p.as)) {
+          errors.push({
+            key: `${key}.credentialEnv.${i}`,
+            message: `"${p.as}" is not accepted for ${type}. ${acceptedText(type)}`,
+          });
+        }
+      });
+    }
+  }
+  const names = agentNamesOf(data);
+  const unknown = (key: string, name: string | undefined) =>
+    name !== undefined && !names.includes(name)
+      ? [{ key, message: `the agent "${name}" is not configured. Use one of: ${names.join(', ')}` }]
+      : [];
+  const layers = (key: string, layer: Parameters<typeof stepAgents>[0]) =>
+    Object.entries(layer?.steps ?? {}).flatMap(([step, s]) => unknown(`${key}.steps.${step}.agent`, s?.agent));
+  return [
+    ...errors,
+    ...unknown('agent', data.agent),
+    ...layers('pipeline', data.pipeline),
+    ...data.repositories.flatMap((r, i) => [
+      ...unknown(`repositories.${i}.agent`, r.agent),
+      ...layers(`repositories.${i}.pipeline`, r.pipeline),
+    ]),
+  ];
+}
+
+function acceptedText(type: string): string {
+  if (type === 'claude-code') return 'Use CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY.';
+  if (type === 'copilot-cli') return 'Use COPILOT_GITHUB_TOKEN.';
+  return 'Use a name that ends with _API_KEY.';
+}
+
+function agentCredentialNames(data: Pick<Config, 'claude' | 'copilot' | 'opencode'>): string[] {
+  return agentsOf(data).flatMap((a) => pairsOf(a.type, a.settings.credentialEnv).flatMap((p) => [p.env, p.as]));
 }
 
 const RUNNER_VARS = new Set(['DOCKER_HOST', 'TESTCONTAINERS_HOST_OVERRIDE']);
 
 function reservedEnvNames(data: FileConfig): Set<string> {
-  return new Set([
-    'HOME',
-    'PATH',
-    'USER',
-    ...AGENT_CREDENTIAL_VARS,
-    ...data.claude.credentialEnv,
-    ...data.copilot.credentialEnv,
-    ...data.opencode.credentialEnv,
-  ]);
+  return new Set(['HOME', 'PATH', 'USER', ...AGENT_CREDENTIAL_VARS, ...agentCredentialNames(data)]);
 }
 
 const forbiddenVar = (reserved: Set<string>, v: string) =>
@@ -391,9 +460,7 @@ export function secretEnvNames(data: FileConfig, repositories: RepoConfig[], ses
         .flatMap((r) => [r.auth, ...r.with.map((w) => w.auth)])
         .map((a) => (a.kind === 'token' ? a.tokenEnv : a.privateKeyEnv)),
       ...AGENT_CREDENTIAL_VARS,
-      ...data.claude.credentialEnv,
-      ...data.copilot.credentialEnv,
-      ...data.opencode.credentialEnv,
+      ...agentCredentialNames(data),
       ...data.authProviders.flatMap((p) => (p.flow === 'code' ? [p.clientSecretEnv] : [])),
       ...smtpEnvNames(data),
       ...(sessionKey === null ? [] : ['FACTORY_SESSION_KEY']),

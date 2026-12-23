@@ -22,7 +22,7 @@ import type { CodeHost } from '../github/code-host';
 import type { Tracker } from '../tracker/tracker';
 import type { PullRequestSource } from '../github/pr-source';
 import type { RunnerPool } from '../runner/pool';
-import type { Translator } from '../translation/types';
+import type { RepoTranslators } from '../translation/select';
 
 interface StepResultBase {
   step: string;
@@ -96,7 +96,7 @@ export interface Deps {
   agents: Record<string, Agent>;
   redactor: Redactor;
   runLogs: RunLogStore;
-  translator: Translator | null;
+  translators: RepoTranslators | null;
 }
 
 export type CheckResult = { passed: boolean; findings: Finding[] };

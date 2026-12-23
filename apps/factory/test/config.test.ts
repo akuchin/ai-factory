@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Redactor } from '../src/events/log';
-import { AGENT_IDS, RESTART_KEYS, agentFor, loadConfig, parseConfigText, repoLanguages } from '../src/config';
+import { RESTART_KEYS, agentFor, loadConfig, parseConfigText, repoLanguages } from '../src/config';
 import { AGENT_BASE_IMAGE, DEFAULTS } from './helpers/defaults';
 
 function load(yaml: string, extraEnv: Record<string, string> = {}) {
@@ -39,22 +39,28 @@ describe('loadConfig', () => {
 
   it('gives the defaults of the settings blocks that factory.yaml does not have', () => {
     const config = load(`${base}${oneRepo}`);
-    expect(config.claude).toEqual(defaults.claude);
+    expect(config.claude).toEqual({ 'claude-code': defaults.claude });
     expect(config.copilot).toEqual({
-      ...defaults.claude,
-      models: config.copilot.models,
-      credentialEnv: ['COPILOT_GITHUB_TOKEN'],
-      tools: { 'aqua:github/copilot-cli': '1.0.112' },
+      'copilot-cli': {
+        ...defaults.claude,
+        models: config.copilot['copilot-cli']?.models,
+        credentialEnv: ['COPILOT_GITHUB_TOKEN'],
+        tools: { 'aqua:github/copilot-cli': '1.0.112' },
+      },
     });
-    expect(Object.keys(config.copilot.models).sort()).toEqual(Object.keys(defaults.claude.models).sort());
+    expect(Object.keys(config.copilot['copilot-cli']?.models ?? {}).sort()).toEqual(
+      Object.keys(defaults.claude.models).sort(),
+    );
     expect(config.github).toEqual(defaults.github);
     expect(config.simulation).toEqual(defaults.simulation);
     expect(config.temporal).toEqual(defaults.temporal);
   });
 
   it('fills the other fields of a block that has only some fields', () => {
-    const config = load(`${base}claude: { image: 'custom:1' }\ntemporal: { namespace: n }\n${oneRepo}`);
-    expect(config.claude).toEqual({ ...defaults.claude, image: 'custom:1' });
+    const config = load(
+      `${base}claude: { claude-code: { image: 'custom:1' } }\ntemporal: { namespace: n }\n${oneRepo}`,
+    );
+    expect(config.claude['claude-code']).toEqual({ ...defaults.claude, image: 'custom:1' });
     expect(config.temporal).toEqual({ ...defaults.temporal, namespace: 'n' });
   });
 
@@ -72,8 +78,7 @@ describe('loadConfig', () => {
     });
   });
 
-  it('has one list of agent IDs', () => {
-    expect(AGENT_IDS).toEqual(['simulated', 'claude-code', 'copilot-cli', 'opencode']);
+  it('accepts the name of a configured agent only', () => {
     const runner = 'runners:\n  - { name: d, type: docker }\n';
     expect(load(`${base.replace('agent: simulated', 'agent: claude-code')}${runner}${oneRepo}`).agent).toBe(
       'claude-code',
@@ -98,42 +103,45 @@ repositories:
 
   it('gives the Claude Code model of each level and keeps the defaults of the other levels', () => {
     const repos = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
-    expect(load(`${base}${repos}`).claude.models).toEqual({
+    expect(load(`${base}${repos}`).claude['claude-code']?.models).toEqual({
       'x-strong': 'fable',
       strong: 'opus',
       base: 'sonnet',
       light: 'haiku',
     });
-    const config = load(`${base}claude:\n  models:\n    base: claude-sonnet-5-5\n${repos}`);
-    expect(config.claude.models).toMatchObject({ strong: 'opus', base: 'claude-sonnet-5-5' });
-    expect(() => load(`${base}claude:\n  model: opus\n${repos}`)).toThrow(/model/);
-    expect(() => load(`${base}claude:\n  models:\n    medium: opus\n${repos}`)).toThrow(/not correct/);
+    const config = load(`${base}claude:\n  claude-code:\n    models:\n      base: claude-sonnet-5-5\n${repos}`);
+    expect(config.claude['claude-code']?.models).toMatchObject({ strong: 'opus', base: 'claude-sonnet-5-5' });
+    expect(() => load(`${base}claude:\n  claude-code:\n    model: opus\n${repos}`)).toThrow(/model/);
+    expect(() => load(`${base}claude:\n  claude-code:\n    models:\n      medium: opus\n${repos}`)).toThrow(
+      /not correct/,
+    );
   });
 
   it('accepts agent opencode and a strict opencode section', () => {
     const repos = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
     const runner = 'runners:\n  - { name: d, type: docker }\n';
     expect(load(`${base.replace('agent: simulated', 'agent: opencode')}${runner}${repos}`).agent).toBe('opencode');
-    expect(load(`${base}opencode:\n  models:\n    base: openai/gpt-6\n${repos}`).opencode.models.base).toBe(
-      'openai/gpt-6',
-    );
-    expect(() => load(`${base}opencode:\n  model: x\n${repos}`)).toThrow(/model/);
+    expect(
+      load(`${base}opencode:\n  opencode:\n    models:\n      base: openai/gpt-6\n${repos}`).opencode.opencode?.models
+        .base,
+    ).toBe('openai/gpt-6');
+    expect(() => load(`${base}opencode:\n  opencode:\n    model: x\n${repos}`)).toThrow(/model/);
   });
 
   it('gives the Copilot CLI model of each level, and hides its token in the log', () => {
     const repos = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
-    expect(load(`${base}${repos}`).copilot.models).toEqual({
+    expect(load(`${base}${repos}`).copilot['copilot-cli']?.models).toEqual({
       'x-strong': 'claude-opus-5.5',
       strong: 'claude-opus-5.5',
       base: 'claude-sonnet-5.5',
       light: 'claude-haiku-5.5',
     });
     const config = load(
-      `${base}copilot:\n  models:\n    base: gpt-6.1-sol\n  credentialEnv: [MY_COPILOT_TOKEN]\n${repos}`,
+      `${base}copilot:\n  copilot-cli:\n    models:\n      base: gpt-6.1-sol\n    credentialEnv: [MY_COPILOT_TOKEN]\n${repos}`,
     );
-    expect(config.copilot.models).toMatchObject({ strong: 'claude-opus-5.5', base: 'gpt-6.1-sol' });
+    expect(config.copilot['copilot-cli']?.models).toMatchObject({ strong: 'claude-opus-5.5', base: 'gpt-6.1-sol' });
     expect(config.secretEnvNames).toContain('MY_COPILOT_TOKEN');
-    expect(() => load(`${base}copilot:\n  model: x\n${repos}`)).toThrow(/model/);
+    expect(() => load(`${base}copilot:\n  copilot-cli:\n    model: x\n${repos}`)).toThrow(/model/);
     expect(() => load(`${base.replace('agent: simulated', 'agent: copilot-cli')}${repos}`)).toThrow(
       /"copilot-cli" needs a runner/,
     );
@@ -525,7 +533,7 @@ repositories:
       expect(() =>
         load(`publicUrl: http://localhost:8080
 gitAuthor: { name: Factory, email: factory@example.com }
-claude: { credentialEnv: [MY_TOKEN] }
+claude: { claude-code: { credentialEnv: [MY_TOKEN] } }
 secrets:
   edgerc: { file: /secrets/.edgerc }
 environments:

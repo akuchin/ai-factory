@@ -265,6 +265,11 @@ export interface TaskStateDto {
 
 export type RunnerPowerState = 'stopped' | 'starting' | 'ready' | 'stopping';
 
+export interface AgentDto {
+  name: string;
+  type: string;
+}
+
 export interface RunnerDto {
   name: string;
   type: string;

@@ -68,49 +68,55 @@ admins: []
 #       userEnv: FACTORY_SMTP_USER
 #       passwordEnv: FACTORY_SMTP_PASSWORD
 
+# Agents by name. Add an agent with its own credentialEnv: it copies models, image, and tools of the built-in one.
 claude:
-  # The model of each model level: a model alias or a full model name.
-  # A pipeline step names a level, not a model (docs/PIPELINE.md).
-  models:
-    x-strong: fable
-    strong: opus
-    base: sonnet
-    light: haiku
-  # The first variable that is set goes to the agent container. ANTHROPIC_API_KEY also works.
-  credentialEnv: [CLAUDE_CODE_OAUTH_TOKEN]
-  # The image for repositories with no environment.
-  image: ghcr.io/akuchin/ai-factory/agent-base:1
-  # The mise tools of the agent CLI. The installer puts them in each run of an environment with "tools".
-  tools:
-    "aqua:anthropics/claude-code": "2.1.323"
+  claude-code:
+    # The model of each model level: a model alias or a full model name.
+    # A pipeline step names a level, not a model (docs/PIPELINE.md).
+    models:
+      x-strong: fable
+      strong: opus
+      base: sonnet
+      light: haiku
+    # The first variable that is set goes to the agent container. An item is a variable name or { env, as }:
+    # the variable env of the factory goes to the container as as (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY).
+    credentialEnv: [CLAUDE_CODE_OAUTH_TOKEN]
+    # The image for repositories with no environment.
+    image: ghcr.io/akuchin/ai-factory/agent-base:1
+    # The mise tools of the agent CLI. The installer puts them in each run of an environment with "tools".
+    tools:
+      "aqua:anthropics/claude-code": "2.1.323"
 
 copilot:
-  # Copilot model IDs. Copilot CLI has no model aliases and no Fable model.
-  models:
-    x-strong: claude-opus-5.5
-    strong: claude-opus-5.5
-    base: claude-sonnet-5.5
-    light: claude-haiku-5.5
-  # A fine-grained personal access token with only the account permission "Copilot Requests".
-  # The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
-  credentialEnv: [COPILOT_GITHUB_TOKEN]
-  image: ghcr.io/akuchin/ai-factory/agent-base:1
-  tools:
-    "aqua:github/copilot-cli": "1.0.112"
+  copilot-cli:
+    # Copilot model IDs. Copilot CLI has no model aliases and no Fable model.
+    models:
+      x-strong: claude-opus-5.5
+      strong: claude-opus-5.5
+      base: claude-sonnet-5.5
+      light: claude-haiku-5.5
+    # A fine-grained personal access token with only the account permission "Copilot Requests".
+    # The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
+    credentialEnv: [COPILOT_GITHUB_TOKEN]
+    image: ghcr.io/akuchin/ai-factory/agent-base:1
+    tools:
+      "aqua:github/copilot-cli": "1.0.112"
 
 opencode:
-  # OpenCode model IDs: provider/model. The provider of the model selects the key variable.
-  # To use another provider, write its models here and set its key variable.
-  models:
-    x-strong: anthropic/claude-fable-5-2
-    strong: anthropic/claude-opus-5-5
-    base: anthropic/claude-sonnet-5-5
-    light: anthropic/claude-haiku-5-5
-  # Each variable that is set goes to the agent container with its own name.
-  credentialEnv: [ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, OPENROUTER_API_KEY]
-  image: ghcr.io/akuchin/ai-factory/agent-base:1
-  tools:
-    "aqua:anomalyco/opencode": "1.19.6"
+  opencode:
+    # OpenCode model IDs: provider/model. The provider of the model selects the key variable.
+    # To use another provider, write its models here and set its key variable.
+    models:
+      x-strong: anthropic/claude-fable-5-2
+      strong: anthropic/claude-opus-5-5
+      base: anthropic/claude-sonnet-5-5
+      light: anthropic/claude-haiku-5-5
+    # Each variable that is set goes to the agent container. An item is a variable name or { env, as }:
+    # as is the key variable of the provider, and it ends with _API_KEY.
+    credentialEnv: [ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, OPENROUTER_API_KEY]
+    image: ghcr.io/akuchin/ai-factory/agent-base:1
+    tools:
+      "aqua:anomalyco/opencode": "1.19.6"
 
 github:
   # false: the factory only reads GitHub. The task branch stays in the factory.

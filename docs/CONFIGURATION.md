@@ -59,9 +59,9 @@ The quick start uses the simulated agent. For a real agent, do these steps:
 
    Set a token variable, for example `MY_REPO_GITHUB_TOKEN`, only for a repository with `tokenEnv` (see [GitHub access](#github-access-an-app-or-a-token)). Only the `claude` command in the agent container gets `CLAUDE_CODE_OAUTH_TOKEN`. The GitHub credentials stay in the factory.
 
-   For Copilot CLI (`agent: copilot-cli`), make a fine-grained personal access token on GitHub: **Settings** > **Developer settings** > **Fine-grained tokens**. Select your account as **Resource owner** and **Public repositories (read-only)**. On the **Account** tab, add only **Copilot Requests**. Set the token in the variable `COPILOT_GITHUB_TOKEN`: it is the default of `copilot.credentialEnv`, and `compose.yaml` passes it to the factory. If you set another variable name in `copilot.credentialEnv`, add that variable to `compose.override.yaml`. Only the `copilot` command gets the token, as `COPILOT_GITHUB_TOKEN`.
+   For Copilot CLI (`agent: copilot-cli`), make a fine-grained personal access token on GitHub: **Settings** > **Developer settings** > **Fine-grained tokens**. Select your account as **Resource owner** and **Public repositories (read-only)**. On the **Account** tab, add only **Copilot Requests**. Set the token in the variable `COPILOT_GITHUB_TOKEN`: it is the default of `copilot.credentialEnv`, and `compose.yaml` passes it to the factory. If you set another variable name in `copilot.copilot-cli.credentialEnv`, add that variable to `compose.override.yaml`. Only the `copilot` command gets the token, as `COPILOT_GITHUB_TOKEN`.
 
-   For OpenCode (`agent: opencode`), set the key variable of your model provider, for example `OPENAI_API_KEY`, and set `opencode.models` to `provider/model` IDs of that provider (`openai/gpt-6.1-sol`). The compose file passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. For another variable, add it to `compose.override.yaml` and to `opencode.credentialEnv`. The `opencode` command gets each variable that is set.
+   For OpenCode (`agent: opencode`), set the key variable of your model provider, for example `OPENAI_API_KEY`, and set `opencode.opencode.models` to `provider/model` IDs of that provider (`openai/gpt-6.1-sol`). The compose file passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. For another variable, add it to `compose.override.yaml` and to `opencode.opencode.credentialEnv`. The `opencode` command gets each variable that is set.
 
 6. Get the agent images. The workflow `Images` builds only `ai-factory-base` in GitHub Container Registry of the repository (`ghcr.io/<owner>/<repo>/ai-factory-base:1`) when a file in `infra/images/ai-factory-base/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. The workflow does not build `agent-base` and the `agent-*` images. Their packages that are in the registry stay, and the factory pulls them. The packages are private: the factory needs a registry login to pull them (see [Private agent images](#private-agent-images)). To build the images on your machine (for example, to test a change of a Dockerfile with `pull: never`):
 
@@ -71,7 +71,7 @@ The quick start uses the simulated agent. For a real agent, do these steps:
    FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory pnpm images agent-base   # the names of your registry
    ```
 
-   The default names are `ghcr.io/akuchin/ai-factory/<name>:1`. Only the author can pull them. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the images to your registry and set their names in `factory.yaml`: `claude.image`, `copilot.image`, and `opencode.image` give the image of a repository with no `environment`, and `environments.<name>.image` gives the image of a template.
+   The default names are `ghcr.io/akuchin/ai-factory/<name>:1`. Only the author can pull them. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the images to your registry and set their names in `factory.yaml`: `claude.claude-code.image`, `copilot.copilot-cli.image`, and `opencode.opencode.image` give the image of a repository with no `environment`, and `environments.<name>.image` gives the image of a template.
 
    `ai-factory-base` is the base image for an environment with `tools`: Debian, Git, mise, `mermaid-check`, `unzip`, `nc`, and `lsof`. It has no agent and no language: the installer puts them in each run (see [Tools from the tool cache](#tools-from-the-tool-cache)). `PATH` has `/home/agent/.local/bin`: a command that `prepare` installs there (for example, with `uv tool install`) is available to `check` and to the agent.
 
@@ -112,7 +112,7 @@ The file contains the token in base64, not encrypted. When the token expires, do
 
 An environment template can give a list of [mise](https://mise.jdx.dev/registry.html) tools in `tools`. Then the image needs no agent and no language: use `ai-factory-base`. Before each run of the environment, the factory:
 
-1. Starts the installer: a short container of `toolcache.image`. It has the network, the volume `toolcache.volume` of the runner host, and no secrets and no code of the repository. It installs the tools of the environment and the agent CLI (`claude.tools`, `copilot.tools`, or `opencode.tools`) with mise. A tool that the volume already has needs no download.
+1. Starts the installer: a short container of `toolcache.image`. It has the network, the volume `toolcache.volume` of the runner host, and no secrets and no code of the repository. It installs the tools of the environment and the agent CLI (`tools` of the agent in `claude`, `copilot`, or `opencode`) with mise. A tool that the volume already has needs no download.
 2. Copies the tools into a new volume of the run. The agent container gets this copy on `/opt/mise`, and `PATH` and the variables of the tools (for example `JAVA_HOME`). The agent does not see the tool cache. The factory removes the volume of the run with its container.
 
 ```yaml
@@ -130,8 +130,9 @@ environments:
     env:
       GRADLE_USER_HOME: /cache/gradle   # a plain variable of the agent container
 claude:
-  tools:
-    "aqua:anthropics/claude-code": "2.1.323"   # the version of the agent CLI
+  claude-code:
+    tools:
+      "aqua:anthropics/claude-code": "2.1.323"   # the version of the agent CLI
 ```
 
 - Write each version in quotes. YAML reads `8.10` as the number 8.1.
@@ -458,7 +459,34 @@ steps:
 - The factory reads the servers at the start of each step. A change of `factory.yaml` applies from the next step, with no restart.
 - The agent gets the token values in the variables `FACTORY_MCP_<NAME>` and can read them. `<NAME>` is the name of the secret in uppercase, with `_` in place of each `-`: the secret `figma-token` gives `FACTORY_MCP_FIGMA_TOKEN`. The answers of a server are untrusted text. Give only read-only servers and tokens when you can. See [SECURITY.md](../SECURITY.md).
 
-### Other settings in `factory.yaml`
+### Agents by name
+
+`claude`, `copilot`, and `opencode` are maps from an agent name to its settings (`models`, `credentialEnv`, `image`, `tools`). The section gives the type of the agent. The built-in agents are `claude.claude-code`, `copilot.copilot-cli`, and `opencode.opencode`. A name is used once in all three sections. `simulated` is reserved. A name uses lowercase letters, digits, and dashes.
+
+A new agent copies `models`, `image`, and `tools` of the built-in agent of its section. It never copies `credentialEnv`: set it. A repository selects an agent with `agent`. With the example, each task of `team/app` runs with `TEAM_CLAUDE_TOKEN`, and the factory does not use its own `CLAUDE_CODE_OAUTH_TOKEN` for it:
+
+```yaml
+claude:
+  team-claude:
+    credentialEnv:
+      - { env: TEAM_CLAUDE_TOKEN, as: CLAUDE_CODE_OAUTH_TOKEN }
+
+repositories:
+  - repo: team/app
+    agent: team-claude
+```
+
+- An item of `credentialEnv` is a variable name, or `{ env, as }`. The factory reads `env` and gives it to the agent container as `as`. A name `X` means `{ env: X, as: X }`. For Copilot CLI, a name means `as: COPILOT_GITHUB_TOKEN`.
+- The accepted `as` values: Claude Code: `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`. Copilot CLI: `COPILOT_GITHUB_TOKEN`. OpenCode: a name that ends with `_API_KEY`.
+- Claude Code and Copilot CLI get the first item with a set `env`. OpenCode gets each item with a set `env`. With none set, the run fails with "Set one of these environment variables for team-claude: TEAM_CLAUDE_TOKEN."
+- `agent` (top level), `repositories[].agent`, and the `agent` of a step in the `pipeline` layers accept `simulated` or the name of a configured agent.
+- A new variable must also reach the factory container: add it to `compose.override.yaml`, or to `factory.existingSecret` of the Helm chart.
+- The old form (`claude: { models, credentialEnv, ... }`, with the settings directly in the section) stops the start with the message "move the settings to `claude.claude-code`". Move the settings once. The same applies to `copilot.copilot-cli` and `opencode.opencode`.
+- A reload of `factory.yaml` adds and removes agents. A step with a removed agent fails with a message that names the agent.
+- A `.ai-factory/pipeline.yaml` of a project can name only the agents that `factory.yaml` gives to its repository: `agent` of the repository (else the top-level `agent`) and the agents of the `pipeline` layers.
+- The translation of a task uses the agent of the task repository.
+
+## Other settings in `factory.yaml`
 
 `apps/factory/factory.defaults.yaml` tells about each key and gives its default value.
 
@@ -467,16 +495,16 @@ steps:
 | `docsUrl` | The address of the documentation. The dashboard header shows a "Docs" link to it, before the user menu. An `http://` or `https://` URL. The default is `https://ai-factory.kuca.dev/docs/`. `null` hides the link. A change shows after a reload of the page, with no restart. |
 | `pollIntervalSeconds` | The seconds between two reads of the trackers (GitHub issues and Jira). The default is 30. The lowest value is 5. |
 | `checkIntervalSeconds` | The seconds between two checks of the repositories on the "Repositories" page. The default is 300. The lowest value is 30. |
-| `agent` | `claude-code`, `copilot-cli`, `opencode`, or `simulated`. The simulated agent needs no tokens and no containers. `agent` of a repository replaces it for that repository. |
-| `claude.models` | The model of each model level (`x-strong`, `strong`, `base`, `light`) for Claude Code. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. See [Model levels](PIPELINE.md#model-levels). |
-| `claude.image`, `copilot.image`, `opencode.image` | The image of the agent for a repository with no `environment`. The default is `ghcr.io/akuchin/ai-factory/agent-base:1`, which only the author can pull. See step 6 in [Make the configuration](#make-the-configuration). |
-| `claude.tools`, `copilot.tools`, `opencode.tools` | The mise tool of the agent CLI and its version. The installer adds it to each run of an environment with `tools`. See [Tools from the tool cache](#tools-from-the-tool-cache). |
+| `agent` | `simulated`, or the name of an agent of `claude`, `copilot`, or `opencode` (built in: `claude-code`, `copilot-cli`, `opencode`). The simulated agent needs no tokens and no containers. `agent` of a repository replaces it for that repository. See [Agents by name](#agents-by-name). |
+| `claude.claude-code.models` | The model of each model level (`x-strong`, `strong`, `base`, `light`) for Claude Code. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. See [Model levels](PIPELINE.md#model-levels). |
+| `image` of an agent (for example `claude.claude-code.image`) | The image of the agent for a repository with no `environment`. The default is `ghcr.io/akuchin/ai-factory/agent-base:1`, which only the author can pull. See step 6 in [Make the configuration](#make-the-configuration). |
+| `tools` of an agent (for example `claude.claude-code.tools`) | The mise tool of the agent CLI and its version. The installer adds it to each run of an environment with `tools`. See [Tools from the tool cache](#tools-from-the-tool-cache). |
 | `toolcache` | `image`: the image of the installer, with mise (default `ghcr.io/akuchin/ai-factory/ai-factory-base:1`). `volume`: the Docker volume of the installed tools on each runner host (default `factory-toolcache`). See [Tools from the tool cache](#tools-from-the-tool-cache). |
-| `claude.credentialEnv` | The names of the variables with the Claude credentials. The factory gives the first variable that is set to the agent container. |
-| `copilot.models` | The model of each model level for Copilot CLI: a Copilot model ID. The defaults are `claude-opus-5.5` (`x-strong` and `strong`), `claude-sonnet-5.5`, and `claude-haiku-5.5`. |
-| `copilot.credentialEnv` | The names of the variables with the Copilot token. The default is `COPILOT_GITHUB_TOKEN`, and `compose.yaml` passes it. The container gets the value as `COPILOT_GITHUB_TOKEN`. |
-| `opencode.models` | The model of each model level for OpenCode: a `provider/model` ID. The defaults are `anthropic/claude-fable-5-2` (`x-strong`), `anthropic/claude-opus-5-5` (`strong`), `anthropic/claude-sonnet-5-5` (`base`), and `anthropic/claude-haiku-5-5` (`light`). |
-| `opencode.credentialEnv` | The names of the variables with the provider keys. The defaults are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. The container gets each variable that is set, with its own name. |
+| `claude.claude-code.credentialEnv` | The variables with the Claude credentials. The factory gives the first variable that is set to the agent container. An item is a name or `{ env, as }`: see [Agents by name](#agents-by-name). |
+| `copilot.copilot-cli.models` | The model of each model level for Copilot CLI: a Copilot model ID. The defaults are `claude-opus-5.5` (`x-strong` and `strong`), `claude-sonnet-5.5`, and `claude-haiku-5.5`. |
+| `copilot.copilot-cli.credentialEnv` | The names of the variables with the Copilot token. The default is `COPILOT_GITHUB_TOKEN`, and `compose.yaml` passes it. The container gets the value as `COPILOT_GITHUB_TOKEN`. |
+| `opencode.opencode.models` | The model of each model level for OpenCode: a `provider/model` ID. The defaults are `anthropic/claude-fable-5-2` (`x-strong`), `anthropic/claude-opus-5-5` (`strong`), `anthropic/claude-sonnet-5-5` (`base`), and `anthropic/claude-haiku-5-5` (`light`). |
+| `opencode.opencode.credentialEnv` | The names of the variables with the provider keys. The defaults are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. The container gets each variable that is set, with its own name. |
 | `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
 | `github.apps` | GitHub Apps by name: `appIdEnv` and `privateKeyEnv`. A repository selects one with `app`. See [GitHub access](#github-access-an-app-or-a-token). |
 | `runners` | Each runner needs `name` (lowercase letters, digits, and dashes) and `type`. `type: simulated` is the simulated runner: the default list has one, `sim-1`. `type: docker` has `host: local` (the default) or `host: ssh://user@host`. `slots` is the number of parallel runs (default 3). `pull` is `missing` (the default: pull an image only if the host does not have it), `always` (get the newest image at each start), or `never` (use only the images on the host, for example of `pnpm images`). `labels` is a list of texts: see [Runner labels](#runner-labels). A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). `commandSeconds` (default 300) is the time limit of a short `docker` command (copy, inspect, remove, health check). After it, the factory stops the command and shows an error. The agent run, the check, the start of a container, and the image pull have no such limit. Example: `commandSeconds: 600` on a runner with a slow SSH link. A change needs a restart. |

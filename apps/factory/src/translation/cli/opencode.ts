@@ -6,10 +6,9 @@ import { CliTranslator } from './base';
 export class OpenCodeTranslator extends CliTranslator {
   protected readonly id = 'opencode';
   protected readonly label = 'OpenCode';
-  protected readonly credentialName = null;
 
   protected credentials(): Record<string, string> {
-    return setCredentials(this.settings.credentialEnv, this.env, this.label);
+    return setCredentials(this.settings.credentialEnv, this.env, this.agentName ?? this.id);
   }
 
   protected command(model: string | null): string[] {

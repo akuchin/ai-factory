@@ -212,6 +212,7 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 
 - Only the agent command gets the credential variables. The container start and the scripts do not get them.
 - The Copilot token has only the permission "Copilot Requests". Reason: the agent must not use GitHub.
+- The owner gives each repository a named agent with its own credential in `factory.yaml`. A project file can select only the agents of its repository. Reason: a personal subscription is only for the work of its owner.
 
 ### Model levels and prompts
 

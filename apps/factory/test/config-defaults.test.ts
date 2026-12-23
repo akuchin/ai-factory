@@ -140,9 +140,11 @@ describe('the layers of factory.yaml', () => {
   });
 
   it('replaces a list and merges an object', () => {
-    const config = load(`${minimal}claude:\n  models: { base: opus }\n  credentialEnv: [ANTHROPIC_API_KEY]\n`);
-    expect(config.claude.models).toMatchObject({ base: 'opus', light: 'haiku' });
-    expect(config.claude.credentialEnv).toEqual(['ANTHROPIC_API_KEY']);
+    const config = load(
+      `${minimal}claude:\n  claude-code:\n    models: { base: opus }\n    credentialEnv: [ANTHROPIC_API_KEY]\n`,
+    );
+    expect(config.claude['claude-code']?.models).toMatchObject({ base: 'opus', light: 'haiku' });
+    expect(config.claude['claude-code']?.credentialEnv).toEqual(['ANTHROPIC_API_KEY']);
   });
 
   it('builds the pipeline from the factory, the repository, and the project', async () => {
@@ -159,6 +161,7 @@ pipeline:
       layers: pipelineLayers(config, repo),
       limits: repo.pipelineLimits,
       agents: ['simulated'],
+      permittedAgents: ['simulated'],
       readFile: async () => null,
       source: 'test',
       grantedSecrets: [],
@@ -191,7 +194,7 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
   });
 
   it('has the defaults of the opencode section', () => {
-    expect(load(minimal).opencode).toEqual({
+    expect(load(minimal).opencode.opencode).toEqual({
       models: {
         'x-strong': 'anthropic/claude-fable-5-2',
         strong: 'anthropic/claude-opus-5-5',

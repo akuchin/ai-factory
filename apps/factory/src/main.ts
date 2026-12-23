@@ -1,12 +1,9 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Client } from '@temporalio/client';
-import { ClaudeCodeAgent } from './agent/claude-code';
-import { CopilotCliAgent } from './agent/copilot-cli';
-import { OpenCodeAgent } from './agent/opencode';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
-import { type AgentId, type Config, loadConfig } from './config';
+import { type Config, loadConfig } from './config';
 import { ConfigHolder, repositoryRows } from './config-holder';
 import { migrate } from './db/migrations';
 import { Store } from './db/store';
@@ -24,8 +21,9 @@ import { RepoTracker } from './tracker/by-repo';
 import type { Tracker } from './tracker/tracker';
 import type { CodeHost } from './github/code-host';
 import { SimulatedPullRequestSource } from './github/simulated-pr';
-import { liveTranslator } from './translation/select';
-import type { Translator } from './translation/types';
+import { AgentRegistry } from './agent/registry';
+import { liveTranslators } from './translation/select';
+import type { RepoTranslators } from './translation/select';
 import { startHttpServer } from './http/server';
 import { SmtpMailSender } from './notifications/mail-sender';
 import { Notifier } from './notifications/notifier';
@@ -72,39 +70,35 @@ async function connectStore(config: Config): Promise<Store> {
   return store;
 }
 
-function createAgents(config: Config, holder: ConfigHolder, prompts: PromptService): Record<AgentId, Agent> {
-  const maxStories = () => holder.current().epicPlan.maxStories;
-  return {
-    simulated: new SimulatedAgent(config.simulation.stepSeconds),
-    'claude-code': new ClaudeCodeAgent(() => holder.current().claude, prompts, maxStories),
-    'copilot-cli': new CopilotCliAgent(() => holder.current().copilot, prompts, maxStories),
-    opencode: new OpenCodeAgent(() => holder.current().opencode, prompts, maxStories),
-  };
+function createAgents(config: Config, holder: ConfigHolder, prompts: PromptService): Record<string, Agent> {
+  const registry = new AgentRegistry(holder, prompts, new SimulatedAgent(config.simulation.stepSeconds));
+  registry.sync();
+  holder.onReplace(() => registry.sync());
+  return registry.agents;
 }
 
 function startHttp(o: {
   holder: ConfigHolder;
   store: Store;
   temporal: Client;
-  translator: Translator | null;
+  translators: RepoTranslators | null;
   checker: RepoChecker;
   tracker: Tracker;
   codeHost: CodeHost;
-  agentNames: string[];
   bootstrap: RepositoryBootstrap;
   runner: RunnerPool;
   settings: SettingsService;
   runLogs: RunLogStore;
   redactor: Redactor;
 }) {
-  const { holder, store, temporal, translator, checker, bootstrap, settings } = o;
+  const { holder, store, temporal, translators, checker, bootstrap, settings } = o;
   return startHttpServer({
     holder,
     runLogs: o.runLogs,
     redactor: o.redactor,
     store,
     temporal,
-    translator,
+    translators,
     recheckRepositories: () => checker.checkAll(),
     settings,
     editor: new RepositoryEditor({
@@ -113,7 +107,6 @@ function startHttp(o: {
       store,
       tracker: o.tracker,
       codeHost: o.codeHost,
-      agentNames: o.agentNames,
       env: process.env,
     }),
     bootstrap,
@@ -149,7 +142,7 @@ async function main() {
   const mirror = new LocalGitMirror(config.dataDir, process.env, undefined, tokens);
   const { runners, pool, stoppedAtStart } = await startRunners({ config, holder, store });
   const prompts = await PromptService.create();
-  const translator = liveTranslator(holder);
+  const translators = liveTranslators(holder);
   const agents = createAgents(config, holder, prompts);
 
   const detached = await markDetachedRuns({ store, pool });
@@ -170,11 +163,11 @@ async function main() {
     agents,
     redactor,
     runLogs,
-    translator,
+    translators,
   });
 
   const poller = new Poller(holder, store, tracker, pullRequests, temporal, codeHost);
-  const checker = new RepoChecker({ holder, store, tracker, codeHost, agentNames: Object.keys(agents) });
+  const checker = new RepoChecker({ holder, store, tracker, codeHost, agentNames: () => Object.keys(agents) });
   const settings = new SettingsService({
     holder,
     path: resolve(process.env.FACTORY_CONFIG ?? 'factory.yaml'),
@@ -186,11 +179,10 @@ async function main() {
     holder,
     store,
     temporal,
-    translator,
+    translators,
     checker,
     tracker,
     codeHost,
-    agentNames: Object.keys(agents),
     bootstrap: new RepositoryBootstrap(codeHost),
     runner: pool,
     runLogs,

@@ -15,7 +15,7 @@ import {
   installSecretsCommand,
   removeSecretsCommand,
 } from '../agent/inputs';
-import { pipelineLayers } from '../config';
+import { permittedAgents, pipelineLayers } from '../config';
 import { BOOTSTRAP_BRANCH } from '../domain/branches';
 import { originRef } from '../git/mirror';
 import { PIPELINE_PATH, repoMcpServers, tryBuildPipeline } from '../pipeline/load';
@@ -164,6 +164,7 @@ async function execute(deps: Deps, report: EnvironmentCheckReport, emit: Emit, i
     layers: pipelineLayers(config, repo),
     limits: repo.pipelineLimits,
     agents: Object.keys(agents),
+    permittedAgents: permittedAgents(config, repo, Object.keys(agents)),
     readFile: reader.read,
     sha: shortSha(reader.sha),
     source: text === null ? 'default' : `${PIPELINE_PATH}@${shortSha(reader.sha)}`,

@@ -1,23 +1,40 @@
+export interface CredentialPair {
+  env: string;
+  as: string;
+}
+
+export type CredentialItem = string | CredentialPair;
+
+export function credentialPairs(items: readonly CredentialItem[], defaultAs?: string): CredentialPair[] {
+  return items.map((i) => (typeof i === 'string' ? { env: i, as: defaultAs ?? i } : i));
+}
+
+function missing(items: readonly CredentialPair[], label: string): Error {
+  return new Error(`Set one of these environment variables for ${label}: ${items.map((i) => i.env).join(', ')}.`);
+}
+
 export function firstCredential(
-  credentialEnv: readonly string[],
+  items: readonly CredentialItem[],
   env: NodeJS.ProcessEnv,
   label: string,
+  defaultAs?: string,
 ): [name: string, value: string] {
-  for (const name of credentialEnv) {
-    const v = env[name];
-    if (v) return [name, v];
+  const all = credentialPairs(items, defaultAs);
+  for (const p of all) {
+    const v = env[p.env];
+    if (v) return [p.as, v];
   }
-  throw new Error(`Set one of these environment variables for ${label}: ${credentialEnv.join(', ')}.`);
+  throw missing(all, label);
 }
 
 export function setCredentials(
-  credentialEnv: readonly string[],
+  items: readonly CredentialItem[],
   env: NodeJS.ProcessEnv,
   label: string,
+  defaultAs?: string,
 ): Record<string, string> {
-  const set = credentialEnv.flatMap((name): [string, string][] => (env[name] ? [[name, env[name]]] : []));
-  if (set.length === 0) {
-    throw new Error(`Set one of these environment variables for ${label}: ${credentialEnv.join(', ')}.`);
-  }
+  const all = credentialPairs(items, defaultAs);
+  const set = all.flatMap((p): [string, string][] => (env[p.env] ? [[p.as, env[p.env] as string]] : []));
+  if (set.length === 0) throw missing(all, label);
   return Object.fromEntries(set);
 }

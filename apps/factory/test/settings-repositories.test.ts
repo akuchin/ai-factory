@@ -106,7 +106,6 @@ function setup(opts: { text?: string; live?: ReturnType<typeof taskRow>[]; write
     store,
     tracker,
     codeHost,
-    agentNames: ['simulated'],
     env: ENV,
   });
   return {

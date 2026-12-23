@@ -9,7 +9,7 @@ import type { ReportQueries } from '../../queries/reports';
 import type { RepositoryQueries } from '../../queries/repositories';
 import type { Store } from '../../db/store';
 import type { Task } from '../../domain/task';
-import type { Translator } from '../../translation/types';
+import type { RepoTranslators } from '../../translation/select';
 import type { Action, User } from '../access';
 import type { ChangeSource } from '../change-hub';
 
@@ -25,7 +25,7 @@ export interface RouteContext {
   queries: { reports: ReportQueries; repositories: RepositoryQueries };
   holder: ConfigHolder;
   runLogs: RunLogStore;
-  translator: Translator | null;
+  translators: RepoTranslators | null;
   oidc: boolean;
   changes: ChangeSource;
   recheckRepositories: () => Promise<void>;

@@ -40,7 +40,27 @@ describe('the credential of a container agent', () => {
   });
 
   it('Claude fails when no variable is set', () => {
-    expect(() => claude({}).creds()).toThrow('Set one of these environment variables for Claude Code: A, B.');
+    expect(() => claude({}).creds()).toThrow('Set one of these environment variables for claude-code: A, B.');
+  });
+
+  it('a named agent sends the variable env under the name as, and no other variable', () => {
+    const team = {
+      ...settings,
+      credentialEnv: [{ env: 'TEAM_CLAUDE_TOKEN', as: 'CLAUDE_CODE_OAUTH_TOKEN' }],
+    };
+    const agent = (env: NodeJS.ProcessEnv) => new TestClaude(team, {} as PromptService, () => 30, env, 'team-claude');
+    expect(agent({ TEAM_CLAUDE_TOKEN: 't' }).creds()).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: 't' });
+    expect(agent({ TEAM_CLAUDE_TOKEN: 't' }).id).toBe('team-claude');
+    expect(agent({ TEAM_CLAUDE_TOKEN: 't' }).type).toBe('claude-code');
+    expect(() => agent({ CLAUDE_CODE_OAUTH_TOKEN: 'owner' }).creds()).toThrow(
+      'Set one of these environment variables for team-claude: TEAM_CLAUDE_TOKEN.',
+    );
+  });
+
+  it('Copilot sends a named variable as COPILOT_GITHUB_TOKEN', () => {
+    const own = { ...settings, credentialEnv: ['TEAM_COPILOT'] };
+    const agent = new TestCopilot(own, {} as PromptService, () => 30, { TEAM_COPILOT: 'c' }, 'team-copilot');
+    expect(agent.creds()).toEqual({ COPILOT_GITHUB_TOKEN: 'c' });
   });
 
   it('Copilot gets the first variable as COPILOT_GITHUB_TOKEN', () => {

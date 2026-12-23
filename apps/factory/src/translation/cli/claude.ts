@@ -3,7 +3,6 @@ import { CliTranslator } from './base';
 export class ClaudeCliTranslator extends CliTranslator {
   protected readonly id = 'claude-code';
   protected readonly label = 'Claude Code';
-  protected readonly credentialName = null;
 
   protected command(model: string | null): string[] {
     const args = ['claude', '-p', '--output-format', 'json'];

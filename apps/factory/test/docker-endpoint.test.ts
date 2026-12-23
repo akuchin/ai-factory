@@ -16,6 +16,9 @@ function config(o: {
     runners: o.runners ?? [runner('sim-1', 'simulated', 'local')],
     translation: { languages: o.languages ?? [] },
     repositories: o.repoLanguages ? [{ translation: { languages: o.repoLanguages } }] : [],
+    claude: { 'claude-code': {}, 'team-claude': {} },
+    copilot: { 'copilot-cli': {} },
+    opencode: { opencode: {} },
   } as unknown as Input;
 }
 

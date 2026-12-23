@@ -12,7 +12,8 @@ import ExportDialog from '../components/repositories/ExportDialog.vue';
 import ImportDialog from '../components/repositories/ImportDialog.vue';
 import RemoveDialog from '../components/repositories/RemoveDialog.vue';
 import RepositoryDialog, { type DialogMode } from '../components/repositories/RepositoryDialog.vue';
-import { factoryFacts, type Item, runnerLabels, schemaEnum } from '../repositories';
+import { agentNames, loadAgents } from '../agents';
+import { factoryFacts, type Item, runnerLabels } from '../repositories';
 
 const me = useMe();
 const repos = ref<RepositoryDto[]>([]);
@@ -21,14 +22,14 @@ const { busy: checking, error, run, load } = useAsyncAction();
 
 const refresh = () =>
   load(async () => {
-    [repos.value, runners.value] = await Promise.all([api.repositories(), api.runners()]);
+    [repos.value, runners.value] = await Promise.all([api.repositories(), api.runners(), loadAgents(true)]);
   });
 useChanges(['repositories', 'runners'], refresh);
 const fileText = ref('');
 const readOnly = ref(false);
 const schema = ref<Record<string, unknown> | null>(null);
 const facts = computed(() => factoryFacts(fileText.value));
-const agents = computed(() => schemaEnum(schema.value, 'agent'));
+const agents = computed(() => agentNames());
 const labels = computed(() => runnerLabels(runners.value));
 
 const loadFile = async () => {

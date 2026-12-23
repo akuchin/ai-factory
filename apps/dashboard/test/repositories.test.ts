@@ -14,7 +14,6 @@ import {
   itemsFor,
   itemToYaml,
   labelShown,
-  schemaEnum,
   yamlToItem,
 } from '../src/repositories';
 
@@ -184,12 +183,7 @@ describe('bootstrapState and labelShown', () => {
   });
 });
 
-describe('schemaEnum and appendItems', () => {
-  it('reads the enum of a property', () => {
-    expect(schemaEnum({ properties: { agent: { enum: ['a', 'b'] } } }, 'agent')).toEqual(['a', 'b']);
-    expect(schemaEnum(null, 'agent')).toEqual([]);
-  });
-
+describe('appendItems', () => {
   it('adds items and keeps the comments', () => {
     const text = '# top\nrepositories:\n  - repo: o/a # keep\n';
     const out = appendItems(text, [{ repo: 'o/b', label: 'x' }]);
