@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunDto, StateLogEntryDto, TaskState } from '@ai-factory/shared';
-import { activeMs, rowTotals, runRows, stateRow, timeScale, timeTicks } from '../src/timeline';
+import { activeMs, hasPersonWait, rowTotals, runRows, stateRow, timeScale, timeTicks } from '../src/timeline';
 
 const at = (hhmm: string, day = 21) => `2026-11-${day}T${hhmm}:00.000Z`;
 const log = (...entries: [TaskState, string][]): StateLogEntryDto[] => entries.map(([state, a]) => ({ state, at: a }));
@@ -10,7 +10,6 @@ describe('stateRow', () => {
     const row = stateRow(
       'fix',
       log(['queued', at('18:22')], ['spec_running', at('18:30')], ['coding', at('18:40')], ['merged', at('19:06')]),
-      false,
       0,
     );
     expect(row.spans.map((s) => [s.kind, s.title])).toEqual([
@@ -31,30 +30,57 @@ describe('stateRow', () => {
         ['pr_ready', at('20:45')],
         ['merged', at('04:08', 22)],
       ),
-      true,
       0,
     );
     expect(row.spans.map((s) => s.kind)).toEqual(['work', 'person', 'stories', 'person']);
     expect(rowTotals(row)).toEqual({ wallMs: (10 * 60 + 44) * 60_000, personMs: (55 + 7 * 60 + 23) * 60_000 });
   });
 
+  it('counts the wait for the PR review of a task as the time of a person', () => {
+    const row = stateRow(
+      'task',
+      log(['coding', at('05:00')], ['pr_checks', at('06:40')], ['pr_ready', at('06:51')], ['merged', at('07:45')]),
+      0,
+    );
+    expect(row.spans.map((s) => s.kind)).toEqual(['work', 'work', 'person']);
+    expect(rowTotals(row).personMs).toBe(54 * 60_000);
+  });
+
+  it('ends the wait for an open PR now', () => {
+    const now = Date.parse(at('19:00'));
+    const row = stateRow('a', log(['pr_ready', at('18:00')]), now);
+    expect(row.spans).toEqual([{ kind: 'person', title: 'PR ready', from: Date.parse(at('18:00')), to: now }]);
+  });
+
   it('ends an open span now', () => {
     const now = Date.parse(at('19:00'));
-    const row = stateRow('a', log(['coding', at('18:00')]), false, now);
+    const row = stateRow('a', log(['coding', at('18:00')]), now);
     expect(row.spans[0]?.to).toBe(now);
     expect(row.end).toBeNull();
   });
 });
 
+describe('hasPersonWait', () => {
+  it('is true for a wait for the PR review or the spec review', () => {
+    expect(hasPersonWait(log(['coding', at('18:00')], ['pr_ready', at('19:00')]))).toBe(true);
+    expect(hasPersonWait(log(['spec_review', at('18:00')], ['coding', at('19:00')]))).toBe(true);
+  });
+
+  it('is false when no state waits for a person', () => {
+    const history = log(
+      ['queued', at('18:00')],
+      ['coding', at('18:10')],
+      ['pr_checks', at('19:00')],
+      ['merged', at('19:10')],
+    );
+    expect(hasPersonWait(history)).toBe(false);
+  });
+});
+
 describe('timeScale', () => {
   const rows = [
-    stateRow(
-      'epic',
-      log(['stories_running', at('18:00')], ['pr_ready', at('19:00')], ['merged', at('03:00', 22)]),
-      true,
-      0,
-    ),
-    stateRow('a', log(['coding', at('18:00')], ['merged', at('19:00')]), false, 0),
+    stateRow('epic', log(['stories_running', at('18:00')], ['pr_ready', at('19:00')], ['merged', at('03:00', 22)]), 0),
+    stateRow('a', log(['coding', at('18:00')], ['merged', at('19:00')]), 0),
   ];
   const scale = timeScale(rows, { minBreakMs: 60 * 60_000, breakShare: 0.1 });
 
@@ -72,7 +98,7 @@ describe('timeScale', () => {
   });
 
   it('gives no scale for an epic with no history', () => {
-    expect(timeScale([stateRow('epic', [], true, 0)], { minBreakMs: 1, breakShare: 0 })).toBeNull();
+    expect(timeScale([stateRow('epic', [], 0)], { minBreakMs: 1, breakShare: 0 })).toBeNull();
   });
 });
 
