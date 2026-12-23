@@ -30,7 +30,7 @@ describe('loadConfig', () => {
       models: { 'x-strong': 'fable', strong: 'opus', base: 'sonnet', light: 'haiku' },
       credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'],
       image: AGENT_BASE_IMAGE,
-      tools: { 'aqua:anthropics/claude-code': '2.1.323' },
+      tools: DEFAULTS.claude.tools,
     },
     github: { write: false, branchLabelPrefix: 'base:', apps: {} },
     simulation: { stepSeconds: 12 },
@@ -45,7 +45,7 @@ describe('loadConfig', () => {
         ...defaults.claude,
         models: config.copilot['copilot-cli']?.models,
         credentialEnv: ['COPILOT_GITHUB_TOKEN'],
-        tools: { 'aqua:github/copilot-cli': '1.0.112' },
+        tools: DEFAULTS.copilot.tools,
       },
     });
     expect(Object.keys(config.copilot['copilot-cli']?.models ?? {}).sort()).toEqual(

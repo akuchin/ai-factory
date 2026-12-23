@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { DEFAULTS_PATH, loadConfig, pipelineLayers } from '../src/config';
 import { buildPipeline, mergePipeline } from '../src/pipeline/load';
+import { DEFAULTS } from './helpers/defaults';
 
 function load(yaml: string, extraEnv: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-defaults-'));
@@ -203,7 +204,7 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
       },
       credentialEnv: ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENROUTER_API_KEY'],
       image: 'ghcr.io/akuchin/ai-factory/agent-base:1',
-      tools: { 'aqua:anomalyco/opencode': '1.19.6' },
+      tools: DEFAULTS.opencode.tools,
     });
   });
 

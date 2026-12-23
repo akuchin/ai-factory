@@ -81,6 +81,8 @@ A schema change is a new file in `apps/factory/migrations` with the next free nu
 
 See [docs/site/README.md](site/README.md) for the documentation site.
 
+Renovate (`renovate.json`) opens a PR each Monday when Claude Code, Copilot CLI, or OpenCode has a new version. The PR changes the version in `apps/factory/factory.defaults.yaml`. Dependabot updates the other dependencies.
+
 To release the MCP server, see [Release](MCP.md#release) in MCP.md.
 
 ## Repository layout

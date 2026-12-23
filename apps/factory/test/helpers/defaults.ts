@@ -10,6 +10,7 @@ interface AgentDefaults {
   models: Record<ModelTier, string>;
   credentialEnv: string[];
   image: string;
+  tools: Record<string, string>;
 }
 
 const RAW = parse(readFileSync(DEFAULTS_PATH, 'utf8')) as {

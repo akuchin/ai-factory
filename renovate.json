@@ -1,0 +1,33 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["custom.regex"],
+  "dependencyDashboard": false,
+  "schedule": ["before 6am on monday"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Claude Code in the mise tools of the agent",
+      "managerFilePatterns": ["/^apps/factory/factory\\.defaults\\.yaml$/"],
+      "matchStrings": ["[\"']aqua:anthropics/claude-code[\"']:\\s*[\"'](?<currentValue>[^\"']+)[\"']"],
+      "depNameTemplate": "@anthropic-ai/claude-code",
+      "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "Copilot CLI in the mise tools of the agent",
+      "managerFilePatterns": ["/^apps/factory/factory\\.defaults\\.yaml$/"],
+      "matchStrings": ["[\"']aqua:github/copilot-cli[\"']:\\s*[\"'](?<currentValue>[^\"']+)[\"']"],
+      "depNameTemplate": "@github/copilot",
+      "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "OpenCode in the mise tools of the agent",
+      "managerFilePatterns": ["/^apps/factory/factory\\.defaults\\.yaml$/"],
+      "matchStrings": ["[\"']aqua:anomalyco/opencode[\"']:\\s*[\"'](?<currentValue>[^\"']+)[\"']"],
+      "depNameTemplate": "opencode-ai",
+      "datasourceTemplate": "npm"
+    }
+  ]
+}
