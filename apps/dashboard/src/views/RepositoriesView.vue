@@ -7,6 +7,7 @@ import { useMe } from '../composables/useMe';
 import { useAsyncAction } from '../composables/useAsyncAction';
 import { ago } from '../format';
 import BootstrapButton from '../components/repositories/BootstrapButton.vue';
+import OnboardingReport from '../components/repositories/OnboardingReport.vue';
 import EnvironmentCheck from '../components/repositories/EnvironmentCheck.vue';
 import ExportDialog from '../components/repositories/ExportDialog.vue';
 import ImportDialog from '../components/repositories/ImportDialog.vue';
@@ -168,6 +169,7 @@ const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
       <li v-if="r.checks.length === 0" class="text-muted">No check results yet.</li>
     </ul>
     <EnvironmentCheck :repo="r.repo" :report="r.environmentCheck" :admin="isAdmin(me)" />
+    <OnboardingReport v-if="r.onboarding" :report="r.onboarding" />
     <div v-if="isAdmin(me)" class="flex flex-wrap items-center gap-2">
       <UButton size="xs" color="neutral" variant="outline" label="Edit" @click="openItem('edit', r.repo)" />
       <UButton size="xs" color="neutral" variant="outline" label="Duplicate" @click="openItem('duplicate', r.repo)" />
@@ -185,7 +187,7 @@ const COLOR: Record<CheckStatus, 'success' | 'error' | 'info' | 'neutral'> = {
         label="Remove"
         @click="dialog = { kind: 'remove', repo: r.repo }"
       />
-      <BootstrapButton :repo="r.repo" :checks="r.checks" :write="facts.write" />
+      <BootstrapButton :repo="r.repo" :checks="r.checks" :write="facts.write" :onboarding="r.onboarding" />
     </div>
     <div class="text-xs text-muted">
       Checked {{ ago(r.checkedAt) }} · polled {{ ago(r.lastPollAt) }}

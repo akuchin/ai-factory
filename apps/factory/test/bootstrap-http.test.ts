@@ -34,10 +34,35 @@ describe('bootstrap routes', () => {
     dir = mkdtempSync(join(tmpdir(), 'bootstrap-'));
     host = new MemoryCodeHost();
     calls.length = 0;
+    Object.assign(running, { onboarding: null, check: null });
+    started.length = 0;
   });
   afterEach(() => {
     process.env = { ...saved };
   });
+
+  const running = { onboarding: null as string | null, check: null as string | null };
+  const started: string[] = [];
+  const store = {
+    getOnboarding: async () => (running.onboarding ? { report: { state: running.onboarding } } : null),
+    startOnboarding: async () => {
+      if (running.onboarding === 'running') return false;
+      running.onboarding = 'running';
+      return true;
+    },
+    saveOnboarding: async (_repo: string, report: { state: string }) => {
+      running.onboarding = report.state;
+    },
+    getEnvironmentCheck: async () => (running.check ? { state: running.check } : null),
+    startEnvironmentCheck: async () => true,
+  };
+  const temporal = {
+    workflow: {
+      start: async (_workflow: unknown, o: { workflowId: string }) => {
+        started.push(o.workflowId);
+      },
+    },
+  };
 
   async function app() {
     const path = join(dir, 'factory.yaml');
@@ -52,8 +77,9 @@ describe('bootstrap routes', () => {
     };
     return buildHttpApp({
       holder,
-      store: asStore(fakeStore({})),
-      temporal: {} as unknown as Client,
+      store: asStore(fakeStore(store as never)),
+      temporal: temporal as unknown as Client,
+      codeHost: host as unknown as CodeHost,
       recheckRepositories: async () => undefined,
       settings: new SettingsService({ holder, path, env: process.env }),
       bootstrap: new RepositoryBootstrap(host as unknown as CodeHost),
@@ -63,6 +89,61 @@ describe('bootstrap routes', () => {
 
   const post = (http: Awaited<ReturnType<typeof app>>, name: string, payload?: object) =>
     http.inject({ method: 'POST', url: `/api/repositories/${name}/bootstrap`, payload });
+
+  const onboard = (http: Awaited<ReturnType<typeof app>>) => post(http, 'org/one', { mode: 'agent' });
+
+  it('starts an onboarding run', async () => {
+    const r = await onboard(await app());
+    expect(r.statusCode).toBe(202);
+    expect(r.json()).toMatchObject({ repo: 'org/one', state: 'running', round: 1 });
+    expect(started).toEqual(['onboarding/org/one']);
+  });
+
+  it.each([
+    ['GitHub writes are off', () => (host.write = false), 'github.write'],
+    ['the pipeline exists', () => host.defaultBranchFiles.set('.ai-factory/pipeline.yaml', 'x'), 'already exists'],
+    [
+      'a bootstrap PR is open',
+      () => host.prs.push({ number: 1, url: 'u', open: true, head: 'ai-factory/bootstrap' } as never),
+      'bootstrap PR is open',
+    ],
+    ['an onboarding run is running', () => (running.onboarding = 'running'), 'onboarding run'],
+    ['an environment check is running', () => (running.check = 'running'), 'environment check'],
+  ])('refuses the agent mode when %s', async (_name, arrange, reason) => {
+    const http = await app();
+    arrange();
+    const r = await onboard(http);
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toContain(reason);
+    expect(started).toEqual([]);
+  });
+
+  it('refuses the agent mode for a repository that is not saved or not known', async () => {
+    const http = await app();
+    const item = { repo: 'org/two', tokenEnv: 'TWO_TOKEN' };
+    expect((await post(http, 'org/two', { mode: 'agent', item })).statusCode).toBe(400);
+    expect((await post(http, 'org/none', { mode: 'agent' })).statusCode).toBe(404);
+    expect(started).toEqual([]);
+  });
+
+  it('starts one run for two starts at the same time', async () => {
+    const http = await app();
+    const both = await Promise.all([onboard(http), onboard(http)]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([202, 409]);
+    expect(started).toHaveLength(1);
+  });
+
+  it('refuses the template mode and the environment check during a run', async () => {
+    const http = await app();
+    await onboard(http);
+    const template = await post(http, 'org/one');
+    const check = await http.inject({ method: 'POST', url: '/api/repositories/org/one/environment-check' });
+    for (const r of [template, check]) {
+      expect(r.statusCode).toBe(409);
+      expect(r.json().error).toContain('onboarding run');
+    }
+    expect(host.writeCalls).toBe(0);
+  });
 
   it('R8, R13: opens the PR of a saved repository, and 404 for an unknown one', async () => {
     const http = await app();

@@ -37,7 +37,7 @@ interface ResumeOptions {
 
 export function startControl(
   ctx: Context,
-  step: PipelineStep,
+  step: Pick<PipelineStep, 'maxSeconds' | 'maxCostUsd'>,
   events: RunEventLog,
   runId: string,
   resume?: ResumeOptions,

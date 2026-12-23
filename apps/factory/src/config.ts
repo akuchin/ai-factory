@@ -455,6 +455,15 @@ export const FileSchema = z.object({
     })
     .strict()
     .describe('The translation of specs and replies to the review languages.'),
+  onboarding: z
+    .object({
+      model: z.enum(MODEL_TIERS),
+      maxRounds: z.number().int().min(1).max(5),
+      maxMinutes: z.number().positive(),
+      maxCostUsd: z.number().positive(),
+    })
+    .strict()
+    .describe('The onboarding run, in which an agent writes .ai-factory/. The limits apply to one agent run.'),
   pipeline: PipelineLayer.describe('The pipeline settings of each repository.'),
   pipelineLimits: PipelineLimits.describe('The highest values of the pipeline settings of each repository.'),
   repositories: z

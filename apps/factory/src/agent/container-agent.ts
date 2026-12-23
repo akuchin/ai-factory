@@ -234,7 +234,7 @@ export abstract class ContainerAgent implements Agent {
       selectsRepos: input.withSelection === 'spec' && writesSpec(input.step.role),
       asksRepos:
         input.withSelection === 'spec' &&
-        REPO_ASKING_ROLES.includes(input.step.role) &&
+        (REPO_ASKING_ROLES as string[]).includes(input.step.role) &&
         (repo.missingWith ?? []).length > 0,
       missingWith: (repo.missingWith ?? []).map((w) => ({ ...w })),
       with: repo.with.map((w) => ({

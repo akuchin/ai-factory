@@ -343,6 +343,14 @@ repositories:
     ).toThrow(/org\/tools is in "with" of org\/main and also a repository. Both give the branches ai-factory\/<issue>/);
   });
 
+  it.each([0, 6])('refuses %i onboarding rounds', (rounds) => {
+    const parsed = parseConfigText(
+      `onboarding: { maxRounds: ${rounds} }\nrepositories:\n  - { repo: org/r0, tokenEnv: T0 }\n`,
+    );
+    expect(parsed.ok).toBe(false);
+    expect(JSON.stringify(parsed.ok ? [] : parsed.errors)).toContain('onboarding.maxRounds');
+  });
+
   it.each(['12', 'factory/12', 'Factory', 'factory/', '/factory', 'a//b', 'factory/epic-1', 'a..b'])(
     'rejects the branch prefix %s',
     (prefix) => {

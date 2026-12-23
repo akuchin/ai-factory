@@ -9,10 +9,29 @@ The top bar has the pages **Board**, **Runners**, **Repositories**, and **Report
 - **Board**: "Needs you" at the top shows a card for each task that waits for a person (`spec_review`, `needs_spec_change`, `epic_blocked`, `failed`, `stopped`), with its reason and the next action. A table below shows all other tasks, with filter tabs ("All", "In progress", "Done", "Cancelled"), a search, a repository menu, and pages. The search and the repository menu filter only the table. The URL keeps the tab, the repository, the search, and the page.
 - **Task page**: the sidebar shows the status, the actions that the state permits, and the runs by round, the newest first. The main column shows the problems, the PR reviews, the spec or the plan, and the pipeline. A click on a run opens it in the main column with its summary and evidence. **Open log** shows the log over the full window. The URL keeps the open run (`?run=<run ID>`). An old link with `?log=<run ID>` opens the same run.
 - **Runners**: a card for each runner of `factory.yaml`: the state (`online` or not), the power state of a runner on demand with its last start and stop, the labels, the type, the host, the time of the last contact, the busy slots of all slots, and the active runs with a link to each task. One run uses one slot.
-- **Repositories**: each repository with its checks: the token or the App key is valid, the token has access or the App is installed, the trigger label exists (for Jira: the Jira check), and `.ai-factory/pipeline.yaml` is correct. A repository with `with` repositories gets one more check. **Check again** runs the checks again. An admin can edit the repositories here: **Add repository**, **Edit**, **Duplicate**, **Remove**, **Export**, and **Import**. **Create label** makes the missing trigger label, and **Bootstrap `.ai-factory/`** opens a PR with a start `.ai-factory/` folder. See [Add a repository from the dashboard](CONFIGURATION.md#add-a-repository-from-the-dashboard).
+- **Repositories**: each repository with its checks: the token or the App key is valid, the token has access or the App is installed, the trigger label exists (for Jira: the Jira check), and `.ai-factory/pipeline.yaml` is correct. A repository with `with` repositories gets one more check. **Check again** runs the checks again. An admin can edit the repositories here: **Add repository**, **Edit**, **Duplicate**, **Remove**, **Export**, and **Import**. **Create label** makes the missing trigger label, and **Bootstrap `.ai-factory/`** opens a PR with a `.ai-factory/` folder: from a template, or from an [onboarding run](#onboarding-run). See [Add a repository from the dashboard](CONFIGURATION.md#add-a-repository-from-the-dashboard).
 
   An admin can also click **Check environment**. The factory then starts the container of the repository (the same image, runner, and preparation as for a task), checks out the default branch, runs the prepare script and then the check script, and starts no agent. The check "The environment works" shows the result and the time. Below the checks, the page shows the report of the last run: one line for each step (`runner`, `workspace`, `repository`, `prepare`, `check`) with its status, exit code, and time, the last 50 lines of a failed step, the findings of `out/check.json`, and the lines with "command not found". While a run is running, the button is off. The periodic checks do not start a run. The report keeps only these log tails, not a full run log. A run on the default branch gives the prepare script the project secrets of the `code` step. When the bootstrap PR is open, the admin can select the bootstrap branch: this run gets no project secrets.
 - **Theme**: Catppuccin, Nord, or GitHub (the default), each with a light and a dark variant. The button in the top bar changes the color mode. Before the first click, the color mode follows the system.
+
+## Onboarding run
+
+An agent makes `.ai-factory/` for a repository in the container that its tasks use. An admin opens the "Repositories" page, selects **With an agent** next to **Bootstrap `.ai-factory/`**, and clicks the button. The repository must be saved. The factory needs `github.write: true`. The run does not start when the default branch has `.ai-factory/pipeline.yaml`, when a bootstrap PR is open, or when an environment check or another onboarding run of the repository is running.
+
+A round is one agent run and one environment check of its files, with no project secrets. When the check fails, the agent gets the report and changes the files. The number of rounds is `onboarding.maxRounds`. During the run, the page shows the round and the phase, and you cannot start an environment check or the template mode. There is no stop button: the time, cost, and round limits stop the run.
+
+After the run, the page shows the state, the rounds, the open problems, the decisions, and the PR:
+
+| State | Meaning |
+|---|---|
+| `passed` | The preparation and the check passed. The factory opened a PR. |
+| `unresolved` | No round passed. The factory opened a **draft** PR with the last files. |
+| `error` | There is no PR. The page shows the reason. Correct it and start the run again. |
+
+The PR body has the result, each round, the open problems, the decisions, and the commands that the agent ran. The factory never merges the PR, and a "Request changes" review does not start the agent.
+
+- **Normal PR**: read each line of `check.sh` and `prepare.sh`: after the merge they run on the runners, and `prepare` can get the project secrets. Check the decisions, then merge. After the merge, click **Check environment** on the default branch.
+- **Draft PR**: do the open problems first, for example add a tool or a secret in `factory.yaml`. Then correct the files on the branch, or close the PR and start the run again.
 
 ## Review a spec
 

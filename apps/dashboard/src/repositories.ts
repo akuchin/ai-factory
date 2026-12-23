@@ -1,4 +1,10 @@
-import type { RepoCheck, RepositoryImportRowDto, RepositoryImportState } from '@ai-factory/shared';
+import type {
+  OnboardingPhase,
+  OnboardingReport,
+  RepoCheck,
+  RepositoryImportRowDto,
+  RepositoryImportState,
+} from '@ai-factory/shared';
 import { createTwoFilesPatch } from 'diff';
 import { parse, parseDocument, stringify } from 'yaml';
 
@@ -188,9 +194,27 @@ export interface BootstrapState {
 
 export const WRITE_OFF_REASON = 'github.write is false';
 
-export function bootstrapState(checks: RepoCheck[], write: boolean): BootstrapState {
-  const shown = checks.some((c) => c.id === 'config_folder' && c.status === 'fail');
-  return { shown, enabled: shown && write, reason: shown && !write ? WRITE_OFF_REASON : null };
+const ONBOARDING_PHASE: Record<OnboardingPhase, string> = {
+  agent: 'the agent works',
+  commit: 'the factory commits the files',
+  smoke: 'the smoke run',
+  pr: 'the factory opens the PR',
+};
+
+export const onboardingProgress = (r: OnboardingReport): string =>
+  `Onboarding: round ${r.round} of ${r.maxRounds}, ${ONBOARDING_PHASE[r.phase]}.`;
+
+export function bootstrapState(
+  checks: RepoCheck[],
+  write: boolean,
+  onboarding: OnboardingReport | null = null,
+): BootstrapState {
+  const running = onboarding?.state === 'running';
+  const shown = running || checks.some((c) => c.id === 'config_folder' && c.status === 'fail');
+  let reason: string | null = null;
+  if (shown && !write) reason = WRITE_OFF_REASON;
+  if (running) reason = onboardingProgress(onboarding);
+  return { shown, enabled: shown && reason === null, reason };
 }
 
 export const labelShown = (checks: RepoCheck[]): boolean => checks.some((c) => c.id === 'label_exists');

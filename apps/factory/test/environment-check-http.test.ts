@@ -52,6 +52,7 @@ describe('environment check routes', () => {
       },
       finishEnvironmentCheck: async () => undefined,
       getEnvironmentCheck: async () => started,
+      getOnboarding: async () => null,
     } as never);
     return buildHttpApp({
       holder,

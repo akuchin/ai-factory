@@ -42,12 +42,16 @@ const checkoutFile = (base: string, c: { shallow?: ShallowInfo }): string =>
 export function inputBundle(agentInput: AgentInput, repo: RepositoryInput): FileBundle {
   const input = withRoleFields(agentInput);
   const files: FileBundle = {
-    'in/issue.md': enc.encode(issueMarkdown(input.issue)),
     'in/setup.sh': enc.encode(SETUP_SCRIPT),
     'in/finish.sh': enc.encode(FINISH_SCRIPT),
     'in/lib.sh': enc.encode(LIB_SCRIPT),
   };
   files[checkoutFile('in/repo', repo)] = repo.bundle;
+  if (!input.onboarding) files['in/issue.md'] = enc.encode(issueMarkdown(input.issue));
+  if (input.onboarding?.proposal)
+    files['in/proposal.json'] = enc.encode(JSON.stringify(input.onboarding.proposal, null, 2));
+  if (input.onboarding?.feedback)
+    files['in/smoke-report.json'] = enc.encode(JSON.stringify(input.onboarding.feedback, null, 2));
   if (input.spec !== null) files['in/spec.md'] = enc.encode(input.spec);
   if (input.checkpoint) files['in/notes.md'] = input.checkpoint;
   if (input.findings.length) files['in/findings.json'] = enc.encode(JSON.stringify(input.findings, null, 2));

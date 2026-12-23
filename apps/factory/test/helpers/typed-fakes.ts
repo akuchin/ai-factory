@@ -288,6 +288,7 @@ export function repositoryRow(o: Partial<RepositoryRow> = {}): RepositoryRow {
     auth: 'token TOKEN',
     checks: [],
     environmentCheck: null,
+    onboarding: null,
     checkedAt: null,
     lastPollAt: null,
     lastPollError: null,

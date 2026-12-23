@@ -151,10 +151,26 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
     registerToolLockRoutes(app, { holder, toolLocks: store.toolLocks, runner: deps.runner, requestUser });
   if (deps.editor) registerSettingsRepositoryRoutes(app, { holder, editor: deps.editor, requestUser });
   if (deps.bootstrap) {
-    registerBootstrap(app, { holder, settings: deps.settings, bootstrap: deps.bootstrap, requestUser });
+    registerBootstrap(app, {
+      holder,
+      settings: deps.settings,
+      bootstrap: deps.bootstrap,
+      requestUser,
+      store,
+      temporal,
+      codeHost: deps.codeHost,
+    });
   }
 
-  if (deps.codeHost) registerEnvironmentCheck(app, { holder, store, temporal, codeHost: deps.codeHost, requestUser });
+  if (deps.codeHost)
+    registerEnvironmentCheck(app, {
+      holder,
+      store,
+      temporal,
+      codeHost: deps.codeHost,
+      requestUser,
+      bootstrap: deps.bootstrap,
+    });
 
   if (existsSync(startConfig.dashboardDir)) {
     await app.register(fastifyStatic, { root: startConfig.dashboardDir, wildcard: false });

@@ -241,6 +241,22 @@ describe('prompt templates', () => {
     );
   });
 
+  it('has a text for each input of the onboarding run', () => {
+    const inputs = agentInputs(
+      inputBundle(
+        {
+          step: { role: 'onboarding' },
+          findings: [],
+          spec: null,
+          onboarding: { proposal: { files: {}, report: '' }, feedback: { errors: ['x'] } },
+        } as unknown as AgentInput,
+        { bundle: new Uint8Array(), with: [] } as unknown as RepositoryInput,
+      ),
+    );
+    expect(inputs).toEqual(['proposal.json', 'smoke-report.json']);
+    expect(render({ ...base, role: 'onboarding', inputs })).toContain('/work/out/ai-factory/check.sh');
+  });
+
   it('has a text for each file that the Claude Code agent gives to the agent', () => {
     const repo = {
       bundle: new Uint8Array(),

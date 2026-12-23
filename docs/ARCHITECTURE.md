@@ -561,6 +561,20 @@ The bootstrap PR adds a start version of `.ai-factory/` to a repository that has
 - The GitHub client writes files through the Git Data API only to the branch `ai-factory/bootstrap`, and refuses each other branch.
 - The factory never merges the bootstrap PR. Calls for one repository run one after the other.
 
+### Onboarding run
+
+With `mode: "agent"`, the same route starts `onboardingWorkflow` with the ID `onboarding/<owner>/<name>`. It is not a task: it has no row in `tasks` or `runs`. The table `onboarding_runs` has one row for each repository: the state (`running`, `passed`, `unresolved`, `error`), the report (`OnboardingReport`, part of `RepositoryDto`), and the last files of the agent (`files`, not part of any answer). The workflow history has only results, the commit SHA, and short reasons.
+
+| Activity (`temporal/onboarding.ts`) | Work |
+|---|---|
+| `runOnboardingAgent` | Takes a runner slot, runs the agent of the `code` step with the role `onboarding` on the default branch, validates its files (`bootstrap/proposal.ts`), and saves them. The events go to `<dataDir>/onboarding/<runId>.jsonl`. One attempt. |
+| `commitOnboardingFiles` | Sets `ai-factory/bootstrap` to the tip of the default branch and commits the files. It refuses when the default branch has a pipeline. |
+| `runOnboardingSmoke` | Runs the environment check of the bootstrap branch, with no secrets. A round passes only with the state `passed`, an `ok` check step, and the commit of the round. One attempt. |
+| `openOnboardingPullRequest` | Makes the body (`bootstrap/pr-body.ts`) and opens a PR, or a draft PR when no round passed. With no commit in the run, there is no PR. |
+| `failOnboarding` | After a failed activity: the state `error`, also for a running environment check of this run. |
+
+The phases of a running report are `agent`, `commit`, `smoke`, and `pr`. The route, the template mode, and the environment check route of one repository run in one chain (`RepositoryBootstrap.serial`), so only one of them starts. The agent run has no reconnect: after a restart of the factory the run ends with `error`, and the orphan cleanup removes the container.
+
 ### Environment check
 
 The environment check tests the environment of a repository with no agent and no task. An admin starts it on the "Repositories" page: `POST /api/repositories/:owner/:name/environment-check` with `{ "branch": "default" | "bootstrap" }`. `GET` on the same path gives the last report.
@@ -672,6 +686,7 @@ erDiagram
 | `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |
 | `profiles` | The profile of a user (`provider_id`, `sub`): the name, the email address, and the copy of the roles from the last login. Each login updates the name and the roles. |
 | `profile_subscriptions` | The repositories that a user subscribed to. Deleted with the profile. |
+| `onboarding_runs` | The last onboarding run of each repository. See "Onboarding run". |
 | `task_notifications` | The last attention reason that the notifier handled for each task (`null`: none). Deleted with the task. |
 
 The `factory-data` volume contains the mirrors in `repos/` and the run logs in `runs/`.

@@ -1,3 +1,4 @@
+import type { OnboardingReport } from './onboarding';
 import type { TrackerKind } from './issue';
 import type { EpicDto, EpicPlan, EpicStory, StateLogEntryDto, StoryRefDto } from './epic';
 import type { EnvironmentCheckReport } from './environment-check';
@@ -310,6 +311,7 @@ export interface RepositoryDto {
   authPresent: boolean;
   checks: RepoCheck[];
   environmentCheck: EnvironmentCheckReport | null;
+  onboarding: OnboardingReport | null;
   checkedAt: string | null;
   lastPollAt: string | null;
   lastPollError: string | null;

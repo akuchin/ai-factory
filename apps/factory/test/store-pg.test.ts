@@ -1,3 +1,4 @@
+import { startedOnboarding } from '../src/temporal/onboarding';
 import type { NewApiToken } from '../src/db/api-tokens';
 import { STOPPED_RUN_ERROR } from '../src/db/runs';
 import { randomUUID } from 'node:crypto';
@@ -1377,6 +1378,23 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const kept = (await db.store.listRepositories()).find((r) => r.repo === 'ec/one');
       expect(kept?.checks.filter((c) => c.id === 'environment')).toHaveLength(1);
       expect(await db.store.startEnvironmentCheck('ec/one', report('ec/one'))).toBe(true);
+    });
+
+    it('starts one onboarding run at a time and lists its report', async () => {
+      await db.store.syncRepositories([{ repo: 'on/one', label: 'factory', auth: 'token T' }]);
+      const report = startedOnboarding('on/one', 3);
+      const both = await Promise.all([
+        db.store.startOnboarding('on/one', report),
+        db.store.startOnboarding('on/one', report),
+      ]);
+      expect(both.sort()).toEqual([false, true]);
+      const work = { proposal: { files: { 'check.sh': 'x' }, report: '' }, errors: [], smoke: null };
+      await db.store.saveOnboarding('on/one', report, work);
+      await db.store.saveOnboarding('on/one', { ...report, state: 'passed' });
+      expect((await db.store.getOnboarding('on/one'))?.work).toEqual(work);
+      const listed = (await db.store.listRepositories()).find((r) => r.repo === 'on/one');
+      expect(listed?.onboarding).toMatchObject({ state: 'passed' });
+      expect(await db.store.startOnboarding('on/one', report)).toBe(true);
     });
 
     it('EC2: a second baseline row for the same SHA replaces the first, and the delete cascades', async () => {

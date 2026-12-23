@@ -1,11 +1,13 @@
 import {
   type Emit,
+  type EnvironmentCheckReport,
   type EventBody,
   type Finding,
   type ModelTier,
   type ResolvedStep,
   type RunOutcome,
   type RunState,
+  type StepRole,
   type Usage,
   ZERO_USAGE,
 } from '@ai-factory/shared';
@@ -15,6 +17,15 @@ import type { PrReviewInput, PrTestCase, TriageResult } from '../domain/pr';
 import type { FileBundle, Runner, Workspace } from '../runner/types';
 import type { StepMcp } from '../mcp';
 import type { StepSecrets } from '../secrets';
+
+export type AgentRole = StepRole | 'onboarding';
+
+export type AgentStep = Omit<ResolvedStep, 'role'> & { role: AgentRole };
+
+export interface OnboardingInput {
+  proposal: { files: Record<string, string>; report: string } | null;
+  feedback: { errors: string[] } | { smoke: EnvironmentCheckReport } | null;
+}
 
 export const SYNC_STEP = 'sync';
 export const BASELINE_STEP = 'baseline';
@@ -53,7 +64,7 @@ export interface WithCheckoutInput {
 export interface BaseAgentInput {
   taskId: number;
   runId: string;
-  step: ResolvedStep;
+  step: AgentStep;
   round: number;
   attempt: number;
   previousOutcomes: RunState[];
@@ -69,6 +80,7 @@ export interface BaseAgentInput {
   mcp?: StepMcp;
   repository?: RepositoryInput;
   withSelection?: WithSelection;
+  onboarding?: OnboardingInput;
 }
 
 export interface SpecAgentInput extends BaseAgentInput {

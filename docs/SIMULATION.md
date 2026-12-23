@@ -78,6 +78,8 @@ The environment check (see [Usage](USAGE.md)) has no issue, so it has no `sim` b
 
 With no marker, all steps pass.
 
+In an [onboarding run](USAGE.md#onboarding-run), the first check script of the simulated agent has the marker `sim-env:check-fail`. After a failed smoke report, its script has no marker. Thus the run passes in the second round, and `onboarding.maxRounds: 1` gives a draft PR.
+
 ## Make test issues with `sim:seed`
 
 `apps/factory/sim-scenarios.yaml` is a catalog of test cases for the simulated agent. Each scenario has a name, a title, a description, and a `sim` block. One command makes a GitHub issue for each scenario:
