@@ -13,7 +13,7 @@ import {
   type TaskState,
 } from '@ai-factory/shared';
 import { SIMULATED_SHA } from '../domain/simulation';
-import { agentFor, pipelineLayers } from '../config';
+import { agentFor, permittedAgents, pipelineLayers } from '../config';
 import { agentTraits } from '../agent/types';
 import { branchOf, epicBranchFor } from '../domain/branches';
 import { originRef } from '../git/mirror';
@@ -49,6 +49,7 @@ async function buildPipeline({ config, store, codeHost, agents }: Deps, taskId: 
     layers: pipelineLayers(config, repo),
     limits: repo.pipelineLimits,
     agents: Object.keys(agents),
+    permittedAgents: permittedAgents(config, repo, Object.keys(agents)),
     readFile: reader.read,
     sha: shortSha(reader.sha),
     source: text === null ? 'default' : `${PIPELINE_PATH}@${shortSha(reader.sha)}`,

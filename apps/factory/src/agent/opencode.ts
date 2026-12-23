@@ -7,11 +7,11 @@ import type { AgentInput, AgentStream } from './types';
 export const OPENCODE_CONFIG = JSON.stringify({ autoupdate: false, share: 'disabled' });
 
 export class OpenCodeAgent extends ContainerAgent {
-  readonly id = 'opencode';
+  readonly type = 'opencode' as const;
   protected readonly label = 'OpenCode';
 
   protected credentials(): Record<string, string> {
-    return setCredentials(this.settings.credentialEnv, this.env, this.label);
+    return setCredentials(this.settings.credentialEnv, this.env, this.id);
   }
 
   protected command(input: AgentInput, model: string | null): string[] {

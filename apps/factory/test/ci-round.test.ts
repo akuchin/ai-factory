@@ -154,7 +154,7 @@ describe('the repository check ci_read', () => {
     const config = load(yaml);
     const diagnose = async () => [{ id: 'token_valid', title: 't', status: valid, detail: '' }];
     return checkRepository(
-      { tracker, codeHost: codeHost as never, agentNames: ['simulated'], diagnose: diagnose as never },
+      { tracker, codeHost: codeHost as never, agentNames: () => ['simulated'], diagnose: diagnose as never },
       config,
       config.repositories[0] as never,
       undefined,

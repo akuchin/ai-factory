@@ -1,3 +1,4 @@
+import { translatorFor } from '../src/translation/select';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { textHash } from '@ai-factory/shared';
@@ -27,15 +28,15 @@ const claude = (
 ) => {
   const c = cliConfig('claude-code');
   tweak?.(c);
-  return new ClaudeCliTranslator(c.claude, c.translation, env);
+  return new ClaudeCliTranslator(c.claude['claude-code'], c.translation, env);
 };
 const copilot = (env: NodeJS.ProcessEnv) => {
   const c = cliConfig('copilot-cli');
-  return new CopilotCliTranslator(c.copilot, c.translation, env);
+  return new CopilotCliTranslator(c.copilot['copilot-cli'], c.translation, env);
 };
 const opencode = (env: NodeJS.ProcessEnv) => {
   const c = cliConfig('opencode');
-  return new OpenCodeTranslator(c.opencode, c.translation, env);
+  return new OpenCodeTranslator(c.opencode.opencode, c.translation, env);
 };
 const claudeOut = (result: unknown, extra: object = {}) =>
   JSON.stringify({ is_error: false, result, total_cost_usd: 0.01, ...extra });
@@ -64,7 +65,7 @@ describe('CLI translators', () => {
   it('has no --model and a short model name when the model is empty', async () => {
     const d = fakeDocker({ stdout: claudeOut('[]') });
     const t = claude(undefined, (c) => {
-      c.claude.models.light = '';
+      c.claude['claude-code'].models.light = '';
     });
     await t.translateBlocks('ru', items);
     expect(d.calls()[0]).not.toContain('--model');
@@ -211,5 +212,19 @@ describe('CLI translators', () => {
     const known = await translateVersion({ store, translator: claude() } as never, 1, 1, 'ru');
     expect(saved.map((r) => r.hash)).toEqual([hashes[0], hashes[1]]);
     expect(known.has(hashes[2] as string)).toBe(false);
+  });
+});
+
+describe('a named agent translator', () => {
+  it('uses the credential and the image of its own agent', async () => {
+    const d = fakeDocker({ stdout: claudeOut('[]') });
+    const c = cliConfig('claude-code');
+    const t = translatorFor(c, 'team-claude', { TEAM_CLAUDE_TOKEN: 'team-secret', CLAUDE_CODE_OAUTH_TOKEN: 'owner' });
+    await t.translateBlocks('ru', items);
+    expect(d.calls()[0]).toContain('team-base:1');
+    expect(d.env()).toContain('CLAUDE_CODE_OAUTH_TOKEN=team-secret');
+    expect(d.env()).not.toContain('owner');
+    const missing = translatorFor(c, 'team-claude', { CLAUDE_CODE_OAUTH_TOKEN: 'owner' });
+    await expect(missing.translateBlocks('ru', items)).rejects.toThrow('for team-claude: TEAM_CLAUDE_TOKEN.');
   });
 });

@@ -12,10 +12,10 @@ export function register(
   app: FastifyInstance,
   ctx: Pick<
     RouteContext,
-    'store' | 'commands' | 'holder' | 'translator' | 'withTask' | 'badBody' | 'authorOf' | 'approvalOf'
+    'store' | 'commands' | 'holder' | 'translators' | 'withTask' | 'badBody' | 'authorOf' | 'approvalOf'
   >,
 ): void {
-  const { store, commands, holder, translator, withTask, badBody, authorOf, approvalOf } = ctx;
+  const { store, commands, holder, translators, withTask, badBody, authorOf, approvalOf } = ctx;
 
   app.get(
     '/api/tasks/:id/spec/:version/translation',
@@ -41,6 +41,7 @@ export function register(
       }
       const hashes = items.map((i) => i.hash);
       let found: Map<string, string>;
+      const translator = translators?.forRepo(task.repo);
       if (!translator) found = new Map();
       else {
         try {

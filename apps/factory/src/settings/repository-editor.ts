@@ -6,7 +6,7 @@ import type {
   RepositoryImportDto,
   RepositoryPreviewDto,
 } from '@ai-factory/shared';
-import { type Config, parseConfigText, type RepoConfig } from '../config';
+import { agentNamesOf, type Config, parseConfigText, type RepoConfig } from '../config';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import type { CodeHost } from '../github/code-host';
@@ -40,7 +40,6 @@ export interface RepositoryEditorDeps {
   store: Pick<Store, 'listLiveTasks'>;
   tracker: Tracker;
   codeHost: CodeHost;
-  agentNames: string[];
   env: NodeJS.ProcessEnv;
 }
 
@@ -106,7 +105,7 @@ export class RepositoryEditor {
     const checked = this.deps.settings.validate(candidate);
     if (checked.errors.length > 0) return { errors: checked.errors, missingEnv: checked.missingEnv, checks: [] };
     const { config, repo } = this.resolve(candidate, item);
-    const checks = await checkRepository({ ...this.deps }, config, repo);
+    const checks = await checkRepository({ ...this.deps, agentNames: () => agentNamesOf(config) }, config, repo);
     return { errors: [], missingEnv: checked.missingEnv, checks };
   }
 

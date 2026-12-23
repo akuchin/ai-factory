@@ -18,7 +18,7 @@ function setup(repoLanguages: string[] | undefined) {
     translateComment: translator.translateComment,
   };
   const deps = {
-    translator: spy,
+    translators: { forRepo: () => spy },
     config: {
       translation: { languages: ['ru'] },
       repositories: [{ repo: 'a/b', ...(repoLanguages ? { translation: { languages: repoLanguages } } : {}) }],

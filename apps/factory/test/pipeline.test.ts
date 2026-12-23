@@ -13,6 +13,7 @@ const files: Record<string, string> = { '.ai-factory/check.sh': 'cargo test\n', 
 const opts = {
   layers: [agentLayer('simulated'), DEFAULTS.pipeline],
   agents: ['simulated', 'claude-code'],
+  permittedAgents: ['simulated', 'claude-code'],
   readFile: async (p: string) => files[p] ?? null,
   source: '.ai-factory/pipeline.yaml@abc1234',
   grantedSecrets: ['akamai-edgerc', 'api-token'],

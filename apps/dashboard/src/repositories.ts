@@ -195,11 +195,6 @@ export function bootstrapState(checks: RepoCheck[], write: boolean): BootstrapSt
 
 export const labelShown = (checks: RepoCheck[]): boolean => checks.some((c) => c.id === 'label_exists');
 
-export function schemaEnum(schema: Record<string, unknown> | null, key: string): string[] {
-  const property = mapOf(mapOf(schema?.properties)[key]);
-  return asStrings(property.enum);
-}
-
 export const runnerLabels = (runners: { labels: string[] }[]): string[] => [
   ...new Set(runners.flatMap((r) => r.labels)),
 ];

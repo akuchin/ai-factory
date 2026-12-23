@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted } from 'vue';
 import { agentIcon } from '../agent';
+import { agentTypeOf, loadAgents } from '../agents';
 
 const props = defineProps<{ agent: string }>();
-const icon = computed(() => agentIcon(props.agent));
+const icon = computed(() => agentIcon(agentTypeOf(props.agent)));
+onMounted(() => void loadAgents());
 </script>
 
 <template>

@@ -1,9 +1,8 @@
-import type { Config } from '../config';
+import { type Config, configuredAgent } from '../config';
 
-type Input = Pick<Config, 'agent' | 'runners' | 'translation' | 'repositories'>;
+type Input = Pick<Config, 'agent' | 'runners' | 'translation' | 'repositories' | 'claude' | 'copilot' | 'opencode'>;
 
 const DEFAULT_SOCKET = '/var/run/docker.sock';
-const CLI_AGENTS = new Set(['claude-code', 'copilot-cli', 'opencode']);
 
 function remoteHost(env: NodeJS.ProcessEnv): boolean {
   return Boolean(env.DOCKER_HOST) && !env.DOCKER_HOST?.startsWith('unix://');
@@ -36,7 +35,10 @@ export function dockerEndpointProblems(
   const translates =
     config.translation.languages.length > 0 ||
     config.repositories.some((r) => (r.translation?.languages.length ?? 0) > 0);
-  if (CLI_AGENTS.has(config.agent) && translates && !remoteHost(env) && !hasSocket) {
+  const containerAgent = [config.agent, ...config.repositories.map((r) => r.agent ?? config.agent)].some(
+    (a) => configuredAgent(config, a) !== undefined,
+  );
+  if (containerAgent && translates && !remoteHost(env) && !hasSocket) {
     problems.push(
       `The translation runs in a Docker container, but there is no Docker endpoint (no socket ${socket}). ` +
         'Set DOCKER_HOST (the chart value factory.dockerHost) to an ssh:// host, or set translation.languages: [].',

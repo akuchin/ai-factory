@@ -20,7 +20,7 @@ function setup(opts: { check?: (repo: string) => Promise<unknown>; set?: () => P
     tracker: {} as never,
     codeHost: {} as never,
     diagnose: check as never,
-    agentNames: ['simulated'],
+    agentNames: () => ['simulated'],
   });
   return { checker, check, setRepoChecks, holder };
 }
@@ -128,7 +128,7 @@ describe('RepoChecker warning for authors: any', () => {
       tracker: {} as never,
       codeHost: {} as never,
       diagnose: diagnose as never,
-      agentNames: [],
+      agentNames: () => [],
     });
     return { checker, holder, cfg };
   }
@@ -223,7 +223,7 @@ describe('checkRepository secrets', () => {
     }) as unknown as Config;
   const run = (c: Config, diagnose: unknown, env: NodeJS.ProcessEnv) =>
     checkRepository(
-      { tracker: {} as never, codeHost: {} as never, agentNames: [], diagnose: diagnose as never },
+      { tracker: {} as never, codeHost: {} as never, agentNames: () => [], diagnose: diagnose as never },
       c,
       c.repositories[0] as never,
       undefined,

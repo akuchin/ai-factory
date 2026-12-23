@@ -357,7 +357,7 @@ The keys of `steps` are `spec`, `code`, `review`, `qa`, `triage`, and `plan`. `p
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `agent` | `claude-code`, `copilot-cli`, `opencode`, `simulated` | The agent of the repository in `factory.yaml` | The agent of the step. See [Pipeline layers](#pipeline-layers). |
+| `agent` | `simulated` or the name of an agent in `factory.yaml` (built in: `claude-code`, `copilot-cli`, `opencode`) | The agent of the repository in `factory.yaml` | The agent of the step. A project file can name only the agent of its repository and the agents of the `pipeline` layers of `factory.yaml`. See [Pipeline layers](#pipeline-layers). |
 | `model` | `x-strong`, `strong`, `base`, `light` | `strong` for `spec` and `plan`, `light` for `triage`, `base` for the other steps | The model level of the step. See [Model levels](#model-levels). |
 | `maxMinutes` | A number above 0, 1440 or less | 30 for `spec`, `review`, `qa`, and `plan`. 60 for `code`. 10 for `triage`. | The time limit of one run. |
 | `maxCostUsd` | A number above 0, 1000 or less | 2 for `spec`, `review`, and `qa`. 5 for `code`. 0.5 for `triage`. 3 for `plan`. | The cost limit of one run, in US dollars. |
@@ -370,7 +370,7 @@ The role texts of the factory are in `apps/factory/prompts/role/`. `instructions
 
 ### Model levels
 
-A step names a model level, not a model. `claude.models`, `copilot.models`, and `opencode.models` in `factory.yaml` give the model of each level for each agent. When the factory changes the agent, the pipeline files do not change.
+A step names a model level, not a model. `models` of each agent in `claude`, `copilot`, and `opencode` in `factory.yaml` give the model of each level for each agent. When the factory changes the agent, the pipeline files do not change.
 
 | Level | Use | Default model of `claude-code` | Default model of `copilot-cli` | Default model of `opencode` |
 |---|---|---|---|---|

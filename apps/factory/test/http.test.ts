@@ -126,6 +126,12 @@ function setup(
       docsUrl: 'https://docs.test/',
       reports: { defaultFrom: '-30 days' },
       translation: { languages: ['ru'] },
+      claude: {
+        'claude-code': { credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'] },
+        'team-claude': { credentialEnv: [{ env: 'TEAM_CLAUDE_TOKEN', as: 'CLAUDE_CODE_OAUTH_TOKEN' }] },
+      },
+      copilot: {},
+      opencode: { opencode: { credentialEnv: ['OPENAI_API_KEY'] } },
       temporal: { uiUrl: 'http://temporal.test', namespace: 'default' },
       runners: [
         { name: 'r1', labels: ['java'] },
@@ -154,7 +160,7 @@ function setup(
     } as unknown as Config),
     store: asStore(store),
     temporal: temporal as unknown as Client,
-    translator: opts.translator,
+    translators: opts.translator ? { forRepo: () => opts.translator ?? null } : null,
     runLogs: opts.runLogs,
     recheckRepositories: async () => void rechecks++,
     settings: {} as SettingsService,
@@ -538,6 +544,18 @@ describe('routes with a correct request', () => {
     const power = { state: 'ready' as const, lastStartedAt: '2026-01-01T00:00:00.000Z', lastStoppedAt: null };
     const { app } = setup({ store: { listRunners: async () => [runnerRow({ name: 'r1', power })] } });
     expect((await get(await app, '/api/runners')).json()).toMatchObject([{ power }]);
+  });
+
+  it('/api/agents gives the names and the types, and no variable names', async () => {
+    const { app } = setup();
+    const res = await get(await app, '/api/agents');
+    expect(res.json()).toEqual([
+      { name: 'simulated', type: 'simulated' },
+      { name: 'claude-code', type: 'claude-code' },
+      { name: 'team-claude', type: 'claude-code' },
+      { name: 'opencode', type: 'opencode' },
+    ]);
+    expect(res.body).not.toMatch(/TOKEN|API_KEY/);
   });
 
   it('R13: /api/health, /api/config, and the lists answer 200', async () => {

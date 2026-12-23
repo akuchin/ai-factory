@@ -11,7 +11,7 @@ export const ANTHROPIC_KEY_ENV = 'ANTHROPIC_API_KEY';
 const MCP_FILE = 'mcp.json';
 
 export class ClaudeCodeAgent extends ContainerAgent {
-  readonly id = 'claude-code';
+  readonly type = 'claude-code' as const;
   protected readonly label = 'Claude Code';
 
   protected mcpConfig(input: AgentInput): Record<string, Uint8Array> {

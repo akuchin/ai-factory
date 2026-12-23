@@ -3,28 +3,44 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Config } from '../../src/config';
 
-export function cliConfig(
-  agent: Config['agent'],
-): Pick<Config, 'agent' | 'claude' | 'copilot' | 'opencode' | 'translation'> {
+type Settings = Config['claude'][string];
+type CliConfig = Pick<Config, 'agent' | 'translation'> & {
+  claude: Config['claude'] & { 'claude-code': Settings };
+  copilot: Config['copilot'] & { 'copilot-cli': Settings };
+  opencode: Config['opencode'] & { opencode: Settings };
+};
+
+export function cliConfig(agent: Config['agent']): CliConfig {
   return {
     agent,
     claude: {
-      models: { light: 'haiku', standard: 'sonnet', heavy: 'opus' },
-      credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'],
-      image: 'agent-base:1',
+      'claude-code': {
+        models: { light: 'haiku', standard: 'sonnet', heavy: 'opus' },
+        credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'],
+        image: 'agent-base:1',
+      },
+      'team-claude': {
+        models: { light: 'team-haiku' },
+        credentialEnv: [{ env: 'TEAM_CLAUDE_TOKEN', as: 'CLAUDE_CODE_OAUTH_TOKEN' }],
+        image: 'team-base:1',
+      },
     },
     copilot: {
-      models: { light: 'gpt-light', standard: 'gpt-std', heavy: 'gpt-heavy' },
-      credentialEnv: ['COPILOT_TOKEN_A', 'COPILOT_TOKEN_B'],
-      image: 'agent-base:1',
+      'copilot-cli': {
+        models: { light: 'gpt-light', standard: 'gpt-std', heavy: 'gpt-heavy' },
+        credentialEnv: ['COPILOT_TOKEN_A', 'COPILOT_TOKEN_B'],
+        image: 'agent-base:1',
+      },
     },
     opencode: {
-      models: { light: 'p/light', standard: 'p/std', heavy: 'p/heavy' },
-      credentialEnv: ['OC_KEY_A', 'OC_KEY_B', 'OC_KEY_C'],
-      image: 'agent-base:1',
+      opencode: {
+        models: { light: 'p/light', standard: 'p/std', heavy: 'p/heavy' },
+        credentialEnv: ['OC_KEY_A', 'OC_KEY_B', 'OC_KEY_C'],
+        image: 'agent-base:1',
+      },
     },
     translation: { level: 'light', glossary: ['pull request', 'runner'], maxCostUsd: 0.5, maxSeconds: 5 },
-  } as unknown as Pick<Config, 'agent' | 'claude' | 'copilot' | 'opencode' | 'translation'>;
+  } as unknown as CliConfig;
 }
 
 export interface FakeDocker {

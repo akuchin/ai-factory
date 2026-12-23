@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { authEnvNames, type GitHubAuth } from './github/auth';
 import type { JiraSettings } from './jira/settings';
 import {
+  agentConfigErrors,
   agentErrors,
   authErrors,
   openAccessErrors,
@@ -162,9 +163,14 @@ const SecretPath = z
   .refine((p) => !p.split('/').includes('..') && !p.endsWith('/'), 'use the path of a file')
   .refine((p) => p !== '/work' && !p.startsWith('/work/'), 'the folder /work belongs to the factory');
 
-export const AGENT_IDS = ['simulated', 'claude-code', 'copilot-cli', 'opencode'] as const;
-export type AgentId = (typeof AGENT_IDS)[number];
-const AgentIdSchema = z.enum(AGENT_IDS);
+export const SIMULATED_AGENT = 'simulated';
+export const AGENT_TYPES = ['claude-code', 'copilot-cli', 'opencode'] as const;
+export type AgentType = (typeof AGENT_TYPES)[number];
+export const SECTION_TYPES = { claude: 'claude-code', copilot: 'copilot-cli', opencode: 'opencode' } as const;
+export type AgentSection = keyof typeof SECTION_TYPES;
+export const AGENT_SECTIONS = Object.keys(SECTION_TYPES) as AgentSection[];
+const AGENT_SETTING_KEYS = ['models', 'credentialEnv', 'image', 'tools'] as const;
+const INHERITED_KEYS = ['models', 'image', 'tools'] as const;
 
 const ModelMap = z.record(
   z.enum(MODEL_TIERS),
@@ -249,14 +255,21 @@ const RepoEnvironment = z.union(
   },
 );
 
+const CredentialItem = z.union([EnvName, z.object({ env: EnvName, as: EnvName }).strict()]);
+
 const AgentSettings = z
   .object({
     models: ModelMap,
-    credentialEnv: z.array(EnvName).min(1),
+    credentialEnv: z
+      .array(CredentialItem)
+      .min(1)
+      .describe('Each item is a variable name, or { env, as }: the factory variable env goes to the container as as.'),
     image: z.string().min(1),
     tools: Tools.describe('The mise tools of the agent CLI. The installer adds them to an environment with "tools".'),
   })
   .strict();
+
+const AgentSection = z.record(AppName, AgentSettings);
 
 const SmtpSchema = z
   .object({
@@ -322,11 +335,14 @@ export const FileSchema = z.object({
     .int()
     .min(30)
     .describe('The time between two checks of the repositories, in seconds.'),
-  agent: AgentIdSchema.describe('The agent of all steps: simulated, claude-code, copilot-cli, or opencode.'),
-  claude: AgentSettings.describe('The settings of the Claude Code agent: models, credentials, and image.'),
-  copilot: AgentSettings.describe('The settings of the Copilot CLI agent: models, credentials, and image.'),
-  opencode: AgentSettings.describe(
-    'The settings of the OpenCode agent: models (provider/model IDs of OpenCode), credentials, and image.',
+  agent: z
+    .string()
+    .min(1)
+    .describe('The name of the agent of all steps: simulated, or an agent of claude, copilot, or opencode.'),
+  claude: AgentSection.describe('The Claude Code agents by name: models, credentials, image, and tools.'),
+  copilot: AgentSection.describe('The Copilot CLI agents by name: models, credentials, image, and tools.'),
+  opencode: AgentSection.describe(
+    'The OpenCode agents by name: models (provider/model IDs of OpenCode), credentials, image, and tools.',
   ),
   github: z
     .object({
@@ -479,7 +495,7 @@ export const FileSchema = z.object({
             .object({ pattern: z.string().min(1).optional() })
             .strict()
             .describe('The commit message rule of this repository.'),
-          agent: AgentIdSchema.optional().describe('The agent of this repository.'),
+          agent: z.string().min(1).optional().describe('The name of the agent of this repository.'),
           jira: RepoJira.optional().describe('The Jira project that gives the tasks of this repository.'),
           with: z.array(WithRepo).describe('More repositories of a task.'),
           access: z
@@ -602,6 +618,28 @@ export function branchLabelPrefix(config: Pick<Config, 'github'>, repo: Pick<Rep
   return repo.github?.branchLabelPrefix ?? config.github.branchLabelPrefix;
 }
 
+export type AgentSettingsValue = z.infer<typeof AgentSettings>;
+
+export interface ConfiguredAgent {
+  name: string;
+  type: AgentType;
+  settings: AgentSettingsValue;
+}
+
+export function agentsOf(config: Pick<Config, AgentSection>): ConfiguredAgent[] {
+  return AGENT_SECTIONS.flatMap((section) =>
+    Object.entries(config[section]).map(([name, settings]) => ({ name, type: SECTION_TYPES[section], settings })),
+  );
+}
+
+export function agentNamesOf(config: Pick<Config, AgentSection>): string[] {
+  return [SIMULATED_AGENT, ...agentsOf(config).map((a) => a.name)];
+}
+
+export function configuredAgent(config: Pick<Config, AgentSection>, name: string): ConfiguredAgent | undefined {
+  return agentsOf(config).find((a) => a.name === name);
+}
+
 export function agentFor(config: Pick<Config, 'agent'>, repo: Pick<RepoConfig, 'agent'>): string {
   return repo.agent ?? config.agent;
 }
@@ -642,6 +680,26 @@ const NOT_SET = (iss: { code: string; input?: unknown; keys?: string[] }) => {
   return undefined;
 };
 
+function agentSections(rest: Record<string, unknown>): { value: Record<string, unknown> } | { errors: ConfigError[] } {
+  const errors: ConfigError[] = [];
+  const value: Record<string, unknown> = {};
+  for (const section of AGENT_SECTIONS) {
+    const map = asMap(rest[section]);
+    if (!map) continue;
+    const builtin = SECTION_TYPES[section];
+    if (AGENT_SETTING_KEYS.some((k) => k in map)) {
+      errors.push({ key: section, message: `move the settings to \`${section}.${builtin}\`` });
+      continue;
+    }
+    const base = asMap(map[builtin]) ?? {};
+    const inherited = Object.fromEntries(INHERITED_KEYS.filter((k) => k in base).map((k) => [k, base[k]]));
+    value[section] = Object.fromEntries(
+      Object.entries(map).map(([name, a]) => [name, name === builtin ? a : mergeLayers(inherited, a)]),
+    );
+  }
+  return errors.length > 0 ? { errors } : { value };
+}
+
 function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigError[] } {
   const all = asMap(raw);
   if (!all) return { value: raw };
@@ -663,6 +721,8 @@ function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigEr
     notifications && email
       ? { notifications: { ...notifications, email: { ...email, smtp: mergeLayers(d.data.smtp, email.smtp) } } }
       : {};
+  const sections = agentSections(rest);
+  if ('errors' in sections) return sections;
   const environments = asMap(rest.environments);
   const runners = asList(rest.runners)?.map((r) => {
     const runner = asMap(mergeLayers(d.data.runner, r));
@@ -671,6 +731,7 @@ function withItemDefaults(raw: unknown): { value: unknown } | { errors: ConfigEr
   return {
     value: {
       ...rest,
+      ...sections.value,
       ...(repositories ? { repositories } : {}),
       ...(environments
         ? {
@@ -702,7 +763,7 @@ export const RESTART_KEYS = ['runners', 'authProviders', 'temporal', 'publicUrl'
 
 export const SETTING_KEYS = Object.keys(FileSchema.shape) as (keyof FileConfig)[];
 
-export { agentErrors } from './config-rules';
+export { agentErrors, permittedAgents } from './config-rules';
 
 export function missingEnvNames(config: Config, env: NodeJS.ProcessEnv): string[] {
   const names = [
@@ -751,6 +812,7 @@ export function parseConfigText(text: string, env: NodeJS.ProcessEnv = process.e
     ...openAccessErrors(data),
     ...resolved.errors,
     ...placeErrors(resolved.repositories),
+    ...agentConfigErrors(data),
     ...agentErrors(data),
     ...runnerErrors(data),
     ...databaseUrlErrors(env),

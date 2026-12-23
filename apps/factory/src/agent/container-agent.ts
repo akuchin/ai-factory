@@ -10,7 +10,8 @@ import {
   type RoleRead,
   ROLE_CONTRACTS,
 } from './contract';
-import { firstCredential } from './first-credential';
+import { type CredentialItem, firstCredential } from './first-credential';
+import type { AgentType } from '../config';
 import {
   agentInputs,
   EXECUTABLE_INPUTS,
@@ -41,7 +42,7 @@ const enc = new TextEncoder();
 
 export interface ContainerAgentSettings {
   models: Record<ModelTier, string>;
-  credentialEnv: string[];
+  credentialEnv: CredentialItem[];
   image: string;
   tools?: Record<string, string>;
 }
@@ -52,8 +53,9 @@ function shallowRootOf(repo: RepositoryInput): string {
 }
 
 export abstract class ContainerAgent implements Agent {
-  abstract readonly id: string;
+  abstract readonly type: AgentType;
   protected abstract readonly label: string;
+  protected readonly defaultCredentialAs: string | undefined = undefined;
   readonly requiredRunnerType = 'docker' as const;
   readonly usesRepository = true;
   readonly usesWorkspaceInputs = true;
@@ -63,7 +65,12 @@ export abstract class ContainerAgent implements Agent {
     private readonly prompts: PromptService,
     private readonly maxStories: () => number,
     protected readonly env: NodeJS.ProcessEnv = process.env,
+    private readonly name?: string,
   ) {}
+
+  get id(): string {
+    return this.name ?? this.type;
+  }
 
   protected get settings(): ContainerAgentSettings {
     return typeof this.source === 'function' ? this.source() : this.source;
@@ -82,7 +89,7 @@ export abstract class ContainerAgent implements Agent {
   }
 
   protected firstCredential(): [name: string, value: string] {
-    return firstCredential(this.settings.credentialEnv, this.env, this.label);
+    return firstCredential(this.settings.credentialEnv, this.env, this.id, this.defaultCredentialAs);
   }
 
   protected credentials(): Record<string, string> {

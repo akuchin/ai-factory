@@ -14,10 +14,10 @@ export function register(
   app: FastifyInstance,
   ctx: Pick<
     RouteContext,
-    'holder' | 'translator' | 'oidc' | 'comments' | 'withTask' | 'badBody' | 'authorOf' | 'sameUser'
+    'holder' | 'translators' | 'oidc' | 'comments' | 'withTask' | 'badBody' | 'authorOf' | 'sameUser'
   >,
 ): void {
-  const { holder, translator, oidc, comments, withTask, badBody, authorOf, sameUser } = ctx;
+  const { holder, translators, oidc, comments, withTask, badBody, authorOf, sameUser } = ctx;
   const reviewGuard = (task: Task, reply: FastifyReply) => {
     const wrong = comments.reviewError(task);
     return wrong ? sendResult(reply, wrong) : null;
@@ -60,6 +60,7 @@ export function register(
       if (bad) return reply.code(400).send({ error: bad });
       const text = parsed.data.text.trim();
       if (!text) return reply.code(400).send({ error: 'Write the comment text.' });
+      const translator = translators?.forRepo(task.repo);
       if (!translator) return reply.code(503).send({ error: 'The factory has no translator.' });
       try {
         const english = (await translator.translateComment(text, parsed.data.lang, 'en')).trim();

@@ -50,6 +50,7 @@ function isScriptPath(run: string): boolean {
 interface LoadOptions {
   layers: PipelineLayer[];
   agents: string[];
+  permittedAgents: string[];
   readFile: (path: string) => Promise<string | null>;
   source: string;
   sha?: string;
@@ -155,7 +156,16 @@ export function toPipeline(
 }
 
 export async function buildPipeline(text: string | null, o: LoadOptions): Promise<Pipeline> {
-  const m = mergePipeline(text === null ? o.layers : [...o.layers, parsePipelineFile(text)]);
+  const file = text === null ? null : parsePipelineFile(text);
+  for (const [name, s] of Object.entries(file?.steps ?? {})) {
+    if (s?.agent && !o.permittedAgents.includes(s.agent)) {
+      throw new PipelineError(
+        `${PIPELINE_PATH}: the step ${name} names the agent "${s.agent}", which factory.yaml does not give to this repository. ` +
+          `Use one of: ${o.permittedAgents.join(', ')}.`,
+      );
+    }
+  }
+  const m = mergePipeline(file ? [...o.layers, file] : o.layers);
   const over = overLimits(m, o.limits);
   if (over.length) {
     throw new PipelineError(`The pipeline is above the limits of factory.yaml (pipelineLimits): ${over.join(', ')}.`);

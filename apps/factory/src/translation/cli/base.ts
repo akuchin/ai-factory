@@ -42,12 +42,13 @@ function validElements(list: unknown[], sent: ReadonlySet<string>): { hash: stri
 export abstract class CliTranslator implements Translator {
   protected abstract readonly id: 'claude-code' | 'copilot-cli' | 'opencode';
   protected abstract readonly label: string;
-  protected abstract readonly credentialName: string | null;
+  protected readonly defaultCredentialAs: string | undefined = undefined;
 
   constructor(
     protected readonly settings: ContainerAgentSettings,
     protected readonly translation: TranslationSettings,
     protected readonly env: NodeJS.ProcessEnv = process.env,
+    protected readonly agentName?: string,
   ) {}
 
   protected get modelId(): string {
@@ -59,8 +60,13 @@ export abstract class CliTranslator implements Translator {
   }
 
   protected credentials(): Record<string, string> {
-    const [name, value] = firstCredential(this.settings.credentialEnv, this.env, this.label);
-    return { [this.credentialName ?? name]: value };
+    const [name, value] = firstCredential(
+      this.settings.credentialEnv,
+      this.env,
+      this.agentName ?? this.id,
+      this.defaultCredentialAs,
+    );
+    return { [name]: value };
   }
 
   protected abstract command(model: string | null): string[];

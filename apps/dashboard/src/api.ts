@@ -20,6 +20,7 @@ import type {
   RepositoryDto,
   ResolveAction,
   RunnerDto,
+  AgentDto,
   SettingsFileDto,
   SettingsHistoryFileDto,
   SettingsHistoryItemDto,
@@ -133,6 +134,7 @@ export const api = {
   epicAction: (id: number, action: EpicAction, o: { key?: string; instruction?: string } = {}) =>
     request<OkDto>('POST', `/api/tasks/${id}/epic/action`, { action, ...o }),
   runners: () => request<RunnerDto[]>('GET', '/api/runners'),
+  agents: () => request<AgentDto[]>('GET', '/api/agents'),
   apiTokens: () => request<ApiTokenListDto>('GET', '/api/tokens'),
   createApiToken: (body: { name: string; days: number | null; repos: string[] }) =>
     request<NewApiTokenDto>('POST', '/api/tokens', body),

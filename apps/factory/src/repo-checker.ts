@@ -1,5 +1,5 @@
 import { type PrChecksMode, type RepoCheck, resolvePipeline } from '@ai-factory/shared';
-import { type AuthorsMode, type Config, pipelineLayers } from './config';
+import { type AuthorsMode, type Config, permittedAgents, pipelineLayers } from './config';
 import { envNotSetMessage } from './env';
 import { startReloadTimer } from './reload-timer';
 import type { ConfigHolder } from './config-holder';
@@ -18,7 +18,7 @@ interface RepoCheckerDeps {
   store: Pick<Store, 'setRepoChecks'>;
   tracker: Tracker;
   codeHost: CodeHost;
-  agentNames: string[];
+  agentNames: () => string[];
   diagnose?: typeof diagnoseRepository;
 }
 
@@ -105,7 +105,7 @@ function checkSecrets(
 }
 
 export async function checkRepository(
-  deps: { tracker: Tracker; codeHost: CodeHost; agentNames: string[]; diagnose?: typeof diagnoseRepository },
+  deps: { tracker: Tracker; codeHost: CodeHost; agentNames: () => string[]; diagnose?: typeof diagnoseRepository },
   config: Config,
   r: Config['repositories'][number],
   onVisibility?: (isPrivate: boolean) => void,
@@ -120,7 +120,8 @@ export async function checkRepository(
       const tried = await tryBuildPipeline(text, {
         layers: pipelineLayers(config, r),
         limits: r.pipelineLimits,
-        agents: agentNames,
+        agents: agentNames(),
+        permittedAgents: permittedAgents(config, r, agentNames()),
         readFile: read,
         source: 'check',
         grantedSecrets: grantedSecrets(config, r),

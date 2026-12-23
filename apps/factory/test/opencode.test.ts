@@ -65,7 +65,7 @@ describe('OpenCodeAgent', () => {
 
   it('throws when no variable is set', () => {
     expect(() => new Probe({ KEY_A: '' }).creds()).toThrow(
-      'Set one of these environment variables for OpenCode: KEY_A, KEY_B, KEY_C.',
+      'Set one of these environment variables for opencode: KEY_A, KEY_B, KEY_C.',
     );
   });
 });

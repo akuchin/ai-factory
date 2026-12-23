@@ -575,7 +575,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     agents,
     redactor: new Redactor([]),
     runLogs: fileRunLogStore,
-    translator: null,
+    translators: null,
   });
   const env = new MockActivityEnvironment();
   const heartbeating = new Set([
