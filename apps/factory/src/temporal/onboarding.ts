@@ -16,7 +16,7 @@ import { readProposal } from '../bootstrap/proposal';
 import { type Config, permittedAgents, pipelineLayers } from '../config';
 import { EMPTY_WORK, type OnboardingWork } from '../db/onboarding';
 import { RunEventLog } from '../events/log';
-import { PIPELINE_PATH, repoMcpServers, tryBuildPipeline } from '../pipeline/load';
+import { PIPELINE_PATH, tryBuildPipeline } from '../pipeline/load';
 import { grantedSecrets } from '../secrets';
 import { errorMessage, log } from '../util';
 import { type Deps, repoOf } from './deps';
@@ -80,7 +80,7 @@ function buildOptions(deps: Deps, name: string) {
     agents: Object.keys(agents),
     permittedAgents: permittedAgents(config, repo, Object.keys(agents)),
     grantedSecrets: grantedSecrets(config, repo),
-    mcpServers: repoMcpServers(config.mcpServers, repo.mcp),
+    mcpServers: repo.mcp ?? [],
   };
 }
 
