@@ -361,7 +361,7 @@ export type LeadStage = (typeof LEAD_STAGES)[number];
 export const LEAD_STAGE_TITLES: Record<LeadStage, string> = {
   queue: 'Queue',
   spec: 'Spec',
-  code: 'Code, review & QA',
+  code: 'Code, review, QA & CI',
   spec_review: 'Spec review',
   blocked: 'Blocked',
   pr_review: 'PR review',

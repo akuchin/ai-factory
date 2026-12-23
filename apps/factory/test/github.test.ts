@@ -128,6 +128,34 @@ describe('GitHubCodeHost.pullRequestEnd', () => {
   });
 });
 
+describe('GitHubCodeHost.combinedStatus', () => {
+  const repo = { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'x' } as never;
+
+  async function statusesOf(statuses: unknown[]) {
+    const { GitHubAccess, GitHubCodeHost } = await import('../src/github/github');
+    const { GitHubTokens } = await import('../src/github/auth');
+    const url = 'https://api.github.com/repos/o/r/commits/abc/status';
+    const body = JSON.stringify({ state: 'pending', statuses, sha: 'abc', total_count: statuses.length, url });
+    vi.stubGlobal('fetch', async () => new Response(body, { headers: { 'content-type': 'application/json' } }));
+    return new GitHubCodeHost(new GitHubAccess(true, new GitHubTokens({ TOK: 'x' }))).combinedStatus(repo, 'abc');
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('gives no status for a commit with no statuses, also when GitHub calls it pending', async () => {
+    expect(await statusesOf([])).toEqual([]);
+  });
+
+  it('gives each status of the commit', async () => {
+    const status = { context: 'ci/build', state: 'failure', description: 'It failed', target_url: 'https://ci/1' };
+    expect(await statusesOf([status])).toEqual([
+      { context: 'ci/build', state: 'failure', description: 'It failed', targetUrl: 'https://ci/1' },
+    ]);
+  });
+});
+
 describe('GitHubTracker trusted authors', () => {
   const repo = { repo: 'o/r', auth: { kind: 'token', tokenEnv: 'TOK' }, label: 'factory', authors: 'trusted' } as never;
   const anyRepo = { ...(repo as object), authors: 'any' } as never;

@@ -134,6 +134,21 @@ describe('buildFlowReport', () => {
     });
   });
 
+  it('counts the wait for the CI checks as code, and only the wait for a person as PR review', () => {
+    const r = report(
+      [task(1, { labeledAt: at(-30), prMergedAt: at(-2) })],
+      log(1, [
+        ['queued', null, -30],
+        ['coding', 'code', -20],
+        ['pr_checks', null, -12],
+        ['pr_ready', null, -9],
+        ['merged', null, -2],
+      ]),
+    );
+    expect(r.leadTime.stages.totalMs).toMatchObject({ code: 11 * H, pr_review: 7 * H });
+    expect(r.leadTime.slowest[0]).toMatchObject({ toPrMs: 21 * H, prWaitMs: 7 * H });
+  });
+
   it('gives the median lead time of each bucket of the period', () => {
     const r = report(
       [

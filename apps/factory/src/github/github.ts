@@ -1,4 +1,4 @@
-import { Octokit } from '@octokit/rest';
+import { Octokit, type RestEndpointMethodTypes } from '@octokit/rest';
 import type { AuthorsMode } from '../config';
 import { BOOTSTRAP_BRANCH, isTaskBranch } from '../domain/branches';
 import { errorMessage, httpStatus } from '../util';
@@ -8,6 +8,7 @@ import type { JiraSettings } from '../jira/settings';
 import { fetchWithTimeout } from './fetch';
 import type { CiAnnotation, CiJobStep, CiStatus } from '../domain/ci-failures';
 
+type CombinedStatus = RestEndpointMethodTypes['repos']['getCombinedStatusForRef']['response']['data'];
 type RepoRef = { repo: string; auth: GitHubAuth };
 
 export interface RepoSettings {
@@ -320,11 +321,13 @@ export class GitHubCodeHost implements CodeHost {
 
   async combinedStatus(r: RepoSettings, sha: string): Promise<CiStatus[]> {
     const gh = this.client(r);
-    const items = await gh.paginate(gh.repos.getCombinedStatusForRef, {
-      ...this.split(r.repo),
-      ref: sha,
-      per_page: 100,
-    });
+    // why: Octokit does not unwrap this answer, because it has a `url`, but its types tell that it does.
+    // GitHub gives the state "pending" for a commit with no statuses.
+    const items = await gh.paginate(
+      gh.repos.getCombinedStatusForRef,
+      { ...this.split(r.repo), ref: sha, per_page: 100 },
+      (page) => (page.data as unknown as CombinedStatus).statuses,
+    );
     return items.map((x) => ({
       context: x.context,
       state: x.state,
