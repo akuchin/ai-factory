@@ -8,7 +8,6 @@ import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
 import { type AgentId, type Config, loadConfig } from './config';
 import { ConfigHolder, repositoryRows } from './config-holder';
-import { migrate } from './db/migrations';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
 import { makeRunLogStore, type RunLogStore } from './events/run-log-store';
@@ -45,8 +44,9 @@ import { dockerEndpointProblems } from './startup/docker-endpoint';
 import { startListeners } from './startup/listeners';
 import type { RunnerPool } from './runner/pool';
 import { startRunners } from './startup/runners';
+import { prepareStore } from './startup/store';
 import { connectTemporal, createWorker } from './startup/worker';
-import { errorMessage, log, retry } from './util';
+import { errorMessage, log } from './util';
 
 function logStart(config: Config, tokens: GitHubTokens) {
   log('main', `Repositories: ${config.repositories.map((r) => r.repo).join(', ')}`);
@@ -67,7 +67,12 @@ function logAgents(config: Config) {
 
 async function connectStore(config: Config): Promise<Store> {
   const store = Store.connect(config.databaseUrl);
-  await retry('PostgreSQL', () => migrate(store.pool));
+  try {
+    await prepareStore(store.pool);
+  } catch {
+    await store.close();
+    process.exit(1);
+  }
   await store.syncRepositories(repositoryRows(config));
   return store;
 }

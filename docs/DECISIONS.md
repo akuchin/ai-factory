@@ -249,7 +249,7 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 
 - The server and the dashboard use TypeScript. The server runs on Node.js with Temporal. The database is PostgreSQL. The dashboard is Vue with Nuxt UI.
 - One PostgreSQL server keeps the database of the factory and the databases of Temporal. Reason: one dump moves all data.
-- The migrations are plain SQL files that the factory applies at the start. An applied file never changes.
+- The migrations are plain SQL files that the factory applies at the start. An applied file never changes. The factory applies each file that the database does not have, with no order check. Reason: epics run in parallel, and two branches can take numbers in a different order than the deploy.
 
 ### Dogfooding
 
@@ -281,7 +281,7 @@ The factory develops its own repository. It must not weaken its own gates.
 ### Preflight of a factory image
 
 - The factory does not deploy itself. A script of the host in `infra/` deploys a new image.
-- The preflight of an image loads the configuration and connects to PostgreSQL and Temporal, and stops. It does no migration and starts no worker. Reason: it runs next to the working factory.
+- The preflight of an image loads the configuration, connects to PostgreSQL and Temporal, reads the list of applied migrations, and stops. It applies no migration and starts no worker. It fails when the database has a migration that the image does not have. Reason: it runs next to the working factory.
 
 ### Move of the data to another host
 

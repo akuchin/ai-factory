@@ -1,6 +1,12 @@
 import type { NewApiToken } from '../src/db/api-tokens';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type pg from 'pg';
+import { MigrationError, migrate, migrationFiles, migrationStatus } from '../src/db/migrations';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FINISHED_STATES } from '@ai-factory/shared';
 import type { FinishedFilter } from '../src/db/tasks';
@@ -1179,5 +1185,69 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(await db.store.getBaselineCheck('ec/two', sha)).toBeNull();
       expect(await db.store.getEnvironmentCheck('ec/two')).toBeNull();
     });
+  });
+});
+
+describe.skipIf(!db.available)('Migrations on PostgreSQL', () => {
+  function folder(extra: Record<string, string>, skipLast = false): string {
+    const src = fileURLToPath(new URL('../migrations', import.meta.url));
+    const dir = mkdtempSync(join(tmpdir(), 'factory-migrations-'));
+    const files = readdirSync(src)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    for (const f of skipLast ? files.slice(0, -1) : files) copyFileSync(join(src, f), join(dir, f));
+    for (const [name, sql] of Object.entries(extra)) writeFileSync(join(dir, name), sql);
+    return dir;
+  }
+  const count = async () => Number((await db.pool.query('select count(*) as n from pgmigrations')).rows[0].n);
+
+  it('applies a missing file that sorts before an applied one, and applies nothing the second time', async () => {
+    const dir = folder({ '0037_order_probe.sql': 'create table migration_order_probe (id int);' });
+    try {
+      const before = await count();
+      expect(await migrationStatus(db.pool, dir)).toEqual({ pending: ['0037_order_probe'], unknown: [] });
+      expect(await count()).toBe(before);
+      await migrate(db.store.pool, dir);
+      expect((await db.pool.query("select name from pgmigrations where name = '0037_order_probe'")).rowCount).toBe(1);
+      await db.pool.query('select * from migration_order_probe');
+      expect((await migrationStatus(db.pool, dir)).pending).toEqual([]);
+      await migrate(db.store.pool, dir);
+      expect(await count()).toBe(before + 1);
+    } finally {
+      await db.pool.query('drop table if exists migration_order_probe');
+      await db.pool.query("delete from pgmigrations where name = '0037_order_probe'");
+    }
+  });
+
+  it('throws the file name and does not record a broken file', async () => {
+    const dir = folder({ '0037_order_broken.sql': 'this is not sql;' });
+    const error = await migrate(db.store.pool, dir).catch((e) => e);
+    expect(error).toBeInstanceOf(MigrationError);
+    expect(error.file).toBe('0037_order_broken');
+    expect(error.message.startsWith('Migration failed: 0037_order_broken: ')).toBe(true);
+    expect((await db.pool.query("select 1 from pgmigrations where name = '0037_order_broken'")).rowCount).toBe(0);
+  });
+
+  it('reports a migration of the database that has no file', async () => {
+    const all = migrationFiles(folder({}));
+    const status = await migrationStatus(db.pool, folder({}, true));
+    expect(status).toEqual({ pending: [], unknown: [all[all.length - 1]] });
+  });
+});
+
+describe('migrationStatus without the table', () => {
+  it('lists all files as pending and creates no table', async () => {
+    const queries: string[] = [];
+    const pool = {
+      query: async (sql: string) => {
+        queries.push(sql);
+        return { rows: [{ t: null }] };
+      },
+    } as unknown as pg.Pool;
+    const dir = mkdtempSync(join(tmpdir(), 'factory-migrations-'));
+    writeFileSync(join(dir, '0002_b.sql'), '');
+    writeFileSync(join(dir, '0001_a.sql'), '');
+    expect(await migrationStatus(pool, dir)).toEqual({ pending: ['0001_a', '0002_b'], unknown: [] });
+    expect(queries.every((q) => q.trim().startsWith('select'))).toBe(true);
   });
 });
