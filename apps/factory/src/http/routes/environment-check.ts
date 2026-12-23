@@ -10,6 +10,7 @@ import type { Store } from '../../db/store';
 import { BOOTSTRAP_BRANCH } from '../../domain/branches';
 import type { CodeHost } from '../../github/code-host';
 import { environmentCheckWorkflow } from '../../temporal/workflows';
+import { errorMessage } from '../../util';
 import { can, type User } from '../access';
 
 const Body = z.object({ branch: z.enum(['default', 'bootstrap']).default('default') }).strict();
@@ -72,7 +73,7 @@ export function register(
       await store.finishEnvironmentCheck(name, {
         ...report,
         state: 'error',
-        error: err instanceof Error ? err.message : String(err),
+        error: errorMessage(err),
         finishedAt: new Date().toISOString(),
       });
       throw err;
