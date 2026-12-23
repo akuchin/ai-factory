@@ -55,4 +55,5 @@ Claude Code, Copilot CLI, and OpenCode run in Docker containers, on this host or
   - `docs/ARCHITECTURE.md`: a new part, data flow, or state of a task.
   - `charts/ai-factory/README.md`: a change of the Kubernetes install.
   - Search the documents for the old name or behavior, and correct each place that the change makes false.
+- `ai-factory-base` is the only agent image. The legacy images `agent-base` and `agent-*` are removed: do not add them again, and do not put an agent CLI or a language in an image. The agent CLI comes from `tools` of the agent, and the tools of a project come from `tools` of its environment.
 - Do not write a default value of a setting in the code. Write it in `apps/factory/factory.defaults.yaml`. Do not change `LEGACY_PIPELINE` in `packages/shared/src/pipeline.ts`: the replay of old tasks needs these values.

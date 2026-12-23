@@ -134,9 +134,6 @@ function overrideErrors(data: FileConfig, repo: string, name: string, override: 
     else if (secretVars[v])
       errors.push(`${repo} must not change the variable ${v}: it is a secret of the environment "${name}".`);
   }
-  const clash = template.volumes.find((v) => v.path === TOOLS_DIR || v.path.startsWith(`${TOOLS_DIR}/`));
-  if (Object.keys(override.tools).length > 0 && clash)
-    errors.push(`${repo} adds "tools", but the environment "${name}" has a volume on ${clash.path}.`);
   return errors;
 }
 
@@ -167,8 +164,11 @@ export function environmentErrors(data: FileConfig): ConfigError[] {
     if (e.volumes.some((v) => v.name === data.toolcache.volume))
       fail(key, `the environment "${name}" must not mount the tool cache volume ${data.toolcache.volume}.`);
     const clash = e.volumes.find((v) => v.path === TOOLS_DIR || v.path.startsWith(`${TOOLS_DIR}/`));
-    if (Object.keys(e.tools).length > 0 && clash)
-      fail(key, `the environment "${name}" has "tools", so its volume must not use the path ${clash.path}.`);
+    if (clash)
+      fail(
+        key,
+        `a volume of the environment "${name}" must not use the path ${clash.path}: the tools of the run are there.`,
+      );
   }
   return errors;
 }

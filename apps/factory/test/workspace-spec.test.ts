@@ -13,8 +13,8 @@ const config = {
 const agent = { defaultImage: 'agent-img', tools: { 'aqua:anthropics/claude-code': '2.1.323' } };
 
 describe('workspaceSpec', () => {
-  it('gives no tools to a repository with no environment', () => {
-    expect(workspaceSpec(config, {}, agent, 1, 'r')).toEqual({
+  it('gives no tools to an agent and an environment with no tools', () => {
+    expect(workspaceSpec(config, {}, { defaultImage: 'agent-img' }, 1, 'r')).toEqual({
       taskId: 1,
       runId: 'r',
       image: 'agent-img',
@@ -24,8 +24,8 @@ describe('workspaceSpec', () => {
     });
   });
 
-  it('gives no tools to an environment with no tools', () => {
-    expect(workspaceSpec(config, { environment: 'plain' }, agent, 1, 'r').tools).toBeUndefined();
+  it.each([{}, { environment: 'plain' }])('gives the agent CLI to a repository with no other tools: %o', (repo) => {
+    expect(workspaceSpec(config, repo, agent, 1, 'r').tools?.tools).toEqual(agent.tools);
   });
 
   it('gives the plain values of env, not the secrets, and no vars key when it has none', () => {

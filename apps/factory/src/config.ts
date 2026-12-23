@@ -265,7 +265,7 @@ const AgentSettings = z
       .min(1)
       .describe('Each item is a variable name, or { env, as }: the factory variable env goes to the container as as.'),
     image: z.string().min(1),
-    tools: Tools.describe('The mise tools of the agent CLI. The installer adds them to an environment with "tools".'),
+    tools: Tools.describe('The mise tools of the agent CLI. The installer puts them in each run.'),
   })
   .strict();
 
@@ -376,7 +376,7 @@ export const FileSchema = z.object({
             ),
           docker: z.boolean(),
           tools: Tools.describe(
-            'The mise tools of the environment. Not empty: the installer puts them and the agent CLI in each run.',
+            'The mise tools of the environment. The installer puts them and the agent CLI in each run.',
           ),
         })
         .strict(),
@@ -391,7 +391,7 @@ export const FileSchema = z.object({
         .describe('The Docker volume on each runner host that keeps the installed tools.'),
     })
     .strict()
-    .describe('The tool cache of the runners for the environments with "tools".'),
+    .describe('The tool cache of the runners: the agent CLI and the tools of the environments.'),
   mcpServers: z
     .record(McpServerName, McpServer)
     .describe('The MCP servers by name. A repository grants them in "mcp".'),

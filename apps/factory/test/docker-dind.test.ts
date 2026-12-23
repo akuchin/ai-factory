@@ -6,7 +6,7 @@ import { DockerRunner } from '../src/runner/docker';
 import type { Workspace } from '../src/runner/types';
 
 import { dockerReady } from './helpers/container-agent';
-import { AGENT_BASE_IMAGE } from './helpers/defaults';
+import { BASE_IMAGE } from './helpers/defaults';
 
 function docker(...args: string[]): string {
   return execFileSync('docker', args, { encoding: 'utf8' }).trim();
@@ -34,7 +34,7 @@ describe.skipIf(!dockerReady())('Docker daemon of a run', () => {
   }
 
   it('gives the workspace its own Docker daemon and no host socket', async () => {
-    ws = await runner.start({ taskId: 999_001, runId, image: AGENT_BASE_IMAGE, env: {}, docker: true }, emit as never);
+    ws = await runner.start({ taskId: 999_001, runId, image: BASE_IMAGE, env: {}, docker: true }, emit as never);
 
     const env = await sh(
       'echo "$DOCKER_HOST $TESTCONTAINERS_HOST_OVERRIDE"; test -e /var/run/docker.sock && echo "host socket"',

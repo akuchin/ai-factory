@@ -44,7 +44,7 @@ The data is in two volumes: `postgres-data` (the databases `factory`, `temporal`
    - `~/.ai-factory/secrets`: the project secrets (permissions 700 and 600).
    - `~/.ai-factory/ssh`: the SSH keys of the remote runners.
    - `~/.ai-factory/azure`: the Azure login of the runners on demand.
-   - `~/.ai-factory/docker`: the Docker login for private agent images.
+   - `~/.ai-factory/docker`: the Docker login for private images.
 
    `compose.yaml` mounts these folders. The variables `FACTORY_SECRETS_DIR`, `FACTORY_SSH_DIR`, `FACTORY_AZURE_DIR`, and `FACTORY_DOCKER_DIR` change the paths.
 
@@ -68,7 +68,7 @@ The Helm chart `charts/ai-factory` installs the factory, the MCP server, Tempora
 ```sh
 pnpm install
 pnpm typecheck
-pnpm test            # the Docker tests run only if the agent base image exists
+pnpm test            # the Docker tests run only if the image ai-factory-base exists (pnpm images)
 pnpm lint            # Biome: lint and format check (warnings are allowed)
 pnpm format          # Biome: write the format to all files
 pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running factory
@@ -102,7 +102,7 @@ To release the MCP server, see [Release](MCP.md#release) in MCP.md.
 | `packages/mermaid-check` | The `mermaid-check` command for the agent image and the factory |
 | `infra` | The data move, the local HTTPS, and the SSH tunnel scripts (`migrate_data.sh`, `caddy_https.sh`, `ssh_tunnel.sh`), and the deploy script of a factory server |
 | `infra/terraform/azure-runners` | The Terraform of the Azure VMs for the runners on demand |
-| `infra/images` | The agent images |
+| `infra/images` | The base image of the agents |
 | `charts/ai-factory` | The Helm chart for Kubernetes |
 | `README.md` | The quick start with the simulated agent, the start, and the basic use |
 | `docs/USAGE.md` | The dashboard pages, the spec review, epics, reports, API tokens, and the settings page |

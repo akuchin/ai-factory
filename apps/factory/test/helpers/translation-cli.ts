@@ -17,26 +17,30 @@ export function cliConfig(agent: Config['agent']): CliConfig {
       'claude-code': {
         models: { light: 'haiku' },
         credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'],
-        image: 'agent-base:1',
+        image: 'base-img:1',
+        tools: { cli: '1.2.3' },
       },
       'team-claude': {
         models: { light: 'team-haiku' },
         credentialEnv: [{ env: 'TEAM_CLAUDE_TOKEN', as: 'CLAUDE_CODE_OAUTH_TOKEN' }],
         image: 'team-base:1',
+        tools: {},
       },
     },
     copilot: {
       'copilot-cli': {
         models: { light: 'gpt-light' },
         credentialEnv: ['COPILOT_TOKEN_A', 'COPILOT_TOKEN_B'],
-        image: 'agent-base:1',
+        image: 'base-img:1',
+        tools: { cli: '1.2.3' },
       },
     },
     opencode: {
       opencode: {
         models: { light: 'p/light' },
         credentialEnv: ['OC_KEY_A', 'OC_KEY_B', 'OC_KEY_C'],
-        image: 'agent-base:1',
+        image: 'base-img:1',
+        tools: { cli: '1.2.3' },
       },
     },
     translation: { level: 'light', glossary: ['pull request', 'runner'], maxCostUsd: 0.5, maxSeconds: 5 },

@@ -21,6 +21,7 @@ import type { Tracker } from './tracker/tracker';
 import type { CodeHost } from './github/code-host';
 import { SimulatedPullRequestSource } from './github/simulated-pr';
 import { AgentRegistry } from './agent/registry';
+import { localCliTools } from './translation/cli/tools';
 import { liveTranslators } from './translation/select';
 import type { RepoTranslators } from './translation/select';
 import { startHttpServer } from './http/server';
@@ -147,7 +148,7 @@ async function main() {
   const mirror = new LocalGitMirror(config.dataDir, process.env, undefined, tokens);
   const { runners, pool, stoppedAtStart } = await startRunners({ config, holder, store });
   const prompts = await PromptService.create();
-  const translators = liveTranslators(holder);
+  const translators = liveTranslators(holder, localCliTools(holder, store));
   const agents = createAgents(config, holder, prompts);
 
   const detached = await markDetachedRuns({ store, pool });

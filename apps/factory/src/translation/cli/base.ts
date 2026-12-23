@@ -7,7 +7,9 @@ import type { Config } from '../../config';
 import { FACTORY_PROMPTS_DIR } from '../../prompts/source';
 import { errorMessage, log } from '../../util';
 import type { TranslationItem, Translator } from '../types';
+import { runLabel } from '../../runner/docker';
 import { runOnce } from './docker-once';
+import { type CliTools, toolArgs } from './tools';
 
 type TranslationSettings = Config['translation'];
 
@@ -47,6 +49,7 @@ export abstract class CliTranslator implements Translator {
   constructor(
     protected readonly settings: ContainerAgentSettings,
     protected readonly translation: TranslationSettings,
+    private readonly cliTools: CliTools,
     protected readonly env: NodeJS.ProcessEnv = process.env,
     protected readonly agentName?: string,
   ) {}
@@ -88,6 +91,23 @@ export abstract class CliTranslator implements Translator {
   private async call(header: string, items: TranslationItem[]): Promise<{ hash: string; text: string }[]> {
     const secrets = this.credentials();
     const containerName = `factory-translate-${randomBytes(6).toString('hex')}`;
+    try {
+      return await this.runIn(containerName, secrets, header, items);
+    } finally {
+      await this.cliTools
+        .remove(containerName)
+        .catch((err) => log('translation', `Cannot remove the tools of ${containerName}: ${errorMessage(err)}`));
+    }
+  }
+
+  private async runIn(
+    containerName: string,
+    secrets: Record<string, string>,
+    header: string,
+    items: TranslationItem[],
+  ): Promise<{ hash: string; text: string }[]> {
+    const { image, tools = {} } = this.settings;
+    const installed = Object.keys(tools).length > 0 ? await this.cliTools.install(containerName, image, tools) : null;
     const args = [
       'run',
       '--rm',
@@ -96,8 +116,10 @@ export abstract class CliTranslator implements Translator {
       '--pull=missing',
       '--name',
       containerName,
+      ...runLabel(containerName),
+      ...(installed ? toolArgs(installed) : []),
       ...Object.keys(secrets).flatMap((name) => ['--env', name]),
-      this.settings.image,
+      image,
       ...this.command(this.modelId || null),
     ];
     const prompt = await readFile(`${FACTORY_PROMPTS_DIR}/translate.md`, 'utf8');

@@ -7,6 +7,7 @@ import { FACTORY_PROMPTS_DIR } from '../src/prompts/source';
 import { ClaudeCliTranslator } from '../src/translation/cli/claude';
 import { CopilotCliTranslator } from '../src/translation/cli/copilot';
 import { OpenCodeTranslator } from '../src/translation/cli/opencode';
+import type { CliTools } from '../src/translation/cli/tools';
 import { translateVersion } from '../src/translation/service';
 import type { TranslationItem } from '../src/translation/types';
 import { cliConfig, fakeDocker } from './helpers/translation-cli';
@@ -17,6 +18,12 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+const removed: string[] = [];
+const tools: CliTools = {
+  install: async (runId) => ({ volume: `${runId}-tools`, env: { PATH: '/opt/mise/cli/bin:/usr/bin' } }),
+  remove: async (runId) => void removed.push(runId),
+};
 
 const items: TranslationItem[] = [
   { hash: 'h1', kind: 'paragraph', text: 'The runner starts.' },
@@ -30,15 +37,15 @@ const claude = (
 ) => {
   const c = cliConfig('claude-code');
   tweak?.(c);
-  return new ClaudeCliTranslator(c.claude['claude-code'], c.translation, env);
+  return new ClaudeCliTranslator(c.claude['claude-code'], c.translation, tools, env);
 };
 const copilot = (env: NodeJS.ProcessEnv) => {
   const c = cliConfig('copilot-cli');
-  return new CopilotCliTranslator(c.copilot['copilot-cli'], c.translation, env);
+  return new CopilotCliTranslator(c.copilot['copilot-cli'], c.translation, tools, env);
 };
 const opencode = (env: NodeJS.ProcessEnv) => {
   const c = cliConfig('opencode');
-  return new OpenCodeTranslator(c.opencode.opencode, c.translation, env);
+  return new OpenCodeTranslator(c.opencode.opencode, c.translation, tools, env);
 };
 const claudeOut = (result: unknown, extra: object = {}) =>
   JSON.stringify({ is_error: false, result, total_cost_usd: 0.01, ...extra });
@@ -54,14 +61,39 @@ describe('CLI translators', () => {
     expect(args[0]).toBe('run');
     expect(args).toEqual(expect.arrayContaining(['--rm', '-i', '--init', '--pull=missing']));
     expect(args.some((a) => a.startsWith('factory-translate-'))).toBe(true);
-    expect(args[args.indexOf('--env') + 1]).toBe('CLAUDE_CODE_OAUTH_TOKEN');
-    expect(args).toContain('agent-base:1');
+    expect(args).toContain('CLAUDE_CODE_OAUTH_TOKEN');
+    expect(args).toContain('base-img:1');
     expect(args[args.indexOf('--model') + 1]).toBe('haiku');
     expect(args).toContain('--max-budget-usd');
     expect(args).not.toContain('--dangerously-skip-permissions');
     expect(args.join(' ')).not.toContain(TOKEN);
     expect(d.env()).toContain(`CLAUDE_CODE_OAUTH_TOKEN=${TOKEN}`);
     expect(t.model).toBe('claude-code:haiku');
+  });
+
+  it('runs the CLI from the tools of its own volume, and removes them after a success and a failure', async () => {
+    const d = fakeDocker({ stdout: claudeOut('[]') });
+    await claude().translateBlocks('ru', items);
+    const args = d.calls()[0] ?? [];
+    const name = args[args.indexOf('--name') + 1];
+    expect(args).toContain(`${name}-tools:/opt/mise`);
+    expect(args).toContain('PATH=/opt/mise/cli/bin:/usr/bin');
+    expect(removed.at(-1)).toBe(name);
+    const before = removed.length;
+    fakeDocker({ exit: 3 });
+    await expect(claude().translateBlocks('ru', items)).rejects.toThrow(/exit code 3/);
+    expect(removed).toHaveLength(before + 1);
+  });
+
+  it('starts no container with the credential when the installation fails', async () => {
+    const d = fakeDocker({ stdout: claudeOut('[]') });
+    const c = cliConfig('claude-code');
+    const broken = { ...tools, install: async () => Promise.reject(new Error('no lock')) };
+    const t = new ClaudeCliTranslator(c.claude['claude-code'], c.translation, broken, {
+      CLAUDE_CODE_OAUTH_TOKEN: TOKEN,
+    });
+    await expect(t.translateBlocks('ru', items)).rejects.toThrow('no lock');
+    expect(d.calls()[0]).toEqual([]);
   });
 
   it('has no --model and a short model name when the model is empty', async () => {
@@ -83,7 +115,7 @@ describe('CLI translators', () => {
     const t = copilot({ COPILOT_TOKEN_B: TOKEN });
     expect(await t.translateBlocks('ru', items)).toEqual([{ hash: 'h1', text: 'x' }]);
     const args = d.calls()[0] ?? [];
-    expect(args[args.indexOf('--env') + 1]).toBe('COPILOT_GITHUB_TOKEN');
+    expect(args).toContain('COPILOT_GITHUB_TOKEN');
     expect(args).toContain('--max-ai-credits');
     expect(args[args.indexOf('--model') + 1]).toBe('gpt-light');
     expect(args).not.toContain('--yolo');
@@ -140,7 +172,7 @@ describe('CLI translators', () => {
     const t = opencode({ OC_KEY_A: TOKEN, OC_KEY_B: '', OC_KEY_C: 'other-secret' });
     expect(await t.translateBlocks('ru', items)).toEqual([{ hash: 'h1', text: 'x' }]);
     const args = d.calls()[0] ?? [];
-    const envNames = args.flatMap((a, i) => (a === '--env' ? [args[i + 1]] : []));
+    const envNames = args.flatMap((a, i) => (a === '--env' ? [args[i + 1]] : [])).filter((n) => !n?.includes('='));
     expect(envNames).toEqual(['OC_KEY_A', 'OC_KEY_C']);
     expect(args).toContain('OPENCODE_CONFIG_CONTENT={"autoupdate":false,"share":"disabled"}');
     expect(args[args.indexOf('--model') + 1]).toBe('p/light');
@@ -231,12 +263,15 @@ describe('a named agent translator', () => {
   it('uses the credential and the image of its own agent', async () => {
     const d = fakeDocker({ stdout: claudeOut('[]') });
     const c = cliConfig('claude-code');
-    const t = translatorFor(c, 'team-claude', { TEAM_CLAUDE_TOKEN: 'team-secret', CLAUDE_CODE_OAUTH_TOKEN: 'owner' });
+    const t = translatorFor(c, 'team-claude', tools, {
+      TEAM_CLAUDE_TOKEN: 'team-secret',
+      CLAUDE_CODE_OAUTH_TOKEN: 'owner',
+    });
     await t.translateBlocks('ru', items);
     expect(d.calls()[0]).toContain('team-base:1');
     expect(d.env()).toContain('CLAUDE_CODE_OAUTH_TOKEN=team-secret');
     expect(d.env()).not.toContain('owner');
-    const missing = translatorFor(c, 'team-claude', { CLAUDE_CODE_OAUTH_TOKEN: 'owner' });
+    const missing = translatorFor(c, 'team-claude', tools, { CLAUDE_CODE_OAUTH_TOKEN: 'owner' });
     await expect(missing.translateBlocks('ru', items)).rejects.toThrow('for team-claude: TEAM_CLAUDE_TOKEN.');
   });
 });

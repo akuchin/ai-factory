@@ -82,8 +82,8 @@ claude:
     # the variable env of the factory goes to the container as as (CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY).
     credentialEnv: [CLAUDE_CODE_OAUTH_TOKEN]
     # The image for repositories with no environment.
-    image: ghcr.io/akuchin/ai-factory/agent-base:1
-    # The mise tools of the agent CLI. The installer puts them in each run of an environment with "tools".
+    image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
+    # The mise tools of the agent CLI. The installer puts them in each run and in each translation.
     tools:
       "aqua:anthropics/claude-code": "2.1.357"
 
@@ -98,7 +98,7 @@ copilot:
     # A fine-grained personal access token with only the account permission "Copilot Requests".
     # The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
     credentialEnv: [COPILOT_GITHUB_TOKEN]
-    image: ghcr.io/akuchin/ai-factory/agent-base:1
+    image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
     tools:
       "aqua:github/copilot-cli": "1.0.112"
 
@@ -114,7 +114,7 @@ opencode:
     # Each variable that is set goes to the agent container. An item is a variable name or { env, as }:
     # as is the key variable of the provider, and it ends with _API_KEY.
     credentialEnv: [ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, OPENROUTER_API_KEY]
-    image: ghcr.io/akuchin/ai-factory/agent-base:1
+    image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
     tools:
       "aqua:anomalyco/opencode": "1.19.6"
 
@@ -181,16 +181,20 @@ mcpServers: {}
 jira:
   sites: {}
 
-# Environment templates. "pnpm images" builds the images. The volumes keep the build caches on the runner host.
+# Environment templates. The volumes keep the build caches on the runner host.
 # Each template gets the values of defaults.environment.
 # environments:
 #   node-pnpm:
-#     image: ghcr.io/akuchin/ai-factory/agent-node:1
+#     image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
+#     # mise tools (https://mise.jdx.dev/registry.html). Write each version in quotes.
+#     tools:
+#       node: "24"
+#       pnpm: "12.18.0"
 #     volumes:
 #       - name: factory-cache-node
 #         path: /cache
 #   akamai-tools:
-#     image: ghcr.io/akuchin/ai-factory/agent-akamai:1
+#     image: ghcr.io/you/akamai-tools:1
 #     # The secrets that the template grants. A step gets them only if it lists them in .ai-factory/pipeline.yaml.
 #     files:
 #       - secret: akamai-edgerc
@@ -198,14 +202,10 @@ jira:
 #     # Variables of the container. A string is a plain value. { secret: name } is a secret from "secrets".
 #     env:
 #       AKAMAI_DEBUG_CLIENT: { secret: akamai-debug-client }
-#   java25-gradle:
-#     image: ghcr.io/akuchin/ai-factory/agent-java25-gradle:1
+#   java21:
+#     image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
 #     # Each run gets its own Docker daemon (a docker:dind sidecar), for example for Testcontainers.
 #     docker: true
-#   java21:
-#     # The image with no agent and no language. The installer puts the tools and the agent CLI in each run.
-#     image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
-#     # mise tools (https://mise.jdx.dev/registry.html). Write each version in quotes.
 #     tools:
 #       java: "zulu-21.54.201.0"
 #       gradle: "8.14.3"
@@ -216,8 +216,8 @@ jira:
 #       GRADLE_USER_HOME: /cache/gradle
 environments: {}
 
-# The tool cache of the runners. It is used only by the environments with "tools".
-# Before each run, the installer container installs the tools with mise into the volume on the runner host,
+# The tool cache of the runners.
+# Before each run, the installer container installs the agent CLI and the tools of the environment with mise into the volume on the runner host,
 # and copies them into a new volume of the run. The agent sees only this copy, on /opt/mise.
 toolcache:
   image: ghcr.io/akuchin/ai-factory/ai-factory-base:1

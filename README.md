@@ -13,7 +13,7 @@ Before you start the factory with real agents, read [SECURITY.md](SECURITY.md). 
 - Docker with Docker Compose 2.23.1 or later.
 - Node.js 24 and pnpm 12, for `sim:seed`, development, and tests.
 - The `gh` CLI with write access to the issues of the test repository, for step 1 of the quick start and for `sim:seed`.
-- For real agents: the agent images. The default images are private to the author. See the checklist in [From the simulated agent to a real agent](docs/CONFIGURATION.md#from-the-simulated-agent-to-a-real-agent).
+- For real agents: the base image of the agents (`pnpm images`). See the checklist in [From the simulated agent to a real agent](docs/CONFIGURATION.md#from-the-simulated-agent-to-a-real-agent).
 
 ## Quick start with the simulated agent
 

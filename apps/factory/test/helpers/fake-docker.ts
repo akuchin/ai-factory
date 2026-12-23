@@ -20,15 +20,10 @@ function install(script: string): string {
   return dir;
 }
 
+const envIn = (dir: string): NodeJS.ProcessEnv => ({ ...process.env, PATH: `${dir}:${process.env.PATH}` });
+
 function runnerIn(dir: string, commandSeconds: number): DockerRunner {
-  return new DockerRunner(
-    'test',
-    'local',
-    1,
-    { ...process.env, PATH: `${dir}:${process.env.PATH}` },
-    'missing',
-    commandSeconds,
-  );
+  return new DockerRunner('test', 'local', 1, envIn(dir), 'missing', commandSeconds);
 }
 
 export function flagValues(args: string[], flag: string): string[] {
@@ -36,6 +31,7 @@ export function flagValues(args: string[], flag: string): string[] {
 }
 
 export interface ScriptedDocker {
+  env: NodeJS.ProcessEnv;
   runner: DockerRunner;
   calls(): string[][];
   has(...parts: string[]): boolean;
@@ -60,6 +56,7 @@ export function scriptedDocker(
       : [];
   const match = (parts: string[]) => calls().find((args) => parts.every((p) => args.includes(p)));
   return {
+    env: envIn(dir),
     runner: runnerIn(dir, o.commandSeconds ?? 300),
     calls,
     has: (...parts) => match(parts) !== undefined,

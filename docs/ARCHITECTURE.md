@@ -350,7 +350,7 @@ sequenceDiagram
 - The table `spec_translations` is the cache, with the key `(block_hash, lang)`.
 - `GET /api/tasks/:id/spec/:version/translation?lang=<code>` gives `hash -> text`, and translates the missing blocks. When the translator fails, it gives the cached part. A language that is not a review language of the repository gives 400.
 - `POST /api/tasks/:id/comments/translate` translates a new comment to English and saves nothing.
-- A CLI translator runs `docker run --rm -i --init` with the image of the agent of the task repository (`image` of the agent in `claude`, `copilot`, or `opencode`). No runner takes part. The prompt, the glossary, and the blocks go through stdin, all blocks of one version in one call. The answer must be one JSON array. Other text makes the call fail. A bad element is ignored, and its block stays in English. A container that runs longer than `translation.maxSeconds` is stopped.
+- A CLI translator runs `docker run --rm -i --init` with the image of the agent of the task repository (`image` of the agent in `claude`, `copilot`, or `opencode`). No runner of the pool takes part. Before it, `translation/cli/tools.ts` installs the agent CLI on the Docker host of the factory, with the same tool cache, locks, and installer as a run. The container and the volume have the label of a run, and the translator removes them after the call. The prompt, the glossary, and the blocks go through stdin, all blocks of one version in one call. The answer must be one JSON array. Other text makes the call fail. A bad element is ignored, and its block stays in English. A container that runs longer than `translation.maxSeconds` is stopped.
 - In a `revise` or `replan` spec run, the factory translates each open comment that is not translated yet, before it reads the comments. On failure, the comment stays untranslated, and the run continues.
 
 ### Problem in the spec
@@ -510,7 +510,7 @@ With `docker: true` in the environment template, the Docker runner makes a netwo
 
 ### Tools of a run
 
-With `tools` in the environment template, the workspace spec has the tools of the environment and the agent CLI (`workspace-spec.ts`). Before the workspace starts, the agent step activity reads the current lock of each pair (tool, version text) from the table `tool_locks`. For a pair with no lock, it runs `mise lock` for `linux-x64` and `linux-arm64` in a short container of `toolcache.image` on the runner of the run (`Runner.lockTools`), and inserts the result (the first writer wins; a lock never changes here). It makes the text of a `mise.lock` for exactly the tools of the run. Then the Docker runner:
+The workspace spec has the agent CLI and the tools of the environment (`workspace-spec.ts`). Only an agent with no `tools` (the simulated agent) in an environment with no `tools` has no installer. Before the workspace starts, the agent step activity reads the current lock of each pair (tool, version text) from the table `tool_locks`. For a pair with no lock, it runs `mise lock` for `linux-x64` and `linux-arm64` in a short container of `toolcache.image` on the runner of the run (`Runner.lockTools`), and inserts the result (the first writer wins; a lock never changes here). It makes the text of a `mise.lock` for exactly the tools of the run. Then the Docker runner:
 
 1. Reads `PATH` of the image of the workspace in a short container of this image.
 2. Makes the volume `<container>-tools` with the labels of the run.

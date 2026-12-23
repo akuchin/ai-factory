@@ -91,10 +91,12 @@ export function parseToolsEnv(stdout: string, imagePath: string): Record<string,
   return env;
 }
 
-interface InstalledTools {
+export interface InstalledTools {
   volume: string;
   env: Record<string, string>;
 }
+
+export const runLabel = (runId: string): string[] => ['--label', `${LABEL}=${runId}`];
 
 class TimedOutError extends Error {}
 
@@ -179,7 +181,7 @@ export class DockerRunner implements Runner {
 
   private async startRun(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace> {
     const name = `factory-${spec.taskId}-${spec.runId.slice(0, 8)}`;
-    const labels = ['--label', `${LABEL}=${spec.runId}`, '--label', `ai-factory.task=${spec.taskId}`];
+    const labels = [...runLabel(spec.runId), '--label', `ai-factory.task=${spec.taskId}`];
     const args = ['run', `--pull=${this.pull}`, '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
     for (const v of spec.volumes ?? []) args.push('--volume', `${v.name}:${v.path}`);
     for (const key of Object.keys(spec.env)) args.push('--env', key);
@@ -222,6 +224,10 @@ export class DockerRunner implements Runner {
       text: `Started container ${id}.`,
     });
     return { id, runner: this.name, runId: spec.runId };
+  }
+
+  async installRunTools(runId: string, image: string, spec: ToolsSpec, signal: AbortSignal): Promise<InstalledTools> {
+    return this.installTools(runId, runLabel(runId), image, spec, () => undefined, signal);
   }
 
   private async installTools(

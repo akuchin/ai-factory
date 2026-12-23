@@ -109,7 +109,7 @@ describe('factory.defaults.yaml', () => {
     expect(config.runners.find((r) => r.power)?.power).toMatchObject(DEFAULT_CONFIG.defaults.power);
     expect(Object.keys(config.mcpServers)).toEqual(['figma', 'atlassian', 'atlassian-local']);
     expect(config.repositories.find((r) => r.mcp)?.mcp).toEqual(['figma', 'atlassian']);
-    expect(config.environments['java25-gradle']).toMatchObject({ docker: true, volumes: [], files: [] });
+    expect(config.environments.java21).toMatchObject({ docker: true, files: [] });
   });
 });
 
@@ -192,8 +192,7 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
     expect(() => load(`${minimal}environments:\n  j: { image: img, tools: { gradle: 8.10 } }\n`)).toThrow(
       /version as a string in quotes/,
     );
-    const env = (volume: string) =>
-      `${minimal}environments:\n  j:\n    image: img\n    tools: { java: "21" }\n    volumes: [${volume}]\n`;
+    const env = (volume: string) => `${minimal}environments:\n  j:\n    image: img\n    volumes: [${volume}]\n`;
     expect(() => load(env(`{ name: ${DEFAULT_CONFIG.toolcache.volume}, path: /cache }`))).toThrow(
       /must not mount the tool cache/,
     );

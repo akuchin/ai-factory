@@ -29,7 +29,7 @@ export const DEFAULTS = {
   opencode: RAW.opencode.opencode,
 };
 
-export const AGENT_BASE_IMAGE = DEFAULTS.claude.image;
+export const BASE_IMAGE = DEFAULTS.claude.image;
 
 export function defaultPipeline(agent: string): ResolvedPipeline {
   return resolvePipeline(

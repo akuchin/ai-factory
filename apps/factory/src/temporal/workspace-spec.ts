@@ -10,7 +10,7 @@ export function workspaceSpec(
   runId: string,
 ): WorkspaceSpec {
   const environment = repoEnvironment(config, repo);
-  const environmentTools = environment?.tools ?? {};
+  const tools = { ...agent.tools, ...environment?.tools };
   const spec: WorkspaceSpec = {
     taskId,
     runId,
@@ -21,9 +21,6 @@ export function workspaceSpec(
   };
   const vars = environment ? plainEnv(environment.env) : {};
   if (Object.keys(vars).length > 0) spec.vars = vars;
-  if (Object.keys(environmentTools).length === 0) return spec;
-  return {
-    ...spec,
-    tools: { ...config.toolcache, tools: { ...agent.tools, ...environmentTools }, lock: '', lockPage: '' },
-  };
+  if (Object.keys(tools).length === 0) return spec;
+  return { ...spec, tools: { ...config.toolcache, tools, lock: '', lockPage: '' } };
 }
