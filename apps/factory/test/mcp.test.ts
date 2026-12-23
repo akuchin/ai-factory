@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig, parseConfigText } from '../src/config';
 import { Redactor } from '../src/events/log';
 import { mcpVar, NO_MCP, resolveStepMcp } from '../src/mcp';
-import { mcpStepErrors } from '../src/pipeline/load';
 import { PromptService } from '../src/prompts/service';
 import { SecretError } from '../src/secrets';
 import { loadMcp } from '../src/temporal/agent-input';
@@ -30,7 +29,6 @@ mcpServers:
   figma:
     command: [npx, -y, "figma-developer-mcp@0.13.2", --stdio]
     env: { FIGMA_API_KEY: "\${secret:figma-token}" }
-    readOnly: true
     tools: [get_figma_data]
   atlassian:
     url: https://mcp.atlassian.com/v2/mcp
@@ -38,7 +36,6 @@ mcpServers:
   both:
     url: https://example.com/mcp
     headers: { A: "\${secret:figma-token}", B: "\${secret:jira-a-token}" }
-    readOnly: true
     tools: [t]
 `;
 const repos = (extra = '') =>
@@ -65,7 +62,7 @@ describe('mcpServers in factory.yaml', () => {
 
   it('rejects an unknown secret and an incorrect reference', () => {
     bad(
-      ok.replace('secret:figma-token}" }\n    readOnly', 'secret:nope}" }\n    readOnly'),
+      ok.replace('secret:figma-token}" }\n    tools', 'secret:nope}" }\n    tools'),
       /secret "nope" in env FIGMA_API_KEY/,
     );
     bad(
@@ -84,7 +81,7 @@ describe('mcpServers in factory.yaml', () => {
   it.each([
     [
       'a server with a command and a url',
-      '    readOnly: true\n    tools: [get_figma_data]',
+      '    tools: [get_figma_data]',
       '    url: https://x.example\n',
       'mcpServers.figma',
     ],
@@ -109,6 +106,37 @@ describe('mcpServers in factory.yaml', () => {
     expect(r.ok ? [] : r.errors.map((e) => e.key)).toEqual([key]);
   });
 
+  const url = 'url: https://mcp.atlassian.com/v2/mcp';
+  const command = 'command: [npx, -y, "figma-developer-mcp@0.13.2", --stdio]';
+  const figmaTools = 'tools: [get_figma_data]';
+  const marked = (line: string) => `${line}\n    readOnly: true`;
+
+  it.each([
+    ['a stdio server', [[figmaTools, marked(figmaTools)]], ['mcpServers.figma']],
+    ['a remote server', [[url, marked(url)]], ['mcpServers.atlassian']],
+    ['the value false', [[url, `${url}\n    readOnly: false`]], ['mcpServers.atlassian']],
+    ['a server with no command and no url', [[command, 'readOnly: true']], ['mcpServers.figma']],
+    ['a server with a command as a string', [[command, marked('command: npx')]], ['mcpServers.figma']],
+    [
+      'two servers',
+      [
+        [figmaTools, marked(figmaTools)],
+        [url, marked(url)],
+      ],
+      ['mcpServers.figma', 'mcpServers.atlassian'],
+    ],
+  ])('tells that readOnly was removed for %s', (_name, changes, keys) => {
+    let text = ok;
+    for (const [from = '', to = ''] of changes) {
+      expect(text).toContain(from);
+      text = text.replace(from, to);
+    }
+    const r = parseConfigText(text, { FACTORY_DATABASE_URL: 'postgres://x' });
+    const errors = r.ok ? [] : r.errors;
+    expect(errors.map((e) => e.key)).toEqual(keys);
+    for (const e of errors) expect(e.message).toMatch(/`readOnly` was removed/);
+  });
+
   it('rejects steps.<step>.mcp in pipeline of factory.yaml', () => {
     bad(
       `${ok}pipeline:\n  steps:\n    spec: { mcp: [figma] }\n`,
@@ -122,8 +150,8 @@ describe('mcpServers in factory.yaml', () => {
       load(`${head}${servers}${pipe('review: { mcp: [] }')}`).repositories[0]?.pipeline?.steps?.review?.mcp,
     ).toEqual([]);
     bad(`${head}${servers}${pipe('code: { mcp: [jira] }')}`, /step code lists the MCP server "jira"/);
-    bad(`${head}${servers}${pipe('spec: { mcp: [atlassian] }')}`, /which needs "readOnly: true"\./);
-    expect(() => load(`${head}${servers}${pipe('spec: { mcp: [figma] }')}`)).not.toThrow();
+    for (const step of ['spec', 'plan', 'triage'])
+      expect(() => load(`${head}${servers}${pipe(`${step}: { mcp: [atlassian] }`)}`)).not.toThrow();
   });
 });
 
@@ -133,37 +161,25 @@ describe('resolveStepMcp', () => {
   const step = (role: string, mcp?: string[]) => ({ role, mcp }) as never;
   const names = (m: ReturnType<typeof resolveStepMcp>) => m.servers.map((s) => s.name);
 
-  it('gives all servers of the repository with no step list', () => {
-    const m = resolveStepMcp(config, repo, step('code'), env);
-    expect(names(m)).toEqual(['figma', 'atlassian', 'both']);
-    expect(m.skipped).toEqual([]);
-  });
-
-  it('keeps only read-only servers for spec, plan, and triage, and skips the others', () => {
-    for (const role of ['spec', 'plan', 'triage']) {
+  it.each(['spec', 'plan', 'triage', 'code', 'review', 'qa'])(
+    'gives all servers of the repository to the %s step, also a server with no tools',
+    (role) => {
       const m = resolveStepMcp(config, repo, step(role), env);
-      expect(names(m)).toEqual(['figma', 'both']);
-      expect(m.servers[0]?.tools).toEqual(['get_figma_data']);
-      expect(m.skipped).toEqual(['atlassian']);
-    }
-  });
-
-  it('gives a read-only server with no tools, with tools null', () => {
-    const open = load(ok.replace('    readOnly: true\n    tools: [get_figma_data]\n', '    readOnly: true\n'));
-    const m = resolveStepMcp(open, repo, step('spec'), env);
-    expect(m.servers.find((s) => s.name === 'figma')?.tools).toBeNull();
-  });
+      expect(names(m)).toEqual(['figma', 'atlassian', 'both']);
+      expect(m.servers[1]?.tools).toBeNull();
+      expect(m.skipped).toEqual([]);
+    },
+  );
 
   it('makes the list smaller, and gives nothing for an empty list', () => {
     expect(names(resolveStepMcp(config, repo, step('code', ['atlassian']), env))).toEqual(['atlassian']);
     expect(resolveStepMcp(config, repo, step('review', []), env)).toEqual(NO_MCP);
   });
 
-  it('skips a listed server that the step does not get now', () => {
+  it('skips a listed server that the repository does not grant', () => {
     const m = resolveStepMcp(config, repo, step('code', ['figma', 'gone']), env);
     expect(names(m)).toEqual(['figma']);
     expect(m.skipped).toEqual(['gone']);
-    expect(resolveStepMcp(config, repo, step('spec', ['atlassian', 'figma']), env).skipped).toEqual(['atlassian']);
   });
 
   it('replaces a secret reference inside a longer value and shares a secret', () => {
@@ -198,16 +214,6 @@ describe('resolveStepMcp', () => {
       expect.objectContaining({ level: 'warn', text: expect.stringContaining('gone') }),
     ]);
     expect(redactor.redact('x figma-secret-1 y')).not.toContain('figma-secret-1');
-  });
-});
-
-describe('mcpStepErrors', () => {
-  it('needs only readOnly for a server for spec', () => {
-    const errors = mcpStepErrors({ spec: { mcp: ['a', 'b'] } }, [
-      { name: 'a', readOnly: true },
-      { name: 'b', tools: ['x'] },
-    ]);
-    expect(errors).toEqual(['The step spec lists the MCP server "b", which needs "readOnly: true".']);
   });
 });
 

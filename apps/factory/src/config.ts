@@ -134,7 +134,6 @@ const McpCommon = {
     .array(z.string().regex(/^[A-Za-z0-9_.-]+$/, 'use letters, digits, ".", "_", and "-"'))
     .refine((t) => new Set(t).size === t.length, 'a tool is two times in the list')
     .optional(),
-  readOnly: z.boolean().optional(),
 };
 const McpServer = z.union([
   z
@@ -776,6 +775,15 @@ export function missingEnvNames(config: Config, env: NodeJS.ProcessEnv): string[
 
 type ParsedConfig = { ok: true; config: Config } | { ok: false; errors: ConfigError[] };
 
+function removedMcpKeyErrors(value: unknown): ConfigError[] {
+  return Object.entries(asMap(asMap(value)?.mcpServers) ?? {})
+    .filter(([, server]) => 'readOnly' in (asMap(server) ?? {}))
+    .map(([name]) => ({
+      key: issueKey(['mcpServers', name]),
+      message: '`readOnly` was removed: delete it, and limit the server with `tools` and a read-only token.',
+    }));
+}
+
 function parseLayers(text: string): { data: FileConfig } | { errors: ConfigError[] } {
   let user: unknown;
   try {
@@ -786,6 +794,8 @@ function parseLayers(text: string): { data: FileConfig } | { errors: ConfigError
   if (!asMap(user)) return { errors: [{ key: '', message: 'the file must be a map of settings.' }] };
   const layered = withItemDefaults(mergeLayers(readYaml(DEFAULTS_PATH), user));
   if ('errors' in layered) return { errors: layered.errors };
+  const removed = removedMcpKeyErrors(layered.value);
+  if (removed.length > 0) return { errors: removed };
   const parsed = FileSchema.safeParse(layered.value, { error: NOT_SET });
   if (!parsed.success) {
     return { errors: parsed.error.issues.map((i) => ({ key: issueKey(i.path), message: i.message })) };

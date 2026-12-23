@@ -9,7 +9,7 @@ import type { CodeHost, Probe } from './github/code-host';
 import type { CiPermission } from './github/github';
 import type { JiraSettings } from './jira/settings';
 import type { Tracker } from './tracker/tracker';
-import { mergePipeline, repoMcpServers, tryBuildPipeline } from './pipeline/load';
+import { mergePipeline, tryBuildPipeline } from './pipeline/load';
 import { grantedSecrets, repoSecrets, secretSourceProblem } from './secrets';
 import { errorMessage, httpStatus, log } from './util';
 
@@ -125,7 +125,7 @@ export async function checkRepository(
         readFile: read,
         source: 'check',
         grantedSecrets: grantedSecrets(config, r),
-        mcpServers: repoMcpServers(config.mcpServers, r.mcp),
+        mcpServers: r.mcp ?? [],
       });
       if (tried.ok) built.prChecks = resolvePipeline(tried.pipeline).prChecks;
       return tried.ok ? null : tried.error;

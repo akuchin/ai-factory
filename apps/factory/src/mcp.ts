@@ -10,7 +10,6 @@ export interface StepMcpServer {
   env?: Record<string, string>;
   headers?: Record<string, string>;
   tools: string[] | null;
-  readOnly: boolean;
 }
 
 export interface StepMcp {
@@ -21,11 +20,7 @@ export interface StepMcp {
 
 export const NO_MCP: StepMcp = { servers: [], env: {}, skipped: [] };
 
-const READ_ONLY_ROLES: string[] = ['spec', 'plan', 'triage'];
-
 export const mcpVar = (secret: string) => `FACTORY_MCP_${secret.toUpperCase().replaceAll('-', '_')}`;
-
-const isReadOnly = (s: McpServer) => s.readOnly === true;
 
 function withVars(values: Record<string, string> | undefined, used: Set<string>): Record<string, string> | undefined {
   if (!values) return undefined;
@@ -43,27 +38,17 @@ function withVars(values: Record<string, string> | undefined, used: Set<string>)
 export function resolveStepMcp(
   config: Pick<Config, 'mcpServers' | 'secrets'>,
   repo: Pick<RepoConfig, 'mcp'>,
-  step: Pick<PipelineStep, 'role' | 'mcp'>,
+  step: Pick<PipelineStep, 'mcp'>,
   processEnv: NodeJS.ProcessEnv = process.env,
 ): StepMcp {
   const granted = (repo.mcp ?? []).filter((n) => config.mcpServers[n]);
-  const readOnlyRole = READ_ONLY_ROLES.includes(step.role);
-  const skipped: StepMcp['skipped'] = [];
   const listed = step.mcp;
   const names = listed ? listed.filter((n) => granted.includes(n)) : granted;
-  for (const n of listed ?? []) {
-    if (!granted.includes(n)) skipped.push(n);
-  }
-  const chosen = names.filter((n) => {
-    const server = config.mcpServers[n];
-    if (!server || !readOnlyRole || isReadOnly(server)) return true;
-    skipped.push(n);
-    return false;
-  });
+  const skipped = (listed ?? []).filter((n) => !granted.includes(n));
   const used = new Set<string>();
-  const servers = chosen.map((name): StepMcpServer => {
+  const servers = names.map((name): StepMcpServer => {
     const s = config.mcpServers[name] as McpServer;
-    const common = { name, tools: s.tools ?? null, readOnly: s.readOnly === true };
+    const common = { name, tools: s.tools ?? null };
     if ('command' in s) {
       const env = withVars(s.env, used);
       return { ...common, kind: 'stdio', command: s.command, ...(env ? { env } : {}) };

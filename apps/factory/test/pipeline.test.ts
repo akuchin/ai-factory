@@ -341,11 +341,7 @@ it.each(['spec', 'plan'] as const)('the %s prompt names the command that checks 
 });
 
 describe('mcp of a step', () => {
-  const servers = [
-    { name: 'figma', readOnly: true, tools: ['get'] },
-    { name: 'write', tools: ['put'] },
-    { name: 'open', readOnly: true },
-  ];
+  const servers = ['figma', 'write', 'open'];
   const withMcp = (yaml: string) => buildPipeline(`version: 1\nsteps:\n${yaml}`, { ...opts, mcpServers: servers });
 
   it('keeps the list of a step, also an empty list, and leaves it unset otherwise', async () => {
@@ -356,14 +352,12 @@ describe('mcp of a step', () => {
     expect(p.checks[1]?.mcp).toBeUndefined();
   });
 
-  it('accepts a read-only server with no tools for spec', async () => {
-    const p = await withMcp('  spec: { mcp: [open] }\n');
-    expect(p.spec.mcp).toEqual(['open']);
+  it.each(['spec', 'plan', 'triage'] as const)('accepts each server of the repository for %s', async (step) => {
+    const p = await withMcp(`  ${step}: { mcp: [figma, write, open] }\n`);
+    expect(p[step]?.mcp).toEqual(servers);
   });
 
-  it('rejects an unknown server and a server that is not read-only for spec, plan, and triage', async () => {
+  it('rejects a server that the repository does not have', async () => {
     await expect(withMcp('  code: { mcp: [nope] }\n')).rejects.toThrow(/step code lists the MCP server "nope"/);
-    for (const step of ['spec', 'plan', 'triage'])
-      await expect(withMcp(`  ${step}: { mcp: [write] }\n`)).rejects.toThrow(/needs "readOnly: true"\.(?!.*tools)/);
   });
 });

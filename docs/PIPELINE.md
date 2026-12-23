@@ -395,9 +395,8 @@ The owner of the factory defines MCP servers in `mcpServers` and grants them to 
 
 - It is permitted only in `pipeline` of a repository in `factory.yaml` (layer 3) and in `.ai-factory/pipeline.yaml` (layer 4). In `pipeline` of `factory.yaml` and in `factory.defaults.yaml` it makes `factory.yaml` not correct.
 - A name must be a server of the repository.
-- For `spec`, `plan`, and `triage`, a server must have `readOnly: true` in `mcpServers`. `tools` is optional. These steps never get another server, also with no `mcp` list.
 - A list replaces the list of a lower layer. `mcp: []` gives the step no server.
-- The factory resolves the list at the start of each step run. A server that the repository does not grant any more is skipped with a warning. A server that a read-only step does not get also gives a warning in the run log.
+- The factory resolves the list at the start of each step run. A server that the repository does not grant any more is skipped with a warning.
 
 ### secrets
 
