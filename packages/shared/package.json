@@ -11,7 +11,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "markdown-it": "15.0.3"
+    "markdown-it": "15.1.1"
   },
   "devDependencies": {
     "@types/markdown-it": "14.2.0"
