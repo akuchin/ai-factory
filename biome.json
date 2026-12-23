@@ -39,6 +39,157 @@
           "a11y": { "useButtonType": "off", "useSemanticElements": "off" }
         }
       }
+    },
+    {
+      "includes": [
+        "apps/factory/src/**",
+        "!apps/factory/src/main.ts",
+        "!apps/factory/src/startup/**",
+        "!apps/factory/src/*/simulated*.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
+                    "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/factory/src/domain/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!@ai-factory/shared", "!./*"],
+                    "message": "domain/ imports only @ai-factory/shared and its own files."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/factory/src/reports/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  { "group": ["**/db/**"], "message": "reports/ imports nothing from db/." },
+                  {
+                    "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
+                    "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/factory/src/commands/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  { "group": ["**/http/**"], "message": "commands/ imports nothing from http/." },
+                  {
+                    "group": ["**/temporal/**", "!**/temporal/signals"],
+                    "message": "commands/ imports only temporal/signals from temporal/."
+                  },
+                  {
+                    "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
+                    "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/factory/src/temporal/workflow/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["node:*", "**/db/**", "**/http/**", "**/github/**"],
+                    "message": "A Temporal workflow must be deterministic: no Node module, database, HTTP, or GitHub code."
+                  },
+                  {
+                    "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
+                    "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/mcp/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/factory/**", "@ai-factory/factory"],
+                    "message": "The MCP package is public: it imports nothing from the factory."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/factory/src/temporal/*.ts", "apps/factory/src/temporal/workflow/*.ts"],
+      "linter": {
+        "rules": {
+          "style": { "noExcessiveLinesPerFile": { "level": "error", "options": { "maxLines": 600 } } }
+        }
+      }
+    },
+    {
+      "includes": ["apps/factory/src/temporal/workflow/*.ts"],
+      "linter": {
+        "rules": {
+          "complexity": { "noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 120 } } }
+        }
+      }
     }
   ]
 }

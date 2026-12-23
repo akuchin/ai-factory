@@ -1,6 +1,16 @@
-import { describe, expect, it } from 'vitest';
-import { SPEC_APPROVAL_KINDS, SPEC_APPROVAL_TITLES } from '@ai-factory/shared';
-import { canFixChecks, powerColor, date, dateTime, errorText, stateNote, taskWorkMs } from '../src/format';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  ago,
+  canFixChecks,
+  cost,
+  date,
+  dateTime,
+  duration,
+  errorText,
+  stateNote,
+  taskWorkMs,
+  tokens,
+} from '../src/format';
 
 describe('errorText', () => {
   it('gives the message of an Error', () => expect(errorText(new Error('boom'))).toBe('boom'));
@@ -19,24 +29,64 @@ describe('taskWorkMs', () => {
 });
 
 describe('date and dateTime', () => {
-  const iso = '2026-11-16T12:34:00Z';
-  it('show the day, and the day with the clock time', () => {
-    expect(date(iso)).toBe(new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }));
-    expect(date(iso)).toMatch(/2026/);
-    expect(dateTime(iso)).toMatch(/2026/);
-    expect(dateTime(iso).length).toBeGreaterThan(date(iso).length);
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('show the day of the time zone of the user, and the clock time only in dateTime', () => {
+    vi.stubEnv('TZ', 'Asia/Tokyo');
+    const iso = '2026-11-16T20:34:00Z';
+    for (const text of [date(iso), dateTime(iso)]) {
+      expect(text).toContain('2026');
+      expect(text).toContain('17');
+    }
+    expect(dateTime(iso)).toMatch(/\b0?5.34\b/);
+    expect(date(iso)).not.toContain('34');
   });
 });
 
-describe('SPEC_APPROVAL_TITLES', () => {
-  it('keeps the order and the labels of the cards', () => {
-    expect(SPEC_APPROVAL_KINDS).toEqual(['person', 'no_questions', 'timeout', 'auto']);
-    expect(SPEC_APPROVAL_KINDS.map((k) => SPEC_APPROVAL_TITLES[k].title)).toEqual([
-      'Approved by a person',
-      'No open questions',
-      'Questions timeout',
-      'Mode "auto"',
-    ]);
+describe('duration', () => {
+  it.each([
+    [0, '0s'],
+    [59_400, '59s'],
+    [59_600, '1m 00s'],
+    [3_599_000, '59m 59s'],
+    [3_600_000, '1h 00m'],
+    [86_340_000, '23h 59m'],
+    [93_600_000, '1d 2h'],
+    [-1, '—'],
+    [Number.NaN, '—'],
+  ])('shows %d ms as %s', (ms, text) => expect(duration(ms)).toBe(text));
+});
+
+describe('cost', () => {
+  it.each([
+    [0.0123, '$0.012'],
+    [1, '$1.00'],
+    [12.345, '$12.35'],
+  ])('shows %d as %s', (usd, text) => expect(cost(usd)).toBe(text));
+});
+
+describe('tokens', () => {
+  it.each([
+    [999, '999'],
+    [1000, '1.0k'],
+    [2_340_000, '2.3M'],
+  ])('shows %d as %s', (n, text) => expect(tokens(n)).toBe(text));
+});
+
+describe('ago', () => {
+  const now = Date.parse('2026-01-03T00:00:00Z');
+  it.each([
+    [-10, 'now'],
+    [4, 'now'],
+    [5, '5s ago'],
+    [60, '1m ago'],
+    [3600, '1h ago'],
+    [86_399, '23h ago'],
+  ])('%d seconds ago is "%s"', (s, text) => expect(ago(new Date(now - s * 1000).toISOString(), now)).toBe(text));
+
+  it('gives the date after one day, and "never" for no time', () => {
+    expect(ago('2025-06-15T12:00:00Z', now)).toContain('2025');
+    expect(ago(null, now)).toBe('never');
   });
 });
 
@@ -60,15 +110,6 @@ describe('stateNote', () => {
   });
   it('does not hide the standard note of another state', () => {
     expect(stateNote('pr_ready', 'The PR is merged.')).toBe('The PR is merged.');
-  });
-});
-
-describe('powerColor', () => {
-  it('maps each power state to a badge color', () => {
-    expect(powerColor('ready')).toBe('success');
-    expect(powerColor('starting')).toBe('warning');
-    expect(powerColor('stopping')).toBe('warning');
-    expect(powerColor('stopped')).toBe('info');
   });
 });
 

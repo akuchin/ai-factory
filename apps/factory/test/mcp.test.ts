@@ -2,9 +2,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '../src/config';
+import { loadConfig, parseConfigText } from '../src/config';
 import { Redactor } from '../src/events/log';
-import { describeMcp, mcpVar, NO_MCP, resolveStepMcp } from '../src/mcp';
+import { mcpVar, NO_MCP, resolveStepMcp } from '../src/mcp';
 import { mcpStepErrors } from '../src/pipeline/load';
 import { PromptService } from '../src/prompts/service';
 import { SecretError } from '../src/secrets';
@@ -81,15 +81,32 @@ describe('mcpServers in factory.yaml', () => {
     }
   });
 
-  it('rejects a wrong shape', () => {
-    bad(ok.replace('    readOnly: true\n    tools: [get_figma_data]', '    url: https://x.example\n'), /not correct/);
-    bad(ok.replace('    command: [npx, -y, "figma-developer-mcp@0.13.2", --stdio]\n', ''), /not correct/);
-    bad(
-      ok.replace('url: https://mcp.atlassian.com/v2/mcp\n    headers', 'url: https://x.example\n    env'),
-      /not correct/,
-    );
-    bad(ok.replace('tools: [get_figma_data]', 'tools: [a, a]'), /two times/);
-    bad(ok.replace('url: https://mcp.atlassian.com/v2/mcp', 'url: ftp://x.example'), /not correct/);
+  it.each([
+    [
+      'a server with a command and a url',
+      '    readOnly: true\n    tools: [get_figma_data]',
+      '    url: https://x.example\n',
+      'mcpServers.figma',
+    ],
+    [
+      'a server with no command and no url',
+      '    command: [npx, -y, "figma-developer-mcp@0.13.2", --stdio]\n',
+      '',
+      'mcpServers.figma',
+    ],
+    [
+      'env on a remote server',
+      'url: https://mcp.atlassian.com/v2/mcp\n    headers',
+      'url: https://x.example\n    env',
+      'mcpServers.atlassian',
+    ],
+    ['a tool two times', 'tools: [get_figma_data]', 'tools: [a, a]', 'mcpServers.figma.tools'],
+    ['an ftp url', 'url: https://mcp.atlassian.com/v2/mcp', 'url: ftp://x.example', 'mcpServers.atlassian.url'],
+  ])('rejects %s', (_name, from, to, key) => {
+    const text = ok.replace(from, to);
+    expect(text).not.toBe(ok);
+    const r = parseConfigText(text, { FACTORY_DATABASE_URL: 'postgres://x' });
+    expect(r.ok ? [] : r.errors.map((e) => e.key)).toEqual([key]);
   });
 
   it('rejects steps.<step>.mcp in pipeline of factory.yaml', () => {
@@ -137,10 +154,6 @@ describe('resolveStepMcp', () => {
     expect(m.servers.find((s) => s.name === 'figma')?.tools).toBeNull();
   });
 
-  it('gives all servers to the code role and skips none', () => {
-    expect(resolveStepMcp(config, repo, step('code'), env).skipped).toEqual([]);
-  });
-
   it('makes the list smaller, and gives nothing for an empty list', () => {
     expect(names(resolveStepMcp(config, repo, step('code', ['atlassian']), env))).toEqual(['atlassian']);
     expect(resolveStepMcp(config, repo, step('review', []), env)).toEqual(NO_MCP);
@@ -170,7 +183,7 @@ describe('resolveStepMcp', () => {
     const redactor = new Redactor([]);
     const events: { level: string; text: string }[] = [];
     const emit = ((_: string, e: { level: string; text: string }) => void events.push(e)) as never;
-    const agent = { id: 'claude-code', needsRepository: true } as never;
+    const agent = { id: 'claude-code', usesWorkspaceInputs: true } as never;
     Object.assign(process.env, env);
     const m = loadMcp(
       { config: { ...config, secrets: config.secrets }, redactor } as never,
@@ -180,13 +193,11 @@ describe('resolveStepMcp', () => {
       emit,
     );
     expect(m.env.FACTORY_MCP_FIGMA_TOKEN).toBe('figma-secret-1');
-    expect(events[0]?.text).toBe('MCP servers: figma.');
-    expect(events[1]).toMatchObject({ level: 'warn' });
-    expect(events[1]?.text).toBe(
-      'MCP server gone is skipped: the repository does not grant it, or the step needs a server with readOnly: true.',
-    );
+    expect(events).toEqual([
+      expect.objectContaining({ level: 'info', text: expect.stringContaining('figma') }),
+      expect.objectContaining({ level: 'warn', text: expect.stringContaining('gone') }),
+    ]);
     expect(redactor.redact('x figma-secret-1 y')).not.toContain('figma-secret-1');
-    expect(describeMcp(m)).toBe('MCP servers: figma.');
   });
 });
 

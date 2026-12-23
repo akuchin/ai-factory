@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isGeneralComment, splitBlocks } from '@ai-factory/shared';
 import { checkAnswers, checkNewComment } from '../src/domain/spec-comments';
-import { PromptService } from '../src/prompts/service';
-import type { PromptContext } from '../src/prompts/vars';
-
-const prompts = await PromptService.create();
-const buildPrompt = (c: PromptContext): string => prompts.render(c).text;
 
 const content = '## Goal\n\nDo the work.\n';
 const getSpec = async (v: number) => (v === 1 ? { content } : null);
@@ -62,21 +57,6 @@ describe('checkNewComment', () => {
     expect(await checkNewComment({ version: 9, body: 'x' }, getSpec)).toMatchObject({ ok: false, kind: 'bad_input' });
     const r = await checkNewComment({ version: 1, body: 'a'.repeat(10010) }, getSpec);
     expect(r.ok && r.comment.body.length).toBe(10010);
-  });
-});
-
-describe('spec prompt', () => {
-  it('tells the agent that a comment without block text is about the whole spec (R9)', () => {
-    const c: PromptContext = {
-      role: 'spec',
-      branch: 'factory/1',
-      defaultBranch: 'main',
-      round: 0,
-      inputs: ['issue.md', 'spec.md', 'comments.json'],
-      specBase: null,
-    };
-    expect(buildPrompt(c)).toContain('A comment with an empty block text is about the whole spec.');
-    expect(buildPrompt(c)).toContain('A comment with an empty "blockText" is about the whole spec');
   });
 });
 

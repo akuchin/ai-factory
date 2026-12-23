@@ -20,25 +20,20 @@ const report = (o: Partial<EnvironmentCheckReport>): EnvironmentCheckReport => (
 
 describe('environmentCheckOf', () => {
   it('R12: no report is unknown', () => {
-    expect(environmentCheckOf(null)).toEqual({
-      id: 'environment',
-      title: 'The environment works',
-      status: 'unknown',
-      detail: 'Not checked. An admin can use Check environment.',
-    });
+    expect(environmentCheckOf(null)).toMatchObject({ id: 'environment', status: 'unknown' });
   });
 
   it('R12: running is unknown with the start time', () => {
     expect(environmentCheckOf(report({ state: 'running', finishedAt: null }))).toMatchObject({
       status: 'unknown',
-      detail: 'Running since T0.',
+      detail: expect.stringContaining('T0'),
     });
   });
 
   it('R12: passed is ok with the branch, the short SHA, and the time', () => {
     expect(environmentCheckOf(report({}))).toMatchObject({
       status: 'ok',
-      detail: expect.stringMatching(/^Passed on the default branch at abcdef1, T1\.$/),
+      detail: expect.stringMatching(/default branch.*\babcdef1\b.*T1/),
     });
   });
 

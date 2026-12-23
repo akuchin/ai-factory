@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
+import type { FastifyRequest } from 'fastify';
 import type { OAuth2Server } from 'oauth2-mock-server';
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
@@ -195,8 +196,7 @@ describe('auth', () => {
     const app = await oidcApp();
     const { cb } = await login(app);
     expect(cb.statusCode).toBe(502);
-    expect(cookieOf(cb)?.value ?? '').not.toContain('user');
-    expect((await me(app, '')).statusCode).toBe(401);
+    expect((await me(app, cookieOf(cb)?.value ?? '')).statusCode).toBe(401);
   });
 
   it('logs in through each of two providers (R9)', async () => {
@@ -353,10 +353,17 @@ describe('auth', () => {
     }
   });
 
-  it('gives the session user to requestUser (R19)', async () => {
+  it('gives the session user to requestUser, and refuses a session with no user', async () => {
+    kc.service.on('beforeTokenSigning', (token) => {
+      token.payload.roles = ['reader'];
+    });
     const app = await oidcApp();
     app.get('/api/probe', async (req) => requestUser(req));
-    expect((await app.inject({ url: '/api/probe' })).statusCode).toBe(401);
+    const { session } = await login(app);
+    const probe = await app.inject({ url: '/api/probe', cookies: { factory_session: session } });
+    expect(probe.json()).toMatchObject({ providerId: 'kc', sub: 'johndoe', roles: ['reader'] });
+    const noUser = { tokenUser: null, session: { get: () => undefined } } as unknown as FastifyRequest;
+    expect(() => requestUser(noUser)).toThrow(expect.objectContaining({ statusCode: 401 }));
   });
 
   describe('the user in the approval and in the comments', () => {
@@ -618,34 +625,28 @@ describe('id-token flow', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  const wrong: [string, (nonce: string) => Promise<string>, string?, RegExp?][] = [
+  const wrong: [string, RegExp, (nonce: string) => Promise<string>, string?][] = [
     [
       'a wrong signature',
-      async (nonce) => sign({ nonce }, { key: (await generateKeyPair('RS256')).privateKey }),
-      undefined,
       /signature/,
+      async (nonce) => sign({ nonce }, { key: (await generateKeyPair('RS256')).privateKey }),
     ],
-    [
-      'an unknown kid',
-      (nonce) => sign({ nonce }, { kid: 'other' }),
-      undefined,
-      /not in the JWKS file.*Update the file\./,
-    ],
-    ['another iss', (nonce) => sign({ nonce, iss: 'https://evil.test' })],
-    ['another aud', (nonce) => sign({ nonce, aud: 'other' })],
-    ['two aud values and no azp', (nonce) => sign({ nonce, aud: ['factory', 'other'] })],
-    ['an expired token', (nonce) => sign({ nonce }, { exp: Math.floor(Date.now() / 1000) - 600 })],
-    ['a wrong nonce', () => sign({ nonce: 'wrong' })],
-    ['a wrong state', (nonce) => sign({ nonce }), 'wrong'],
+    ['an unknown kid', /not in the JWKS file/, (nonce) => sign({ nonce }, { kid: 'other' })],
+    ['another iss', /not valid: iss/, (nonce) => sign({ nonce, iss: 'https://evil.test' })],
+    ['another aud', /not valid: aud/, (nonce) => sign({ nonce, aud: 'other' })],
+    ['two aud values and no azp', /not valid: azp/, (nonce) => sign({ nonce, aud: ['factory', 'other'] })],
+    ['an expired token', /expired/, (nonce) => sign({ nonce }, { exp: Math.floor(Date.now() / 1000) - 600 })],
+    ['a wrong nonce', /not valid: nonce/, () => sign({ nonce: 'wrong' })],
+    ['a wrong state', /state/, (nonce) => sign({ nonce }), 'wrong'],
   ];
-  it.each(wrong)('refuses %s with 400 (R13, R14, R15)', async (_name, make, state, reason) => {
+  it.each(wrong)('refuses %s with 400 and makes no session', async (_name, reason, make, state) => {
     const a = await app();
     const login = await start(a);
     const res = await post(a, login.cookie, await make(login.nonce), state ?? login.state);
     expect(res.statusCode).toBe(400);
-    expect(res.json().error).toEqual(expect.any(String));
-    if (reason) expect(res.json().error).toMatch(reason);
-    expect(cookieOf(res)?.value ?? '').not.toContain('user');
+    expect(res.json().error).toMatch(reason);
+    const session = cookieOf(res)?.value ?? '';
+    expect((await a.inject({ url: '/api/me', cookies: { factory_session: session } })).statusCode).toBe(401);
   });
 
   it('accepts two aud values with azp (R14)', async () => {

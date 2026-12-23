@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Store } from '../src/db/store';
-import { loadConfig } from '../src/config';
 import { type PoolPowerState, RunnerPool } from '../src/runner/pool';
 import type { Runner } from '../src/runner/types';
 
@@ -69,26 +65,6 @@ describe('RunnerPool stop limit', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls.state).toBeGreaterThan(after);
     expect(calls.start).toBe(0);
-    pool.initPower('p1', 'ready');
     expect((await lease).runner.name).toBe('p1');
-  });
-});
-
-describe('factory.defaults.yaml power', () => {
-  it('reaches the runner power config', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pool-stop-'));
-    const path = join(dir, 'factory.yaml');
-    writeFileSync(
-      path,
-      `publicUrl: http://localhost:8080
-gitAuthor: { name: F, email: f@example.com }
-repositories:
-  - { repo: org/one, tokenEnv: ONE_TOKEN }
-runners:
-  - { name: r1, type: docker, power: { provider: azure-vm, resourceGroup: rg, vm: vm1 } }
-`,
-    );
-    const config = loadConfig({ FACTORY_CONFIG: path, FACTORY_DATABASE_URL: 'postgres://x' });
-    expect(config.runners[0]?.power).toMatchObject({ pollSeconds: 2, startMinutes: 5, stopMinutes: 10 });
   });
 });

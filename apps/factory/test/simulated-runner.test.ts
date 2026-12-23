@@ -43,12 +43,6 @@ describe('SimulatedRunner', () => {
     expect(lines).toEqual(['one', 'two']);
     expect(seen).toEqual([[['x', 'y'], 'hi', { K: 'v' }]]);
   });
-
-  it('has no writeFile and no readFile (R8)', () => {
-    const runner = new SimulatedRunner('sim', 'local', 1);
-    expect('writeFile' in runner).toBe(false);
-    expect('readFile' in runner).toBe(false);
-  });
 });
 
 describe('defaultResponder', () => {

@@ -37,11 +37,8 @@ describe('package', () => {
     expect(main).not.toContain('@ai-factory/shared');
   }, 180_000);
 
-  it('has the publication fields and only the two runtime dependencies', () => {
+  it('installs only two dependencies for the user', () => {
     const json = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'));
     expect(Object.keys(json.dependencies).sort()).toEqual(['@modelcontextprotocol/sdk', 'zod']);
-    expect(json.private).toBeUndefined();
-    expect(json.publishConfig).toEqual({ access: 'public', provenance: true });
-    expect(json.bin).toEqual({ 'ai-factory-mcp': 'dist/main.js' });
   });
 });

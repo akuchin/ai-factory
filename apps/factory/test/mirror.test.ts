@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -72,11 +72,17 @@ describe('GitMirror', () => {
     expect(await mirror.tip(R.repo, 'factory/1')).toBe(sha);
   });
 
-  it('T5: commitFile on a corrupt mirror rejects and changes no ref', async () => {
+  it('T5: commitFile on a mirror with lost objects rejects and changes no ref', async () => {
     const m = new LocalGitMirror(mkdtempSync(join(tmpdir(), 'mirror-corrupt-')), { ...process.env });
-    mkdirSync(m.path('o/r'), { recursive: true });
+    const dir = m.path(R.repo);
+    cpSync(mirror.path(R.repo), dir, { recursive: true });
+    const refs = () => readdirSync(join(dir, 'refs'), { recursive: true }).sort();
+    const before = refs();
+    expect(before).toContain(join('heads', 'main'));
+    rmSync(join(dir, 'objects'), { recursive: true });
+    mkdirSync(join(dir, 'objects'));
     await expect(commit(m, 'factory/2')).rejects.toBeInstanceOf(GitError);
-    rmSync(m.path('o/r'), { recursive: true });
+    expect(refs()).toEqual(before);
   });
 
   it('T6: squashCommit puts the change of a branch on top of the base in one commit, or reports a conflict', async () => {

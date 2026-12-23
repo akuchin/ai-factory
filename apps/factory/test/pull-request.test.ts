@@ -200,19 +200,18 @@ describe('commitSpec and openPullRequest', () => {
     expect(calls.comment).toEqual([]);
   });
 
-  it('T8: a GitHub error in the announcement does not stop the activity', async () => {
+  it.each([
+    { method: 'setStatusLabel', labels: [] },
+    { method: 'comment', labels: [TASK_STATE_INFO.pr_ready.label] },
+  ])('an error of $method in the announcement does not stop the activity', async ({ method, labels }) => {
     const { github } = recordingGitHub();
-    const e = await withBranch({
-      github: {
-        ...github,
-        setStatusLabel: async () => {
-          throw new Error('label failed');
-        },
-      },
-    });
-    const r = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
-    expect(r.note).toMatch(/^PR test\/demo#7\./);
+    const fail = async () => {
+      throw new Error(`${method} failed`);
+    };
+    const e = await withBranch({ github: { ...github, [method]: fail } });
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
     expect(e.prs).toHaveLength(1);
+    expect(e.statusLabels).toEqual(labels);
   });
 
   it('T9: a draft PR note counts the findings', async () => {
@@ -235,33 +234,18 @@ describe('commitSpec and openPullRequest', () => {
       { source: 'review', severity: 'minor', title: 'A style note' },
     ];
     const r = await env.activities.openPullRequest({ taskId: 1, draft: true, findings });
-    expect(r.note).toBe('Simulated draft PR (no task branch). Open findings: 1. Review notes: 1.');
+    expect(r.note).toMatch(/Open findings: 1\b.*Review notes: 1\b/);
   });
 
   it('T11: the comment for one new PR names the PR and the task page', async () => {
     const { github, calls } = recordingGitHub();
     const e = await withBranch({ github });
     await e.activities.openPullRequest({ taskId: 1, draft: true, findings: [] });
-    expect(calls.comment[0]![2]).toBe(
-      'AI Factory opened a draft PR: https://github.com/test/demo/pull/7\n\nTask page: http://localhost:8080/tasks/1',
-    );
+    expect(calls.comment[0]![2]).toContain('draft PR');
+    expect(calls.comment[0]![2]).toContain('https://github.com/test/demo/pull/7');
+    expect(calls.comment[0]![2]).toContain('http://localhost:8080/tasks/1');
     await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
-    expect(calls.comment[1]![2]).toMatch(/^AI Factory opened a PR: /);
-  });
-
-  it('T12: a GitHub comment error keeps the status label in the store', async () => {
-    const { github } = recordingGitHub();
-    const e = await withBranch({
-      github: {
-        ...github,
-        comment: async () => {
-          throw new Error('comment failed');
-        },
-      },
-    });
-    const r = await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
-    expect(r.note).toMatch(/^PR test\/demo#7\./);
-    expect(e.statusLabels).toEqual([TASK_STATE_INFO.pr_ready.label]);
+    expect(calls.comment[1]![2]).not.toContain('draft');
   });
 
   it('T13: commitSpec with no spec version fails with version 0', async () => {
@@ -533,16 +517,64 @@ describe('a lead PR in a with repository', () => {
     expect(calls.requestReviewers.map((c) => [repoOfCall(c), c[1], c[2]])).toEqual([['test/extra', 41, ['alice']]]);
   });
 
-  it('R13: mergeStory checks a with lead PR one time and does not check the main repository', async () => {
-    const { e, calls } = await setup(['test/extra']);
-    await changed(e, 'test/extra');
-    e.taskRepos[0]!.prNumber = 7;
-    e.task.prNumber = 7;
-    e.task.prRepo = 'test/extra';
-    e.task.baseBranch = null;
-    await e.activities.mergeStory({ taskId: 1 }).catch(() => undefined);
-    const ends = calls.pullRequestEnd.map((c) => [(c[0] as { repo: string }).repo, c[1]]);
-    expect(ends).toEqual([['test/extra', 7]]);
+  describe('mergeStory', () => {
+    const EPIC = 'factory/epic-1';
+    type Merge = { merged: true; sha: string } | { merged: false; reason: string };
+    const storySetup = async (answer: Merge = { merged: true, sha: 'merge-sha' }) => {
+      const { github, calls } = recordingGitHub();
+      const merges: { repo: string; number: number; method: string }[] = [];
+      const deleted: string[][] = [];
+      Object.assign(github, {
+        mergePullRequest: async (r: { repo: string }, number: number, o: { method: string }) => {
+          merges.push({ repo: r.repo, number, method: o.method });
+          return answer;
+        },
+        deleteBranch: async (r: { repo: string }, branch: string) => void deleted.push([r.repo, branch]),
+      });
+      const e = await activityEnv({
+        agents: { 'git-edit': new GitEditAgent({}) },
+        pipeline: defaultPipeline('git-edit'),
+        withRepos: [`test/extra@${EPIC}`],
+        github,
+      });
+      env = e;
+      await emptyMainBranch(e);
+      await changed(e, 'test/extra');
+      Object.assign(e.taskRepos[0]!, { prNumber: 7 });
+      Object.assign(e.task, { kind: 'story', baseBranch: EPIC, prNumber: 7, prRepo: 'test/extra' });
+      const ended: unknown[] = [];
+      Object.assign(e.store, { setPrEnd: async (_id: number, end: unknown) => void ended.push(end) });
+      return { e, calls, merges, deleted, ended };
+    };
+
+    it('merges a lead PR of a with repository one time, deletes its branch, and leaves the main repository', async () => {
+      const { e, calls, merges, deleted, ended } = await storySetup();
+      expect(await e.activities.mergeStory({ taskId: 1 })).toMatchObject({ merged: true });
+      expect(merges).toEqual([{ repo: 'test/extra', number: 7, method: 'squash' }]);
+      expect(deleted).toEqual([['test/extra', 'factory/1']]);
+      expect(ended).toEqual([{ mergedAt: expect.any(Date), closedAt: null }]);
+      expect(calls.pullRequestEnd.map((c) => (c[0] as { repo: string }).repo)).toEqual(['test/extra']);
+    });
+
+    it('gives the reason of GitHub and keeps the branch when GitHub refuses the merge', async () => {
+      const { e, deleted, ended } = await storySetup({ merged: false, reason: 'not mergeable' });
+      expect(await e.activities.mergeStory({ taskId: 1 })).toEqual({
+        merged: false,
+        conflict: expect.stringContaining('not mergeable'),
+      });
+      expect(deleted).toEqual([]);
+      expect(ended).toEqual([]);
+    });
+
+    it('merges nothing when the epic branch moved after the sync of the story', async () => {
+      const { e, merges } = await storySetup();
+      const origin = e.origins.get('test/extra')!;
+      const who = ['-c', 'user.name=T', '-c', 'user.email=t@example.com'];
+      const moved = git(origin, ...who, 'commit-tree', `${EPIC}^{tree}`, '-p', EPIC, '-m', 'Other story').trim();
+      git(origin, 'update-ref', `refs/heads/${EPIC}`, moved);
+      expect(await e.activities.mergeStory({ taskId: 1 })).toEqual({ merged: false, moved: true });
+      expect(merges).toEqual([]);
+    });
   });
 
   it('R12: the conflict round does not comment on the main repository', async () => {

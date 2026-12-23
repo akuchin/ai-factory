@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ATTENTION_TITLES, type StreamMessage } from '@ai-factory/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
@@ -16,9 +17,11 @@ let nextIssue = 1;
 class FakeSender implements MailSender {
   sent: Mail[] = [];
   failFor = new Set<string>();
+  gate: Promise<void> | null = null;
   async send(mail: Mail) {
     if (this.failFor.has(mail.to)) throw new Error(`rejected ${mail.to} with a bad password`);
     this.sent.push(mail);
+    await this.gate;
   }
   to() {
     return this.sent.map((m) => m.to).sort();
@@ -120,9 +123,9 @@ describe.skipIf(!db.available)(db.available ? 'Notifier on PostgreSQL' : NO_POST
     await notifier().checkAll();
     await setState(task.id, 'pr_ready');
     await notifier().checkAll();
-    expect(sender.sent.map((m) => m.subject.split(' ').slice(3).join(' '))).toEqual([
-      'The spec waits for approval',
-      'The PR waits for review',
+    expect(sender.sent.map((m) => m.subject)).toEqual([
+      expect.stringContaining(ATTENTION_TITLES.spec_review),
+      expect.stringContaining(ATTENTION_TITLES.pr_review),
     ]);
     await setState(task.id, 'coding');
     await notifier().checkAll();
@@ -169,17 +172,51 @@ describe.skipIf(!db.available)(db.available ? 'Notifier on PostgreSQL' : NO_POST
     expect(sender.sent).toEqual([]);
   });
 
-  it('the first start records the current reasons and sends nothing, a later change sends', async () => {
+  const changeSource = () => {
+    const listeners = new Set<(m: StreamMessage) => void>();
+    return {
+      listeners,
+      subscribe: (fn: (m: StreamMessage) => void) => {
+        listeners.add(fn);
+        return () => void listeners.delete(fn);
+      },
+      tasksChanged: () => {
+        for (const fn of listeners) fn({ type: 'tasks' });
+      },
+    };
+  };
+
+  it('the first start sends nothing for the current reasons, and a change message sends the next one', async () => {
     await subscribe('v', ['viewer'], 'v@example.com');
     const task = await newTask();
     await setState(task.id, 'failed', { error: 'boom' });
+    const changes = changeSource();
     const running = notifier();
-    await running.start({ subscribe: () => () => undefined });
-    await running.stop();
+    await running.start(changes);
     expect(sender.sent).toEqual([]);
     await setState(task.id, 'spec_review');
-    await notifier().checkAll();
-    expect(sender.sent).toHaveLength(1);
+    changes.tasksChanged();
+    await vi.waitFor(() => expect(sender.sent).toHaveLength(1));
+    await running.stop();
+    expect(changes.listeners.size).toBe(0);
+  });
+
+  it('a change message during a check starts one more check', async () => {
+    await subscribe('v', ['viewer'], 'v@example.com');
+    const [first, second] = [await newTask(), await newTask()];
+    const changes = changeSource();
+    const running = notifier();
+    await running.start(changes);
+    let release = () => {};
+    sender.gate = new Promise<void>((r) => (release = r));
+    await setState(first.id, 'failed', { error: 'boom' });
+    changes.tasksChanged();
+    await vi.waitFor(() => expect(sender.sent).toHaveLength(1));
+    await setState(second.id, 'failed', { error: 'boom' });
+    changes.tasksChanged();
+    release();
+    await vi.waitFor(() => expect(sender.sent).toHaveLength(2));
+    await running.stop();
   });
 
   it('T11: a failed send is logged with no address, the others still get the email, and the record stays', async () => {

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +13,9 @@ import type { StepSecrets } from '../src/secrets';
 import { LocalGitMirror } from '../src/git/mirror';
 import { DockerRunner } from '../src/runner/docker';
 import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
-import { DEFAULTS, defaultPipeline } from './helpers/defaults';
+import { defaultPipeline } from './helpers/defaults';
+
+const MODEL = 'test-model';
 
 const FAKE_CLAUDE = `#!/bin/sh
 prompt=$(cat)
@@ -25,7 +28,7 @@ if [ -f /home/agent/.edgerc ]; then
 fi
 [ -z "$TEST_API_TOKEN" ] || echo "$TEST_API_TOKEN" > /work/out/secret-env.txt
 case "$prompt" in
-  *"Your role: developer"*)
+  *"fake role: code"*)
     if [ -d tools/.git ]; then
       echo "tool" > tools/tool.txt
       git -C tools add tool.txt && git -C tools commit -q -m "Add tool.txt" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
@@ -36,7 +39,7 @@ case "$prompt" in
     echo "left" > left.txt
     printf -- '- code: added hello.txt\\n' > /work/out/notes.md
     echo '{"outcome":"succeeded","summary":"Added hello.txt."}' > /work/out/result.json ;;
-  *"Your role: code reviewer"*)
+  *"fake role: review"*)
     git diff --stat origin/main...HEAD >&2
     echo '[{"severity":"blocking","title":"No test","file":"hello.txt","line":1},{"severity":"strange","title":"Odd"}]' > /work/out/findings.json ;;
 esac
@@ -58,11 +61,16 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   let toolsOrigin: string;
   let image: string;
   let agent: ClaudeCodeAgent;
+  const runIds = new Set<string>();
 
   beforeAll(() => {
     image = buildFakeCliImage('claude', FAKE_CLAUDE);
     agent = new ClaudeCodeAgent(
-      { models: DEFAULTS.claude.models, credentialEnv: ['TEST_CLAUDE_TOKEN'], image },
+      {
+        models: { 'x-strong': MODEL, strong: MODEL, base: MODEL, light: MODEL },
+        credentialEnv: ['TEST_CLAUDE_TOKEN'],
+        image,
+      },
       prompts,
       () => 30,
       env,
@@ -109,9 +117,11 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
       gitAuthor: { name: 'Factory Test', email: 'factory@example.com' },
       with: withCheckouts,
     };
+    const runId = randomUUID();
+    runIds.add(runId);
     const input = agentInput({
-      runId: `00000000-0000-0000-0000-00000000000${role === 'code' ? 1 : 2}`,
-      step,
+      runId,
+      step: { ...step, instructions: `fake role: ${role}` },
       issue: { number: 14, url: 'https://example.com/14' },
       prepare: opts.prepare ? { script: opts.prepare, source: '.ai-factory/prepare.sh', maxSeconds: 60 } : null,
       secrets: opts.secrets,
@@ -143,7 +153,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(new TextDecoder().decode(result.checkpoint!)).toContain('added hello.txt');
     expect(result.usage.costUsd).toBe(0.01);
     expect(result.model).toBe('fake-model');
-    expect(new TextDecoder().decode(result.outputs['out/args.txt']!)).toContain('--model sonnet');
+    expect(new TextDecoder().decode(result.outputs['out/args.txt']!)).toContain(`--model ${MODEL}`);
     expect(events.some((e) => e.type === 'tool.call' && e.name === 'Bash')).toBe(true);
 
     const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
@@ -257,7 +267,9 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(secretsLeft).toBe(false);
   }, 120_000);
 
-  it('removes the containers of the runs', async () => {
-    expect(await runner.listOrphans(new Set())).toEqual([]);
-  });
+  it('leaves no container, network, or volume of its runs', async () => {
+    await runStep('review');
+    const left = await runner.listOrphans(new Set());
+    expect(left.filter((o) => runIds.has(o.runId))).toEqual([]);
+  }, 120_000);
 });

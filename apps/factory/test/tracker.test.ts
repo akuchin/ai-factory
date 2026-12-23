@@ -1,14 +1,11 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { TASK_STATE_INFO, TASK_STATES } from '@ai-factory/shared';
+import { TASK_STATES } from '@ai-factory/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
-import { ConfigHolder } from '../src/config-holder';
 import { GitHubAccess } from '../src/github/github';
 import { GitHubTracker } from '../src/github/tracker';
 import { GitHubTokens } from '../src/github/auth';
-import { githubIssueRef } from '../src/domain/task';
-import { ISSUE_REFUSAL, Poller } from '../src/poller';
 import { RepoTracker } from '../src/tracker/by-repo';
 import { SimulatedTracker } from '../src/tracker/simulated';
 import { trackerStatusOf } from '../src/tracker/tracker';
@@ -17,13 +14,6 @@ import { publishStatus } from '../src/temporal/status';
 const repo = { repo: 'o/a', label: 'factory', authors: 'trusted', auth: { kind: 'token', tokenEnv: 'T' } } as never;
 
 describe('trackerStatusOf', () => {
-  it('gives the status of the label for each state', () => {
-    for (const state of TASK_STATES) {
-      const status = trackerStatusOf(state);
-      expect(`factory-${status === 'merged' ? 'done' : status}`).toBe(TASK_STATE_INFO[state].label);
-    }
-  });
-
   it('gives merged only for the state merged', () => {
     expect(TASK_STATES.filter((s) => trackerStatusOf(s) === 'merged')).toEqual(['merged']);
     expect(trackerStatusOf('pr_closed')).toBe('done');
@@ -77,65 +67,8 @@ describe('SimulatedTracker', () => {
   });
 });
 
-describe('Poller with SimulatedTracker', () => {
-  const issue = (number: number, trusted: boolean) => ({
-    ...githubIssueRef(number, `#${number}`, `u${number}`),
-    author: 'p',
-    trusted,
-    branchValues: [] as string[],
-  });
-
-  function setup(issues: ReturnType<typeof issue>[]) {
-    const store = {
-      setRepoPoll: vi.fn(async () => {}),
-      notify: vi.fn(),
-      syncLabelPresence: vi.fn(async () => {}),
-      ensureTask: vi.fn(async () => ({ id: 5, createdAt: new Date(), labeledAt: new Date(), workflowStarted: false })),
-      markWorkflowStarted: vi.fn(),
-      startedTaskExists: vi.fn(async () => false),
-      setTargetBranch: vi.fn(async () => {}),
-      saveTaskSettings: vi.fn(async () => {}),
-      setLabeledAt: vi.fn(),
-      listFollowedPrs: vi.fn(async () => []),
-      tasksWithoutPr: vi.fn(async () => []),
-    };
-    const tracker = new SimulatedTracker(issues, true);
-    const start = vi.fn();
-    const cfg = {
-      pollIntervalSeconds: 30,
-      temporal: { taskQueue: 'q' },
-      github: { write: true },
-      repositories: [{ repo: 'o/a', label: 'factory', authors: 'trusted', commitMessage: {} }],
-    } as unknown as Config;
-    const poller = new Poller(
-      new ConfigHolder(cfg),
-      store as never,
-      tracker,
-      { watch: vi.fn(), round: vi.fn() } as never,
-      { workflow: { start } } as never,
-      {} as never,
-    );
-    return { poller, tracker, start };
-  }
-
-  it('starts one task for a trusted issue', async () => {
-    const { poller, start } = setup([issue(1, true)]);
-    await poller.pollAll();
-    expect(start).toHaveBeenCalledTimes(1);
-  });
-
-  it('writes one refusal comment for an untrusted issue', async () => {
-    const { poller, tracker, start } = setup([issue(2, false)]);
-    await poller.pollAll();
-    await poller.pollAll();
-    expect(start).not.toHaveBeenCalled();
-    expect(tracker.comments).toHaveLength(1);
-    expect(tracker.comments[0]?.body.startsWith(ISSUE_REFUSAL)).toBe(true);
-  });
-});
-
 describe('issue requests of Octokit', () => {
-  it('are only in github/tracker.ts and github/github.ts', () => {
+  it('are in no file out of github/tracker.ts and github/github.ts', () => {
     const src = resolve(__dirname, '../src');
     const files = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -145,8 +78,8 @@ describe('issue requests of Octokit', () => {
     const found = files(src)
       .filter((f) => /\.issues\.(get|list\w*|create\w*|addLabels|removeLabel|getLabel)\b/.test(readFileSync(f, 'utf8')))
       .map((f) => relative(src, f))
-      .sort();
-    expect(found).toEqual(['github/github.ts', 'github/tracker.ts']);
+      .filter((f) => !['github/github.ts', 'github/tracker.ts'].includes(f));
+    expect(found).toEqual([]);
   });
 });
 

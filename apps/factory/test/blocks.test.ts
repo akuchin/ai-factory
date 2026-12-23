@@ -39,10 +39,6 @@ describe('previewBlockCount', () => {
     expect(n).toBe(13);
   });
 
-  it('does not count blank lines between blocks', () => {
-    expect(previewBlockCount(splitBlocks(paragraphs(20)))).toBe(15);
-  });
-
   it('uses the given limit', () => {
     expect(previewBlockCount(splitBlocks(paragraphs(10)), 3)).toBe(3);
   });

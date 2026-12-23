@@ -1,6 +1,5 @@
-import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { BaseAgentInput, CodeAgentInput, SpecAgentInput } from '../src/agent/types';
-import type { CodeStepInput, StepInput, StepResult } from '../src/temporal/deps';
+import { describe, expect, it } from 'vitest';
+import type { StepInput } from '../src/temporal/deps';
 import {
   baseInput,
   codeInput,
@@ -18,36 +17,40 @@ import { defaultPipeline } from './helpers/defaults';
 
 const p = defaultPipeline('simulated');
 const c = (step: typeof p.spec, prRound = 0) => ({ taskId: 7, step, round: 1, prRound });
-const json = (x: unknown) => JSON.stringify(x);
-const head = (step: typeof p.spec, prRound?: number) =>
-  `"taskId":7,"step":${json(step)},"round":1${prRound ? `,"prRound":${prRound}` : ''}`;
+const head = (step: typeof p.spec, prRound = 0) => ({
+  taskId: 7,
+  step,
+  round: 1,
+  findings: [],
+  ...(prRound ? { prRound } : {}),
+});
 const check = { script: 'x', source: 'command', maxSeconds: 5 } as const;
 
 describe('input builders', () => {
   it.each([0, 2])('spec, prRound %i', (n) => {
-    expect(json(specInput(c(p.spec, n), 'revise'))).toBe(`{${head(p.spec, n)},"findings":[],"specMode":"revise"}`);
+    expect(specInput(c(p.spec, n), 'revise')).toStrictEqual({ ...head(p.spec, n), specMode: 'revise' });
   });
 
   it('plan: instruction only when it is not empty', () => {
-    expect(json(planInput(c(p.plan), 'split', ''))).toBe(`{${head(p.plan)},"findings":[],"specMode":"split"}`);
-    expect(json(planInput(c(p.plan, 2), 'replan', 'why'))).toBe(
-      `{${head(p.plan, 2)},"findings":[],"specMode":"replan","instruction":"why"}`,
-    );
+    expect(planInput(c(p.plan), 'split', '')).toStrictEqual({ ...head(p.plan), specMode: 'split' });
+    expect(planInput(c(p.plan, 2), 'replan', 'why')).toStrictEqual({
+      ...head(p.plan, 2),
+      specMode: 'replan',
+      instruction: 'why',
+    });
   });
 
   it('code: null instruction and check, prReview and mergeBase only when true', () => {
     const none = { findings: [], instruction: null, check: null, prReview: false, mergeBase: false };
-    expect(json(codeInput(c(p.code), none))).toBe(`{${head(p.code)},"findings":[],"instruction":null,"check":null}`);
+    expect(codeInput(c(p.code), none)).toStrictEqual({ ...head(p.code), instruction: null, check: null });
     const f = { source: 'check', severity: 'blocking', title: 't', detail: 'd' } as const;
     const full = { findings: [f], instruction: 'go', check, prReview: true, mergeBase: true };
-    expect(json(codeInput(c(p.code, 2), full))).toBe(
-      `{${head(p.code, 2)},"findings":[${json(f)}],"instruction":"go","check":${json(check)},"prReview":true,"mergeBase":true}`,
-    );
+    expect(codeInput(c(p.code, 2), full)).toStrictEqual({ ...head(p.code, 2), ...full });
   });
 
   it.each([['triage'], ['review'], ['qa']] as const)('%s: the common part only', (role) => {
     const step = role === 'triage' ? p.triage : p.checks.find((s) => s.role === role)!;
-    expect(json(baseInput(c(step, 1)))).toBe(`{${head(step, 1)},"findings":[]}`);
+    expect(baseInput(c(step, 1))).toStrictEqual(head(step, 1));
   });
 });
 
@@ -76,27 +79,5 @@ describe('role checks', () => {
     expect([p.spec, p.plan, p.code, p.triage].map((s) => isSpecInput(at(s)))).toEqual([true, true, false, false]);
     expect([p.spec, p.plan, p.code].map((s) => isPlanInput(at(s)))).toEqual([false, true, false]);
     expect([p.spec, p.code].map((s) => isCodeInput(at(s)))).toEqual([false, true]);
-  });
-});
-
-describe('types', () => {
-  it('reject a read of a field of another role', () => {
-    const r = {} as StepResult;
-    const input = {} as StepInput;
-    // @ts-expect-error specVersion is not in the common part
-    r.specVersion;
-    // @ts-expect-error check is not in the common part
-    input.check;
-    expectTypeOf<CodeStepInput['check']>().not.toBeNever();
-  });
-
-  it('reject a read of an agent input field of another role', () => {
-    const input = {} as BaseAgentInput;
-    // @ts-expect-error comments is not in the common part
-    input.comments;
-    // @ts-expect-error instruction is not in the common part
-    input.instruction;
-    expectTypeOf<SpecAgentInput['comments']>().not.toBeNever();
-    expectTypeOf<CodeAgentInput['instruction']>().not.toBeNever();
   });
 });

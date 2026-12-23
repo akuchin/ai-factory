@@ -50,7 +50,7 @@ describe('named agents in the configuration', () => {
       `${base}claude:\n  team-claude:\n    models: { base: own }\n    image: own:1\n    credentialEnv: [ANTHROPIC_API_KEY]\n${repo()}`,
     );
     expect(c.claude['team-claude']?.image).toBe('own:1');
-    expect(c.claude['team-claude']?.models).toMatchObject({ base: 'own', light: 'haiku' });
+    expect(c.claude['team-claude']?.models).toMatchObject({ base: 'own', light: DEFAULTS.claude.models.light });
   });
 
   it('requires credentialEnv for a new agent', () => {

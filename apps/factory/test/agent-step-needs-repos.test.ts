@@ -89,40 +89,15 @@ describe('runAgentStep with the outcome needs_repos', () => {
     expect(r.neededRepos).toBeUndefined();
   });
 
-  it('R3: a missing file gives failed', async () => {
-    const t = await open(asking(undefined));
+  it.each([
+    { ask: 'a missing file', repos: undefined, error: /did not write out\/repos\.json/ },
+    { ask: 'an invalid file', repos: '{"api":1}', error: /out\/repos\.json is not correct/ },
+    { ask: 'an unknown name', repos: '["db"]', error: /"db" is not a path/ },
+    { ask: 'a path that is already in the run', repos: '["api"]', selected: null, error: /already in the run/ },
+  ])('$ask gives failed', async ({ repos, selected, error }) => {
+    const t = await open(asking(repos), { selected });
     const r = await t.run(step(t));
-    expect(r).toMatchObject({
-      outcome: 'failed',
-      error: expect.stringMatching(/did not write out\/repos\.json/),
-    });
-  });
-
-  it('R3: an invalid file gives failed', async () => {
-    const t = await open(asking('{"api":1}'));
-    const r = await t.run(step(t));
-    expect(r).toMatchObject({
-      outcome: 'failed',
-      error: expect.stringMatching(/out\/repos\.json is not correct/),
-    });
-  });
-
-  it('R3: an unknown name gives failed', async () => {
-    const t = await open(asking('["db"]'));
-    const r = await t.run(step(t));
-    expect(r).toMatchObject({
-      outcome: 'failed',
-      error: expect.stringMatching(/"db" is not a path/),
-    });
-  });
-
-  it('R3: paths that are already in the run give failed', async () => {
-    const t = await open(asking('["api"]'), { selected: null });
-    const r = await t.run(step(t));
-    expect(r).toMatchObject({
-      outcome: 'failed',
-      error: expect.stringMatching(/already in the run/),
-    });
+    expect(r).toMatchObject({ outcome: 'failed', error: expect.stringMatching(error) });
   });
 
   it('T8: a needs_repos run imports no branch and saves no checkpoint', async () => {

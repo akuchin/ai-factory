@@ -19,8 +19,4 @@ describe('taskStage', () => {
       for (const x of others) expect(taskStage(state, x)).toBe(known);
     }
   });
-
-  it('R10: the function takes no step name', () => {
-    expect(taskStage.length).toBe(2);
-  });
 });

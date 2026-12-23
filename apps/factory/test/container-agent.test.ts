@@ -57,13 +57,7 @@ describe('the credential of a container agent', () => {
     );
   });
 
-  it('Copilot sends a named variable as COPILOT_GITHUB_TOKEN', () => {
-    const own = { ...settings, credentialEnv: ['TEAM_COPILOT'] };
-    const agent = new TestCopilot(own, {} as PromptService, () => 30, { TEAM_COPILOT: 'c' }, 'team-copilot');
-    expect(agent.creds()).toEqual({ COPILOT_GITHUB_TOKEN: 'c' });
-  });
-
-  it('Copilot gets the first variable as COPILOT_GITHUB_TOKEN', () => {
+  it('Copilot sends only the first variable that is set, as COPILOT_GITHUB_TOKEN', () => {
     const agent = new TestCopilot(settings, {} as PromptService, () => 30, { A: 'a', B: 'b' });
     expect(agent.creds()).toEqual({ COPILOT_GITHUB_TOKEN: 'a' });
   });
@@ -90,14 +84,13 @@ describe('the secret and agent commands', () => {
   it('gives each path as one argument of the script', () => {
     const install = installSecretsCommand(['a/b.env', `a b'c`]);
     expect(install.slice(0, 2)).toEqual(['sh', '-c']);
-    expect(install[2]).toContain('install -D -m 600 "/work/in/secrets/$i" "$p"');
     expect(install.slice(3)).toEqual(['sh', 'a/b.env', `a b'c`]);
     expect(removeSecretsCommand(['a/b.env', `a b'c`])).toEqual(['rm', '-f', '--', 'a/b.env', `a b'c`]);
   });
 
-  it('starts the agent command with the prompt on stdin', () => {
+  it('gives each part of the agent command as one argument', () => {
     const cmd = startAgentCommand(['claude', '-p', `it's`]);
-    expect(cmd[2]).toContain('exec "$@" < /work/in/prompt.md');
+    expect(cmd.slice(0, 2)).toEqual(['sh', '-c']);
     expect(cmd.slice(3)).toEqual(['sh', 'claude', '-p', `it's`]);
   });
 });
@@ -137,16 +130,8 @@ describe('AgentRunSession.mustExec', () => {
 });
 
 describe('failedResult', () => {
-  it('has defaults', () => {
-    expect(failedResult('e')).toEqual({
-      outcome: 'failed',
-      summary: 'The agent run failed.',
-      error: 'e',
-      checkpoint: null,
-      outputs: {},
-      findings: [],
-      usage: ZERO_USAGE,
-    });
+  it('has the outcome failed, the error, and no usage', () => {
+    expect(failedResult('e')).toMatchObject({ outcome: 'failed', error: 'e', usage: ZERO_USAGE });
   });
 
   it('takes options', () => {

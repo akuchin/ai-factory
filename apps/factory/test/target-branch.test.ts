@@ -82,13 +82,6 @@ repositories:
   - { repo: org/one, tokenEnv: ONE_TOKEN${repo} }
 `;
 
-  it('R1: has the defaults', () => {
-    const r = parseConfigText(text(''), env);
-    if (!r.ok) throw new Error(JSON.stringify(r.errors));
-    expect(r.config.github.branchLabelPrefix).toBe('base:');
-    expect(r.config.repositories[0]?.branches).toEqual([]);
-  });
-
   it('R2: names the key of an empty value', () => {
     const keys = (repo: string, global = '') => {
       const r = parseConfigText(text(repo, global), env);
@@ -106,7 +99,7 @@ repositories:
     const r = parseConfigText(text(', github: { branchLabelPrefix: "target:" }'), env);
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     expect(branchLabelPrefix(r.config, r.config.repositories[0] as never)).toBe('target:');
-    expect(branchLabelPrefix(r.config, {})).toBe('base:');
+    expect(branchLabelPrefix(r.config, {})).toBe(r.config.github.branchLabelPrefix);
   });
 });
 

@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url';
 import type { Pipeline, TaskState } from '@ai-factory/shared';
 import { Context } from '@temporalio/activity';
 import { CancelledFailure, defaultPayloadConverter, type SignalDefinition } from '@temporalio/common';
@@ -6,6 +5,7 @@ import { TestWorkflowEnvironment } from '@temporalio/testing';
 import type { WorkflowHandle } from '@temporalio/client';
 import { Worker } from '@temporalio/worker';
 import { installTestRuntime } from '../helpers/temporal-runtime';
+import { workflowBundle } from '../helpers/workflow-bundle';
 import { storyWorkflowId } from '../../src/temporal/epic';
 import type { StepResult } from '../../src/temporal/activities';
 import type { TaskWorkflowInput } from '../../src/temporal/workflows';
@@ -129,7 +129,7 @@ export async function recordScenario(scenario: Scenario): Promise<RecordedHistor
       taskQueue,
       maxHeartbeatThrottleInterval: '100ms',
       defaultHeartbeatThrottleInterval: '100ms',
-      workflowsPath: fileURLToPath(new URL('../../src/temporal/workflows.ts', import.meta.url)),
+      workflowBundle: await workflowBundle(),
       activities: scenario.activities(states),
     });
     return await worker.runUntil(async () => {

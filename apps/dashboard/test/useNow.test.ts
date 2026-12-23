@@ -18,29 +18,20 @@ describe('useNow', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('ticks each second by default (R1, R2)', () => {
-    const now = useNow();
+  it.each([
+    [undefined, 1000],
+    [10_000, 10_000],
+  ])('with the interval %s, it ticks after %d ms', (interval, wait) => {
+    const now = useNow(interval);
     hooks.mounted[0]!();
     const start = now.value;
-    vi.advanceTimersByTime(999);
+    vi.advanceTimersByTime(wait - 1);
     expect(now.value).toBe(start);
     vi.advanceTimersByTime(1);
-    expect(now.value).toBe(Date.now());
-    expect(now.value).toBeGreaterThan(start);
+    expect(now.value).toBe(start + wait);
   });
 
-  it('ticks at the given interval (R2)', () => {
-    const now = useNow(10000);
-    hooks.mounted[0]!();
-    const start = now.value;
-    vi.advanceTimersByTime(9999);
-    expect(now.value).toBe(start);
-    vi.advanceTimersByTime(1);
-    expect(now.value).toBe(Date.now());
-    expect(now.value).toBeGreaterThan(start);
-  });
-
-  it('stops the timer on unmount (R3)', () => {
+  it('stops the timer on unmount', () => {
     const now = useNow(10000);
     hooks.mounted[0]!();
     hooks.unmounted[0]!();

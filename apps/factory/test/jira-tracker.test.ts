@@ -90,7 +90,7 @@ describe('JiraTracker.triggeredIssues', () => {
     };
   };
 
-  it('sends the JQL with a filter, reads two pages, and maps the issues', async () => {
+  it('sends the JQL with a filter, reads two pages, and trusts and maps each issue with authors: trusted', async () => {
     const { tracker, sent } = fakeJira(searches());
     const issues = await tracker.triggeredIssues(settings({}, { filter: 'component = Backend' }));
     const searchRequests = sent.filter((s) => s.path === '/rest/api/3/search/jql');
@@ -124,13 +124,6 @@ describe('JiraTracker.triggeredIssues', () => {
     const { tracker, sent } = fakeJira(searches());
     await tracker.triggeredIssues(settings());
     expect(sent[0]?.body?.jql).toBe('project = "PROJ" AND status = "AI-FACTORY"');
-  });
-
-  it('trusts each issue with authors: trusted: Jira decides who can start a task', async () => {
-    const { tracker, sent } = fakeJira(searches());
-    const issues = await tracker.triggeredIssues(settings());
-    expect(issues.map((i) => i.trusted)).toEqual([true, true]);
-    expect(sent.some((s) => s.path.includes('/user/groups'))).toBe(false);
   });
 });
 
@@ -213,10 +206,13 @@ describe('JiraTracker.setStatus', () => {
     expect(second.writes()).toEqual([]);
   });
 
-  it('sends no transition for done, and a round moves the issue back and forth', async () => {
+  it('sends no transition for done', async () => {
     const done = fakeJira(issueRoutes({ status: 'FOR REVIEW', labels: [] }));
     await done.tracker.setStatus(settings(), 'PROJ-1', 'done');
     expect(done.writes()).toEqual([]);
+  });
+
+  it('moves the issue back to the trigger status for a new round, and forth after it', async () => {
     let status = 'In Progress';
     const routes = issueRoutes();
     const base = routes['GET /rest/api/3/issue/PROJ-1'] as { fields: Record<string, unknown> };
@@ -238,7 +234,6 @@ describe('JiraTracker.setStatus', () => {
       '11',
       '21',
     ]);
-    expect(round.sent.some((s) => s.path.endsWith('/comment'))).toBe(false);
   });
 
   it('throws with the status name when no transition leads to it', async () => {
@@ -257,12 +252,13 @@ describe('JiraTracker.setStatus', () => {
     expect(other.writes()).toEqual([]);
   });
 
-  it('adds the label for needs-you and failed, removes the other, and sends no transition', async () => {
-    const { tracker, writes } = fakeJira(issueRoutes({ status: 'In Progress', labels: ['factory-failed', 'keep'] }));
-    await tracker.setStatus(settings(), 'PROJ-1', 'needs-you');
-    expect(writes().map((w) => [w.method, w.body])).toEqual([
-      ['PUT', { update: { labels: [{ add: 'factory-needs-you' }, { remove: 'factory-failed' }] } }],
-    ]);
+  it.each([
+    ['needs-you', 'factory-needs-you', 'factory-failed'],
+    ['failed', 'factory-failed', 'factory-needs-you'],
+  ] as const)('adds the label for %s, removes the other, and sends no transition', async (status, add, remove) => {
+    const { tracker, writes } = fakeJira(issueRoutes({ status: 'In Progress', labels: [remove, 'keep'] }));
+    await tracker.setStatus(settings(), 'PROJ-1', status);
+    expect(writes().map((w) => [w.method, w.body])).toEqual([['PUT', { update: { labels: [{ add }, { remove }] } }]]);
   });
 
   it('sends no label request when the labels are correct', async () => {
@@ -477,11 +473,14 @@ describe('JiraClient', () => {
     await expect(tracker.issueSnapshot(settings(), 'PROJ-1')).rejects.toThrow(/400[\s\S]*Bad credentials/);
   });
 
-  it('names a missing environment variable and not its value', async () => {
-    const tracker = new JiraTracker(new JiraClient(true, async () => new Response('{}'), { JIRA_EMAIL: 'x' }));
+  it.each([
+    ['JIRA_TOKEN', { JIRA_EMAIL: 'secret-value' }],
+    ['JIRA_EMAIL', { JIRA_TOKEN: 'secret-value' }],
+  ])('names the missing variable %s and gives no value of the other one', async (missing, env) => {
+    const tracker = new JiraTracker(new JiraClient(true, async () => new Response('{}'), env));
     const error = await tracker.issueSnapshot(settings(), 'PROJ-1').catch((e: Error) => e);
-    expect((error as Error).message).toContain('JIRA_TOKEN');
-    expect((error as Error).message).not.toContain('x@');
+    expect((error as Error).message).toContain(missing);
+    expect((error as Error).message).not.toContain('secret-value');
   });
 
   it('sends no write request with write: false, and the search still works', async () => {

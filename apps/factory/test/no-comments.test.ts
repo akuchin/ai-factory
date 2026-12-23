@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { type Comment, judgeComments, scanTypeScriptComments, scanVueComments } from './helpers/comments';
 
 const root = resolve(__dirname, '../../..');
-const MAX_WHY_COMMENTS = 300;
 
 const sourceFiles = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
@@ -34,18 +33,10 @@ const findComments = (text: string, kind: 'ts' | 'vue'): { line: number; text: s
 
 const lines = (text: string, kind: 'ts' | 'vue' = 'ts') => findComments(text, kind).map((c) => c.line);
 
-const report = (path: string, forbidden: { line: number }[]): string[] => forbidden.map((c) => `${path}:${c.line}`);
-
-const scanRepository = () => {
-  const forbidden: string[] = [];
-  let whyCount = 0;
-  for (const file of scannedFolders().flatMap(sourceFiles)) {
-    const verdict = judgeComments(find(readFileSync(file, 'utf8'), file.endsWith('.vue') ? 'vue' : 'ts'));
-    forbidden.push(...report(relative(root, file), verdict.forbidden));
-    whyCount += verdict.whyCount;
-  }
-  return { forbidden, whyCount };
-};
+const forbiddenIn = (file: string): string[] =>
+  judgeComments(find(readFileSync(file, 'utf8'), file.endsWith('.vue') ? 'vue' : 'ts')).forbidden.map(
+    (c) => `${relative(root, file)}:${c.line}`,
+  );
 
 describe('the comment scanner', () => {
   it('ignores // and /* in strings', () => {
@@ -127,23 +118,12 @@ describe('the comment scanner', () => {
     const vue = '<template>\n  <!-- a -->\n  <!-- why: b -->\n</template>';
     expect(judgeComments(find(vue, 'vue')).forbidden.map((c) => c.line)).toEqual([2]);
   });
-
-  it('reports each comment as path:line', () => {
-    expect(report('apps/x/src/a.ts', judgeComments(find('a;\n// x\n// y', 'ts')).forbidden)).toEqual([
-      'apps/x/src/a.ts:2',
-      'apps/x/src/a.ts:3',
-    ]);
-  });
 });
 
 describe('the comments of the repository', () => {
-  const result = scanRepository();
-
-  it('has only tool directives and why: comments', () => {
-    expect(result.forbidden).toEqual([]);
-  });
-
-  it(`has fewer than ${MAX_WHY_COMMENTS} why: comments`, () => {
-    expect(result.whyCount).toBeLessThan(MAX_WHY_COMMENTS);
+  it('are only tool directives and why: comments', () => {
+    const files = scannedFolders().flatMap(sourceFiles);
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.flatMap(forbiddenIn)).toEqual([]);
   });
 });

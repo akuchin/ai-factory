@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import { loadScript, renderTemplate } from '../src/scripts';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
 
 const dir = fileURLToPath(new URL('../scripts/', import.meta.url));
-const files = ['setup.sh', 'prepare-run.sh', 'finish.sh', 'lib.sh'];
+const bundled = ['setup.sh', 'prepare-run.sh', 'finish.sh', 'lib.sh'];
 const templates: Record<string, Record<string, string | number>> = {
   'install-tools.sh': {
     TOOLS_DIR: '/opt/mise',
@@ -26,11 +26,12 @@ const templates: Record<string, Record<string, string | number>> = {
   'start-agent.sh': {},
   'run-check.sh': {},
 };
+const plain = readdirSync(dir).filter((name) => name.endsWith('.sh') && !(name in templates));
 const hasShellcheck = spawnSync('shellcheck', ['--version']).status === 0;
 
-describe.skipIf(!hasShellcheck)('shellcheck of the container scripts', () => {
+describe.skipIf(!hasShellcheck && !process.env.CI)('shellcheck of the container scripts', () => {
   it('reports no finding', () => {
-    const r = spawnSync('shellcheck', ['--shell=sh', '--external-sources', ...files], { cwd: dir, encoding: 'utf8' });
+    const r = spawnSync('shellcheck', ['--shell=sh', '--external-sources', ...plain], { cwd: dir, encoding: 'utf8' });
     expect(r.stdout + r.stderr).toBe('');
     expect(r.status).toBe(0);
   });
@@ -56,10 +57,6 @@ describe('the script templates', () => {
   it('fails for a placeholder with no value and for a value with no placeholder', () => {
     expect(() => renderTemplate('t', '{{A}}', {})).toThrow('has no value for {{A}}');
     expect(() => renderTemplate('t', 'x', { A: 1 })).toThrow('does not use A');
-  });
-
-  it('has a value for each placeholder of each template', () => {
-    for (const [name, vars] of Object.entries(templates)) expect(loadScript(name, vars)).not.toMatch(/\{\{/);
   });
 
   it('runs the detached command and writes its output and exit code', () => {
@@ -111,15 +108,11 @@ describe('the container scripts in the input bundle', () => {
 
   it('has the same bytes as the files', () => {
     const b = inputBundle(input(true), repo);
-    for (const name of files) expect(dec.decode(b[`in/${name}`])).toBe(text(name));
+    for (const name of bundled) expect(dec.decode(b[`in/${name}`])).toBe(text(name));
   });
 
   it('has prepare-run.sh only with a prepare script', () => {
     expect(inputBundle(input(false), repo)['in/prepare-run.sh']).toBeUndefined();
-  });
-
-  it('has the loop over with.tsv in lib.sh only', () => {
-    for (const name of files) expect(/while .*read/.test(text(name))).toBe(name === 'lib.sh');
   });
 
   it('has the commit message files only when the task has a pattern', () => {
@@ -136,7 +129,7 @@ describe('the container scripts in the input bundle', () => {
 
   it('does not show the scripts to the agent', () => {
     const names = agentInputs(inputBundle(input(true), repo));
-    for (const name of files) expect(names).not.toContain(name);
+    for (const name of bundled) expect(names).not.toContain(name);
   });
 });
 

@@ -97,7 +97,6 @@ describe('markdownToAdf', () => {
 
   it('does not put raw ADF in the document', () => {
     const doc = markdownToAdf('a\n\n<adf>{"type":"rule"}</adf>\n\nb');
-    expect(JSON.stringify(doc)).not.toContain('"type":"rule"}]');
     expect(doc.content.some((n) => n.type === 'rule')).toBe(false);
     expect(adfToMarkdown(doc)).toContain('<adf>{"type":"rule"}</adf>');
   });

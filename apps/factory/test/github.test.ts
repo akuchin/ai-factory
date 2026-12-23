@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { githubIssueRef } from '../src/domain/task';
 import { fetchWithTimeout } from '../src/github/fetch';
+import { lastLabeledAt } from '../src/github/github';
 
 describe('fetchWithTimeout', () => {
   let server: Server;
@@ -29,11 +30,11 @@ describe('fetchWithTimeout', () => {
     expect(await res.text()).toBe('ok');
   });
 
-  it('keeps the signal of the caller', async () => {
+  it('stops the request when the caller aborts it, and does not call it a timeout', async () => {
     const c = new AbortController();
     const p = fetchWithTimeout(`${url}/slow`, { signal: c.signal }, 5000);
     c.abort();
-    await expect(p).rejects.toThrow();
+    await expect(p).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
 
@@ -153,6 +154,22 @@ describe('GitHubCodeHost.combinedStatus', () => {
     expect(await statusesOf([status])).toEqual([
       { context: 'ci/build', state: 'failure', description: 'It failed', targetUrl: 'https://ci/1' },
     ]);
+  });
+});
+
+describe('lastLabeledAt', () => {
+  it('takes the last "labeled" event of the label before the task', () => {
+    const events = [
+      { event: 'labeled', label: { name: 'factory' }, created_at: '2026-11-01T10:00:00Z' },
+      { event: 'unlabeled', label: { name: 'factory' }, created_at: '2026-11-02T10:00:00Z' },
+      { event: 'labeled', label: { name: 'bug' }, created_at: '2026-11-03T10:00:00Z' },
+      { event: 'labeled', label: { name: 'factory' }, created_at: '2026-11-04T10:00:00Z' },
+      { event: 'labeled', label: { name: 'factory' }, created_at: '2026-11-09T10:00:00Z' },
+    ];
+    expect(lastLabeledAt(events, 'factory', new Date('2026-11-05T00:00:00Z'))).toEqual(
+      new Date('2026-11-04T10:00:00Z'),
+    );
+    expect(lastLabeledAt(events, 'other', new Date('2026-11-05T00:00:00Z'))).toBeNull();
   });
 });
 
@@ -357,13 +374,6 @@ describe('GitHubAccess clients', () => {
     await send(access.client({ repo: 'a/b', auth: tokenAuth('OLD') }), 'GET /repos/a/b');
     await send(access.client({ repo: 'a/b', auth: tokenAuth('NEW') }), 'GET /repos/a/b');
     expect(seen).toEqual(['OLD', 'NEW']);
-  });
-
-  it('R6: two withWrite(true) views share one client', async () => {
-    const { access } = await setup();
-    const r = { repo: 'a/b', auth: tokenAuth('X') };
-    expect(access.withWrite(true).client(r)).toBe(access.withWrite(true).client(r));
-    expect(access.withWrite(true).client(r)).not.toBe(access.withWrite(false).client(r));
   });
 
   it('R5: a client of withWrite(false) refuses a write when a client of withWrite(true) exists', async () => {

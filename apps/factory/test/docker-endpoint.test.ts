@@ -24,6 +24,7 @@ function config(o: {
 
 const none = () => false;
 const socket = (path: string) => (p: string) => p === path;
+const translatorProblem = expect.stringMatching(/DOCKER_HOST.*translation\.languages/);
 const local = [runner('box', 'docker', 'local')];
 
 describe('dockerEndpointProblems', () => {
@@ -40,7 +41,8 @@ describe('dockerEndpointProblems', () => {
 
   it('refuses a local runner when DOCKER_HOST is remote', () => {
     const env = { DOCKER_HOST: 'ssh://x' };
-    expect(dockerEndpointProblems(config({ runners: local }), env, () => true)).toHaveLength(1);
+    const problems = dockerEndpointProblems(config({ runners: local }), env, () => true);
+    expect(problems).toEqual([expect.stringMatching(/box.*ssh:\/\/x/)]);
   });
 
   it('uses the path of a unix DOCKER_HOST', () => {
@@ -55,17 +57,12 @@ describe('dockerEndpointProblems', () => {
     expect(dockerEndpointProblems(config({}), {}, none)).toEqual([]);
   });
 
-  it('needs a Docker endpoint for the CLI translator', () => {
-    const problems = dockerEndpointProblems(config({ agent: 'claude-code', languages: ['ru'] }), {}, none);
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain('DOCKER_HOST');
-    expect(problems[0]).toContain('translation.languages');
-  });
-
-  it('needs a Docker endpoint for the OpenCode translator', () => {
-    const problems = dockerEndpointProblems(config({ agent: 'opencode', languages: ['ru'] }), {}, none);
-    expect(problems).toHaveLength(1);
-  });
+  it.each(['claude-code', 'team-claude', 'copilot-cli', 'opencode'])(
+    'needs a Docker endpoint for the translator of %s',
+    (agent) => {
+      expect(dockerEndpointProblems(config({ agent, languages: ['ru'] }), {}, none)).toEqual([translatorProblem]);
+    },
+  );
 
   it('accepts the CLI translator with a remote DOCKER_HOST', () => {
     const c = config({ agent: 'claude-code', languages: ['ru'] });
@@ -74,7 +71,7 @@ describe('dockerEndpointProblems', () => {
 
   it('sees the languages of a repository', () => {
     const c = config({ agent: 'claude-code', languages: [], repoLanguages: ['it'] });
-    expect(dockerEndpointProblems(c, {}, none)).toHaveLength(1);
+    expect(dockerEndpointProblems(c, {}, none)).toEqual([translatorProblem]);
   });
 
   it('has no translator problem with the simulated agent', () => {

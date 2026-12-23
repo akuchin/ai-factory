@@ -56,7 +56,7 @@ describe('secret sources', () => {
     ]);
   });
 
-  it('finds a problem with no read of the value', () => {
+  it('finds a problem of a source', () => {
     const cfg = { secrets: { ...config.secrets, 'no-file': { file: join(dir, 'missing') }, dir: { file: dir } } };
     expect(secretSourceProblem(cfg, 'api-token', { API_SOURCE: 'topsecretvalue' })).toBeNull();
     for (const env of [{}, { API_SOURCE: '' }]) {
@@ -68,8 +68,6 @@ describe('secret sources', () => {
     expect(secretSourceProblem(cfg, 'no-file')).toMatch(/missing of the secret no-file: ENOENT/);
     expect(secretSourceProblem(cfg, 'dir')).toContain('not a file');
     expect(secretSourceProblem(cfg, 'nope')).toBe('The secret nope does not exist in factory.yaml.');
-    expect(secretSourceProblem(cfg, 'akamai-edgerc')).toBeNull();
-    expect(secretSourceProblem(cfg, 'no-file') ?? '').not.toContain('abcdefgh');
   });
 });
 

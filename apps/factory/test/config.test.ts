@@ -3,14 +3,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Redactor } from '../src/events/log';
-import { RESTART_KEYS, agentFor, loadConfig, parseConfigText, repoLanguages } from '../src/config';
-import { AGENT_BASE_IMAGE, DEFAULTS } from './helpers/defaults';
+import { agentFor, loadConfig, parseConfigText, repoLanguages } from '../src/config';
+import { DEFAULT_CONFIG } from './helpers/default-config';
+import { DEFAULTS } from './helpers/defaults';
 
 function load(yaml: string, extraEnv: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-config-'));
   const path = join(dir, 'factory.yaml');
   writeFileSync(path, yaml);
   return loadConfig({ FACTORY_CONFIG: path, FACTORY_DATABASE_URL: 'postgres://x', ...extraEnv });
+}
+
+function errorKeys(yaml: string, extraEnv: Record<string, string> = {}): string[] {
+  const r = parseConfigText(yaml, { FACTORY_DATABASE_URL: 'postgres://x', ...extraEnv });
+  return r.ok ? [] : r.errors.map((e) => e.key);
 }
 
 const base = `
@@ -25,48 +31,24 @@ environments:
 
 describe('loadConfig', () => {
   const oneRepo = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
-  const defaults = {
-    claude: {
-      models: { 'x-strong': 'fable', strong: 'opus', base: 'sonnet', light: 'haiku' },
-      credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'],
-      image: AGENT_BASE_IMAGE,
-      tools: DEFAULTS.claude.tools,
-    },
-    github: { write: false, branchLabelPrefix: 'base:', apps: {} },
-    simulation: { stepSeconds: 12 },
-    temporal: { namespace: 'default', taskQueue: 'factory', uiUrl: 'http://localhost:8233' },
-  };
-
-  it('gives the defaults of the settings blocks that factory.yaml does not have', () => {
+  it('keeps the safe defaults: no GitHub write, trusted authors, no Docker daemon, no login provider, no admin', () => {
     const config = load(`${base}${oneRepo}`);
-    expect(config.claude).toEqual({ 'claude-code': defaults.claude });
-    expect(config.copilot).toEqual({
-      'copilot-cli': {
-        ...defaults.claude,
-        models: config.copilot['copilot-cli']?.models,
-        credentialEnv: ['COPILOT_GITHUB_TOKEN'],
-        tools: DEFAULTS.copilot.tools,
-      },
-    });
-    expect(Object.keys(config.copilot['copilot-cli']?.models ?? {}).sort()).toEqual(
-      Object.keys(defaults.claude.models).sort(),
-    );
-    expect(config.github).toEqual(defaults.github);
-    expect(config.simulation).toEqual(defaults.simulation);
-    expect(config.temporal).toEqual(defaults.temporal);
+    expect(config.github.write).toBe(false);
+    expect(config.repositories[0]?.authors).toBe('trusted');
+    expect(config.environments['akamai-tools']?.docker).toBe(false);
+    expect(config.authProviders).toEqual([]);
+    expect(config.admins).toEqual([]);
   });
 
   it('fills the other fields of a block that has only some fields', () => {
     const config = load(
       `${base}claude: { claude-code: { image: 'custom:1' } }\ntemporal: { namespace: n }\n${oneRepo}`,
     );
-    expect(config.claude['claude-code']).toEqual({ ...defaults.claude, image: 'custom:1' });
-    expect(config.temporal).toEqual({ ...defaults.temporal, namespace: 'n' });
+    expect(config.claude['claude-code']).toEqual({ ...DEFAULTS.claude, image: 'custom:1' });
+    expect(config.temporal).toEqual({ ...DEFAULT_CONFIG.temporal, namespace: 'n' });
   });
 
-  it('keeps the run logs in a file by default and rejects azure-blob with no account or container', () => {
-    expect(load(`${base}${oneRepo}`).runLogs).toEqual({ store: 'file' });
-    expect(RESTART_KEYS).toContain('runLogs');
+  it('rejects azure-blob run logs with no account or container', () => {
     const azure = 'runLogs:\n  store: azure-blob\n';
     expect(() => load(`${base}${azure}${oneRepo}`)).toThrow(/runLogs.azureBlob/);
     expect(() => load(`${base}${azure}  azureBlob: { account: a, container: '' }\n${oneRepo}`)).toThrow(
@@ -83,7 +65,7 @@ describe('loadConfig', () => {
     expect(load(`${base.replace('agent: simulated', 'agent: claude-code')}${runner}${oneRepo}`).agent).toBe(
       'claude-code',
     );
-    expect(() => load(`${base.replace('agent: simulated', 'agent: other')}${oneRepo}`)).toThrow();
+    expect(errorKeys(`${base.replace('agent: simulated', 'agent: other')}${oneRepo}`)).toEqual(['agent']);
   });
 
   it('keeps the Git author of a repository', () => {
@@ -101,20 +83,11 @@ repositories:
     expect(config.secretEnvNames).toContain('TWO_TOKEN');
   });
 
-  it('gives the Claude Code model of each level and keeps the defaults of the other levels', () => {
-    const repos = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
-    expect(load(`${base}${repos}`).claude['claude-code']?.models).toEqual({
-      'x-strong': 'fable',
-      strong: 'opus',
-      base: 'sonnet',
-      light: 'haiku',
-    });
-    const config = load(`${base}claude:\n  claude-code:\n    models:\n      base: claude-sonnet-5-5\n${repos}`);
-    expect(config.claude['claude-code']?.models).toMatchObject({ strong: 'opus', base: 'claude-sonnet-5-5' });
-    expect(() => load(`${base}claude:\n  claude-code:\n    model: opus\n${repos}`)).toThrow(/model/);
-    expect(() => load(`${base}claude:\n  claude-code:\n    models:\n      medium: opus\n${repos}`)).toThrow(
-      /not correct/,
-    );
+  it('rejects an unknown key and an unknown level in the models of Claude Code', () => {
+    expect(errorKeys(`${base}claude:\n  claude-code:\n    model: opus\n${oneRepo}`)).toEqual(['claude.claude-code']);
+    expect(errorKeys(`${base}claude:\n  claude-code:\n    models:\n      medium: opus\n${oneRepo}`)).toEqual([
+      'claude.claude-code.models',
+    ]);
   });
 
   it('accepts agent opencode and a strict opencode section', () => {
@@ -125,23 +98,17 @@ repositories:
       load(`${base}opencode:\n  opencode:\n    models:\n      base: openai/gpt-6\n${repos}`).opencode.opencode?.models
         .base,
     ).toBe('openai/gpt-6');
-    expect(() => load(`${base}opencode:\n  opencode:\n    model: x\n${repos}`)).toThrow(/model/);
+    expect(errorKeys(`${base}opencode:\n  opencode:\n    model: x\n${repos}`)).toEqual(['opencode.opencode']);
   });
 
-  it('gives the Copilot CLI model of each level, and hides its token in the log', () => {
+  it('changes one Copilot CLI model, and hides its token in the log', () => {
     const repos = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
-    expect(load(`${base}${repos}`).copilot['copilot-cli']?.models).toEqual({
-      'x-strong': 'claude-opus-5.5',
-      strong: 'claude-opus-5.5',
-      base: 'claude-sonnet-5.5',
-      light: 'claude-haiku-5.5',
-    });
     const config = load(
       `${base}copilot:\n  copilot-cli:\n    models:\n      base: gpt-6.1-sol\n    credentialEnv: [MY_COPILOT_TOKEN]\n${repos}`,
     );
-    expect(config.copilot['copilot-cli']?.models).toMatchObject({ strong: 'claude-opus-5.5', base: 'gpt-6.1-sol' });
+    expect(config.copilot['copilot-cli']?.models).toEqual({ ...DEFAULTS.copilot.models, base: 'gpt-6.1-sol' });
     expect(config.secretEnvNames).toContain('MY_COPILOT_TOKEN');
-    expect(() => load(`${base}copilot:\n  copilot-cli:\n    model: x\n${repos}`)).toThrow(/model/);
+    expect(errorKeys(`${base}copilot:\n  copilot-cli:\n    model: x\n${repos}`)).toEqual(['copilot.copilot-cli']);
     expect(() => load(`${base.replace('agent: simulated', 'agent: copilot-cli')}${repos}`)).toThrow(
       /"copilot-cli" needs a runner/,
     );
@@ -163,20 +130,20 @@ repositories:
     expect(() =>
       load(`${base}repositories:\n  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    agent: copilot-cli\n`),
     ).toThrow(/"copilot-cli" needs a runner/);
-    expect(() => load(`${base}repositories:\n  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    agent: codex\n`)).toThrow(
-      /not correct/,
-    );
+    expect(errorKeys(`${base}repositories:\n  - repo: org/two\n    tokenEnv: TWO_TOKEN\n    agent: codex\n`)).toEqual([
+      'repositories.0.agent',
+    ]);
   });
 
   it('rejects a Git author with no valid email', () => {
-    expect(() =>
-      load(`${base}
+    expect(
+      errorKeys(`${base}
 repositories:
   - repo: org/two
     tokenEnv: TWO_TOKEN
     gitAuthor: { name: Work Name, email: not-an-email }
 `),
-    ).toThrow(/not correct/);
+    ).toEqual(['repositories.0.gitAuthor.email']);
   });
 
   it('accepts an owner with "_" and rejects a repository with no owner', () => {
@@ -271,14 +238,25 @@ repositories:
   });
 
   it.each([
+    ['the folder .github', '{ repo: org/tools, path: .github }', '.path'],
+    ['the folder .ai-factory', '{ repo: org/tools, path: .ai-factory }', '.path'],
+    ['the folder .git', '{ repo: org/tools, path: .git }', '.path'],
+    ['a path with a slash', '{ repo: org/tools, path: a/b }', '.path'],
+    ['an unknown key', '{ repo: org/tools, write: true }', ''],
+    ['an empty branch after "@"', '"org/a@"', ''],
+    ['a branch with ".." after "@"', '"org/a@a..b"', ''],
+    ['a branch with a space', '"org/a@a b"', ''],
+    ['an empty branch', '{ repo: org/a, branch: "" }', '.branch'],
+    ['a branch with ".."', '{ repo: org/a, branch: a..b }', '.branch'],
+  ])('refuses %s in an item of "with"', (_name, item, key) => {
+    const text = `${base}repositories:\n  - repo: org/main\n    tokenEnv: MAIN_TOKEN\n    with: [${item}]\n`;
+    expect(new Set(errorKeys(text))).toEqual(new Set([`repositories.0.with.0${key}`]));
+  });
+
+  it.each([
     ['the main repository', '[org/main]', /own "with" list/],
     ['a repository two times', '[org/tools, org/tools]', /two times/],
     ['two repositories in one folder', '[org/tools, { repo: other/tools }]', /use the folder "tools"/],
-    ['a reserved folder', '[{ repo: org/tools, path: .github }]', /not correct/],
-    ['the folder .ai-factory', '[{ repo: org/tools, path: .ai-factory }]', /not correct/],
-    ['the folder .git', '[{ repo: org/tools, path: .git }]', /not correct/],
-    ['a path with a slash', '[{ repo: org/tools, path: a/b }]', /not correct/],
-    ['an unknown key', '[{ repo: org/tools, write: true }]', /not correct/],
   ])('rejects %s in "with"', (_name, list, error) => {
     expect(() =>
       load(`${base}
@@ -307,21 +285,6 @@ repositories:
     ]);
   });
 
-  it.each(['org/a@', 'org/a@a..b', 'org/a@a b', '{ repo: org/a, branch: "" }', '{ repo: org/a, branch: a..b }'])(
-    'R7: rejects the with item %s',
-    (item) => {
-      const entry = item.startsWith('{') ? item : `"${item}"`;
-      expect(() =>
-        load(`${base}
-repositories:
-  - repo: org/main
-    tokenEnv: MAIN_TOKEN
-    with: [${entry}]
-`),
-      ).toThrow();
-    },
-  );
-
   it('reads description and always of a with repository', () => {
     const config = load(`${base}
 repositories:
@@ -340,28 +303,15 @@ repositories:
   });
 
   it('rejects an empty description of a with repository', () => {
-    expect(() =>
-      load(`${base}
+    expect(
+      errorKeys(`${base}
 repositories:
   - repo: org/main
     tokenEnv: MAIN_TOKEN
     with:
       - { repo: org/a, description: "" }
 `),
-    ).toThrow();
-  });
-
-  it('rejects a repository that is in two places', () => {
-    expect(() =>
-      load(`${base}
-repositories:
-  - repo: org/main
-    tokenEnv: MAIN_TOKEN
-    with: [org/tools]
-  - repo: org/tools
-    tokenEnv: MAIN_TOKEN
-`),
-    ).toThrow(/org\/tools is in "with" of org\/main and also a repository. Both give the branches factory\/<issue>/);
+    ).toEqual(['repositories.0.with.0.description']);
   });
 
   it('accepts a repository in two places with different branch prefixes', () => {
@@ -373,8 +323,9 @@ repositories:
     with: [org/tools]
   - repo: org/tools
     tokenEnv: MAIN_TOKEN
+    branchPrefix: factory/tools
 `);
-    expect(c.repositories.map((r) => r.branchPrefix)).toEqual(['factory/ng', 'factory']);
+    expect(c.repositories.map((r) => r.branchPrefix)).toEqual(['factory/ng', 'factory/tools']);
   });
 
   it('rejects a repository in two places with the same branch prefix', () => {
@@ -389,20 +340,14 @@ repositories:
     tokenEnv: MAIN_TOKEN
     branchPrefix: ai-factory
 `),
-    ).toThrow(/Both give the branches ai-factory\/<issue>/);
+    ).toThrow(/org\/tools is in "with" of org\/main and also a repository. Both give the branches ai-factory\/<issue>/);
   });
 
   it.each(['12', 'factory/12', 'Factory', 'factory/', '/factory', 'a//b', 'factory/epic-1', 'a..b'])(
     'rejects the branch prefix %s',
     (prefix) => {
-      expect(() =>
-        load(`${base}
-repositories:
-  - repo: org/main
-    tokenEnv: MAIN_TOKEN
-    branchPrefix: "${prefix}"
-`),
-      ).toThrow();
+      const text = `${base}repositories:\n  - repo: org/main\n    tokenEnv: MAIN_TOKEN\n    branchPrefix: "${prefix}"\n`;
+      expect(errorKeys(text)).toEqual(['repositories.0.branchPrefix']);
     },
   );
 
@@ -563,27 +508,30 @@ repositories:
     const power = (body: string) =>
       `    power:\n      provider: azure-vm\n      resourceGroup: rg\n      vm: vm1\n${body}`;
 
-    it('parses power and sets idleMinutes to 15', () => {
+    it('fills the power block of a runner from defaults.power of the defaults file', () => {
       expect(load(runner(power(''))).runners[0]?.power).toEqual({
+        ...DEFAULT_CONFIG.defaults.power,
         provider: 'azure-vm',
         resourceGroup: 'rg',
         vm: 'vm1',
-        idleMinutes: 15,
-        pollSeconds: 2,
-        startMinutes: 5,
-        stopMinutes: 10,
+      });
+      expect(DEFAULT_CONFIG.defaults.power).toEqual({
+        idleMinutes: expect.any(Number),
+        pollSeconds: expect.any(Number),
+        startMinutes: expect.any(Number),
+        stopMinutes: expect.any(Number),
       });
     });
 
     it('lets a runner override stopMinutes', () => {
       expect(load(runner(power('      stopMinutes: 3\n'))).runners[0]?.power).toMatchObject({ stopMinutes: 3 });
-      expect(() => load(runner(power('      stopMinutes: 0\n')))).toThrow();
+      expect(errorKeys(runner(power('      stopMinutes: 0\n')))).toEqual(['runners.0.power.stopMinutes']);
     });
 
     it('refuses another provider, an unknown key, and idleMinutes 0', () => {
       expect(() => load(runner('    power:\n      provider: gcp-vm\n'))).toThrow(/provider/);
-      expect(() => load(runner(power('      extra: 1\n')))).toThrow();
-      expect(() => load(runner(power('      idleMinutes: 0\n')))).toThrow();
+      expect(errorKeys(runner(power('      extra: 1\n')))).toEqual(['runners.0.power']);
+      expect(errorKeys(runner(power('      idleMinutes: 0\n')))).toEqual(['runners.0.power.idleMinutes']);
     });
 
     it('refuses power on a simulated runner', () => {
@@ -614,10 +562,8 @@ repositories:
       `  - { id: ${id}, name: N, issuer: 'https://kc.example.com/realms/f', clientId: c, clientSecretEnv: ${id.toUpperCase()}_SECRET, rolesClaims: [roles]${extra} }\n`;
     const secrets = { KC_SECRET: 's1', AUTH0_SECRET: 's2', FACTORY_SESSION_KEY: 'ab'.repeat(32) };
 
-    it('gives empty access when factory.yaml has no new keys', () => {
+    it('gives empty access to a repository with no access block', () => {
       const config = load(`${base}${oneRepo}`);
-      expect(config.authProviders).toEqual([]);
-      expect(config.admins).toEqual([]);
       expect(config.repositories[0]?.access).toEqual({ viewers: [], approvers: [] });
     });
 
@@ -716,15 +662,18 @@ repositories:
       expect(bad(provider('kc', ', jwksFile: kc.json'))).toThrow(/authProviders\.0.*jwksFile/s);
     });
 
-    it('refuses a wrong provider or access', () => {
-      const bad =
-        (providers: string, repo = oneRepo) =>
-        () =>
-          load(`${base}authProviders:\n${providers}${repo}`, secrets);
-      expect(bad(provider('kc').replace('[roles]', '[]'))).toThrow();
-      expect(bad(provider('kc', ', extra: 1'))).toThrow();
-      expect(bad(provider('none').replace('NONE_SECRET', 'KC_SECRET'))).toThrow();
-      expect(bad('', `${oneRepo}    access: { other: x }\n`)).toThrow();
+    it.each([
+      ['an empty list of role claims', provider('kc').replace('[roles]', '[]'), 'authProviders.0.rolesClaims'],
+      ['an unknown key of a provider', provider('kc', ', extra: 1'), 'authProviders.0'],
+      ['the provider id none', provider('none').replace('NONE_SECRET', 'KC_SECRET'), 'authProviders.0.id'],
+    ])('refuses %s', (_name, providers, key) => {
+      expect(errorKeys(`${base}authProviders:\n${providers}${oneRepo}`, secrets)).toEqual([key]);
+    });
+
+    it('refuses an unknown key in the access of a repository', () => {
+      const text = `${base}authProviders:\n${provider('kc')}${oneRepo}`;
+      expect(errorKeys(`${text}    access: { viewers: reader }\n`, secrets)).toEqual([]);
+      expect(errorKeys(`${text}    access: { viewer: reader }\n`, secrets)).toEqual(['repositories.0.access']);
     });
   });
 });
@@ -732,10 +681,7 @@ repositories:
 describe('parseConfigText', () => {
   const env = { FACTORY_DATABASE_URL: 'postgres://x' };
   const repo = (n: number, extra = '') => `  - { repo: org/r${n}, tokenEnv: T${n}${extra} }\n`;
-  const keys = (text: string) => {
-    const r = parseConfigText(text, env);
-    return r.ok ? [] : r.errors.map((e) => e.key);
-  };
+  const keys = errorKeys;
 
   it('gives one error with an empty key for a YAML error or a text that is not a map', () => {
     for (const text of ['a: [', '- x\n', 'just text']) {
@@ -747,18 +693,13 @@ describe('parseConfigText', () => {
 
   describe('docsUrl', () => {
     const oneRepo = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
-    const errorKeys = (text: string) => {
-      const r = parseConfigText(`${base}${oneRepo}${text}`, {});
-      return r.ok ? [] : r.errors.map((e) => e.key);
-    };
-    it('has the default, null, and a custom address', () => {
-      expect(load(`${base}${oneRepo}`).docsUrl).toBe('https://ai-factory.kuca.dev/docs/');
+    it('takes null and a custom address', () => {
       expect(load(`${base}${oneRepo}docsUrl: null\n`).docsUrl).toBeNull();
       expect(load(`${base}${oneRepo}docsUrl: https://docs.example.com/\n`).docsUrl).toBe('https://docs.example.com/');
     });
     it('refuses a wrong address', () => {
-      expect(errorKeys('docsUrl: not a url\n')).toContain('docsUrl');
-      expect(errorKeys('docsUrl: "javascript:alert(1)"\n')).toContain('docsUrl');
+      expect(errorKeys(`${base}${oneRepo}docsUrl: not a url\n`)).toContain('docsUrl');
+      expect(errorKeys(`${base}${oneRepo}docsUrl: "javascript:alert(1)"\n`)).toEqual(['docsUrl']);
     });
   });
 
@@ -766,18 +707,13 @@ describe('parseConfigText', () => {
     const oneRepo = 'repositories:\n  - repo: org/one\n    tokenEnv: ONE_TOKEN\n';
     const block = (smtp: string) =>
       `${base}${oneRepo}notifications:\n  email:\n    from: factory@example.com\n    smtp:\n${smtp}`;
-    const errorKeys = (text: string) => {
-      const r = parseConfigText(text, env);
-      return r.ok ? [] : r.errors.map((e) => e.key);
-    };
-
     it('T6: starts with no block, and the block is off', () => {
       expect(load(`${base}${oneRepo}`).notifications?.email).toBeUndefined();
     });
 
     it('R1: gives the port and secure defaults only when the block is set, and keeps the own values', () => {
       const config = load(block('      host: smtp.example.com\n'));
-      expect(config.notifications?.email?.smtp).toEqual({ host: 'smtp.example.com', port: 587, secure: false });
+      expect(config.notifications?.email?.smtp).toEqual({ ...DEFAULT_CONFIG.defaults.smtp, host: 'smtp.example.com' });
       const own = load(block('      host: h\n      port: 465\n      secure: true\n'));
       expect(own.notifications?.email?.smtp).toMatchObject({ port: 465, secure: true });
     });
@@ -815,7 +751,7 @@ describe('parseConfigText', () => {
   });
 
   it('gives a repository pipeline above pipelineLimits an error with a key', () => {
-    const text = `${base}pipelineLimits: { steps: { code: { maxCostUsd: 4 } } }\nrepositories:\n${repo(0)}`;
+    const text = `${base}pipeline: { steps: { code: { maxCostUsd: 5 } } }\npipelineLimits: { steps: { code: { maxCostUsd: 4 } } }\nrepositories:\n${repo(0)}`;
     const r = parseConfigText(text, env);
     expect(r.ok).toBe(false);
     const e = r.ok ? undefined : r.errors.find((x) => x.key === 'repositories.0.pipeline');
@@ -905,7 +841,7 @@ describe('Jira settings', () => {
       tokenEnv: 'JIRA_TOKEN',
       project: 'PROJ',
       filter: 'component = Backend',
-      statuses: { trigger: 'AI-FACTORY', review: 'FOR REVIEW', merged: 'ACCEPTANCE' },
+      statuses: DEFAULT_CONFIG.defaults.repository.jira.statuses,
     });
   });
 
@@ -920,9 +856,8 @@ describe('Jira settings', () => {
     const r = parse(repo(', statuses: { review: QA }'));
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     expect(r.config.repositories[0]?.jira?.statuses).toEqual({
-      trigger: 'AI-FACTORY',
+      ...DEFAULT_CONFIG.defaults.repository.jira.statuses,
       review: 'QA',
-      merged: 'ACCEPTANCE',
     });
     const none = parse(repo(', statuses: { merged: "" }'));
     if (!none.ok) throw new Error(JSON.stringify(none.errors));
@@ -953,7 +888,9 @@ describe('Jira settings', () => {
   });
 
   it('gives an error when trigger and review are the same status', () => {
-    expect(keys(repo(', statuses: { review: ai-factory }'))).toEqual(['repositories.0.jira.statuses']);
+    expect(keys(repo(', statuses: { trigger: AI-FACTORY, review: ai-factory }'))).toEqual([
+      'repositories.0.jira.statuses',
+    ]);
   });
 
   it('refuses the removed key group, and needs no group with authors: trusted', () => {

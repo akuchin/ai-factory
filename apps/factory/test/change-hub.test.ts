@@ -30,9 +30,14 @@ class Fake implements ListenClient {
   }
 }
 
+const MIN = 100;
+const MAX = 1000;
+
 function make(setupClient: (c: Fake, i: number) => void = () => undefined) {
   const clients: Fake[] = [];
   const hub = new ChangeHub('x', {
+    minDelayMs: MIN,
+    maxDelayMs: MAX,
     newClient: () => {
       const c = new Fake();
       setupClient(c, clients.length);
@@ -60,15 +65,15 @@ describe('ChangeHub', () => {
     await hub.start();
     clients[0]!.emitError();
     expect(clients[0]!.ended).toBe(1);
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(MIN - 1);
     expect(clients).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(clients).toHaveLength(2);
-    await vi.advanceTimersByTimeAsync(1999);
+    await vi.advanceTimersByTimeAsync(2 * MIN - 1);
     expect(clients).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(1);
     expect(clients).toHaveLength(3);
-    await vi.advanceTimersByTimeAsync(3999);
+    await vi.advanceTimersByTimeAsync(4 * MIN - 1);
     expect(clients).toHaveLength(3);
     await vi.advanceTimersByTimeAsync(1);
     expect(clients).toHaveLength(4);
@@ -83,12 +88,14 @@ describe('ChangeHub', () => {
     const { hub, clients } = make((c, i) => (c.failConnect = i >= 1 && i <= 7));
     await hub.start();
     clients[0]!.emitError();
-    await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000 + 8000 + 16000 + 30000 + 30000);
+    await vi.advanceTimersByTimeAsync((1 + 2 + 4 + 8) * MIN + 3 * MAX);
     expect(clients).toHaveLength(8);
-    await vi.advanceTimersByTimeAsync(30000);
+    await vi.advanceTimersByTimeAsync(MAX - 1);
+    expect(clients).toHaveLength(8);
+    await vi.advanceTimersByTimeAsync(1);
     expect(clients).toHaveLength(9);
     clients[8]!.emitError();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(MIN);
     expect(clients).toHaveLength(10);
   });
 
@@ -97,7 +104,7 @@ describe('ChangeHub', () => {
     await hub.start();
     clients[0]!.emitError();
     clients[0]!.emitError();
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
     expect(clients).toHaveLength(2);
   });
 
@@ -105,11 +112,11 @@ describe('ChangeHub', () => {
     const { hub, clients, msgs } = make();
     await hub.start();
     clients[0]!.emitError();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(MIN);
     msgs.length = 0;
     clients[0]!.notify('tasks');
     clients[0]!.emitError();
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
     expect(msgs).toEqual([]);
     expect(clients).toHaveLength(2);
   });
@@ -119,7 +126,7 @@ describe('ChangeHub', () => {
     await hub.start();
     clients[0]!.emitError();
     await hub.stop();
-    await vi.advanceTimersByTimeAsync(60000);
+    await vi.advanceTimersByTimeAsync(60 * MAX);
     expect(clients).toHaveLength(1);
   });
 
@@ -127,21 +134,21 @@ describe('ChangeHub', () => {
     const { hub, clients, msgs } = make((c, i) => (c.holdConnect = i === 1));
     await hub.start();
     clients[0]!.emitError();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(MIN);
     expect(clients).toHaveLength(2);
     await hub.stop();
     clients[1]!.pendingConnect?.();
     await vi.advanceTimersByTimeAsync(0);
     expect(clients[1]!.ended).toBe(1);
     expect(msgs).toEqual([]);
-    await vi.advanceTimersByTimeAsync(60000);
+    await vi.advanceTimersByTimeAsync(60 * MAX);
     expect(clients).toHaveLength(2);
   });
 
   it('rejects at the first failure and does not retry (R9)', async () => {
     const { hub, clients } = make((c) => (c.failConnect = true));
     await expect(hub.start()).rejects.toThrow('down');
-    await vi.advanceTimersByTimeAsync(60000);
+    await vi.advanceTimersByTimeAsync(60 * MAX);
     expect(clients).toHaveLength(1);
   });
 

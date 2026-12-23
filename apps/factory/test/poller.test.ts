@@ -1,4 +1,4 @@
-import { WorkflowNotFoundError } from '@temporalio/client';
+import { WorkflowExecutionAlreadyStartedError, WorkflowNotFoundError } from '@temporalio/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
@@ -8,6 +8,7 @@ import { ISSUE_BRANCH_REFUSAL, ISSUE_REFUSAL, ISSUE_TITLE_REFUSAL, nextConflictB
 import { GitHubPullRequestSource, selectPullRequestSource } from '../src/github/pr-source';
 import { SimulatedPullRequestSource } from '../src/github/simulated-pr';
 import { trackerStatusOf } from '../src/tracker/tracker';
+import { cancelSignal, prEventSignal, resolveConflictSignal } from '../src/temporal/signals';
 import { taskWorkflow } from '../src/temporal/workflows';
 import { defaultPipeline } from './helpers/defaults';
 
@@ -52,7 +53,6 @@ function setup(
     setRepoPoll: vi.fn((_repo: string, _err: string | null) =>
       opts.setRepoPoll ? opts.setRepoPoll() : Promise.resolve(),
     ),
-    notify: vi.fn(),
     syncLabelPresence: vi.fn(async () => {}),
     ensureTask: vi.fn(),
     markWorkflowStarted: vi.fn(),
@@ -144,14 +144,15 @@ function setup(
     defaultBranchReader: vi.fn(async () => ({ branch: 'master', sha: 's', read: async () => null })),
     branchExists: vi.fn(async (_r: unknown, b: string) => (opts.existing ?? ['de-master', 'uk-master']).includes(b)),
   };
-  const signals: { workflowId: string; event: unknown }[] = [];
+  const signals: { workflowId: string; signal: string; event: unknown }[] = [];
+  const start = vi.fn(async (_workflow: unknown, _options: { workflowId: string }): Promise<void> => {});
   const temporal = {
     workflow: {
-      start: vi.fn(),
+      start,
       getHandle: (workflowId: string) => ({
-        signal: async (_def: unknown, event: unknown) => {
+        signal: async (def: { name: string }, event: unknown) => {
           if (opts.signal) await opts.signal();
-          signals.push({ workflowId, event });
+          signals.push({ workflowId, signal: def.name, event });
         },
       }),
     },
@@ -181,7 +182,7 @@ function setup(
     temporal as never,
     codeHost as never,
   );
-  return { poller, store, github, signals, holder, codeHost };
+  return { poller, store, github, signals, holder, start };
 }
 
 const followed = (o: Partial<FollowedPr> = {}): FollowedPr => ({
@@ -227,14 +228,13 @@ describe('Poller with Jira', () => {
     });
 
   it('starts one workflow with the Jira ID, adds the link, and syncs by key', async () => {
-    const { poller, store, github } = setup({ jira: true });
+    const { poller, store, github, start } = setup({ jira: true });
     github.triggeredIssues.mockImplementation(async (r) =>
       (r as { jira?: unknown }).jira ? [jiraIssue('PROJ-1')] : [],
     );
     ensure(store);
-    const { temporal } = poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } };
     await poller.pollAll();
-    expect(temporal.workflow.start.mock.calls[0]?.[1]).toMatchObject({ workflowId: 'task:jira:PROJ-1' });
+    expect(start.mock.calls[0]?.[1]).toMatchObject({ workflowId: 'task:jira:PROJ-1' });
     expect(store.syncLabelPresence).toHaveBeenCalledWith('o/a', 'jira', ['PROJ-1']);
     expect(github.linkTask).toHaveBeenCalledTimes(1);
     expect(github.linkTask.mock.calls[0]).toMatchObject([
@@ -246,7 +246,7 @@ describe('Poller with Jira', () => {
   });
 
   it('starts nothing again for a task with a started workflow', async () => {
-    const { poller, store, github } = setup({ jira: true });
+    const { poller, store, github, start } = setup({ jira: true });
     github.triggeredIssues.mockImplementation(async (r) =>
       (r as { jira?: unknown }).jira ? [jiraIssue('PROJ-1')] : [],
     );
@@ -254,16 +254,15 @@ describe('Poller with Jira', () => {
     await poller.pollAll();
     await poller.pollAll();
     expect(github.linkTask).not.toHaveBeenCalled();
-    expect(store.markWorkflowStarted).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('sends one cancel signal when a person moved the issue out before the PR', async () => {
     const noPr = [{ id: 8, key: 'PROJ-3', workflowId: 'task:jira:PROJ-3', since: new Date(0) }];
-    const { poller, github, signals } = setup({ jira: true, noPr, movedOut: true });
+    const { poller, signals } = setup({ jira: true, noPr, movedOut: true });
     await poller.pollAll();
     await poller.pollAll();
-    expect(github.movedOutByPerson).toHaveBeenCalledTimes(1);
-    expect(signals).toEqual([{ workflowId: 'task:jira:PROJ-3', event: undefined }]);
+    expect(signals).toEqual([{ workflowId: 'task:jira:PROJ-3', signal: cancelSignal.name, event: undefined }]);
   });
 
   it('sends no cancel signal for the factory account', async () => {
@@ -286,19 +285,54 @@ describe('Poller', () => {
     expect(logged(spy, 'db down')).toBe(true);
   });
 
-  it('T2: logs a failed poll and polls again on the next tick', async () => {
+  it('polls again on the next tick after a failed poll', async () => {
     vi.useFakeTimers();
-    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const { poller, github } = setup({
-      setRepoPoll: () => Promise.reject(new Error('db down')),
-    });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { poller, github } = setup({ setRepoPoll: () => Promise.reject(new Error('db down')) });
     poller.start();
     await vi.advanceTimersByTimeAsync(0);
-    expect(logged(spy, 'db down')).toBe(true);
     expect(github.triggeredIssues).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(github.triggeredIssues).toHaveBeenCalledTimes(4);
     poller.stop();
+  });
+
+  it('two polls at the same time start one workflow, and the next poll works', async () => {
+    const { poller, github, store, start } = setup();
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    github.triggeredIssues.mockImplementation(async (r) => {
+      await gate;
+      return r.repo === 'o/a' ? [{ ...ref(5), trusted: true, branchValues: [] }] : [];
+    });
+    store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
+    const polls = [poller.pollAll(), poller.pollAll()];
+    release();
+    await Promise.all(polls);
+    expect(start).toHaveBeenCalledTimes(1);
+    await poller.pollAll();
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      'a workflow that runs already is not an error',
+      new WorkflowExecutionAlreadyStartedError('started', 'task:o/a#5', 'taskWorkflow'),
+      [[1]],
+      null,
+    ],
+    ['another start error leaves the task for the next poll', new Error('temporal down'), [], 'temporal down'],
+  ])('%s', async (_name, error, marked, pollError) => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { poller, github, store, start } = setup();
+    github.triggeredIssues.mockImplementation(async (r) =>
+      r.repo === 'o/a' ? [{ ...ref(5), trusted: true, branchValues: [] }] : [],
+    );
+    store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
+    start.mockRejectedValue(error);
+    await poller.pollAll();
+    expect(store.markWorkflowStarted.mock.calls).toEqual(marked);
+    expect(store.setRepoPoll).toHaveBeenCalledWith('o/a', pollError);
   });
 
   it('gives the new task the branch prefix of the repository', async () => {
@@ -309,45 +343,36 @@ describe('Poller', () => {
     expect(store.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task', 'factory/ng');
   });
 
-  it('starts a task for each issue with the label and never asks for another label', async () => {
-    const { poller, github, store } = setup();
-    github.triggeredIssues.mockImplementation((async (r: { label: string }) =>
-      r.label === 'factory-epic'
-        ? [{ ...ref(6), trusted: true, branchValues: [] }]
-        : [{ ...ref(5), trusted: true, branchValues: [] }]) as never);
+  it('starts a task for an issue with the label of the repository', async () => {
+    const { poller, github, store, start } = setup();
+    github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true, branchValues: [] }]);
     store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
-    const { workflow } = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } })
-      .temporal;
     await poller.pollAll();
     for (const c of github.triggeredIssues.mock.calls) expect(c[0]).toMatchObject({ label: 'factory' });
     expect(store.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task', 'factory');
-    expect(workflow.start).toHaveBeenCalledWith(taskWorkflow, expect.objectContaining({ workflowId: 'task:o/a#5' }));
-    expect(store.ensureTask).not.toHaveBeenCalledWith(
-      'o/a',
-      expect.objectContaining({ key: '6' }),
-      ...[expect.anything(), expect.anything()],
-    );
+    expect(start).toHaveBeenCalledWith(taskWorkflow, expect.objectContaining({ workflowId: 'task:o/a#5' }));
   });
 
-  it('reads the label time of an epic with the label of the repository', async () => {
+  const createdAt = new Date('2026-11-02T00:00:00Z');
+  const labeledAt = new Date('2026-11-01T00:00:00Z');
+
+  it.each([
+    ['the time of the label', labeledAt, labeledAt],
+    ['the creation time of a task when the tracker has no label time', null, createdAt],
+  ])('saves %s', async (_name, found, saved) => {
     const { poller, github, store } = setup();
-    github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true, branchValues: [] }] as never);
-    store.ensureTask.mockResolvedValue({ id: 1, kind: 'epic', createdAt: new Date(), workflowStarted: true });
+    github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true, branchValues: [] }]);
+    github.triggeredAt.mockResolvedValue(found);
+    store.ensureTask.mockResolvedValue({ id: 1, kind: 'epic', createdAt, workflowStarted: true });
     await poller.pollAll();
-    expect(github.triggeredAt).toHaveBeenCalledWith(
-      expect.objectContaining({ label: 'factory' }),
-      '5',
-      expect.any(Date),
-    );
+    expect(store.setLabeledAt).toHaveBeenCalledWith(1, saved);
   });
 
   it('R3: saves github.write and the author from the current configuration before the workflow start', async () => {
-    const { poller, store, github, holder } = setup();
+    const { poller, store, github, holder, start } = setup();
     const order: string[] = [];
     store.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
     store.saveTaskSettings.mockImplementation(async () => void order.push('save'));
-    const start = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } }).temporal
-      .workflow.start;
     start.mockImplementation(async () => void order.push('start'));
     github.triggeredIssues.mockImplementation(
       async () => [{ ...ref(7), author: 'owner', trusted: true, branchValues: [] }] as never,
@@ -388,14 +413,12 @@ describe('Poller', () => {
   });
 
   it('starts no task for a title with no task prefix, asks once, and starts it after the title is fixed', async () => {
-    const { poller, github, store, holder } = setup();
+    const { poller, github, store, holder, start } = setup();
     const pattern = '^\\s*(?i)(TECH|CI|[A-Z]+-\\d+)\\b.*';
     await holder.replace({
       ...config,
       repositories: [{ repo: 'o/a', label: 'factory', commitMessage: { pattern } }],
     } as unknown as Config);
-    const start = (poller as unknown as { temporal: { workflow: { start: ReturnType<typeof vi.fn> } } }).temporal
-      .workflow.start;
     github.triggeredIssues.mockResolvedValue([
       { ...githubIssueRef(9, 'Fix the login', 'u'), author: 'owner', trusted: true, branchValues: [] },
     ] as never);
@@ -422,23 +445,30 @@ describe('Poller', () => {
     );
   });
 
-  it('writes no second refusal after a restart and none with github.write off', async () => {
-    const { poller, github } = setup();
-    github.triggeredIssues.mockResolvedValue([
-      { ...ref(8), author: 'stranger', trusted: false, branchValues: [] },
-    ] as never);
-    github.issueSnapshot.mockResolvedValue({ comments: [{ body: `${ISSUE_REFUSAL} The author ...` }] });
-    await poller.pollAll();
-    expect(github.comment).not.toHaveBeenCalled();
-    const off = setup();
-    off.github.write = false;
-    off.github.triggeredIssues.mockResolvedValue([
-      { ...ref(8), author: 'stranger', trusted: false, branchValues: [] },
-    ] as never);
-    await off.poller.pollAll();
-    expect(off.github.issueSnapshot).not.toHaveBeenCalled();
-    expect(off.github.comment).not.toHaveBeenCalled();
-  });
+  it.each([
+    ['the author', ISSUE_REFUSAL, { trusted: false }, {}],
+    ['the title', ISSUE_TITLE_REFUSAL, {}, { commitMessage: { pattern: '^TECH ' } }],
+    ['the target branch', ISSUE_BRANCH_REFUSAL, { branchValues: ['de-master'] }, {}],
+  ])(
+    'writes the refusal of %s, but not again after a restart and not with github.write off',
+    async (_name, marker, issue, repo) => {
+      const comments = async (existing: string[], write: boolean) => {
+        const { poller, github, store, holder } = setup();
+        await holder.replace({ ...config, repositories: [{ ...config.repositories[0]!, ...repo }] } as Config);
+        github.write = write;
+        github.issueSnapshot.mockResolvedValue({ comments: existing.map((body) => ({ body })) });
+        github.triggeredIssues.mockResolvedValue([
+          { ...ref(8), author: 'p', trusted: true, branchValues: [], ...issue },
+        ]);
+        await poller.pollAll();
+        expect(store.ensureTask).not.toHaveBeenCalled();
+        return github.comment.mock.calls.map((c) => String((c as unknown[])[2]).startsWith(marker));
+      };
+      expect(await comments([], true)).toEqual([true]);
+      expect(await comments([`${marker} More text.`], true)).toEqual([]);
+      expect(await comments([], false)).toEqual([]);
+    },
+  );
 
   describe('the target branch', () => {
     const issueWith = (number: number, branchValues: string[]) =>
@@ -449,22 +479,22 @@ describe('Poller', () => {
       github.triggeredIssues.mockImplementation(async (r) => (r.repo === 'o/a' ? issues : []) as never);
 
     it('R7: saves a permitted branch before it starts the workflow', async () => {
-      const { poller, github, store } = setup({ branches: ['master', '*-master'] });
+      const { poller, github, store, start } = setup({ branches: ['master', '*-master'] });
       started(store);
       onlyA(github, [issueWith(1, ['de-master'])]);
       await poller.pollAll();
       expect(store.setTargetBranch).toHaveBeenCalledWith(5, 'de-master');
-      const order = [store.setTargetBranch, store.markWorkflowStarted].map((m) => m.mock.invocationCallOrder[0]);
+      const order = [store.setTargetBranch, start].map((m) => m.mock.invocationCallOrder[0]);
       expect(order[0]).toBeLessThan(order[1] ?? 0);
     });
 
-    it('R7: no value and the default branch give null', async () => {
+    it('saves no target branch for an issue with no value and for the default branch', async () => {
       const { poller, github, store } = setup();
       started(store);
       onlyA(github, [issueWith(1, []), issueWith(2, ['master'])]);
       await poller.pollAll();
-      expect(store.setTargetBranch.mock.calls.map((c) => (c as unknown[])[1])).toContain(null);
-      expect(store.setTargetBranch).not.toHaveBeenCalledWith(5, 'master');
+      expect(store.setTargetBranch.mock.calls.map((c) => (c as unknown[])[1])).toEqual([null, null]);
+      expect(github.comment).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -484,67 +514,50 @@ describe('Poller', () => {
       expect(body).toContain(text);
     });
 
-    it('R8: writes no second comment when the marker is in the issue', async () => {
-      const { poller, github } = setup({ branches: [] });
-      github.issueSnapshot.mockResolvedValue({ comments: [{ body: `${ISSUE_BRANCH_REFUSAL}\n\nx` }] });
-      onlyA(github, [issueWith(1, ['de-master'])]);
-      await poller.pollAll();
-      expect(github.comment).not.toHaveBeenCalled();
-    });
-
     it('R8: starts the task after the correction', async () => {
-      const { poller, github, store } = setup({ branches: ['*-master'] });
+      const { poller, github, store, start } = setup({ branches: ['*-master'] });
       started(store);
       onlyA(github, [issueWith(1, ['dev'])]);
       await poller.pollAll();
-      expect(store.ensureTask).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
       onlyA(github, [issueWith(1, ['de-master'])]);
       await poller.pollAll();
       expect(store.setTargetBranch).toHaveBeenCalledWith(5, 'de-master');
+      expect(start).toHaveBeenCalledTimes(1);
     });
 
     it('R9: does not read or save the branch of a started task', async () => {
-      const { poller, github, store, codeHost } = setup({ started: true, branches: [] });
+      const { poller, github, store } = setup({ started: true, branches: [] });
       started(store);
       onlyA(github, [issueWith(1, ['dev'])]);
       await poller.pollAll();
       expect(store.setTargetBranch).not.toHaveBeenCalled();
-      expect(codeHost.branchExists).not.toHaveBeenCalled();
       expect(github.comment).not.toHaveBeenCalled();
     });
   });
 
-  it('T3: saves the result and does not notify', async () => {
+  it('saves the result of the poll of each repository', async () => {
     const { poller, store } = setup();
     await poller.pollAll();
-    expect(store.setRepoPoll).toHaveBeenCalledWith('o/a', null);
-    expect(store.setRepoPoll).toHaveBeenCalledWith('o/b', null);
-    expect(store.setRepoPoll).toHaveBeenCalledTimes(2);
-    expect(store.notify).not.toHaveBeenCalled();
+    expect(store.setRepoPoll.mock.calls).toEqual([
+      ['o/a', null],
+      ['o/b', null],
+    ]);
   });
 
   describe('the PR checks', () => {
     const waiting = () => followed({ state: 'pr_checks' });
     const eventsOf = (t: { signals: { event: unknown }[] }) => t.signals.map((s) => s.event);
 
-    it('sends passed, failed with the names, pending, and none', async () => {
-      const cases: [Parameters<typeof setup>[0], unknown][] = [
-        [{ checkRuns: [{ name: 'build' }] }, { kind: 'checks', headSha: 'sha-head', result: 'passed', names: [] }],
-        [
-          { checkRuns: [{ name: 'build', conclusion: 'failure' }, { name: 'lint' }] },
-          { kind: 'checks', headSha: 'sha-head', result: 'failed', names: ['build'] },
-        ],
-        [
-          { checkRuns: [{ name: 'build', status: 'in_progress', conclusion: null }] },
-          { kind: 'checks', headSha: 'sha-head', result: 'pending', names: ['build'] },
-        ],
-        [{}, { kind: 'checks', headSha: 'sha-head', result: 'none', names: [] }],
-      ];
-      for (const [opts, event] of cases) {
-        const t = setup({ followed: [waiting()], ...opts });
-        await t.poller.pollAll();
-        expect(eventsOf(t)).toEqual([event]);
-      }
+    it.each([
+      ['passed', [{ name: 'build' }], []],
+      ['failed', [{ name: 'build', conclusion: 'failure' }, { name: 'lint' }], ['build']],
+      ['pending', [{ name: 'build', status: 'in_progress', conclusion: null }], ['build']],
+      ['none', [], []],
+    ])('sends the result %s with the names of the checks', async (result, checkRuns, names) => {
+      const t = setup({ followed: [waiting()], checkRuns });
+      await t.poller.pollAll();
+      expect(eventsOf(t)).toEqual([{ kind: 'checks', headSha: 'sha-head', result, names }]);
     });
 
     it('a failure wins over a pending check, and a commit status counts', async () => {
@@ -645,6 +658,8 @@ describe('Poller', () => {
   });
 
   describe('the PR follow-up', () => {
+    const noWorkflow = () => Promise.reject(new WorkflowNotFoundError('gone', 'task:o/a#5', undefined));
+
     it('P1: sends the merge and saves the end of the lead time', async () => {
       const mergedAt = new Date('2026-11-17T10:00:00Z');
       const { poller, store, signals } = setup({
@@ -653,7 +668,7 @@ describe('Poller', () => {
       });
       await poller.pollAll();
       expect(store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt, closedAt: mergedAt });
-      expect(signals).toEqual([{ workflowId: 'task:o/a#5', event: { kind: 'merged' } }]);
+      expect(signals).toEqual([{ workflowId: 'task:o/a#5', signal: prEventSignal.name, event: { kind: 'merged' } }]);
     });
 
     it('follows the lead PR in a with repository with its settings', async () => {
@@ -712,20 +727,14 @@ describe('Poller', () => {
     });
 
     it('sends a "Request changes" review of a PR in a with repository', async () => {
-      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-      const { poller, signals, github } = setup({
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      const { poller, signals } = setup({
         followed: [followed({ prReviewId: 10, otherPrs: [{ repo: 'o/x', number: 4 }] })],
         reviews: [{ id: 11, state: 'APPROVED' }],
         otherReviews: [{ id: 9 }, { id: 12 }, { id: 13, association: 'NONE', author: 'stranger' }],
       });
       await poller.pollAll();
       expect(signals.map((s) => s.event)).toEqual([{ kind: 'review', reviewIds: [12] }]);
-      const calls = github.listReviews.mock.calls.map((c) => [c[0].repo, c[1]]);
-      expect(calls).toEqual([
-        ['o/a', 9],
-        ['o/x', 4],
-      ]);
-      expect(logged(log, 'o/x: PR #4: the factory ignores the review of stranger')).toBe(true);
     });
 
     it('P4: sends nothing for an open PR with no new review', async () => {
@@ -758,81 +767,74 @@ describe('Poller', () => {
       expect(spy.mock.calls.filter((c) => String(c[0]).includes('ignores the review'))).toHaveLength(0);
     });
 
-    it('P6: a review for a task with no workflow logs one time', async () => {
+    it('a review for a task with no workflow changes no state and is logged only at the first poll', async () => {
       const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
-      const { poller } = setup({
-        followed: [followed()],
-        reviews: [{ id: 2 }],
-        signal: () => Promise.reject(new WorkflowNotFoundError('gone', 'task:o/a#5', undefined)),
-      });
+      const { poller, store } = setup({ followed: [followed()], reviews: [{ id: 2 }], signal: noWorkflow });
       await poller.pollAll();
+      expect(spy).toHaveBeenCalled();
+      spy.mockClear();
       await poller.pollAll();
-      expect(spy.mock.calls.filter((c) => String(c[0]).includes('has no running workflow'))).toHaveLength(1);
+      expect(spy).not.toHaveBeenCalled();
+      expect(store.setTaskState).not.toHaveBeenCalled();
     });
 
-    const noWorkflow = () => Promise.reject(new WorkflowNotFoundError('gone', 'task:o/a#5', undefined));
+    const endedAt = new Date('2026-11-18T14:47:17Z');
 
-    it('P7: the poller sets the state of a task with no workflow', async () => {
-      vi.spyOn(console, 'log').mockImplementation(() => {});
-      const mergedAt = new Date('2026-11-18T14:47:17Z');
-      const merged = setup({
-        followed: [followed()],
-        end: { open: false, mergedAt, closedAt: mergedAt },
+    it.each([
+      ['merged', 'pr_ready', { open: false, mergedAt: endedAt, closedAt: endedAt }, true],
+      ['pr_closed', 'pr_ready', { open: false, mergedAt: null, closedAt: endedAt }, true],
+      ['pr_ready', 'pr_closed', { open: true, mergedAt: null, closedAt: null }, false],
+    ] as const)('sets the state %s of a task with no workflow and publishes it', async (state, before, end, final) => {
+      const { poller, store, github } = setup({
+        followed: [followed({ state: before })],
+        end,
         signal: noWorkflow,
       });
-      await merged.poller.pollAll();
-      expect(merged.store.setTaskState).toHaveBeenCalledWith(5, {
-        state: 'merged',
-        step: null,
-        round: 2,
-        note: 'The PR is merged.',
-        final: true,
-      });
-      expect(merged.github.setStatus).toHaveBeenCalledWith(
-        { repo: 'o/a', label: 'factory', branches: [], branchPrefix: 'factory', commitMessage: {}, with: [] },
+      await poller.pollAll();
+      expect(store.setTaskState).toHaveBeenCalledWith(5, expect.objectContaining({ state, final, round: 2 }));
+      expect(store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt: end.mergedAt, closedAt: end.closedAt });
+      expect(github.setStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ repo: 'o/a' }),
         '7',
-        trackerStatusOf('merged'),
+        trackerStatusOf(state),
       );
-      expect(merged.store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt, closedAt: mergedAt });
-
-      const closed = setup({
-        followed: [followed()],
-        end: { open: false, mergedAt: null, closedAt: new Date() },
-        signal: noWorkflow,
-      });
-      await closed.poller.pollAll();
-      expect(closed.store.setTaskState).toHaveBeenCalledWith(5, expect.objectContaining({ state: 'pr_closed' }));
-
-      const reopened = setup({ followed: [followed({ state: 'pr_closed' })], signal: noWorkflow });
-      await reopened.poller.pollAll();
-      expect(reopened.store.setTaskState).toHaveBeenCalledWith(5, expect.objectContaining({ state: 'pr_ready' }));
     });
 
-    it('P8: a failed signal does not save the PR end, so the next poll sends the merge again', async () => {
+    it('a failed signal does not save the PR end, and the next poll sends the merge again', async () => {
       vi.spyOn(console, 'log').mockImplementation(() => {});
-      const mergedAt = new Date();
-      const { poller, store } = setup({
+      let down = true;
+      const { poller, store, signals } = setup({
         followed: [followed()],
-        end: { open: false, mergedAt, closedAt: mergedAt },
-        signal: () => Promise.reject(new Error('temporal down')),
+        end: { open: false, mergedAt: endedAt, closedAt: endedAt },
+        signal: async () => {
+          if (down) throw new Error('temporal down');
+        },
       });
       await poller.pollAll();
       expect(store.setPrEnd).not.toHaveBeenCalled();
       expect(store.setTaskState).not.toHaveBeenCalled();
+      down = false;
+      await poller.pollAll();
+      expect(signals.map((s) => s.event)).toEqual([{ kind: 'merged' }]);
+      expect(store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt: endedAt, closedAt: endedAt });
     });
   });
 
   describe('the conflict mark', () => {
     const dirty = { mergeable: false, mergeableState: 'dirty', baseRef: 'main' };
 
-    const poller = { source: 'poller' };
+    const conflict = {
+      workflowId: 'task:o/a#5',
+      signal: resolveConflictSignal.name,
+      event: { source: 'poller' },
+    };
 
     it('R11: marks a PR in pr_ready with a conflict and sends one conflict signal', async () => {
       const pr = followed();
       const t = setup({ followed: [pr], end: dirty });
       await t.poller.pollAll();
       expect(t.store.setPrConflict).toHaveBeenCalledWith(5, 'main');
-      expect(t.signals).toEqual([{ workflowId: 'task:o/a#5', event: poller }]);
+      expect(t.signals).toEqual([conflict]);
       pr.prConflictBase = 'main';
       await t.poller.pollAll();
       expect(t.signals).toHaveLength(1);
@@ -842,23 +844,13 @@ describe('Poller', () => {
       const t = setup({ followed: [followed({ prConflictBase: 'main' })], end: dirty });
       await t.poller.pollAll();
       expect(t.store.setPrConflict).not.toHaveBeenCalled();
-      expect(t.signals.map((s) => s.event)).toEqual([poller]);
+      expect(t.signals).toEqual([conflict]);
     });
 
     it('R11: a cleared mark and a new mark send a new signal', async () => {
       const pr = followed();
       const end: Partial<PullRequestEnd> = { ...dirty };
       const t = setup({ followed: [pr], end });
-      t.github.pullRequestEnd.mockImplementation(async () => ({
-        open: true,
-        mergedAt: null,
-        closedAt: null,
-        mergeable: true,
-        mergeableState: 'clean',
-        baseRef: 'main',
-        headSha: 'sha-head',
-        ...end,
-      }));
       await t.poller.pollAll();
       pr.prConflictBase = 'main';
       Object.assign(end, { mergeable: true, mergeableState: 'clean' });
@@ -866,7 +858,7 @@ describe('Poller', () => {
       pr.prConflictBase = null;
       Object.assign(end, dirty);
       await t.poller.pollAll();
-      expect(t.signals.map((s) => s.event)).toEqual([poller, poller]);
+      expect(t.signals).toEqual([conflict, conflict]);
     });
 
     it('R11: a missing workflow is not an error, and a failed signal does not stop the review check', async () => {
@@ -941,26 +933,16 @@ describe('Poller', () => {
       expect(logged(spy, 'cannot save the conflict mark')).toBe(true);
     });
 
-    it('a simulated PR with sim:conflict gets the mark of its base branch', async () => {
-      const task = setup({ followed: [followed({ prNumber: null })], issueBody: 'Do it. sim:conflict' });
-      await task.poller.pollAll();
-      expect(task.store.setPrConflict).toHaveBeenCalledWith(5, 'main');
-      expect(task.github.pullRequestEnd).not.toHaveBeenCalled();
-
-      const story = setup({
-        followed: [followed({ prNumber: null, baseBranch: 'factory/epic-1' })],
-        issueBody: 'sim:conflict',
-      });
-      await story.poller.pollAll();
-      expect(story.store.setPrConflict).toHaveBeenCalledWith(5, 'factory/epic-1');
-
-      const plain = setup({ followed: [followed({ prNumber: null, prConflictBase: 'main' })], issueBody: 'Do it.' });
-      await plain.poller.pollAll();
-      expect(plain.store.setPrConflict).toHaveBeenCalledWith(5, null);
-
-      const done = setup({ followed: [followed({ prNumber: null, state: 'pr_closed' })], issueBody: 'sim:conflict' });
-      await done.poller.pollAll();
-      expect(done.store.setPrConflict).not.toHaveBeenCalled();
+    it.each([
+      ['sim:conflict marks its base branch', {}, 'sim:conflict', [[5, 'main']]],
+      ['sim:conflict marks the epic branch', { baseBranch: 'factory/epic-1' }, 'sim:conflict', [[5, 'factory/epic-1']]],
+      ['no marker removes the mark', { prConflictBase: 'main' }, 'Do it.', [[5, null]]],
+      ['sim:conflict does not mark a closed PR', { state: 'pr_closed' as const }, 'sim:conflict', []],
+    ])('a simulated PR: %s', async (_name, pr, issueBody, marks) => {
+      const { poller, store, github } = setup({ followed: [followed({ prNumber: null, ...pr })], issueBody });
+      await poller.pollAll();
+      expect(store.setPrConflict.mock.calls).toEqual(marks);
+      expect(github.pullRequestEnd).not.toHaveBeenCalled();
     });
 
     it('nextConflictBase: dirty gives the base, unknown keeps the mark, another state removes it', () => {
@@ -980,23 +962,21 @@ describe('Poller', () => {
     });
   });
 
-  it('R7: restarts the timer at the new interval, and stop removes the listener', async () => {
+  it('polls at the new interval after a reload, and not after stop', async () => {
     vi.useFakeTimers();
     const { poller, github, holder } = setup();
     poller.start();
     await vi.advanceTimersByTimeAsync(0);
-    const calls = () => github.triggeredIssues.mock.calls.length;
-    const n0 = calls();
     await holder.replace({ ...config, pollIntervalSeconds: 100 });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(calls()).toBe(n0);
-    await vi.advanceTimersByTimeAsync(40_000);
-    expect(calls()).toBeGreaterThan(n0);
+    github.triggeredIssues.mockClear();
+    await vi.advanceTimersByTimeAsync(99_000);
+    expect(github.triggeredIssues).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(github.triggeredIssues).toHaveBeenCalled();
     poller.stop();
-    const n1 = calls();
-    await holder.replace({ ...config, pollIntervalSeconds: 10 });
+    github.triggeredIssues.mockClear();
     await vi.advanceTimersByTimeAsync(200_000);
-    expect(calls()).toBe(n1);
+    expect(github.triggeredIssues).not.toHaveBeenCalled();
   });
 
   it('R5: the next pollAll reads the new repository', async () => {

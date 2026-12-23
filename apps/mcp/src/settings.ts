@@ -41,7 +41,7 @@ export function readSettings(env: NodeJS.ProcessEnv): Settings {
 
 export const USAGE = `Usage: ai-factory-mcp [--http] [--help]
 
-MCP server for AI Factory. Three read-only tools: factory_tasks, factory_task, factory_status.
+MCP server for AI Factory. The tools only read.
 
   (no argument)  stdio transport
   --http         stateless Streamable HTTP transport: POST /mcp, GET /health

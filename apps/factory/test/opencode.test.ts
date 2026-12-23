@@ -1,12 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { EventBody } from '@ai-factory/shared';
-import type { Context } from '@temporalio/activity';
 import { OpenCodeAgent } from '../src/agent/opencode';
 import { OpenCodeStreamParser } from '../src/agent/opencode-stream';
 import type { AgentInput } from '../src/agent/types';
-import type { RunEventLog } from '../src/events/log';
-import { startControl } from '../src/temporal/run-control';
 import { DEFAULTS } from './helpers/defaults';
 
 const FIXTURE = readFileSync(new URL('./fixtures/opencode-stream.jsonl', import.meta.url), 'utf8').split('\n');
@@ -40,19 +37,19 @@ describe('OpenCodeAgent', () => {
   const agent = new Probe({});
 
   it('gives the command with a model', () => {
-    expect(agent.cmd('anthropic/claude-opus-5-5')).toEqual([
-      'env',
-      'OPENCODE_DISABLE_PROJECT_CONFIG=1',
-      'OPENCODE_CONFIG_CONTENT={"autoupdate":false,"share":"disabled"}',
-      'opencode',
-      'run',
-      '--format',
-      'json',
-      '--auto',
-      '--pure',
-      '--model',
-      'anthropic/claude-opus-5-5',
-    ]);
+    const args = agent.cmd('p/model');
+    const cli = args.indexOf('opencode');
+    expect(args[0]).toBe('env');
+    expect(args.slice(1, cli)).toEqual(
+      expect.arrayContaining([
+        'OPENCODE_DISABLE_PROJECT_CONFIG=1',
+        'OPENCODE_CONFIG_CONTENT={"autoupdate":false,"share":"disabled"}',
+      ]),
+    );
+    expect(args[cli + 1]).toBe('run');
+    expect(args).toEqual(expect.arrayContaining(['--auto', '--pure']));
+    expect(args[args.indexOf('--format') + 1]).toBe('json');
+    expect(args[args.indexOf('--model') + 1]).toBe('p/model');
   });
 
   it('gives the command with no model', () => {
@@ -118,19 +115,5 @@ describe('OpenCodeStreamParser', () => {
   it('gives a log event for a line that is not JSON, and none for an empty line', () => {
     const { events } = parse(['plain text', '']);
     expect(events).toEqual([{ type: 'log', level: 'info', text: 'plain text' }]);
-  });
-
-  it('stops the run with cost_limit when the summed cost goes above the limit', () => {
-    const emitted: EventBody[] = [];
-    const ctx = { cancellationSignal: new AbortController().signal, heartbeat: () => {} } as unknown as Context;
-    const events = { emit: (_s: string, b: EventBody) => emitted.push(b) } as unknown as RunEventLog;
-    const control = startControl(ctx, { maxSeconds: 60, maxCostUsd: 0.05 } as never, events, 'run');
-    const parser = new OpenCodeStreamParser();
-    for (const line of [finish(0.03, 'tool-calls'), finish(0.03)]) {
-      for (const e of parser.push(line)) control.emit('agent', e);
-      if (control.reason()) break;
-    }
-    expect(control.reason()).toBe('cost_limit');
-    control.dispose();
   });
 });

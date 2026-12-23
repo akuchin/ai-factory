@@ -5,7 +5,6 @@ import {
   endedWithoutMerge,
   epicChip,
   epicMark,
-  storyLabel,
   epicCost,
   epicProgress,
   syncBlocked,
@@ -64,15 +63,6 @@ describe('epicProgress', () => {
     expect(epicProgress(epic)).toEqual({ done: 2, skipped: 1, total: 3 });
   });
 
-  it('counts a skipped story as done, so 5 merged and 1 skipped give 6/6', () => {
-    const stories = [
-      ...['a', 'b', 'c', 'd', 'e'].map((k) => story(k, { state: 'merged' })),
-      story('f', { state: 'cancelled', skipped: true }),
-    ];
-    const epic: EpicDto = { plan: null, planVersion: 1, branch: null, stories, fixStories: [] };
-    expect(epicProgress(epic)).toMatchObject({ done: 6, skipped: 1, total: 6 });
-  });
-
   it('counts a skipped story with the state merged one time', () => {
     const epic: EpicDto = {
       plan: null,
@@ -111,11 +101,7 @@ describe('epicMark', () => {
   });
 });
 
-describe('storyLabel and epicChip', () => {
-  it('shows the story key', () => {
-    expect(storyLabel({ storyKey: 'recent-projects' })).toBe('recent-projects');
-  });
-
+describe('epicChip', () => {
   it('shows the progress, and the need-you part only when N > 0', () => {
     expect(epicChip({ done: 3, total: 3, needYou: 0 })).toEqual({ text: 'epic · 3/3 done', needYou: null });
     expect(epicChip({ done: 1, total: 4, needYou: 2 })).toEqual({ text: 'epic · 1/4 done', needYou: '2 need you' });

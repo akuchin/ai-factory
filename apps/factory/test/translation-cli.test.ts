@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { textHash } from '@ai-factory/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FACTORY_PROMPTS_DIR } from '../src/prompts/source';
 import { ClaudeCliTranslator } from '../src/translation/cli/claude';
 import { CopilotCliTranslator } from '../src/translation/cli/copilot';
 import { OpenCodeTranslator } from '../src/translation/cli/opencode';
@@ -13,6 +14,7 @@ import { cliConfig, fakeDocker } from './helpers/translation-cli';
 const ORIGINAL_PATH = process.env.PATH;
 afterEach(() => {
   process.env.PATH = ORIGINAL_PATH;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -49,8 +51,8 @@ describe('CLI translators', () => {
     const r = await t.translateBlocks('ru', items);
     expect(r).toEqual([{ hash: 'h1', text: 'Раннер стартует.' }]);
     const args = d.calls()[0] ?? [];
-    expect(args.slice(0, 4)).toEqual(['run', '--rm', '-i', '--init']);
-    expect(args).toContain('--pull=missing');
+    expect(args[0]).toBe('run');
+    expect(args).toEqual(expect.arrayContaining(['--rm', '-i', '--init', '--pull=missing']));
     expect(args.some((a) => a.startsWith('factory-translate-'))).toBe(true);
     expect(args[args.indexOf('--env') + 1]).toBe('CLAUDE_CODE_OAUTH_TOKEN');
     expect(args).toContain('agent-base:1');
@@ -99,9 +101,10 @@ describe('CLI translators', () => {
     const d = fakeDocker({ stdout: claudeOut('[]') });
     await claude().translateBlocks('ru', items);
     const stdin = d.stdin();
-    expect(stdin).toContain('Translate the technical text fully');
+    const prompt = readFileSync(join(FACTORY_PROMPTS_DIR, 'translate.md'), 'utf8').trim();
+    expect(stdin.startsWith(prompt)).toBe(true);
     expect(stdin).toContain('Target language: ru');
-    expect(stdin).toContain('Glossary (keep in English): pull request, runner');
+    expect(stdin).toContain('pull request, runner');
     expect(stdin).toContain(JSON.stringify(items));
   });
 
@@ -185,16 +188,25 @@ describe('CLI translators', () => {
     expect((err as Error).message).not.toContain(TOKEN);
   });
 
-  it('stops the container after the time limit', async () => {
-    const d = fakeDocker({ stdout: claudeOut('[]'), sleep: 5 });
+  it('stops the docker process and removes its container at the time limit', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const d = fakeDocker({ hang: true });
     const t = claude(undefined, (c) => {
-      c.translation.maxSeconds = 1;
+      c.translation.maxSeconds = 300;
     });
-    await expect(t.translateBlocks('ru', items)).rejects.toThrow(/more than 1 seconds/);
+    const error = t.translateBlocks('ru', items).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    await vi.waitFor(() => expect(existsSync(join(d.dir, 'ready'))).toBe(true), { timeout: 10_000 });
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(String(await error)).toMatch(/300 seconds/);
+    const args = d.calls()[0] ?? [];
+    const name = args[args.indexOf('--name') + 1];
     const rm = join(d.dir, 'rm.txt');
-    await vi.waitFor(() => expect(existsSync(rm)).toBe(true));
-    expect(readFileSync(rm, 'utf8')).toMatch(/^rm -f factory-translate-/);
-  });
+    await vi.waitFor(() => expect(existsSync(rm)).toBe(true), { timeout: 10_000 });
+    expect(readFileSync(rm, 'utf8').trim()).toBe(`rm -f ${name}`);
+  }, 15_000);
 
   it('saves the 2 translations that the answer has, and not the third', async () => {
     const [a, b, c] = ['First one.', 'Second one.', 'Third one.'];

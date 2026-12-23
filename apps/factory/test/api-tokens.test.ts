@@ -220,11 +220,10 @@ describe('API tokens over HTTP', () => {
     expect(listed.tokens[0]?.expired).toBe(true);
   });
 
-  it('AT9: writes last_used_at one time in one minute', async () => {
+  it('marks the token as used at a request', async () => {
     const session = await sessionOf('u4', ['a-view']);
     const { token } = (await make(session)).json() as { token: string };
     const before = memory.touches;
-    await withToken(token, 'GET', '/api/tasks/live');
     await withToken(token, 'GET', '/api/tasks/live');
     expect(memory.touches).toBe(before + 1);
   });
@@ -327,30 +326,35 @@ describe('API tokens over HTTP', () => {
   it('AT12e: refuses no expiry when neverExpires is false', async () => {
     const settings = holder.current().apiTokens;
     settings.neverExpires = false;
-    const owner = await sessionOf('u8e', ['a-view']);
-    const normal = (await make(owner)).json() as { id: string };
-    const call = (url: string, payload: object) => withSession(owner, 'POST', url, payload);
-    const created = await call('/api/tokens', { name: 'x', days: null, repos: ['org/a'] });
-    expect(created.statusCode).toBe(400);
-    expect(created.json().error).toMatch(/no expiry/);
-    const regenerated = await call(`/api/tokens/${normal.id}/regenerate`, { days: null, repos: ['org/a'] });
-    expect(regenerated.statusCode).toBe(400);
-    settings.neverExpires = true;
+    try {
+      const owner = await sessionOf('u8e', ['a-view']);
+      const normal = (await make(owner)).json() as { id: string };
+      const call = (url: string, payload: object) => withSession(owner, 'POST', url, payload);
+      const created = await call('/api/tokens', { name: 'x', days: null, repos: ['org/a'] });
+      expect(created.statusCode).toBe(400);
+      expect(created.json().error).toMatch(/no expiry/);
+      const regenerated = await call(`/api/tokens/${normal.id}/regenerate`, { days: null, repos: ['org/a'] });
+      expect(regenerated.statusCode).toBe(400);
+    } finally {
+      settings.neverExpires = true;
+    }
   });
 
   it('AT13: deletes by the owner and by an admin, not by another user', async () => {
     const owner = await sessionOf('u10', ['a-view']);
     const other = await sessionOf('u11', ['a-view']);
     const admin = await sessionOf('u12', ['factory-admins']);
-    const ids = [] as string[];
-    for (let i = 0; i < 3; i++) ids.push(((await make(owner)).json() as { id: string }).id);
+    const made: { id: string; token: string }[] = [];
+    for (let i = 0; i < 2; i++) made.push((await make(owner)).json() as { id: string; token: string });
+    const ids = made.map((t) => t.id);
+    const statusOf = async (i: number) => (await withToken(made[i]!.token, 'GET', '/api/tasks/live')).statusCode;
     expect((await withSession(other, 'DELETE', `/api/tokens/${ids[0]}`)).statusCode).toBe(404);
+    expect(await statusOf(0)).toBe(200);
     expect((await withSession(owner, 'DELETE', `/api/tokens/${ids[0]}`)).statusCode).toBe(204);
+    expect(await statusOf(0)).toBe(401);
     expect((await withSession(admin, 'DELETE', `/api/tokens/${ids[1]}`)).statusCode).toBe(204);
     expect((await withSession(admin, 'DELETE', `/api/tokens/${ids[1]}`)).statusCode).toBe(404);
-    const { token } = (await make(owner)).json() as { token: string; id: string };
-    memory.rows = memory.rows.filter((r) => r.prefix !== token.slice(0, 12));
-    expect((await withToken(token, 'GET', '/api/tasks/live')).statusCode).toBe(401);
+    expect(await statusOf(1)).toBe(401);
   });
 
   it('refuses a repeated query value with 400 (R11, R12)', async () => {

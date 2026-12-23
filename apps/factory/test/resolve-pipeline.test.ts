@@ -50,14 +50,25 @@ describe('resolvePipeline', () => {
     expect(resolvePipeline({ ...p, commitSpec: false }).commitSpec).toBe(false);
   });
 
-  it('keeps a saved planApproval value', () => {
+  it('keeps the saved values of the epic settings', () => {
     const p = full();
-    expect(resolvePipeline({ ...p, epic: { ...p.epic!, planApproval: 'auto' } }).epic.planApproval).toBe('auto');
+    const epic = { ...p.epic!, planApproval: 'auto' as const, commitStorySpecs: false };
+    expect(resolvePipeline({ ...p, epic }).epic).toMatchObject({ planApproval: 'auto', commitStorySpecs: false });
   });
 
-  it('keeps a saved commitStorySpecs value', () => {
+  it('gives the full history when it is absent and keeps "shallow"', () => {
     const p = full();
-    expect(resolvePipeline({ ...p, epic: { ...p.epic!, commitStorySpecs: false } }).epic.commitStorySpecs).toBe(false);
+    expect(resolvePipeline({ ...p, history: undefined }).history).toBe('full');
+    expect(resolvePipeline({ ...p, history: 'shallow' }).history).toBe('shallow');
+  });
+
+  it('sets no baseline check when it is absent', () => {
+    expect(resolvePipeline({ ...full(), baselineCheck: undefined }).baselineCheck).toBe(false);
+  });
+
+  it('sets the CI checks to off when they are absent', () => {
+    const p = { ...full(), prChecks: undefined, maxCiRounds: undefined, prChecksIgnore: undefined };
+    expect(resolvePipeline(p)).toMatchObject({ prChecks: 'off', maxCiRounds: 0, prChecksIgnore: [] });
   });
 
   it('sets the missing limits', () => {

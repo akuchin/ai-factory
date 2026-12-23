@@ -24,9 +24,11 @@ const descriptionsOf = (schema: unknown): string[] => {
   return found;
 };
 
-describe('tool descriptions', () => {
-  it('are short and read only', async () => {
-    const { tools } = await (await connect(fake.url)).listTools();
+describe('the tools', () => {
+  const toolList = async () => (await (await connect(fake.url)).listTools()).tools;
+
+  it('are only the known tools, and each of them only reads', async () => {
+    const tools = await toolList();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'factory_repo_checks',
       'factory_run_log',
@@ -35,13 +37,14 @@ describe('tool descriptions', () => {
       'factory_task_failure',
       'factory_tasks',
     ]);
-    let size = 0;
-    for (const t of tools) {
-      size += (t.description ?? '').length + descriptionsOf(t.inputSchema).join('').length;
-      expect(t.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
-      expect(t.inputSchema).toBeDefined();
-      expect(t.outputSchema).toBeDefined();
-    }
+    for (const t of tools) expect(t.annotations, t.name).toMatchObject({ readOnlyHint: true, openWorldHint: false });
+  });
+
+  it('have short descriptions, because each session of an agent pays for them', async () => {
+    const size = (await toolList())
+      .map((t) => (t.description ?? '').length + descriptionsOf(t.inputSchema).join('').length)
+      .reduce((a, b) => a + b, 0);
+    expect(size).toBeGreaterThan(0);
     expect(size).toBeLessThanOrEqual(6000);
   });
 });

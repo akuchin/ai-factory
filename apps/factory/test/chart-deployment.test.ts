@@ -8,8 +8,11 @@ describe('factory chart deployment', () => {
     'utf8',
   );
 
-  it('has no checksum annotation and sets the read-only mode (R18)', () => {
-    expect(text).not.toContain('checksum/config');
-    expect(text).toMatch(/name: FACTORY_CONFIG_READONLY\n\s+value: "true"/);
+  it('starts the factory with the settings read only', () => {
+    expect(text).toMatch(/\bname:\s*["']?FACTORY_CONFIG_READONLY["']?\s+value:\s*["']true["']/);
+  });
+
+  it('does not restart the factory for a change of the settings, because the factory reads the file again', () => {
+    expect(text).not.toMatch(/checksum\//);
   });
 });

@@ -15,7 +15,7 @@ export function cliConfig(agent: Config['agent']): CliConfig {
     agent,
     claude: {
       'claude-code': {
-        models: { light: 'haiku', standard: 'sonnet', heavy: 'opus' },
+        models: { light: 'haiku' },
         credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'],
         image: 'agent-base:1',
       },
@@ -27,14 +27,14 @@ export function cliConfig(agent: Config['agent']): CliConfig {
     },
     copilot: {
       'copilot-cli': {
-        models: { light: 'gpt-light', standard: 'gpt-std', heavy: 'gpt-heavy' },
+        models: { light: 'gpt-light' },
         credentialEnv: ['COPILOT_TOKEN_A', 'COPILOT_TOKEN_B'],
         image: 'agent-base:1',
       },
     },
     opencode: {
       opencode: {
-        models: { light: 'p/light', standard: 'p/std', heavy: 'p/heavy' },
+        models: { light: 'p/light' },
         credentialEnv: ['OC_KEY_A', 'OC_KEY_B', 'OC_KEY_C'],
         image: 'agent-base:1',
       },
@@ -50,7 +50,7 @@ export interface FakeDocker {
   env(): string;
 }
 
-export function fakeDocker(opts: { stdout?: string; exit?: number; stderr?: string; sleep?: number }): FakeDocker {
+export function fakeDocker(opts: { stdout?: string; exit?: number; stderr?: string; hang?: boolean }): FakeDocker {
   const dir = mkdtempSync(join(tmpdir(), 'fake-docker-'));
   writeFileSync(join(dir, 'stdout.txt'), opts.stdout ?? '');
   const script = `#!/bin/sh
@@ -59,7 +59,7 @@ echo "$1" >> "${dir}/calls.txt"
 if [ "$1" = "rm" ]; then echo "$@" >> "${dir}/rm.txt"; exit 0; fi
 env > "${dir}/env.txt"
 cat > "${dir}/stdin.txt"
-${opts.sleep ? `sleep ${opts.sleep}` : ''}
+${opts.hang ? `touch "${dir}/ready"\nexec sleep 60` : ''}
 cat "${dir}/stdout.txt"
 ${opts.stderr ? `echo "${opts.stderr}" >&2` : ''}
 exit ${opts.exit ?? 0}

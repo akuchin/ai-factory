@@ -1,9 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EnvironmentCheckReport } from '@ai-factory/shared';
 import { Redactor } from '../src/events/log';
 import { runEnvironmentCheck } from '../src/temporal/environment-check';
 import type { Deps } from '../src/temporal/deps';
+import { SimulatedAgent } from '../src/agent/simulated';
+import { SimulatedRunner } from '../src/runner/simulated';
+import { defaultResponder } from '../src/runner/simulated-responder';
 import { activityEnv } from './helpers/activities-env';
 
 const PIPELINE = 'version: 1\ncheck:\n  run: .ai-factory/check.sh\nprepare:\n  run: .ai-factory/prepare.sh\n';
@@ -11,16 +14,38 @@ const PIPELINE = 'version: 1\ncheck:\n  run: .ai-factory/check.sh\nprepare:\n  r
 interface Options {
   files?: Record<string, string>;
   secret?: string;
-  bootstrapFiles?: Record<string, string>;
+  grantedSecret?: string;
 }
+
+const withGrantedSecret = (config: Deps['config'], variable: string): Deps['config'] => ({
+  ...config,
+  secrets: { 'deploy-key': { env: variable } },
+  environments: {
+    tools: {
+      image: 'i',
+      volumes: [],
+      files: [],
+      env: { DEPLOY_KEY: { secret: 'deploy-key' } },
+      docker: false,
+      tools: {},
+    },
+  },
+  repositories: config.repositories.map((r) => ({ ...r, environment: 'tools' })),
+});
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   while (cleanups.length) cleanups.pop()?.();
+  vi.unstubAllEnvs();
 });
 
 async function setup(o: Options = {}) {
-  const env = await activityEnv();
+  const prepareEnvs: Record<string, string>[] = [];
+  const runner = new SimulatedRunner('test-sim', 'local', 2, (cmd, ws) => {
+    if (cmd.join(' ').includes('prepare-run.sh')) prepareEnvs.push(ws.env);
+    return defaultResponder(cmd, ws);
+  });
+  const env = await activityEnv({ runner });
   cleanups.push(env.cleanup);
   const files = o.files ?? {
     '.ai-factory/pipeline.yaml': PIPELINE,
@@ -46,19 +71,19 @@ async function setup(o: Options = {}) {
     },
   };
   const deps = {
-    config: env.config,
+    config: o.grantedSecret ? withGrantedSecret(env.config, o.grantedSecret) : env.config,
     store,
     codeHost: {
       defaultBranchReader: reader(files),
-      branchReader: reader({ ...files, ...o.bootstrapFiles }),
+      branchReader: reader(files),
     },
     mirror: env.mirror,
     pool: env.pool,
-    agents: (env as unknown as { agents?: Deps['agents'] }).agents ?? {},
+    agents: {
+      simulated: Object.assign(new SimulatedAgent(0), { usesWorkspaceInputs: o.grantedSecret !== undefined }),
+    },
     redactor: new Redactor([]),
   } as unknown as Deps;
-  const { SimulatedAgent } = await import('../src/agent/simulated');
-  deps.agents = { simulated: new SimulatedAgent(0) };
   if (o.secret) deps.redactor.add([o.secret]);
   const run = (branch: 'default' | 'bootstrap' = 'default') =>
     runEnvironmentCheck(
@@ -69,7 +94,7 @@ async function setup(o: Options = {}) {
         heartbeat: () => undefined,
       },
     );
-  return { run, baselines, env, deps };
+  return { run, baselines, env, deps, prepareEnvs };
 }
 
 const withScripts = (prepare: string, check: string) => ({
@@ -142,8 +167,15 @@ describe('environment check', () => {
     expect(text).toContain('***');
   });
 
-  it('gives the bootstrap branch no project secrets and writes no baseline row', async () => {
-    const t = await setup();
+  it('gives the project secrets to the default branch only, and writes no baseline row for bootstrap', async () => {
+    vi.stubEnv('DEPLOY_KEY_SOURCE', 'deploy-key-value');
+    const t = await setup({
+      grantedSecret: 'DEPLOY_KEY_SOURCE',
+      files: {
+        ...withScripts('make deps\n', 'make test\n'),
+        '.ai-factory/pipeline.yaml': `${PIPELINE}steps:\n  code: { secrets: [deploy-key] }\n`,
+      },
+    });
     execFileSync('git', [
       '--git-dir',
       t.env.origin,
@@ -151,9 +183,10 @@ describe('environment check', () => {
       'refs/heads/ai-factory/bootstrap',
       'refs/heads/main',
     ]);
-    const report = await t.run('bootstrap');
-    expect(report).toMatchObject({ branch: 'bootstrap', state: 'passed', secrets: false });
+    expect(await t.run('bootstrap')).toMatchObject({ branch: 'bootstrap', state: 'passed', secrets: false });
     expect(t.baselines).toHaveLength(0);
+    expect(await t.run('default')).toMatchObject({ branch: 'default', state: 'passed', secrets: true });
+    expect(t.prepareEnvs.map((vars) => vars.DEPLOY_KEY)).toEqual([undefined, 'deploy-key-value']);
   });
 
   it('gives state error when the run throws', async () => {

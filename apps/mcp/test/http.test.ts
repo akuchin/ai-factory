@@ -9,11 +9,13 @@ let server: Server;
 let base: string;
 
 const rpc = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'factory_tasks', arguments: {} } };
-const post = (headers: Record<string, string>, body: unknown = rpc) =>
+const padded = (size: number) =>
+  JSON.stringify({ ...rpc, params: { ...rpc.params, _meta: { padding: 'x'.repeat(size) } } });
+const post = (headers: Record<string, string>, body = JSON.stringify(rpc)) =>
   fetch(`${base}/mcp`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
-    body: JSON.stringify(body),
+    body,
   });
 
 beforeAll(async () => {
@@ -61,6 +63,20 @@ describe('HTTP transport', () => {
     expect(fake.requests).toHaveLength(0);
     expect((await post({ authorization: 'Bearer a', origin: 'https://mcp.example.com' })).status).toBe(200);
     expect((await post({ authorization: 'Bearer a' })).status).toBe(200);
+  });
+
+  it.each([
+    ['wrong JSON', '{"jsonrpc":'],
+    ['a body of more than 1 MB', padded(1_000_000)],
+  ])('refuses %s, with no factory call', async (_name, body) => {
+    fake.requests.length = 0;
+    const res = await post({ authorization: 'Bearer a' }, body);
+    expect(res.status).toBe(400);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('accepts a large body below 1 MB', async () => {
+    expect((await post({ authorization: 'Bearer a' }, padded(900_000))).status).toBe(200);
   });
 
   it('gives 405 for GET and DELETE /mcp, 200 for /health, 404 for other paths', async () => {

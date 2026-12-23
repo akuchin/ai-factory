@@ -1,80 +1,74 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Store } from '../src/db/store';
-import { DockerRunner } from '../src/runner/docker';
 import { RunnerPool } from '../src/runner/pool';
 import { AbortError } from '../src/util';
+import { type ScriptedDocker, scriptedDocker } from './helpers/fake-docker';
 
-const SLEEPING_DOCKER =
-  '#!/bin/sh\necho $$ > "$(dirname "$0")/pid"\necho "no answer from the host" >&2\nexec sleep 30\n';
-
-function setup(commandSeconds: number) {
-  const dir = mkdtempSync(join(tmpdir(), 'fake-docker-'));
-  writeFileSync(join(dir, 'docker'), SLEEPING_DOCKER);
-  chmodSync(join(dir, 'docker'), 0o755);
-  const runner = new DockerRunner(
-    'test',
-    'local',
-    1,
-    { ...process.env, PATH: `${dir}:${process.env.PATH}` },
-    'missing',
-    commandSeconds,
-  );
-  const alive = () => {
-    try {
-      process.kill(Number(readFileSync(join(dir, 'pid'), 'utf8')), 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  return { runner, alive };
-}
-
+const COMMAND_SECONDS = 300;
+const START_LIMIT_MS = 200_000;
 const ws = { id: 'abc123', runner: 'test', runId: 'run-1' };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const hangingDocker = () =>
+  scriptedDocker('echo "no answer from the host" >&2\ntouch "$d/ready"\nexec sleep 60', {
+    commandSeconds: COMMAND_SECONDS,
+  });
+const started = (docker: ScriptedDocker) =>
+  vi.waitFor(
+    () => {
+      expect(docker.exists('ready')).toBe(true);
+      expect(docker.alive()).toBe(true);
+    },
+    { timeout: 10_000 },
+  );
+const stopped = (docker: ScriptedDocker) => vi.waitFor(() => expect(docker.alive()).toBe(false), { timeout: 10_000 });
+const errorOf = (p: Promise<unknown>): Promise<unknown> =>
+  p.then(
+    () => null,
+    (e: unknown) => e,
+  );
 
 describe('DockerRunner time limit', () => {
-  it('R27: stops a short command at the limit and tells the command and the stderr', async () => {
-    const { runner, alive } = setup(1);
-    const started = Date.now();
-    await expect(runner.remove(ws)).rejects.toThrow(
-      'docker ps --all did not end in 1 s on runner test: no answer from the host',
-    );
-    expect(Date.now() - started).toBeLessThan(5000);
-    await sleep(200);
-    expect(alive()).toBe(false);
+  afterEach(() => vi.useRealTimers());
+
+  it('stops a short command at the limit and tells the command and the stderr', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const docker = hangingDocker();
+    const error = errorOf(docker.runner.remove(ws));
+    await started(docker);
+    await vi.advanceTimersByTimeAsync(COMMAND_SECONDS * 1000);
+    await stopped(docker);
+    expect(String(await error)).toMatch(/docker ps .*300 s.* test: no answer from the host/);
   });
 
-  it('R28: stops docker cp at an abort of the caller', async () => {
-    const { runner, alive } = setup(300);
+  it('stops docker cp at an abort of the caller', async () => {
+    const docker = hangingDocker();
     const controller = new AbortController();
-    const copy = runner.copyIn(ws, { 'a.txt': new Uint8Array([1]) }, { signal: controller.signal });
-    await sleep(300);
+    const error = errorOf(docker.runner.copyIn(ws, { 'a.txt': new Uint8Array([1]) }, { signal: controller.signal }));
+    await started(docker);
     controller.abort();
-    await expect(copy).rejects.toBeInstanceOf(AbortError);
-    await sleep(200);
-    expect(alive()).toBe(false);
+    await stopped(docker);
+    expect(await error).toBeInstanceOf(AbortError);
   });
 
-  it('R29: stops the health check when the pool gives up the wait', async () => {
-    const { runner, alive } = setup(300);
+  it('stops the health check when the pool gives up the wait', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const docker = hangingDocker();
     const provider = { state: async () => 'running', start: async () => undefined, stop: async () => undefined };
-    const pool = new RunnerPool([runner], { setRunnerBusy: async () => undefined } as unknown as Store, {
-      power: new Map([
-        [
-          'test',
-          { provider: provider as never, idleMinutes: 10, pollMs: 100, startTimeoutMs: 1000, stopTimeoutMs: 1000 },
-        ],
-      ]),
+    const power = {
+      provider: provider as never,
+      idleMinutes: 10,
+      pollMs: 100,
+      startTimeoutMs: START_LIMIT_MS,
+      stopTimeoutMs: 1000,
+    };
+    const pool = new RunnerPool([docker.runner], { setRunnerBusy: async () => undefined } as unknown as Store, {
+      power: new Map([['test', power]]),
     });
-    pool.initPower('test', 'stopped');
-    await expect(pool.acquire(new AbortController().signal, () => undefined)).rejects.toThrow(
-      /Cannot start the runner/,
-    );
-    await sleep(200);
-    expect(alive()).toBe(false);
+    const error = errorOf(pool.acquire(new AbortController().signal, () => undefined));
+    await started(docker);
+    await vi.advanceTimersByTimeAsync(START_LIMIT_MS);
+    await stopped(docker);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(String(await error)).toMatch(/Cannot start the runner test/);
   });
 });

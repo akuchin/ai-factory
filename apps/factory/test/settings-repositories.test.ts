@@ -201,7 +201,7 @@ describe('preview', () => {
     }
   });
 
-  it('T1: makes the list when it is missing', async () => {
+  it('leaves an empty list after the removal of all repositories', async () => {
     const { editor } = setup({ text: FILE });
     const edited = await editor.preview({ op: 'remove', items: ['org/one', 'org/two'] });
     expect(edited.text).toContain('repositories: []');
@@ -335,9 +335,15 @@ describe('label', () => {
     expect(r.statusCode).toBe(409);
     expect(r.json()).toEqual({ error: 'github.write is false: the factory does not change GitHub.' });
     expect(s.calls).toEqual([]);
-    const on = await appFor(setup());
-    const jira = await on.post('label', { item: { repo: 'org/j', jira: { site: 'x', project: 'P' } } });
+    const withJira = setup({
+      text: `${FILE}jira: { sites: { x: { url: https://x.atlassian.net, emailEnv: JIRA_EMAIL, tokenEnv: JIRA_TOKEN } } }\n`,
+    });
+    const on = await appFor(withJira);
+    const item = { repo: 'org/j', tokenEnv: 'ONE_TOKEN', authors: 'any', jira: { site: 'x', project: 'P' } };
+    const jira = await on.post('label', { item });
     expect(jira.statusCode).toBe(400);
+    expect(jira.json()).toEqual({ error: expect.stringContaining('no trigger label') });
+    expect(withJira.calls).toEqual([]);
   });
 });
 

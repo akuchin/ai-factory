@@ -29,6 +29,38 @@ describe('prBody with "with" repositories', () => {
   });
 });
 
+describe('findings and rounds in the PR', () => {
+  it('lists open findings only in a draft', () => {
+    const findings = [
+      { source: 'review', severity: 'blocking' as const, title: 'Bug', file: 'a.rs', line: 3 },
+      { source: 'qa', severity: 'minor' as const, title: 'Note' },
+    ];
+    expect(prBody({ ...base, findings, draft: true })).toContain('## Open findings\n\n- **blocking**, review: Bug');
+    const ready = prBody({ ...base, findings });
+    expect(ready).not.toContain('## Open findings');
+    expect(ready).toContain('**minor**, qa: Note');
+  });
+
+  it('keeps the first code summary and lists the fix rounds', () => {
+    const first = { round: 0, summary: 'Added X. Differences: Y.' };
+    const body = prBody({ ...base, codeSummaries: [first, { round: 1, summary: 'Fixed a flaky test.' }] });
+    expect(body).toContain('## Summary\n\nAdded X. Differences: Y.');
+    expect(body).toContain('## Fix rounds\n\n- Round 1: Fixed a flaky test.');
+    expect(prBody({ ...base, codeSummaries: [first] })).not.toContain('## Fix rounds');
+  });
+
+  it('shows the spec version and the task page for a story with no spec file', () => {
+    const spec = { version: 2, historyUrl: 'u#spec', by: 'auto' as const };
+    expect(prBody({ ...base, spec: { ...spec, path: null, url: null } })).toContain(
+      'Approved spec: version 2 (approved automatically). Text, history and comments: u#spec',
+    );
+    const url = 'https://github.com/o/r/blob/b/f.md';
+    expect(prBody({ ...base, spec: { ...spec, path: 'docs/specs/f.md', url } })).toContain(
+      `[\`docs/specs/f.md\`](${url}) (version 2`,
+    );
+  });
+});
+
 describe('evidence in the PR', () => {
   const run = (role: string, round: number, evidence: string | null, state = 'succeeded') => ({
     role,

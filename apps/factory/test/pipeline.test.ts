@@ -4,10 +4,6 @@ import { agentLayer, buildPipeline, PipelineError, slugify, specPathFor, tryBuil
 import { DEFAULTS } from './helpers/defaults';
 import { checkMermaid } from '../src/pipeline/mermaid';
 import { PromptService } from '../src/prompts/service';
-import type { PromptContext } from '../src/prompts/vars';
-
-const prompts = await PromptService.create();
-const buildPrompt = (c: PromptContext): string => prompts.render(c).text;
 
 const files: Record<string, string> = { '.ai-factory/check.sh': 'cargo test\n', '.ai-factory/prepare.sh': 'npm ci\n' };
 const opts = {
@@ -75,31 +71,19 @@ describe('protected folders and secret names in the pipeline file', () => {
 });
 
 describe('pipeline layers', () => {
-  it('history is full by default and a layer sets shallow', async () => {
-    expect((await buildPipeline('version: 1\n', opts)).history).toBe('full');
-    expect((await buildPipeline('version: 1\nhistory: shallow\n', opts)).history).toBe('shallow');
-    await expect(buildPipeline('version: 1\nhistory: some\n', opts)).rejects.toThrow();
-  });
-
-  it('withSelection is all by default and a layer sets spec', async () => {
-    expect((await buildPipeline('version: 1\n', opts)).withSelection).toBe('all');
-    expect((await buildPipeline('version: 1\nwithSelection: spec\n', opts)).withSelection).toBe('spec');
-    await expect(buildPipeline('version: 1\nwithSelection: some\n', opts)).rejects.toThrow();
-  });
-
-  it('commitSpec is true by default, a layer sets it, and a string is refused', async () => {
-    expect((await buildPipeline('version: 1\n', opts)).commitSpec).toBe(true);
-    expect((await buildPipeline('version: 1\ncommitSpec: false\n', opts)).commitSpec).toBe(false);
-    await expect(buildPipeline('version: 1\ncommitSpec: "no"\n', opts)).rejects.toThrow();
-  });
-
-  it('commitStorySpecs is false by default, a layer sets it, and a string is refused', async () => {
-    expect((await buildPipeline('version: 1\n', opts)).epic?.commitStorySpecs).toBe(false);
-    const on = await buildPipeline('version: 1\nepic:\n  commitStorySpecs: true\n', opts);
-    expect(on.epic?.commitStorySpecs).toBe(true);
-    await expect(buildPipeline('version: 1\nepic:\n  commitStorySpecs: "yes"\n', opts)).rejects.toThrow(
-      /commitStorySpecs/,
-    );
+  it.each([
+    { key: 'history', values: ['full', 'shallow'], bad: 'some' },
+    { key: 'withSelection', values: ['all', 'spec'], bad: 'some' },
+    { key: 'commitSpec', values: [true, false], bad: '"no"' },
+    { key: 'prConflict', values: ['button', 'auto'], bad: 'always' },
+    { key: 'epic.commitStorySpecs', values: [true, false], bad: '"yes"' },
+    { key: 'epic.planApproval', values: ['questions', 'auto'], bad: 'other' },
+  ])('a file sets $key to each of $values, and $bad is refused', async ({ key, values, bad }) => {
+    const path = key.split('.');
+    const file = (value: unknown) =>
+      `version: 1\n${path.map((k, i) => `${'  '.repeat(i)}${k}:`).join('\n')} ${String(value)}\n`;
+    for (const value of values) expect(await buildPipeline(file(value), opts)).toHaveProperty(path, value);
+    await expect(buildPipeline(file(bad), opts)).rejects.toThrow(path.at(-1));
   });
 
   it('takes each key from the last layer that sets it', async () => {
@@ -111,8 +95,8 @@ describe('pipeline layers', () => {
     });
     expect(p.specApproval).toBe('auto');
     expect(p.maxFixRounds).toBe(1);
-    expect(p.code).toMatchObject({ maxSeconds: 1200, maxCostUsd: 4, model: 'base' });
-    expect(p.spec.maxSeconds).toBe(1800);
+    expect(p.code).toMatchObject({ maxSeconds: 1200, maxCostUsd: 4 });
+    expect(p.spec).toEqual((await buildPipeline(null, opts)).spec);
   });
 
   it('gives a check of a layer the time limit of a lower layer', async () => {
@@ -164,8 +148,8 @@ describe('buildPipeline', () => {
   it('gives the default pipeline with no file', async () => {
     const p = await buildPipeline(null, opts);
     expect(p.source).toBe('default');
-    expect(p.specApproval).toBe('manual');
-    expect(p.questionTimeoutMinutes).toBe(180);
+    expect(p.specApproval).toBe(DEFAULTS.pipeline.specApproval);
+    expect(p.questionTimeoutMinutes).toBe(DEFAULTS.pipeline.questionTimeoutMinutes);
     expect(p.check).toBeNull();
     expect(p.prepare).toBeNull();
     expect(p.code.agent).toBe('simulated');
@@ -196,56 +180,35 @@ steps:
     expect(p.check).toEqual({ script: 'cargo test\n', source: '.ai-factory/check.sh', maxSeconds: 600 });
   });
 
-  it('gives the model level strong to the spec step and base to the other steps', async () => {
+  it('sets the model level of one step and keeps the level of the other steps', async () => {
     const p = await buildPipeline(null, opts);
-    expect([p.spec.model, p.code.model, ...p.checks.map((c) => c.model)]).toEqual(['strong', 'base', 'base', 'base']);
     const o = await buildPipeline(
       'version: 1\nsteps:\n  review:\n    model: x-strong\n  qa:\n    model: light\n',
       opts,
     );
     expect(o.checks.map((c) => c.model)).toEqual(['x-strong', 'light']);
-    expect(o.spec.model).toBe('strong');
+    expect([o.spec.model, o.code.model]).toEqual([p.spec.model, p.code.model]);
     await expect(buildPipeline('version: 1\nsteps:\n  code:\n    model: opus\n', opts)).rejects.toThrow(PipelineError);
   });
 
-  it('reads the prepare script with its default limit of 15 minutes', async () => {
-    const p = await buildPipeline('version: 1\nprepare:\n  run: .ai-factory/prepare.sh\n', opts);
-    expect(p.prepare).toEqual({ script: 'npm ci\n', source: '.ai-factory/prepare.sh', maxSeconds: 900 });
+  it('reads the prepare script and takes its time limit from the lower layer', async () => {
+    const p = await buildPipeline('version: 1\nprepare:\n  run: .ai-factory/prepare.sh\n', {
+      ...opts,
+      layers: [...opts.layers, { prepare: { maxMinutes: 7 } }],
+    });
+    expect(p.prepare).toEqual({ script: 'npm ci\n', source: '.ai-factory/prepare.sh', maxSeconds: 420 });
     const cmd = await buildPipeline('version: 1\nprepare:\n  run: uv sync --frozen\n  maxSeconds: 120\n', opts);
     expect(cmd.prepare).toMatchObject({ source: 'command', maxSeconds: 120 });
     expect(cmd.prepare?.script).toContain('uv sync --frozen');
     await expect(buildPipeline('version: 1\nprepare:\n  run: .ai-factory/none.sh\n', opts)).rejects.toThrow(
       /prepare script .* does not exist/,
     );
-    await expect(buildPipeline('version: 1\nprepare:\n  run: x\n  maxSeconds: 7200\n', opts)).rejects.toThrow(
-      PipelineError,
-    );
-  });
-
-  it('tells the agent that the factory prepared the workspace', () => {
-    const c = {
-      role: 'code' as const,
-      branch: 'factory/1',
-      defaultBranch: 'main',
-      round: 0,
-      inputs: ['issue.md', 'spec.md'],
-      specBase: null,
-    };
-    expect(buildPrompt({ ...c, inputs: [...c.inputs, 'prepare.sh'] })).toContain('/work/in/prepare.sh');
-    expect(buildPrompt(c)).not.toContain('prepare.sh');
   });
 
   it('makes a script from a shell command', async () => {
     const p = await buildPipeline('version: 1\ncheck:\n  run: cargo test --workspace\n', opts);
     expect(p.check?.source).toBe('command');
     expect(p.check?.script).toContain('cargo test --workspace');
-  });
-
-  it('reads epic.planApproval, with the default from factory.defaults.yaml', async () => {
-    expect((await buildPipeline('version: 1\n', opts)).epic?.planApproval).toBe('questions');
-    const auto = await buildPipeline('version: 1\nepic:\n  planApproval: auto\n', opts);
-    expect(auto.epic?.planApproval).toBe('auto');
-    await expect(buildPipeline('version: 1\nepic:\n  planApproval: other\n', opts)).rejects.toThrow(/planApproval/);
   });
 
   it('reads the "questions" mode and its timeout', async () => {
@@ -259,8 +222,6 @@ steps:
   });
 
   it('reads the limits of the PR rounds', async () => {
-    const base = await buildPipeline(null, opts);
-    expect([base.maxPrRounds, base.prClosedDays]).toEqual([3, 14]);
     const p = await buildPipeline('version: 1\nmaxPrRounds: 1\nprClosedDays: 30\n', opts);
     expect([p.maxPrRounds, p.prClosedDays]).toEqual([1, 30]);
     await expect(buildPipeline('version: 1\nprClosedDays: 0\n', opts)).rejects.toThrow(PipelineError);
@@ -268,7 +229,6 @@ steps:
   });
 
   it('reads the limit of the conflict rounds', async () => {
-    expect((await buildPipeline(null, opts)).maxConflictRounds).toBe(2);
     expect((await buildPipeline('version: 1\nmaxConflictRounds: 4\n', opts)).maxConflictRounds).toBe(4);
     await expect(buildPipeline('version: 1\nmaxConflictRounds: 6\n', opts)).rejects.toThrow(PipelineError);
     await expect(buildPipeline('version: 1\nmaxConflictRounds: -1\n', opts)).rejects.toThrow(PipelineError);
@@ -278,34 +238,23 @@ steps:
     );
   });
 
-  it('R1/R3: reads prConflict with the default "button", and it is not a limit', async () => {
-    expect((await buildPipeline(null, opts)).prConflict).toBe('button');
-    expect((await buildPipeline('version: 1\nprConflict: auto\n', opts)).prConflict).toBe('auto');
-    await expect(buildPipeline('version: 1\nprConflict: always\n', opts)).rejects.toThrow(PipelineError);
-    expect(DEFAULTS.pipelineLimits).not.toHaveProperty('prConflict');
-  });
-
-  it('gives a light triage step, reads its settings, and gives it no secrets', async () => {
-    const base = await buildPipeline(null, opts);
-    expect(base.triage).toMatchObject({ role: 'triage', model: 'light', maxSeconds: 600, maxCostUsd: 0.5 });
-    const p = await buildPipeline('version: 1\nsteps:\n  triage:\n    model: base\n    maxMinutes: 5\n', opts);
-    expect(p.triage).toMatchObject({ model: 'base', maxSeconds: 300 });
+  it('reads the settings of the triage step and gives it no secrets', async () => {
+    const p = await buildPipeline('version: 1\nsteps:\n  triage:\n    model: x-strong\n    maxMinutes: 5\n', opts);
+    expect(p.triage).toMatchObject({ role: 'triage', model: 'x-strong', maxSeconds: 300 });
     await expect(buildPipeline('version: 1\nsteps:\n  triage:\n    secrets: [akamai-edgerc]\n', opts)).rejects.toThrow(
       /triage gets no secrets/,
     );
   });
 
-  it('refuses a file that is not correct', async () => {
-    await expect(buildPipeline('version: 2\n', opts)).rejects.toThrow(PipelineError);
-    await expect(buildPipeline('version: 1\nunknown: 1\n', opts)).rejects.toThrow(/unknown/);
-    await expect(buildPipeline('version: 1\nsteps:\n  code:\n    agent: nope\n', opts)).rejects.toThrow(/agent "nope"/);
-    await expect(buildPipeline('version: 1\ncheck:\n  run: .ai-factory/missing.sh\n', opts)).rejects.toThrow(
-      /does not exist/,
-    );
-    await expect(buildPipeline('version: 1\nspecPath: .ai-factory/specs/x.md\n', opts)).rejects.toThrow(
-      /must not change/,
-    );
-    await expect(buildPipeline('version: [\n', opts)).rejects.toThrow(/YAML/);
+  it.each([
+    { file: 'version: 2\n', error: /version/ },
+    { file: 'version: 1\nunknown: 1\n', error: /unknown/ },
+    { file: 'version: 1\nsteps:\n  code:\n    agent: nope\n', error: /agent "nope"/ },
+    { file: 'version: 1\ncheck:\n  run: .ai-factory/missing.sh\n', error: /does not exist/ },
+  ])('refuses a file with the error $error', async ({ file, error }) => {
+    const run = buildPipeline(file, opts);
+    await expect(run).rejects.toThrow(PipelineError);
+    await expect(run).rejects.toThrow(error);
   });
 
   it('gives a step only the secrets that the environment grants, and none to the spec step', async () => {
@@ -325,21 +274,6 @@ steps:
     await expect(
       buildPipeline('version: 1\nsteps:\n  code:\n    secrets: [api-token, api-token]\n', opts),
     ).rejects.toThrow(/two times/);
-  });
-
-  it('tells the agent the paths of the secrets, not the values', () => {
-    const c = {
-      role: 'code' as const,
-      branch: 'factory/1',
-      defaultBranch: 'main',
-      round: 0,
-      inputs: ['issue.md', 'spec.md'],
-      specBase: null,
-    };
-    expect(buildPrompt({ ...c, secrets: ['/home/agent/.edgerc', '$API_TOKEN'] })).toContain(
-      'Project secrets: /home/agent/.edgerc, $API_TOKEN.',
-    );
-    expect(buildPrompt(c)).not.toContain('Project secrets');
   });
 });
 
@@ -400,40 +334,10 @@ describe('checkMermaid', () => {
   });
 });
 
-describe('buildPrompt', () => {
-  const base = {
-    branch: 'factory/1',
-    defaultBranch: 'main',
-    round: 0,
-    inputs: ['issue.md', 'spec.md', 'check.sh'],
-    specBase: null,
-  };
-
-  it('keeps the contract when the project replaces the role text', () => {
-    const p = buildPrompt({
-      ...base,
-      role: 'code',
-      instructions: 'Project role text.',
-      extraInstructions: 'Use clippy.',
-    });
-    expect(p).toContain('Project role text.');
-    expect(p).not.toContain('Your role: developer.');
-    expect(p).toContain('/work/out/result.json');
-    expect(p).toContain('run: /work/in/check.sh');
-    expect(p.trim().endsWith('Use clippy.')).toBe(true);
-  });
-
-  it('asks the spec agent for replies and a Mermaid check', () => {
-    const p = buildPrompt({
-      ...base,
-      role: 'spec',
-      inputs: ['issue.md', 'comments.json', 'spec-base.txt'],
-      specBase: { old: 'a'.repeat(40), current: 'b'.repeat(40) },
-    });
-    expect(p).toContain('/work/out/replies.json');
-    expect(p).toContain('mermaid-check /work/out/spec.md');
-    expect(p).toContain('git diff aaaaaaaaaaaa origin/main');
-  });
+it.each(['spec', 'plan'] as const)('the %s prompt names the command that checks the diagrams', async (role) => {
+  const prompts = await PromptService.create();
+  const input = { role, branch: 'factory/1', defaultBranch: 'main', round: 0, inputs: ['issue.md'], specBase: null };
+  expect(prompts.render(input).text).toContain('mermaid-check /work/out/');
 });
 
 describe('mcp of a step', () => {

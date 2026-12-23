@@ -1,5 +1,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FactoryClient } from '../src/client';
+import { readRunEvents } from '../src/log';
 import { call, connect, detail, eventStream, run, startFake, task, type Fake, type Loose } from './fake';
 
 let fake: Fake;
@@ -71,10 +73,13 @@ describe('run log', () => {
     expect(logOf(t).lines).toEqual(['[info] line 6 needle']);
   });
 
-  it('stops after 1 second for a run that does not finish', async () => {
-    const start = Date.now();
+  it('stops waiting when an open stream sends nothing', { timeout: 2000 }, async () => {
+    const read = await readRunEvents(new FactoryClient(fake.url, null), 'live-run', 20);
+    expect(read).toMatchObject({ finished: false, events: [{ type: 'log', text: 'working' }] });
+  });
+
+  it('gives the newest run by default and tells that it continues', async () => {
     const r = await call(client, 'factory_task', { ref: '1', log: {} });
-    expect(Date.now() - start).toBeLessThan(5000);
     expect(logOf(r)).toMatchObject({ runId: 'live-run', finished: false, lines: ['[info] working'] });
     expect(r.text).toContain('The run continues');
   });

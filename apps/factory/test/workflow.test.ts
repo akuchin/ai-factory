@@ -1,8 +1,9 @@
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
 import { installTestRuntime } from './helpers/temporal-runtime';
+import { workflowBundle } from './helpers/workflow-bundle';
+import { signalsHandled, workflowIdle } from './helpers/workflow-idle';
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { type Finding, LEGACY_PIPELINE, type Pipeline, type TaskState } from '@ai-factory/shared';
@@ -64,6 +65,17 @@ interface Driver {
   signal: (s: Signal) => Promise<void>;
   waitState: (s: TaskState, n?: number) => Promise<void>;
   accepts: () => number;
+  syncCount: () => number;
+  delivered: () => Promise<void>;
+  idle: () => Promise<void>;
+}
+
+function gate() {
+  let open: () => void = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open, opened };
 }
 
 async function runWorkflow(
@@ -92,7 +104,7 @@ async function runWorkflow(
     baseline?: (call: number, force: boolean) => Partial<BaselineCheckResult>;
   } = {},
 ) {
-  const states: { state: TaskState; step: string | null; round: number }[] = [];
+  const states: { state: TaskState; step: string | null; round: number; atMs: number }[] = [];
   const calls: AnyStepInput[] = [];
   const counts: Record<string, number> = {};
   const commits: number[] = [];
@@ -101,10 +113,12 @@ async function runWorkflow(
   const users: unknown[] = [];
   const repoLists: unknown[] = [];
   const gitLimits: { startToCloseMs: number | undefined; heartbeatMs: number | undefined }[] = [];
+  const otherLimits: number[] = [];
   const recordLimits = () => {
     const { info } = Context.current();
     gitLimits.push({ startToCloseMs: info.startToCloseTimeoutMs, heartbeatMs: info.heartbeatTimeoutMs });
   };
+  const signalSent = gate();
   let accepts = 0;
   const decisions: { action: string; instruction: string | null; specChanges: number }[] = [];
   const taskQueue = `test-${Math.random().toString(36).slice(2)}`;
@@ -149,15 +163,17 @@ async function runWorkflow(
     taskQueue,
     maxHeartbeatThrottleInterval: '100ms',
     defaultHeartbeatThrottleInterval: '100ms',
-    workflowsPath: fileURLToPath(new URL('../src/temporal/workflows.ts', import.meta.url)),
+    workflowBundle: await workflowBundle(),
     activities: {
       async recordState(s: { state: TaskState; step: string | null; round: number; note?: string; error?: string }) {
-        states.push({ state: s.state, step: s.step, round: s.round });
+        const { info } = Context.current();
+        otherLimits.push(info.startToCloseTimeoutMs);
+        states.push({ state: s.state, step: s.step, round: s.round, atMs: info.scheduledTimestampMs });
         if (s.state === 'failed' && s.error) opts.onFailed?.(s.error);
         if (s.note) notes.push(s.note);
         if (slowPending && s.state === opts.slowState) {
           slowPending = false;
-          await new Promise((r) => setTimeout(r, 500));
+          await signalSent.opened;
         }
       },
       async openPullRequest(i: { draft: boolean; prRound?: number; overwrite?: boolean }) {
@@ -309,21 +325,27 @@ async function runWorkflow(
       workflowId,
       args: [{ taskId: 1, ...(opts.story ? { story: true } : {}) }],
     });
+    const send = async (s: Signal): Promise<void> => {
+      if (s === 'stop') return handle.signal(stopSignal);
+      if (s === 'retry') return handle.signal(retrySignal);
+      if (s === 'cancel') return handle.signal(cancelSignal);
+      if (s === 'requestChanges') return handle.signal(requestChangesSignal);
+      if (s === 'fixChecks') return handle.signal(fixChecksSignal);
+      if ('approve' in s) return handle.signal(approveSpecSignal, { version: s.approve, user: s.user, repos: s.repos });
+      if ('pr' in s) return handle.signal(prEventSignal, s.pr);
+      if ('conflict' in s) return handle.signal(resolveConflictSignal, { source: s.conflict });
+      return handle.signal(resolveProblemSignal, { action: s.resolve, instruction: s.instruction ?? null });
+    };
     if (drive) {
       await drive({
         signal: async (s) => {
-          if (s === 'stop') return handle.signal(stopSignal);
-          if (s === 'retry') return handle.signal(retrySignal);
-          if (s === 'cancel') return handle.signal(cancelSignal);
-          if (s === 'requestChanges') return handle.signal(requestChangesSignal);
-          if (s === 'fixChecks') return handle.signal(fixChecksSignal);
-          if ('approve' in s)
-            return handle.signal(approveSpecSignal, { version: s.approve, user: s.user, repos: s.repos });
-          if ('pr' in s) return handle.signal(prEventSignal, s.pr);
-          if ('conflict' in s) return handle.signal(resolveConflictSignal, { source: s.conflict });
-          return handle.signal(resolveProblemSignal, { action: s.resolve, instruction: s.instruction ?? null });
+          await send(s);
+          signalSent.open();
         },
+        delivered: () => signalsHandled(handle),
+        idle: () => workflowIdle(handle),
         accepts: () => accepts,
+        syncCount: () => syncs.length,
         waitState: async (s, n = 1) => {
           const seen = () => states.filter((x) => x.state === s).length >= n;
           for (let i = 0; i < 1200 && !seen(); i++) await new Promise((r) => setTimeout(r, 25));
@@ -338,6 +360,7 @@ async function runWorkflow(
         if (last === 'pr_ready') {
           autoMerged = true;
           await handle.signal(prEventSignal, { kind: 'merged' });
+          signalSent.open();
           break;
         }
         if (last === 'cancelled' || last === 'merged' || last === 'pr_closed') break;
@@ -360,6 +383,8 @@ async function runWorkflow(
     users,
     repoLists,
     gitLimits,
+    otherLimits,
+    stateTimes: states.map(({ state, atMs }) => ({ state, atMs })),
     accepts,
     prCalls,
     prRounds,
@@ -402,11 +427,9 @@ describe('taskWorkflow', () => {
       expect(r.counts.review).toBeUndefined();
       expect(r.baselineCalls).toEqual([false]);
       expect(r.result.rounds).toBe(0);
-      expect(error.startsWith('The check fails on the base branch before any change of the agent.')).toBe(true);
       expect(error).toContain('main (bbbbbbb)');
       expect(error).toContain('The check failed with exit code 2');
       expect(error).toContain('make: *** [test] Error 2');
-      expect(error).toContain('"Retry" runs the check on the base branch again.');
       expect(r.states).toContain('failed');
     });
 
@@ -439,10 +462,10 @@ describe('taskWorkflow', () => {
       expect(r.counts.code).toBe(1);
     });
 
-    it('runs once and starts the code run on a pass or a skip', async () => {
+    it.each(['passed', 'skipped'] as const)('runs once and starts the code run on the result %s', async (result) => {
       const r = await runWorkflow({}, undefined, {
         pipeline: { baselineCheck: true },
-        baseline: () => ({ result: 'skipped' }),
+        baseline: () => ({ result }),
       });
       expect(r.baselineCalls).toEqual([false]);
       expect(r.counts.code).toBe(1);
@@ -474,15 +497,31 @@ describe('taskWorkflow', () => {
         ? { step: 'code', outcome: 'succeeded', summary: 'ok', findings: [checkFinding], checkFailed: true }
         : ok('code');
 
-    it('reads the scripts before each code run and clears the checked tips when they changed', async () => {
-      const r = await runWorkflow({ code: codeFails }, undefined, {
-        roundRefresh: (n) => ({ ok: true, changed: n === 2 }),
-        sync: () => ({ result: 'up_to_date', note: 'none', check: null, repos: [], tips: {} }),
-      });
+    it('reads the scripts before each code run', async () => {
+      const r = await runWorkflow({ code: codeFails });
       expect(r.refreshCalls.map((c) => c.when)).toEqual(['round', 'round']);
       expect(r.counts.code).toBe(2);
       expect(r.refreshCalls[0]!.after).toBe(r.events.indexOf('spec') + 1);
-      expect(r.syncs.every((s) => Object.keys(s.checkedTips ?? {}).length === 0)).toBe(true);
+      expect(r.refreshCalls[1]!.after).toBe(r.events.lastIndexOf('code'));
+    });
+
+    it.each([
+      { scripts: 'changed', changed: true, next: {} },
+      { scripts: 'did not change', changed: false, next: { 'test/demo': 't'.repeat(40) } },
+    ])('the sync after a round whose scripts $scripts gets the checked tips $next', async ({ changed, next }) => {
+      const tips = { 'test/demo': 't'.repeat(40) };
+      const r = await runWorkflow({ code: (_i, n) => ok('code', [], n === 1 ? { tips } : {}) }, undefined, {
+        pipeline: { check: PROJECT_CHECK },
+        roundRefresh: (n) => ({ ok: true, changed: n === 2 && changed }),
+        sync: (n) => ({
+          result: 'merged',
+          note: 'merged',
+          check: n === 1 ? { passed: false, findings: [checkFinding] } : null,
+          repos: [],
+          tips: {},
+        }),
+      });
+      expect(r.syncs.map((x) => x.checkedTips)).toEqual([tips, next]);
     });
 
     it('a failed read keeps the task running and gives the error to the next code run', async () => {
@@ -542,10 +581,11 @@ describe('taskWorkflow', () => {
   });
 
   it('goes spec → code → review and QA → PR with automatic approval', async () => {
-    const { result, states, counts, commits } = await runWorkflow({});
+    const { result, states, counts, commits, approvals } = await runWorkflow({});
     expect(states).toEqual(['queued', 'spec_running', 'coding', 'reviewing', 'pr_ready']);
     expect(counts).toEqual({ spec: 1, code: 1, review: 1, qa: 1 });
     expect(commits).toEqual([1]);
+    expect(approvals).toEqual(['auto']);
     expect(result).toEqual({ draft: false, rounds: 0, openFindings: 0, merged: true, prRounds: 0 });
   });
 
@@ -596,11 +636,13 @@ describe('taskWorkflow', () => {
   });
 
   it('stops a running step and continues after retry', async () => {
+    const codeRuns = gate();
     const { states, counts } = await runWorkflow(
       {
         code: async (_i, n) => {
           if (n > 1) return ok('code');
           const ctx = Context.current();
+          codeRuns.open();
           for (;;) {
             ctx.heartbeat();
             try {
@@ -612,8 +654,7 @@ describe('taskWorkflow', () => {
         },
       },
       async ({ signal, waitState }) => {
-        await waitState('coding');
-        await new Promise((r) => setTimeout(r, 300));
+        await codeRuns.opened;
         await signal('stop');
         await waitState('stopped');
         await signal('retry');
@@ -744,10 +785,13 @@ describe('spec review', () => {
     }
   });
 
-  it('R18: runs the git activities with 15 minutes and a heartbeat of 15 seconds', async () => {
-    const { gitLimits } = await runWorkflow({});
+  it('runs the git activities with a heartbeat and with more time than the other activities', async () => {
+    const { gitLimits, otherLimits } = await runWorkflow({});
     expect(gitLimits.length).toBeGreaterThanOrEqual(2);
-    for (const limit of gitLimits) expect(limit).toEqual({ startToCloseMs: 15 * 60 * 1000, heartbeatMs: 15_000 });
+    for (const limit of gitLimits) {
+      expect(limit.heartbeatMs).toBeGreaterThan(0);
+      expect(limit.startToCloseMs).toBeGreaterThan(Math.max(...otherLimits));
+    }
   });
 
   it('gives the user of a manual approval to commitSpec, and null with no user or with an automatic approval', async () => {
@@ -907,8 +951,10 @@ describe('spec approval with open questions', () => {
   it('waits with no timeout when the questions file is not correct', async () => {
     const { accepts, approvals } = await runWorkflow(
       { spec: withQuestions(null) },
-      async ({ signal, waitState }) => {
+      async ({ signal, waitState, idle }) => {
         await waitState('spec_review');
+        await env.sleep('31 minutes');
+        await idle();
         await signal({ approve: 1 });
       },
       questions(30),
@@ -928,11 +974,6 @@ describe('spec approval with open questions', () => {
     );
     expect(accepts).toBe(0);
     expect(approvals).toEqual(['person']);
-  });
-
-  it('marks the approval of the "auto" mode', async () => {
-    const { approvals } = await runWorkflow({});
-    expect(approvals).toEqual(['auto']);
   });
 });
 
@@ -992,10 +1033,10 @@ describe('wrong spec during the code step', () => {
   it('refuses "Change the spec" at the limit', async () => {
     const { decisions, counts } = await runWorkflow(
       { code: blocked },
-      async ({ signal, waitState }) => {
+      async ({ signal, waitState, idle }) => {
         await waitState('needs_spec_change');
         await signal({ resolve: 'change_spec' });
-        await new Promise((r) => setTimeout(r, 300));
+        await idle();
         await signal({ resolve: 'continue', instruction: 'Do it as you can.' });
       },
       { pipeline: { maxSpecChanges: 0 } },
@@ -1130,19 +1171,6 @@ describe('taskWorkflow after the PR', () => {
     expect(calls.filter((c) => c.step.role === 'spec').map((c) => c.specMode)).toEqual(['new', 'pr_feedback']);
   });
 
-  it('uses the default triage step for a pipeline from before the triage', async () => {
-    const { calls } = await runWorkflow(
-      {},
-      async ({ signal, waitState }) => {
-        await waitState('pr_ready');
-        await signal(review(7));
-        await waitState('pr_ready', 2);
-      },
-      { pipeline: { triage: undefined } },
-    );
-    expect(calls.filter((c) => c.step.role === 'triage').map((c) => c.step.model)).toEqual(['light']);
-  });
-
   it('runs a task with a saved pipeline from before the new settings', async () => {
     const full = defaultPipeline('simulated');
     const noModel = <T extends { model?: unknown }>(step: T): T => ({ ...step, model: undefined });
@@ -1212,13 +1240,16 @@ describe('taskWorkflow after the PR', () => {
   });
 
   it('ignores a review during the work and a reopen of an open PR', async () => {
+    const reviewSent = gate();
     const slowCode = async () => {
-      await new Promise((r) => setTimeout(r, 300));
+      await reviewSent.opened;
       return ok('code');
     };
-    const { prRounds, states } = await runWorkflow({ code: slowCode }, async ({ signal, waitState }) => {
+    const { prRounds, states } = await runWorkflow({ code: slowCode }, async ({ signal, waitState, delivered }) => {
       await waitState('coding');
       await signal(review(3));
+      await delivered();
+      reviewSent.open();
       await waitState('pr_ready');
       await signal({ pr: { kind: 'reopened' } });
     });
@@ -1334,12 +1365,6 @@ describe('PR checks after a push', () => {
     expect(notes).toContain('The CI checks passed.');
   });
 
-  it('goes to pr_ready at once with prChecks off', async () => {
-    const { states } = await runWorkflow({}, undefined, { pipeline: { prChecks: 'off' } });
-    expect(states).not.toContain('pr_checks');
-    expect(states.at(-1)).toBe('pr_ready');
-  });
-
   it('goes to pr_ready at once when the first read finds no CI checks', async () => {
     const { states, notes } = await runWorkflow({}, undefined, { pipeline: auto, noChecks: true });
     expect(states).not.toContain('pr_checks');
@@ -1347,26 +1372,32 @@ describe('PR checks after a push', () => {
     expect(notes.some((n) => n.includes('The PR has no CI checks.'))).toBe(true);
   });
 
-  it('a story does not go to pr_checks', async () => {
-    const { states } = await runWorkflow({}, undefined, { pipeline: auto, story: true });
+  it('a draft PR of a story does not go to pr_checks', async () => {
+    const { states, result } = await runWorkflow(
+      { review: () => ok('review', [blocking]) },
+      async ({ waitState }) => waitState('pr_ready'),
+      { pipeline: { ...auto, maxFixRounds: 0 }, story: true },
+    );
+    expect(result.draft).toBe(true);
     expect(states).not.toContain('pr_checks');
   });
 
   it('waits prChecksNoCheckMinutes for the first check before it accepts "none"', async () => {
-    const { states, notes } = await runWorkflow(
+    const { stateTimes, notes } = await runWorkflow(
       {},
-      async ({ signal, waitState }) => {
+      async ({ signal, waitState, idle }) => {
         await waitState('pr_checks');
         await signal(checks('none'));
         await env.sleep('2 minutes');
         await signal(checks('none'));
-        await new Promise((r) => setTimeout(r, 200));
+        await idle();
         await env.sleep('4 minutes');
         await waitState('pr_ready');
       },
       { pipeline: { ...auto, prChecksNoCheckMinutes: 5 } },
     );
-    expect(states.slice(-2)).toEqual(['pr_checks', 'pr_ready']);
+    const at = (state: TaskState) => stateTimes.find((x) => x.state === state)!.atMs;
+    expect(at('pr_ready') - at('pr_checks')).toBeGreaterThanOrEqual(5 * 60_000 - 5_000);
     expect(notes).toContain('The PR has no CI checks.');
   });
 
@@ -1771,16 +1802,16 @@ describe('conflict round of a waiting PR', () => {
     repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: 'e'.repeat(40), conflictFiles: ['a.txt'] }],
     tips: {},
   };
-  const pause = () => new Promise((r) => setTimeout(r, 300));
   const round = (results: SyncTaskResult[]) => (n: number) => (n === 1 ? upToDate : (results[n - 2] ?? clean));
 
   it('R5/R7/R8: button mode ignores the poller; a person starts a clean merge with no code run, then push and comment', async () => {
     const r = await runWorkflow(
       {},
-      async ({ signal, waitState }) => {
+      async ({ signal, waitState, idle, syncCount }) => {
         await waitState('pr_ready');
         await signal({ conflict: 'poller' });
-        await pause();
+        await idle();
+        expect(syncCount()).toBe(1);
         await signal({ conflict: 'person' });
         await waitState('pr_ready', 2);
         await signal({ pr: { kind: 'merged' } });
@@ -1809,21 +1840,6 @@ describe('conflict round of a waiting PR', () => {
     );
     expect(r.syncs).toHaveLength(2);
     expect(r.events.at(-1)).toBe('finish');
-  });
-
-  it('R5: button mode does not start the round for a poller signal', async () => {
-    const r = await runWorkflow(
-      {},
-      async ({ signal, waitState }) => {
-        await waitState('pr_ready');
-        await signal({ conflict: 'poller' });
-        await pause();
-        await signal({ pr: { kind: 'merged' } });
-      },
-      { autoMerge: false, sync: round([clean]) },
-    );
-    expect(r.syncs).toHaveLength(1);
-    expect(r.finishes).toEqual([]);
   });
 
   it('R8/R9: a conflict gives a code run with the merge instruction, review, QA, the sync, the push, and the comment', async () => {
@@ -1897,10 +1913,10 @@ describe('conflict round of a waiting PR', () => {
   it('R4: a signal outside pr_ready is ignored', async () => {
     const r = await runWorkflow(
       {},
-      async ({ signal, waitState }) => {
+      async ({ signal, waitState, idle }) => {
         await signal({ conflict: 'person' });
         await waitState('pr_ready');
-        await pause();
+        await idle();
         await signal({ pr: { kind: 'merged' } });
       },
       { autoMerge: false, sync: round([clean]) },
@@ -1911,10 +1927,10 @@ describe('conflict round of a waiting PR', () => {
   it('R6: a story ignores the signal', async () => {
     const r = await runWorkflow(
       { review: () => ok('review', [blocking]) },
-      async ({ signal, waitState }) => {
+      async ({ signal, waitState, idle }) => {
         await waitState('pr_ready');
         await signal({ conflict: 'person' });
-        await pause();
+        await idle();
         await signal({ pr: { kind: 'merged' } });
       },
       { autoMerge: false, story: true, pipeline: { maxFixRounds: 0 } },

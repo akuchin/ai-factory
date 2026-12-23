@@ -2,9 +2,24 @@ import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { ClientAssertionCredential, ClientSecretCredential } from '@azure/identity';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AzureVmProvider } from '../src/runner/azure-vm';
 import { createPowerProvider } from '../src/runner/power';
+
+const azure = vi.hoisted(() => ({
+  clients: [] as { credential: unknown; subscription: string }[],
+  started: [] as string[][],
+}));
+
+vi.mock('@azure/arm-compute', () => ({
+  ComputeManagementClient: class {
+    virtualMachines = { beginStart: async (...target: string[]) => void azure.started.push(target) };
+    constructor(credential: unknown, subscription: string) {
+      azure.clients.push({ credential, subscription });
+    }
+  },
+}));
 
 function fake(codes: string[] = [], fail?: string) {
   const calls: string[] = [];
@@ -89,6 +104,11 @@ describe('createPowerProvider', () => {
     AZURE_SUBSCRIPTION_ID: '33333333-3333-3333-3333-333333333333',
   };
 
+  beforeEach(() => {
+    azure.clients.length = 0;
+    azure.started.length = 0;
+  });
+
   it('names each missing variable and no value', () => {
     const { AZURE_CLIENT_SECRET: _, ...rest } = env;
     let message = '';
@@ -102,8 +122,12 @@ describe('createPowerProvider', () => {
     for (const v of Object.values(rest)) if (v) expect(message).not.toContain(v);
   });
 
-  it('makes an AzureVmProvider', () => {
-    expect(createPowerProvider(config, env)).toBeInstanceOf(AzureVmProvider);
+  it('starts the configured VM of the subscription with the client secret', async () => {
+    await createPowerProvider(config, env).start();
+    expect(azure.clients).toEqual([
+      { credential: expect.any(ClientSecretCredential), subscription: env.AZURE_SUBSCRIPTION_ID },
+    ]);
+    expect(azure.started).toEqual([['rg', 'vm1']]);
   });
 
   describe('with no AZURE_CLIENT_SECRET', () => {
@@ -126,13 +150,12 @@ describe('createPowerProvider', () => {
       ).toThrow(/AZURE_FEDERATION_KEY_FILE \/no\/such\/federation.key/);
     });
 
-    it('makes an AzureVmProvider with the key file', () => {
+    it('uses the key file for the login', () => {
       const keyFile = join(mkdtempSync(join(tmpdir(), 'azure-fed-')), 'federation.key');
       const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
       writeFileSync(keyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }));
-      expect(createPowerProvider(config, { ...federation, AZURE_FEDERATION_KEY_FILE: keyFile })).toBeInstanceOf(
-        AzureVmProvider,
-      );
+      createPowerProvider(config, { ...federation, AZURE_FEDERATION_KEY_FILE: keyFile });
+      expect(azure.clients[0]?.credential).toBeInstanceOf(ClientAssertionCredential);
     });
   });
 });

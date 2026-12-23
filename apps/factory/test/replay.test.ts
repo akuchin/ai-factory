@@ -3,10 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { historyFromJSON } from '@temporalio/common/lib/proto-utils';
 import { Worker } from '@temporalio/worker';
 import { installTestRuntime } from './helpers/temporal-runtime';
+import { workflowBundle } from './helpers/workflow-bundle';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 const historyDir = fileURLToPath(new URL('./histories/', import.meta.url));
-const workflowsPath = fileURLToPath(new URL('../src/temporal/workflows.ts', import.meta.url));
 const files = readdirSync(historyDir)
   .filter((f) => f.endsWith('.json'))
   .sort();
@@ -24,7 +24,9 @@ describe('replay of the recorded histories', () => {
     'replays %s',
     async (file) => {
       const history = historyFromJSON(JSON.parse(readFileSync(`${historyDir}${file}`, 'utf8')));
-      for await (const r of Worker.runReplayHistories({ workflowsPath }, [{ workflowId: file, history }])) {
+      for await (const r of Worker.runReplayHistories({ workflowBundle: await workflowBundle() }, [
+        { workflowId: file, history },
+      ])) {
         if (r.error) expect.fail(`${file} does not replay: ${r.error.name}: ${r.error.message}`);
       }
     },

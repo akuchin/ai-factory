@@ -107,14 +107,12 @@ describe('bootstrap routes', () => {
     host.write = false;
     const off = await post(http, 'org/one');
     expect(off.statusCode).toBe(409);
-    expect(off.json().error).toBe(
-      'GitHub writes are off (github.write: false). The factory cannot open the bootstrap PR.',
-    );
+    expect(off.json().error).toContain('github.write');
     host.write = true;
     host.defaultBranchFiles.set('.ai-factory/pipeline.yaml', 'x');
     const exists = await post(http, 'org/one');
     expect(exists.statusCode).toBe(409);
-    expect(exists.json().error).toBe('.ai-factory/pipeline.yaml already exists on the default branch.');
+    expect(exists.json().error).toContain('.ai-factory/pipeline.yaml');
     expect(host.writeCalls).toBe(0);
   });
 

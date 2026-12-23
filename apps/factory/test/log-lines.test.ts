@@ -19,10 +19,10 @@ describe('eventLine', () => {
     expect(line.endsWith('…')).toBe(true);
   });
 
-  it('R4: cleans a long run of spaces fast', () => {
+  it('cleans a long run of spaces in linear time', () => {
     const start = Date.now();
-    const line = eventLine(log(`${' '.repeat(100_000)}\n${' '.repeat(100_000)}x`));
-    expect(Date.now() - start).toBeLessThan(1000);
+    const line = eventLine(log(`${' '.repeat(400_000)}\n${' '.repeat(400_000)}x`));
+    expect(Date.now() - start).toBeLessThan(5000);
     expect(line).toBe('[info] ⏎ x');
   });
 });

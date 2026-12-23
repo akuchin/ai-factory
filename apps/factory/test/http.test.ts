@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
 import { type StreamMessage, type TaskState, ZERO_USAGE } from '@ai-factory/shared';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
@@ -27,6 +27,10 @@ import {
 import { SimTranslator } from '../src/translation/sim';
 import type { Translator } from '../src/translation/types';
 import { defaultPipeline } from './helpers/defaults';
+
+const until = async (done: () => boolean) => {
+  while (!done()) await new Promise((r) => setImmediate(r));
+};
 
 const UPDATED = new Date('2026-11-16T10:00:00.000Z');
 
@@ -97,7 +101,7 @@ function setup(
     task?: Partial<Task> | null;
     store?: StoreFake;
     changes?: ChangeSource;
-    delay?: number;
+    wait?: <T>(v: T) => Promise<T>;
     dashboardDir?: string;
     translator?: Translator | null;
     runLogs?: RunLogStore;
@@ -109,7 +113,7 @@ function setup(
     opts.task === null
       ? null
       : taskRow({ id: 1, state: 'spec_review', workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, ...opts.task });
-  const wait = <T>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), opts.delay ?? 0));
+  const wait = opts.wait ?? (async <T>(v: T) => v);
   const store: StoreFake = { ...defaultStore(task, wait, calls), ...opts.store };
   const temporal = {
     workflow: {
@@ -491,11 +495,23 @@ describe('task routes', () => {
   });
 
   it('loads the task detail in parallel (R10)', async () => {
-    const { app } = setup({ delay: 50 });
-    const a = await app;
-    const t0 = Date.now();
-    const r = await a.inject({ method: 'GET', url: '/api/tasks/1' });
-    expect(Date.now() - t0).toBeLessThan(8 * 50);
+    let reads = 0;
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((r) => (release = r));
+    const a = await setup({
+      wait: async (v) => {
+        reads++;
+        await released;
+        return v;
+      },
+    }).app;
+    const answer = get(a, '/api/tasks/1');
+    await until(() => reads > 0);
+    const readsBeforeRelease = reads;
+    release();
+    const r = await answer;
+    expect(readsBeforeRelease).toBeGreaterThan(1);
+    expect(reads).toBe(readsBeforeRelease);
     expect(r.statusCode).toBe(200);
     expect(Object.keys(r.json())).toEqual(
       expect.arrayContaining([
@@ -755,16 +771,6 @@ describe('resolve conflicts', () => {
 });
 
 describe('error answers', () => {
-  it('R14: the comment delete and resolve give 409 with a string error', async () => {
-    const a = await setup().app;
-    const del = await a.inject({ method: 'DELETE', url: '/api/tasks/1/comments/2' });
-    const res = await post(a, '/api/tasks/1/comments/2/resolve');
-    for (const r of [del, res]) {
-      expect(r.statusCode).toBe(409);
-      expect(typeof r.json().error).toBe('string');
-    }
-  });
-
   it('R14: /api/runs/:runId/events gives 404 for an unknown run', async () => {
     const r = await get(await setup().app, '/api/runs/00000000-0000-0000-0000-000000000000/events');
     expect(r.statusCode).toBe(404);
@@ -831,49 +837,56 @@ describe('error answers', () => {
 
 describe('live log stream and a closed client', () => {
   const RUN = '00000000-0000-0000-0000-000000000001';
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }));
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   async function open(read: () => Promise<[]>) {
     const spy = vi.spyOn(LogTail.prototype, 'read').mockImplementation(read);
-    const { app } = setup({
+    const a = await setup({
       store: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: '/no/such/log.jsonl' }) },
-    });
-    const a = await app;
+    }).app;
+    let left = false;
+    a.server.on('request', (r) => r.on('close', () => (left = true)));
     await a.listen({ port: 0, host: '127.0.0.1' });
     const port = (a.server.address() as { port: number }).port;
     const req = request({ host: '127.0.0.1', port, path: `/api/runs/${RUN}/events` });
     req.on('error', () => undefined);
     req.end();
-    return { spy, a, req };
+    const leave = async () => {
+      req.destroy();
+      await until(() => left);
+    };
+    return { spy, a, leave };
   }
 
   it('starts no timer when the client left during the first read', async () => {
     let release: () => void = () => undefined;
-    const { spy, a, req } = await open(() => new Promise<[]>((r) => (release = () => r([]))));
+    const { spy, a, leave } = await open(() => new Promise<[]>((r) => (release = () => r([]))));
     try {
-      while (spy.mock.calls.length === 0) await sleep(10);
-      req.destroy();
-      await sleep(100);
+      await until(() => spy.mock.calls.length === 1);
+      await leave();
       release();
-      await sleep(1000);
-      expect(spy).toHaveBeenCalledTimes(1);
+      await a.inject({ url: '/api/health' });
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
-      spy.mockRestore();
       await a.close();
     }
   });
 
   it('stops the timer after the client left', async () => {
-    const { spy, a, req } = await open(async () => []);
+    const { spy, a, leave } = await open(async () => []);
     try {
-      while (spy.mock.calls.length < 2) await sleep(20);
-      req.destroy();
-      await sleep(50);
-      const n = spy.mock.calls.length;
-      await sleep(1000);
-      expect(spy.mock.calls.length).toBeLessThanOrEqual(n + 1);
+      await until(() => vi.getTimerCount() === 1);
+      const before = spy.mock.calls.length;
+      vi.advanceTimersToNextTimer();
+      expect(spy.mock.calls.length).toBe(before + 1);
+      await leave();
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
-      spy.mockRestore();
       await a.close();
     }
   });
@@ -984,8 +997,11 @@ describe('run log stream from the run log store', () => {
     expect(r.body.trimEnd().endsWith('event: end\ndata: {}')).toBe(true);
   });
 
-  it('R13: with no file and no log in the store, the stream stays open with no events', async () => {
-    const a = await appWith('/no/such/log.jsonl', async () => null);
+  it('waits for the log file when there is no file and no log in the store', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const dir = mkdtempSync(join(tmpdir(), 'run-stream-wait-'));
+    const path = join(dir, 'run.jsonl');
+    const a = await appWith(path, async () => null);
     await a.listen({ port: 0, host: '127.0.0.1' });
     const port = (a.server.address() as { port: number }).port;
     let text = '';
@@ -996,12 +1012,20 @@ describe('run log stream from the run log store', () => {
     req.on('error', () => undefined);
     req.end();
     try {
-      await sleep(700);
+      await until(() => vi.getTimerCount() === 1 && text.includes('retry:'));
       expect(ids(text)).toEqual([]);
+      new RunEventLog(path, 1, RUN, new Redactor([])).emit('agent', { type: 'log', level: 'info', text: 'late' });
+      await until(() => {
+        vi.advanceTimersToNextTimer();
+        return text.includes('late');
+      });
+      expect(ids(text)).toEqual([1]);
       expect(text).not.toContain('event: end');
     } finally {
       req.destroy();
       await a.close();
+      vi.useRealTimers();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

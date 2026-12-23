@@ -75,7 +75,6 @@ describe('groupRows', () => {
       order,
     );
     expect(rows).toHaveLength(7);
-    expect(rows.slice(0, 5)).toHaveLength(5);
   });
 
   it('keeps a story with an unknown epic as a top row (T9)', () => {

@@ -1,15 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Finding } from '@ai-factory/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type Finding, ZERO_USAGE } from '@ai-factory/shared';
+import type { Agent, AgentInput, AgentResult } from '../src/agent/types';
+import { Redactor } from '../src/events/log';
+import { SimulatedRunner } from '../src/runner/simulated';
+import { activityEnv } from './helpers/activities-env';
 import { defaultPipeline } from './helpers/defaults';
-import type { Deps } from '../src/temporal/deps';
 
-const runCheckOnly = vi.fn();
-vi.mock('../src/temporal/agent-step', () => ({ runCheckOnly: (...a: unknown[]) => runCheckOnly(...a) }));
-
-const { runBaselineCheck } = await import('../src/temporal/baseline-check');
-
-const SHA = 'c'.repeat(40);
-const finding: Finding = { source: 'check', severity: 'blocking', title: 'bad token abc123' };
+const SECRET = 'project-secret';
+const finding: Finding = { source: 'check', severity: 'blocking', title: 'The earlier check failed' };
 
 interface Row {
   repo: string;
@@ -21,99 +19,111 @@ interface Row {
   checkedAt: Date;
 }
 
-function setup(o: { check?: boolean; repository?: boolean; row?: Row } = {}) {
-  const rows = new Map<string, Row>();
-  if (o.row) rows.set(`${o.row.repo}@${o.row.baseSha}`, o.row);
-  const set = vi.fn(async (row: Row) => {
-    rows.set(`${row.repo}@${row.baseSha}`, row);
-  });
-  const pipeline = {
-    ...defaultPipeline('simulated'),
-    check: o.check === false ? null : { script: 'true', source: 'c.sh', maxSeconds: 60 },
-  };
-  const deps = {
-    config: { repositories: [{ repo: 'acme/web', with: [] }] },
-    store: {
-      getTask: async () => ({ id: 1, repo: 'acme/web', baseBranch: null, targetBranch: null, kind: 'task' }),
-      getTaskExtra: async () => ({ pipeline }),
-      getBaselineCheck: async (repo: string, sha: string) => rows.get(`${repo}@${sha}`) ?? null,
-      setBaselineCheck: set,
-    },
-    mirror: { fetch: async () => ({ defaultBranch: 'main', baseSha: SHA }) },
-    agents: { simulated: { id: 'simulated', usesRepository: o.repository !== false } },
-    redactor: { redact: (t: string) => t.replace('abc123', '***') },
-  } as unknown as Deps;
-  return { deps, set, rows };
+class CheckOnlyAgent implements Agent {
+  readonly id = 'check-only';
+  readonly requiredRunnerType = null;
+  readonly usesWorkspaceInputs = true;
+  readonly defaultImage = 'test/check-only';
+  readonly inputs: AgentInput[] = [];
+  constructor(readonly usesRepository: boolean) {}
+  modelFor(): string | null {
+    return null;
+  }
+  async run(input: AgentInput): Promise<AgentResult> {
+    this.inputs.push(input);
+    return { outcome: 'succeeded', summary: 'ok', checkpoint: null, outputs: {}, findings: [], usage: ZERO_USAGE };
+  }
 }
 
-vi.mock('../src/temporal/deps', async (orig) => {
-  const m = await orig<typeof import('../src/temporal/deps')>();
-  return {
-    ...m,
-    requireTask: async (store: { getTask: () => Promise<unknown> }) => store.getTask(),
-    forTask: (d: unknown) => d,
-  };
-});
-vi.mock('../src/agent/types', async (orig) => {
-  const m = await orig<typeof import('../src/agent/types')>();
-  return { ...m, agentTraits: (a: { usesRepository: boolean }) => ({ usesRepository: a.usesRepository }) };
+type Env = Awaited<ReturnType<typeof activityEnv>>;
+let env: Env | null = null;
+afterEach(() => {
+  env?.cleanup();
+  env = null;
+  vi.restoreAllMocks();
 });
 
-beforeEach(() => {
-  runCheckOnly.mockReset();
-  runCheckOnly.mockResolvedValue({ passed: false, findings: [finding], run: { tail: ['l1', 'abc123'], seconds: 4 } });
-});
-
-const stored = (passed: boolean): Row => ({
-  repo: 'acme/web',
-  baseSha: SHA,
-  passed,
-  findings: passed ? [] : [finding],
-  logTail: [],
-  seconds: 1,
-  checkedAt: new Date('2026-01-01T00:00:00Z'),
-});
+async function setup(o: { check?: boolean; repository?: boolean; exitCode?: number; earlier?: boolean } = {}) {
+  let checks = 0;
+  const runner = new SimulatedRunner('test-sim', 'local', 2, (cmd) => {
+    if (!cmd.join(' ').includes('/work/check/check.sh')) return { stdout: [], exitCode: 0, durationMs: 0 };
+    checks++;
+    return { stdout: ['line 1', `token ${SECRET}`], exitCode: o.exitCode ?? 0, durationMs: 0 };
+  });
+  const agent = new CheckOnlyAgent(o.repository !== false);
+  const e = await activityEnv({
+    agents: { 'check-only': agent },
+    runner,
+    pipeline: {
+      ...defaultPipeline('check-only'),
+      check: o.check === false ? null : { script: 'true', source: 'c.sh', maxSeconds: 60 },
+    },
+  });
+  env = e;
+  const { sha } = await e.mirror
+    .fetch({ repo: 'test/demo', auth: { kind: 'token', tokenEnv: 'TEST_GITHUB_TOKEN' } })
+    .then((base) => ({ sha: base.baseSha }));
+  const rows = new Map<string, Row>();
+  if (o.earlier !== undefined) {
+    rows.set(sha, {
+      repo: 'test/demo',
+      baseSha: sha,
+      passed: o.earlier,
+      findings: o.earlier ? [] : [finding],
+      logTail: [],
+      seconds: 1,
+      checkedAt: new Date('2026-01-01T00:00:00Z'),
+    });
+  }
+  Object.assign(e.store, {
+    getBaselineCheck: async (repo: string, baseSha: string) => {
+      const row = rows.get(baseSha);
+      return row?.repo === repo ? row : null;
+    },
+    setBaselineCheck: async (row: Row) => void rows.set(row.baseSha, row),
+  });
+  const run = (force = false) => e.env.run(e.activities.runBaselineCheck, { taskId: 1, force });
+  return { run, rows, sha, agent, checks: () => checks };
+}
 
 describe('runBaselineCheck', () => {
-  it('runs the check once, stores the redacted row, and returns cached false', async () => {
-    const { deps, set } = setup();
-    const r = await runBaselineCheck(deps, { taskId: 1, force: false });
-    expect(runCheckOnly).toHaveBeenCalledTimes(1);
-    expect(runCheckOnly.mock.calls[0]![1]).toMatchObject({ baseline: true, bases: { 'acme/web': { baseSha: SHA } } });
-    expect(set).toHaveBeenCalledTimes(1);
-    expect(set.mock.calls[0]![0]).toMatchObject({ repo: 'acme/web', baseSha: SHA, passed: false, seconds: 4 });
-    expect(set.mock.calls[0]![0].findings[0]?.title).toBe('bad token ***');
-    expect(set.mock.calls[0]![0].logTail).toEqual(['l1', '***']);
-    expect(r).toMatchObject({ result: 'failed', cached: false, baseSha: SHA, baseBranch: 'main' });
+  it('runs the check on the base commit and stores the result with no secret value', async () => {
+    const redact = Redactor.prototype.redact;
+    vi.spyOn(Redactor.prototype, 'redact').mockImplementation(function (this: Redactor, text: string) {
+      return redact.call(this, text).replaceAll(SECRET, '***');
+    });
+    const { run, rows, sha, agent, checks } = await setup({ exitCode: 1 });
+    const r = await run();
+    expect(checks()).toBe(1);
+    expect(agent.inputs[0]?.repository).toMatchObject({ baseSha: sha, branchTip: null });
+    expect(r).toMatchObject({ result: 'failed', cached: false, baseSha: sha, baseBranch: 'main' });
+    const row = rows.get(sha)!;
+    expect(row).toMatchObject({ repo: 'test/demo', passed: false });
+    expect(row.findings[0]).toMatchObject({ severity: 'blocking' });
+    expect(row.logTail).toEqual(['line 1', 'token ***']);
+    expect(JSON.stringify([row, r])).not.toContain(SECRET);
   });
 
-  it.each([true, false])('uses a stored row (passed %s) with no run', async (passed) => {
-    const { deps, set } = setup({ row: stored(passed) });
-    const r = await runBaselineCheck(deps, { taskId: 1, force: false });
-    expect(runCheckOnly).not.toHaveBeenCalled();
-    expect(set).not.toHaveBeenCalled();
-    expect(r).toMatchObject({ result: passed ? 'passed' : 'failed', cached: true });
+  it.each([true, false])('uses a stored result (passed %s) with no run', async (passed) => {
+    const { run, checks } = await setup({ earlier: passed });
+    expect(await run()).toMatchObject({ result: passed ? 'passed' : 'failed', cached: true });
+    expect(checks()).toBe(0);
   });
 
-  it('force runs the check and replaces a stored failed row', async () => {
-    runCheckOnly.mockResolvedValue({ passed: true, findings: [], run: { tail: [], seconds: 2 } });
-    const { deps, set, rows } = setup({ row: stored(false) });
-    const r = await runBaselineCheck(deps, { taskId: 1, force: true });
-    expect(runCheckOnly).toHaveBeenCalledTimes(1);
-    expect(set).toHaveBeenCalledTimes(1);
-    expect(rows.get(`acme/web@${SHA}`)?.passed).toBe(true);
-    expect(r).toMatchObject({ result: 'passed', cached: false });
+  it('force runs the check and replaces a stored failed result', async () => {
+    const { run, rows, sha, checks } = await setup({ earlier: false });
+    expect(await run(true)).toMatchObject({ result: 'passed', cached: false });
+    expect(checks()).toBe(1);
+    expect(rows.get(sha)?.passed).toBe(true);
   });
 
-  it('skips with no check in the pipeline', async () => {
-    const { deps } = setup({ check: false });
-    expect((await runBaselineCheck(deps, { taskId: 1, force: false })).result).toBe('skipped');
-    expect(runCheckOnly).not.toHaveBeenCalled();
-  });
-
-  it('skips when the agent has no repository', async () => {
-    const { deps } = setup({ repository: false });
-    expect((await runBaselineCheck(deps, { taskId: 1, force: false })).result).toBe('skipped');
-    expect(runCheckOnly).not.toHaveBeenCalled();
+  it.each([
+    { missing: 'check in the pipeline', o: { check: false } },
+    { missing: 'repository of the agent', o: { repository: false } },
+  ])('skips with no $missing', async ({ o }) => {
+    const { run, rows, checks } = await setup(o);
+    expect((await run()).result).toBe('skipped');
+    expect(checks()).toBe(0);
+    expect(rows.size).toBe(0);
   });
 });

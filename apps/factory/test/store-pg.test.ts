@@ -1,6 +1,6 @@
 import type { NewApiToken } from '../src/db/api-tokens';
+import { STOPPED_RUN_ERROR } from '../src/db/runs';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { copyFileSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,11 +77,11 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const t = await newTask();
       expect(await finishedAt(t.id)).toBeNull();
       await set(t.id, 'failed', null, true);
-      const first = await finishedAt(t.id);
-      expect(first).toBeInstanceOf(Date);
-      await new Promise((r) => setTimeout(r, 20));
+      expect(await finishedAt(t.id)).toBeInstanceOf(Date);
+      const first = new Date('2026-01-01T00:00:00.000Z');
+      await db.pool.query('update tasks set finished_at = $2 where id = $1', [t.id, first]);
       await set(t.id, 'cancelled', null, true);
-      expect((await finishedAt(t.id))!.getTime()).toBe(first!.getTime());
+      expect(await finishedAt(t.id)).toEqual(first);
       await set(t.id, 'queued', null, false);
       expect(await finishedAt(t.id)).toBeNull();
     });
@@ -114,27 +114,13 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect((await db.store.tasksWithoutPr(REPO, 'jira', ['PROJ-7'])).map((x) => x.key)).not.toContain('PROJ-7');
     });
 
-    it('T3: updates the mark of an active task', async () => {
+    it.each(['coding', 'stopped', 'failed'])('T3: updates the mark of a %s task', async (state) => {
       const t = await newTask();
-      await set(t.id, 'coding', null);
+      await set(t.id, state, null);
       await db.store.syncLabelPresence(REPO, 'github', []);
       expect(await labelPresent(t.id)).toBe(false);
       await db.store.syncLabelPresence(REPO, 'github', [String(t.number)]);
       expect(await labelPresent(t.id)).toBe(true);
-    });
-
-    it('T5: the migration 0013 clears the mark of finished tasks only', async () => {
-      const merged = await newTask();
-      const coding = await newTask();
-      await set(merged.id, 'merged', null, true);
-      await set(coding.id, 'coding', null);
-      await db.pool.query('update tasks set label_present = false where id = any($1)', [[merged.id, coding.id]]);
-      const sql = readFileSync(new URL('../migrations/0013_label_present_finished.sql', import.meta.url), 'utf8').split(
-        '-- Up Migration',
-      )[1]!;
-      await db.pool.query(sql);
-      expect(await labelPresent(merged.id)).toBe(true);
-      expect(await labelPresent(coding.id)).toBe(false);
     });
   });
 
@@ -234,6 +220,50 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         spy.mockRestore();
       }
     });
+
+    it('saves the tracker and the key of a Jira issue, and a story copies them', async () => {
+      const jira = {
+        tracker: 'jira' as const,
+        key: `PROJ-${nextIssue++}`,
+        number: null,
+        title: 'J',
+        url: 'https://j/browse/P',
+      };
+      const a = await db.store.ensureTask(REPO, jira, `task:jira:${jira.key}`, 'epic', 'factory');
+      const b = await db.store.ensureTask(REPO, { ...jira, title: 'J2' }, `task:jira:${jira.key}`, 'epic', 'factory');
+      expect(b.id).toBe(a.id);
+      expect(await db.store.getTask(a.id)).toMatchObject({
+        tracker: 'jira',
+        issueKey: jira.key,
+        issueNumber: null,
+        title: 'J2',
+      });
+      const [story] = await db.store.upsertStories(
+        a.id,
+        [{ key: 's1', title: 'S', body: 'b', acceptance: [], dependsOn: [], areas: [] }],
+        { baseBranch: 'x', workflowId: (k: string) => `wf-${jira.key}/${k}` },
+      );
+      expect(await db.store.getTask(story!.taskId)).toMatchObject({
+        tracker: 'jira',
+        issueKey: jira.key,
+        issueNumber: null,
+      });
+    });
+
+    it('gives a GitHub task the tracker github and the number as the key', async () => {
+      const t = await newTask();
+      expect(await db.store.getTask(t.id)).toMatchObject({
+        tracker: 'github',
+        issueKey: String(t.number),
+        issueNumber: t.number,
+      });
+    });
+
+    it('refuses a GitHub row with no number and a Jira row with a number', async () => {
+      const t = await newTask();
+      await expect(db.pool.query('update tasks set issue_number = null where id = $1', [t.id])).rejects.toThrow();
+      await expect(db.pool.query("update tasks set tracker = 'jira' where id = $1", [t.id])).rejects.toThrow();
+    });
   });
 
   describe('finishRun', () => {
@@ -295,6 +325,137 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(task.cost_usd).toBe(1.5);
       expect(Number(task.run_ms)).toBe(4000);
       expect(Number(task.input_tokens)).toBe(100);
+    });
+  });
+
+  describe('runs after a restart of the factory', () => {
+    const at = (id: string, state: string, runner: string | null, startedAt = '2026-01-01T00:00:00Z') =>
+      db.pool.query('update runs set state = $2, runner = $3, started_at = $4 where id = $1', [
+        id,
+        state,
+        runner,
+        startedAt,
+      ]);
+    const runIn = async (taskId: number, state: string, runner: string | null = 'r1', startedAt?: string) => {
+      const id = await start(taskId);
+      await at(id, state, runner, startedAt);
+      return id;
+    };
+    const stateOf = async (id: string) => (await db.store.getRun(id))?.state;
+
+    it('detaches all the running runs, and gives also the ones that were detached before', async () => {
+      const t = await newTask();
+      const running = await runIn(t.id, 'running');
+      const detached = await runIn(t.id, 'detached', null);
+      const done = await runIn(t.id, 'succeeded');
+      const got = await db.store.markAllDetached();
+      expect(got).toEqual(
+        expect.arrayContaining([
+          { id: running, runner: 'r1' },
+          { id: detached, runner: null },
+        ]),
+      );
+      expect(got.map((r) => r.id)).not.toContain(done);
+      expect(await stateOf(running)).toBe('detached');
+      expect(await stateOf(done)).toBe('succeeded');
+    });
+
+    it.each([
+      ['running', 'detached'],
+      ['succeeded', 'succeeded'],
+      ['interrupted', 'interrupted'],
+    ])('detachRun changes a run in %s to %s', async (before, after) => {
+      const id = await runIn((await newTask()).id, before);
+      await db.store.detachRun(id);
+      expect(await stateOf(id)).toBe(after);
+    });
+
+    it.each([
+      ['detached', true, 'running'],
+      ['running', true, 'running'],
+      ['interrupted', false, 'interrupted'],
+      ['succeeded', false, 'succeeded'],
+    ])('a claim of a run in %s gives %s', async (before, claimed, after) => {
+      const t = await newTask();
+      const id = await runIn(t.id, before);
+      const other = await runIn(t.id, 'detached');
+      expect(await db.store.claimDetached(id)).toBe(claimed);
+      expect(await stateOf(id)).toBe(after);
+      expect(await stateOf(other)).toBe('detached');
+    });
+
+    it('a claim of an unknown run gives false', async () => {
+      expect(await db.store.claimDetached(randomUUID())).toBe(false);
+    });
+
+    it('finds the newest run of the step that has a runner and did not end', async () => {
+      const t = await newTask();
+      expect(await db.store.findReconnectRun(t.id, 'code')).toBeNull();
+      await runIn(t.id, 'detached', 'r1', '2026-01-01T00:00:00Z');
+      const newest = await runIn(t.id, 'detached', 'r2', '2026-01-02T00:00:00Z');
+      await runIn(t.id, 'detached', null, '2026-01-03T00:00:00Z');
+      await runIn(t.id, 'interrupted', 'r3', '2026-01-04T00:00:00Z');
+      await runIn((await newTask()).id, 'detached', 'r4', '2026-01-05T00:00:00Z');
+      expect(await db.store.findReconnectRun(t.id, 'code')).toMatchObject({ id: newest, runner: 'r2' });
+      expect(await db.store.findReconnectRun(t.id, 'review')).toBeNull();
+    });
+
+    it('interrupts the detached runs that nobody claimed, and no other run', async () => {
+      const t = await newTask();
+      const lost = await runIn(t.id, 'detached');
+      const claimed = await runIn(t.id, 'detached');
+      await db.store.claimDetached(claimed);
+      const expired = await db.store.expireDetached();
+      expect(expired).toContainEqual({ id: lost, runner: 'r1', logPath: `/tmp/${lost}.jsonl` });
+      expect(expired.map((r) => r.id)).not.toContain(claimed);
+      expect(await db.store.getRun(lost)).toMatchObject({
+        state: 'interrupted',
+        error: STOPPED_RUN_ERROR,
+        finishedAt: expect.any(String),
+      });
+      expect(await db.store.getRun(claimed)).toMatchObject({ state: 'running', finishedAt: null });
+      expect((await db.store.expireDetached()).map((r) => r.id)).not.toContain(lost);
+    });
+
+    it('interrupts the open runs of one step of one task before a new attempt', async () => {
+      const [t, other] = [await newTask(), await newTask()];
+      const open = [await runIn(t.id, 'running'), await runIn(t.id, 'detached')];
+      const done = await runIn(t.id, 'succeeded');
+      const stranger = await runIn(other.id, 'running');
+      expect(await db.store.markInterrupted(t.id, 'review')).toEqual([]);
+      expect((await db.store.markInterrupted(t.id, 'code')).sort()).toEqual(
+        open.map((id) => `/tmp/${id}.jsonl`).sort(),
+      );
+      expect(await Promise.all([...open, done, stranger].map(stateOf))).toEqual([
+        'interrupted',
+        'interrupted',
+        'succeeded',
+        'running',
+      ]);
+    });
+
+    it('gives the outcomes of the earlier runs of the step in the order of their start', async () => {
+      const t = await newTask();
+      await runIn(t.id, 'succeeded', null, '2026-01-03T00:00:00Z');
+      await runIn(t.id, 'failed', null, '2026-01-01T00:00:00Z');
+      await runIn(t.id, 'interrupted', null, '2026-01-02T00:00:00Z');
+      await runIn((await newTask()).id, 'running');
+      expect(await db.store.previousOutcomes(t.id, 'code')).toEqual(['failed', 'interrupted', 'succeeded']);
+      expect(await db.store.previousOutcomes(t.id, 'review')).toEqual([]);
+    });
+  });
+
+  describe('checkpoints', () => {
+    it('counts the versions of each task and gives the bytes of the last one', async () => {
+      const [a, b] = [await newTask(), await newTask()];
+      const run = await start(a.id);
+      expect(await db.store.latestCheckpoint(a.id)).toBeNull();
+      expect(await db.store.checkpointVersion(a.id)).toBe(0);
+      expect(await db.store.saveCheckpoint(a.id, run, new Uint8Array([1]))).toBe(1);
+      expect(await db.store.saveCheckpoint(a.id, run, new Uint8Array([0, 255, 10]))).toBe(2);
+      expect(await db.store.saveCheckpoint(b.id, await start(b.id), new Uint8Array([7]))).toBe(1);
+      expect(await db.store.latestCheckpoint(a.id)).toEqual({ version: 2, content: new Uint8Array([0, 255, 10]) });
+      expect(await db.store.checkpointVersion(a.id)).toBe(2);
     });
   });
 
@@ -385,64 +546,6 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect(await db.store.commentAuthor(t.id, 99999)).toBeUndefined();
       expect(mine).not.toHaveProperty('identity');
     });
-    it('saves the tracker and the key of a Jira issue, and a story copies them', async () => {
-      const jira = {
-        tracker: 'jira' as const,
-        key: `PROJ-${nextIssue++}`,
-        number: null,
-        title: 'J',
-        url: 'https://j/browse/P',
-      };
-      const a = await db.store.ensureTask(REPO, jira, `task:jira:${jira.key}`, 'epic', 'factory');
-      const b = await db.store.ensureTask(REPO, { ...jira, title: 'J2' }, `task:jira:${jira.key}`, 'epic', 'factory');
-      expect(b.id).toBe(a.id);
-      expect(await db.store.getTask(a.id)).toMatchObject({
-        tracker: 'jira',
-        issueKey: jira.key,
-        issueNumber: null,
-        title: 'J2',
-      });
-      const [story] = await db.store.upsertStories(
-        a.id,
-        [{ key: 's1', title: 'S', body: 'b', acceptance: [], dependsOn: [], areas: [] }],
-        { baseBranch: 'x', workflowId: (k: string) => `wf-${jira.key}/${k}` },
-      );
-      expect(await db.store.getTask(story!.taskId)).toMatchObject({
-        tracker: 'jira',
-        issueKey: jira.key,
-        issueNumber: null,
-      });
-    });
-
-    it('gives a GitHub task the tracker github and the number as the key', async () => {
-      const t = await newTask();
-      expect(await db.store.getTask(t.id)).toMatchObject({
-        tracker: 'github',
-        issueKey: String(t.number),
-        issueNumber: t.number,
-      });
-    });
-
-    it('refuses a GitHub row with no number and a Jira row with a number', async () => {
-      const t = await newTask();
-      await expect(db.pool.query('update tasks set issue_number = null where id = $1', [t.id])).rejects.toThrow();
-      await expect(db.pool.query("update tasks set tracker = 'jira' where id = $1", [t.id])).rejects.toThrow();
-    });
-
-    it('T6: the migration 0024 sets ru for an old comment with an original text only', async () => {
-      const t = await newTask();
-      const base = { taskId: t.id, version: 1, blockId: '', blockText: '', author: 'you' };
-      const orig = await db.store.addComment({ ...base, body: 'Hi', bodyOriginal: 'Привет' });
-      const plain = await db.store.addComment({ ...base, body: 'Old' });
-      const sql = readFileSync(new URL('../migrations/0024_comment_lang.sql', import.meta.url), 'utf8').split(
-        '-- Up Migration',
-      )[1]!;
-      await db.pool.query('update spec_comments set lang = null where task_id = $1', [t.id]);
-      await db.pool.query(sql.replace(/alter table[^;]*;/, ''));
-      const rows = await db.store.listComments(t.id);
-      expect(rows.find((c) => c.id === orig.id)?.lang).toBe('ru');
-      expect(rows.find((c) => c.id === plain.id)?.lang).toBeNull();
-    });
 
     it('keeps the original text of a comment and translates it one time', async () => {
       const t = await newTask();
@@ -474,6 +577,58 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await db.store.addProblem(t.id, run, 'first');
       const second = await db.store.addProblem(t.id, run, 'second');
       expect(await db.store.latestProblem(t.id)).toMatchObject({ id: second, content: 'second', resolvedAt: null });
+    });
+
+    it('resolves only the newest problem of the task, and keeps the first decision', async () => {
+      const [t, other] = [await newTask(), await newTask()];
+      const run = await start(t.id);
+      const first = await db.store.addProblem(t.id, run, 'first');
+      const second = await db.store.addProblem(t.id, run, 'second');
+      await db.store.addProblem(other.id, await start(other.id), 'other');
+      await db.store.resolveProblem(t.id, 'continue', 'Use pg.');
+      await db.store.resolveProblem(t.id, 'change_spec', null);
+      const problems = await db.store.listProblems(t.id);
+      expect(problems.find((x) => x.id === first)?.resolvedAt).toBeNull();
+      expect(problems.find((x) => x.id === second)).toMatchObject({
+        action: 'continue',
+        instruction: 'Use pg.',
+        resolvedAt: expect.any(String),
+      });
+      expect((await db.store.latestProblem(other.id))?.resolvedAt).toBeNull();
+    });
+  });
+
+  describe('open comments', () => {
+    const add = (taskId: number, body: string) =>
+      db.store.addComment({ taskId, version: 1, blockId: '', blockText: '', body, author: 'Ann' });
+    const open = async (taskId: number) => (await db.store.openComments(taskId)).map((c) => c.body);
+
+    it('are the ones of the task with no answer and no decision, in the order of writing', async () => {
+      const [t, other] = [await newTask(), await newTask()];
+      const run = await start(t.id);
+      await add(t.id, 'one');
+      const resolved = await add(t.id, 'resolved');
+      const answered = await add(t.id, 'answered');
+      await add(t.id, 'two');
+      await add(other.id, 'other');
+      expect(await db.store.resolveComment(t.id, resolved.id)).toBe(true);
+      expect(await db.store.resolveComment(t.id, resolved.id)).toBe(false);
+      await db.store.markCommentsSent([answered.id], run);
+      expect(await open(t.id)).toEqual(['one', 'answered', 'two']);
+      await db.store.applyReplies(run, 2, new Map([[answered.id, 'Done.']]));
+      expect(await open(t.id)).toEqual(['one', 'two']);
+    });
+
+    it('can be removed only before the factory sends them to the agent, and only in their task', async () => {
+      const [t, other] = [await newTask(), await newTask()];
+      const sent = await add(t.id, 'sent');
+      const free = await add(t.id, 'free');
+      await db.store.markCommentsSent([sent.id], await start(t.id));
+      expect(await db.store.removeOpenComment(t.id, sent.id)).toBe(false);
+      expect(await db.store.removeOpenComment(other.id, free.id)).toBe(false);
+      expect(await db.store.resolveComment(other.id, free.id)).toBe(false);
+      expect(await db.store.removeOpenComment(t.id, free.id)).toBe(true);
+      expect(await open(t.id)).toEqual(['sent']);
     });
   });
 
@@ -679,9 +834,10 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await db.store.setTaskRepoPr(t.id, 'o/y', 5, 'u5');
       await db.store.setTaskPr(t.id, 5, 'u5', 'o/y');
       const pr = (await db.store.listFollowedPrs(REPO)).find((p) => p.taskId === t.id);
-      expect(pr?.otherPrs).toEqual([{ repo: 'o/x', number: 4 }]);
+      expect(pr).toMatchObject({ prNumber: 5, prRepo: 'o/y', otherPrs: [{ repo: 'o/x', number: 4 }] });
       await db.store.setTaskPr(t.id, 9, 'u9', null);
       const main = (await db.store.listFollowedPrs(REPO)).find((p) => p.taskId === t.id);
+      expect(main).toMatchObject({ prNumber: 9, prRepo: null });
       expect(main?.otherPrs).toEqual([
         { repo: 'o/x', number: 4 },
         { repo: 'o/y', number: 5 },
@@ -837,6 +993,19 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect((await db.store.getTask(a!.taskId))?.storySkipped).toBe(true);
     });
 
+    it('makes an epic only from a usual task', async () => {
+      const t = await newTask();
+      await db.store.makeEpic(t.id);
+      expect((await db.store.getTask(t.id))?.kind).toBe('epic');
+      const [story] = await db.store.upsertStories(
+        t.id,
+        [{ key: 's1', title: 'S', body: 'b', acceptance: [], dependsOn: [], areas: [] }],
+        { baseBranch: 'x', workflowId: (k: string) => `wf-${t.number}/${k}` },
+      );
+      await db.store.makeEpic(story!.taskId);
+      expect((await db.store.getTask(story!.taskId))?.kind).toBe('story');
+    });
+
     it('EP3: a spec version keeps its plan', async () => {
       const epic = await newEpic();
       const run = await start(epic.id);
@@ -978,50 +1147,79 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       ...o,
     });
 
-    it('AK1: creates, finds, lists, counts, regenerates, and removes', async () => {
-      const id = '00000000-0000-4000-8000-0000000000a1';
-      const row = await tokens().create(id, token('one'));
-      expect(row.expires_at?.getTime()).toBeDefined();
-      expect(row.expires_at?.getTime() ?? 0).toBeGreaterThan(Date.now());
-      expect((await tokens().findByHash('hash-one'))?.id).toBe(id);
+    const renewed = (n: string, days: number | null = 30) => ({
+      prefix: `aif_${n}`,
+      secretHash: `hash-${n}`,
+      days,
+      repos: ['org/b'],
+      userName: 'New',
+      roles: ['r2'],
+    });
+
+    it('finds a new token by its hash and lists it for its owner only', async () => {
+      const mine = { providerId: 'kc', sub: 'pg-find' };
+      const id = randomUUID();
+      const row = await tokens().create(id, token('find', mine));
+      expect(row.expires_at?.getTime()).toBeGreaterThan(Date.now());
+      expect((await tokens().findByHash('hash-find'))?.id).toBe(id);
       expect(await tokens().findByHash('nothing')).toBeNull();
-      expect(await tokens().countByOwner(owner)).toBe(1);
-      expect((await tokens().listByOwner(owner)).map((r) => r.id)).toEqual([id]);
-      const again = await tokens().regenerate(id, owner, {
+      expect(await tokens().countByOwner(mine)).toBe(1);
+      expect((await tokens().listByOwner(mine)).map((r) => r.id)).toEqual([id]);
+      expect(await tokens().countByOwner({ providerId: 'other', sub: mine.sub })).toBe(0);
+      expect(await tokens().listByOwner({ ...mine, sub: 'pg-nobody' })).toEqual([]);
+    });
+
+    it('stops the old secret when the owner makes a new one', async () => {
+      const id = randomUUID();
+      await tokens().create(id, token('old'));
+      await tokens().touch(id);
+      expect(await tokens().regenerate(id, owner, renewed('new'))).toMatchObject({
         prefix: 'aif_new',
-        secretHash: 'hash-new',
-        days: 30,
-        repos: ['org/b'],
-        userName: 'New',
         roles: ['r2'],
+        repos: ['org/b'],
+        last_used_at: null,
       });
-      expect(again).toMatchObject({ prefix: 'aif_new', roles: ['r2'], repos: ['org/b'], last_used_at: null });
+      expect(await tokens().findByHash('hash-old')).toBeNull();
+      expect((await tokens().findByHash('hash-new'))?.id).toBe(id);
+    });
+
+    it('keeps the secret and the end date when the owner edits the token', async () => {
+      const id = randomUUID();
+      const before = await tokens().create(id, token('edit'));
       const edited = await tokens().update(id, owner, {
         name: 'edited',
         repos: ['org/c'],
         userName: 'E',
         roles: ['r3'],
       });
-      expect(edited).toMatchObject({ name: 'edited', repos: ['org/c'], roles: ['r3'], prefix: 'aif_new' });
-      expect(edited?.secret_hash).toBe(again?.secret_hash);
-      expect(edited?.expires_at).toEqual(again?.expires_at);
-      const stranger = { providerId: 'kc', sub: 'other' };
+      expect(edited).toMatchObject({ name: 'edited', repos: ['org/c'], roles: ['r3'], prefix: 'aif_edit' });
+      expect(edited?.secret_hash).toBe(before.secret_hash);
+      expect(edited?.expires_at).toEqual(before.expires_at);
+    });
+
+    it.each([
+      { providerId: 'kc', sub: 'stranger' },
+      { providerId: 'other', sub: 'pg-user' },
+    ])('refuses a change of the token of another person: %j', async (stranger) => {
+      const id = randomUUID();
+      const before = await tokens().create(id, token(id));
       expect(await tokens().update(id, stranger, { name: 'x', repos: [], userName: 'x', roles: [] })).toBeNull();
-      const never = await tokens().regenerate(id, owner, {
-        prefix: 'aif_nev',
-        secretHash: 'hash-nev',
-        days: null,
-        repos: ['org/a'],
-        userName: 'New',
-        roles: [],
-      });
-      expect(never?.expires_at).toBeNull();
-      const forever = await tokens().create('00000000-0000-4000-8000-0000000000a9', token('nine', { days: null }));
-      expect(forever.expires_at).toBeNull();
-      await tokens().remove(forever.id);
-      expect(await tokens().findByHash('hash-one')).toBeNull();
-      expect(await tokens().regenerate(id, { providerId: 'kc', sub: 'other' }, again as never)).toBeNull();
+      expect(await tokens().regenerate(id, stranger, renewed(`x${id}`))).toBeNull();
+      expect(await tokens().get(id)).toEqual(before);
+    });
+
+    it('has no end date with no number of days', async () => {
+      const id = randomUUID();
+      expect((await tokens().create(id, token('never', { days: null }))).expires_at).toBeNull();
+      expect((await tokens().regenerate(id, owner, renewed('limited')))?.expires_at).toBeInstanceOf(Date);
+      expect((await tokens().regenerate(id, owner, renewed('never2', null)))?.expires_at).toBeNull();
+    });
+
+    it('does not find a removed token', async () => {
+      const id = randomUUID();
+      await tokens().create(id, token('gone'));
       expect(await tokens().remove(id)).toBe(true);
+      expect(await tokens().findByHash('hash-gone')).toBeNull();
       expect(await tokens().remove(id)).toBe(false);
     });
 
@@ -1049,9 +1247,16 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
 
     it('AK4: updates the roles and the name of the owner', async () => {
-      await tokens().updateOwner(owner, 'Changed', ['r9']);
-      const row = await tokens().findByHash('hash-three');
-      expect(row).toMatchObject({ user_name: 'Changed', roles: ['r9'], repos: ['org/b'] });
+      const mine = { providerId: 'kc', sub: 'pg-roles' };
+      await tokens().create(randomUUID(), token('mine', { ...mine, repos: ['org/b'] }));
+      await tokens().create(randomUUID(), token('theirs', { sub: 'pg-roles-other' }));
+      await tokens().updateOwner(mine, 'Changed', ['r9']);
+      expect(await tokens().findByHash('hash-mine')).toMatchObject({
+        user_name: 'Changed',
+        roles: ['r9'],
+        repos: ['org/b'],
+      });
+      expect(await tokens().findByHash('hash-theirs')).toMatchObject({ user_name: 'Zed_100%', roles: ['r1'] });
     });
   });
 
@@ -1077,12 +1282,12 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
 
     it('TL2: replaceToolLock marks the old row, keeps it, and currentToolLocks gives only current rows', async () => {
-      await db.store.toolLocks.insertToolLocks([lock('zulu-17', '17.1')], 'factory (task 1)');
+      await db.store.toolLocks.insertToolLocks([lock('zulu-17', '17.1'), lock('zulu-11', '11.1')], 'factory (task 1)');
       await db.store.toolLocks.replaceToolLock(lock('zulu-17', '17.2'), 'admin');
-      const current = await db.store.toolLocks.currentToolLocks([...pair('zulu-17'), ...pair('zulu-21')]);
+      const current = await db.store.toolLocks.currentToolLocks([...pair('zulu-17'), ...pair('zulu-11')]);
       expect(current.map((l) => [l.request, l.version])).toEqual([
+        ['zulu-11', '11.1'],
         ['zulu-17', '17.2'],
-        ['zulu-21', '21.1'],
       ]);
       const all = (await db.store.toolLocks.listToolLocks()).filter((l) => l.request === 'zulu-17');
       expect(all.map((l) => [l.version, l.replacedAt !== null])).toEqual([

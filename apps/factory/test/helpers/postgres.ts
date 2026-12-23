@@ -32,6 +32,7 @@ export function usePostgres(): TestPostgres {
     store: null as Store | null,
     pool: null as pg.Pool | null,
   };
+  if (!state.available && process.env.CI) throw new Error(NO_POSTGRES);
   const cleanups: (() => Promise<unknown>)[] = [];
 
   if (state.available) {

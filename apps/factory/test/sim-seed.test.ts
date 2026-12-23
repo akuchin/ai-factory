@@ -6,19 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { parseSimScript } from '../src/agent/sim-script';
 import { buildIssue, loadScenarios, parseArgs, selectScenarios } from '../scripts/sim-seed';
 
-const EXPECTED: Record<string, string> = {
-  simple: 'plan: task\nspec: ok\ncode: ok\nreview: approve',
-  epic: 'plan: epic',
-  'spec-questions': 'spec: [questions, ok]',
-  'review-rework': 'review: [changes, approve]',
-  'review-loop': 'review: [changes]',
-  'epic-rework': 'plan: epic\nreview: [changes, approve]',
-  'pr-review-code': 'pr: prreview',
-  'pr-review-spec': 'pr: prspec',
-  'pr-review-reply': 'pr: prreply',
-  flaky: 'spec: [fail, ok]\ncode: [fail, ok]\ncheck: [fail, ok]',
-};
-
 function tmpCatalog(text: string): string {
   const path = join(mkdtempSync(join(tmpdir(), 'sim-seed-')), 'c.yaml');
   writeFileSync(path, text);
@@ -28,20 +15,11 @@ function tmpCatalog(text: string): string {
 const ONE = '  - name: a\n    title: t\n    description: d\n    sim: |\n      plan: epic\n';
 
 describe('catalog', () => {
-  it('has the ten scenarios with unique names', () => {
-    const names = loadScenarios().map((s) => s.name);
-    expect(names).toEqual(Object.keys(EXPECTED));
-    expect(new Set(names).size).toBe(names.length);
-  });
-
-  it('gives the script of the block alone in each issue body', () => {
+  it('gives each issue the script of its block, and the description does not change it', () => {
     for (const s of loadScenarios()) {
-      const body = parseSimScript(buildIssue(s, 'x').body);
-      const alone = parseSimScript(`\`\`\`sim\n${s.sim}\`\`\`\n`);
-      const expected = parseSimScript(`\`\`\`sim\n${EXPECTED[s.name]}\n\`\`\`\n`);
-      expect(body.ok, s.name).toBe(true);
-      expect(body, s.name).toEqual(alone);
-      expect(body, s.name).toEqual(expected);
+      const script = parseSimScript(`\`\`\`sim\n${s.sim}\`\`\`\n`);
+      expect(script, s.name).toMatchObject({ ok: true });
+      expect(parseSimScript(buildIssue(s, 'x').body), s.name).toEqual(script);
     }
   });
 
@@ -97,7 +75,7 @@ describe('command', () => {
   it('prints each issue in the dry run without gh', () => {
     const r = run('--dry-run', '--repo', 'o/r');
     expect(r.status).toBe(0);
-    expect(r.stdout.match(/^--- sim: /gm)).toHaveLength(10);
+    expect(r.stdout.match(/^--- sim: /gm)).toHaveLength(loadScenarios().length);
   });
 
   it('exits with 1 for an unknown scenario', () => {

@@ -48,7 +48,7 @@ describe('onRepositoriesReplaced', () => {
   const repo = (name: string, label = 'factory') => ({ repo: name, label, auth: { kind: 'token', tokenEnv: 'T' } });
   const deps = () => ({
     store: { syncRepositories: vi.fn(async () => {}) },
-    checker: { checkRepos: vi.fn(async () => {}) },
+    checker: { checkRepos: vi.fn(async (_repos: string[]) => {}) },
     tokens: { missingEnv: vi.fn(() => null) },
   });
 
@@ -58,7 +58,7 @@ describe('onRepositoriesReplaced', () => {
     const next = cfg([repo('o/a'), repo('o/b', 'other'), repo('o/d')]);
     await onRepositoriesReplaced(d, next, prev);
     expect(d.store.syncRepositories).toHaveBeenCalledTimes(1);
-    expect(d.checker.checkRepos).toHaveBeenCalledWith(['o/d', 'o/b']);
+    expect(d.checker.checkRepos.mock.calls.map(([repos]) => repos.toSorted())).toEqual([['o/b', 'o/d']]);
   });
 
   it('checks nothing for an unchanged config', async () => {

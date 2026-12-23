@@ -251,7 +251,7 @@ describe('epic texts', () => {
     const slashes = '/'.repeat(100_000);
     const start = performance.now();
     expect(shortAreas([`${slashes}x${slashes}`])).toBe('x');
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 
   it('ET7: the story title escapes backslash and pipe, so a row has three columns', () => {

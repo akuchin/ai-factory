@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   appendItems,
@@ -208,14 +207,5 @@ describe('environmentButton', () => {
       label: 'Checking environment…',
     });
     expect(environmentButton({ state: 'passed' }, true)).toMatchObject({ disabled: false, label: 'Check environment' });
-  });
-});
-
-describe('EnvironmentCheck.vue', () => {
-  const source = readFileSync(new URL('../src/components/repositories/EnvironmentCheck.vue', import.meta.url), 'utf8');
-  it('shows the steps, the log tail, the findings, and the not found lines', () => {
-    for (const part of ['s.exitCode', 's.seconds', 's.tail', 's.findings', 'report.notFound']) {
-      expect(source).toContain(part);
-    }
   });
 });

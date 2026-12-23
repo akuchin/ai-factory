@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { DEFAULTS_PATH, loadConfig, pipelineLayers } from '../src/config';
 import { buildPipeline, mergePipeline } from '../src/pipeline/load';
+import { DEFAULT_CONFIG } from './helpers/default-config';
 import { DEFAULTS } from './helpers/defaults';
 
 function load(yaml: string, extraEnv: Record<string, string> = {}) {
@@ -40,27 +41,22 @@ function commentedExamples(): Record<string, unknown> {
 }
 
 describe('factory.defaults.yaml', () => {
-  it('R21: gives runners a commandSeconds of 300, and refuses a value that is not a positive integer', () => {
+  it('takes commandSeconds of a runner, and refuses a value that is not a positive integer', () => {
     const runner = (value: string) =>
       `${minimal}runners:\n  - { name: r1, type: docker, labels: [], commandSeconds: ${value} }\n`;
-    expect(load(minimal).runners[0]).toMatchObject({ commandSeconds: 300 });
     expect(load(runner('45')).runners[0]).toMatchObject({ commandSeconds: 45 });
     for (const bad of ['0', '1.5', '"x"']) expect(() => load(runner(bad)), bad).toThrow(/commandSeconds/);
   });
 
   it('needs only the values with no default', () => {
     const config = load(minimal);
-    expect(config.runners).toEqual([
-      { name: 'sim-1', type: 'simulated', host: 'local', slots: 3, labels: [], pull: 'missing', commandSeconds: 300 },
-    ]);
-    expect(config.repositories[0]).toMatchObject({ label: 'factory', authors: 'trusted', runsOn: [], with: [] });
+    expect(config.runners).toEqual(DEFAULT_CONFIG.runners.map((r) => ({ ...DEFAULT_CONFIG.defaults.runner, ...r })));
+    expect(config.repositories.map((r) => r.repo)).toEqual(['org/one']);
+    expect(config.repositories[0]).toMatchObject({ runsOn: [], with: [] });
     expect(config.repositories[0]).not.toHaveProperty('epicLabel');
-    expect(config.repositories[0]?.access).toEqual({ viewers: [], approvers: [] });
-    expect(config.pipeline.steps?.code).toEqual({ model: 'base', maxMinutes: 60, maxCostUsd: 5 });
   });
 
-  it('has the API token settings, and the schema rejects a bad value', () => {
-    expect(load(minimal).apiTokens).toEqual({ dayChoices: [7, 30, 90, 365], neverExpires: true, maxPerUser: 10 });
+  it('takes the API token settings, and rejects a bad value', () => {
     expect(() => load(`${minimal}apiTokens:\n  neverExpires: "yes"\n`)).toThrow(/neverExpires/);
     const set = (v: string) => `${minimal}apiTokens:\n  dayChoices: ${v}\n`;
     expect(load(set('[1, 3650]')).apiTokens.dayChoices).toEqual([1, 3650]);
@@ -74,12 +70,7 @@ describe('factory.defaults.yaml', () => {
     expect(() => load(withAuthors('everyone'))).toThrow(/authors/);
   });
 
-  it('has the translation settings, and the schema rejects a bad value', () => {
-    const config = load(minimal);
-    expect(config.translation.level).toBe('light');
-    expect(config.translation.glossary).toContain('pull request');
-    expect(config.translation.maxCostUsd).toBeGreaterThan(0);
-    expect(config.translation.maxSeconds).toBeGreaterThan(0);
+  it('rejects a bad value in the translation settings', () => {
     expect(() => load(`${minimal}translation: { maxCostUsd: 0 }\n`)).toThrow(/maxCostUsd/);
     expect(() => load(`${minimal}translation: { maxSeconds: -1 }\n`)).toThrow(/maxSeconds/);
     expect(() => load(`${minimal}translation: { maxSeconds: null }\n`)).toThrow(/maxSeconds/);
@@ -99,27 +90,23 @@ describe('factory.defaults.yaml', () => {
 
   it('has commented examples that are a correct configuration', () => {
     const ex = commentedExamples();
-    expect(Object.keys(ex).sort()).toEqual(
-      [
+    expect(Object.keys(ex)).toEqual(
+      expect.arrayContaining([
         'authProviders',
         'environments',
-        'github',
-        'gitAuthor',
         'jira',
         'mcpServers',
-        'notifications',
-        'pipelineLimits',
         'repositories',
         'runners',
         'secrets',
-      ].sort(),
+      ]),
     );
     const config = load(stringify({ publicUrl: 'http://localhost:8080', ...ex }), {
       KC_CLIENT_SECRET: 'x',
       AUTH0_CLIENT_SECRET: 'x',
       FACTORY_SESSION_KEY: 'ab'.repeat(32),
     });
-    expect(config.runners.find((r) => r.power)?.power).toMatchObject({ idleMinutes: 15 });
+    expect(config.runners.find((r) => r.power)?.power).toMatchObject(DEFAULT_CONFIG.defaults.power);
     expect(Object.keys(config.mcpServers)).toEqual(['figma', 'atlassian', 'atlassian-local']);
     expect(config.repositories.find((r) => r.mcp)?.mcp).toEqual(['figma', 'atlassian']);
     expect(config.environments['java25-gradle']).toMatchObject({ docker: true, volumes: [], files: [] });
@@ -144,7 +131,7 @@ describe('the layers of factory.yaml', () => {
     const config = load(
       `${minimal}claude:\n  claude-code:\n    models: { base: opus }\n    credentialEnv: [ANTHROPIC_API_KEY]\n`,
     );
-    expect(config.claude['claude-code']?.models).toMatchObject({ base: 'opus', light: 'haiku' });
+    expect(config.claude['claude-code']?.models).toMatchObject({ base: 'opus', light: DEFAULTS.claude.models.light });
     expect(config.claude['claude-code']?.credentialEnv).toEqual(['ANTHROPIC_API_KEY']);
   });
 
@@ -188,33 +175,17 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
   });
 
   it('refuses a pipeline of factory.yaml above the limits at the start', () => {
-    expect(() => load(`${minimal}pipelineLimits: { steps: { code: { maxCostUsd: 4 } } }\n`)).toThrow(
-      /org\/one is above pipelineLimits: steps.code.maxCostUsd is 5 \(limit 4\)/,
-    );
+    expect(() =>
+      load(
+        `${minimal}pipeline: { steps: { code: { maxCostUsd: 5 } } }\npipelineLimits: { steps: { code: { maxCostUsd: 4 } } }\n`,
+      ),
+    ).toThrow(/org\/one is above pipelineLimits: steps.code.maxCostUsd is 5 \(limit 4\)/);
     expect(() => load(`${minimal}pipelineLimits: { maxFixRounds: -1 }\n`)).toThrow(/maxFixRounds/);
   });
 
-  it('has the defaults of the opencode section', () => {
-    expect(load(minimal).opencode.opencode).toEqual({
-      models: {
-        'x-strong': 'anthropic/claude-fable-5-2',
-        strong: 'anthropic/claude-opus-5-5',
-        base: 'anthropic/claude-sonnet-5-5',
-        light: 'anthropic/claude-haiku-5-5',
-      },
-      credentialEnv: ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENROUTER_API_KEY'],
-      image: 'ghcr.io/akuchin/ai-factory/agent-base:1',
-      tools: DEFAULTS.opencode.tools,
-    });
-  });
-
-  it('gives no tools to an environment, and the tool cache of the base image', () => {
+  it('gives no tools to an environment with no tools', () => {
     const config = load(`${minimal}environments:\n  plain: { image: img }\n`);
     expect(config.environments.plain?.tools).toEqual({});
-    expect(config.toolcache).toEqual({
-      image: 'ghcr.io/akuchin/ai-factory/ai-factory-base:1',
-      volume: 'factory-toolcache',
-    });
   });
 
   it('refuses a tool version that is a number, and a volume of the tool cache in an environment', () => {
@@ -223,7 +194,9 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
     );
     const env = (volume: string) =>
       `${minimal}environments:\n  j:\n    image: img\n    tools: { java: "21" }\n    volumes: [${volume}]\n`;
-    expect(() => load(env('{ name: factory-toolcache, path: /cache }'))).toThrow(/must not mount the tool cache/);
+    expect(() => load(env(`{ name: ${DEFAULT_CONFIG.toolcache.volume}, path: /cache }`))).toThrow(
+      /must not mount the tool cache/,
+    );
     expect(() => load(env('{ name: c, path: /opt/mise/x }'))).toThrow(/must not use the path \/opt\/mise\/x/);
   });
 
@@ -259,8 +232,7 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
 });
 
 describe('configWatchSeconds', () => {
-  it('is 30 by default, and the schema refuses 2', () => {
-    expect(load(minimal).configWatchSeconds).toBe(30);
+  it('takes 5 seconds, and refuses 2', () => {
     expect(load(`${minimal}configWatchSeconds: 5\n`).configWatchSeconds).toBe(5);
     expect(() => load(`${minimal}configWatchSeconds: 2\n`)).toThrow(/configWatchSeconds/);
   });

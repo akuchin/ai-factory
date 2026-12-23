@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import type { Client } from '@temporalio/client';
 import type { SettingsCheckDto, SettingsReloadDto } from '@ai-factory/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseConfigText, RESTART_KEYS } from '../src/config';
+import { parseConfigText } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import { buildHttpApp } from '../src/http/server';
 import { SettingsService } from '../src/settings/service';
@@ -98,23 +98,24 @@ describe('SettingsService', () => {
 
   it('keeps the values of the restart keys', async () => {
     const { holder } = setup();
+    const before = holder.current();
     const kc = `authProviders:
   - { id: kc, name: KC, issuer: 'http://idp.test', clientId: x, clientSecretEnv: KC_SECRET, rolesClaims: [roles] }
 `;
     const env = { ...ENV, FACTORY_SESSION_KEY: 'ab'.repeat(32) };
     const s2 = new SettingsService({ holder, path: '/none', env });
     const r = await s2.apply(
-      `${yaml(kc).replace('slots: 1', 'slots: 2').replace('localhost:8080', 'x.test')}temporal: { namespace: other }\n`,
+      `${yaml(kc).replace('slots: 1', 'slots: 2').replace('localhost:8080', 'x.test')}temporal: { namespace: other }
+simulation: { stepSeconds: 99 }
+runLogs: { store: azure-blob, azureBlob: { account: a, container: c } }
+`,
     );
     expect(r.applied).toBe(true);
-    expect(r.changed).toEqual(expect.arrayContaining(['runners', 'authProviders', 'temporal', 'publicUrl']));
-    expect(r.restart).toEqual(expect.arrayContaining(['runners', 'authProviders', 'temporal', 'publicUrl']));
+    const keys = ['authProviders', 'publicUrl', 'runLogs', 'runners', 'simulation', 'temporal'] as const;
+    expect(r.changed.toSorted()).toEqual(keys);
+    expect(r.restart.toSorted()).toEqual(keys);
     const cur = holder.current();
-    expect(cur.runners[0]?.slots).toBe(1);
-    expect(cur.authProviders).toEqual([]);
-    expect(cur.sessionKey).toBeNull();
-    expect(cur.temporal.namespace).toBe('default');
-    expect(cur.publicUrl).toBe('http://localhost:8080');
+    for (const key of [...keys, 'sessionKey'] as const) expect(cur[key], key).toEqual(before[key]);
   });
 
   it('applies a change of only docsUrl with no restart', async () => {
@@ -124,7 +125,6 @@ describe('SettingsService', () => {
     expect(r.applied).toBe(true);
     expect(r.changed).toContain('docsUrl');
     expect(r.restart).toEqual([]);
-    expect(RESTART_KEYS).not.toContain('docsUrl');
     expect(holder.current().docsUrl).toBe('https://docs.example.com/');
   });
 
@@ -260,17 +260,18 @@ describe('SettingsService save', () => {
     expect((r as { hash: string }).hash).toBe((await service.readFile()).hash);
   });
 
-  it('keeps the last 20 copies and names them in the order of the saves (R5, R6)', async () => {
+  it('keeps the last settingsHistory copies and names them in the order of the saves', async () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date('2026-11-19T10:15:00Z'));
-      const { service, dir } = setup();
-      const texts = [yaml()];
-      let hash = sha(yaml());
-      for (let i = 1; i <= 21; i++) {
-        mkdirSync(histDir(dir), { recursive: true });
-        writeFileSync(join(histDir(dir), 'notes.txt'), 'x');
-        const text = `${yaml()}pollIntervalSeconds: ${10 + i}\n`;
+      const start = yaml('settingsHistory: 3\n');
+      const { service, dir } = setup(start);
+      mkdirSync(histDir(dir));
+      writeFileSync(join(histDir(dir), 'notes.txt'), 'x');
+      const texts = [start];
+      let hash = sha(start);
+      for (let i = 1; i <= 4; i++) {
+        const text = `${start}pollIntervalSeconds: ${10 + i}\n`;
         texts.push(text);
         const r = await service.save(text, hash);
         hash = (r as { hash: string }).hash;
@@ -278,14 +279,15 @@ describe('SettingsService save', () => {
       const names = readdirSync(histDir(dir))
         .filter((n) => n.startsWith('factory.'))
         .sort();
-      expect(names).toHaveLength(20);
+      expect(names).toEqual([
+        'factory.20261119T101501Z.yaml',
+        'factory.20261119T101502Z.yaml',
+        'factory.20261119T101503Z.yaml',
+      ]);
       expect(existsSync(join(histDir(dir), 'notes.txt'))).toBe(true);
-      expect(names[0]).toBe('factory.20261119T101501Z.yaml');
-      expect(names.at(-1)).toBe('factory.20261119T101520Z.yaml');
-      expect(readFileSync(join(histDir(dir), names[0] as string), 'utf8')).toBe(texts[1]);
+      expect(names.map((n) => readFileSync(join(histDir(dir), n), 'utf8'))).toEqual(texts.slice(1, 4));
       const list = await service.history();
-      expect(list[0]).toEqual({ name: names.at(-1), time: '2026-11-19T10:15:20Z', size: texts[20]?.length });
-      expect(list).toHaveLength(20);
+      expect(list[0]).toEqual({ name: names.at(-1), time: '2026-11-19T10:15:03Z', size: texts[3]?.length });
       expect(list.map((i) => i.name)).toEqual([...names].reverse());
     } finally {
       vi.useRealTimers();

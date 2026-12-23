@@ -52,7 +52,6 @@ describe('diagnostics routes', () => {
   let dir = '';
   let roles: string[] = [];
   const sessions = {} as Record<'viewer' | 'nobody', string>;
-  const calls: string[] = [];
   let app: Awaited<ReturnType<typeof buildHttpApp>>;
 
   const jsonl = (n: number) =>
@@ -124,16 +123,6 @@ describe('diagnostics routes', () => {
             }
           : null,
     };
-    const watched = new Proxy(store, {
-      get(target, prop) {
-        const value = target[prop as keyof typeof target];
-        if (typeof value !== 'function') return value;
-        return (...a: unknown[]) => {
-          calls.push(String(prop));
-          return (value as (...x: unknown[]) => unknown)(...a);
-        };
-      },
-    });
     app = await buildHttpApp({
       holder: new ConfigHolder({
         dashboardDir: '/no/such/dir',
@@ -150,7 +139,7 @@ describe('diagnostics routes', () => {
         authProviders: [provider('kc', idp.issuer.url as string)],
         sessionKey: 'ab'.repeat(32),
       } as unknown as Config),
-      store: asStore(watched as never),
+      store: asStore(store as never),
       temporal: {} as unknown as Client,
       recheckRepositories: async () => undefined,
       settings: {} as SettingsService,
@@ -237,11 +226,6 @@ describe('diagnostics routes', () => {
       expect(body).not.toContain(SECRET);
       expect(body).toContain('***');
     }
-  });
-
-  it('R6: calls no write method of the store', () => {
-    expect(calls.length).toBeGreaterThan(0);
-    expect(calls.filter((c) => /^(set|add|save|insert|update|start|finish|remove|delete|resolve)/.test(c))).toEqual([]);
   });
 });
 

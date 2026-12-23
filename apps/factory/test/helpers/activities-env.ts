@@ -169,7 +169,6 @@ function runDto(r: RecordedRun): RunDto {
 
 function memoryStore(
   issue: IssueSnapshot,
-  save: { delayMs?: number; fails?: boolean } = {},
   extra: {
     pipeline: Pipeline | null;
     withRepos?: string[] | null;
@@ -331,8 +330,6 @@ function memoryStore(
     markCommentsSent: async () => undefined,
     latestProblem: async () => null,
     saveSpec: async (_id, _run, content, x = {}) => {
-      if (save.delayMs) await new Promise((res) => setTimeout(res, save.delayMs));
-      if (save.fails) throw new Error('The save failed.');
       specs.push({
         version: specs.length + 1,
         content,
@@ -357,7 +354,6 @@ function memoryStore(
       task.headSha = head;
       branches.push({ branch, head });
     },
-    notify: async () => undefined,
     setPrConflict: async (_id: number, base: string | null) => {
       task.prConflictBase = base;
     },
@@ -408,8 +404,6 @@ export interface ActivityEnvOptions {
   runner?: Runner;
   repoLabels?: string[];
   runnerLabels?: string[];
-  saveDelayMs?: number;
-  saveFails?: boolean;
   github?: Partial<Pick<GitHubClient, GitHubFake>>;
   withRepos?: string[];
   pipeline?: Pipeline;
@@ -554,11 +548,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     }),
   });
   const github = asGitHub({ ...baseGitHub, ...opts.github });
-  const mem = memoryStore(
-    issue,
-    { delayMs: opts.saveDelayMs, fails: opts.saveFails },
-    { pipeline: opts.pipeline ?? null, approvedSpec: null },
-  );
+  const mem = memoryStore(issue, { pipeline: opts.pipeline ?? null, approvedSpec: null });
   const agents: Record<string, Agent> = { simulated: new SimulatedAgent(0), ...opts.agents };
   const mirror = new LocalGitMirror(config.dataDir, processEnv, (repo) => origins.get(repo) ?? origin);
   const pool = new RunnerPool([runner], mem.store, { labels: new Map([[runner.name, opts.runnerLabels ?? []]]) });

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,9 @@ import { LocalGitMirror } from '../src/git/mirror';
 import { PromptService } from '../src/prompts/service';
 import { DockerRunner } from '../src/runner/docker';
 import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
-import { DEFAULTS, defaultPipeline } from './helpers/defaults';
+import { defaultPipeline } from './helpers/defaults';
+
+const MODEL = 'test-model';
 
 const FAKE_COPILOT = `#!/bin/sh
 prompt=$(cat)
@@ -24,7 +27,7 @@ while [ $# -gt 0 ]; do
 done
 echo '{"type":"session.start","data":{"selectedModel":"claude-sonnet-5.5","copilotVersion":"0.0.0"}}'
 case "$prompt" in
-  *"Your role: developer"*)
+  *"fake role: code"*)
     echo "hello" > hello.txt
     git add hello.txt && git commit -q -m "Add hello.txt" -m "Co-authored-by: Copilot <copilot@github.com>"
     echo '{"outcome":"succeeded","summary":"Added hello.txt."}' > /work/out/result.json ;;
@@ -56,7 +59,11 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
   beforeAll(() => {
     image = buildFakeCliImage('copilot', FAKE_COPILOT);
     agent = new CopilotCliAgent(
-      { models: DEFAULTS.copilot.models, credentialEnv: ['TEST_COPILOT_SOURCE'], image },
+      {
+        models: { 'x-strong': MODEL, strong: MODEL, base: MODEL, light: MODEL },
+        credentialEnv: ['TEST_COPILOT_SOURCE'],
+        image,
+      },
       prompts,
       () => 30,
       env,
@@ -71,11 +78,11 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
   });
 
   it('runs the code step and returns the commits, the cost, and the tokens', async () => {
-    const step = { ...defaultPipeline('copilot-cli').code, maxCostUsd: 2 };
+    const step = { ...defaultPipeline('copilot-cli').code, maxCostUsd: 2, instructions: 'fake role: code' };
     const { defaultBranch, baseSha } = await mirror.fetch(repoSettings);
     const branch = 'factory/21';
     const input = agentInput({
-      runId: '00000000-0000-0000-0000-000000000021',
+      runId: randomUUID(),
       step,
       issue: { number: 21, url: 'https://example.com/21' },
       repository: {
@@ -108,7 +115,7 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     expect(result.model).toBe('claude-sonnet-5.5');
     expect(result.usage).toEqual({ inputTokens: 20, outputTokens: 7, cacheReadTokens: 100, costUsd: 0.03 });
     const args = new TextDecoder().decode(result.outputs['out/args.txt']!);
-    expect(args).toContain('--model claude-sonnet-5.5');
+    expect(args).toContain(`--model ${MODEL}`);
     expect(args).toContain('--max-ai-credits 200');
     expect(args).toContain('--secret-env-vars COPILOT_GITHUB_TOKEN');
     expect(args).toContain('--disable-builtin-mcps');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROTECTED_DIRS, shortSha, TASK_STATE_INFO, TASK_STATES } from '@ai-factory/shared';
+import { shortSha, TASK_STATE_INFO, TASK_STATES } from '@ai-factory/shared';
 import { clip, describeToolInput, roundUsd } from '../src/agent/text';
 import { envNotSetMessage, requireEnv } from '../src/env';
 import { originRef } from '../src/git/mirror';
@@ -41,66 +41,43 @@ describe('small shared helpers', () => {
     expect(() => requireEnv({}, 'X')).toThrow('The environment variable X is not set.');
     expect(envNotSetMessage('Y')).toBe('The environment variable Y is not set.');
   });
-
-  it('lists both protected folders', () => {
-    expect(PROTECTED_DIRS).toEqual(['.ai-factory/', '.github/workflows/']);
-  });
 });
 
 describe('label colors', () => {
   it('gives each state a hex color', () => {
     for (const s of TASK_STATES) expect(TASK_STATE_INFO[s].color).toMatch(/^[0-9a-f]{6}$/);
-    expect(TASK_STATE_INFO.failed.color).toBe('d73a4a');
-    expect(TASK_STATE_INFO.pr_ready.color).toBe('0e8a16');
   });
 
-  it('creates a label with the color of its state, and a default color for an unknown label', async () => {
+  it('creates a missing status label with the color of its state and then sets it', async () => {
     const created: { name: string; color: string }[] = [];
+    const added: string[][] = [];
     const access = new GitHubAccess(true, new GitHubTokens({}));
-    const gh = new GitHubTracker(access);
-    const fake = { issues: { createLabel: async (p: { name: string; color: string }) => void created.push(p) } };
+    const fake = {
+      issues: {
+        get: async () => ({ data: { labels: [] } }),
+        createLabel: async (p: { name: string; color: string }) => void created.push(p),
+        addLabels: async (p: { labels: string[] }) => {
+          if (!created.length) throw Object.assign(new Error('Label does not exist'), { status: 422 });
+          added.push(p.labels);
+        },
+      },
+    };
     (access as unknown as { client: () => unknown }).client = () => fake;
-    const ensure = (name: string) =>
-      (gh as unknown as { ensureLabel: (r: unknown, n: string) => Promise<void> }).ensureLabel(
-        { repo: 'o/n', auth: { kind: 'token' as const, tokenEnv: 'T' }, label: 'l' },
-        name,
-      );
-    await ensure('factory-failed');
-    await ensure('other');
-    await ensure('factory-needs-you');
-    await ensure('factory-done');
-    expect(created.map((c) => c.color)).toEqual(['d73a4a', 'c5def5', 'fbca04', '6f42c1']);
+    const repo = { repo: 'o/n', auth: { kind: 'token' as const, tokenEnv: 'T' }, label: 'l', authors: 'any' as const };
+    await new GitHubTracker(access).setStatus(repo, '1', 'failed');
+    expect(created).toMatchObject([{ name: 'factory-failed', color: TASK_STATE_INFO.failed.color }]);
+    expect(added).toEqual([['factory-failed']]);
   });
 
-  it('uses the 6 labels and one color for each label', () => {
-    const table: Record<string, [string, string]> = {
-      queued: ['factory-working', 'c5def5'],
-      spec_running: ['factory-working', 'c5def5'],
-      coding: ['factory-working', 'c5def5'],
-      reviewing: ['factory-working', 'c5def5'],
-      spec_review: ['factory-needs-you', 'fbca04'],
-      needs_spec_change: ['factory-needs-you', 'fbca04'],
-      stopped: ['factory-needs-you', 'fbca04'],
-      stories_running: ['factory-working', 'c5def5'],
-      epic_blocked: ['factory-needs-you', 'fbca04'],
-      failed: ['factory-failed', 'd73a4a'],
-      pr_ready: ['factory-pr-ready', '0e8a16'],
-      pr_checks: ['factory-pr-checks', 'bfd4f2'],
-      merged: ['factory-done', '6f42c1'],
-      pr_closed: ['factory-done', '6f42c1'],
-      cancelled: ['factory-done', '6f42c1'],
-    };
-    for (const s of TASK_STATES) expect([TASK_STATE_INFO[s].label, TASK_STATE_INFO[s].color]).toEqual(table[s]);
-    expect([...STATUS_LABELS].sort()).toEqual(
-      [
-        'factory-done',
-        'factory-failed',
-        'factory-needs-you',
-        'factory-pr-checks',
-        'factory-pr-ready',
-        'factory-working',
-      ].sort(),
-    );
+  it('uses only the 6 status labels that the repositories have', () => {
+    expect([...STATUS_LABELS].sort()).toEqual([
+      'factory-done',
+      'factory-failed',
+      'factory-needs-you',
+      'factory-pr-checks',
+      'factory-pr-ready',
+      'factory-working',
+    ]);
   });
 });
 

@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import type { Emit } from '@ai-factory/shared';
 import { describe, expect, it } from 'vitest';
 import { execWithTimeout } from '../src/runner/exec-with-timeout';
@@ -138,37 +139,19 @@ describe('execWithTimeout', () => {
     ).rejects.toThrow('boom');
   });
 
-  it('removes its listener from the parent signal', async () => {
+  it('leaves no listener on the parent signal, also after an exec error', async () => {
     const { emit } = setup();
-    const parent = new AbortController();
-    let added = 0;
-    let removed = 0;
-    const sig = parent.signal;
-    const add = sig.addEventListener.bind(sig);
-    const rem = sig.removeEventListener.bind(sig);
-    sig.addEventListener = ((...a: Parameters<typeof add>) => {
-      added++;
-      add(...a);
-    }) as typeof add;
-    sig.removeEventListener = ((...a: Parameters<typeof rem>) => {
-      removed++;
-      rem(...a);
-    }) as typeof rem;
+    const { signal } = new AbortController();
+    const failing = fake(async () => {
+      throw new Error('x');
+    });
     await execWithTimeout(
       fake(async () => ({ exitCode: 0 })),
       ws,
       ['x'],
-      base(emit, sig),
+      base(emit, signal),
     );
-    await execWithTimeout(
-      fake(async () => {
-        throw new Error('x');
-      }),
-      ws,
-      ['x'],
-      base(emit, sig),
-    ).catch(() => {});
-    expect(added).toBe(2);
-    expect(removed).toBe(2);
+    await expect(execWithTimeout(failing, ws, ['x'], base(emit, signal))).rejects.toThrow('x');
+    expect(getEventListeners(signal, 'abort')).toEqual([]);
   });
 });

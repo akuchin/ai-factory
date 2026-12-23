@@ -8,43 +8,31 @@ const followed = (o: object) =>
   ({ taskId: 1, state: 'pr_ready', prNumber: null, prReviewId: null, baseBranch: null, ...o }) as never;
 
 describe('selectPullRequestSource', () => {
-  const make = () => {
-    const call = (name: string) => vi.fn(async () => ({ name }) as never);
-    const sim = {
-      watch: call('sim'),
-      reviews: call('sim'),
-      round: call('sim'),
-      ciFailures: call('sim'),
-      checks: call('sim'),
-    };
-    const gh = {
-      watch: call('gh'),
-      reviews: call('gh'),
-      round: call('gh'),
-      ciFailures: call('gh'),
-      checks: call('gh'),
-    };
-    return { sim, gh, source: selectPullRequestSource(sim, gh) };
+  const named = (name: string) => {
+    const call = async () => ({ name }) as never;
+    return { watch: call, reviews: call, round: call, ciFailures: call, checks: call };
   };
+  const source = selectPullRequestSource(named('simulated'), named('github'));
+  const settings = { limits: {}, ignore: [] } as never;
 
-  it('R8: a PR with no number goes to the simulated source, others to GitHub', async () => {
-    const { sim, gh, source } = make();
-    await source.watch(repo, followed({ prNumber: null }));
-    await source.watch(repo, followed({ prNumber: 4 }));
-    await source.round(repo, taskRow({ prNumber: null }), [1]);
-    await source.round(repo, taskRow({ prNumber: 4 }), [1]);
-    expect(sim.watch).toHaveBeenCalledTimes(1);
-    expect(gh.watch).toHaveBeenCalledTimes(1);
-    expect(sim.round).toHaveBeenCalledTimes(1);
-    expect(gh.round).toHaveBeenCalledTimes(1);
+  it.each([
+    ['watch', (prNumber: number | null) => source.watch(repo, followed({ prNumber }))],
+    ['round', (prNumber: number | null) => source.round(repo, taskRow({ prNumber }), [1])],
+    ['checks', (prNumber: number | null) => source.checks(repo, taskRow({ prNumber }), [], [])],
+    ['ciFailures', (prNumber: number | null) => source.ciFailures(repo, taskRow({ prNumber }), [], settings)],
+  ])('%s: a PR with no number goes to the simulated source, others to GitHub', async (_name, call) => {
+    expect(await call(null)).toEqual({ name: 'simulated' });
+    expect(await call(4)).toEqual({ name: 'github' });
   });
 });
 
 describe('SimulatedPullRequestSource', () => {
   const source = (body = '') => new SimulatedPullRequestSource({ lastIssueBody: async () => body });
 
-  it('R8: gives null out of pr_ready', async () => {
-    expect(await source().watch(repo, followed({ state: 'coding' }))).toBeNull();
+  it('watches a PR only in pr_ready and pr_checks', async () => {
+    for (const state of ['pr_ready', 'pr_checks'])
+      expect(await source().watch(repo, followed({ state }))).not.toBeNull();
+    for (const state of ['coding', 'pr_closed']) expect(await source().watch(repo, followed({ state }))).toBeNull();
   });
 
   it('gives an open PR with the base branch main', async () => {

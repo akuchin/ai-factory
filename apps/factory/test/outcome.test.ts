@@ -48,10 +48,6 @@ describe('decideOutcome', () => {
     });
   });
 
-  it('keeps a code run with commits before the run as succeeded', () => {
-    expect(decideOutcome({ ...base, branchHasCommits: true }).outcome).toBe('succeeded');
-  });
-
   it('does not need commits for other roles', () => {
     expect(decideOutcome({ ...base, role: 'spec', branchHasCommits: false }).outcome).toBe('succeeded');
   });

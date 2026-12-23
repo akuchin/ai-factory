@@ -199,9 +199,8 @@ describe('SimulatedAgent', () => {
         check: null,
         prepare: null,
       },
-      { runner, workspace: ws, emit: () => undefined, signal: ac.signal },
+      { runner, workspace: ws, emit: () => ac.abort(), signal: ac.signal },
     );
-    setTimeout(() => ac.abort(), 50);
     await expect(promise).rejects.toThrow(/cancelled/);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ClaudeStreamParser } from '../src/agent/claude-stream';
+import { estimateCost } from '../src/agent/prices';
 import { packTar, unpackTar } from '../src/runner/tar';
-import { prBody } from '../src/github/pr';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -33,7 +33,12 @@ describe('ClaudeStreamParser', () => {
       message: {
         id: 'm1',
         content: [{ type: 'text', text: 'I read the issue.' }],
-        usage: { input_tokens: 10, cache_creation_input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 20 },
+        usage: {
+          input_tokens: 10_000,
+          cache_creation_input_tokens: 5_000,
+          cache_read_input_tokens: 100_000,
+          output_tokens: 20_000,
+        },
       },
     },
     {
@@ -41,7 +46,12 @@ describe('ClaudeStreamParser', () => {
       message: {
         id: 'm1',
         content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'cargo test' } }],
-        usage: { input_tokens: 10, cache_creation_input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 25 },
+        usage: {
+          input_tokens: 10_000,
+          cache_creation_input_tokens: 5_000,
+          cache_read_input_tokens: 100_000,
+          output_tokens: 25_000,
+        },
       },
     },
     {
@@ -50,7 +60,11 @@ describe('ClaudeStreamParser', () => {
     },
     {
       type: 'assistant',
-      message: { id: 'm2', content: [{ type: 'text', text: 'Done.' }], usage: { input_tokens: 3, output_tokens: 7 } },
+      message: {
+        id: 'm2',
+        content: [{ type: 'text', text: 'Done.' }],
+        usage: { input_tokens: 3_000, output_tokens: 7_000 },
+      },
     },
     { type: 'result', subtype: 'success', is_error: false, result: 'All done.', total_cost_usd: 0.42, num_turns: 3 },
   ].map((l) => JSON.stringify(l));
@@ -73,9 +87,15 @@ describe('ClaudeStreamParser', () => {
     expect(events.find((e) => e.type === 'tool.result')).toMatchObject({ name: 'Bash', ok: true, output: 'ok' });
     expect(p.model).toBe('claude-sonnet-5-5');
     expect(p.result).toMatchObject({ isError: false, costUsd: 0.42, text: 'All done.' });
-    expect(p.usage()).toEqual({ inputTokens: 18, outputTokens: 32, cacheReadTokens: 100, costUsd: 0.42 });
+    expect(p.usage()).toEqual({ inputTokens: 18_000, outputTokens: 32_000, cacheReadTokens: 100_000, costUsd: 0.42 });
     const live = events.filter((e) => e.type === 'usage');
-    expect(live[1]).toMatchObject({ usage: { costUsd: 0.0003 } });
+    const costUsd = estimateCost('claude-sonnet-5-5', {
+      input: 10_000,
+      output: 25_000,
+      cacheRead: 100_000,
+      cacheWrite: 5_000,
+    });
+    expect(live[1]).toMatchObject({ usage: { costUsd } });
     expect(live.at(-1)).toMatchObject({ usage: { costUsd: 0.42 } });
   });
 
@@ -86,72 +106,18 @@ describe('ClaudeStreamParser', () => {
   });
 });
 
-describe('prBody', () => {
-  it('lists open findings only in a draft', () => {
-    const findings = [
-      { source: 'review', severity: 'blocking' as const, title: 'Bug', file: 'a.rs', line: 3 },
-      { source: 'qa', severity: 'minor' as const, title: 'Note' },
-    ];
-    const base = {
-      issue: { repo: 'o/r', tracker: 'github' as const, issueKey: '14', issueUrl: 'u' },
-      taskUrl: 'http://localhost:8080/tasks/1',
-      codeSummaries: [{ round: 0, summary: 'Done. Differences: none.' }],
-      findings,
-      spec: null,
-      instructions: [],
-      commits: [],
-    };
-    expect(prBody({ ...base, draft: true })).toContain('## Open findings');
-    const ready = prBody({ ...base, draft: false });
-    expect(ready).not.toContain('## Open findings');
-    expect(ready).toContain('Closes #14.');
-    expect(ready).toContain('**minor**, qa: Note');
-    expect(ready).toContain('## Summary\n\nDone. Differences: none.');
-    expect(ready).not.toContain('## Fix rounds');
+describe('estimateCost', () => {
+  const none = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const cost = (kind: keyof typeof none) => estimateCost('claude-sonnet-5-5', { ...none, [kind]: 1_000_000 });
+
+  it('counts each kind of token at its own price', () => {
+    expect(cost('cacheRead')).toBeGreaterThan(0);
+    expect(cost('input')).toBeGreaterThan(cost('cacheRead'));
+    expect(cost('cacheWrite')).toBeGreaterThan(cost('input'));
+    expect(cost('output')).toBeGreaterThan(cost('cacheWrite'));
   });
 
-  it('keeps the first code summary and lists the fix rounds', () => {
-    const body = prBody({
-      issue: { repo: 'o/r', tracker: 'github' as const, issueKey: '22', issueUrl: 'u' },
-      taskUrl: 'u',
-      findings: [],
-      spec: null,
-      instructions: [],
-      commits: [],
-      draft: false,
-      codeSummaries: [
-        { round: 0, summary: 'Added X. Differences: Y.' },
-        { round: 1, summary: 'Fixed a flaky test.' },
-      ],
-    });
-    expect(body).toContain('## Summary\n\nAdded X. Differences: Y.');
-    expect(body).toContain('## Fix rounds\n\n- Round 1: Fixed a flaky test.');
-  });
-});
-
-describe('prBody of a story with no spec file', () => {
-  const body = (path: string | null) =>
-    prBody({
-      issue: { repo: 'o/r', tracker: 'github' as const, issueKey: '22', issueUrl: 'u' },
-      taskUrl: 'u',
-      findings: [],
-      spec: {
-        version: 2,
-        path,
-        url: path ? 'https://github.com/o/r/blob/b/f.md' : null,
-        historyUrl: 'u#spec',
-        by: 'auto',
-      },
-      instructions: [],
-      commits: [],
-      draft: false,
-      codeSummaries: [],
-    });
-
-  it('shows the version and the task page link, with no file', () => {
-    expect(body(null)).toContain(
-      'Approved spec: version 2 (approved automatically). Text, history and comments: u#spec',
-    );
-    expect(body('docs/specs/f.md')).toContain('[`docs/specs/f.md`](https://github.com/o/r/blob/b/f.md) (version 2');
+  it('gives 0 for a model with no price', () => {
+    expect(estimateCost('unknown-model', { ...none, input: 1_000_000 })).toBe(0);
   });
 });

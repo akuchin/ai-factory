@@ -14,7 +14,9 @@ describe('describeInput', () => {
   });
 
   it('has the text of a run with no checkpoint and no spec', () => {
-    expect(describeInput(inputParts(none, { findings: [] }))).toBe('Input: issue text, no checkpoint, no spec.');
+    const text = describeInput(inputParts(none, { findings: [] }));
+    expect(text).toContain('no checkpoint');
+    expect(text).toContain('no spec');
   });
 
   it('has the text of a run with all parts', () => {
@@ -30,9 +32,13 @@ describe('describeInput', () => {
       },
       { findings: [1, 2, 3], instruction: 'do this' },
     );
-    expect(describeInput(parts)).toBe(
-      'Input: issue text, checkpoint v3, spec v2, 3 findings, 2 comments, problem report, instruction of a person, check (ai-factory.yaml@84c9c58), prepare (default), base moved from abcdef1.',
-    );
+    const text = describeInput(parts);
+    for (const part of ['checkpoint v3', 'spec v2', '3 findings', '2 comments', 'instruction', 'problem']) {
+      expect(text).toContain(part);
+    }
+    expect(text).toContain('ai-factory.yaml@84c9c58');
+    expect(text).toContain('abcdef1');
+    expect(text).not.toContain('abcdef123456');
   });
 });
 

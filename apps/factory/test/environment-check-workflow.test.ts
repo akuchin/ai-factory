@@ -1,9 +1,9 @@
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
 import { WorkflowFailedError } from '@temporalio/client';
 import { installTestRuntime } from './helpers/temporal-runtime';
+import { workflowBundle } from './helpers/workflow-bundle';
 import { environmentCheckWorkflow } from '../src/temporal/workflows';
 
 let env: TestWorkflowEnvironment;
@@ -24,7 +24,7 @@ describe('environmentCheckWorkflow', () => {
     const worker = await Worker.create({
       connection: env.nativeConnection,
       taskQueue,
-      workflowsPath: fileURLToPath(new URL('../src/temporal/workflows.ts', import.meta.url)),
+      workflowBundle: await workflowBundle(),
       activities: {
         runEnvironmentCheck: async () => {
           throw new Error('boom');

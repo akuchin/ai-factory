@@ -5,15 +5,14 @@ import { SimTranslator } from '../src/translation/sim';
 describe('SimTranslator', () => {
   const t = new SimTranslator();
 
-  it('puts [ru] before each block', async () => {
-    expect(t.model).toBe('simulated');
-    const out = await t.translateBlocks('ru', [
+  it.each(['ru', 'it'] as const)('puts [%s] before each block', async (lang) => {
+    const out = await t.translateBlocks(lang, [
       { hash: 'a', kind: 'paragraph', text: 'One' },
       { hash: 'b', kind: 'text', text: 'Two' },
     ]);
     expect(out).toEqual([
-      { hash: 'a', text: '[ru] One' },
-      { hash: 'b', text: '[ru] Two' },
+      { hash: 'a', text: `[${lang}] One` },
+      { hash: 'b', text: `[${lang}] Two` },
     ]);
   });
 
@@ -32,11 +31,6 @@ describe('SimTranslator', () => {
       '| [ru] a | b |\n|---|---|\n| 1 | 2 |',
     ]);
     for (const [i, o] of out.entries()) expect(checkTranslation(items[i]!, o.text)).toBe(true);
-  });
-
-  it('puts the code of the language before a block', async () => {
-    const out = await t.translateBlocks('it', [{ hash: 'a', kind: 'paragraph', text: 'One' }]);
-    expect(out).toEqual([{ hash: 'a', text: '[it] One' }]);
   });
 
   it('puts the target language before a comment', async () => {

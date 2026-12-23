@@ -1,8 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SimulatedAgent } from '../src/agent/simulated';
-import { formatSimScript, parseSimScript, type SimKey, type SimScript, simOutcome } from '../src/agent/sim-script';
+import { formatSimScript, parseSimScript, type SimScript, simOutcome } from '../src/agent/sim-script';
 import { simulatedMergeState, simulatedReviewIds } from '../src/github/simulated-pr';
 import { simulatedCheck } from '../src/runner/simulated-responder';
 import { SimulatedRunner } from '../src/runner/simulated';
@@ -14,13 +12,6 @@ function script(text: string): SimScript {
   return r.script;
 }
 const block = (...lines: string[]) => `\`\`\`sim\n${lines.join('\n')}\n\`\`\``;
-
-describe('needs_repos', () => {
-  it('is accepted in a block and as the marker sim:needsrepos', () => {
-    expect(script(block('code: [needs_repos, ok]')).code).toEqual(['needs_repos', 'ok']);
-    expect(script('sim:needsrepos').code).toEqual(['needs_repos', 'ok']);
-  });
-});
 
 describe('parseSimScript', () => {
   it('gives the defaults for a text with no block and no marker (R1, R4)', () => {
@@ -46,23 +37,10 @@ describe('parseSimScript', () => {
     ]);
   });
 
-  it('reads each outcome of each key as a value and as a list (R2)', () => {
-    const all: Record<SimKey, string[]> = {
-      plan: ['task', 'epic', 'bigplan', 'questions'],
-      spec: ['ok', 'questions', 'mermaid', 'fail'],
-      code: ['ok', 'fail', 'blocked'],
-      review: ['approve', 'changes'],
-      qa: ['approve', 'changes'],
-      check: ['ok', 'fail'],
-      ci: ['pass', 'fail', 'pending'],
-      pr: ['none', 'prreview', 'prspec', 'prreply'],
-      merge: ['clean', 'dirty'],
-    };
-    for (const [key, outcomes] of Object.entries(all)) {
-      for (const o of outcomes) expect(script(block(`${key}: ${o}`))).toEqual({ [key]: [o] });
-      expect(script(block(`${key}: [${outcomes.join(',')}]`))).toEqual({ [key]: outcomes });
-    }
-    expect(script(block('review: ok', 'qa: [ok, changes]'))).toEqual({
+  it('reads one value, a list, and the alias "ok" of review and qa', () => {
+    expect(script(block('plan: epic', 'code: [needs_repos, ok]', 'review: ok', 'qa: [ok, changes]'))).toEqual({
+      plan: ['epic'],
+      code: ['needs_repos', 'ok'],
       review: ['approve'],
       qa: ['approve', 'changes'],
     });
@@ -94,7 +72,7 @@ describe('parseSimScript', () => {
     expect(two.ok).toBe(false);
   });
 
-  it('reads each short form (R6)', () => {
+  it('reads each short form of docs/SIMULATION.md', () => {
     const forms: Record<string, SimScript> = {
       'sim:fail': { code: ['fail', 'ok'] },
       'sim:specfail': { spec: ['fail', 'ok'] },
@@ -112,6 +90,8 @@ describe('parseSimScript', () => {
       'sim:prspec': { pr: ['prspec'] },
       'sim:prreply': { pr: ['prreply'] },
       'sim:conflict': { merge: ['dirty'] },
+      'sim:needsrepos': { code: ['needs_repos', 'ok'] },
+      'sim:cifail': { ci: ['fail'] },
     };
     for (const [marker, want] of Object.entries(forms)) {
       const got = script(`text ${marker}.`);
@@ -149,7 +129,7 @@ describe('parseSimScript', () => {
 });
 
 describe('the simulated parts with a script', () => {
-  async function run(role: 'plan' | 'spec' | 'code', body: string, attempt = 1) {
+  async function run(role: 'plan' | 'spec' | 'code', body: string) {
     const runner = new SimulatedRunner('sim', 'local', 1);
     const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
     const p = defaultPipeline('simulated');
@@ -159,7 +139,7 @@ describe('the simulated parts with a script', () => {
         runId: 'r',
         step: p[role],
         round: 0,
-        attempt,
+        attempt: 1,
         previousOutcomes: [],
         issue: { repo: 'a/b', number: 1, title: 'T', body, url: 'u', comments: [], readAt: '' },
         checkpoint: null,
@@ -183,13 +163,6 @@ describe('the simulated parts with a script', () => {
     expect(r.outputs).toEqual({});
   });
 
-  it('uses the attempt as the index of the code step', async () => {
-    const body = block('code: [fail, fail, ok]');
-    expect((await run('code', body, 1)).outcome).toBe('failed');
-    expect((await run('code', body, 2)).outcome).toBe('failed');
-    expect((await run('code', body, 3)).outcome).toBe('succeeded');
-  });
-
   it('writes a sim block, with no plan line and no marker, into each story (R10)', async () => {
     const r = await run('plan', 'sim:epic sim:review');
     const stories = r.plan?.stories ?? [];
@@ -211,23 +184,7 @@ describe('the simulated parts with a script', () => {
   });
 });
 
-describe('the source files (R11)', () => {
-  it('have no regular expression with "sim:" outside sim-script.ts', () => {
-    const files: string[] = [];
-    const walk = (d: string) => {
-      for (const e of readdirSync(d, { withFileTypes: true })) {
-        if (e.isDirectory()) walk(join(d, e.name));
-        else if (e.name.endsWith('.ts')) files.push(join(d, e.name));
-      }
-    };
-    walk(join(__dirname, '../src'));
-    const bad = files.filter(
-      (f) =>
-        !f.endsWith('agent/sim-script.ts') && /\/[^/\n*][^/\n]*sim:[^/\n]*\/[a-z]*[.,;)]/.test(readFileSync(f, 'utf8')),
-    );
-    expect(bad).toEqual([]);
-  });
-
+describe('simulatedMergeState', () => {
   it('sim:conflict gives a dirty merge state; no marker and a bad script give clean', () => {
     expect(simulatedMergeState('Do it. sim:conflict')).toBe('dirty');
     expect(simulatedMergeState(block('merge: dirty'))).toBe('dirty');

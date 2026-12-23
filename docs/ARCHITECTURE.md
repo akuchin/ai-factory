@@ -189,7 +189,8 @@ The dashboard (`apps/dashboard`) is a Vue application. The factory serves its bu
 
 - `domain/` imports only `@ai-factory/shared` and other files of `domain/`. It has no index file: each user imports the file that it needs.
 - Code outside `db/` imports `db/store` for `Store`. It imports `STOPPED_RUN_ERROR` and `NewRun` from `db/runs`, `CHANGES_CHANNEL` from `db/changes`, `StoredComment` from `db/comments`, and `FinishedFilter` from `db/tasks`. These are the only names that it takes from the repositories.
-- `test/domain-imports.test.ts` checks these rules.
+- `commands/` imports nothing from `http/`, and only `temporal/signals` from `temporal/`. `reports/` imports nothing from `db/`. Only simulation code, `main.ts`, and `startup/` import the simulated agent, runner, and pull requests.
+- `noRestrictedImports` in `biome.json` checks the import rules of `domain/`, `commands/`, `reports/`, `temporal/workflow/`, and the simulation code.
 
 ## Life of a task
 

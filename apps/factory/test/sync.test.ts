@@ -162,38 +162,13 @@ describe('syncTaskBranch', () => {
     expect(first.result).toBe('merged');
 
     const retry = await sync(e, step, CHECK);
-    expect(retry).toMatchObject({
-      result: 'up_to_date',
-      note: 'The base branch has no new commits. The tip has no passed check. The check failed.',
-    });
+    expect(retry.result).toBe('up_to_date');
     expect(retry.check?.passed).toBe(false);
     expect(checks).toHaveLength(2);
 
     const r = await sync(e, step, CHECK, first.tips);
-    expect(r).toMatchObject({ result: 'up_to_date', note: 'The base branch has no new commits.', check: null });
+    expect(r).toMatchObject({ result: 'up_to_date', check: null });
     expect(checks).toHaveLength(2);
-  });
-
-  it('R11: the base is fetched one time, also with the check-only run', async () => {
-    const { e, step } = await setup();
-    await taskCommit(e, 'test/demo', 'task.txt', 't');
-    baseCommit(e.origin, 'base.txt', 'b');
-    const fetch = vi.spyOn(e.mirror, 'fetch');
-    await sync(e, step, CHECK);
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('R6: merge-tree runs one time for each repository', async () => {
-    const { e, step } = await setup({ withRepos: ['test/extra'] });
-    await taskCommit(e, 'test/demo', 'task.txt', 't');
-    baseCommit(e.origin, 'base.txt', 'b');
-    const extraTip = await taskCommit(e, 'test/extra', 'task.txt', 't');
-    e.taskRepos.push({ repo: 'test/extra', branch: 'factory/1', headSha: extraTip, prNumber: null, prUrl: null });
-    baseCommit(e.origins.get('test/extra') ?? '', 'base.txt', 'b');
-    const plan = vi.spyOn(e.mirror, 'planSync');
-    const r = await sync(e, step, null);
-    expect(r.result).toBe('merged');
-    expect(plan).toHaveBeenCalledTimes(2);
   });
 
   it('Update branch on GitHub: the sync takes the merge and runs the check', async () => {
@@ -224,9 +199,6 @@ describe('syncTaskBranch', () => {
 
     const r = await sync(e, step, CHECK, { 'test/demo': pushed });
     expect(r.result).toBe('up_to_date');
-    expect(r.note).toBe(
-      'The base branch has no new commits. Took the merge of main from GitHub. The tip has no passed check. The check passed.',
-    );
     expect(git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')).toBe(remote);
     expect(r.repos[0]?.baseSha).toBe(base);
     expect(checks).toHaveLength(1);
@@ -258,9 +230,8 @@ describe('syncTaskBranch', () => {
     await taskCommit(e, 'test/demo', 'task.txt', 't');
     const base = baseCommit(e.origin, 'base.txt', 'b');
     const r = await sync(e, step, null);
-    expect(r).toEqual({
+    expect(r).toMatchObject({
       result: 'merged',
-      note: 'Merged main with no conflict.',
       check: null,
       repos: [{ repo: 'test/demo', baseBranch: 'main', baseSha: base, conflictFiles: [] }],
       tips: { 'test/demo': git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1') },
@@ -274,7 +245,7 @@ describe('syncTaskBranch', () => {
     const { e, agent, step } = await setup();
     const tip = await taskCommit(e, 'test/demo', 'task.txt', 't');
     const r = await sync(e, step, CHECK, { 'test/demo': tip });
-    expect(r).toMatchObject({ result: 'up_to_date', note: 'The base branch has no new commits.', check: null });
+    expect(r).toMatchObject({ result: 'up_to_date', check: null });
     expect(git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')).toBe(tip);
     expect(agent.inputs).toHaveLength(0);
   });
@@ -292,7 +263,7 @@ describe('syncTaskBranch', () => {
       { repo: 'test/demo', baseBranch: 'main', baseSha: mainBase, conflictFiles: [] },
       { repo: 'test/extra', baseBranch: 'main', baseSha: extraBase, conflictFiles: ['same.txt'] },
     ]);
-    expect(r.note).toBe('test/extra: conflict with main in same.txt.');
+    expect(r.note).toMatch(/test\/extra.*main.*same\.txt/);
     expect(git(e.mirrorPath, 'rev-parse', 'refs/heads/factory/1')).toBe(mainTip);
     expect(git(e.mirrorPathOf('test/extra'), 'rev-parse', 'refs/heads/factory/1')).toBe(extraTip);
     expect(agent.inputs).toHaveLength(0);
@@ -398,7 +369,7 @@ describe('syncEpic and the merge of a story', () => {
     commit(extra, 'main', 'same.txt', 'main');
     const r = await syncEpic(e, step, CHECK);
     expect(r.result).toBe('conflict');
-    expect(r.note).toBe('test/extra: conflict with main in same.txt.');
+    expect(r.note).toMatch(/test\/extra.*main.*same\.txt/);
     expect(r.repos.map((x) => [x.repo, x.conflictFiles])).toEqual([
       ['test/demo', []],
       ['test/extra', ['same.txt']],

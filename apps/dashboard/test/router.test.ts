@@ -1,5 +1,5 @@
 import { createMemoryHistory } from 'vue-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRouter } from '../src/router';
 
 vi.mock('../src/views/BoardView.vue', () => ({ default: {} }));
@@ -11,45 +11,41 @@ vi.mock('../src/views/ReportsView.vue', () => ({ default: {} }));
 vi.mock('../src/views/ProfileView.vue', () => ({ default: {} }));
 vi.mock('../src/views/SettingsView.vue', () => ({ default: {} }));
 vi.mock('../src/views/ToolsView.vue', () => ({ default: {} }));
+vi.mock('../src/views/TokensView.vue', () => ({ default: {} }));
 
-describe('router', () => {
-  it('has meta.public set on /login when isReady resolves', async () => {
-    const router = createAppRouter(createMemoryHistory());
-    router.push('/login');
-    await router.isReady();
-    expect(router.currentRoute.value.meta.public).toBe(true);
-  });
+const open = async (path: string) => {
+  const router = createAppRouter(createMemoryHistory());
+  await router.push(path);
+  return router;
+};
 
-  it('has no public meta on other pages', async () => {
-    const router = createAppRouter(createMemoryHistory());
-    router.push('/runners');
-    await router.isReady();
-    expect(router.currentRoute.value.meta.public).toBeUndefined();
-  });
-
-  it('has /profile with the title', async () => {
-    const router = createAppRouter(createMemoryHistory());
-    router.push('/profile');
-    await router.isReady();
-    expect(router.currentRoute.value.meta.title).toBe('Profile');
-  });
-
-  it('has /settings with the title and no public meta', async () => {
-    const router = createAppRouter(createMemoryHistory());
-    router.push('/settings');
-    await router.isReady();
-    expect(router.currentRoute.value.meta.title).toBe('Settings');
-    expect(router.currentRoute.value.meta.public).toBeUndefined();
-  });
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
-describe('settings tabs', () => {
-  it('has /settings/tools with the title and no public meta', async () => {
-    const router = createAppRouter(createMemoryHistory());
-    router.push('/settings/tools');
-    await router.isReady();
-    expect(router.currentRoute.value.path).toBe('/settings/tools');
-    expect(router.currentRoute.value.meta.title).toBe('Settings');
-    expect(router.currentRoute.value.meta.public).toBeUndefined();
+describe('router', () => {
+  it('opens only the login page with no login', () => {
+    const pages = createAppRouter(createMemoryHistory())
+      .getRoutes()
+      .filter((r) => r.meta.public)
+      .map((r) => r.path);
+    expect(pages).toEqual(['/login']);
+  });
+
+  it.each([
+    ['oidc', '/tokens'],
+    ['none', '/'],
+  ])('in the mode %s, /tokens opens %s', async (mode, path) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ mode, user: null, admin: false, repos: {} }) })),
+    );
+    expect((await open('/tokens')).currentRoute.value.path).toBe(path);
+  });
+
+  it('gives the task page the task ID as a number', async () => {
+    const route = (await open('/tasks/12')).currentRoute.value;
+    const props = route.matched[0]?.props.default;
+    expect(typeof props === 'function' && props(route)).toEqual({ id: 12 });
   });
 });

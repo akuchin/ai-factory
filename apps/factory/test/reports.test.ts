@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parsePeriod, parsePeriodEdge, type TaskState } from '@ai-factory/shared';
 import type { CodeRunFact, FactTask, PrRoundFact, StateLogRow } from '../src/domain/report-facts';
-import { lastLabeledAt } from '../src/github/github';
 import { buildFlowReport, timeStats } from '../src/reports/flow';
 
 const now = new Date(2026, 10, 15, 12, 0, 0);
@@ -40,22 +39,6 @@ describe('timeStats', () => {
     expect(timeStats([])).toEqual({ count: 0, medianMs: null, maxMs: null });
     expect(timeStats([5, 1, 3])).toEqual({ count: 3, medianMs: 3, maxMs: 5 });
     expect(timeStats([4, 1, 3, 10])).toEqual({ count: 4, medianMs: 3.5, maxMs: 10 });
-  });
-});
-
-describe('lastLabeledAt', () => {
-  it('takes the last "labeled" event of the label before the task', () => {
-    const events = [
-      { event: 'labeled', label: { name: 'factory' }, created_at: '2026-11-01T10:00:00Z' },
-      { event: 'unlabeled', label: { name: 'factory' }, created_at: '2026-11-02T10:00:00Z' },
-      { event: 'labeled', label: { name: 'bug' }, created_at: '2026-11-03T10:00:00Z' },
-      { event: 'labeled', label: { name: 'factory' }, created_at: '2026-11-04T10:00:00Z' },
-      { event: 'labeled', label: { name: 'factory' }, created_at: '2026-11-09T10:00:00Z' },
-    ];
-    expect(lastLabeledAt(events, 'factory', new Date('2026-11-05T00:00:00Z'))).toEqual(
-      new Date('2026-11-04T10:00:00Z'),
-    );
-    expect(lastLabeledAt(events, 'other', new Date('2026-11-05T00:00:00Z'))).toBeNull();
   });
 });
 

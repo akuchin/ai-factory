@@ -46,14 +46,14 @@ describe.skipIf(!dockerReady())('Docker daemon of a run', () => {
     const run = await sh(
       [
         'curl -fsS -X POST "http://docker:2375/images/create?fromImage=busybox&tag=1.37" >/dev/null',
-        `id=$(curl -fsS -H 'Content-Type: application/json' -d '{"Image":"busybox:1.37","Cmd":["sh","-c","echo hi | nc -l -p 7000"],"HostConfig":{"PortBindings":{"7000/tcp":[{"HostPort":"7000"}]}},"ExposedPorts":{"7000/tcp":{}}}' http://docker:2375/containers/create | sed 's/.*"Id":"\\([^"]*\\)".*/\\1/')`,
+        `id=$(curl -fsS -H 'Content-Type: application/json' -d '{"Image":"busybox:1.37","Cmd":["sh","-c","echo hi | nc -l -p 7000"],"HostConfig":{"PortBindings":{"7000/tcp":[{"HostPort":"7000"}]}},"ExposedPorts":{"7000/tcp":{}},"Labels":{"ai-factory.test":"${runId}"}}' http://docker:2375/containers/create | sed 's/.*"Id":"\\([^"]*\\)".*/\\1/')`,
         'curl -fsS -X POST "http://docker:2375/containers/$id/start"',
         'for i in $(seq 1 20); do r=$(curl -s --max-time 1 telnet://docker:7000 </dev/null) && [ -n "$r" ] && echo "$r" && break; sleep 0.5; done',
       ].join('\n'),
     );
     expect(run.out).toContain('hi');
 
-    expect(docker('ps', '--filter', 'ancestor=busybox:1.37', '--quiet')).toBe('');
+    expect(docker('ps', '--all', '--filter', `label=ai-factory.test=${runId}`, '--quiet')).toBe('');
   }, 180_000);
 
   it('removes the workspace, the sidecar, and the network of the run', async () => {

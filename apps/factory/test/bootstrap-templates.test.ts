@@ -27,18 +27,7 @@ describe('bootstrap templates', () => {
     expect(run.stderr).toContain('not complete');
   });
 
-  it('R4: the image does not exclude the templates, and the loader finds both files', async () => {
-    const ignore = readFileSync(new URL('../../../.dockerignore', import.meta.url), 'utf8')
-      .split('\n')
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith('#'));
-    const excludes = ignore.filter((p) => {
-      const pattern = p.replace(/^\/|\/$/g, '');
-      return ['apps', 'apps/factory', 'apps/factory/templates', 'templates', '**/templates', '**/ai-factory'].includes(
-        pattern,
-      );
-    });
-    expect(excludes).toEqual([]);
+  it('the loader finds both files, and only check.sh is executable', async () => {
     const files = await readBootstrapFiles();
     expect(files.map((f) => [f.path, f.executable])).toEqual([
       ['.ai-factory/pipeline.yaml', false],

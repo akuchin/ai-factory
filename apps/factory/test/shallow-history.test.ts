@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolvePipeline } from '@ai-factory/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { inputBundle } from '../src/agent/inputs';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
@@ -351,13 +350,5 @@ describe('the run input', () => {
         'factory/1',
       ),
     ).toBe('main at bbbbbbb, branch factory/1 (new). Shallow from ddddddd (37 commits). Size: 2.0 MB.');
-  });
-});
-
-describe('the history setting', () => {
-  it('is full for a stored pipeline with no history', () => {
-    const stored = { spec: { agent: 'x' }, code: { agent: 'x' }, checks: [] } as never;
-    expect(resolvePipeline(stored).history).toBe('full');
-    expect(resolvePipeline({ ...(stored as object), history: 'shallow' } as never).history).toBe('shallow');
   });
 });

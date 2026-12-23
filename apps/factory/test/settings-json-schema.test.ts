@@ -68,10 +68,6 @@ describe('settings JSON schema', () => {
     expect(check(validateFile, text).errors).toEqual([]);
   });
 
-  it('keeps the result', () => {
-    expect(settingsJsonSchema()).toBe(settingsJsonSchema());
-  });
-
   it('accepts valid files', () => {
     expect(check(validateFile, MINIMAL).errors).toEqual([]);
     expect(check(validateFile, FULL).errors).toEqual([]);

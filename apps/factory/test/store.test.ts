@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type pg from 'pg';
-import { LABEL_TRACKED_STATES } from '@ai-factory/shared';
 import { Store } from '../src/db/store';
 
 type Call = { who: 'pool' | 'client'; text: string; values?: unknown[] };
 
 const CONTROL = /^\s*(begin|commit|rollback|select pg_notify)/i;
+const NOTIFY = 'select pg_notify($1, $2)';
 const failData = (n: number) => {
   let seen = 0;
   return (text: string) => (!CONTROL.test(text) && ++seen === n ? new Error('data failed') : undefined);
@@ -36,6 +36,15 @@ function fake(opts: { rows?: unknown[]; rowCount?: number; fail?: (text: string)
   return { store, calls, texts, released: () => released, releaseArgs };
 }
 
+function expectOneTransaction(f: ReturnType<typeof fake>) {
+  const texts = f.texts();
+  expect(texts[0]).toBe('begin');
+  expect(texts.lastIndexOf('data')).toBeLessThan(texts.indexOf('commit'));
+  expect(texts.indexOf('commit')).toBeLessThan(texts.indexOf(NOTIFY));
+  expect(f.calls.filter((c) => !c.text.includes(NOTIFY)).every((c) => c.who === 'client')).toBe(true);
+  expect(f.released()).toBe(1);
+}
+
 describe('Store transactions', () => {
   const repos = [
     { repo: 'a/a', label: 'a', auth: 'token A' },
@@ -45,14 +54,14 @@ describe('Store transactions', () => {
   it('syncRepositories uses one transaction on one client', async () => {
     const f = fake();
     await f.store.syncRepositories(repos);
-    expect(f.texts()).toEqual(['begin', 'data', 'data', 'data', 'commit', 'select pg_notify($1, $2)']);
-    expect(f.calls.slice(0, -1).every((c) => c.who === 'client')).toBe(true);
-    expect(f.released()).toBe(1);
+    expectOneTransaction(f);
   });
 
   it('syncRepositories rolls back on an error', async () => {
     const f = fake({ fail: failData(2) });
-    await expect(f.store.syncRepositories(repos)).rejects.toThrow('data failed');
+    const error = await f.store.syncRepositories(repos).catch((e) => e);
+    expect(error.message).toBe('data failed');
+    expect(f.releaseArgs).toEqual([error]);
     expect(f.texts()).toContain('rollback');
     expect(f.texts()).not.toContain('commit');
     expect(f.released()).toBe(1);
@@ -80,8 +89,7 @@ describe('Store transactions', () => {
       usage: { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
       durationMs: 1,
     });
-    expect(f.texts()).toEqual(['begin', 'data', 'data', 'commit', 'select pg_notify($1, $2)']);
-    expect(f.released()).toBe(1);
+    expectOneTransaction(f);
   });
 });
 
@@ -107,21 +115,6 @@ describe('Store.transaction failure', () => {
     const f = fake({ fail: (t) => (/rollback/.test(t) ? new Error('B') : first(t) && a) });
     await expect(sync(f)).rejects.toBe(a);
     expect(f.releaseArgs).toEqual([a]);
-  });
-
-  it('T15: a successful transaction releases with undefined', async () => {
-    const f = fake();
-    await sync(f);
-    expect(f.releaseArgs).toEqual([undefined]);
-  });
-
-  it('T16: a query error with a good rollback is thrown and released', async () => {
-    const a = new Error('A');
-    const first = failData(1);
-    const f = fake({ fail: (t) => (first(t) ? a : undefined) });
-    await expect(sync(f)).rejects.toBe(a);
-    expect(f.releaseArgs).toEqual([a]);
-    expect(f.texts()).toContain('rollback');
   });
 });
 
@@ -161,160 +154,9 @@ describe('Store notifications', () => {
     expect(f.calls.some((c) => c.text.includes('pg_notify'))).toBe(false);
   });
 
-  it('T1: syncLabelPresence updates only the label-tracked states', async () => {
-    const f = fake({ rows: [], rowCount: 0 });
-    await f.store.syncLabelPresence('a/a', 'github', ['1']);
-    expect(f.calls).toHaveLength(1);
-    expect(f.calls[0]!.values).toEqual(['a/a', 'github', ['1'], LABEL_TRACKED_STATES]);
-    expect(f.calls[0]!.text).toContain('state = any($4)');
-  });
-
-  it('T4: LABEL_TRACKED_STATES is the list of the active, stopped, and failed states', () => {
-    expect([...LABEL_TRACKED_STATES]).toEqual([
-      'queued',
-      'spec_running',
-      'spec_review',
-      'coding',
-      'reviewing',
-      'needs_spec_change',
-      'stories_running',
-      'epic_blocked',
-      'stopped',
-      'failed',
-    ]);
-  });
-
   it('markCommentsSent with no ID sends no query', async () => {
     const f = fake();
     await f.store.markCommentsSent([], 'r');
     expect(f.calls).toEqual([]);
-  });
-});
-
-describe('Store public methods', () => {
-  const NAMES = [
-    'notify',
-    'notifyLabelsChanged',
-    'close',
-    'syncRepositories',
-    'setRepoPoll',
-    'setRepoChecks',
-    'listRepositories',
-    'ensureTask',
-    'setLabeledAt',
-    'saveTaskSettings',
-    'markWorkflowStarted',
-    'setTargetBranch',
-    'startedTaskExists',
-    'syncLabelPresence',
-    'setTaskState',
-    'taskRepos',
-    'listLiveTasks',
-    'finishedTasks',
-    'countFinished',
-    'countTasks',
-    'getTask',
-    'setTaskPipeline',
-    'setTaskWithRepos',
-    'getTaskExtra',
-    'lastIssueBody',
-    'setStatusLabel',
-    'upsertStories',
-    'listStories',
-    'stateLog',
-    'setStorySkipped',
-    'removeStory',
-    'setMergedSha',
-    'makeEpic',
-    'setBaseBranch',
-    'markInterrupted',
-    'markAllDetached',
-    'detachRun',
-    'claimDetached',
-    'findReconnectRun',
-    'expireDetached',
-    'previousOutcomes',
-    'startRun',
-    'setRunRunner',
-    'setRunWaitingFor',
-    'finishRun',
-    'listRuns',
-    'getRun',
-    'latestCheckpoint',
-    'saveCheckpoint',
-    'checkpointVersion',
-    'latestSpec',
-    'saveSpec',
-    'listSpecVersions',
-    'getSpecVersion',
-    'saveAnswers',
-    'getTranslations',
-    'saveTranslations',
-    'addProblem',
-    'listProblems',
-    'latestProblem',
-    'resolveProblem',
-    'setSpecChanges',
-    'setApprovedSpec',
-    'listComments',
-    'addComment',
-    'setCommentTranslation',
-    'commentAuthor',
-    'removeOpenComment',
-    'resolveComment',
-    'openComments',
-    'markCommentsSent',
-    'applyReplies',
-    'setTaskBranch',
-    'setTaskRepoBranch',
-    'setTaskRepoPr',
-    'listTaskRepos',
-    'setTaskPr',
-    'listFollowedPrs',
-    'setPrConflict',
-    'pushedSha',
-    'setPushedSha',
-    'startPrRound',
-    'prReviewInput',
-    'setPrRoundSync',
-    'prRoundCiFailures',
-    'prRoundInfo',
-    'saveTriage',
-    'listPrRounds',
-    'savePrReplies',
-    'unpostedPrReplies',
-    'markPrReplied',
-    'listPrReviews',
-    'prRoundReviewers',
-    'setPrEnd',
-    'flowFacts',
-    'syncRunners',
-    'setRunnerBusy',
-    'setRunnerPower',
-    'touchRunners',
-    'listRunners',
-  ];
-
-  it.each(NAMES)('has the method %s', (name) => {
-    const store = fake().store as unknown as Record<string, unknown>;
-    expect(typeof store[name], name).toBe('function');
-  });
-
-  it('has the static method connect', () => {
-    expect(typeof Store.connect).toBe('function');
-  });
-});
-
-describe('Store lead PR repository', () => {
-  it('setTaskPr writes pr_repo and listFollowedPrs reads it', async () => {
-    const w = fake();
-    await w.store.setTaskPr(1, 7, 'https://github.com/o/x/pull/7', 'o/x');
-    expect(w.calls[0]?.text).toContain('pr_repo = $4');
-    expect(w.calls[0]?.values).toEqual([1, 7, 'https://github.com/o/x/pull/7', 'o/x']);
-    const plain = fake();
-    await plain.store.setTaskPr(1, 7, 'u');
-    expect(plain.calls[0]?.values?.[3]).toBeNull();
-    const r = fake({ rows: [{ id: 1, pr_number: 7, pr_repo: 'o/x', state: 'pr_ready', workflow_id: 'w' }] });
-    expect((await r.store.listFollowedPrs('o/a'))[0]).toMatchObject({ prNumber: 7, prRepo: 'o/x' });
   });
 });

@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActivityCancellationDetails, ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { type Emit, LEGACY_PIPELINE, ZERO_USAGE } from '@ai-factory/shared';
 import { SimulatedRunner } from '../src/runner/simulated';
+import { HEARTBEAT_INTERVAL_MS } from '../src/temporal/heartbeat';
 import { activityEnv, GitEditAgent, ScriptedAgent } from './helpers/activities-env';
 
 type Env = Awaited<ReturnType<typeof activityEnv>>;
@@ -57,44 +58,63 @@ describe('runAgentStep', () => {
   });
 
   describe('a slow save of the result', () => {
-    const maxGap = (times: number[]) => Math.max(...times.slice(1).map((x, i) => x - times[i]!));
-    const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
+    afterEach(() => vi.useRealTimers());
 
-    it('R29-1: the heartbeat continues during the save and the step ends one time', async () => {
-      const t = await open({ saveDelayMs: 5000 });
-      const start = Date.now();
-      const r = await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
-      const end = Date.now();
-      expect(r.outcome).toBe('succeeded');
-      expect(t.runs).toHaveLength(1);
-      expect(t.runs[0]!.state).toBe('succeeded');
-      expect(t.heartbeats.filter((h) => h > end - 4500)).not.toHaveLength(0);
-      expect(t.heartbeats.length).toBeGreaterThanOrEqual(2);
-      expect(maxGap([start, ...t.heartbeats, end])).toBeLessThan(15000);
-    }, 20000);
+    const slowSave = async (input: (t: Env) => Parameters<Env['run']>[0], fails = false) => {
+      const t = await open();
+      const { saveSpec } = t.store;
+      let started = () => {};
+      let release = () => {};
+      const saving = new Promise<void>((res) => (started = res));
+      const released = new Promise<void>((res) => (release = res));
+      Object.assign(t.store, {
+        saveSpec: async (...a: Parameters<typeof saveSpec>) => {
+          started();
+          await released;
+          if (fails) throw new Error('The save failed.');
+          return saveSpec(...a);
+        },
+      });
+      vi.useFakeTimers({
+        shouldAdvanceTime: true,
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+      const result = t.run(input(t));
+      await saving;
+      return { t, result, release };
+    };
 
-    it('R29-2: the time limit does not fire during the save', async () => {
-      const t = await open({ saveDelayMs: 2500 });
-      const r = await t.run(t.stepInput('spec', { maxSeconds: 1 }, { specMode: 'new' }));
+    it('the heartbeat continues during the save, and the step ends one time', async () => {
+      const { t, result, release } = await slowSave((e) => e.stepInput('spec', {}, { specMode: 'new' }));
+      const before = t.heartbeats.length;
+      await vi.advanceTimersByTimeAsync(3 * HEARTBEAT_INTERVAL_MS);
+      expect(t.heartbeats.length).toBeGreaterThanOrEqual(before + 3);
+      release();
+      expect((await result).outcome).toBe('succeeded');
+      expect(t.runs.map((r) => r.state)).toEqual(['succeeded']);
+    });
+
+    it('the time limit does not fire during the save', async () => {
+      const { result, release } = await slowSave((e) => e.stepInput('spec', { maxSeconds: 60 }, { specMode: 'new' }));
+      await vi.advanceTimersByTimeAsync(120_000);
+      release();
+      const r = await result;
       expect(r.outcome).toBe('succeeded');
       expect(r.error).toBeUndefined();
-    }, 20000);
+    });
 
-    it('R29-3: no heartbeat follows after the step returns', async () => {
-      const t = await open({ saveDelayMs: 100 });
-      await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
+    it.each([
+      { end: 'returns', fails: false },
+      { end: 'throws', fails: true },
+    ])('no heartbeat follows after the save $end', async ({ fails }) => {
+      const { t, result, release } = await slowSave((e) => e.stepInput('spec', {}, { specMode: 'new' }), fails);
+      release();
+      if (fails) await expect(result).rejects.toThrow('The save failed.');
+      else await result;
       const n = t.heartbeats.length;
-      await wait(2500);
+      await vi.advanceTimersByTimeAsync(3 * HEARTBEAT_INTERVAL_MS);
       expect(t.heartbeats).toHaveLength(n);
-    }, 20000);
-
-    it('R29-3: no heartbeat follows after the save throws', async () => {
-      const t = await open({ saveDelayMs: 100, saveFails: true });
-      await expect(t.run(t.stepInput('spec', {}, { specMode: 'new' }))).rejects.toThrow();
-      const n = t.heartbeats.length;
-      await wait(2500);
-      expect(t.heartbeats).toHaveLength(n);
-    }, 20000);
+    });
   });
 
   it('R5: the cost limit gives the outcome failed, with no spec version and no checkpoint', async () => {
@@ -161,32 +181,36 @@ describe('runAgentStep', () => {
     expect(t.runs[0]!.state).toBe('failed');
   });
 
-  describe('the keys of the result', () => {
-    const keys = (r: object) => Object.keys(JSON.parse(JSON.stringify(r)));
-    const common = ['step', 'outcome', 'summary', 'findings'];
+  describe('the fields of the saved result', () => {
+    const fields = (r: object) => Object.keys(JSON.parse(JSON.stringify(r)));
+    const specFields = ['specVersion', 'mermaidErrors', 'openQuestions'];
 
-    it('spec: the common keys and the spec keys', async () => {
+    it('a spec run has the spec fields and no code field', async () => {
       const t = await open({ issueBody: 'Write a spec.' });
-      const r = await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
-      expect(keys(r)).toEqual([...common, 'specVersion', 'mermaidErrors', 'openQuestions']);
+      const found = fields(await t.run(t.stepInput('spec', {}, { specMode: 'new' })));
+      expect(found).toEqual(expect.arrayContaining(['step', 'outcome', 'summary', 'findings', ...specFields]));
+      expect(found).not.toContain('checkFailed');
     });
 
-    it('code: checkFailed only when the check ran', async () => {
+    it('a code run has checkFailed only when the check ran', async () => {
       const t = await open();
-      expect(keys(await t.run(t.stepInput('code')))).toEqual(common);
+      const without = fields(await t.run(t.stepInput('code')));
+      expect(without).not.toContain('checkFailed');
+      for (const field of specFields) expect(without).not.toContain(field);
       const check = { script: '#!/bin/sh\nexit 0\n', source: 'command', maxSeconds: 60 };
-      expect(keys(await t.run(t.stepInput('code', {}, { check })))).toEqual([...common, 'checkFailed']);
+      expect(fields(await t.run(t.stepInput('code', {}, { check })))).toContain('checkFailed');
     });
 
-    it('a failed run: the common keys and error', async () => {
+    it('a failed run has the error and no spec field', async () => {
       const t = await open({
         agents: scripted(async (_i, ctx) => {
           await sleepUntilAbort(ctx.signal);
           return {};
         }),
       });
-      const r = await t.run(t.stepInput('spec', { agent: 'scripted', maxSeconds: 1 }));
-      expect(keys(r)).toEqual([...common, 'error']);
+      const found = fields(await t.run(t.stepInput('spec', { agent: 'scripted', maxSeconds: 1 })));
+      expect(found).toContain('error');
+      for (const field of specFields) expect(found).not.toContain(field);
     });
   });
 

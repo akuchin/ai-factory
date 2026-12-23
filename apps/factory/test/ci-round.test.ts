@@ -1,9 +1,9 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LEGACY_PIPELINE, resolvePipeline, type Pipeline } from '@ai-factory/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config';
+import type { CiSettings } from '../src/github/pr-source';
 import { simulatedPrRound, SimulatedPullRequestSource } from '../src/github/simulated-pr';
 import { parseSimScript } from '../src/agent/sim-script';
 import { mergePipeline } from '../src/pipeline/load';
@@ -29,15 +29,6 @@ repositories:
 `;
 
 describe('the pipeline keys of the CI checks', () => {
-  it('has the defaults', () => {
-    expect(defaultPipeline('simulated')).toMatchObject({
-      prChecks: 'auto',
-      maxCiRounds: 2,
-      prChecksIgnore: [],
-      prChecksTimeoutMinutes: 60,
-    });
-  });
-
   it('refuses wrong values', () => {
     const bad = (o: Record<string, unknown>) => () => mergePipeline([DEFAULTS.pipeline, o] as never);
     expect(bad({ prChecks: 'sometimes' })).toThrow();
@@ -46,66 +37,58 @@ describe('the pipeline keys of the CI checks', () => {
     expect(bad({ prChecksTimeoutMinutes: 0 })).toThrow();
     expect(bad({ prChecksTimeoutMinutes: 1441 })).toThrow();
   });
-
-  it('gives "off" for a stored pipeline with no keys', () => {
-    const stored = { ...defaultPipeline('simulated') } as Record<string, unknown>;
-    for (const k of ['prChecks', 'maxCiRounds', 'prChecksIgnore', 'prChecksTimeoutMinutes']) delete stored[k];
-    expect(resolvePipeline(stored as unknown as Pipeline)).toMatchObject({
-      prChecks: 'off',
-      maxCiRounds: 0,
-      prChecksIgnore: [],
-      prChecksTimeoutMinutes: 60,
-    });
-    expect(LEGACY_PIPELINE).not.toHaveProperty('prChecks');
-  });
 });
 
 describe('startPrRound with the CI checks', () => {
   const make = (pipeline: Record<string, unknown> | null, ciFailures: () => Promise<string | null>) => {
-    const startPrRoundStore = vi.fn(async (..._args: unknown[]) => undefined);
+    const saved: (string | null)[] = [];
     const store = {
       getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prRepo: null, prConflictBase: null, withPrs: [] }),
       getTaskExtra: async () => ({ pipeline }),
       lastIssueBody: async () => 'sim:prreply',
-      startPrRound: startPrRoundStore,
+      startPrRound: async (_id: number, _round: number, _input: unknown, _override: unknown, failures: string | null) =>
+        void saved.push(failures),
     };
     const pullRequests = new SimulatedPullRequestSource(store);
-    const spy = vi.fn(async (..._args: unknown[]) => ciFailures());
-    pullRequests.ciFailures = spy;
+    const reads: CiSettings[] = [];
+    pullRequests.ciFailures = async (_repo, _task, _others, settings) => {
+      reads.push(settings);
+      return ciFailures();
+    };
     const deps = {
       store,
       config: { repositories: [{ repo: 'o/a', with: [] }], ciFailureContext: DEFAULTS.ciFailureContext },
       pullRequests,
     } as unknown as Deps;
-    return { deps, startPrRoundStore, spy };
+    return { deps, saved, reads };
   };
   const run = (deps: Deps) => startPrRound(deps, { taskId: 1, prRound: 1, reviewIds: [] });
   const on = defaultPipeline('simulated') as unknown as Record<string, unknown>;
 
   it('saves the failure context with the round', async () => {
-    const { deps, startPrRoundStore, spy } = make(on, async () => '# Failed CI checks');
+    const { deps, saved, reads } = make(on, async () => '# Failed CI checks');
     await run(deps);
-    expect(startPrRoundStore.mock.calls[0]?.[4]).toBe('# Failed CI checks');
-    expect(spy.mock.calls[0]?.[3]).toMatchObject({ ignore: [], limits: DEFAULTS.ciFailureContext });
+    expect(saved).toEqual(['# Failed CI checks']);
+    expect(reads).toEqual([{ ignore: [], limits: DEFAULTS.ciFailureContext }]);
   });
 
   it('reads nothing with prChecks off or with a pipeline with no key', async () => {
     for (const pipeline of [{ ...on, prChecks: 'off' }, { ...on, prChecks: undefined }, null]) {
-      const { deps, startPrRoundStore, spy } = make(pipeline, async () => 'x');
+      const { deps, saved, reads } = make(pipeline, async () => 'x');
       await run(deps);
-      expect(spy).not.toHaveBeenCalled();
-      expect(startPrRoundStore.mock.calls[0]?.[4]).toBeNull();
+      expect(reads).toEqual([]);
+      expect(saved).toEqual([null]);
     }
   });
 
   it('logs a warning and saves no context after a read error', async () => {
     const out = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
-      const { deps, startPrRoundStore } = make(on, async () => {
+      const { deps, saved } = make(on, async () => {
         throw new Error('forbidden');
       });
       await expect(run(deps)).resolves.toMatchObject({ conflictMark: false });
-      expect(startPrRoundStore.mock.calls[0]?.[4]).toBeNull();
+      expect(saved).toEqual([null]);
       expect(out.mock.calls.some((c) => String(c[0]).includes('warning') && String(c[0]).includes('forbidden'))).toBe(
         true,
       );

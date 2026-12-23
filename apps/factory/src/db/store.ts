@@ -58,7 +58,6 @@ export class Store {
     await this.pool.end();
   }
 
-  notify: Changes['notify'] = (...a) => this.changes.notify(...a);
   notifyLabelsChanged: Changes['labelsChanged'] = () => this.changes.labelsChanged();
 
   syncRepositories: RepositoryRepository['syncRepositories'] = (...a) => this.repositories.syncRepositories(...a);

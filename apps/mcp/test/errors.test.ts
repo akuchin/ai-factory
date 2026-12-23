@@ -11,27 +11,23 @@ afterAll(() => fake.close());
 
 describe('tool errors', () => {
   it.each([
-    [
-      401,
-      'The factory refused the token: it is unknown, revoked, or expired. Make a new token on the API tokens page of the dashboard.',
-    ],
-    [403, 'The token cannot do this. API tokens can only read.'],
-    [404, 'Not found. The task can be in a repository that is not in the list of the token.'],
-    [500, 'The factory answered 500: forced 500'],
-  ])('API %i', async (status, text) => {
+    [401, 'API tokens page'],
+    [403, 'only read'],
+    [404, 'list of the token'],
+    [500, 'forced 500'],
+  ])('for the answer %i, tells the cause: %s', async (status, text) => {
     fake.data.status = { '/api/tasks/live': status };
     const client = await connect(fake.url);
     const r = await call(client, 'factory_tasks');
     expect(r.isError).toBe(true);
-    expect(r.text).toBe(text);
+    expect(r.text).toContain(text);
   });
 
-  it('no answer', async () => {
+  it('names the address and the setting when the factory does not answer', async () => {
     const client = await connect('http://127.0.0.1:1');
     const r = await call(client, 'factory_tasks');
     expect(r.isError).toBe(true);
-    expect(r.text).toBe(
-      'The factory at http://127.0.0.1:1 does not answer. Check FACTORY_URL and that the factory runs.',
-    );
+    expect(r.text).toContain('http://127.0.0.1:1');
+    expect(r.text).toContain('FACTORY_URL');
   });
 });
