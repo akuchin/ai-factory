@@ -18,7 +18,7 @@ import {
 import { permittedAgents, pipelineLayers } from '../config';
 import { BOOTSTRAP_BRANCH } from '../domain/branches';
 import { originRef } from '../git/mirror';
-import { PIPELINE_PATH, repoMcpServers, tryBuildPipeline } from '../pipeline/load';
+import { PIPELINE_PATH, tryBuildPipeline } from '../pipeline/load';
 import { execWithTimeout } from '../runner/exec-with-timeout';
 import type { Runner, Workspace } from '../runner/types';
 import { NO_SECRETS, grantedSecrets } from '../secrets';
@@ -169,7 +169,7 @@ async function execute(deps: Deps, report: EnvironmentCheckReport, emit: Emit, i
     sha: shortSha(reader.sha),
     source: text === null ? 'default' : `${PIPELINE_PATH}@${shortSha(reader.sha)}`,
     grantedSecrets: grantedSecrets(config, repo),
-    mcpServers: repoMcpServers(config.mcpServers, repo.mcp),
+    mcpServers: repo.mcp ?? [],
   });
   if (!built.ok) throw new Error(built.error);
   const { pipeline } = built;

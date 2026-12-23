@@ -818,8 +818,8 @@ flowchart TB
 ```
 
 - The container gets no host folders. Named volumes keep only build caches.
-- The spec, plan, and triage steps get no project secrets. They get only the secrets of their read-only MCP servers.
-- A step gets only the MCP servers of its repository (`repositories[].mcp`), and `steps.<step>.mcp` can make the list smaller. The spec, plan, and triage steps get only servers with `readOnly: true`. `tools` is optional. The agents ignore the MCP files of the repository.
+- The spec, plan, and triage steps get no project secrets. They get only the secrets of their MCP servers.
+- A step gets only the MCP servers of its repository (`repositories[].mcp`), and `steps.<step>.mcp` can make the list smaller. `tools` is optional. The agents ignore the MCP files of the repository.
 - The run log hides the secret values.
 
 Caution: the container has open network access. The agent can read and send the model token, the step secrets, and the MCP tokens. See "Agent sandboxing" in `docs/DECISIONS.md`.
