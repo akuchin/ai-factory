@@ -9,37 +9,11 @@ export const PIPELINE_PATH = '.ai-factory/pipeline.yaml';
 
 export class PipelineError extends Error {}
 
-export interface McpServerInfo {
-  name: string;
-  readOnly?: boolean;
-  tools?: string[];
-}
-
-export function repoMcpServers(
-  catalog: Record<string, { readOnly?: boolean; tools?: string[] }>,
-  granted: string[] = [],
-): McpServerInfo[] {
-  return granted.flatMap((name) => {
-    const s = catalog[name];
-    return s ? [{ name, readOnly: s.readOnly, tools: s.tools }] : [];
-  });
-}
-
-const READ_ONLY_ROLES: string[] = ['spec', 'plan', 'triage'];
-
-export function mcpStepErrors(
-  steps: Record<string, { mcp?: string[] } | undefined>,
-  repoServers: McpServerInfo[],
-): string[] {
+export function mcpStepErrors(steps: Record<string, { mcp?: string[] } | undefined>, repoServers: string[]): string[] {
   return Object.entries(steps).flatMap(([step, s]) =>
-    (s?.mcp ?? []).flatMap((name) => {
-      const server = repoServers.find((x) => x.name === name);
-      if (!server) return [`The step ${step} lists the MCP server "${name}", but the repository does not have it.`];
-      if (!READ_ONLY_ROLES.includes(step)) return [];
-      return server.readOnly === true
-        ? []
-        : [`The step ${step} lists the MCP server "${name}", which needs "readOnly: true".`];
-    }),
+    (s?.mcp ?? [])
+      .filter((name) => !repoServers.includes(name))
+      .map((name) => `The step ${step} lists the MCP server "${name}", but the repository does not have it.`),
   );
 }
 
@@ -55,7 +29,7 @@ interface LoadOptions {
   source: string;
   sha?: string;
   grantedSecrets: string[];
-  mcpServers?: McpServerInfo[];
+  mcpServers?: string[];
   limits: PipelineLimits;
 }
 

@@ -25,7 +25,7 @@ import {
 import { patternGroups } from './domain/commit-message';
 import type { GitHubAuth } from './github/auth';
 import type { JiraSettings } from './jira/settings';
-import { mcpStepErrors, mergePipeline, PipelineError, repoMcpServers } from './pipeline/load';
+import { mcpStepErrors, mergePipeline, PipelineError } from './pipeline/load';
 import { overLimits } from './pipeline/schema';
 import { TOOLS_DIR } from './runner/types';
 
@@ -357,7 +357,7 @@ export function resolveRepositories(data: FileConfig): {
     if (dupPath) fail(withKey, `two repositories in the "with" list of ${r.repo} use the folder "${dupPath.path}".`);
     try {
       const merged = mergePipeline(pipelineLayers(data, r));
-      const mcpProblems = mcpStepErrors(merged.steps, repoMcpServers(data.mcpServers, r.mcp));
+      const mcpProblems = mcpStepErrors(merged.steps, r.mcp ?? []);
       if (mcpProblems.length) fail(`${key}.pipeline`, `the pipeline of ${r.repo}: ${mcpProblems.join(' ')}`);
       const over = overLimits(merged, r.pipelineLimits);
       if (over.length)

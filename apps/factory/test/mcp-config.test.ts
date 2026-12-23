@@ -19,7 +19,6 @@ const stdio: StepMcpServer = {
   command: ['uvx', 'mcp-jira', '--read'],
   env: { TOKEN: `\${FACTORY_MCP_JIRA}` },
   tools: ['get.issue', 'search'],
-  readOnly: true,
 };
 const remote: StepMcpServer = {
   name: 'figma',
@@ -27,7 +26,6 @@ const remote: StepMcpServer = {
   url: 'https://figma.example/mcp',
   headers: { Authorization: `Bearer \${FACTORY_MCP_FIGMA}` },
   tools: null,
-  readOnly: false,
 };
 const mcp: StepMcp = {
   servers: [stdio, remote],

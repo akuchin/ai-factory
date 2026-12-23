@@ -435,7 +435,6 @@ mcpServers:
     command: [npx, -y, "figma-developer-mcp@0.13.2", --stdio, --no-telemetry]
     env:
       FIGMA_API_KEY: "${secret:figma-token}"
-    readOnly: true                        # the server only reads data
     tools: [get_figma_data]               # the agent can use only these tools. No list: all tools
   atlassian:                              # remote: the agent connects to the URL
     url: https://mcp.atlassian.com/v2/mcp
@@ -450,8 +449,8 @@ repositories:
 ```yaml
 # .ai-factory/pipeline.yaml of the repository (optional)
 steps:
-  review:
-    mcp: []                               # the review step gets no server
+  code:
+    mcp: [figma]                          # the code step gets only this server
 ```
 
 1. Add each token as a project secret (see [Project secrets](#project-secrets)), and refer to it with `${secret:<name>}` in `env` or `headers`. Do not write a token in `factory.yaml`.
@@ -459,10 +458,16 @@ steps:
 3. Optional: in `.ai-factory/pipeline.yaml`, set `steps.<step>.mcp` to give a step fewer servers. A repository cannot add a server. See [mcp](PIPELINE.md#mcp).
 4. A stdio server runs in the agent container: the image must have its command (`npx`, `uvx`).
 
-- A step gets all servers of its repository. The spec, plan, and triage steps get only the servers with `readOnly: true`. `tools` is optional: with a list, the agent can use only these tools; with no list, it can use all tools of the server. A skipped server gives a warning in the run log.
+- A step of each role gets all servers of its repository, also `spec`, `plan`, and `triage`. `tools` is optional: with a list, the agent can use only these tools; with no list, it can use all tools of the server. A skipped server gives a warning in the run log.
 - Claude Code, Copilot CLI, and OpenCode get exactly these servers. They ignore the MCP files of the repository (`.mcp.json`, `.github/mcp.json`, `opencode.json`).
 - The factory reads the servers at the start of each step. A change of `factory.yaml` applies from the next step, with no restart.
-- The agent gets the token values in the variables `FACTORY_MCP_<NAME>` and can read them. `<NAME>` is the name of the secret in uppercase, with `_` in place of each `-`: the secret `figma-token` gives `FACTORY_MCP_FIGMA_TOKEN`. The answers of a server are untrusted text. Give only read-only servers and tokens when you can. See [SECURITY.md](../SECURITY.md).
+- The agent gets the token values in the variables `FACTORY_MCP_<NAME>` and can read them. `<NAME>` is the name of the secret in uppercase, with `_` in place of each `-`: the secret `figma-token` gives `FACTORY_MCP_FIGMA_TOKEN`. The answers of a server are untrusted text. Give each server a read-only token and a `tools` list when you can: the steps before the spec approval also get the server. See [SECURITY.md](../SECURITY.md).
+
+Before you update from a version with the key `readOnly` in `mcpServers`:
+
+1. For each server that had no `readOnly: true`, check the permissions of its token and its `tools`: the spec, plan, and triage steps now get this server.
+2. If a step must not get a server, set `steps.<step>.mcp`.
+3. Delete `readOnly` from each server. With it, the factory does not load the file.
 
 ### Agents by name
 
