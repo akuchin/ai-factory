@@ -131,7 +131,7 @@ environments:
       GRADLE_USER_HOME: /cache/gradle   # a plain variable of the agent container
 claude:
   tools:
-    "aqua:anthropics/claude-code": "2.1.323"   # the version of the agent CLI
+    "aqua:anthropics/claude-code": "<version>"   # the version of the agent CLI
 ```
 
 - Write each version in quotes. YAML reads `8.10` as the number 8.1.

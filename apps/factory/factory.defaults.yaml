@@ -82,7 +82,7 @@ claude:
   image: ghcr.io/akuchin/ai-factory/agent-base:1
   # The mise tools of the agent CLI. The installer puts them in each run of an environment with "tools".
   tools:
-    "aqua:anthropics/claude-code": "2.1.323"
+    "aqua:anthropics/claude-code": "2.1.357"
 
 copilot:
   # Copilot model IDs. Copilot CLI has no model aliases and no Fable model.
