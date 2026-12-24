@@ -68,7 +68,11 @@ pnpm -r typecheck
 export VITEST_MAX_WORKERS="${VITEST_MAX_WORKERS:-2}"
 pnpm -r test
 
-echo "== 4. The Helm chart"
+echo "== 4. The diagrams and the documentation site"
+node packages/mermaid-check/check.mjs docs/ARCHITECTURE.md
+pnpm docs:build
+
+echo "== 5. The Helm chart"
 CHART=charts/ai-factory
 if [ ! -f "$CHART/Chart.yaml" ]; then
   echo "$CHART does not exist. The step is skipped."

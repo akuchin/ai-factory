@@ -1,0 +1,42 @@
+import type { Diagram } from '../.vitepress/theme/diagram-layout';
+
+export const runtime: Diagram = {
+  grid: { nodeWidth: 190, nodeHeight: 68, colStep: 320, rowHeight: 78, rowGap: 62, nodeTop: 4, marginRight: 24 },
+  nodes: {
+    person: { row: 0, col: 0, kind: 'person', title: 'Person', lines: ['dashboard'] },
+    github: { row: 0, col: 1, kind: 'github', title: 'GitHub', lines: ['main + with repos'] },
+    jira: { row: 0, col: 2, kind: 'github', title: 'Jira', lines: ['optional tracker'] },
+    temporal: { row: 1, col: 0, kind: 'factory', title: 'Temporal server', lines: ['workflow history, task queue'] },
+    factory: { row: 1, col: 1, kind: 'factory', title: 'Factory', lines: ['Node.js: dashboard,', 'Temporal worker'] },
+    mirrors: { row: 1, col: 2, kind: 'factory', title: 'Git mirrors', lines: ['bare repos'] },
+    postgres: { row: 2, col: 0, kind: 'factory', title: 'PostgreSQL', lines: ['factory and Temporal data'] },
+    runner: { row: 2, col: 1, kind: 'factory', title: 'Runner', lines: ['local, ssh://, Azure VM'], stack: true },
+    mcp: { row: 2, col: 2, kind: 'factory', title: 'MCP server', lines: ['read API for MCP clients'] },
+    model: { row: 3, col: 0, kind: 'github', title: 'Model API', lines: ['Anthropic, Copilot, OpenAI, ...'] },
+    container: {
+      row: 3,
+      col: 1,
+      kind: 'agent',
+      title: 'Agent container',
+      lines: ['Claude Code, Copilot CLI,', 'OpenCode'],
+      tag: 'no repository token',
+      stack: true,
+    },
+  },
+  frames: [{ title: 'Factory container', nodes: ['factory', 'mirrors'] }],
+  edges: [
+    { from: 'person.bottom', to: 'factory.top-55', style: 'main', label: 'HTTP' },
+    { from: 'factory.top', to: 'github.bottom', label: 'poll, push, PR' },
+    { from: 'factory.top+55', to: 'jira.bottom', label: 'poll, status' },
+    { from: 'factory.left', to: 'temporal.right', label: 'gRPC: workflows,\nactivities' },
+    { from: 'factory.right', to: 'mirrors.left', label: 'git' },
+    { from: 'factory.bottom-55', to: 'postgres.top+55', label: 'SQL' },
+    { from: 'temporal.bottom', to: 'postgres.top', label: 'SQL' },
+    { from: 'mcp.top', to: 'factory.bottom+55', label: 'HTTP, user token' },
+    { from: 'factory.bottom', to: 'runner.top', style: 'main', label: 'docker CLI' },
+    { from: 'runner.bottom', to: 'container.top', style: 'main', label: 'one per run' },
+    { from: 'mirrors.right', to: 'container.right', style: 'dashed', label: 'git bundle', channel: 20 },
+    { from: 'container.left', to: 'model.right', label: 'model calls' },
+  ],
+  legend: { github: 'Tracker, GitHub, model API' },
+};

@@ -1,13 +1,14 @@
 # Where the work runs
 
-<ArchDiagram name="runtime" alt="The factory, the Temporal server, and PostgreSQL are separate processes. The factory keeps the Git mirrors, talks to GitHub and Jira, and starts agent containers on runners." />
+<ArchDiagram name="runtime" alt="The factory, the Temporal server, and PostgreSQL are separate processes. The factory keeps the Git mirrors, talks to GitHub and Jira, and starts agent containers on runners. The MCP server reads the API of the factory." />
 
 ## Processes
 
 - The factory is a Node.js process. It serves the dashboard and is a Temporal worker: it runs the workflows and the activities.
 - The Temporal server is a separate process. It keeps the workflow history and the task queues. The factory connects to it through gRPC (`TEMPORAL_ADDRESS`).
 - PostgreSQL is a separate service. The factory keeps the tasks, the specs, and the runs in it. The Temporal server keeps its data in it too.
-- `compose.yaml` starts all three on one host only to make the start easy. Each one can run on a different host.
+- The MCP server is a separate service. It gives MCP clients read access to the API of the factory, with the token of the user. See [MCP server](/reference/mcp).
+- `compose.yaml` starts all of them on one host only to make the start easy. Each one can run on a different host.
 
 ## Rules
 

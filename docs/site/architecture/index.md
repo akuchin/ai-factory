@@ -16,7 +16,7 @@ The colors are the same in all views:
 - Orange: the factory, with no agent.
 - Grey: the tracker and GitHub.
 
-Click a diagram to open its interactive view. There you can select a node and follow its paths.
+Point to a node to see only its arrows. Click **Full size** to open a diagram on the full page. The Escape key closes it.
 
 <ArchDiagram name="runtime" alt="Runtime overview." />
 

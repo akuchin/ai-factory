@@ -74,7 +74,6 @@ pnpm format          # Biome: write the format to all files
 pnpm dev:dashboard   # Vite on http://127.0.0.1:5173 with the API of the running factory
 pnpm docs:dev        # the documentation site in development mode
 pnpm docs:build      # build the documentation site
-pnpm docs:diagrams   # make the diagrams of the documentation site
 ```
 
 A schema change is a new file in `apps/factory/migrations` with the next free number. Do not change an applied file. Before the merge, make sure that no other branch has the same number. A parallel branch can have a lower number than an applied one: the start applies it.

@@ -114,14 +114,29 @@
   background-size: 24px 24px;
 }
 
-.arch-diagram > a {
-  display: block;
-  padding: 12px;
+.arch-diagram {
+  --arch-agent: #059669;
+  --arch-person: var(--hitl);
+  --arch-factory: #ea580c;
+  --arch-github: #64748b;
 }
 
-.arch-diagram img {
+.dark .arch-diagram {
+  --arch-agent: #34d399;
+  --arch-factory: #fb923c;
+  --arch-github: #94a3b8;
+}
+
+.arch-canvas {
+  padding: 12px;
+  overflow-x: auto;
+}
+
+.arch-drawing {
+  display: block;
   width: 100%;
   height: auto;
+  font-family: var(--vp-font-family-base);
 }
 
 .arch-diagram figcaption {
@@ -134,13 +149,147 @@
   text-align: right;
 }
 
-.only-dark,
-.dark .only-light {
-  display: none;
+.arch-diagram figcaption button {
+  color: var(--vp-c-brand-1);
 }
 
-.dark .only-dark {
-  display: block;
+.arch-diagram.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.arch-diagram.is-expanded .arch-canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.arch-diagram.is-expanded .arch-drawing {
+  height: 100%;
+}
+
+@media (max-width: 640px) {
+  .arch-diagram .arch-drawing {
+    min-width: 640px;
+  }
+}
+
+.arch-diagram .is-agent,
+.arch-diagram .is-main {
+  --arch-color: var(--arch-agent);
+}
+
+.arch-diagram .is-person {
+  --arch-color: var(--arch-person);
+}
+
+.arch-diagram .is-factory {
+  --arch-color: var(--arch-factory);
+}
+
+.arch-diagram .is-github,
+.arch-diagram .is-plain,
+.arch-diagram .is-dashed {
+  --arch-color: var(--arch-github);
+}
+
+.arch-lane {
+  fill: var(--vp-c-bg);
+  fill-opacity: 0.7;
+  stroke: var(--vp-c-divider);
+}
+
+.arch-frame {
+  fill: color-mix(in srgb, var(--arch-factory) 6%, var(--vp-c-bg));
+  stroke: var(--arch-factory);
+  stroke-opacity: 0.5;
+  stroke-dasharray: 2 3;
+}
+
+.arch-area-title {
+  fill: var(--vp-c-text-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.arch-node rect,
+.arch-legend rect {
+  fill: color-mix(in srgb, var(--arch-color) 14%, var(--vp-c-bg));
+  stroke: var(--arch-color);
+  stroke-width: 1.4;
+}
+
+.arch-node text {
+  fill: var(--vp-c-text-2);
+  font-size: 11.5px;
+  text-anchor: middle;
+}
+
+.arch-node .arch-node-title {
+  fill: var(--vp-c-text-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.arch-node .is-tag {
+  fill: var(--arch-color);
+  font-weight: 600;
+}
+
+.arch-edge path {
+  fill: none;
+  stroke: var(--arch-color);
+  stroke-width: 1.5;
+}
+
+.arch-edge polygon {
+  fill: var(--arch-color);
+}
+
+.arch-edge.is-main path {
+  stroke-width: 2.2;
+}
+
+.arch-edge.is-dashed path,
+.arch-edge.is-person path {
+  stroke-dasharray: 5 4;
+}
+
+.arch-label {
+  pointer-events: none;
+}
+
+.arch-label rect {
+  fill: var(--vp-c-bg);
+  stroke: color-mix(in srgb, var(--arch-color) 40%, var(--vp-c-bg));
+}
+
+.arch-label text {
+  fill: var(--arch-color);
+  font-size: 11px;
+  font-weight: 500;
+  text-anchor: middle;
+}
+
+.arch-legend text {
+  fill: var(--vp-c-text-2);
+  font-size: 12px;
+}
+
+.arch-node,
+.arch-edge,
+.arch-label {
+  transition: opacity 0.15s;
+}
+
+.arch-diagram .is-faded {
+  opacity: 0.18;
 }
 
 .hitl {

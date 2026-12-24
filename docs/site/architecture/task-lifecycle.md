@@ -1,16 +1,17 @@
 # From issue to merge
 
-This page shows the full path of a task in one view. The top row has the start and the end of a task: the issue and the pull request. The bottom row has the checkpoints where a person decides during the work. An epic uses the same path for each story.
+This page shows the full path of a task in one view. The top row has the start and the end of a task: the issue, the CI checks, and the pull request. The bottom row has the checkpoints where a person decides during the work. An epic uses the same path for each story.
 
-<ArchDiagram name="task-lifecycle" alt="Top row: issue and pull request. Middle row: plan, spec, code, review and QA. Bottom row: approve plan, approve spec, spec is wrong." />
+<ArchDiagram name="task-lifecycle" alt="Top row: issue, CI checks, and pull request. Middle row: plan, spec, code, review and QA. Bottom row: approve plan, approve spec, spec is wrong." />
 
 ## The path
 
-1. **Plan.** A task with the label `factory` first runs the step `plan` (`epic.autoSplit: true`). One story: the task continues to the spec. More stories: the task becomes an epic, and the plan is approved by a person or by `epic.planApproval`.
+1. **Plan.** A task with the label `factory` first runs the step `plan` (`epic.autoSplit: true`). One story: the task continues to the spec. More stories: the task becomes an epic, and `epic.planApproval` tells if a person must approve the plan. With `questions` (the default), a plan with no open questions needs no person.
 2. **Stories.** After the approval, the factory starts up to `epic.maxParallelStories` stories at the same time. Each story goes through the same spec, code, review, and QA as a task.
 3. **Spec.** The spec agent writes the spec and the open questions. `specApproval` tells if a person must review the spec. A story uses `epic.storySpecApproval` (default `auto`).
-4. **Code and checks.** The code agent commits and runs the check script. Review and QA run at the same time. A blocking finding starts a fix round.
-5. **Pull request.** A task opens its own PR. A story of an epic goes into the epic branch `factory/epic-<issue>`. With `epic.storyPr: on_problem` (the default), a story opens no PR: when its checks pass, the factory merges it into the epic branch. Only a story with open blocking findings after `maxFixRounds` gets a PR to the epic branch and waits for a person. With `epic.storyPr: always`, each story gets a PR to the epic branch, and the factory merges it. When all stories are done, one final PR merges the epic branch into the default branch. A person merges the PR, or selects "Request changes" for a [PR round](./pr-round).
+4. **Code and checks.** Before the first code run, the factory runs the check script on the base commit (`baselineCheck: true`, the default). If this check fails, the task stops in `failed`. The code agent commits and runs the check script. Review and QA run at the same time. A blocking finding starts a fix round.
+5. **CI checks.** After the push, the task waits for the CI checks of the PR (`prChecks`). With `auto` (the default), a failed check starts a CI round: the code agent gets the CI errors. `maxCiRounds` limits these rounds. With `button`, a person clicks **Fix checks**. A PR with no checks is ready at once. A story PR does not wait for the CI checks.
+6. **Pull request.** A task opens its own PR. A story of an epic goes into the epic branch `factory/epic-<issue>`. With `epic.storyPr: on_problem` (the default), a story opens no PR: when its checks pass, the factory merges it into the epic branch. Only a story with open blocking findings after `maxFixRounds` gets a PR to the epic branch and waits for a person. With `epic.storyPr: always`, each story gets a PR to the epic branch, and the factory merges it. When all stories are done, one final PR merges the epic branch into the default branch. A person merges the PR, or selects "Request changes" for a [PR round](./pr-round).
 
 ## Spec approval
 
@@ -30,15 +31,18 @@ The spec agent writes the open questions to `questions.json`. Each question has 
 | <span class="hitl">Approve spec</span> | `specApproval: manual`, or `questions` with open questions | Approves, answers the questions, or writes comments. |
 | <span class="hitl">Spec is wrong</span> | The code agent reports a blocking problem in the spec | Changes the spec, or continues with an instruction. |
 | <span class="hitl">Pull request</span> | The PR or the final epic PR is ready | Merges, or selects "Request changes" for a [PR round](./pr-round). |
+| <span class="hitl">Fix checks</span> | The PR in `pr_ready` has failed CI checks: `prChecks: button`, or the limit `maxCiRounds` | Clicks **Fix checks** on the task page. The factory starts one CI round. |
 | <span class="hitl">Resolve conflicts</span> | The PR in `pr_ready` has a conflict with its base branch, and `prConflict: button` (the default) | Clicks **Resolve conflicts** on the task page. The factory starts a conflict round. |
 | <span class="hitl">Epic is blocked</span> | The epic is in `epic_blocked`: a story ended with no merge, or the sync of the epic branch with the default branch has a conflict or a failed check | **Restart** a story from the epic branch, or **Skip** it. **Retry sync** after a fix of the epic branch by hand, or **Resolve by agent** (a sync story merges the default branch). **Replan** with a reason: the splitter writes a new plan version for approval. |
 | <span class="hitl">Retry or Cancel</span> | The task is in `failed` or `stopped` | Starts the step again from the last checkpoint, or ends the task. |
 
 ## What runs with no person
 
-- The plan of a task with one story.
+- The plan of a task with one story, and the plan of an epic with no open questions (`epic.planApproval: questions`).
+- The baseline check of the base commit.
 - The spec with `specApproval: auto`. This is the default for the stories of an epic.
 - The code step, the check script, review, and QA.
 - Fix rounds after a blocking finding, up to `maxFixRounds`. At the limit, the factory opens a draft PR.
+- CI rounds after a failed CI check with `prChecks: auto`, up to `maxCiRounds`.
 - The merge of each story into the epic branch when its checks pass. With `epic.storyPr: on_problem`, a story with no open blocking findings gets no PR.
 - The merge of `origin/<base>` into the task branch before each push.

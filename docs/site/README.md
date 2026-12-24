@@ -34,23 +34,27 @@ docker build -t ai-factory-docs docs/site
 
 ## Diagrams
 
-The diagrams use [Archify](https://github.com/tt-a1i/archify).
+`diagrams/<name>.ts` is the source of a diagram. `<ArchDiagram name="<name>" alt="..." />` shows it on a page. The site draws the SVG from the source, so there are no generated files. `pnpm docs:dev` shows each change at once.
 
-- `diagrams/<name>.<type>.json`: the source. Edit this file.
-- `public/arch/<name>.svg` and `<name>.dark.svg`: the images on the pages.
-- `public/arch/<name>.html`: the interactive view.
-
-To make the files again after a change of a source, run this (Archify needs Node.js and Chrome):
-
-```bash
-pnpm docs:diagrams
-ARCHIFY=/path/to/archify/bin pnpm docs:diagrams    # if Archify is not in ~/.claude/skills/archify/bin
+```ts
+export const example: Diagram = {
+  lanes: { task: 'Task PR', github: 'GitHub' },
+  nodes: {
+    code: { row: 'task', col: 0, kind: 'agent', title: 'Code', lines: ['commits'] },
+    push: { row: 'github', col: 1, kind: 'github', title: 'Push' },
+  },
+  edges: [{ from: 'code.right', to: 'push.top', style: 'main', label: 'no blockers' }],
+};
 ```
 
-The script `scripts/build-diagrams.sh` builds each diagram with Archify and then runs the three scripts below.
+- `lanes`: the rows with a title, from top to bottom. For a diagram with no lanes, use row numbers from 0.
+- `nodes`: `row` and `col` give the place. `kind` gives the color: `agent`, `person`, `factory`, or `github`. `lines` is the small text, `tag` is a last line in the color of the node, and `stack: true` means "there can be many of these".
+- `edges`: `from` and `to` are `<node>.<side>`, with an optional shift in pixels: `code.top+20`. `style` is `main`, `person`, or `dashed`. Use `\n` in a long `label`.
+- `channel`: moves the middle part of an arrow. Between two equal sides, it is the distance from the nodes. Between two opposite sides, it is the shift from the center.
+- `frames`: a dashed frame around some nodes.
+- `grid`: the sizes, if the default sizes do not fit.
+- `legend`: a different text for a color.
 
-Archify cannot show "there can be many of these" on a component. `scripts/stack-nodes.mjs` draws the given components of a diagram as a stack of cards. You can run it again on the same files.
+Add a new diagram to `diagrams/index.ts`.
 
-Archify has no palette setting and draws a "person decides" node (type `security`) in red. On this site red does not mean "a person decides". `scripts/recolor.mjs` draws these nodes and their arrows in blue, and the dashed arrows in grey. You can run it again on the same files.
-
-The Archify router finds no clean path for some arrows. `diagrams/<name>.reroute.json` gives fixed points and a label position for these arrows, and `scripts/reroute.mjs` draws them in the HTML before the SVG export. The script removes the delivery receipt of Archify (`public/arch/<name>.delivery.json`) after the reroute, because the receipt holds the hash of the HTML before the change. Then `archify check` does the showcase check again on the changed HTML: no crossed arrows, no shared corridors, labels clear of the arrows. Each point is in the coordinates of the built diagram. If a change of the source moves a node, the script stops with an error: open `public/arch/<name>.html`, measure the nodes again, and correct the points. In `pr-round`, the script draws the arrow "final PR of an epic" from Request changes to Sync epic branch. In `task-lifecycle`, the script draws "specApproval" from Spec into the top of Approve spec, and "change spec" from Spec is wrong below the lanes back to Spec.
+An unknown diagram, node, lane, or side stops `pnpm docs:build` with an error. The arrows do not go around the nodes, and the build does not find overlaps: look at the page after a change.

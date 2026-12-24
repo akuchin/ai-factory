@@ -20,6 +20,8 @@ export default {
   extends: DefaultTheme,
   Layout: () => h(DefaultTheme.Layout, null, { 'layout-bottom': () => h(AuthorBadge) }),
   enhanceApp({ app }) {
+    // why: Vue only logs a render error in production, so the build of a broken page would pass.
+    app.config.throwUnhandledErrorInProduction = import.meta.env.SSR;
     app.component('ArchDiagram', ArchDiagram);
     app.component('HomePage', HomePage);
   },

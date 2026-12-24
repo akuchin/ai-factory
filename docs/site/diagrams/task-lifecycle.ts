@@ -1,0 +1,42 @@
+import type { Diagram } from '../.vitepress/theme/diagram-layout';
+
+export const taskLifecycle: Diagram = {
+  grid: { nodeWidth: 124, colStep: 176 },
+  lanes: { outside: 'Issue, CI, and PR', agents: 'Agents', checkpoints: 'Checkpoints (HITL)' },
+  nodes: {
+    issue: { row: 'outside', col: 0, kind: 'github', title: 'Issue', lines: ['label factory', 'or Jira status'] },
+    ci: { row: 'outside', col: 4, kind: 'factory', title: 'CI checks', lines: ['wait after the push'] },
+    pr: { row: 'outside', col: 5, kind: 'person', title: 'Pull request', lines: ['merge or', 'request changes'] },
+    plan: { row: 'agents', col: 1, kind: 'agent', title: 'Plan', lines: ['split into stories'] },
+    spec: { row: 'agents', col: 2, kind: 'agent', title: 'Spec', lines: ['spec +', 'open questions'] },
+    code: { row: 'agents', col: 3, kind: 'agent', title: 'Code', lines: ['commits +', 'check script'] },
+    review: { row: 'agents', col: 4, kind: 'agent', title: 'Review + QA', lines: ['run in parallel'] },
+    approvePlan: { row: 'checkpoints', col: 1, kind: 'person', title: 'Approve plan', lines: ['epic: planApproval'] },
+    approveSpec: { row: 'checkpoints', col: 3, kind: 'person', title: 'Approve spec', lines: ['comments, answers'] },
+    wrongSpec: {
+      row: 'checkpoints',
+      col: 4,
+      kind: 'person',
+      title: 'Spec is wrong',
+      lines: ['change spec', 'or continue'],
+    },
+  },
+  edges: [
+    { from: 'issue.right', to: 'plan.top', style: 'main', label: 'poll' },
+    { from: 'plan.right', to: 'spec.left', style: 'main', label: 'one\nstory' },
+    { from: 'plan.bottom', to: 'approvePlan.top', style: 'person', label: 'more stories' },
+    { from: 'approvePlan.right', to: 'spec.bottom-45', style: 'dashed', label: 'each\nstory' },
+    { from: 'spec.right', to: 'code.left', style: 'main', label: 'auto' },
+    { from: 'spec.bottom+40', to: 'approveSpec.top-48', style: 'person', label: 'manual or\nquestions' },
+    { from: 'approveSpec.top-5', to: 'code.bottom-5', style: 'main', label: 'approve or\ntimeout' },
+    { from: 'code.bottom+38', to: 'wrongSpec.top-45', style: 'person', label: 'blocked', channel: 18 },
+    { from: 'wrongSpec.top-15', to: 'code.bottom+52', style: 'dashed', label: 'continue', channel: -18 },
+    { from: 'wrongSpec.bottom', to: 'spec.bottom', style: 'dashed', label: 'change spec', channel: 30 },
+    { from: 'code.right', to: 'review.left', style: 'main' },
+    { from: 'review.top-35', to: 'code.top+35', style: 'dashed', label: 'fix round', channel: 16 },
+    { from: 'review.top+15', to: 'ci.bottom+15', style: 'main', label: 'no blockers' },
+    { from: 'ci.right', to: 'pr.left', style: 'main', label: 'passed' },
+    { from: 'ci.left', to: 'code.top', style: 'dashed', label: 'CI round' },
+  ],
+  legend: { github: 'Tracker issue' },
+};

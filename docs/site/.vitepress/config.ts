@@ -80,7 +80,7 @@ export default defineConfig({
     'Spec-driven development, fully automated: from an idea to code ready to ship. You work on quality, not on managing chats and agents.',
   base: process.env.DOCS_BASE ?? '/',
   cleanUrls: true,
-  srcExclude: ['README.md', 'diagrams/**'],
+  srcExclude: ['README.md'],
   lastUpdated: true,
   ignoreDeadLinks: true,
   head: [

@@ -29,9 +29,12 @@ flowchart LR
     person["Person<br/>dashboard user"]
     github["GitHub<br/>issues, branches, PRs"]
     jira["Jira<br/>issues, statuses, comments"]
-    azure["Azure API<br/>VM power"]
+    azure["Azure<br/>VM power, Blob Storage"]
+    oidc["OIDC providers"]
+    smtp["SMTP server"]
     models["Model providers<br/>Anthropic, OpenAI, Google,<br/>OpenRouter, GitHub Copilot"]
     client["MCP client<br/>of a person"]
+    mcpremote["Remote MCP servers<br/>of the agents"]
 
     subgraph host["Factory host: Docker Compose"]
         factory["factory<br/>Node.js process"]
@@ -50,7 +53,9 @@ flowchart LR
     person -- "HTTP and SSE on 127.0.0.1:8080" --> factory
     factory -- "poll issues, push branch, open PR, labels" --> github
     factory -- "poll issues, statuses, comments" --> jira
-    factory -- "start and deallocate runner VMs" --> azure
+    factory -- "start and deallocate runner VMs, upload run logs" --> azure
+    factory -- "login, code flow" --> oidc
+    factory -- "notification email" --> smtp
     client -- "MCP over HTTP or stdio" --> mcpsrv
     mcpsrv -- "read API with the token of the user" --> factory
     factory -- "gRPC" --> temporal
@@ -61,7 +66,10 @@ flowchart LR
     factory -- "docker CLI: run, cp, exec, rm" --> agent
     agent --> cache
     agent -- "model calls" --> models
+    agent -- "MCP calls" --> mcpremote
 ```
+
+Jira, Azure, the OIDC providers, the SMTP server, and the remote MCP servers are optional.
 
 Important rules:
 
@@ -81,6 +89,7 @@ flowchart TB
         http["HTTP server<br/>http/server.ts, http/routes/, Fastify"]
         worker["Temporal worker"]
         wf["taskWorkflow<br/>temporal/workflow/task.ts"]
+        adminwf["environmentCheckWorkflow,<br/>onboardingWorkflow<br/>temporal/workflow/"]
         act["Activities<br/>temporal/activities.ts<br/>agent-step.ts, task.ts, pull-request.ts"]
         pipe["Pipeline loader<br/>pipeline/load.ts"]
         mmd["Mermaid check<br/>pipeline/mermaid.ts"]
@@ -91,6 +100,8 @@ flowchart TB
         mirror["GitMirror<br/>git/mirror.ts"]
         tracker["Tracker<br/>RepoTracker (tracker/by-repo.ts):<br/>GitHubTracker, JiraTracker, SimulatedTracker"]
         gh["CodeHost (GitHubCodeHost)<br/>github/code-host.ts, github/github.ts"]
+        prsrc["PullRequestSource<br/>github/pr-source.ts"]
+        boot["RepositoryBootstrap<br/>bootstrap/bootstrap.ts"]
         store["Store<br/>db/store.ts"]
         evlog["RunEventLog and Redactor<br/>events/log.ts"]
         secrets["Secrets<br/>secrets.ts"]
@@ -105,10 +116,13 @@ flowchart TB
     main --> http
     main --> worker
     worker --> wf
+    worker --> adminwf
     worker --> act
     wf -- "proxyActivities" --> act
-    poller -- "start workflow" --> wf
-    http -- "signals and queries" --> wf
+    adminwf -- "proxyActivities" --> act
+    poller -- "start workflow, signals" --> wf
+    http -- "signals" --> wf
+    http -- "start workflow" --> adminwf
     act --> pipe
     act --> mmd
     act --> agents
@@ -119,13 +133,20 @@ flowchart TB
     act --> mirror
     act --> tracker
     act --> gh
+    act --> prsrc
+    prsrc --> gh
     act --> store
     act --> evlog
     act --> secrets
     act --> translate
     poller --> tracker
     poller --> store
+    poller --> gh
+    poller --> prsrc
     http --> store
+    http --> boot
+    http --> checker
+    boot --> gh
     http --> settings
     http --> translate
     settings --> holder
@@ -205,36 +226,47 @@ stateDiagram-v2
     queued --> spec_running: pipeline loaded
     queued --> failed: pipeline cannot load
     queued --> stopped: Stop
-    spec_running --> stories_running: split plan approved, epic
+    spec_running --> stories_running: plan of an epic approved with no person
+    spec_review --> stories_running: Approve the plan of an epic
     stories_running --> epic_blocked: story not merged, sync problem
-    epic_blocked --> stories_running: Skip, Restart, Replan, sync actions
-    stories_running --> pr_ready: all stories merged, final PR
+    epic_blocked --> stories_running: Skip, Restart, sync actions
+    epic_blocked --> spec_running: Replan
+    stories_running --> spec_running: Replan
+    stories_running --> pr_checks: all stories merged, final PR
+    stories_running --> pr_ready: final PR, no CI checks
     spec_running --> spec_running: Mermaid error, one automatic fix
-    spec_running --> spec_review: specApproval manual
-    spec_running --> coding: specApproval auto
+    spec_running --> spec_review: approval manual, or open questions
+    spec_running --> coding: approval auto, or no open questions
     spec_review --> spec_running: Request changes
-    spec_review --> coding: Approve, spec committed
-    coding --> coding: check or protected file finding
+    spec_review --> coding: Approve or timeout, spec committed
+    coding --> coding: check or protected file finding, sync problem
     coding --> needs_spec_change: agent reports blocked
     needs_spec_change --> spec_running: Change the spec
     needs_spec_change --> coding: Continue with an instruction
     coding --> reviewing: code run succeeded
     reviewing --> coding: blocking finding, round below the limit
-    reviewing --> pr_ready: no blocking findings
-    reviewing --> pr_ready: round limit, draft PR
-    reviewing --> pr_checks: push, prChecks not off
-    pr_checks --> pr_ready: checks passed, no check, or timeout
+    reviewing --> coding: no blocking findings, step sync
+    coding --> pr_checks: sync clean, push
+    coding --> pr_ready: sync clean, push, no CI checks
+    coding --> merged: story merged into the epic branch
+    coding --> spec_running: PR round, route spec
+    reviewing --> pr_checks: round limit, draft PR
+    reviewing --> pr_ready: round limit, draft PR, no CI checks
+    pr_checks --> pr_ready: checks passed, timeout, or failure with no CI round
     pr_checks --> coding: failed check, CI round
     pr_checks --> coding: Request changes, PR round
+    pr_checks --> stories_running: PR round or CI round of an epic
     pr_checks --> merged: merge
     pr_checks --> pr_closed: close with no merge
     pr_ready --> coding: Fix checks, CI round
     pr_ready --> coding: Request changes, PR round
     pr_ready --> coding: conflict round
+    pr_ready --> stories_running: PR round, CI round, or conflict round of an epic
     pr_ready --> failed: review above maxPrRounds
     pr_ready --> merged: merge
     pr_ready --> pr_closed: close with no merge
-    pr_closed --> pr_ready: reopen
+    pr_closed --> pr_checks: reopen
+    pr_closed --> pr_ready: reopen, no CI checks
     pr_closed --> merged: merge after the close
     pr_closed --> [*]: no reopen in prClosedDays
     merged --> [*]
@@ -256,7 +288,10 @@ Notes:
 - **Retry** starts the failed or stopped step again from the last checkpoint. The diagram shows only some of these transitions.
 - **Cancel** moves each state that is not final to `cancelled`. The diagram does not show these transitions.
 - The states `stories_running` and `epic_blocked` are only for an epic. The diagram shows the epic path only in short. See "Life of an epic".
-- With `prChecks` not `off`, each push goes to `pr_checks` first. See "CI checks after a push".
+- "No CI checks" in the diagram means `prChecks: off`, a story, or a PR with no check at the first read. In the other cases, each push and each reopen go to `pr_checks` first. See "CI checks after a push".
+- After the review and QA with no blocking finding, the state is `coding` again with the step `sync`: the factory merges the base branch before the push. A draft PR at the round limit has no sync.
+- With `baselineCheck: true`, the first code step starts with the step `baseline` in the state `coding`. A failed base commit puts the task in `failed`.
+- The triage of a PR round runs in the state `coding`. When the reviewer writes `factory: spec`, the factory skips the triage, and the task goes from `pr_ready` or `pr_checks` to `spec_running`.
 - A conflict round starts from `pr_ready` when the PR has a conflict: after **Resolve conflicts**, or after the signal of the poller when `prConflict` is `auto`.
 - The review step and the QA step run at the same time in the state `reviewing`.
 - The limits `maxFixRounds` and `maxSpecChanges` come from the pipeline. See `docs/PIPELINE.md`.
@@ -289,6 +324,7 @@ sequenceDiagram
     T->>W: deliver the signal
     W->>W: accept only in spec_review
     W->>T: start activity commitSpec
+    W->>T: start activity runBaselineCheck, before the first code run
     W->>T: start activity runAgentStep for code
 ```
 
@@ -437,7 +473,7 @@ The activity `runAgentStep` executes one run. The sequence is the same for each 
 sequenceDiagram
     participant W as taskWorkflow
     participant A as runAgentStep
-    participant G as GitHub
+    participant K as Tracker
     participant M as GitMirror
     participant P as RunnerPool
     participant R as Runner
@@ -445,23 +481,29 @@ sequenceDiagram
     participant S as Store
 
     W->>A: step, round, findings
-    A->>G: read the issue text and comments
+    A->>K: read the issue text and comments, GitHub or Jira
     A->>S: startRun
     A->>M: fetch, then bundle of base and task branch
     A->>P: acquire a slot, heartbeat while waiting
+    A->>S: read the tool locks
+    opt a tool with no lock
+        A->>R: lockTools: mise lock in a short container
+        A->>S: save the new tool locks
+    end
     A->>R: start workspace with image, env, volumes, tools
     R->>R: installer: tools into the tool cache, copy into the run volume
-    A->>R: copyIn /work/in: prompt, bundle, notes, secrets
+    A->>R: copyIn /work/in: prompt, bundle, notes
     R->>C: setup.sh: checkout /work/repo
+    A->>R: copyIn the secret files of the step
     R->>C: prepare script of the project
     R->>C: agent command: claude, copilot, or opencode
     C-->>A: stream events to the run log
-    R->>C: finish.sh: commit and make branch.bundle
+    R->>C: finish.sh: commit and make branch.bundle, code step only
     A->>R: copyOut /work/out
     A->>R: run the check of the project, code step only
     A->>R: remove workspace
     A->>P: release the slot
-    A->>M: import branch.bundle
+    A->>M: import branch.bundle, code step only
     A->>S: finishRun with outcome, findings, usage
     A-->>W: StepResult
 ```
@@ -638,6 +680,7 @@ erDiagram
     repositories ||--o{ tasks : has
     repositories ||--o| environment_checks : has
     repositories ||--o{ baseline_checks : has
+    repositories ||--o| onboarding_runs : has
     tasks ||--o{ runs : has
     tasks ||--o{ checkpoints : has
     tasks ||--o{ spec_versions : has
@@ -666,9 +709,14 @@ erDiagram
         text sub PK
     }
     tasks ||--o| task_notifications : has
+    tool_locks {
+        int id PK
+        text tool
+        text request
+    }
 ```
 
-`spec_translations` and `api_tokens` have no foreign key. The translation cache is global, and a token belongs to a user (`provider_id`, `sub`), not to a task.
+`spec_translations`, `api_tokens`, and `tool_locks` have no foreign key. The translation cache and the tool locks are global, and a token belongs to a user (`provider_id`, `sub`), not to a task.
 
 | Table | Content |
 |---|---|
@@ -689,6 +737,9 @@ erDiagram
 | `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |
 | `profiles` | The profile of a user (`provider_id`, `sub`): the name, the email address, and the copy of the roles from the last login. Each login updates the name and the roles. |
 | `profile_subscriptions` | The repositories that a user subscribed to. Deleted with the profile. |
+| `environment_checks` | The last report of the environment check of each repository. See "Environment check". |
+| `baseline_checks` | The result of the check on a base commit, one row for each repository and SHA. See "Environment check". |
+| `tool_locks` | The exact version and the checksums of each tool for a version text, with the replaced locks. See "Tools of a run". |
 | `onboarding_runs` | The last onboarding run of each repository. See "Onboarding run". |
 | `task_notifications` | The last attention reason that the notifier handled for each task (`null`: none). Deleted with the task. |
 

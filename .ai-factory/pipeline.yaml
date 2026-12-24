@@ -19,8 +19,9 @@ steps:
       Read CLAUDE.md and docs/DECISIONS.md before you change the code.
       Change docs/DECISIONS.md only as CLAUDE.md tells: a large architecture decision about a key point of the human in the loop, the infrastructure, the runners, or a rule of the database or Temporal for all the code. A feature does not get its own section there.
       When the change adds or changes something that a user sets, sees, or does, update the user documents as CLAUDE.md tells (docs/CONFIGURATION.md for a setting, README.md for the start and the basic use, docs/USAGE.md for the dashboard and the task flow, docs/OTHERS.md for the rest).
+      When the change makes a diagram false, update docs/ARCHITECTURE.md, docs/site/architecture/, and docs/site/diagrams/*.ts as CLAUDE.md tells. This container has no browser: tell in your report that a person must look at the changed site diagram.
       Write the documents in Simplified Technical English.
-      Run "/work/in/check.sh" before each commit. It runs the gate tests, the type check, and the tests.
+      Run "/work/in/check.sh" before each commit. It runs the gate tests, the linter, the type check, the tests, the check of the Mermaid diagrams, and the build of the documentation site.
       When you change charts/, run "helm lint" and "helm template" with each file of charts/ai-factory/ci/ before each commit. check.sh runs them too.
       Do not change files in .ai-factory/. The gate tests in .ai-factory/gates/ belong to a person.
   review:
@@ -31,5 +32,6 @@ steps:
       Make sure that the change updates docs/PIPELINE.md when it changes the pipeline settings.
       A change that adds or changes something that a user sets, sees, or does, and does not update the user documents
       (README.md, docs/CONFIGURATION.md, docs/USAGE.md, docs/OTHERS.md, docs/SIMULATION.md, docs/MCP.md, docs/PIPELINE.md, docs/ARCHITECTURE.md, or charts/ai-factory/README.md where they apply), is a blocking finding.
+      A change that makes a diagram or its text false in docs/ARCHITECTURE.md, docs/site/architecture/, or docs/site/diagrams/*.ts, and does not update it, is a blocking finding.
   qa:
     secrets: []
