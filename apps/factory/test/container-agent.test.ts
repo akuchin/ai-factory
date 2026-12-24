@@ -187,11 +187,13 @@ describe('the no-agent mode of a container agent', () => {
       repository,
       prepare: { script: 'echo ok', source: '.ai-factory/prepare.sh', maxSeconds: 60 },
     });
+    const readyAt: number[] = [];
     const ctx = {
       runner,
       workspace: { id: 'w', runner: 'fake', runId: 'r' },
       emit: () => {},
       signal: new AbortController().signal,
+      onSetup: (phase: string) => phase === 'ready' && readyAt.push(commands.length),
     } as unknown as AgentContext;
     const r = await agent.prepareForCheck(input, ctx);
     expect(r.outcome).toBe('succeeded');
@@ -201,6 +203,8 @@ describe('the no-agent mode of a container agent', () => {
     expect(prepare).toBeGreaterThanOrEqual(0);
     expect(envs[prepare]?.FACTORY_STEP).toBe('sync');
     expect(envs[prepare]?.FACTORY_WITH).toBe('api web');
+    expect(readyAt[0]).toBeGreaterThan(joined.findIndex((c) => c.includes('/work/in/setup.sh')));
+    expect(readyAt[0]).toBeLessThanOrEqual(prepare);
     expect(joined.some((c) => c.includes('finish.sh'))).toBe(false);
     expect(joined.some((c) => c.includes('prompt.md'))).toBe(false);
   });

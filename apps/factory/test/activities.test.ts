@@ -284,3 +284,19 @@ describe('the prepare script of a run', () => {
     expect(seen).toEqual([gets ? prepare : null]);
   });
 });
+
+describe('the setup limit of a run with no repository', () => {
+  it('ends when the workspace started, so a longer run of the agent succeeds', async () => {
+    const limitSeconds = 0.05;
+    const agent = new ScriptedAgent(async () => {
+      await new Promise((r) => setTimeout(r, limitSeconds * 4000));
+      return {};
+    });
+    const t = await open({
+      agents: { scripted: agent },
+      runner: new SimulatedRunner('short', 'local', 1, limitSeconds),
+      pipeline: defaultPipeline('scripted'),
+    });
+    await expect(t.run(t.stepInput('code', { agent: 'scripted' }))).resolves.toMatchObject({ outcome: 'succeeded' });
+  });
+});

@@ -166,7 +166,7 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 - The factory shares no folders with a container. It copies the input in and the result out. Reason: the code is the same for a local and a remote host.
 - The runners keep no state between runs. The factory keeps the state of a task, also the notes of the spec agent. Reason: a task can move to a different runner, and a lost runner loses no state.
 - `docker kill` stops a container. Reason: a kill of the `docker` client does not stop the process in the container.
-- A short `docker` command has a time limit. Reason: a command over a stalled SSH connection can wait with no end and keep the runner slot.
+- A short `docker` command has a time limit, and the setup of a workspace has its own limit. Reason: a command over a stalled SSH connection can wait with no end, keep the runner slot, and use the time of the step.
 - The SSH key is a file in a read-only folder, never an environment variable. SSH refuses an unknown host key.
 
 ### Docker in a run

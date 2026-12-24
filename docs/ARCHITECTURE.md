@@ -290,7 +290,7 @@ Notes:
 - The states `stories_running` and `epic_blocked` are only for an epic. The diagram shows the epic path only in short. See "Life of an epic".
 - "No CI checks" in the diagram means `prChecks: off`, a story, or a PR with no check at the first read. In the other cases, each push and each reopen go to `pr_checks` first. See "CI checks after a push".
 - After the review and QA with no blocking finding, the state is `coding` again with the step `sync`: the factory merges the base branch before the push. A draft PR at the round limit has no sync.
-- With `baselineCheck: true`, the first code step starts with the step `baseline` in the state `coding`. A failed base commit puts the task in `failed`.
+- With `baselineCheck: true`, the check of the base commit starts together with the first spec run, and does not change the state. The first code step starts with the step `baseline` in the state `coding`: it waits for this check and reads its result. A failed base commit puts the task in `failed`.
 - The triage of a PR round runs in the state `coding`. When the reviewer writes `factory: spec`, the factory skips the triage, and the task goes from `pr_ready` or `pr_checks` to `spec_running`.
 - A conflict round starts from `pr_ready` when the PR has a conflict: after **Resolve conflicts**, or after the signal of the poller when `prConflict` is `auto`.
 - The review step and the QA step run at the same time in the state `reviewing`.
@@ -318,13 +318,14 @@ sequenceDiagram
     participant T as Temporal
     participant W as taskWorkflow
 
+    W->>T: start activity runBaselineCheck with early, beside the first spec run
     P->>D: Approve spec v2
     D->>H: POST /api/tasks/:id/spec/approve
     H->>T: signal approveSpec with version 2
     T->>W: deliver the signal
     W->>W: accept only in spec_review
     W->>T: start activity commitSpec
-    W->>T: start activity runBaselineCheck, before the first code run
+    W->>T: start activity runBaselineCheck, before the first code run: it waits for the early check
     W->>T: start activity runAgentStep for code
 ```
 
@@ -485,6 +486,7 @@ sequenceDiagram
     A->>S: startRun
     A->>M: fetch, then bundle of base and task branch
     A->>P: acquire a slot, heartbeat while waiting
+    Note over A,R: the setup limit of the runner (setupMinutes) starts
     A->>S: read the tool locks
     opt a tool with no lock
         A->>R: lockTools: mise lock in a short container
@@ -494,8 +496,9 @@ sequenceDiagram
     R->>R: installer: tools into the tool cache, copy into the run volume
     A->>R: copyIn /work/in: prompt, bundle, notes
     R->>C: setup.sh: checkout /work/repo
+    Note over A,R: the setup limit ends
     A->>R: copyIn the secret files of the step
-    R->>C: prepare script of the project, not in the triage step
+    R->>C: prepare script of the project, not in the plan and triage steps
     R->>C: agent command: claude, copilot, or opencode
     C-->>A: stream events to the run log
     R->>C: finish.sh: commit and make branch.bundle, code step only
@@ -546,6 +549,7 @@ Error handling:
 
 - An agent failure is a result, not an error. The workflow shows `failed` and waits for **Retry**.
 - Temporal retries the activity only after an infrastructure error, for example a lost heartbeat.
+- A setup of a workspace that does not end in the limit of the runner ends the run as `failed` with the error type `SetupLimit`. Temporal does not retry it. The workflow starts the activity one more time (`withSetupRetry`). A second limit puts the task in `failed`. A removal of containers after this limit or after a failed start has a limit of 60 s.
 - The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check.
 - The git activities (`openPullRequest`, `startEpic`, `mergeStoryBranch`, `openEpicPr`, `commitSpec`) and the sync activities send a heartbeat the same way (`withHeartbeat`). The workflow runs the git activities with a limit of 15 minutes, so a slow push ends in one attempt, and a lost worker shows after 15 seconds.
 
@@ -629,7 +633,7 @@ The environment check tests the environment of a repository with no agent and no
 - Each text of the report goes through the redactor before the database write. When the activity fails or the factory stops it, `failEnvironmentCheck` writes the state `error`.
 - A run on the default branch gives the prepare script the project secrets of the `code` step. A run on the bootstrap branch (`ai-factory/bootstrap`) gives no secrets.
 - A run on the default branch that reached the check writes one row in `baseline_checks` for the repository and the checked-out SHA: passed or failed, the findings, the log tail, and the times. A later run on the same SHA replaces the row.
-- The baseline check of a task reads this table before the first code run. The activity `runBaselineCheck` (`temporal/baseline-check.ts`) takes the base branch and SHA of the task with `baseOf()`. It returns the stored row, or (with `force`, or with no row) it runs `runCheckOnly()` on the base commit with no agent, with the step name `baseline`, and writes the row with redacted findings and log tail. The task workflow calls it once, at the start of the first code step, behind a version marker and `baselineCheck`. A failed result puts the task in `failed` with step `baseline`; **Retry** calls the activity with `force`.
+- The baseline check of a task reads this table before the first code run. The activity `runBaselineCheck` (`temporal/baseline-check.ts`) takes the base branch and SHA of the task with `baseOf()`. It returns the stored row, or (with `force`, or with no row) it runs `runCheckOnly()` on the base commit with no agent, with the step name `baseline`, and writes the row with redacted findings and log tail. The task workflow calls it with `early` beside the first spec run (patch `early-baseline-check`): with no stored row, the activity waits until a `spec` run of the task has a runner, then runs the check. The workflow calls it again at the start of the first code step, behind a version marker and `baselineCheck`. A failed result puts the task in `failed` with step `baseline`; **Retry** calls the activity with `force`.
 - `listRepositories()` adds the check `environment` ("The environment works") from the last report at read time, so the periodic checks of `RepoChecker` do not remove it.
 
 ## Live updates in the dashboard
@@ -768,6 +772,7 @@ The reconnect of a step:
 - The attempt takes a slot on the same runner. It does not start the container or copy the input again. The run keeps its ID, its log file, its start time, and its runner.
 - The attempt reads the output file from line 1 into a new parser, so the usage, the model, and the result come back. The run log does not write the lines that it already has, but the cost counts them.
 - The Docker runner follows the output file with `tail -F`. After the agent process ends, it reads the file once more from the next line, so no last line is lost.
+- A run that connects again has no setup limit.
 - The time limit of the step counts from the start of the run. If the run is already above the limit, the reconnect stops it as `failed`.
 - If the container or the agent process is missing, the attempt removes the container, sets the old run to `interrupted`, and starts a new run from the last checkpoint.
 - A restart during the check, or between the end of the agent and the save, runs the check again in the same workspace.
@@ -790,6 +795,7 @@ The replay test finds this before the merge:
   - `task-pr-round-sync`: two PR rounds of a PR with the conflict mark. The first sync before the triage has a conflict and the route is code. The second sync is clean, the route is reply, and the factory pushes. Then merge.
   - `task-spec-translation`: the translation of spec v2 fails and the review continues. Then merge.
   - `task-cancel`: a cancel during the code step.
+  - `task-early-baseline`: the early baseline check, a stop during the wait of the gate, a retry, and merge.
   - `epic-final-sync`: a task that the split run makes an epic with the stories `a` and `b`. The sync before the final PR has a problem, the epic goes to `epic_blocked`, **Retry sync**, the final PR, and merge.
   - `epic-final-conflict`: the same epic. The final PR has a conflict, **Resolve conflicts** syncs the epic branch, the PR waits in `pr_ready` again, and merge.
 - A scenario can set `patches`. The record script fails when the history has no marker of each listed patch.

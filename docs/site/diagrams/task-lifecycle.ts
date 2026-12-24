@@ -5,6 +5,13 @@ export const taskLifecycle: Diagram = {
   lanes: { outside: 'Issue, CI, and PR', agents: 'Agents', checkpoints: 'Checkpoints (HITL)' },
   nodes: {
     issue: { row: 'outside', col: 0, kind: 'github', title: 'Issue', lines: ['label factory', 'or Jira status'] },
+    base: {
+      row: 'outside',
+      col: 2,
+      kind: 'factory',
+      title: 'Base check',
+      lines: ['check script on', 'the base commit'],
+    },
     ci: { row: 'outside', col: 4, kind: 'factory', title: 'CI checks', lines: ['wait after the push'] },
     pr: { row: 'outside', col: 5, kind: 'person', title: 'Pull request', lines: ['merge or', 'request changes'] },
     plan: { row: 'agents', col: 1, kind: 'agent', title: 'Plan', lines: ['split into stories'] },
@@ -26,6 +33,8 @@ export const taskLifecycle: Diagram = {
     { from: 'plan.right', to: 'spec.left', style: 'main', label: 'one\nstory' },
     { from: 'plan.bottom', to: 'approvePlan.top', style: 'person', label: 'more stories' },
     { from: 'approvePlan.right', to: 'spec.bottom-45', style: 'dashed', label: 'each\nstory' },
+    { from: 'spec.top', to: 'base.bottom', style: 'dashed', label: 'same time' },
+    { from: 'base.right', to: 'code.top-35', style: 'dashed', label: 'gate' },
     { from: 'spec.right', to: 'code.left', style: 'main', label: 'auto' },
     { from: 'spec.bottom+40', to: 'approveSpec.top-48', style: 'person', label: 'manual or\nquestions' },
     { from: 'approveSpec.top-5', to: 'code.bottom-5', style: 'main', label: 'approve or\ntimeout' },
