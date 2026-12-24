@@ -73,7 +73,6 @@ describe('DockerRunner detached exec', () => {
       { ...process.env, PATH: `${dir}:${process.env.PATH}` },
       'missing',
       300,
-      null,
     );
     const w = { id: 'abc123', runner: 'd', runId: 'r' };
     await runner.execDetached(w, ['sh', '-c', 'echo hi'], { signal: ac(), env: { KEY: 'v' } });

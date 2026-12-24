@@ -15,7 +15,7 @@ export const labelsOf = (c: Config) => new Map(c.runners.map((r) => [r.name, r.l
 function createRunners(config: Config): Runner[] {
   return config.runners.map((r) =>
     r.type === 'docker'
-      ? new DockerRunner(r.name, r.host, r.slots, process.env, r.pull, r.commandSeconds, r.memory)
+      ? new DockerRunner(r.name, r.host, r.slots, process.env, r.pull, r.commandSeconds)
       : new SimulatedRunner(r.name, r.host, r.slots),
   );
 }

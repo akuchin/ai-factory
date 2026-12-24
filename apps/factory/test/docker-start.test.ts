@@ -79,14 +79,4 @@ describe('DockerRunner.start', () => {
     expect(agent).not.toContain('--privileged');
     expect(agent.join(' ')).not.toContain('docker.sock');
   });
-
-  it('limits the memory of the agent container and of the sidecar, with no swap above the limit', async () => {
-    const files = { 'run.out': 'abcdef1234567890\n' };
-    const limited = scriptedDocker(REPLY_FROM_FILES, { files, memory: '6g' });
-    await limited.runner.start(spec(true), events().emit);
-    for (const container of [limited.find('run', '--privileged'), limited.find('run', 'img')]) {
-      expect(flagValues(container, '--memory')).toEqual(['6g']);
-      expect(flagValues(container, '--memory-swap')).toEqual(['6g']);
-    }
-  });
 });

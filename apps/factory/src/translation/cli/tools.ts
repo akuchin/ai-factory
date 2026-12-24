@@ -17,7 +17,7 @@ export function toolArgs(tools: InstalledTools): string[] {
 
 export function localCliTools(holder: Source, store: ToolLockStore, env: NodeJS.ProcessEnv = process.env): CliTools {
   const runner = () =>
-    new DockerRunner('translation', 'local', 1, env, 'missing', holder.current().translation.maxSeconds, null);
+    new DockerRunner('translation', 'local', 1, env, 'missing', holder.current().translation.maxSeconds);
   return {
     async install(runId, image, tools) {
       const { toolcache, publicUrl, translation } = holder.current();

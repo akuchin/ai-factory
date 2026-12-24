@@ -48,13 +48,6 @@ describe('factory.defaults.yaml', () => {
     for (const bad of ['0', '1.5', '"x"']) expect(() => load(runner(bad)), bad).toThrow(/commandSeconds/);
   });
 
-  it('takes memory of a runner, and refuses a value that Docker reads as no limit or with a different unit', () => {
-    const runner = (value: string) =>
-      `${minimal}runners:\n  - { name: r1, type: docker, labels: [], memory: ${value} }\n`;
-    expect(load(runner('10g')).runners[0]).toMatchObject({ memory: '10g' });
-    for (const bad of ['0g', '10', '"10"', '10gb']) expect(() => load(runner(bad)), bad).toThrow(/memory/);
-  });
-
   it('needs only the values with no default', () => {
     const config = load(minimal);
     expect(config.runners).toEqual(DEFAULT_CONFIG.runners.map((r) => ({ ...DEFAULT_CONFIG.defaults.runner, ...r })));
