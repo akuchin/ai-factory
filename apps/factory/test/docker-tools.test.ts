@@ -106,6 +106,23 @@ describe('DockerRunner tools', () => {
     );
   });
 
+  it('reports each setup phase before the first docker command of the phase', async () => {
+    const docker = setup();
+    const before: [string, number][] = [];
+    await docker.runner.start({ ...spec, docker: true }, emit, undefined, (phase) =>
+      before.push([phase, docker.calls().length]),
+    );
+    const calls = docker.calls();
+    const first = (...parts: string[]) => calls.findIndex((args) => parts.every((p) => args.includes(p)));
+    expect(before.map(([phase]) => phase)).toEqual(['tools_install', 'docker_daemon', 'container']);
+    const [tools, daemon, container] = before.map(([, count]) => count);
+    expect(tools).toBeLessThanOrEqual(first('volume', 'create'));
+    expect(daemon).toBeGreaterThan(first('volume', 'create'));
+    expect(daemon).toBeLessThanOrEqual(first('run', '--privileged'));
+    expect(container).toBeGreaterThan(first('run', '--privileged'));
+    expect(container).toBeLessThanOrEqual(first('run', '--detach', 'agent-img'));
+  });
+
   it('names the tool and the page when a checksum does not match', async () => {
     const docker = setup({
       'install.err': 'mise ERROR something\nmise ERROR Checksum mismatch for java: expected sha256:aaa\n',

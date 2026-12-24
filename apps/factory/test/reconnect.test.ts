@@ -224,6 +224,28 @@ describe('reconnect of runAgentStep', () => {
     expect(t.runs[0]!.state).toBe('failed');
   });
 
+  it('has no setup limit after a reconnect', async () => {
+    const runner = slowRunner();
+    let first: MockActivityEnvironment | null = null;
+    const agent = Object.defineProperty(
+      agentOf((_l, n) => {
+        if (n === 1 && first) shutdown(first);
+      }),
+      'usesRepository',
+      { value: true },
+    );
+    const t = await activityEnv({ runner, agents: { scripted: agent } });
+    current = t;
+    first = new MockActivityEnvironment();
+    const input = t.stepInput('code', { agent: 'scripted' });
+    await detach(first.run(t.activities.runAgentStep, input));
+    first = null;
+    Object.assign(runner, { setupSeconds: 0.05 });
+    const r = await new MockActivityEnvironment().run(t.activities.runAgentStep, input);
+    expect(r.outcome).toBe('succeeded');
+    expect(t.runs).toHaveLength(1);
+  });
+
   it('the reconnect takes a slot above the slots of a full runner', async () => {
     const runner = slowRunner('sim', 1);
     let first: MockActivityEnvironment | null = null;
