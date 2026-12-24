@@ -25,18 +25,25 @@ export class RunnerRepository {
   ) {}
 
   async syncRunners(
-    runners: { name: string; type: string; host: string; slots: number; power: RunnerPowerState | null }[],
+    runners: {
+      name: string;
+      type: string;
+      host: string;
+      slots: number;
+      power: RunnerPowerState | null;
+      seen: boolean;
+    }[],
   ): Promise<void> {
     await transaction(this.pool, async (client) => {
       for (const r of runners) {
         await client.query(
           `insert into runners (name, type, host, slots, busy, last_seen_at, power_state)
-           values ($1, $2, $3, $4, 0, now(), $5::text)
+           values ($1, $2, $3, $4, 0, case when $6::boolean then now() end, $5::text)
            on conflict (name) do update set type = excluded.type, host = excluded.host, slots = excluded.slots,
-             busy = 0, last_seen_at = now(), power_state = excluded.power_state,
+             busy = 0, last_seen_at = coalesce(excluded.last_seen_at, runners.last_seen_at), power_state = excluded.power_state,
              power_started_at = case when excluded.power_state is null then null else runners.power_started_at end,
              power_stopped_at = case when excluded.power_state is null then null else runners.power_stopped_at end`,
-          [r.name, r.type, r.host, r.slots, r.power],
+          [r.name, r.type, r.host, r.slots, r.power, r.seen],
         );
       }
       await client.query('delete from runners where not (name = any($1))', [runners.map((r) => r.name)]);
@@ -45,7 +52,7 @@ export class RunnerRepository {
   }
 
   async setRunnerBusy(name: string, busy: number): Promise<void> {
-    await this.pool.query('update runners set busy = $2, last_seen_at = now() where name = $1', [name, busy]);
+    await this.pool.query('update runners set busy = $2 where name = $1', [name, busy]);
     await this.changes.notify('runners');
   }
 
@@ -67,7 +74,7 @@ export class RunnerRepository {
 
   async listRunners(offlineAfterSeconds: number): Promise<Omit<RunnerDto, 'labels'>[]> {
     const { rows } = await this.pool.query<RunnerRow>(
-      `select r.*, (r.last_seen_at > now() - make_interval(secs => $1)) as online,
+      `select r.*, coalesce(r.last_seen_at > now() - make_interval(secs => $1), false) as online,
          coalesce((select json_agg(json_build_object('runId', x.id, 'taskId', x.task_id, 'step', x.step))
                    from runs x where x.runner = r.name and x.state = 'running'), '[]') as active
        from runners r order by r.name`,

@@ -507,6 +507,10 @@ export const FileSchema = z.object({
         labels: z.array(z.string().min(1)),
         pull: z.enum(['always', 'missing', 'never']),
         commandSeconds: z.number().int().min(1),
+        memory: z
+          .string()
+          .regex(/^[1-9]\d*[mg]$/, 'use a number with m or g, for example 10g')
+          .nullable(),
         power: PowerSchema.optional(),
       }),
     )

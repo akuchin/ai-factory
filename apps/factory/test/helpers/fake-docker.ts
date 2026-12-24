@@ -22,8 +22,8 @@ function install(script: string): string {
 
 const envIn = (dir: string): NodeJS.ProcessEnv => ({ ...process.env, PATH: `${dir}:${process.env.PATH}` });
 
-function runnerIn(dir: string, commandSeconds: number): DockerRunner {
-  return new DockerRunner('test', 'local', 1, envIn(dir), 'missing', commandSeconds);
+function runnerIn(dir: string, commandSeconds: number, memory: string | null = null): DockerRunner {
+  return new DockerRunner('test', 'local', 1, envIn(dir), 'missing', commandSeconds, memory);
 }
 
 export function flagValues(args: string[], flag: string): string[] {
@@ -42,7 +42,7 @@ export interface ScriptedDocker {
 
 export function scriptedDocker(
   body: string,
-  o: { files?: Record<string, string>; commandSeconds?: number } = {},
+  o: { files?: Record<string, string>; commandSeconds?: number; memory?: string } = {},
 ): ScriptedDocker {
   const dir = install(`${RECORD_CALL}${body}\n`);
   for (const [name, text] of Object.entries(o.files ?? {})) writeFileSync(join(dir, name), text);
@@ -57,7 +57,7 @@ export function scriptedDocker(
   const match = (parts: string[]) => calls().find((args) => parts.every((p) => args.includes(p)));
   return {
     env: envIn(dir),
-    runner: runnerIn(dir, o.commandSeconds ?? 300),
+    runner: runnerIn(dir, o.commandSeconds ?? 300, o.memory),
     calls,
     has: (...parts) => match(parts) !== undefined,
     find: (...parts) => {

@@ -44,6 +44,7 @@ export class DockerRunner implements Runner {
     env: NodeJS.ProcessEnv = process.env,
     private readonly pull: PullPolicy,
     commandSeconds: number,
+    private readonly memory: string | null,
   ) {
     this.cli = new DockerCli(name, host, env, commandSeconds);
   }
@@ -69,7 +70,9 @@ export class DockerRunner implements Runner {
   private async startRun(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace> {
     const name = `factory-${spec.taskId}-${spec.runId.slice(0, 8)}`;
     const labels = [...runLabel(spec.runId), '--label', `ai-factory.task=${spec.taskId}`];
-    const args = ['run', `--pull=${this.pull}`, '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
+    const limits = this.memory === null ? [] : ['--memory', this.memory, '--memory-swap', this.memory];
+    const args = ['run', `--pull=${this.pull}`, '--detach', '--init', '--name', name, ...labels, ...limits];
+    args.push('--workdir', WORK_DIR);
     for (const v of spec.volumes ?? []) args.push('--volume', `${v.name}:${v.path}`);
     for (const key of Object.keys(spec.env)) args.push('--env', key);
     for (const [key, value] of Object.entries(spec.vars ?? {})) args.push('--env', `${key}=${value}`);
@@ -79,7 +82,7 @@ export class DockerRunner implements Runner {
       for (const [key, value] of Object.entries(tools.env)) args.push('--env', `${key}=${value}`);
     }
     if (spec.docker) {
-      await startDind(this.cli, name, labels, emit, signal);
+      await startDind(this.cli, name, labels, limits, emit, signal);
       args.push(
         '--network',
         name,

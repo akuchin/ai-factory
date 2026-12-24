@@ -733,7 +733,7 @@ erDiagram
 | `pr_review_comments` | The review threads of each PR round, with the PR, the kind and the reason of the triage, and the posted reply. |
 | `pr_rounds` | One row for each PR round: the route, the override of the reviewer, the triage run, the result of the sync before the triage, and `ci_failures`, the text of the failed CI checks that the agent gets (null: none). |
 | `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
-| `runners` | The runners and their last health check. |
+| `runners` | The runners and the time of their last answer. The factory asks Docker on each runner every 30 seconds (`runner/liveness.ts`). |
 | `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |
 | `profiles` | The profile of a user (`provider_id`, `sub`): the name, the email address, and the copy of the roles from the last login. Each login updates the name and the roles. |
 | `profile_subscriptions` | The repositories that a user subscribed to. Deleted with the profile. |

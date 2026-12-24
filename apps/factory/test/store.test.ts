@@ -69,7 +69,7 @@ describe('Store transactions', () => {
 
   it('syncRunners notifies after the commit only', async () => {
     const f = fake();
-    await f.store.syncRunners([{ name: 'r1', type: 'docker', host: 'h', slots: 1, power: null }]);
+    await f.store.syncRunners([{ name: 'r1', type: 'docker', host: 'h', slots: 1, power: null, seen: true }]);
     const t = f.texts();
     expect(t.indexOf('commit')).toBeGreaterThan(-1);
     expect(t.indexOf('select pg_notify($1, $2)')).toBeGreaterThan(t.indexOf('commit'));

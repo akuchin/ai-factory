@@ -5,7 +5,7 @@ import type { Store } from '../db/store';
 import type { Redactor } from '../events/log';
 import { describeAuth, type GitHubTokens } from '../github/auth';
 import type { RepoChecker } from '../repo-checker';
-import { RUNNER_TOUCH_MS } from '../runner/liveness';
+import { watchRunners } from '../runner/liveness';
 import type { RunnerPool } from '../runner/pool';
 import type { Runner } from '../runner/types';
 import { errorMessage, log } from '../util';
@@ -65,14 +65,15 @@ export function startListeners(o: {
   const removeRedactorListener = holder.onReplace((next) =>
     redactor.add(next.secretEnvNames.map((n) => process.env[n]).filter((v): v is string => typeof v === 'string')),
   );
-  const runnerTimer = setInterval(
-    () => void store.touchRunners(runners.map((r) => r.name)).catch(() => undefined),
-    RUNNER_TOUCH_MS,
-  );
+  const stopRunnerWatch = watchRunners({
+    runners,
+    isPoweredOff: (name) => pool.powerState(name) !== 'ready',
+    touch: (names) => store.touchRunners(names),
+  });
   return () => {
     removeRepoListener();
     removeLabelsListener();
     removeRedactorListener();
-    clearInterval(runnerTimer);
+    stopRunnerWatch();
   };
 }

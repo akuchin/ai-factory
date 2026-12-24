@@ -1302,7 +1302,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
   describe('Runner power', () => {
     const T1 = new Date('2026-01-01T10:00:00Z');
     const T2 = new Date('2026-01-01T11:00:00Z');
-    const base = { type: 'docker', host: 'h', slots: 1 };
+    const base = { type: 'docker', host: 'h', slots: 1, seen: true };
     const runner = async (name: string) => (await db.store.listRunners(60)).find((r) => r.name === name)!;
 
     it('RP1: syncRunners and setRunnerPower keep the state and the times', async () => {
@@ -1339,6 +1339,14 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       });
       await db.store.syncRunners([{ ...base, name: 'rp-a', power: null }]);
       expect((await runner('rp-a')).power).toBeNull();
+    });
+
+    it('shows a runner as offline until it answers, also when a run takes a slot', async () => {
+      await db.store.syncRunners([{ ...base, name: 'rp-d', power: null, seen: false }]);
+      await db.store.setRunnerBusy('rp-d', 1);
+      expect(await runner('rp-d')).toMatchObject({ state: 'offline', lastSeenAt: null, busy: 1 });
+      await db.store.touchRunners(['rp-d']);
+      expect((await runner('rp-d')).state).toBe('online');
     });
 
     it('RP2: the table rejects a bad power state', async () => {

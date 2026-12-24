@@ -278,6 +278,7 @@ repositories: []
 
 # The runners. A list replaces the default list. Each runner gets the values of defaults.runner.
 # host: "local" or "ssh://user@host". A remote host needs only Docker: it pulls the images from the registry.
+# memory: the memory limit of each container of a run. Set it on a host with more than one slot.
 # commandSeconds: the time limit of a short docker command, with a default in defaults.runner.
 # pull: "missing" pulls an image only if the host does not have it.
 #   "always" gets a new image with the same tag at each start. Use it on a remote host.
@@ -292,6 +293,8 @@ repositories: []
 #     type: docker
 #     host: ssh://factory@runner.example.com
 #     slots: 4
+#     # slots x memory must be less than the memory of the host.
+#     memory: 6g
 #     pull: always
 #     # The labels of the runner. A repository needs all of its runsOn in this list or in the runner name.
 #     labels: [linux, dind, java]
@@ -432,6 +435,8 @@ defaults:
     # The seconds that a short docker command (copy, inspect, remove, health check) can run. After it, the factory stops the command.
     # The agent run, the check, the start of a container, and the pull of an image have no such limit.
     commandSeconds: 300
+    # The memory limit of each container of a run, for example 10g. null: no limit, and one run can take all memory of the host.
+    memory: null
   # The values of "power" of a runner that has "power".
   power:
     idleMinutes: 15

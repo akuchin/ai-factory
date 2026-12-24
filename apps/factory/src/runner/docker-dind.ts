@@ -10,6 +10,7 @@ export async function startDind(
   cli: DockerCli,
   name: string,
   labels: string[],
+  limits: string[],
   emit: Emit,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -28,6 +29,7 @@ export async function startDind(
       '--name',
       `${name}-docker`,
       ...labels,
+      ...limits,
       '--network',
       name,
       '--network-alias',
