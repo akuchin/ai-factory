@@ -24,6 +24,7 @@ const problem = (content: string, resolvedAt: string | null): SpecProblemDto =>
 const finding = (severity: Finding['severity'], title: string): Finding => ({ source: 's', severity, title });
 
 const input = (o: Partial<AttentionInput> & { state: TaskState }): AttentionInput => ({
+  step: null,
   note: null,
   error: null,
   prUrl: null,
@@ -45,6 +46,17 @@ describe('taskAttention', () => {
       run({ error: null, startedAt: '2026-03-01T00:00:00Z' }),
     ];
     expect(taskAttention(input({ state: 'failed', runs }))).toEqual({ reason: 'failed', details: ['new'] });
+  });
+
+  it.each([
+    { step: 'spec', details: ['spec run'] },
+    { step: 'baseline', details: ['baseline run'] },
+  ])('failed in the step $step: the newest run error of a run of the task', ({ step, details }) => {
+    const runs = [
+      run({ step: 'spec', error: 'spec run' }),
+      run({ step: 'baseline', error: 'baseline run', startedAt: '2026-02-01T00:00:00Z' }),
+    ];
+    expect(taskAttention(input({ state: 'failed', step, runs }))?.details).toEqual(details);
   });
 
   it('stopped: the note and the run error', () => {

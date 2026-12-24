@@ -57,6 +57,7 @@ const targetOf = (x: Partial<PrTarget>): PrTarget => ({ prRepo: x.prRepo ?? null
 export interface RecordedRun {
   id: string;
   step: string;
+  role?: string;
   state: string;
   summary?: string;
   error?: string;
@@ -152,7 +153,7 @@ export class GitEditAgent implements Agent {
 }
 
 export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
-  return Object.defineProperty(new SimulatedRunner(name, 'local', 2), 'type', { value: 'docker' });
+  return Object.defineProperty(new SimulatedRunner(name, 'local', 2, 600), 'type', { value: 'docker' });
 }
 
 function runDto(r: RecordedRun): RunDto {
@@ -301,11 +302,13 @@ function memoryStore(
       const r = runs.find((x) => x.id === id);
       return r ? { ...runDto(r), logPath: '' } : null;
     },
+    hasSpecRunner: async () => runs.some((r) => r.role === 'spec' && !!r.runner),
     previousOutcomes: async (_id, step) => runs.filter((r) => r.step === step).map((r) => r.state as RunState),
     startRun: async (r) =>
       void runs.push({
         id: r.id,
         step: r.step,
+        role: r.role,
         state: 'running',
         findings: [],
         attempt: r.attempt,
@@ -503,7 +506,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     origins.set(name!, o);
   }
 
-  const runner = opts.runner ?? (opts.docker ? dockerLikeRunner() : new SimulatedRunner('test-sim', 'local', 2));
+  const runner = opts.runner ?? (opts.docker ? dockerLikeRunner() : new SimulatedRunner('test-sim', 'local', 2, 600));
   writeFileSync(
     join(dir, 'factory.yaml'),
     [

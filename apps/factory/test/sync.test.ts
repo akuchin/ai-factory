@@ -45,7 +45,7 @@ class CheckOnlyAgent extends PlainAgent {
 
 function checkRunner(exitCode: number) {
   const checks: { env: Record<string, string> }[] = [];
-  const runner = new SimulatedRunner('test-docker', 'local', 2, (cmd, ws) => {
+  const runner = new SimulatedRunner('test-docker', 'local', 2, 600, (cmd, ws) => {
     if (cmd.join(' ').includes('/work/check/check.sh')) {
       checks.push({ env: ws.env });
       return { stdout: ['check output'], exitCode, durationMs: 0 };

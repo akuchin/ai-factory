@@ -40,7 +40,7 @@ type Tamper = (result: AgentResult, run: number) => AgentResult;
 async function setup(o: { tamper?: Tamper; withSecret?: boolean } = {}) {
   const seen: string[] = [];
   const inputs: AgentInput[] = [];
-  const runner = new SimulatedRunner('test-sim', 'local', 2, (cmd, ws) => {
+  const runner = new SimulatedRunner('test-sim', 'local', 2, 600, (cmd, ws) => {
     seen.push(JSON.stringify(ws.env), ...[...ws.files.values()].map((f) => new TextDecoder().decode(f)));
     return defaultResponder(cmd, ws);
   });

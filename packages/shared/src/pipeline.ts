@@ -199,3 +199,10 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
 }
 
 export const PROTECTED_DIRS = ['.ai-factory/', '.github/workflows/'] as const;
+
+export const MAX_SETUP_MINUTES = 60;
+
+export const BASELINE_STEP = 'baseline';
+
+export const isRunOfTask = (run: { step: string }, taskStep: string | null | undefined): boolean =>
+  run.step !== BASELINE_STEP || taskStep === BASELINE_STEP;

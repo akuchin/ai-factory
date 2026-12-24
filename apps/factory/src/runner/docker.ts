@@ -17,8 +17,10 @@ import {
   type FollowOptions,
   type LockToolsOptions,
   RUN_DIR,
+  removeLimit,
   type Runner,
   type RunnerHealth,
+  type SetupProgress,
   TOOLS_DIR,
   type ToolLock,
   type ToolsSpec,
@@ -44,17 +46,18 @@ export class DockerRunner implements Runner {
     env: NodeJS.ProcessEnv = process.env,
     private readonly pull: PullPolicy,
     commandSeconds: number,
+    readonly setupSeconds: number,
   ) {
     this.cli = new DockerCli(name, host, env, commandSeconds);
   }
 
-  async start(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace> {
+  async start(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal, onSetup?: SetupProgress): Promise<Workspace> {
     if (signal?.aborted) throw new AbortError();
     try {
-      return await this.startRun(spec, emit, signal);
+      return await this.startRun(spec, emit, signal, onSetup);
     } catch (err) {
       try {
-        await removeRun(this.cli, spec.runId);
+        await removeRun(this.cli, spec.runId, removeLimit());
       } catch (cleanupErr) {
         emit('runner', {
           type: 'log',
@@ -66,7 +69,12 @@ export class DockerRunner implements Runner {
     }
   }
 
-  private async startRun(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace> {
+  private async startRun(
+    spec: WorkspaceSpec,
+    emit: Emit,
+    signal?: AbortSignal,
+    onSetup?: SetupProgress,
+  ): Promise<Workspace> {
     const name = `factory-${spec.taskId}-${spec.runId.slice(0, 8)}`;
     const labels = [...runLabel(spec.runId), '--label', `ai-factory.task=${spec.taskId}`];
     const args = ['run', `--pull=${this.pull}`, '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
@@ -74,11 +82,13 @@ export class DockerRunner implements Runner {
     for (const key of Object.keys(spec.env)) args.push('--env', key);
     for (const [key, value] of Object.entries(spec.vars ?? {})) args.push('--env', `${key}=${value}`);
     if (spec.tools) {
+      onSetup?.('tools_install');
       const tools = await installTools(this.cli, this.pull, name, labels, spec.image, spec.tools, emit, signal);
       args.push('--volume', `${tools.volume}:${TOOLS_DIR}`);
       for (const [key, value] of Object.entries(tools.env)) args.push('--env', `${key}=${value}`);
     }
     if (spec.docker) {
+      onSetup?.('docker_daemon');
       await startDind(this.cli, name, labels, emit, signal);
       args.push(
         '--network',
@@ -90,6 +100,7 @@ export class DockerRunner implements Runner {
       );
     }
     args.push(spec.image, 'sleep', 'infinity');
+    onSetup?.('container');
 
     emit('runner', {
       type: 'log',
@@ -189,8 +200,8 @@ export class DockerRunner implements Runner {
     return out;
   }
 
-  async remove(ws: Workspace): Promise<void> {
-    await removeRun(this.cli, ws.runId);
+  async remove(ws: Workspace, signal?: AbortSignal): Promise<void> {
+    await removeRun(this.cli, ws.runId, signal);
   }
 
   async listOrphans(activeRunIds: Set<string>): Promise<Workspace[]> {

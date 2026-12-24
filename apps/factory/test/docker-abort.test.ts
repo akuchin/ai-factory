@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AbortError } from '../src/util';
 import { scriptedDocker } from './helpers/fake-docker';
 
 const ws = { id: 'abc123', runner: 'test', runId: 'run-1' };
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('DockerRunner with an aborted signal', () => {
   it('exec rejects with AbortError and starts no docker process', async () => {
@@ -24,4 +28,34 @@ describe('DockerRunner with an aborted signal', () => {
     expect(r.exitCode).toBe(3);
     expect(docker.has('exec', ws.id, 'true')).toBe(true);
   });
+});
+
+describe('DockerRunner with a client that does not end', () => {
+  const stubborn =
+    'case "$1" in exec) echo $$ > "$(dirname "$0")/exec.pid"; trap "" TERM; sleep 30 & wait; sleep 30;; esac';
+
+  it('kills the client after the grace time and returns, also with an open output of a child', async () => {
+    const docker = scriptedDocker(stubborn);
+    const abort = new AbortController();
+    const running = docker.runner.exec(ws, ['true'], { signal: abort.signal }).catch((err: Error) => err);
+    await vi.waitFor(() => expect(docker.exists('exec.pid')).toBe(true));
+    abort.abort();
+    await running;
+    const pid = Number(readFileSync(join(String(docker.env.PATH).split(':')[0]!, 'exec.pid'), 'utf8'));
+    expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+  }, 20_000);
+
+  it('returns from a failed start when the removal does not end', async () => {
+    const limit = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => limit(200));
+    const docker = scriptedDocker('case "$1" in ps) exec sleep 30;; *) echo boom >&2; exit 1;; esac');
+    const warnings: string[] = [];
+    const spec = { taskId: 1, runId: 'run-1', image: 'img', env: {} };
+    await expect(
+      docker.runner.start(spec, (_source, body) => {
+        if (body.type === 'log' && body.level === 'warn') warnings.push(body.text);
+      }),
+    ).rejects.toThrow('Cannot start the container: boom');
+    expect(warnings).toEqual([expect.stringContaining('did not end in its time limit')]);
+  }, 20_000);
 });

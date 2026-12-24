@@ -41,6 +41,13 @@ function commentedExamples(): Record<string, unknown> {
 }
 
 describe('factory.defaults.yaml', () => {
+  it('takes setupMinutes of a runner, and refuses a value out of the range', () => {
+    const runner = (value: string) =>
+      `${minimal}runners:\n  - { name: r1, type: docker, labels: [], setupMinutes: ${value} }\n`;
+    expect(load(runner('0.5')).runners[0]).toMatchObject({ setupMinutes: 0.5 });
+    for (const bad of ['0', '61', '"x"']) expect(() => load(runner(bad)), bad).toThrow(/setupMinutes/);
+  });
+
   it('takes commandSeconds of a runner, and refuses a value that is not a positive integer', () => {
     const runner = (value: string) =>
       `${minimal}runners:\n  - { name: r1, type: docker, labels: [], commandSeconds: ${value} }\n`;

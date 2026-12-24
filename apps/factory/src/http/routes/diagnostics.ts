@@ -9,6 +9,7 @@ import {
   type RunEvent,
   type RunLogDto,
   type TaskFailureDto,
+  isRunOfTask,
   newestRound,
   selectLines,
   taskStatus,
@@ -115,7 +116,7 @@ function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
       const attention = taskAttention({ ...dto, runs, specVersions, problems });
       const failedRun =
         [...runs]
-          .filter((r) => r.state === 'failed')
+          .filter((r) => r.state === 'failed' && isRunOfTask(r, task.step))
           .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0] ?? null;
       const newest = [...specVersions].sort((a, b) => b.version - a.version)[0];
       const baseSha = newest?.baseSha ?? null;
@@ -138,7 +139,9 @@ function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
         error: task.error,
         attention,
         failedRun: failedRun ? { id: failedRun.id, role: failedRun.role, error: failedRun.error } : null,
-        findings: newestRound(runs).flatMap((r) => r.findings.map((f) => ({ runId: r.id, ...f }))),
+        findings: newestRound(runs.filter((r) => isRunOfTask(r, task.step))).flatMap((r) =>
+          r.findings.map((f) => ({ runId: r.id, ...f })),
+        ),
         baseSha,
         baseline,
       };

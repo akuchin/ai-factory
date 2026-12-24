@@ -1,8 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Finding, ZERO_USAGE } from '@ai-factory/shared';
 import type { Agent, AgentInput, AgentResult } from '../src/agent/types';
 import { Redactor } from '../src/events/log';
 import { SimulatedRunner } from '../src/runner/simulated';
+import { SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { activityEnv } from './helpers/activities-env';
 import { defaultPipeline } from './helpers/defaults';
 
@@ -43,9 +45,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(o: { check?: boolean; repository?: boolean; exitCode?: number; earlier?: boolean } = {}) {
+interface SetupOptions {
+  check?: boolean;
+  repository?: boolean;
+  exitCode?: number;
+  earlier?: boolean;
+  slots?: number;
+  setupSeconds?: number;
+}
+
+async function setup(o: SetupOptions = {}) {
   let checks = 0;
-  const runner = new SimulatedRunner('test-sim', 'local', 2, (cmd) => {
+  const runner = new SimulatedRunner('test-sim', 'local', o.slots ?? 2, o.setupSeconds ?? 600, (cmd) => {
     if (!cmd.join(' ').includes('/work/check/check.sh')) return { stdout: [], exitCode: 0, durationMs: 0 };
     checks++;
     return { stdout: ['line 1', `token ${SECRET}`], exitCode: o.exitCode ?? 0, durationMs: 0 };
@@ -83,7 +94,20 @@ async function setup(o: { check?: boolean; repository?: boolean; exitCode?: numb
     setBaselineCheck: async (row: Row) => void rows.set(row.baseSha, row),
   });
   const run = (force = false) => e.env.run(e.activities.runBaselineCheck, { taskId: 1, force });
-  return { run, rows, sha, agent, checks: () => checks };
+  const runEarly = () => e.env.run(e.activities.runBaselineCheck, { taskId: 1, force: false, early: true });
+  const takeSlot = () =>
+    e.pool.acquire(
+      new AbortController().signal,
+      () => undefined,
+      () => true,
+      () => undefined,
+      false,
+    );
+  const specGetsRunner = async () => {
+    await e.store.startRun({ id: 'spec-run', step: 'spec', role: 'spec' } as Parameters<typeof e.store.startRun>[0]);
+    await e.store.setRunRunner('spec-run', runner.name);
+  };
+  return { e, run, runEarly, takeSlot, specGetsRunner, runner, rows, sha, agent, checks: () => checks };
 }
 
 describe('runBaselineCheck', () => {
@@ -124,6 +148,84 @@ describe('runBaselineCheck', () => {
     const { run, rows, checks } = await setup(o);
     expect((await run()).result).toBe('skipped');
     expect(checks()).toBe(0);
+    expect(rows.size).toBe(0);
+  });
+});
+
+describe('the early baseline check', () => {
+  it('asks for a runner slot only after the spec run of the task has one', async () => {
+    const { e, runEarly, takeSlot, specGetsRunner, checks } = await setup({ slots: 1 });
+    const waits = vi.spyOn(e.store, 'hasSpecRunner');
+    const early = runEarly();
+    await vi.waitFor(() => expect(waits).toHaveBeenCalled());
+    expect(e.runs).toEqual([]);
+    const lease = await takeSlot();
+    await specGetsRunner();
+    expect(checks()).toBe(0);
+    await lease.release();
+    await expect(early).resolves.toMatchObject({ result: 'passed', cached: false });
+    expect(checks()).toBe(1);
+  });
+
+  it('stops at a cancel during the wait, with no run', async () => {
+    const { e, runEarly, checks } = await setup();
+    const waits = vi.spyOn(e.store, 'hasSpecRunner');
+    const early = runEarly();
+    await vi.waitFor(() => expect(waits).toHaveBeenCalled());
+    e.env.cancel('CANCELLED');
+    await expect(early).rejects.toThrow('Stopped by a person.');
+    expect(e.runs).toEqual([]);
+    expect(checks()).toBe(0);
+  });
+
+  it('returns a stored result with no wait for the spec run', async () => {
+    const { runEarly, checks } = await setup({ earlier: true });
+    await expect(runEarly()).resolves.toMatchObject({ result: 'passed', cached: true });
+    expect(checks()).toBe(0);
+  });
+
+  it('runs one new check only when the base branch moved', async () => {
+    const { e, run, specGetsRunner, runEarly, sha, checks } = await setup();
+    await specGetsRunner();
+    await runEarly();
+    await expect(run()).resolves.toMatchObject({ cached: true, baseSha: sha });
+    expect(checks()).toBe(1);
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-C', e.origin, ...args], {
+        encoding: 'utf8',
+      }).trim();
+    const moved = git('commit-tree', 'main^{tree}', '-p', 'main', '-m', 'Move the base');
+    git('update-ref', 'refs/heads/main', moved);
+    await expect(run()).resolves.toMatchObject({ cached: false, baseSha: moved });
+    expect(checks()).toBe(2);
+  });
+
+  it('does not count the wait for a slot in the time limit of the step', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { run, takeSlot, rows, sha } = await setup({ slots: 1 });
+      const lease = await takeSlot();
+      const result = run();
+      await vi.advanceTimersByTimeAsync((defaultPipeline('check-only').code.maxSeconds + 60) * 1000);
+      expect(rows.size).toBe(0);
+      await lease.release();
+      await expect(result).resolves.toMatchObject({ result: 'passed' });
+      expect(rows.get(sha)?.passed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives an error and stores no row when the setup of the workspace does not end', async () => {
+    const { run, runner, rows } = await setup({ setupSeconds: 0.05 });
+    vi.spyOn(runner, 'start').mockImplementation(
+      (_spec, _emit, signal) =>
+        new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted')))),
+    );
+    await expect(run()).rejects.toMatchObject({
+      type: SETUP_LIMIT_FAILURE,
+      message: expect.stringMatching(/runner test-sim did not end in 0.05 seconds. Phase: /),
+    });
     expect(rows.size).toBe(0);
   });
 });

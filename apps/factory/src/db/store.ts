@@ -122,6 +122,7 @@ export class Store {
   claimDetached: RunRepository['claimDetached'] = (...a) => this.runs.claimDetached(...a);
   findReconnectRun: RunRepository['findReconnectRun'] = (...a) => this.runs.findReconnectRun(...a);
   expireDetached: RunRepository['expireDetached'] = (...a) => this.runs.expireDetached(...a);
+  hasSpecRunner: RunRepository['hasSpecRunner'] = (...a) => this.runs.hasSpecRunner(...a);
   previousOutcomes: RunRepository['previousOutcomes'] = (...a) => this.runs.previousOutcomes(...a);
   startRun: RunRepository['startRun'] = (...a) => this.runs.startRun(...a);
   setRunRunner: RunRepository['setRunRunner'] = (...a) => this.runs.setRunRunner(...a);

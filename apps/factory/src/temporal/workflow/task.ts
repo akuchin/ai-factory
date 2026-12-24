@@ -3,14 +3,13 @@ import type { Finding, PrRoute, ResolvedPipeline, SpecProblemAction } from '@ai-
 import { emptyRoundNote, mergeBaseText } from '../../domain/story';
 import { resolveProblemSignal } from '../signals';
 import type { SpecMode } from '../activities';
-import type { BaselineCheckResult } from '../baseline-check';
 import type { SyncRepo, SyncTaskResult } from '../sync';
+import { baselineGate, startEarlyBaseline } from './baseline-gate';
 import { runEpic } from './epic';
 import { followPr, nextPrRound, publishPr, startCiRound, triagePrRound } from './follow-pr';
-import { act, BASELINE_CHECK_PATCH, gitAct, WITH_SELECTION_PATCH } from './options';
+import { act, BASELINE_CHECK_PATCH, EARLY_BASELINE_PATCH, gitAct, WITH_SELECTION_PATCH } from './options';
 import {
   cancelled,
-  baselineActivity,
   createRuntime,
   failUntilRetry,
   guarded,
@@ -24,6 +23,7 @@ import {
   syncActivity,
   TaskCancelled,
   waitFor,
+  withSetupRetry,
 } from './runtime';
 import { specStage } from './spec-stage';
 import type { TaskWorkflowInput, TaskWorkflowResult } from './task-types';
@@ -73,6 +73,7 @@ interface Ctx {
   specPipeline: ResolvedPipeline;
   decision: { peek: () => Decision | null; clear: () => void };
   baselineDone: boolean;
+  earlyBaseline: boolean;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -103,47 +104,23 @@ const taskResult = (w: Runtime, p: { draft: boolean; openFindings: number }, mer
   prRounds: w.rt.prRound,
 });
 
-function baselineStopText(r: BaselineCheckResult): string {
-  const sha = r.baseSha.slice(0, 7);
-  const titles = r.findings.slice(0, 10).map((f) => `- ${f.title}`);
-  const tail = r.logTail.slice(-20);
-  return [
-    `The check fails on the base branch before any change of the agent. Base: ${r.baseBranch} (${sha}).`,
-    ...(titles.length ? ['Findings:', ...titles] : []),
-    ...(tail.length ? ['Last log lines:', ...tail] : []),
-    '"Retry" runs the check on the base branch again.',
-  ].join('\n');
-}
-
-async function baselineGate({ w, pipeline }: Ctx): Promise<void> {
-  await setState(w, 'coding', 'baseline');
-  let force = false;
-  for (;;) {
-    const r = await guarded(w, 'baseline', () =>
-      baselineActivity(pipeline.prepare, pipeline.check)({ taskId: w.taskId, force }),
-    );
-    if (r.result !== 'failed') return;
-    await failUntilRetry(w, 'baseline', baselineStopText(r));
-    await setState(w, 'coding', 'baseline');
-    force = true;
-  }
-}
-
 async function syncBranch({ w, pipeline }: Ctx, checkedTips: Readonly<Record<string, string>>) {
   const { rt, taskId } = w;
   await setState(w, 'coding', 'sync');
   const synced = await guarded(w, 'sync', () =>
-    syncActivity(
-      pipeline.prepare,
-      pipeline.check,
-    )({
-      taskId,
-      step: pipeline.code,
-      check: pipeline.check,
-      round: rt.round,
-      prRound: rt.prRound,
-      checkedTips,
-    }),
+    withSetupRetry(w, () =>
+      syncActivity(
+        pipeline.prepare,
+        pipeline.check,
+      )({
+        taskId,
+        step: pipeline.code,
+        check: pipeline.check,
+        round: rt.round,
+        prRound: rt.prRound,
+        checkedTips,
+      }),
+    ),
   );
   if (rt.cancelRequested) throw new TaskCancelled();
   await setState(w, 'coding', 'sync', { note: synced.note });
@@ -540,12 +517,16 @@ export async function taskWorkflow(input: TaskWorkflowInput): Promise<TaskWorkfl
       pushReplies: false,
       checkedTips: {},
     };
+    const earlyBaseline = pipeline.baselineCheck && patched(EARLY_BASELINE_PATCH);
+    if (earlyBaseline && !w.rt.stopRequested && !w.rt.cancelRequested) startEarlyBaseline(w, pipeline);
     return await runSteps(
-      { w, input, pipeline, specPipeline, decision: { peek, clear }, baselineDone: false },
+      { w, input, pipeline, specPipeline, decision: { peek, clear }, baselineDone: false, earlyBaseline },
       { step: 'spec', mode: 'new', cycle },
     );
   } catch (err) {
+    w.rt.early?.scope.cancel();
     if (!(err instanceof TaskCancelled)) throw err;
+    await w.rt.early?.done;
     await cancelled(w);
     return { draft: false, rounds: w.rt.round, openFindings: 0, cancelled: true };
   }

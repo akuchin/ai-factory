@@ -3,6 +3,7 @@ import { ActivityCancellationDetails, ApplicationFailure, CancelledFailure } fro
 import { type Emit, LEGACY_PIPELINE, ZERO_USAGE } from '@ai-factory/shared';
 import { SimulatedRunner } from '../src/runner/simulated';
 import { HEARTBEAT_INTERVAL_MS } from '../src/temporal/heartbeat';
+import { defaultPipeline } from './helpers/defaults';
 import { activityEnv, GitEditAgent, ScriptedAgent } from './helpers/activities-env';
 
 type Env = Awaited<ReturnType<typeof activityEnv>>;
@@ -176,7 +177,7 @@ describe('runAgentStep', () => {
         throw new Error('runner down');
       }
     }
-    const t = await open({ runner: new DownRunner('down', 'local', 1) });
+    const t = await open({ runner: new DownRunner('down', 'local', 1, 600) });
     await expect(t.run(t.stepInput('code'))).rejects.toThrow('runner down');
     expect(t.runs[0]!.state).toBe('failed');
   });
@@ -253,5 +254,33 @@ describe('runAgentStep', () => {
     const r = await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
     expect(r.openQuestions).toBe(0);
     expect(t.specs[0]!.questions).toEqual([]);
+  });
+});
+
+describe('the prepare script of a run', () => {
+  it.each([
+    { role: 'plan', gets: false },
+    { role: 'triage', gets: false },
+    { role: 'spec', gets: true },
+    { role: 'code', gets: true },
+    { role: 'review', gets: true },
+    { role: 'qa', gets: true },
+  ] as const)('gives it to the role $role: $gets', async ({ role, gets }) => {
+    const prepare = { script: 'npm ci', source: 'command', maxSeconds: 60 };
+    const seen: unknown[] = [];
+    const agent = Object.defineProperty(
+      new ScriptedAgent((input) => {
+        seen.push(input.prepare);
+        return { outcome: 'failed' };
+      }),
+      'usesWorkspaceInputs',
+      { value: true },
+    );
+    const pipeline = defaultPipeline('scripted');
+    const t = await open({ agents: { scripted: agent }, pipeline: { ...pipeline, prepare } });
+    await t.run(
+      t.stepInput('code', { ...pipeline[role === 'qa' || role === 'review' ? 'code' : role], name: role, role }),
+    );
+    expect(seen).toEqual([gets ? prepare : null]);
   });
 });

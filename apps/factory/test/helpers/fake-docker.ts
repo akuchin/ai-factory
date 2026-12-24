@@ -23,7 +23,7 @@ function install(script: string): string {
 const envIn = (dir: string): NodeJS.ProcessEnv => ({ ...process.env, PATH: `${dir}:${process.env.PATH}` });
 
 function runnerIn(dir: string, commandSeconds: number): DockerRunner {
-  return new DockerRunner('test', 'local', 1, envIn(dir), 'missing', commandSeconds);
+  return new DockerRunner('test', 'local', 1, envIn(dir), 'missing', commandSeconds, 600);
 }
 
 export function flagValues(args: string[], flag: string): string[] {

@@ -138,6 +138,14 @@ export class RunRepository {
     return rows.map((r) => ({ id: r.id, runner: r.runner, logPath: r.log_path }));
   }
 
+  async hasSpecRunner(taskId: number): Promise<boolean> {
+    const { rows } = await this.pool.query(
+      `select 1 from runs where task_id = $1 and role = 'spec' and runner is not null limit 1`,
+      [taskId],
+    );
+    return rows.length > 0;
+  }
+
   async previousOutcomes(taskId: number, step: string): Promise<RunState[]> {
     const { rows } = await this.pool.query<{ state: RunState }>(
       'select state from runs where task_id = $1 and step = $2 order by started_at',

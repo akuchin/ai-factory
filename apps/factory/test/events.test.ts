@@ -73,6 +73,7 @@ function forwardOnly(r: Runner): Runner {
     type: r.type,
     host: r.host,
     slots: r.slots,
+    setupSeconds: r.setupSeconds,
     start: (...a) => r.start(...a),
     copyIn: (...a) => r.copyIn(...a),
     exec: (...a) => r.exec(...a),
@@ -103,7 +104,7 @@ describe('SimulatedAgent', () => {
     body: string,
     extra: { round?: number; previousOutcomes?: never[] | 'failed'[]; checkpoint?: Uint8Array; wrap?: boolean } = {},
   ) {
-    const inner = new SimulatedRunner('sim', 'local', 1);
+    const inner = new SimulatedRunner('sim', 'local', 1, 600);
     const runner: Runner = extra.wrap ? forwardOnly(inner) : inner;
     const events: string[] = [];
     const full: { type: string; [k: string]: unknown }[] = [];
@@ -176,7 +177,7 @@ describe('SimulatedAgent', () => {
   });
 
   it('stops when the signal aborts', async () => {
-    const runner = new SimulatedRunner('sim', 'local', 1);
+    const runner = new SimulatedRunner('sim', 'local', 1, 600);
     const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
     const ac = new AbortController();
     const p = defaultPipeline('simulated');

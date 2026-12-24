@@ -25,6 +25,14 @@ export interface ToolsSpec {
 
 export const TOOLS_DIR = '/opt/mise';
 
+export type SetupPhase = 'tools_lock' | 'tools_install' | 'docker_daemon' | 'container' | 'copy' | 'repository_setup';
+
+export type SetupProgress = (phase: SetupPhase | 'ready') => void;
+
+const REMOVE_LIMIT_MS = 60_000;
+
+export const removeLimit = (): AbortSignal => AbortSignal.timeout(REMOVE_LIMIT_MS);
+
 export interface Workspace {
   id: string;
   runner: string;
@@ -76,15 +84,16 @@ export interface Runner {
   readonly type: string;
   readonly host: string;
   readonly slots: number;
+  readonly setupSeconds: number;
 
-  start(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal): Promise<Workspace>;
+  start(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal, onSetup?: SetupProgress): Promise<Workspace>;
   copyIn(ws: Workspace, files: FileBundle, opts?: CopyInOptions): Promise<void>;
   exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }>;
   execDetached(ws: Workspace, cmd: string[], opts: DetachedOptions): Promise<void>;
   follow(ws: Workspace, opts: FollowOptions): Promise<{ exitCode: number }>;
   inspect(runId: string): Promise<WorkspaceState>;
   copyOut(ws: Workspace, paths: string[], opts?: CopyOutOptions): Promise<FileBundle>;
-  remove(ws: Workspace): Promise<void>;
+  remove(ws: Workspace, signal?: AbortSignal): Promise<void>;
   listOrphans(activeRunIds: Set<string>): Promise<Workspace[]>;
   health(signal?: AbortSignal): Promise<RunnerHealth>;
   lockTools(image: string, tools: Record<string, string>, opts: LockToolsOptions): Promise<ToolLock[]>;

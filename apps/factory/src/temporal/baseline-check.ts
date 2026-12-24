@@ -1,5 +1,8 @@
+import { Context } from '@temporalio/activity';
+import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { type Finding, resolvePipeline } from '@ai-factory/shared';
 import { agentTraits } from '../agent/types';
+import { abortableSleep } from '../util';
 import { runCheckOnly } from './check-step';
 import { baseOf, type Deps, forTask, repoOf, requireTask } from './deps';
 
@@ -8,6 +11,23 @@ const TAIL_LINES = 50;
 export interface BaselineCheckInput {
   taskId: number;
   force: boolean;
+  early?: boolean;
+}
+
+const SLOT_POLL_MS = 1000;
+
+async function waitForSpecSlot({ store }: Pick<Deps, 'store'>, taskId: number): Promise<void> {
+  const ctx = Context.current();
+  try {
+    while (!(await store.hasSpecRunner(taskId))) {
+      ctx.heartbeat();
+      await abortableSleep(SLOT_POLL_MS, ctx.cancellationSignal);
+    }
+  } catch (err) {
+    if (!ctx.cancellationSignal.aborted) throw err;
+    if (ctx.cancellationDetails?.cancelRequested) throw new CancelledFailure('Stopped by a person.');
+    throw ApplicationFailure.retryable('The worker stopped during the wait.', 'WorkerShutdown');
+  }
 }
 
 export interface BaselineCheckResult {
@@ -44,7 +64,7 @@ export async function runBaselineCheck(allDeps: Deps, input: BaselineCheckInput)
   if (!agent || !agentTraits(agent).usesRepository) return skipped('The code agent has no repository.');
 
   const repo = repoOf(config, task.repo);
-  const base = await baseOf(mirror, repo, task);
+  let base = await baseOf(mirror, repo, task);
   const answer = (
     row: {
       passed: boolean;
@@ -65,9 +85,17 @@ export async function runBaselineCheck(allDeps: Deps, input: BaselineCheckInput)
     note,
   });
 
-  if (!input.force) {
-    const row = await store.getBaselineCheck(repo.repo, base.baseSha);
-    if (row) return answer(row, true, 'The result of an earlier check of this base commit.');
+  const earlier = async () => {
+    const row = input.force ? null : await store.getBaselineCheck(repo.repo, base.baseSha);
+    return row ? answer(row, true, 'The result of an earlier check of this base commit.') : null;
+  };
+  const cached = await earlier();
+  if (cached) return cached;
+  if (input.early) {
+    await waitForSpecSlot(deps, task.id);
+    base = await baseOf(mirror, repo, task);
+    const meanwhile = await earlier();
+    if (meanwhile) return meanwhile;
   }
 
   const run = await runCheckOnly(deps, {

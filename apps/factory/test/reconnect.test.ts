@@ -19,7 +19,7 @@ const ac = () => new AbortController().signal;
 const LINES = ['cost:1', 'text:a', 'cost:2', 'text:b', 'cost:4', 'text:c'];
 
 const slowRunner = (name = 'sim', slots = 2) =>
-  new SimulatedRunner(name, 'local', slots, () => ({ stdout: LINES, exitCode: 0, durationMs: 600 }));
+  new SimulatedRunner(name, 'local', slots, 600, () => ({ stdout: LINES, exitCode: 0, durationMs: 600 }));
 
 async function start(runner: SimulatedRunner, runId: string): Promise<Workspace> {
   const w = await runner.start({ taskId: 1, runId, image: 'x', env: {} }, () => {});
@@ -73,6 +73,7 @@ describe('DockerRunner detached exec', () => {
       { ...process.env, PATH: `${dir}:${process.env.PATH}` },
       'missing',
       300,
+      600,
     );
     const w = { id: 'abc123', runner: 'd', runId: 'r' };
     await runner.execDetached(w, ['sh', '-c', 'echo hi'], { signal: ac(), env: { KEY: 'v' } });

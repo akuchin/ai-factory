@@ -7,6 +7,7 @@ interface ProcessOptions {
   stdin?: string | Uint8Array;
   signal?: AbortSignal;
   timeoutMs?: number;
+  killGraceMs?: number;
   onStop?: () => void;
   onStdout?: (line: string) => void;
   onStderr?: (line: string) => void;
@@ -50,9 +51,19 @@ export function runProcess(command: string, args: string[], o: ProcessOptions = 
     let aborted = false;
     const stdoutLines = o.onStdout ? lineSplitter(o.onStdout) : null;
     const stderrLines = o.onStderr ? lineSplitter(o.onStderr) : null;
+    let finished = false;
+    let killTimer: NodeJS.Timeout | null = null;
+    let closeTimer: NodeJS.Timeout | null = null;
+    const exited = () => child.exitCode !== null || child.signalCode !== null;
     const stop = () => {
       o.onStop?.();
       child.kill('SIGTERM');
+      const grace = o.killGraceMs;
+      if (grace === undefined || killTimer) return;
+      killTimer = setTimeout(() => {
+        if (exited()) finish(child.exitCode);
+        else child.kill('SIGKILL');
+      }, grace);
     };
     const timer =
       o.timeoutMs === undefined
@@ -68,6 +79,8 @@ export function runProcess(command: string, args: string[], o: ProcessOptions = 
     o.signal?.addEventListener('abort', onAbort, { once: true });
     const cleanup = () => {
       if (timer) clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
+      if (closeTimer) clearTimeout(closeTimer);
       o.signal?.removeEventListener('abort', onAbort);
     };
     child.stdout?.on('data', (c: Buffer) => {
@@ -82,11 +95,21 @@ export function runProcess(command: string, args: string[], o: ProcessOptions = 
       cleanup();
       reject(err);
     });
-    child.on('close', (code) => {
+    const finish = (code: number | null) => {
+      if (finished) return;
+      finished = true;
       cleanup();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       stdoutLines?.end();
       stderrLines?.end();
       resolve({ exitCode: code ?? 1, stdout: Buffer.concat(out), stderr, timedOut, aborted });
+    };
+    child.on('close', finish);
+    child.on('exit', (code) => {
+      // why: A child of the client can keep the output open. Then `close` does not come.
+      if ((aborted || timedOut) && o.killGraceMs !== undefined)
+        closeTimer = setTimeout(() => finish(code), o.killGraceMs);
     });
     child.stdin?.on('error', () => undefined);
     if (o.stdin !== undefined) child.stdin?.end(o.stdin);

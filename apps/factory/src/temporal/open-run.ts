@@ -52,6 +52,7 @@ export async function openRun(
     prRound: number;
     model: string | null;
     reconnect: Reconnect | null;
+    timeLimitAtSlot?: boolean;
   },
 ): Promise<OpenRun> {
   const { config, store, redactor, runLogs } = deps;
@@ -88,6 +89,7 @@ export async function openRun(
     events,
     runId,
     reconnect ? { startedAt, loggedLine: lastStreamLine(logPath) } : undefined,
+    o.timeLimitAtSlot,
   );
   return {
     base: { taskId, runId, step, round, attempt, previousOutcomes, issue },

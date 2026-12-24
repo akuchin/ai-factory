@@ -41,3 +41,4 @@ export const ROUND_SCRIPTS_PATCH = 'round-scripts';
 export const RETRY_SCRIPTS_PATCH = 'retry-scripts';
 export const NEEDS_REPOS_PATCH = 'needs-repos';
 export const BASELINE_CHECK_PATCH = 'baseline-check';
+export const EARLY_BASELINE_PATCH = 'early-baseline-check';

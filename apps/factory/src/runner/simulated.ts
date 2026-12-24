@@ -33,6 +33,7 @@ export class SimulatedRunner implements Runner {
     readonly name: string,
     readonly host: string,
     readonly slots: number,
+    readonly setupSeconds: number,
     private readonly responder: SimulatedResponder = defaultResponder,
   ) {}
 
