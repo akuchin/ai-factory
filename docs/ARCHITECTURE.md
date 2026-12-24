@@ -495,7 +495,7 @@ sequenceDiagram
     A->>R: copyIn /work/in: prompt, bundle, notes
     R->>C: setup.sh: checkout /work/repo
     A->>R: copyIn the secret files of the step
-    R->>C: prepare script of the project
+    R->>C: prepare script of the project, not in the triage step
     R->>C: agent command: claude, copilot, or opencode
     C-->>A: stream events to the run log
     R->>C: finish.sh: commit and make branch.bundle, code step only

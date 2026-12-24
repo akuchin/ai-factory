@@ -21,7 +21,7 @@ The source of truth for the keys is `docs/PIPELINE.md` and `apps/factory/src/pip
 Know these facts. They decide most of the content.
 
 - The factory reads `.ai-factory/` only from the default branch. The agents cannot change it: a change of `.ai-factory/` or `.github/workflows/` in a task gives a blocking finding.
-- `prepare` runs in `/work/repo` before each run of each step (spec, code, review, QA, triage, plan, sync). The limit is 60 minutes, default 15. It gets no GitHub token and no model token. It must not change a tracked file (use `npm ci`, `pnpm install --frozen-lockfile`, `uv sync --frozen`, `cargo fetch --locked`). New untracked files go to `.git/info/exclude`.
+- `prepare` runs in `/work/repo` before each run of the steps spec, code, review, QA, plan, and sync. It does not run before triage. The limit is 60 minutes, default 15. It gets no GitHub token and no model token. It must not change a tracked file (use `npm ci`, `pnpm install --frozen-lockfile`, `uv sync --frozen`, `cargo fetch --locked`). New untracked files go to `.git/info/exclude`.
 - `check` runs in `/work/repo` after each successful code run, and after a merge of the base branch (`FACTORY_STEP=sync`). The limit is 240 minutes, default 40. Exit code 0 passes. Another code gives a blocking finding with the last 200 lines of the output, and the code agent gets a fix round. The check gets no project secrets.
 - The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, `FACTORY_STEP`, `FACTORY_WITH` are set for both scripts. The check can write findings to `/work/out/check.json`.
 - `run` is a path in `.ai-factory/` (an executable file, its `#!` line selects the interpreter, no `#!` means `sh`/dash) or one shell command with `set -e`.

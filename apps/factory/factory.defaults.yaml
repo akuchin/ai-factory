@@ -484,7 +484,7 @@ pipeline:
   # The project check after each successful code run. No "run": no check.
   check:
     maxMinutes: 40
-  # The preparation of the workspace before each run. No "run": no preparation.
+  # The preparation of the workspace before each run, but not before a triage run. No "run": no preparation.
   prepare:
     maxMinutes: 15
   # The agent of a step: "agent" of the step, else "agent" of the repository, else "agent" of the factory.

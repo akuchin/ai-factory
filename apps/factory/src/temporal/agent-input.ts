@@ -257,7 +257,7 @@ export async function collectInputs(
       : null;
   const stored = (await store.getTaskExtra(taskId)).pipeline;
   const check = step.role === 'code' ? storedCheck(stored, (isCodeInput(input) ? input.check : null) ?? null) : null;
-  const prepare = stored?.prepare ?? null;
+  const prepare = step.role === 'triage' ? null : (stored?.prepare ?? null);
   const prRound = input.prRound ?? 0;
   const wantsReview =
     (isCodeInput(input) && input.prReview) ||

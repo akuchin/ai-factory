@@ -101,7 +101,7 @@ repositories:
 | `prChecksTimeoutMinutes` | An integer from 1 to 1440 | `60` | The time that a task waits in `pr_checks` for the end of the checks. Then it goes to `pr_ready` with a note that names the pending checks. |
 | `prChecksNoCheckMinutes` | An integer from 1 to 60 | `5` | After the push, the factory reads the checks once. A PR with no check goes to `pr_ready` at once, with a note. This is the time that the task waits when the poller later reports no check. |
 | `check` | An object | No check | The project check after each successful code run. See [check](#check). |
-| `prepare` | An object | No preparation | The preparation of the workspace before each run. See [prepare](#prepare). |
+| `prepare` | An object | No preparation | The preparation of the workspace before each run, but not before a `triage` run. See [prepare](#prepare). |
 | `epic` | An object | See [Epics](#epics) | The settings of an epic and its stories. See [Epics](#epics). |
 | `steps` | An object | — | The settings of the steps. See [steps](#steps). |
 
@@ -339,11 +339,12 @@ The code step and the QA step can write `/work/out/evidence.md`: Markdown with t
 | `prepare.run` | A script path in `.ai-factory/`, or one shell command | — | Necessary if `prepare` is set. |
 | `prepare.maxMinutes` | A number above 0, 60 or less | `15` | The time limit of the preparation. The old key `maxSeconds` also works, as for `check`. |
 
-The preparation makes the workspace the same in each run, so the agent does not install the tools and the dependencies itself.
+The preparation makes the workspace the same in each run that it is for, so the agent does not install the tools and the dependencies itself.
 
-It runs in `/work/repo` in each run of each step (spec, code, review, QA, triage, and plan) and in the check-only run of the [sync with the base branch](#sync-with-the-base-branch), after the repositories are ready and before the agent starts:
+It runs in `/work/repo` in each run of the steps spec, code, review, QA, and plan, and in the check-only run of the [sync with the base branch](#sync-with-the-base-branch), after the repositories are ready and before the agent starts:
 
-- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, `FACTORY_STEP`, and `FACTORY_WITH` are set. `FACTORY_WITH` is the list of the `path` values of the `with` checkouts of the run, separated by a space, or an empty string. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, `triage`, `plan`, or `sync` (the check-only run of the [sync with the base branch](#sync-with-the-base-branch)). The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
+- The variables `FACTORY_BASE_SHA`, `FACTORY_BRANCH`, `FACTORY_ROUND`, `FACTORY_STEP`, and `FACTORY_WITH` are set. `FACTORY_WITH` is the list of the `path` values of the `with` checkouts of the run, separated by a space, or an empty string. `FACTORY_STEP` is `spec`, `code`, `review`, `qa`, `plan`, or `sync` (the check-only run of the [sync with the base branch](#sync-with-the-base-branch)). The script gets no GitHub token and no model token. It gets the project secrets of the step (see [secrets](#secrets)).
+- The `triage` step has no preparation: it only reads the review, the spec, and the code, and does not run the project. Thus its agent has no installed dependencies.
 - The file `/work/in/with.tsv` lists the checkouts of the `with` repositories, if the task has them.
 - Exit code 0 means that the preparation is done. Another exit code, or the time limit, stops the run: the run fails, and the agent does not start. **Retry** starts the step again.
 - The preparation must not change a file that Git tracks, for example a lock file. Then the run fails with the list of the files. Use the frozen mode of the package manager, for example `npm ci` or `uv sync --frozen`.
@@ -450,7 +451,7 @@ check:
   run: .ai-factory/check.sh     # a script in .ai-factory/, or one shell command
   maxMinutes: 40
 prepare:
-  run: .ai-factory/prepare.sh   # before each run: tools and dependencies
+  run: .ai-factory/prepare.sh   # before each run, but not before triage: tools and dependencies
   maxMinutes: 15
 steps:
   code:
