@@ -1,3 +1,4 @@
+import type { OnboardingReport } from '@ai-factory/shared';
 import { describe, expect, it } from 'vitest';
 import {
   appendItems,
@@ -13,6 +14,7 @@ import {
   itemsFor,
   itemToYaml,
   labelShown,
+  onboardingShown,
   yamlToItem,
 } from '../src/repositories';
 
@@ -175,6 +177,15 @@ describe('bootstrapState and labelShown', () => {
       enabled: true,
       reason: null,
     });
+  });
+
+  it.each([
+    { state: 'passed', folder: 'note', shown: true },
+    { state: 'passed', folder: 'ok', shown: false },
+    { state: 'unresolved', folder: 'fail', shown: true },
+    { state: 'running', folder: 'ok', shown: true },
+  ] as const)('onboarding report $state with the folder check $folder: shown is $shown', ({ state, folder, shown }) => {
+    expect(onboardingShown([check('config_folder', folder)], { state } as OnboardingReport)).toBe(shown);
   });
 
   it('shows the label button only with a label check', () => {

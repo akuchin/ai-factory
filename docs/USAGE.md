@@ -28,6 +28,8 @@ After the run, the page shows the state, the rounds, the open problems, the deci
 | `unresolved` | No round passed. The factory opened a **draft** PR with the last files. |
 | `error` | There is no PR. The page shows the reason. Correct it and start the run again. |
 
+The report goes away when the default branch has a correct `.ai-factory/pipeline.yaml`, usually after the merge of the PR.
+
 The PR body has the result, each round, the open problems, the decisions, and the commands that the agent ran. The factory never merges the PR, and a "Request changes" review does not start the agent.
 
 - **Normal PR**: read each line of `check.sh` and `prepare.sh`: after the merge they run on the runners, and `prepare` can get the project secrets. Check the decisions, then merge. After the merge, click **Check environment** on the default branch.

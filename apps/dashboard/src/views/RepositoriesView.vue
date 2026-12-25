@@ -15,7 +15,7 @@ import ImportDialog from '../components/repositories/ImportDialog.vue';
 import RemoveDialog from '../components/repositories/RemoveDialog.vue';
 import RepositoryDialog, { type DialogMode } from '../components/repositories/RepositoryDialog.vue';
 import { agentNames, loadAgents } from '../agents';
-import { factoryFacts, type Item, runnerLabels } from '../repositories';
+import { factoryFacts, type Item, onboardingShown, runnerLabels } from '../repositories';
 
 const me = useMe();
 const repos = ref<RepositoryDto[]>([]);
@@ -151,7 +151,7 @@ async function recheck() {
       <li v-if="r.checks.length === 0" class="text-muted">No check results yet.</li>
     </ul>
     <EnvironmentCheck :repo="r.repo" :report="r.environmentCheck" :admin="isAdmin(me)" />
-    <OnboardingReport v-if="r.onboarding" :report="r.onboarding" />
+    <OnboardingReport v-if="r.onboarding && onboardingShown(r.checks, r.onboarding)" :report="r.onboarding" />
     <div v-if="isAdmin(me)" class="flex flex-wrap items-center gap-2">
       <UButton size="xs" color="neutral" variant="outline" label="Edit" @click="openItem('edit', r.repo)" />
       <UButton size="xs" color="neutral" variant="outline" label="Duplicate" @click="openItem('duplicate', r.repo)" />

@@ -204,6 +204,10 @@ const ONBOARDING_PHASE: Record<OnboardingPhase, string> = {
 export const onboardingProgress = (r: OnboardingReport): string =>
   `Onboarding: round ${r.round} of ${r.maxRounds}, ${ONBOARDING_PHASE[r.phase]}.`;
 
+export const onboardingShown = (checks: RepoCheck[], onboarding: OnboardingReport | null | undefined): boolean =>
+  !!onboarding &&
+  (onboarding.state === 'running' || !checks.some((c) => c.id === 'config_folder' && c.status === 'ok'));
+
 export function bootstrapState(
   checks: RepoCheck[],
   write: boolean,
