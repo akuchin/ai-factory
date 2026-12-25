@@ -2,8 +2,14 @@
  * The harness of the gate tests. Only a person changes the files in this folder. See "Dogfooding" in docs/DECISIONS.md.
  *
  * The harness builds the worker as main.ts does: the real workflow, the real activities, the real parsers of
- * factory.yaml and pipeline.yaml, the simulated agent, the simulated runner, and the real Git mirror.
- * Only the two outside systems are fakes: GitHub (the issue and the files of the default branch) and PostgreSQL.
+ * factory.yaml and pipeline.yaml, the simulated agent, the simulated runner, the real Git mirror, and the real Store
+ * with all migrations. The database is PGlite: PostgreSQL that runs in the process of the test. It needs no Docker,
+ * because the container of an agent has no Docker.
+ * Only the outside systems are fakes: the tracker (the issue), the code host (the files of the default branch), and
+ * the CI checks of the PR.
+ *
+ * Do not write a fake of the Store here. A refactor of the Store would then need a change of this file, and an agent
+ * cannot change it.
  *
  * The tests see the task only through the stable interface of the workflow:
  * - the workflow type "taskWorkflow", the signal names, and the query "state";
@@ -17,33 +23,57 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { afterAll, beforeAll } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { bundleWorkflowCode, DefaultLogger, Runtime, Worker, type WorkflowBundleWithSourceMap } from '@temporalio/worker';
 import type { WorkflowHandle } from '@temporalio/client';
 import { type Finding, type TaskState, ZERO_USAGE } from '@ai-factory/shared';
 import { SimulatedAgent } from '../../apps/factory/src/agent/simulated';
-import type { Agent, AgentContext, AgentInput, AgentResult, IssueSnapshot } from '../../apps/factory/src/agent/types';
+import type { Agent, AgentContext, AgentInput, AgentResult } from '../../apps/factory/src/agent/types';
 import { loadConfig } from '../../apps/factory/src/config';
+import { migrate } from '../../apps/factory/src/db/migrations';
+import { Store } from '../../apps/factory/src/db/store';
 import { Redactor } from '../../apps/factory/src/events/log';
-import { GitMirror } from '../../apps/factory/src/git/mirror';
+import { fileRunLogStore } from '../../apps/factory/src/events/run-log-store';
+import { LocalGitMirror } from '../../apps/factory/src/git/mirror';
+import type { IssueSnapshot } from '../../apps/factory/src/domain/issue';
 import { RunnerPool } from '../../apps/factory/src/runner/pool';
 import { SimulatedRunner } from '../../apps/factory/src/runner/simulated';
-import type { ExecOptions, FileBundle, Runner, Workspace, WorkspaceSpec } from '../../apps/factory/src/runner/types';
-import { createActivities } from '../../apps/factory/src/temporal/activities';
+import type { Runner } from '../../apps/factory/src/runner/types';
+import { createActivities, type Deps } from '../../apps/factory/src/temporal/activities';
 
 const REPO = 'gate/demo';
 const TOKEN_ENV = 'GATE_GITHUB_TOKEN';
 const WORKFLOWS = fileURLToPath(new URL('../../apps/factory/src/temporal/workflows.ts', import.meta.url));
+// The simulated runner has no real setup. The limit only must not end a run.
+const SETUP_SECONDS = 900;
 const enc = new TextEncoder();
 
 // The environment of the test file
 
 let env: TestWorkflowEnvironment | null = null;
 let bundle: Promise<WorkflowBundleWithSourceMap> | null = null;
+let store: Store | null = null;
+let lastIssue = 0;
 const cleanups: (() => Promise<void> | void)[] = [];
 
-/** Starts the Temporal test server for one test file. Call it at the top level of the file. */
+/** Starts PostgreSQL in this process and applies the migrations of the factory. */
+async function startStore(): Promise<Store> {
+  const db = await PGlite.create();
+  cleanups.push(() => db.close());
+  // Port 0: the system gives a free port.
+  const server = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 0, maxConnections: 20 });
+  await server.start();
+  cleanups.push(() => server.stop());
+  const s = Store.connect(`postgres://postgres:postgres@${server.getServerConn()}/postgres`);
+  cleanups.push(() => s.close());
+  await migrate(s.pool);
+  return s;
+}
+
+/** Starts the database and the Temporal test server for one test file. Call it at the top level of the file. */
 export function useGateEnvironment(): void {
   beforeAll(async () => {
     try {
@@ -54,11 +84,13 @@ export function useGateEnvironment(): void {
     env = await TestWorkflowEnvironment.createTimeSkipping();
     bundle = bundleWorkflowCode({ workflowsPath: WORKFLOWS, logger: new DefaultLogger('WARN') });
     await bundle;
+    store = await startStore();
   }, 180_000);
   afterAll(async () => {
     for (const c of cleanups.splice(0).reverse()) await c();
     await env?.teardown();
     env = null;
+    store = null;
   });
 }
 
@@ -70,7 +102,9 @@ export type Script = (input: AgentInput) => Partial<AgentResult> & { delayMs?: n
 /** An agent with no repository that returns the result of a script. Use it as the agent "gate-scripted" in pipeline.yaml. */
 export class ScriptedAgent implements Agent {
   readonly id = 'gate-scripted';
-  readonly needsRepository = false;
+  readonly requiredRunnerType = null;
+  readonly usesRepository = false;
+  readonly usesWorkspaceInputs = false;
   readonly defaultImage = 'gate/scripted';
   constructor(private readonly script: Script) {}
 
@@ -96,7 +130,9 @@ export const specOutput = (text = '# Spec\n\nR1: do the work.\n'): Partial<Agent
  */
 export class GitEditAgent implements Agent {
   readonly id = 'gate-git';
-  readonly needsRepository = true;
+  readonly requiredRunnerType = 'docker' as const;
+  readonly usesRepository = true;
+  readonly usesWorkspaceInputs = true;
   readonly defaultImage = 'gate/git';
   constructor(private readonly edits: (input: AgentInput) => Record<string, string>) {}
 
@@ -107,7 +143,7 @@ export class GitEditAgent implements Agent {
 
   async run(input: AgentInput): Promise<AgentResult> {
     const r = input.repository;
-    if (!r) throw new Error('The factory gave no repository to an agent with needsRepository.');
+    if (!r) throw new Error('The factory gave no repository to an agent with usesRepository.');
     const dir = mkdtempSync(join(tmpdir(), 'gate-agent-'));
     try {
       const git = (...args: string[]) => execFileSync('git', args, { cwd: join(dir, 'repo'), stdio: ['ignore', 'pipe', 'pipe'] });
@@ -139,163 +175,28 @@ export class GitEditAgent implements Agent {
   }
 }
 
+// Runners
+
+const simulatedRunner = (name: string): Runner => new SimulatedRunner(name, 'local', 4, { setupSeconds: SETUP_SECONDS });
+
 /** A simulated runner that says that it is a Docker runner. The factory gives agents with a repository only to Docker runners. */
-class LocalRunner implements Runner {
-  readonly type = 'docker';
-  readonly host = 'local';
-  private readonly inner: SimulatedRunner;
-  constructor(
-    readonly name: string,
-    readonly slots: number,
-  ) {
-    this.inner = new SimulatedRunner(name, 'local', slots);
-  }
-  start(spec: WorkspaceSpec, emit: Parameters<Runner['start']>[1]) {
-    return this.inner.start(spec, emit);
-  }
-  copyIn(ws: Workspace, files: FileBundle) {
-    return this.inner.copyIn(ws, files);
-  }
-  exec(ws: Workspace, cmd: string[], opts: ExecOptions) {
-    return this.inner.exec(ws, cmd, opts);
-  }
-  copyOut(ws: Workspace, paths: string[]) {
-    return this.inner.copyOut(ws, paths);
-  }
-  remove(ws: Workspace) {
-    return this.inner.remove(ws);
-  }
-  listOrphans(active: Set<string>) {
-    return this.inner.listOrphans(active);
-  }
-  health() {
-    return this.inner.health();
-  }
-  /** The simulated agent writes its result files with this method. */
-  writeFile(ws: Workspace, path: string, content: Uint8Array) {
-    this.inner.writeFile(ws, path, content);
-  }
-}
+const localRunner = (name: string): Runner => Object.defineProperty(simulatedRunner(name), 'type', { value: 'docker' });
 
-// The fake of PostgreSQL
+// The outside systems
 
-/** Store methods that only change what the dashboard shows. The harness ignores them. */
-const IGNORED = new Set([
-  'notify',
-  'setStatusLabel',
-  'setRunRunner',
-  'markCommentsSent',
-  'applyReplies',
-  'addComment',
-  'setTaskRepoBranch',
-  'setTaskRepoPr',
-  'setTaskPr',
-  'setRunnerBusy',
-  'setRunWaitingFor',
-]);
-
-/**
- * The data of one task in memory. A Store method that is not here and not in IGNORED stops the test
- * with a clear error: a person must then add it to the harness.
- */
-function memoryStore(task: { id: number; repo: string; issueNumber: number; title: string }, onError: (e: Error) => void) {
-  const t = { ...task, branch: null as string | null, headSha: null as string | null, state: 'queued' as TaskState, statusLabel: null };
-  const extra = { pipeline: null as unknown, specChanges: 0, approvedSpec: null as { version: number; path: string; sha: string } | null };
-  const specs: { version: number; content: string; baseSha: string | null; runId: string; createdAt: string; mermaidErrors: unknown[] }[] = [];
-  const checkpoints: { version: number; content: Uint8Array }[] = [];
-  const runs: { id: string; step: string; state: string }[] = [];
-  const problems: { id: number; content: string; action: string | null; instruction: string | null }[] = [];
-  const impl: Record<string, (...a: never[]) => Promise<unknown>> = {
-    async getTask(id: number) {
-      return id === t.id ? { ...t } : null;
-    },
-    async setTaskState(_id: number, s: { state: TaskState }) {
-      t.state = s.state;
-    },
-    async getTaskExtra() {
-      return { ...extra };
-    },
-    async setTaskPipeline(_id: number, p: unknown) {
-      extra.pipeline = JSON.parse(JSON.stringify(p));
-    },
-    async setSpecChanges(_id: number, n: number) {
-      extra.specChanges = n;
-    },
-    async setApprovedSpec(_id: number, version: number, path: string, sha: string) {
-      extra.approvedSpec = { version, path, sha };
-    },
-    async setTaskBranch(_id: number, branch: string, headSha: string) {
-      t.branch = branch;
-      t.headSha = headSha;
-    },
-    async listTaskRepos() {
-      return [];
-    },
-    async latestSpec() {
-      const s = specs.at(-1);
-      return s ? { version: s.version, content: s.content } : null;
-    },
-    async saveSpec(_id: number, runId: string, content: string, x: { baseSha?: string | null; mermaidErrors?: unknown[] } = {}) {
-      const version = specs.length + 1;
-      specs.push({ version, content, baseSha: x.baseSha ?? null, runId, createdAt: new Date().toISOString(), mermaidErrors: x.mermaidErrors ?? [] });
-      return version;
-    },
-    async listSpecVersions() {
-      return specs.map((s) => ({ ...s }));
-    },
-    async openComments() {
-      return [];
-    },
-    async latestCheckpoint() {
-      return checkpoints.at(-1) ?? null;
-    },
-    async saveCheckpoint(_id: number, _runId: string, content: Uint8Array) {
-      checkpoints.push({ version: checkpoints.length + 1, content });
-      return checkpoints.length;
-    },
-    async markInterrupted() {
-      return [];
-    },
-    async previousOutcomes(_id: number, step: string) {
-      return runs.filter((r) => r.step === step).map((r) => r.state);
-    },
-    async startRun(r: { id: string; step: string }) {
-      runs.push({ id: r.id, step: r.step, state: 'running' });
-    },
-    async finishRun(id: string, f: { state: string }) {
-      const r = runs.find((x) => x.id === id);
-      if (r && r.state === 'running') r.state = f.state;
-    },
-    async listRuns() {
-      return [];
-    },
-    async addProblem(_id: number, _runId: string, content: string) {
-      problems.push({ id: problems.length + 1, content, action: null, instruction: null });
-      return problems.length;
-    },
-    async listProblems() {
-      return problems.map((p) => ({ ...p }));
-    },
-    async latestProblem() {
-      return problems.at(-1) ?? null;
-    },
-    async resolveProblem(_id: number, action: string, instruction: string | null) {
-      const p = problems.at(-1);
-      if (p && p.action === null) Object.assign(p, { action, instruction });
-    },
-  };
-  return new Proxy(impl, {
+/** A fake with only the given methods. Another method stops the test with a clear error: a person must then add it here. */
+function outsideFake<T extends object>(name: string, methods: Partial<T>, onError: (e: Error) => void): T {
+  return new Proxy(methods, {
     get(target, prop) {
-      if (typeof prop !== 'string') return undefined;
-      if (prop in target) return target[prop];
-      if (IGNORED.has(prop)) return async () => undefined;
+      if (prop in target) return Reflect.get(target, prop);
+      if (typeof prop !== 'string' || prop === 'then') return undefined;
       return async () => {
-        const e = new Error(`The gate harness has no fake for Store.${prop}. A person must add it to .ai-factory/gates/harness.ts.`);
+        const e = new Error(`The gate harness has no fake for ${name}.${prop}. A person must add it to .ai-factory/gates/harness.ts.`);
         onError(e);
         throw e;
       };
     },
-  });
+  }) as T;
 }
 
 // The task
@@ -340,8 +241,9 @@ export interface GateTask {
 
 /** Starts one task of the factory and returns a driver. The harness removes the task at the end of the file. */
 export async function startTask(o: GateOptions): Promise<GateTask> {
-  if (!env || !bundle) throw new Error('Call useGateEnvironment() at the top level of the test file.');
+  if (!env || !bundle || !store) throw new Error('Call useGateEnvironment() at the top level of the test file.');
   const testEnv = env;
+  const testStore = store;
   const harnessErrors: Error[] = [];
   const onError = (e: Error) => harnessErrors.push(e);
 
@@ -393,55 +295,82 @@ export async function startTask(o: GateOptions): Promise<GateTask> {
   };
   const config = loadConfig(processEnv);
 
+  // Each task of the file has its own issue: the Store keeps one task for one issue.
+  const issueNumber = ++lastIssue;
   const issue: IssueSnapshot = {
     repo: REPO,
-    number: 1,
+    number: issueNumber,
     title: 'Gate task',
     body: o.issueBody ?? 'Do the work.',
-    url: `https://github.com/${REPO}/issues/1`,
+    url: `https://github.com/${REPO}/issues/${issueNumber}`,
     comments: [],
     readAt: new Date().toISOString(),
   };
-  const github = {
-    write: false,
-    async issueSnapshot() {
-      return { ...issue, readAt: new Date().toISOString() };
+  const tracker: Deps['tracker'] = outsideFake<Deps['tracker']>(
+    'Tracker',
+    {
+      write: false,
+      withWrite: () => tracker,
+      issueSnapshot: async () => ({ ...issue, readAt: new Date().toISOString() }),
     },
-    async defaultBranchReader() {
-      const sha = og('rev-parse', 'HEAD').trim();
-      return {
-        sha,
-        read: async (path: string) => {
-          try {
-            return og('show', `${sha}:${path}`);
-          } catch {
-            return null;
-          }
-        },
-      };
+    onError,
+  );
+  const codeHost: Deps['codeHost'] = outsideFake<Deps['codeHost']>(
+    'CodeHost',
+    {
+      write: false,
+      withWrite: () => codeHost,
+      defaultBranchReader: async () => {
+        const sha = og('rev-parse', 'HEAD').trim();
+        return {
+          branch: 'main',
+          sha,
+          read: async (path: string) => {
+            try {
+              return og('show', `${sha}:${path}`);
+            } catch {
+              return null;
+            }
+          },
+        };
+      },
     },
-  };
+    onError,
+  );
 
-  const store = memoryStore({ id: 1, repo: REPO, issueNumber: 1, title: issue.title }, onError);
-  const runners: Runner[] = [new SimulatedRunner('gate-sim', 'local', 4), new LocalRunner('gate-local', 4)];
-  const agents: Record<string, Agent> = {
-    simulated: new SimulatedAgent(0),
-    'gate-scripted': new ScriptedAgent(o.script ?? (() => ({}))),
-    'gate-git': new GitEditAgent(o.gitEdits ?? (() => ({}))),
-  };
-  const deps = {
+  const taskQueue = `gate-${Math.random().toString(36).slice(2)}`;
+  const workflowId = `gate-${taskQueue}`;
+  const { id: taskId } = await testStore.tasks.ensureTask(
+    REPO,
+    { tracker: 'github', key: String(issueNumber), number: issueNumber, title: issue.title, url: issue.url },
+    workflowId,
+    'task',
+    'factory',
+  );
+  const runners = [simulatedRunner('gate-sim'), localRunner('gate-local')];
+  const deps: Deps = {
     config,
-    store,
-    github,
-    mirror: new GitMirror(config.dataDir, processEnv, () => origin),
-    pool: new RunnerPool(runners, store as never),
-    agents,
+    store: testStore,
+    tracker,
+    codeHost,
+    pullRequests: outsideFake<Deps['pullRequests']>(
+      'PullRequestSource',
+      // The PR has no CI checks, so the task goes directly to pr_ready.
+      { checks: async () => ({ headSha: og('rev-parse', 'HEAD').trim(), result: 'none', names: [] }) },
+      onError,
+    ),
+    mirror: new LocalGitMirror(config.dataDir, processEnv, () => origin),
+    pool: new RunnerPool(runners, testStore),
+    agents: {
+      simulated: new SimulatedAgent(0),
+      'gate-scripted': new ScriptedAgent(o.script ?? (() => ({}))),
+      'gate-git': new GitEditAgent(o.gitEdits ?? (() => ({}))),
+    },
     redactor: new Redactor([]),
+    runLogs: fileRunLogStore,
+    translators: null,
   };
-  const real = createActivities(deps as unknown as Parameters<typeof createActivities>[0]) as unknown as Record<
-    string,
-    (input: unknown) => Promise<unknown>
-  >;
+  const real = createActivities(deps) as unknown as Record<string, (input: unknown) => Promise<unknown>>;
 
   // Each activity call goes to the log: the name, the input, and the result.
   const calls: ActivityCall[] = [];
@@ -459,7 +388,6 @@ export async function startTask(o: GateOptions): Promise<GateTask> {
     };
   }
 
-  const taskQueue = `gate-${Math.random().toString(36).slice(2)}`;
   const worker = await Worker.create({
     connection: testEnv.nativeConnection,
     taskQueue,
@@ -471,8 +399,8 @@ export async function startTask(o: GateOptions): Promise<GateTask> {
   const running = worker.run();
   const handle: WorkflowHandle = await testEnv.client.workflow.start('taskWorkflow', {
     taskQueue,
-    workflowId: `gate-${taskQueue}`,
-    args: [{ taskId: 1 }],
+    workflowId,
+    args: [{ taskId }],
   });
   cleanups.push(async () => {
     await handle.terminate('The gate test ended.').catch(() => undefined);

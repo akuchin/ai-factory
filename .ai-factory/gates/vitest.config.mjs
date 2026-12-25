@@ -11,7 +11,7 @@ const modules = join(repo, 'apps', 'factory', 'node_modules');
 export default {
   root: repo,
   // The gate files are outside apps/factory. Their packages come from apps/factory.
-  resolve: { alias: [{ find: /^(vitest|@temporalio\/[a-z-]+|@ai-factory\/[a-z-]+)$/, replacement: `${modules}/$1` }] },
+  resolve: { alias: [{ find: /^(vitest|@temporalio\/[a-z-]+|@ai-factory\/[a-z-]+|@electric-sql\/[a-z-]+)$/, replacement: `${modules}/$1` }] },
   test: {
     include: ['.ai-factory/gates/*.gate.ts'],
     exclude: [],
