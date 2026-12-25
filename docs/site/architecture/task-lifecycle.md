@@ -1,8 +1,8 @@
 # From issue to merge
 
-This page shows the full path of a task in one view. The top row has the start and the end of a task: the issue, the CI checks, and the pull request. The bottom row has the checkpoints where a person decides during the work. An epic uses the same path for each story.
+This page shows the full path of a task in one view. The factory runs all the steps: it starts each agent, runs the checks, and moves the task to the next step. The agents do the steps in the second row. The blue boxes are the points where the task stops and a person decides. An epic uses the same path for each story.
 
-<ArchDiagram name="task-lifecycle" alt="Top row: issue, CI checks, and pull request. Middle row: plan, spec, code, review and QA. Bottom row: approve plan, approve spec, spec is wrong." />
+<ArchDiagram name="task-lifecycle" alt="An issue starts the plan, then the spec, the code, and review and QA. A person approves the plan of an epic and the spec, and decides when the spec is wrong. After the CI checks, a person merges the pull request." />
 
 ## The path
 

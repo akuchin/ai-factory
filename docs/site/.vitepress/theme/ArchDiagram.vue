@@ -56,15 +56,15 @@ onBeforeUnmount(() => document.removeEventListener('keydown', closeOnEscape));
 <template>
   <figure class="arch-diagram" :class="{ 'is-expanded': expanded }">
     <div ref="canvas" class="arch-canvas" role="img" :aria-label="alt">
-      <svg class="arch-drawing" :viewBox="`0 0 ${view.width} ${view.height}`" aria-hidden="true">
-        <g v-for="lane in view.lanes" :key="lane.title">
-          <rect class="arch-lane" x="1" :y="lane.y" :width="view.width - 2" :height="view.grid.rowHeight" rx="10" />
-          <text class="arch-area-title" :x="view.padding" :y="lane.y + 22">{{ lane.title }}</text>
-        </g>
-
+      <svg
+        class="arch-drawing"
+        :style="{ maxWidth: expanded ? undefined : `${view.width}px` }"
+        :viewBox="`0 0 ${view.width} ${view.height}`"
+        aria-hidden="true"
+      >
         <g v-for="frame in view.frames" :key="frame.title">
-          <rect class="arch-frame" :x="frame.x" :y="frame.y" :width="frame.width" :height="frame.height" rx="12" />
-          <text class="arch-area-title" text-anchor="end" :x="frame.x + frame.width - 12" :y="frame.y + 15.5">
+          <rect class="arch-frame" :x="frame.x" :y="frame.y" :width="frame.width" :height="frame.height" rx="6" />
+          <text class="arch-frame-title" text-anchor="end" :x="frame.x + frame.width - 10" :y="frame.y + 16">
             {{ frame.title }}
           </text>
         </g>
@@ -78,7 +78,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', closeOnEscape));
               :y="node.y - shift"
               :width="view.grid.nodeWidth"
               :height="view.grid.nodeHeight"
-              rx="9"
+              rx="6"
             />
           </g>
         </template>
@@ -100,7 +100,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', closeOnEscape));
           :class="[`is-${node.kind}`, { 'is-faded': isNodeFaded(node.id) }]"
           :data-node="node.id"
         >
-          <rect :x="node.x" :y="node.y" :width="view.grid.nodeWidth" :height="view.grid.nodeHeight" rx="9" />
+          <rect :x="node.x" :y="node.y" :width="view.grid.nodeWidth" :height="view.grid.nodeHeight" rx="6" />
           <text class="arch-node-title" :x="node.textX" :y="node.titleY">{{ node.title }}</text>
           <text v-for="line in node.lines" :key="line.text" :class="{ 'is-tag': line.tag }" :x="node.textX" :y="line.y">
             {{ line.text }}
@@ -109,18 +109,16 @@ onBeforeUnmount(() => document.removeEventListener('keydown', closeOnEscape));
 
         <template v-for="edge in view.edges" :key="edge.key">
           <g v-if="edge.label" class="arch-label" :class="[`is-${edge.style}`, { 'is-faded': isEdgeFaded(edge) }]">
-            <rect :x="edge.label.x" :y="edge.label.y" :width="edge.label.width" :height="edge.label.height" rx="8.5" />
+            <rect :x="edge.label.x" :y="edge.label.y" :width="edge.label.width" :height="edge.label.height" />
             <text v-for="line in edge.label.lines" :key="line.text" :x="line.x" :y="line.y">{{ line.text }}</text>
           </g>
         </template>
-
-        <g v-for="item in view.legend" :key="item.kind" class="arch-legend" :class="`is-${item.kind}`">
-          <rect :x="item.x" :y="item.y - 9" width="14" height="10" rx="3" />
-          <text :x="item.x + 20" :y="item.y">{{ item.text }}</text>
-        </g>
       </svg>
     </div>
     <figcaption>
+      <span v-for="item in view.legend" :key="item.kind" class="arch-legend" :class="`is-${item.kind}`">{{
+        item.text
+      }}</span>
       <button type="button" @click="expanded = !expanded">{{ expanded ? 'Close' : 'Full size' }}</button>
     </figcaption>
   </figure>

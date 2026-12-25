@@ -1,7 +1,6 @@
 :root {
-  --vp-font-family-base: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --vp-font-family-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
-  --af-font-display: "IBM Plex Sans Condensed", "IBM Plex Sans", ui-sans-serif, sans-serif;
+  --vp-font-family-base: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --vp-c-brand-1: #3451d1;
   --vp-c-brand-2: #22379e;
@@ -16,15 +15,25 @@
   --vp-c-bg-alt: #f4f5f8;
   --vp-c-bg-soft: #f4f5f8;
   --vp-c-divider: #d5d8e0;
+  --vp-c-gutter: var(--vp-c-divider);
   --vp-c-border: #b9becb;
-  --vp-c-gutter: #e3e6ee;
 
   --vp-home-hero-name-color: var(--vp-c-text-1);
   --vp-nav-logo-height: 28px;
+  --vp-sidebar-width: 248px;
 
-  --af-grid: #e3e6ee;
-  --af-person-soft: #eff4ff;
-  --hitl: #2563eb;
+  --vp-code-color: var(--vp-c-text-1);
+
+  --af-solid: #3451d1;
+  --af-person: #2563eb;
+  --af-person-text: #22379e;
+  --af-person-soft: #e4ebff;
+  --af-person-band: #d9e2ff;
+  --af-agent: #059669;
+  --af-agent-text: #035f46;
+  --af-factory: #ea580c;
+  --af-factory-text: #9a3412;
+  --af-tracker: #64748b;
 }
 
 .dark {
@@ -41,94 +50,114 @@
   --vp-c-bg-alt: #151823;
   --vp-c-bg-soft: #151823;
   --vp-c-divider: #262a38;
+  --vp-c-gutter: var(--vp-c-divider);
   --vp-c-border: #3a4050;
-  --vp-c-gutter: #0e1018;
 
-  --af-grid: #1c2030;
-  --af-person-soft: rgba(122, 162, 255, 0.14);
-  --hitl: #7aa2ff;
+  --af-solid: #3b5bdb;
+  --af-person: #7aa2ff;
+  --af-person-text: #b4c3ff;
+  --af-person-soft: #1f2746;
+  --af-person-band: #202a50;
+  --af-agent: #34d399;
+  --af-agent-text: #6ee7b7;
+  --af-factory: #fb923c;
+  --af-factory-text: #fdba74;
+  --af-tracker: #94a3b8;
+}
+
+.VPNavBar.home.top .divider-line {
+  background-color: var(--vp-c-gutter);
 }
 
 .VPNavBarTitle .title {
-  font-family: var(--af-font-display);
   font-weight: 700;
-  font-size: 20px;
+  font-size: 17px;
   gap: 10px;
+}
+
+@media (min-width: 1280px) {
+  .VPDoc.has-aside > .container > .content {
+    padding-left: 0;
+  }
+
+  .VPDoc.has-aside .container .content-container {
+    max-width: 770px;
+  }
 }
 
 .vp-doc h1,
 .vp-doc h2,
 .vp-doc h3 {
-  font-family: var(--af-font-display);
-  font-weight: 600;
-  letter-spacing: -0.005em;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .vp-doc h1 {
-  font-size: 44px;
-  line-height: 1.05;
+  font-size: 36px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
 }
 
 .vp-doc h2 {
-  font-size: 28px;
-  border-top: 1px solid var(--vp-c-text-1);
+  margin: 52px 0 16px;
+  padding-top: 0;
+  border-top: 0;
+  font-size: 25px;
+  line-height: 1.25;
+}
+
+.vp-doc h2 .header-anchor {
+  top: 0;
 }
 
 .vp-doc table {
-  font-size: 15px;
+  font-size: 16px;
+}
+
+.vp-doc tr,
+.vp-doc tr:nth-child(2n) {
+  border-top: 0;
+  background-color: transparent;
+}
+
+.vp-doc th,
+.vp-doc td {
+  padding: 11px 20px 11px 0;
+  border: 0;
+  border-bottom: 1px solid var(--vp-c-divider);
+  vertical-align: top;
 }
 
 .vp-doc th {
-  font-family: var(--vp-font-family-mono);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--vp-c-text-3);
+  background-color: transparent;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
 }
 
-.VPSidebarItem.level-0 > .item > .text,
-.VPSidebar .group .title .text {
-  font-family: var(--vp-font-family-mono);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--vp-c-text-3);
+.VPSidebarItem.level-0 > .item > .text {
+  color: var(--vp-c-text-1);
 }
 
-.VPSidebarItem.is-active > .item {
-  box-shadow: inset 2px 0 0 var(--vp-c-brand-1);
+.VPSidebarItem.level-1.is-active > .item {
+  margin-left: -10px;
   padding-left: 10px;
-  margin-left: -12px;
+  border-radius: 4px;
+  background: var(--af-person-soft);
+}
+
+.VPSidebarItem.level-1.is-active > .item .text {
+  font-weight: 700;
 }
 
 .arch-diagram {
-  margin: 24px 0;
-  padding: 0;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  overflow: hidden;
-  background-color: var(--vp-c-bg-alt);
-  background-image:
-    linear-gradient(var(--af-grid) 1px, transparent 1px), linear-gradient(90deg, var(--af-grid) 1px, transparent 1px);
-  background-size: 24px 24px;
-}
-
-.arch-diagram {
-  --arch-agent: #059669;
-  --arch-person: var(--hitl);
-  --arch-factory: #ea580c;
-  --arch-github: #64748b;
-}
-
-.dark .arch-diagram {
-  --arch-agent: #34d399;
-  --arch-factory: #fb923c;
-  --arch-github: #94a3b8;
+  margin: 28px 0;
+  padding: 20px 16px;
+  border-radius: 6px;
+  background: var(--vp-c-bg-alt);
 }
 
 .arch-canvas {
-  padding: 12px;
   overflow-x: auto;
 }
 
@@ -140,17 +169,34 @@
 }
 
 .arch-diagram figcaption {
-  margin: 0;
-  padding: 8px 14px;
-  border-top: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg);
-  font-family: var(--vp-font-family-mono);
-  font-size: 13px;
-  text-align: right;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin-top: 12px;
+  font-size: 15px;
+  color: var(--vp-c-text-2);
+}
+
+.arch-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.arch-legend::before {
+  content: "";
+  width: 18px;
+  height: 12px;
+  border: 1px solid var(--arch-color);
+  border-radius: 2px;
+  background: var(--arch-fill);
 }
 
 .arch-diagram figcaption button {
+  margin-left: auto;
   color: var(--vp-c-brand-1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .arch-diagram.is-expanded {
@@ -160,7 +206,7 @@
   display: flex;
   flex-direction: column;
   margin: 0;
-  border: 0;
+  padding: 24px;
   border-radius: 0;
 }
 
@@ -180,84 +226,64 @@
   }
 }
 
-.arch-diagram .is-agent,
-.arch-diagram .is-main {
-  --arch-color: var(--arch-agent);
+.arch-diagram .is-agent {
+  --arch-color: var(--af-agent);
+  --arch-fill: color-mix(in srgb, var(--af-agent) 13%, var(--vp-c-bg));
 }
 
 .arch-diagram .is-person {
-  --arch-color: var(--arch-person);
+  --arch-color: var(--af-person);
+  --arch-fill: var(--af-person-soft);
 }
 
 .arch-diagram .is-factory {
-  --arch-color: var(--arch-factory);
+  --arch-color: var(--af-factory);
+  --arch-fill: color-mix(in srgb, var(--af-factory) 13%, var(--vp-c-bg));
 }
 
-.arch-diagram .is-github,
-.arch-diagram .is-plain,
-.arch-diagram .is-dashed {
-  --arch-color: var(--arch-github);
-}
-
-.arch-lane {
-  fill: var(--vp-c-bg);
-  fill-opacity: 0.7;
-  stroke: var(--vp-c-divider);
+.arch-diagram .is-github {
+  --arch-color: var(--af-tracker);
+  --arch-fill: var(--vp-c-bg);
 }
 
 .arch-frame {
-  fill: color-mix(in srgb, var(--arch-factory) 6%, var(--vp-c-bg));
-  stroke: var(--arch-factory);
-  stroke-opacity: 0.5;
-  stroke-dasharray: 2 3;
+  fill: none;
+  stroke: var(--vp-c-border);
 }
 
-.arch-area-title {
-  fill: var(--vp-c-text-3);
-  font-size: 12.5px;
+.arch-frame-title {
+  fill: var(--vp-c-text-2);
+  font-size: 13px;
   font-weight: 600;
 }
 
-.arch-node rect,
-.arch-legend rect {
-  fill: color-mix(in srgb, var(--arch-color) 14%, var(--vp-c-bg));
+.arch-node rect {
+  fill: var(--arch-fill);
   stroke: var(--arch-color);
-  stroke-width: 1.4;
 }
 
 .arch-node text {
-  fill: var(--vp-c-text-2);
-  font-size: 11.5px;
+  fill: var(--vp-c-text-1);
+  font-size: 13px;
   text-anchor: middle;
 }
 
 .arch-node .arch-node-title {
-  fill: var(--vp-c-text-1);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.arch-node .is-tag {
-  fill: var(--arch-color);
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
 }
 
 .arch-edge path {
   fill: none;
-  stroke: var(--arch-color);
-  stroke-width: 1.5;
+  stroke: var(--vp-c-text-3);
+  stroke-width: 2;
 }
 
 .arch-edge polygon {
-  fill: var(--arch-color);
+  fill: var(--vp-c-text-3);
 }
 
-.arch-edge.is-main path {
-  stroke-width: 2.2;
-}
-
-.arch-edge.is-dashed path,
-.arch-edge.is-person path {
+.arch-edge.is-dashed path {
   stroke-dasharray: 5 4;
 }
 
@@ -266,20 +292,13 @@
 }
 
 .arch-label rect {
-  fill: var(--vp-c-bg);
-  stroke: color-mix(in srgb, var(--arch-color) 40%, var(--vp-c-bg));
+  fill: var(--vp-c-bg-alt);
 }
 
 .arch-label text {
-  fill: var(--arch-color);
-  font-size: 11px;
-  font-weight: 500;
-  text-anchor: middle;
-}
-
-.arch-legend text {
   fill: var(--vp-c-text-2);
-  font-size: 12px;
+  font-size: 13px;
+  text-anchor: middle;
 }
 
 .arch-node,
@@ -294,20 +313,18 @@
 
 .hitl {
   padding: 1px 6px;
-  border-radius: 4px;
   background: var(--af-person-soft);
-  color: var(--hitl);
+  color: var(--af-person-text);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .mermaid-diagram {
   margin: 24px 0;
-  padding: 20px;
+  padding: 20px 16px;
+  border-radius: 6px;
+  background: var(--vp-c-bg-alt);
   overflow-x: auto;
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  background: var(--vp-c-bg);
   text-align: center;
   font-family: var(--vp-font-family-base);
   font-size: 15px;
@@ -315,7 +332,6 @@
 
 .mermaid-diagram:empty {
   min-height: 120px;
-  background: var(--vp-c-bg-alt);
 }
 
 .mermaid-diagram svg {
@@ -342,6 +358,13 @@
   line-height: 1.4;
 }
 
+.mermaid-diagram .edgeLabel rect {
+  /* biome-ignore-start lint/complexity/noImportantStyles: Mermaid puts its own styles in the SVG, with the ID of the SVG in the selector. */
+  fill: var(--vp-c-bg-alt) !important;
+  opacity: 1 !important;
+  /* biome-ignore-end lint/complexity/noImportantStyles: see above */
+}
+
 .mermaid-diagram.is-error {
   white-space: pre;
   text-align: left;
@@ -358,4 +381,11 @@
   font-family: var(--vp-font-family-base);
   font-size: 15px;
   visibility: hidden;
+}
+
+@media (min-width: 960px) {
+  .arch-diagram:not(.is-expanded),
+  .mermaid-diagram {
+    margin-inline: -16px;
+  }
 }

@@ -38,23 +38,22 @@ docker build -t ai-factory-docs docs/site
 
 ```ts
 export const example: Diagram = {
-  lanes: { task: 'Task PR', github: 'GitHub' },
   nodes: {
-    code: { row: 'task', col: 0, kind: 'agent', title: 'Code', lines: ['commits'] },
-    push: { row: 'github', col: 1, kind: 'github', title: 'Push' },
+    code: { row: 0, col: 0, kind: 'agent', title: 'Code', lines: ['commits'] },
+    push: { row: 1, col: 1, kind: 'github', title: 'Push' },
   },
   edges: [{ from: 'code.right', to: 'push.top', style: 'main', label: 'no blockers' }],
 };
 ```
 
-- `lanes`: the rows with a title, from top to bottom. For a diagram with no lanes, use row numbers from 0.
-- `nodes`: `row` and `col` give the place. `kind` gives the color: `agent`, `person`, `factory`, or `github`. `lines` is the small text, `tag` is a last line in the color of the node, and `stack: true` means "there can be many of these".
+- `nodes`: `row` and `col` give the place, from 0. `kind` gives the color: `agent`, `person`, `factory`, or `github`. `lines` is the small text, `tag` is a last line in the color of the node, and `stack: true` means "there can be many of these".
 - `edges`: `from` and `to` are `<node>.<side>`, with an optional shift in pixels: `code.top+20`. `style` is `main`, `person`, or `dashed`. Use `\n` in a long `label`.
 - `channel`: moves the middle part of an arrow. Between two equal sides, it is the distance from the nodes. Between two opposite sides, it is the shift from the center.
-- `frames`: a dashed frame around some nodes.
-- `grid`: the sizes, if the default sizes do not fit.
+- `around`: for an arrow between two bottom sides with a node in the way. The arrow goes up on the left side of the target node, at this distance from it.
+- `frames`: a frame around some nodes.
+- `grid`: the sizes, if the default sizes do not fit. Keep the width near 770 pixels: a wider diagram gets smaller text on the page.
 - `legend`: a different text for a color.
 
 Add a new diagram to `diagrams/index.ts`.
 
-An unknown diagram, node, lane, or side stops `pnpm docs:build` with an error. The arrows do not go around the nodes, and the build does not find overlaps: look at the page after a change.
+An unknown diagram, node, or side stops `pnpm docs:build` with an error. The arrows do not go around the nodes, and the build does not find overlaps: look at the page after a change.

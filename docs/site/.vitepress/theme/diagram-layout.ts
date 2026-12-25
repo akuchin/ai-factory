@@ -3,7 +3,7 @@ export type Side = 'left' | 'right' | 'top' | 'bottom';
 export type Port = `${string}.${Side}${'' | `+${number}` | `-${number}`}`;
 
 export type DiagramNode = {
-  row: string | number;
+  row: number;
   col: number;
   kind: Kind;
   title: string;
@@ -18,21 +18,20 @@ export type DiagramEdge = {
   style?: 'main' | 'person' | 'dashed';
   label?: string;
   channel?: number;
+  around?: number;
 };
 
 export type Grid = {
   nodeWidth: number;
   nodeHeight: number;
   colStep: number;
-  rowHeight: number;
   rowGap: number;
-  nodeTop: number;
+  top: number;
   marginRight: number;
 };
 
 export type Diagram = {
   grid?: Partial<Grid>;
-  lanes?: Record<string, string>;
   nodes: Record<string, DiagramNode>;
   frames?: { title: string; nodes: string[] }[];
   edges: DiagramEdge[];
@@ -42,30 +41,28 @@ export type Diagram = {
 type Point = { x: number; y: number };
 type Anchor = Point & { node: string; side: Side };
 
-const LANE_GRID: Grid = {
-  nodeWidth: 126,
-  nodeHeight: 62,
-  colStep: 168,
-  rowHeight: 128,
-  rowGap: 26,
-  nodeTop: 52,
+const DEFAULT_GRID: Grid = {
+  nodeWidth: 128,
+  nodeHeight: 60,
+  colStep: 212,
+  rowGap: 72,
+  top: 1,
   marginRight: 0,
 };
 
 const LEGEND: Record<Kind, string> = {
-  agent: 'Agent run in a container',
-  person: 'Person decides (HITL)',
+  agent: 'Agent in a container',
+  person: 'A person decides (HITL)',
   factory: 'Factory',
   github: 'GitHub',
 };
 
-const PADDING = 14;
+const PADDING = 2;
 const CORNER = 8;
 const ARROW_LENGTH = 9;
 const ARROW_HALF_WIDTH = 5;
-const LINE_HEIGHT = 12.5;
-const LABEL_CHAR = 5.9;
-const LEGEND_CHAR = 6.2;
+const LINE_HEIGHT = 16;
+const LABEL_CHAR = 6.6;
 
 const isVertical = (side: Side) => side === 'top' || side === 'bottom';
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -76,7 +73,7 @@ function toward(from: Point, to: Point, length: number): Point {
   return { x: from.x + (to.x - from.x) * ratio, y: from.y + (to.y - from.y) * ratio };
 }
 
-function route(from: Anchor, to: Anchor, channel: number | undefined, colGap: number): Point[] {
+function route(from: Anchor, to: Anchor, { channel, around }: DiagramEdge, colGap: number, nodeWidth: number): Point[] {
   const viaY = (y: number) => [from, { x: from.x, y }, { x: to.x, y }, to];
   const viaX = (x: number) => [from, { x, y: from.y }, { x, y: to.y }, to];
   const center = middle(from, to);
@@ -86,8 +83,15 @@ function route(from: Anchor, to: Anchor, channel: number | undefined, colGap: nu
     switch (from.side) {
       case 'top':
         return viaY(Math.min(from.y, to.y) - lift);
-      case 'bottom':
-        return viaY(Math.max(from.y, to.y) + lift);
+      case 'bottom': {
+        const low = Math.max(from.y, to.y) + lift;
+        if (around === undefined) {
+          return viaY(low);
+        }
+        const x = to.x - nodeWidth / 2 - around;
+        const y = to.y + colGap / 4;
+        return [from, { x: from.x, y: low }, { x, y: low }, { x, y }, { x: to.x, y }, to];
+      }
       case 'left':
         return viaX(Math.min(from.x, to.x) - lift);
       case 'right':
@@ -135,45 +139,35 @@ function arrow(points: Point[]) {
 
 function placeLabel(text: string, points: Point[]) {
   const lines = text.split('\n');
-  const width = Math.max(...lines.map((line) => line.length)) * LABEL_CHAR + 12;
-  const height = 5 + lines.length * 12;
+  const width = Math.max(...lines.map((line) => line.length)) * LABEL_CHAR + 8;
+  const height = 4 + lines.length * 16;
   const segments = points.slice(1).map((end, i) => ({ start: points[i], end, length: distance(points[i], end) }));
   const longest = segments.reduce((best, segment) => (segment.length > best.length ? segment : best));
   const { x, y } = middle(longest.start, longest.end);
-  const hidesArrow = segments.length === 1 && longest.start.y === longest.end.y && longest.length < width + 24;
+  const hidesArrow = segments.length === 1 && longest.start.y === longest.end.y && longest.length < width + 44;
   const centerY = hidesArrow ? y - height / 2 - 6 : y;
   return {
     x: x - width / 2,
     y: centerY - height / 2,
     width,
     height,
-    lines: lines.map((line, i) => ({ text: line, x, y: centerY + 3.8 + (i - (lines.length - 1) / 2) * 12 })),
+    lines: lines.map((line, i) => ({ text: line, x, y: centerY + 4.5 + (i - (lines.length - 1) / 2) * 16 })),
   };
 }
 
 export function layoutDiagram(diagram: Diagram) {
-  const grid = { ...LANE_GRID, ...diagram.grid };
-  const { nodeWidth, nodeHeight, colStep, rowHeight, rowGap } = grid;
-  const laneIds = Object.keys(diagram.lanes ?? {});
+  const grid = { ...DEFAULT_GRID, ...diagram.grid };
+  const { nodeWidth, nodeHeight, colStep, rowGap } = grid;
   const entries = Object.entries(diagram.nodes);
   const cols = Math.max(...entries.map(([, node]) => node.col)) + 1;
   const width = PADDING * 2 + (cols - 1) * colStep + nodeWidth + grid.marginRight;
-
-  const rowIndex = (row: string | number) => {
-    const index = typeof row === 'number' ? row : laneIds.indexOf(row);
-    if (index < 0) {
-      throw new Error(`Diagram: unknown lane "${row}"`);
-    }
-    return index;
-  };
-  const rowTop = (row: string | number) => 1 + rowIndex(row) * (rowHeight + rowGap);
 
   const origin = (id: string): Point => {
     const node = diagram.nodes[id];
     if (!node) {
       throw new Error(`Diagram: unknown node "${id}"`);
     }
-    return { x: PADDING + node.col * colStep, y: rowTop(node.row) + grid.nodeTop };
+    return { x: PADDING + node.col * colStep, y: grid.top + node.row * (nodeHeight + rowGap) };
   };
 
   const anchor = (port: Port): Anchor => {
@@ -197,7 +191,7 @@ export function layoutDiagram(diagram: Diagram) {
       ...(node.lines ?? []).map((text) => ({ text, tag: false })),
       ...(node.tag ? [{ text: node.tag, tag: true }] : []),
     ];
-    const titleY = y + nodeHeight / 2 + 4.5 - lines.length * 6.8;
+    const titleY = y + nodeHeight / 2 + 5 - lines.length * 8;
     return {
       id,
       kind: node.kind,
@@ -207,14 +201,14 @@ export function layoutDiagram(diagram: Diagram) {
       textX: x + nodeWidth / 2,
       title: node.title,
       titleY,
-      lines: lines.map((line, i) => ({ ...line, y: titleY + 15 + i * LINE_HEIGHT })),
+      lines: lines.map((line, i) => ({ ...line, y: titleY + 17 + i * LINE_HEIGHT })),
     };
   });
 
   const edges = diagram.edges.map((edge) => {
     const from = anchor(edge.from);
     const to = anchor(edge.to);
-    const points = route(from, to, edge.channel, colStep - nodeWidth);
+    const points = route(from, to, edge, colStep - nodeWidth, nodeWidth);
     return {
       key: `${edge.from} ${edge.to}`,
       from: from.node,
@@ -239,20 +233,14 @@ export function layoutDiagram(diagram: Diagram) {
     };
   });
 
-  const lanes = laneIds.map((id) => ({ title: diagram.lanes?.[id] ?? id, y: rowTop(id) }));
+  const lowestNode = Math.max(...nodes.map((node) => node.y)) + nodeHeight;
+  const lowestEdge = Math.max(
+    ...edges.map((edge) => Math.max(edge.bottom, edge.label ? edge.label.y + edge.label.height : 0)),
+  );
+  const lowestFrame = Math.max(0, ...frames.map((frame) => frame.y + frame.height));
+  const legend = (Object.keys(LEGEND) as Kind[])
+    .filter((kind) => entries.some(([, node]) => node.kind === kind))
+    .map((kind) => ({ kind, text: diagram.legend?.[kind] ?? LEGEND[kind] }));
 
-  const lastRow = Math.max(...entries.map(([, node]) => rowIndex(node.row)));
-  const laneBottom = rowTop(lastRow) + (laneIds.length > 0 ? rowHeight : grid.nodeTop + nodeHeight);
-  const lowestChannel = Math.max(...edges.map((edge) => edge.bottom));
-  const legendY = Math.max(laneBottom, lowestChannel + 8) + 32;
-  const kinds = (Object.keys(LEGEND) as Kind[]).filter((kind) => entries.some(([, node]) => node.kind === kind));
-  let legendX = PADDING;
-  const legend = kinds.map((kind) => {
-    const text = diagram.legend?.[kind] ?? LEGEND[kind];
-    const x = legendX;
-    legendX += 44 + text.length * LEGEND_CHAR;
-    return { kind, text, x, y: legendY };
-  });
-
-  return { width, height: legendY + 12, padding: PADDING, grid, lanes, frames, nodes, edges, legend };
+  return { width, height: Math.max(lowestNode, lowestEdge, lowestFrame) + 2, grid, frames, nodes, edges, legend };
 }

@@ -1,743 +1,569 @@
 <script setup lang="ts">
 import { withBase } from 'vitepress';
+import SiteFooter from './SiteFooter.vue';
 
 type Kind = 'person' | 'agent' | 'factory' | 'tracker';
 
-const legend: { kind: Kind; text: string }[] = [
-  { kind: 'person', text: 'A person decides' },
-  { kind: 'agent', text: 'Agent in a container' },
-  { kind: 'factory', text: 'Factory, no agent' },
-  { kind: 'tracker', text: 'Tracker and GitHub' },
+const points = [
+  {
+    title: 'For the whole team',
+    text: 'Everyone works in one dashboard, not on one laptop. Roles set who can approve.',
+  },
+  { title: 'Virtual monorepos', text: 'One task changes several repositories. Each gets its own pull request.' },
+  { title: 'Any SSH runner', text: 'A host needs only Docker and an SSH account.' },
+  { title: 'Your choice of agent', text: 'Claude Code, Copilot CLI, or OpenCode, for each repository or step.' },
+  { title: 'Flexible and safe', text: 'Each repository sets its own pipeline. The server sets the limits.' },
 ];
 
-const stations: { n: string; title: string; note: string; kind: Kind }[] = [
-  { n: '01', title: 'Issue', note: 'A GitHub label or a Jira status starts the task.', kind: 'tracker' },
-  { n: '02', title: 'Spec', note: 'The agent writes a spec with open questions.', kind: 'agent' },
-  { n: '03', title: 'Approve spec', note: 'Approve, answer, or comment.', kind: 'person' },
-  { n: '04', title: 'Code', note: 'The code step and the check script.', kind: 'agent' },
-  { n: '05', title: 'Review + QA', note: 'Two agents, at the same time.', kind: 'agent' },
-  { n: '06', title: 'Pull request', note: 'Merge of the base, then the push.', kind: 'factory' },
-  { n: '07', title: 'Review PR', note: 'Merge, or "Request changes".', kind: 'person' },
+const cards: { x: number; y: number; kind: Kind; title: string; lines: string[] }[] = [
+  { x: 0, y: 76, kind: 'tracker', title: 'Issue', lines: ['Export the task list as', 'CSV'] },
+  { x: 257, y: 76, kind: 'agent', title: 'Spec agent', lines: ['Writes the spec, asks', 'which tasks to export'] },
+  { x: 514, y: 76, kind: 'agent', title: 'Code agent', lines: ['Writes the code, runs', 'the check script'] },
+  { x: 771, y: 76, kind: 'agent', title: 'Review and QA', lines: ['A comma in a title', 'breaks the CSV'] },
+  { x: 1028, y: 76, kind: 'factory', title: 'Pull request', lines: ['The factory opens it', 'and waits for CI'] },
+  { x: 257, y: 244, kind: 'person', title: 'Approve the spec', lines: ['“Only the tasks that', 'match the filter”'] },
+  { x: 1028, y: 244, kind: 'person', title: 'Review the PR', lines: ['Merge it, or request', 'changes'] },
 ];
 
-const parts = [
-  {
-    title: 'Triggers',
-    details: 'A GitHub label or a Jira status starts a task. A "Request changes" review starts a PR round.',
-    link: '/architecture/triggers',
-  },
-  {
-    title: 'Runners',
-    details:
-      'Local Docker, Docker through SSH, or an Azure or AWS VM that starts on demand. Runner labels select the runner.',
-    link: '/architecture/runtime',
-  },
-  {
-    title: 'Human in the loop',
-    details: 'A person approves the spec, answers open questions, and reviews the PR. All other steps are automatic.',
-    link: '/architecture/task-lifecycle#where-a-person-decides',
-  },
-  {
-    title: 'Spec first',
-    details: 'The agent writes a spec with open questions. specApproval sets when a person must look.',
-    link: '/architecture/task-lifecycle#spec-approval',
-  },
-  {
-    title: 'PR rounds',
-    details:
-      'Triage sorts the review remarks into code, test, spec, or a reply, and the factory pushes to the same PR.',
-    link: '/architecture/pr-round',
-  },
-  {
-    title: 'Epics',
-    details: 'A big task splits into stories that run in parallel on an epic branch, with one final PR.',
-    link: '/architecture/task-lifecycle#the-path',
-  },
+const arrows = [
+  'M188 124H250',
+  'M351 172V237',
+  'M445 292H577V179',
+  'M702 124H764',
+  'M865 76V48H608V69',
+  'M959 124H1021',
+  'M1122 172V237',
+  'M1028 292H639V179',
 ];
 
-function nodeClass(index: number, kind: Kind) {
-  if (index === 0) return 'start';
-  if (index === stations.length - 1) return 'end';
-  return kind === 'person' ? 'person' : '';
-}
+const labels = [
+  { x: 737, y: 40, text: 'fix the findings' },
+  { x: 511, y: 316, text: 'approved' },
+  { x: 833, y: 316, text: 'request changes' },
+];
+
+const story: { who: string; kind: Kind; answer?: string; text: string }[] = [
+  { who: 'Issue', kind: 'tracker', text: 'Export the task list as CSV.' },
+  {
+    who: 'Factory',
+    kind: 'factory',
+    text: 'Takes the issue and runs each step below. It starts the agents in containers, runs the checks, and asks you to decide.',
+  },
+  { who: 'Spec agent', kind: 'agent', text: 'Writes the spec and asks one question: which tasks go into the file?' },
+  { who: 'You', kind: 'person', answer: 'Only the tasks that match the filter.', text: 'Spec approved.' },
+  { who: 'Code agent', kind: 'agent', text: 'Commits the change. The check script passes.' },
+  {
+    who: 'Review and QA',
+    kind: 'agent',
+    text: 'One blocking finding: a comma in a title breaks the row. The code agent fixes it.',
+  },
+  { who: 'Factory', kind: 'factory', text: 'Merges the base branch, pushes, and waits for the CI checks.' },
+  {
+    who: 'You',
+    kind: 'person',
+    answer: 'Review the pull request.',
+    text: 'Merge it, or request changes and the agents do another round.',
+  },
+];
 
 // biome-ignore lint/correctness/noUnusedVariables: why: Biome does not see a use inside <pre> of the template.
-const commands = [
-  'gh label create factory-dev -R <you>/<test-repo>',
-  'export MY_REPO_GITHUB_TOKEN=github_pat_...',
-  'mkdir -p config',
-  'cp compose.override.example.yaml compose.override.yaml',
-  '# write config/factory.yaml (see the quick start)',
-  'docker compose up -d --build --wait',
-  'pnpm install',
-  'pnpm sim:seed --repo <you>/<test-repo> simple',
+const commands = `gh label create factory-dev -R <you>/<test-repo>
+export MY_REPO_GITHUB_TOKEN=github_pat_...
+mkdir -p config
+cp compose.override.example.yaml compose.override.yaml
+# write config/factory.yaml, see the quick start
+docker compose up -d --build --wait
+pnpm install
+pnpm sim:seed --repo <you>/<test-repo> simple`;
+
+const sections = [
+  {
+    title: 'Guide',
+    pages: [
+      { title: 'Get started', text: 'Install the factory and run a first task.', link: '/guide/' },
+      { title: 'Use the dashboard', text: 'Review a spec, follow a task, work with epics.', link: '/guide/usage' },
+    ],
+  },
+  {
+    title: 'Architecture',
+    pages: [
+      {
+        title: 'From issue to merge',
+        text: 'Each step of a task, and where it waits for you.',
+        link: '/architecture/task-lifecycle',
+      },
+      { title: 'Triggers', text: 'What starts a task or a new round.', link: '/architecture/triggers' },
+      {
+        title: 'Where the work runs',
+        text: 'Local Docker, SSH, or a VM on Azure or AWS.',
+        link: '/architecture/runtime',
+      },
+      { title: 'PR round', text: 'What happens after “Request changes”.', link: '/architecture/pr-round' },
+    ],
+  },
+  {
+    title: 'Reference',
+    pages: [
+      { title: 'Factory configuration', text: 'Every key of factory.yaml.', link: '/reference/config' },
+      {
+        title: 'Pipeline configuration',
+        text: 'Steps, checks, and limits for a repository.',
+        link: '/reference/pipeline',
+      },
+      { title: 'MCP server', text: 'Read the factory from your own agent.', link: '/reference/mcp' },
+      { title: 'Simulated agent', text: 'Test the factory with no tokens.', link: '/reference/simulation' },
+      { title: 'Prompts', text: 'What each agent is told to do.', link: '/reference/prompts' },
+      { title: 'Other topics', text: 'Commands, HTTPS, Kubernetes, development.', link: '/reference/others' },
+      { title: 'Decisions', text: 'Why the factory works this way.', link: '/reference/decisions' },
+    ],
+  },
 ];
 </script>
 
 <template>
-  <div class="af-home">
-    <section class="af-hero">
-      <div class="af-wrap">
-        <p class="af-kicker">
-          <span class="af-ring" aria-hidden="true"></span>
-          Idea
-          <svg
-            class="af-arrow"
-            width="72"
-            height="12"
-            viewBox="0 0 72 12"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M1 6h69M64 1l6 5-6 5" />
-          </svg>
-          Production-ready code
-          <span class="af-disc" aria-hidden="true"></span>
-        </p>
-        <h1 class="af-title">
-          Bring the idea.<br>Get code ready to ship.<br><span>Decide only where it counts.</span>
-        </h1>
-        <p class="af-lead">
-          <strong>Spec-driven development, fully automated.</strong> An agent writes the spec. Then agents write the
-          code, review it, and test it against that spec, in Docker containers. You put your time into quality: the
-          spec, the open questions, the review. Not into managing chats and agents.
-        </p>
-        <div class="af-actions">
-          <a class="af-btn af-btn-brand" :href="withBase('/guide/')">
-            Get started
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <path d="M5 12h14M13 6l6 6-6 6" />
-            </svg>
-          </a>
-          <a class="af-btn af-btn-alt" :href="withBase('/architecture/')">See the architecture</a>
+  <div class="home">
+    <section class="wrap hero">
+      <div class="hero-head">
+        <h1>AI Factory turns an idea into a pull request</h1>
+        <div class="hero-side">
+          <p>
+            Coding agents write the spec, the code, and the review in Docker containers. Shape the spec together,
+            improve the design, and let the agents do the boring part.
+          </p>
+          <div class="actions">
+            <a class="button" :href="withBase('/guide/')">Get started</a>
+            <a class="link" :href="withBase('/architecture/')">See the architecture</a>
+          </div>
         </div>
       </div>
+      <ul class="points">
+        <li v-for="point in points" :key="point.title">
+          <h2>{{ point.title }}</h2>
+          <p>{{ point.text }}</p>
+        </li>
+      </ul>
     </section>
 
-    <section class="af-line">
-      <div class="af-wrap">
-        <div class="af-line-head">
-          <h2>The line</h2>
-          <ul class="af-legend">
-            <li v-for="item in legend" :key="item.kind">
-              <span :class="['af-sw', `k-${item.kind}`]"></span>{{ item.text }}
-            </li>
-          </ul>
-        </div>
-        <ol class="af-stations">
-          <li v-for="(s, i) in stations" :key="s.n" :class="['af-station', `k-${s.kind}`]">
-            <div class="af-rail">
-              <span :class="['af-node', nodeClass(i, s.kind)]"></span>
-              <span v-if="i < stations.length - 1" class="af-track"></span>
-            </div>
-            <div class="af-box">
-              <span class="af-num"><span :class="['af-sw', `k-${s.kind}`]"></span>{{ s.n }}</span>
-              <span class="af-box-title">{{ s.title }}</span>
-              <span class="af-box-note">{{ s.note }}</span>
-            </div>
+    <section class="run">
+      <div class="wrap">
+        <h2>How a task runs</h2>
+        <svg
+          class="flow"
+          viewBox="-21 0 1258 365"
+          role="img"
+          aria-label="The factory takes an issue and runs all the steps. The spec agent writes the spec, and your team approves it. The code agent writes the code, and review and QA send findings back to it. The factory opens the pull request. Your team merges it or requests changes, which go back to the code agent."
+        >
+          <defs>
+            <marker
+              id="flow-head"
+              orient="auto"
+              markerWidth="10"
+              markerHeight="10"
+              refX="0"
+              refY="4"
+              markerUnits="userSpaceOnUse"
+            >
+              <path d="M0 0L7 4L0 8Z" />
+            </marker>
+          </defs>
+          <rect class="flow-factory" x="229" y="1" width="1007" height="191" rx="6" />
+          <text class="flow-factory-title" x="257" y="33">AI Factory</text>
+          <text x="257" y="55">Starts the agents, runs the checks, asks your team</text>
+          <rect class="flow-band" x="-20" y="220" width="1256" height="144" rx="6" />
+          <text class="flow-band-title" x="0" y="289">Your team decides</text>
+          <text class="flow-band-note" x="0" y="312">The rest runs on its own</text>
+          <path v-for="arrow in arrows" :key="arrow" class="flow-arrow" :d="arrow" marker-end="url(#flow-head)" />
+          <g v-for="card in cards" :key="card.title" class="flow-card" :class="`is-${card.kind}`">
+            <rect :x="card.x + 0.5" :y="card.y + 0.5" width="187" height="95" rx="6" />
+            <text class="flow-card-title" :x="card.x + 14" :y="card.y + 35">{{ card.title }}</text>
+            <text v-for="(line, i) in card.lines" :key="line" :x="card.x + 14" :y="card.y + 56 + i * 19">
+              {{ line }}
+            </text>
+          </g>
+          <text v-for="label in labels" :key="label.text" class="flow-label" :x="label.x" :y="label.y">
+            {{ label.text }}
+          </text>
+        </svg>
+        <ol class="story">
+          <li v-for="(step, i) in story" :key="i" :class="`is-${step.kind}`">
+            <span class="story-who">{{ step.who }}</span>
+            <p><strong v-if="step.answer">{{ step.answer }}</strong> {{ step.text }}</p>
           </li>
         </ol>
-        <p class="af-line-foot">
-          Review and QA run at the same time. A blocking finding starts a fix round, up to <code>maxFixRounds</code>.
-          <a :href="withBase('/architecture/task-lifecycle')">Read the task flow →</a>
+      </div>
+    </section>
+
+    <section class="wrap start">
+      <div>
+        <h2>Try it with the simulated agent</h2>
+        <p>
+          You need no Claude token and no agent image. The factory reads one GitHub repository and writes nothing to it.
+        </p>
+        <p>
+          Then open <a href="http://localhost:8080">localhost:8080</a>, or read the
+          <a :href="withBase('/guide/#quick-start-with-the-simulated-agent')">full quick start</a>.
         </p>
       </div>
+      <pre>{{ commands }}</pre>
     </section>
 
-    <section class="af-parts">
-      <div class="af-wrap af-parts-grid">
-        <div class="af-parts-intro">
-          <p class="af-eyebrow">What the factory does</p>
-          <h2>Six parts, one path from idea to merge.</h2>
-          <p>Each part has its own page in Architecture, with a diagram you can open and follow.</p>
-        </div>
-        <ul class="af-rows">
-          <li v-for="(p, i) in parts" :key="p.title">
-            <a :href="withBase(p.link)">
-              <span class="af-row-num">{{ String(i + 1).padStart(2, '0') }}</span>
-              <span class="af-row-body">
-                <span class="af-row-title">{{ p.title }}</span>
-                <span class="af-row-text">{{ p.details }}</span>
-              </span>
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                aria-hidden="true"
-              >
-                <path d="M5 12h14M13 6l6 6-6 6" />
-              </svg>
-            </a>
-          </li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="af-dry">
-      <div class="af-wrap">
-        <div class="af-dry-panel">
-          <div class="af-dry-text">
-            <p class="af-eyebrow">Dry run</p>
-            <h2>Start with the simulated agent.</h2>
-            <p>
-              The simulated agent and runner write test events and start no containers. You need no Claude token and no
-              agent image. The factory reads one GitHub repository and writes nothing to it.
-            </p>
-            <a :href="withBase('/guide/#quick-start-with-the-simulated-agent')">Full quick start →</a>
-          </div>
-          <pre
-            class="af-dry-code"
-          ><template v-for="c in commands" :key="c"><span v-if="c.startsWith('#')" class="af-prompt">{{ c }}</span><template v-else><span class="af-prompt">$ </span>{{ c }}</template>
-</template>
-<span class="af-prompt"># then open</span> <span class="af-url">http://localhost:8080</span></pre>
+    <section class="contents">
+      <div class="wrap">
+        <h2>Documentation</h2>
+        <div class="contents-columns">
+          <section v-for="section in sections" :key="section.title">
+            <h3>{{ section.title }}</h3>
+            <ul>
+              <li v-for="page in section.pages" :key="page.link">
+                <a :href="withBase(page.link)">{{ page.title }}</a>
+                <span>{{ page.text }}</span>
+              </li>
+            </ul>
+          </section>
         </div>
       </div>
     </section>
+
+    <div class="contents">
+      <div class="wrap">
+        <SiteFooter />
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.af-home {
-  --af-person: var(--hitl);
-  --af-agent: #2b8a3e;
-  --af-factory: #d9480f;
-  --af-tracker: #868e96;
-  font-family: var(--vp-font-family-base);
+.home {
+  font-size: 17px;
+  line-height: 1.55;
   color: var(--vp-c-text-1);
 }
 
-.af-wrap {
-  max-width: 1200px;
+.wrap {
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 32px;
 }
 
-.af-hero {
-  border-bottom: 1px solid var(--vp-c-divider);
-  background-color: var(--vp-c-bg-alt);
-  background-image:
-    linear-gradient(var(--af-grid) 1px, transparent 1px), linear-gradient(90deg, var(--af-grid) 1px, transparent 1px);
-  background-size: 32px 32px;
+h1,
+h2,
+h3 {
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
-.af-hero .af-wrap {
-  padding-top: 88px;
-  padding-bottom: 72px;
+h2 {
+  font-size: 28px;
+  line-height: 1.2;
 }
 
-.af-kicker,
-.af-eyebrow {
-  margin: 0;
-  font-family: var(--vp-font-family-mono);
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--vp-c-brand-1);
+.hero {
+  padding-top: 56px;
+  padding-bottom: 48px;
 }
 
-.af-kicker {
+.hero-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 24px 64px;
+}
+
+.hero-head h1 {
+  flex: 1 1 640px;
+  min-width: 0;
+  font-size: clamp(34px, 4vw, 51px);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.hero-side {
+  flex: 1 1 380px;
+  min-width: 0;
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+.actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px 24px;
+  margin-top: 20px;
 }
 
-.af-arrow {
-  flex: none;
-  color: var(--vp-c-text-3);
-}
-
-.af-ring {
-  width: 12px;
-  height: 12px;
-  border: 2.5px solid var(--vp-c-brand-1);
-  border-radius: 50%;
-  box-sizing: border-box;
-}
-
-.af-disc {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: var(--vp-c-brand-1);
-}
-
-.af-title {
-  margin: 28px 0 0;
-  max-width: 1140px;
-  font-family: var(--af-font-display);
-  font-weight: 600;
-  font-size: clamp(44px, 7.5vw, 92px);
-  line-height: 0.98;
-  letter-spacing: -0.015em;
-}
-
-.af-lead strong {
-  color: var(--vp-c-text-1);
+.button {
+  padding: 12px 20px;
+  border-radius: 3px;
+  background: var(--af-solid);
+  color: #fff;
   font-weight: 600;
 }
 
-.af-title span {
-  color: var(--vp-c-brand-1);
+.button:hover {
+  background: #22379e;
 }
 
-.af-lead {
-  margin: 28px 0 0;
-  max-width: 660px;
-  font-size: 20px;
+.link {
+  padding: 10px 0;
+  font-weight: 600;
+}
+
+.points {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 28px;
+  margin-top: 40px;
+}
+
+.points li {
+  padding-top: 14px;
+  border-top: 2px solid var(--vp-c-brand-1);
+}
+
+.points h2 {
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+.points p {
+  margin-top: 6px;
+  font-size: 16px;
   line-height: 1.5;
   color: var(--vp-c-text-2);
 }
 
-.af-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 36px;
+.run {
+  border-block: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-alt);
 }
 
-.af-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  height: 48px;
-  padding: 0 22px;
-  border-radius: 6px;
-  font-weight: 600;
-  font-size: 16px;
-  text-decoration: none;
-  transition:
-    background-color 0.15s,
-    border-color 0.15s;
+.run .wrap {
+  position: relative;
+  padding-top: 40px;
+  padding-bottom: 48px;
 }
 
-.af-btn-brand {
-  background: var(--vp-c-brand-1);
-  color: var(--vp-button-brand-text);
+.run h2 {
+  position: absolute;
+  top: 34px;
+  font-size: 26px;
 }
 
-.af-btn-brand:hover {
-  background: var(--vp-c-brand-2);
+.flow {
+  display: block;
+  width: calc(100% + 40px);
+  max-width: none;
+  height: auto;
+  margin: 0 -20px;
 }
 
-.af-btn-alt {
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
+.flow text {
+  fill: var(--vp-c-text-1);
+  font-size: 14px;
+}
+
+.flow-factory {
+  fill: var(--vp-c-bg);
+  stroke: var(--af-factory);
+  stroke-width: 2;
+}
+
+.flow .flow-factory-title {
+  fill: var(--af-factory-text);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.flow-band {
+  fill: var(--af-person-band);
+}
+
+.flow .flow-band-title {
+  fill: var(--af-person-text);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.flow .flow-band-note {
+  fill: var(--af-person-text);
+  font-size: 15px;
+}
+
+.flow-arrow {
+  fill: none;
+  stroke: var(--vp-c-text-3);
+  stroke-width: 2;
+}
+
+.flow marker path {
+  fill: var(--vp-c-text-3);
+}
+
+.flow .flow-label {
+  fill: var(--vp-c-text-2);
+  text-anchor: middle;
+}
+
+.flow .flow-card-title {
+  fill: var(--role-text);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.flow-card rect {
+  fill: var(--role-fill);
+  stroke: var(--role);
+}
+
+.is-tracker {
+  --role: var(--af-tracker);
+  --role-text: var(--vp-c-text-2);
+  --role-fill: var(--vp-c-bg);
+}
+
+.is-agent {
+  --role: var(--af-agent);
+  --role-text: var(--af-agent-text);
+  --role-fill: color-mix(in srgb, var(--af-agent) 13%, var(--vp-c-bg));
+}
+
+.is-factory {
+  --role: var(--af-factory);
+  --role-text: var(--af-factory-text);
+  --role-fill: color-mix(in srgb, var(--af-factory) 13%, var(--vp-c-bg));
+}
+
+.flow-card.is-person {
+  --role: var(--af-solid);
+  --role-fill: var(--af-solid);
+}
+
+.flow .is-person text {
+  fill: #fff;
+}
+
+.story {
+  display: none;
+  overflow: hidden;
   border: 1px solid var(--vp-c-border);
-}
-
-.af-btn-alt:hover {
-  border-color: var(--vp-c-brand-1);
-}
-
-.af-line {
-  background: var(--vp-c-bg);
-  border-bottom: 1px solid var(--vp-c-divider);
-}
-
-.af-line .af-wrap {
-  padding-top: 56px;
-  padding-bottom: 64px;
-}
-
-.af-line-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.af-line h2,
-.af-parts h2,
-.af-dry h2 {
-  margin: 0;
-  border: 0;
-  padding: 0;
-  font-family: var(--af-font-display);
-  font-weight: 600;
-}
-
-.af-line h2 {
-  font-size: 28px;
-}
-
-.af-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-family: var(--vp-font-family-mono);
-  font-size: 13px;
-  color: var(--vp-c-text-2);
-}
-
-.af-legend li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.af-sw {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  flex: none;
-}
-
-.k-person .af-sw,
-.af-sw.k-person {
-  background: var(--af-person);
-}
-
-.k-agent .af-sw,
-.af-sw.k-agent {
-  background: var(--af-agent);
-}
-
-.k-factory .af-sw,
-.af-sw.k-factory {
-  background: var(--af-factory);
-}
-
-.k-tracker .af-sw,
-.af-sw.k-tracker {
-  background: var(--af-tracker);
-}
-
-.af-stations {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 36px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.af-station {
-  flex: 1 1 150px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-bottom: 16px;
-}
-
-.af-rail {
-  display: flex;
-  align-items: center;
-  height: 16px;
-}
-
-.af-node {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--vp-c-text-1);
-}
-
-.af-node.start {
-  width: 14px;
-  height: 14px;
-  border: 3px solid var(--vp-c-brand-1);
-  box-sizing: border-box;
-  background: var(--vp-c-bg);
-}
-
-.af-node.end {
-  width: 16px;
-  height: 16px;
-  background: var(--vp-c-brand-1);
-}
-
-.af-node.person {
-  border-radius: 1px;
-  width: 11px;
-  height: 11px;
-  transform: rotate(45deg);
-  background: var(--af-person);
-}
-
-.af-track {
-  flex: 1;
-  height: 2px;
-  background: var(--vp-c-text-1);
-}
-
-.af-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 112px;
-  margin-right: 12px;
-  padding: 14px 14px 16px;
-  border: 1px solid var(--vp-c-divider);
   border-radius: 6px;
   background: var(--vp-c-bg);
+  font-size: 16px;
+  line-height: 1.5;
 }
 
-.k-person .af-box {
-  border-color: var(--af-person);
+.story li {
+  padding: 15px 18px;
+}
+
+.story li + li {
+  border-top: 1px solid var(--vp-c-divider);
+}
+
+.story .is-person {
+  --role-text: var(--af-person-text);
   background: var(--af-person-soft);
 }
 
-.af-num {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--vp-font-family-mono);
-  font-size: 12px;
-  color: var(--vp-c-text-2);
-}
-
-.af-box-title {
-  font-family: var(--af-font-display);
+.story-who {
   font-weight: 600;
-  font-size: 19px;
-  line-height: 1.15;
+  color: var(--role-text);
 }
 
-.af-box-note {
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--vp-c-text-2);
-}
-
-.af-line-foot {
-  margin: 20px 0 0;
-  font-size: 15px;
-  color: var(--vp-c-text-2);
-}
-
-.af-line-foot code {
-  font-family: var(--vp-font-family-mono);
-  font-size: 14px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--vp-c-default-soft);
-}
-
-.af-line-foot a,
-.af-dry-text a {
-  color: var(--vp-c-brand-1);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.af-dry-text a {
-  color: #91a7ff;
-}
-
-.af-parts-grid {
+.start {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 32px 64px;
-  align-items: start;
-  padding-top: 80px;
-  padding-bottom: 24px;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 32px 72px;
+  padding-top: 64px;
+  padding-bottom: 64px;
 }
 
-.af-parts-intro {
-  max-width: 360px;
+.start p {
+  max-width: 34em;
+  margin-top: 16px;
 }
 
-.af-parts-intro h2 {
-  margin-top: 14px;
-  font-size: 40px;
-  line-height: 1.05;
-}
-
-.af-parts-intro p:last-child {
-  margin: 16px 0 0;
-  font-size: 16px;
-  line-height: 1.55;
-  color: var(--vp-c-text-2);
-}
-
-.af-rows {
+.start pre {
   margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--vp-c-text-1);
-}
-
-.af-rows li {
-  border-bottom: 1px solid var(--vp-c-divider);
-}
-
-.af-rows a {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) 28px;
-  gap: 16px;
-  align-items: start;
-  padding: 22px 8px;
-  color: var(--vp-c-text-1);
-  text-decoration: none;
-  transition: background-color 0.15s;
-}
-
-.af-rows a:hover {
-  background: var(--vp-c-bg-soft);
-}
-
-.af-rows svg {
-  margin-top: 6px;
-  color: var(--vp-c-brand-1);
-}
-
-.af-row-num {
-  padding-top: 4px;
-  font-family: var(--vp-font-family-mono);
-  font-size: 14px;
-  color: var(--vp-c-text-2);
-}
-
-.af-row-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.af-row-title {
-  font-family: var(--af-font-display);
-  font-weight: 600;
-  font-size: 24px;
-}
-
-.af-row-text {
-  font-size: 16px;
-  line-height: 1.5;
-  color: var(--vp-c-text-2);
-}
-
-.af-dry .af-wrap {
-  padding-top: 72px;
-  padding-bottom: 96px;
-}
-
-.af-dry-panel {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-  overflow: hidden;
-  border-radius: 10px;
-  background: #151823;
-  color: #e7e9f0;
-}
-
-.af-dry-text {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding: 40px;
-}
-
-.af-dry-text .af-eyebrow {
-  color: #91a7ff;
-}
-
-.af-dry-text h2 {
-  font-size: 36px;
-  line-height: 1.05;
-  color: #fff;
-}
-
-.af-dry-text p:not(.af-eyebrow) {
-  margin: 0;
-  font-size: 16px;
-  line-height: 1.55;
-  color: #b8bdcc;
-}
-
-.af-dry-code {
-  min-width: 0;
-  margin: 0;
-  padding: 40px;
+  padding: 20px 22px;
   overflow-x: auto;
-  border-left: 1px solid #262a38;
-  background: #0e1018;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  background: var(--vp-c-bg-alt);
   font-family: var(--vp-font-family-mono);
   font-size: 14px;
-  line-height: 1.85;
-  color: #e7e9f0;
+  line-height: 1.75;
 }
 
-.af-prompt {
-  color: #6b7185;
+.contents {
+  border-top: 1px solid var(--vp-c-divider);
 }
 
-.af-url {
-  color: #91a7ff;
+.contents h2 {
+  padding-top: 64px;
 }
 
-@media (max-width: 860px) {
-  .af-parts-grid {
+.contents-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 32px 56px;
+  padding: 32px 0 64px;
+}
+
+.contents h3 {
+  margin-bottom: 14px;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.contents li {
+  margin-bottom: 14px;
+}
+
+.contents li a {
+  font-weight: 600;
+}
+
+.contents li span {
+  display: block;
+  font-size: 16px;
+  color: var(--vp-c-text-3);
+}
+
+.home a:not(.button) {
+  color: var(--vp-c-brand-1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home a:not(.button):hover {
+  color: var(--vp-c-brand-2);
+}
+
+@media (max-width: 959px) {
+  .run h2 {
+    position: static;
+    margin-bottom: 20px;
+  }
+
+  .flow {
+    display: none;
+  }
+
+  .story {
+    display: block;
+  }
+
+  .start {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .af-hero .af-wrap {
-    padding-top: 56px;
-  }
-
-  .af-dry-text,
-  .af-dry-code {
-    padding: 28px 24px;
   }
 }
 
 @media (max-width: 640px) {
-  .af-stations {
-    flex-direction: column;
-  }
-
-  .af-station {
-    flex: none;
-    flex-direction: row;
-    gap: 14px;
-    padding-bottom: 0;
-  }
-
-  .af-rail {
-    flex-direction: column;
-    width: 16px;
-    height: auto;
-    padding-top: 18px;
-  }
-
-  .af-track {
-    flex: 1;
-    width: 2px;
-    height: auto;
-    margin-top: 2px;
-  }
-
-  .af-box {
-    flex: 1;
-    min-height: 0;
-    margin: 0 0 12px;
-  }
-
-  .af-dry-code {
-    border-left: 0;
-    border-top: 1px solid #262a38;
+  .wrap {
+    padding-inline: 24px;
   }
 }
 </style>
