@@ -488,11 +488,11 @@ sequenceDiagram
     A->>S: startRun
     A->>M: fetch, then bundle of base and task branch
     A->>P: acquire a slot, heartbeat while waiting
+    Note over A,R: the setup limit of the runner (setupMinutes) starts
     opt the issue has images, and this is not a reconnect
         A->>K: imageLinks: short-life links
         A->>A: download from the image hosts, with no credentials
     end
-    Note over A,R: the setup limit of the runner (setupMinutes) starts
     A->>S: read the tool locks
     opt a tool with no lock
         A->>R: lockTools: mise lock in a short container
