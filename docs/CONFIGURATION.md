@@ -577,7 +577,7 @@ repositories:
 
 ### Runners on demand
 
-A `docker` runner on a cloud VM can have a `power` section. The factory starts the VM when a run needs it and deallocates it after `idleMinutes` with no run.
+A `docker` runner on a cloud VM can have a `power` section. The factory starts the VM when a run needs it and stops it after `idleMinutes` with no run. The VM is an Azure VM (`azure-vm`) or an Amazon EC2 instance (`aws-ec2`).
 
 ```yaml
 # factory.yaml
@@ -591,21 +591,31 @@ runners:
       resourceGroup: ai-factory-runners
       vm: runner-1
       idleMinutes: 15
+  - name: aws-runner-1
+    type: docker
+    host: ssh://runner@<host>
+    slots: 2
+    power:
+      provider: aws-ec2
+      region: eu-central-1
+      instanceId: i-0123456789abcdef0
 ```
 
 | Field | Meaning |
 |---|---|
 | `name` | The name of the runner. Each runner needs a name. |
 | `host` | The SSH address of the VM. The factory runs docker over SSH. |
-| `power.provider` | `azure-vm`. |
-| `power.resourceGroup` | The Azure resource group of the VM. |
-| `power.vm` | The name of the VM. |
-| `power.idleMinutes` | The minutes with no run before the factory deallocates the VM. The default is 15. |
+| `power.provider` | `azure-vm` or `aws-ec2`. |
+| `power.resourceGroup` | Only `azure-vm`. The Azure resource group of the VM. |
+| `power.vm` | Only `azure-vm`. The name of the VM. |
+| `power.region` | Only `aws-ec2`. The AWS region of the instance, for example `eu-central-1`. |
+| `power.instanceId` | Only `aws-ec2`. The ID of the instance (`i-...`), not its name. |
+| `power.idleMinutes` | The minutes with no run before the factory stops the VM (Azure: deallocates it). The default is 15. |
 | `power.pollSeconds` | The seconds between two reads of the VM state during a start or a stop. The default is 2. |
 | `power.startMinutes` | The minutes that the VM has to start and run Docker. The default is 5. |
 | `power.stopMinutes` | The minutes that the VM has to report `stopped`. After this time the factory logs it, marks the VM as stopped, and the next start reads the real state. The default is 10. |
 
-Steps:
+Steps for Azure (for AWS, see [Runners on AWS](#runners-on-aws)):
 
 1. Make the SSH folder and the key, and the Azure login key. The public keys go to Terraform.
    ```sh
@@ -628,6 +638,18 @@ Steps:
    ```
 
 `compose.yaml` mounts the folder `~/.ai-factory/azure` on `/azure`, read only (`FACTORY_AZURE_DIR`), and sets `AZURE_FEDERATION_KEY_FILE` to `/azure/federation.key`. It mounts the folder `~/.ai-factory/ssh` on `/ssh`, read only. Set `FACTORY_SSH_DIR` to use a different folder. The SSH client of the factory container uses only `/ssh/id_ed25519` and `/ssh/known_hosts`. It refuses a host with an unknown or changed host key. The key is never an environment variable.
+
+#### Runners on AWS
+
+1. Make the SSH folder and the key, as in step 1 for Azure. AWS needs no `federation-key.sh`.
+2. Make the VMs with Terraform. Use `~/.ai-factory/ssh/id_ed25519.pub` as `ssh_public_key`. See [infra/terraform/aws-runners/README.md](../infra/terraform/aws-runners/README.md).
+3. Copy the runner entries from `terraform output -raw factory_runners_yaml` to `factory.yaml`.
+4. Make an access key for the IAM user of Terraform. Put `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the same local file as in step 4 for Azure. Do not write them in `factory.yaml` or `compose.yaml`. For a temporary login, also set `AWS_SESSION_TOKEN`: the factory cannot start or stop the VMs after it expires. With no variables, the factory uses the default login chain of the AWS SDK, for example the role of its own EC2 instance.
+5. Do steps 5 to 7 for Azure: the host key, the restart (`pnpm run up`), and the test.
+
+The login needs `ec2:DescribeInstances`, and `ec2:StartInstances` and `ec2:StopInstances` on the instances. When the login is wrong, the factory starts, but the log shows the AWS error and a run on this runner fails with it.
+
+For an instance that you made yourself: use an Elastic IP or a private name in `host`, because the public IP of an instance changes at each start. The instance needs an EBS root disk: AWS cannot stop an instance with an instance store root disk.
 
 ### Login with OIDC providers
 

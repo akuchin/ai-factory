@@ -3,7 +3,7 @@ import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import { DockerRunner } from '../runner/docker';
 import { type PoweredRunner, RunnerPool } from '../runner/pool';
-import { createPowerProvider } from '../runner/power';
+import { createPowerProvider, vmNameOf } from '../runner/power';
 import type { PowerState } from '../runner/power-provider';
 import { SimulatedRunner } from '../runner/simulated';
 import type { Runner } from '../runner/types';
@@ -29,7 +29,7 @@ function createPowered(config: Config): Map<string, PoweredRunner> {
         pollMs: r.power.pollSeconds * 1000,
         startTimeoutMs: r.power.startMinutes * 60000,
         stopTimeoutMs: r.power.stopMinutes * 60000,
-        vm: r.power.vm,
+        vm: vmNameOf(r.power),
       });
   }
   return power;

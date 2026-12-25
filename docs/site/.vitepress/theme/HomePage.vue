@@ -28,7 +28,8 @@ const parts = [
   },
   {
     title: 'Runners',
-    details: 'Local Docker, Docker through SSH, or an Azure VM that starts on demand. Runner labels select the runner.',
+    details:
+      'Local Docker, Docker through SSH, or an Azure or AWS VM that starts on demand. Runner labels select the runner.',
     link: '/architecture/runtime',
   },
   {

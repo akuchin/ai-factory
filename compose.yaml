@@ -122,6 +122,10 @@ services:
       AZURE_FEDERATION_ISSUER: ${AZURE_FEDERATION_ISSUER:-}
       AZURE_FEDERATION_SUBJECT: ${AZURE_FEDERATION_SUBJECT:-}
       AZURE_FEDERATION_KEY_FILE: /azure/federation.key
+      # AWS login for runners with power.provider: aws-ec2.
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
     configs:
       - source: factory-ssh
         target: /etc/ssh/ssh_config.d/ai-factory.conf

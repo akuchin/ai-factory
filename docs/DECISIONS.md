@@ -177,9 +177,10 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 
 ### Runners on demand
 
-- A runner on a cloud VM can have a `power` section. The factory starts the VM for a run and deallocates it after a period with no run. It does not create or delete VMs. Reason: the disk keeps the images and the caches, and a deallocated VM costs only the disks.
+- A runner on a cloud VM can have a `power` section. The factory starts the VM for a run and stops it (Azure: deallocates it) after a period with no run. It does not create or delete VMs. Reason: the disk keeps the images and the caches, and such a VM costs only the disks and the fixed IP address.
 - The pool in memory owns the power state. The database has a copy for the dashboard.
-- With no secret, the factory logs in as a managed identity with a federated credential. Reason: in a company tenant, a user cannot add a service principal. The role can only read, start, and deallocate VMs.
+- On Azure with no secret, the factory logs in as a managed identity with a federated credential. Reason: in a company tenant, a user cannot add a service principal. The role can only read, start, and deallocate VMs.
+- On AWS, the factory uses the default login chain of the AWS SDK: an access key of an IAM user, or the role of its host. Reason: the same code works outside and inside AWS. The policy can only read all instances, and start and stop the runner VMs.
 
 ### Agent images
 

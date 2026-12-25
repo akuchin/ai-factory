@@ -10,7 +10,14 @@ export const runtime: Diagram = {
     factory: { row: 1, col: 1, kind: 'factory', title: 'Factory', lines: ['Node.js: dashboard,', 'Temporal worker'] },
     mirrors: { row: 1, col: 2, kind: 'factory', title: 'Git mirrors', lines: ['bare repos'] },
     postgres: { row: 2, col: 0, kind: 'factory', title: 'PostgreSQL', lines: ['factory and Temporal data'] },
-    runner: { row: 2, col: 1, kind: 'factory', title: 'Runner', lines: ['local, ssh://, Azure VM'], stack: true },
+    runner: {
+      row: 2,
+      col: 1,
+      kind: 'factory',
+      title: 'Runner',
+      lines: ['local, ssh://,', 'Azure VM, AWS VM'],
+      stack: true,
+    },
     mcp: { row: 2, col: 2, kind: 'factory', title: 'MCP server', lines: ['read API for MCP clients'] },
     model: { row: 3, col: 0, kind: 'github', title: 'Model API', lines: ['Anthropic, Copilot, OpenAI, ...'] },
     container: {

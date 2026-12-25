@@ -301,6 +301,10 @@ repositories: []
 #     host: ssh://factory@10.0.0.4
 #     # The factory starts the VM for a run and stops it after defaults.power.idleMinutes with no runs.
 #     power: { provider: azure-vm, resourceGroup: factory, vm: runner-1 }
+#   - name: aws
+#     type: docker
+#     host: ssh://runner@203.0.113.10
+#     power: { provider: aws-ec2, region: eu-central-1, instanceId: i-0123456789abcdef0 }
 # The simulation runner has the name sim-1. A repository for the simulation needs runsOn: [sim-1].
 runners:
   - name: sim-1
