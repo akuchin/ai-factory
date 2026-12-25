@@ -22,6 +22,7 @@ import {
   type SpecQuestion,
 } from '@ai-factory/shared';
 import { SimulatedAgent } from '../../src/agent/simulated';
+import type { Tracker } from '../../src/tracker/tracker';
 import type { IssueSnapshot } from '../../src/domain/issue';
 import type { PrRoundSync, PrTarget, TriageResult } from '../../src/domain/pr';
 import type { Agent, AgentContext, AgentInput, AgentResult } from '../../src/agent/types';
@@ -409,6 +410,7 @@ function memoryStore(
 
 export interface ActivityEnvOptions {
   issueBody?: string;
+  imageLinks?: Tracker['imageLinks'];
   agents?: Record<string, Agent>;
   docker?: boolean;
   runner?: Runner;
@@ -566,6 +568,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     config,
     store: mem.store,
     ...splitGitHub(github),
+    ...(opts.imageLinks ? { tracker: { ...splitGitHub(github).tracker, imageLinks: opts.imageLinks } as Tracker } : {}),
     pullRequests: selectPullRequestSource(
       new SimulatedPullRequestSource(mem.store),
       new GitHubPullRequestSource(splitGitHub(github).codeHost),

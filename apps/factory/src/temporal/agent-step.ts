@@ -22,6 +22,7 @@ import { type CheckResult, type Deps, repoOf, requireTask } from './deps';
 import type { CodeStepResult, SpecStepResult, StepInput, StepResult, TriageStepResult } from './step-types';
 import { isCodeInput } from './step-roles';
 import { openRun } from './open-run';
+import { attachIssueImages } from './issue-images';
 import { executeInWorkspace, findReconnect, type Reconnect, type RunAttempt, withRunnerSlot } from './run-slot';
 import { classifyAbort, makeFinish, type RunControl } from './run-control';
 import { keepsWork, persistResult, readEvidence, type SavedResult, taskTips } from './step-result';
@@ -74,13 +75,17 @@ async function runInSlot(
         if (note) emit('factory', { type: 'log', level: 'warn', text: note });
         const comments = await sendComments(deps, run, emit);
         const inputs = await collectInputs(deps, run, baseSha, comments);
-        emit('factory', { type: 'log', level: 'info', text: describeInput(inputParts(inputs, input)) });
+        const images =
+          !reconnect && agent.usesWorkspaceInputs
+            ? await attachIssueImages(deps, repo, task, base.issue, emit, control.signal)
+            : null;
+        emit('factory', { type: 'log', level: 'info', text: describeInput(inputParts({ ...inputs, images }, input)) });
         const spec = await lockedWorkspaceSpec(deps, runner, run, control.signal);
         const outcome = await executeInWorkspace({
           runner,
           kind: 'agent',
           spec,
-          agentInput: buildAgentInput(run, inputs, secrets, mcp, repository),
+          agentInput: buildAgentInput(run, inputs, secrets, mcp, repository, images),
           invoke: (i, c) => agent.run(i, c),
           check: inputs.check,
           control,

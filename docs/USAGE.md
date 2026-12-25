@@ -35,6 +35,27 @@ The PR body has the result, each round, the open problems, the decisions, and th
 - **Normal PR**: read each line of `check.sh` and `prepare.sh`: after the merge they run on the runners, and `prepare` can get the project secrets. Check the decisions, then merge. After the merge, click **Check environment** on the default branch.
 - **Draft PR**: do the open problems first, for example add a tool or a secret in `factory.yaml`. Then correct the files on the branch, or close the PR and start the run again.
 
+## Images of an issue
+
+The agent gets the images of the issue as files in `/work/in/images/`, and the issue text that it gets points to these files.
+
+- The images are those in the issue text and in the comments that the agent gets. A story gets the images of its text and of the epic text.
+- GitHub: the images that you attach to an issue or a comment, and images on `*.githubusercontent.com`. An image on another host stays a link.
+- Jira: the image attachments that the description and the comments show. A video or another file that the text shows gets the mark "not found".
+- Only PNG, JPEG, GIF, and WebP. Videos, images in PR review comments and spec comments, and images in the dashboard are not included.
+
+An image that is not available does not stop the task. The agent reads `[Image not available: <alt text>: <reason>]` in place of the image, and the run log has a warning with the position of the image. The reasons are: not found, download failed, time limit, host not permitted after a redirect, type not permitted, image too large, total size limit, too many images. The input line of the run log shows the number, for example `issue text, 2 images (1 not available)`. See `issueImages` in [Other settings](CONFIGURATION.md#other-settings-in-factoryyaml) for the limits.
+
+The agent opens an image with its own file tool. These results come from the documents and the reports of the agents. They are **not tested with the factory**:
+
+| Agent | Image files |
+|---|---|
+| Claude Code | Its file read tool opens images. |
+| Copilot CLI | Its `view` tool opens PNG images (reported for version 1.0.105). |
+| OpenCode | Its `read` tool has open bug reports: it can refuse an image file, also with a model that reads images. |
+
+If an agent or its model cannot read images, the task continues with the text only.
+
 ## Review a spec
 
 - The spec has a tab for each version and two views: **Document** (the rendered spec with its diagrams) and **Changes** (the line changes from the previous version). Outside the review, the task page shows only the first lines of the spec and a button that shows the full spec.

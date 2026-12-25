@@ -2,7 +2,7 @@ import type { IssueSnapshot } from '../domain/issue';
 import type { TriggeredIssue } from '../domain/task';
 import type { Probe } from '../net/probe';
 import type { RepoSettings } from '../config/repo-settings';
-import type { Tracker, TrackerStatus } from './tracker';
+import type { ImageLink, ImageRef, Tracker, TrackerStatus } from './tracker';
 
 export class RepoTracker implements Tracker {
   constructor(
@@ -32,6 +32,10 @@ export class RepoTracker implements Tracker {
 
   issueSnapshot(r: RepoSettings, key: string): Promise<IssueSnapshot> {
     return this.of(r).issueSnapshot(r, key);
+  }
+
+  imageLinks(r: RepoSettings, key: string, images: ImageRef[], signal: AbortSignal): Promise<Map<string, ImageLink>> {
+    return this.of(r).imageLinks(r, key, images, signal);
   }
 
   setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void> {

@@ -62,6 +62,7 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
   };
   files[checkoutFile('in/repo', repo)] = repo.bundle;
   if (!input.onboarding) files['in/issue.md'] = enc.encode(issueMarkdown(input.issue));
+  for (const image of input.issueImages ?? []) files[`in/images/${image.name}`] = image.content;
   if (input.onboarding?.proposal)
     files['in/proposal.json'] = enc.encode(JSON.stringify(input.onboarding.proposal, null, 2));
   if (input.onboarding?.feedback)
@@ -107,10 +108,11 @@ const SCRIPT_INPUTS = new Set([
 ]);
 
 export function agentInputs(files: FileBundle): string[] {
-  return Object.keys(files)
+  const names = Object.keys(files)
     .filter((p) => p.startsWith('in/') && !p.startsWith('in/with/'))
-    .map((p) => p.slice('in/'.length))
+    .map((p) => p.slice('in/'.length).replace(/^images\/.*/, 'images/'))
     .filter((name) => !SCRIPT_INPUTS.has(name));
+  return [...new Set(names)];
 }
 
 export function environmentInputBundle(

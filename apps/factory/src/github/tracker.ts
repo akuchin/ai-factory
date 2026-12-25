@@ -3,8 +3,10 @@ import { branchValuesFromLabels } from '../domain/branches';
 import { githubIssueRef, type TriggeredIssue } from '../domain/task';
 import { staleStatusLabels, statusLabelColor } from '../domain/status-labels';
 import { httpStatus } from '../util';
-import type { Tracker, TrackerStatus } from '../tracker/tracker';
+import type { ImageLink, ImageRef, Tracker, TrackerStatus } from '../tracker/tracker';
 import { type GitHubAccess, trustedAuthor } from './github';
+import { findHtmlImages } from '../images/issue-images';
+import { isGitHubImageSource } from '../net/image-download';
 import type { RepoSettings } from '../config/repo-settings';
 
 export function lastLabeledAt(
@@ -19,6 +21,17 @@ export function lastLabeledAt(
     if (at <= notAfter && (!last || at > last)) last = at;
   }
   return last;
+}
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function signedLinks(html: string[]): Map<string, string> {
+  const links = new Map<string, string>();
+  for (const { source } of html.flatMap((h) => findHtmlImages(h))) {
+    const uuid = UUID.exec(source.split('?')[0] ?? '')?.[0];
+    if (uuid && isGitHubImageSource(source)) links.set(uuid.toLowerCase(), source);
+  }
+  return links;
 }
 
 export class GitHubTracker implements Tracker {
@@ -89,6 +102,29 @@ export class GitHubTracker implements Tracker {
       hiddenComments: comments.length - trusted.length,
       readAt: new Date().toISOString(),
     };
+  }
+
+  async imageLinks(
+    r: RepoSettings,
+    key: string,
+    images: ImageRef[],
+    signal: AbortSignal,
+  ): Promise<Map<string, ImageLink>> {
+    const sources = images.map((i) => i.source).filter(isGitHubImageSource);
+    if (!sources.length) return new Map();
+    const gh = this.access.client(r);
+    const where = { ...this.access.split(r.repo), issue_number: Number(key) };
+    const full = { mediaType: { format: 'full' }, request: { signal } };
+    const { data: issue } = await gh.issues.get({ ...where, ...full });
+    const comments = await gh.paginate(gh.issues.listComments, { ...where, ...full, per_page: 100 });
+    const trusted = comments.filter((c) => trustedAuthor(r.authors, c.author_association, c.user?.type));
+    const signed = signedLinks([issue, ...trusted].map((x) => x.body_html ?? ''));
+    return new Map(
+      sources.map((source) => {
+        const uuid = source.startsWith('https://github.com/') ? UUID.exec(source)?.[0].toLowerCase() : undefined;
+        return [source, { url: (uuid && signed.get(uuid)) || source }];
+      }),
+    );
   }
 
   async setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void> {

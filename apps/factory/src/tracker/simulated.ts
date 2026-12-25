@@ -2,7 +2,7 @@ import type { IssueSnapshot } from '../domain/issue';
 import type { TriggeredIssue } from '../domain/task';
 import type { Probe } from '../net/probe';
 import type { RepoSettings } from '../config/repo-settings';
-import type { Tracker, TrackerStatus } from './tracker';
+import type { ImageLink, Tracker, TrackerStatus } from './tracker';
 
 export class SimulatedTracker implements Tracker {
   constructor(
@@ -24,6 +24,10 @@ export class SimulatedTracker implements Tracker {
 
   async triggeredAt(): Promise<Date | null> {
     return null;
+  }
+
+  async imageLinks(): Promise<Map<string, ImageLink>> {
+    return new Map();
   }
 
   async issueSnapshot(r: RepoSettings, key: string): Promise<IssueSnapshot> {

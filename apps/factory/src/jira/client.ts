@@ -76,18 +76,53 @@ export class JiraClient {
     return value;
   }
 
-  private async request<T>(site: JiraSite, method: string, path: string, body?: unknown): Promise<T> {
+  private authorization(site: JiraSite): string {
+    const credentials = `${this.envValue(site.emailEnv)}:${this.envValue(site.tokenEnv)}`;
+    return `Basic ${Buffer.from(credentials).toString('base64')}`;
+  }
+
+  async attachments(
+    site: JiraSite,
+    key: string,
+    signal: AbortSignal,
+  ): Promise<{ id: string; filename: string; mimeType?: string }[]> {
+    const issue = await this.request<{
+      fields: { attachment?: { id: string; filename: string; mimeType?: string }[] };
+    }>(site, 'GET', `/rest/api/3/issue/${encodeURIComponent(key)}?fields=attachment`, undefined, signal);
+    return issue.fields.attachment ?? [];
+  }
+
+  async attachmentLocation(site: JiraSite, id: string, signal: AbortSignal): Promise<URL | null> {
+    const url = `${site.url.replace(/\/+$/, '')}/rest/api/3/attachment/content/${encodeURIComponent(id)}`;
+    const res = await this.fetchFn(url, {
+      method: 'GET',
+      headers: { Authorization: this.authorization(site) },
+      redirect: 'manual',
+      signal,
+    });
+    await res.body?.cancel();
+    const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+    return location && URL.canParse(location) ? new URL(location) : null;
+  }
+
+  private async request<T>(
+    site: JiraSite,
+    method: string,
+    path: string,
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const isRead = method === 'GET' || (method === 'POST' && path === '/rest/api/3/search/jql');
     if (!isRead && !this.write) throw new Error(`Jira write is off: ${method} ${path}`);
-    const credentials = `${this.envValue(site.emailEnv)}:${this.envValue(site.tokenEnv)}`;
     const res = await this.fetchFn(`${site.url.replace(/\/+$/, '')}${path}`, {
       method,
       headers: {
-        Authorization: `Basic ${Buffer.from(credentials).toString('base64')}`,
+        Authorization: this.authorization(site),
         Accept: 'application/json',
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(signal ? { signal } : {}),
     });
     const text = await res.text();
     if (!res.ok)

@@ -73,6 +73,7 @@ export interface AgentInput {
   attempt: number;
   previousOutcomes: RunState[];
   issue: IssueSnapshot;
+  issueImages?: { name: string; content: Uint8Array }[];
   checkpoint: Uint8Array | null;
   findings: Finding[];
   spec: string | null;
