@@ -96,7 +96,7 @@ async function runWorkflow(
     prEnded?: 'merged' | 'closed';
     override?: 'spec' | 'code';
     translateThrows?: boolean;
-    sync?: (call: number, checkedTips: Record<string, string>) => SyncTaskResult;
+    sync?: (call: number, checkedTips: Record<string, string>) => SyncTaskResult | Promise<SyncTaskResult>;
     story?: boolean;
     conflictMark?: boolean;
     ciContext?: boolean;
@@ -608,6 +608,7 @@ describe('taskWorkflow', () => {
         },
       });
       expect(r.baselineStates).not.toContain('failed');
+      expect(r.events.filter((e) => e === 'early')).toHaveLength(1);
       expect(r.baselineCalls).toEqual([false]);
       expect(r.counts.code).toBe(1);
     });
@@ -720,6 +721,55 @@ describe('taskWorkflow', () => {
       expect(r.states.filter((s) => s === 'failed')).toHaveLength(1);
     });
 
+    const upToDate: SyncTaskResult = { result: 'up_to_date', note: 'no news', check: null, repos: [], tips: {} };
+
+    it('starts a sync of the task branch again one time with no person', async () => {
+      const r = await runWorkflow({}, ({ waitState }) => waitState('pr_ready'), {
+        sync: (n) => (n === 1 ? limit() : upToDate),
+      });
+      expect(r.syncs).toHaveLength(2);
+      expect(r.syncStates).not.toContain('failed');
+    });
+
+    it('starts the baseline check of the gate again one time with no person', async () => {
+      let runs = 0;
+      const r = await runWorkflow({}, ({ waitState }) => waitState('pr_ready'), {
+        pipeline: { baselineCheck: true },
+        gateRun: async () => (++runs === 1 ? limit() : {}),
+      });
+      expect(r.baselineCalls).toEqual([false, false]);
+      expect(r.baselineStates).not.toContain('failed');
+    });
+
+    it.each(['stop', 'cancel'] as const)('"%s" during the first sync prevents the second call', async (signalName) => {
+      const started = gate();
+      const finish = gate();
+      let atEnd = 0;
+      const r = await runWorkflow(
+        {},
+        async ({ signal, delivered, waitState, syncCount }) => {
+          await started.opened;
+          await signal(signalName);
+          await delivered();
+          finish.open();
+          await waitState(signalName === 'stop' ? 'failed' : 'cancelled');
+          atEnd = syncCount();
+          if (signalName === 'stop') await signal('cancel');
+        },
+        {
+          sync: async (n) => {
+            if (n > 1) return upToDate;
+            started.open();
+            await finish.opened;
+            return limit();
+          },
+        },
+      );
+      expect(atEnd).toBe(1);
+      expect(r.syncs).toHaveLength(1);
+      expect(r.result.cancelled).toBe(true);
+    });
+
     it('starts only the step with the limit again in parallel steps', async () => {
       const r = await runWorkflow({ review: (_i, n) => (n === 1 ? limit() : ok('review')) });
       expect(r.counts.review).toBe(2);
@@ -760,15 +810,18 @@ describe('taskWorkflow', () => {
       expect(r.syncs.map((x) => x.checkedTips)).toEqual([tips, next]);
     });
 
-    it('a failed read keeps the task running and gives the error to the next code run', async () => {
+    it('a failed read keeps the task running and gives the error to only the next code run', async () => {
       const error = 'The new round cannot read the check and prepare scripts, so it uses the earlier scripts: no';
-      const r = await runWorkflow({ code: codeFails }, undefined, {
+      const failsTwice = (i: AnyStepInput, n: number) => codeFails(i, n === 2 ? 1 : n);
+      const r = await runWorkflow({ code: failsTwice }, undefined, {
         roundRefresh: (n) => (n === 2 ? { ok: false, error } : { ok: true, changed: false }),
       });
       expect(r.states).not.toContain('failed');
       const codes = r.calls.filter((c) => c.step.name === 'code') as { scriptsNote?: string }[];
       expect(codes[0]?.scriptsNote).toBeUndefined();
       expect(codes[1]?.scriptsNote).toBe(error);
+      expect(codes).toHaveLength(3);
+      expect(codes[2]?.scriptsNote).toBeUndefined();
     });
 
     it('a throwing read gives the message of the cause to the next code run', async () => {

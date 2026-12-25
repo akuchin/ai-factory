@@ -28,7 +28,6 @@ import {
   syncEpicActivity,
   TaskCancelled,
   waitFor,
-  withSetupRetry,
 } from './runtime';
 import { specStage } from './spec-stage';
 import type { TaskWorkflowInput, TaskWorkflowResult } from './task-types';
@@ -174,18 +173,17 @@ const SYNC_PROBLEMS = ['conflict', 'check_failed'];
 async function runEpicSync(st: EpicState): Promise<EpicSyncResult> {
   const { w, taskId, pipeline } = st;
   return guarded(w, 'sync', () =>
-    withSetupRetry(w, () =>
-      syncEpicActivity(
-        pipeline.prepare,
-        pipeline.check,
-      )({
-        taskId,
-        step: pipeline.code,
-        check: pipeline.check,
-        round: w.rt.round,
-        prRound: w.rt.prRound,
-      }),
-    ),
+    syncEpicActivity(
+      w,
+      pipeline.prepare,
+      pipeline.check,
+    )({
+      taskId,
+      step: pipeline.code,
+      check: pipeline.check,
+      round: w.rt.round,
+      prRound: w.rt.prRound,
+    }),
   );
 }
 

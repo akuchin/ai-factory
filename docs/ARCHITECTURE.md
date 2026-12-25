@@ -551,7 +551,7 @@ Error handling:
 
 - An agent failure is a result, not an error. The workflow shows `failed` and waits for **Retry**.
 - Temporal retries the activity only after an infrastructure error, for example a lost heartbeat.
-- A setup of a workspace that does not end in the limit of the runner ends the run as `failed` with the error type `SetupLimit`. Temporal does not retry it. The workflow starts the activity one more time (`withSetupRetry`). A second limit puts the task in `failed`. A removal of containers after this limit or after a failed start has a limit of 60 s.
+- A setup of a workspace that does not end in the limit of the runner ends the run as `failed` with the error type `SetupLimit`. Temporal does not retry it. The workflow starts the activity of an agent step, a sync of a task branch, a sync of an epic branch, or the baseline check of the gate one more time. The early baseline check does not start again, and a task with no early check does not start its baseline check again. A second limit puts the task in `failed`. A removal of containers after this limit or after a failed start has a limit of 60 s.
 - The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check.
 - The git activities (`openPullRequest`, `startEpic`, `mergeStoryBranch`, `openEpicPr`, `commitSpec`) and the sync activities send a heartbeat the same way (`withHeartbeat`). The workflow runs the git activities with a limit of 15 minutes, so a slow push ends in one attempt, and a lost worker shows after 15 seconds.
 
@@ -791,7 +791,7 @@ The reconnect of a step:
 
 ## Replay test of the workflows
 
-A change of the code in `apps/factory/src/temporal/workflow/` (the entry is `temporal/workflows.ts`) can break a task that already runs. Temporal saves each step of a task in a history. After a deploy, the worker replays the history on the new code. If the new code gives other steps, the task stops with a nondeterminism error.
+A change of the code in `apps/factory/src/temporal/workflow/` (the entry is `temporal/workflows.ts`) can break a task that already runs. The task workflow has these modules: `task.ts` selects the step, `code-loop.ts`, `publication.ts`, and `pr-rounds.ts` do the steps, and `sync-branch.ts` syncs the task branch. Temporal saves each step of a task in a history. After a deploy, the worker replays the history on the new code. If the new code gives other steps, the task stops with a nondeterminism error.
 
 The replay test finds this before the merge:
 

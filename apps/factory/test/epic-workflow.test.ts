@@ -17,6 +17,7 @@ import {
   resolveConflictSignal,
   retrySignal,
 } from '../src/temporal/signals';
+import { SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { epicWorkflow, taskWorkflow } from '../src/temporal/workflows';
 import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
 
@@ -55,6 +56,7 @@ interface Opts {
   movedMerges?: Record<string, number>;
   storySyncConflicts?: number;
   syncCheckFailCalls?: number[];
+  syncSetupLimitCalls?: number[];
   actErrors?: Partial<Record<'skipStory' | 'cleanupEpic' | 'makeEpic', number>>;
   planQuestions?: number | null;
   noApproval?: boolean;
@@ -192,6 +194,9 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       },
       async syncEpic() {
         syncs.push(Date.now());
+        if (opts.syncSetupLimitCalls?.includes(syncs.length)) {
+          throw ApplicationFailure.nonRetryable('The setup of the workspace did not end.', SETUP_LIMIT_FAILURE);
+        }
         if (opts.syncConflictCalls?.includes(syncs.length) || syncConflicts > 0) {
           if (syncConflicts > 0) syncConflicts--;
           return {
@@ -459,6 +464,31 @@ describe('epic workflow', () => {
     expect(codes[1]?.mergeBase).toBe(true);
     expect(r.storySyncs).toHaveLength(2);
     expect(r.order).toEqual([]);
+  }, 60_000);
+
+  it('counts the sync conflicts and the merge conflicts of a story in one number', async () => {
+    const plan = { stories: [story('a')] };
+    const epic = { ...DEFAULT_EPIC, maxConflictRounds: 1 };
+    const opts = { plan, storySyncConflicts: 1, mergeConflicts: { a: 1 }, pipeline: { epic } };
+    const r = await runEpic(opts, async (h) => {
+      await h.waitStory('a', 'failed');
+      await h.cancelStory('a');
+      await h.waitEpic('epic_blocked');
+      await h.cancel();
+    });
+    const failed = r.states.filter((s) => s.taskId === r.ids.get('a') && s.state === 'failed');
+    expect(failed.map((s) => s.step)).toEqual(['merge']);
+    expect(r.order).toEqual([]);
+  }, 60_000);
+
+  it('starts an epic sync again one time after a setup limit', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan, syncSetupLimitCalls: [1] }, async (h) => {
+      await h.waitEpic('pr_ready');
+      await h.merged();
+    });
+    expect(r.syncs).toHaveLength(2);
+    expect(r.epicErrors).toEqual([]);
   }, 60_000);
 
   it('E3c: a moved epic branch makes the story sync again with no conflict round', async () => {
