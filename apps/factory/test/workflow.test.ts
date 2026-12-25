@@ -23,6 +23,7 @@ import {
   retrySignal,
   stopSignal,
 } from '../src/temporal/signals';
+import { SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { taskWorkflow } from '../src/temporal/workflows';
 import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
 
@@ -67,7 +68,7 @@ interface Driver {
   accepts: () => number;
   syncCount: () => number;
   delivered: () => Promise<void>;
-  idle: () => Promise<void>;
+  idle: (openActivities?: number) => Promise<void>;
 }
 
 function gate() {
@@ -102,6 +103,8 @@ async function runWorkflow(
     noChecks?: boolean;
     onFailed?: (error: string) => void;
     baseline?: (call: number, force: boolean) => Partial<BaselineCheckResult>;
+    early?: () => Promise<Partial<BaselineCheckResult>>;
+    gateRun?: () => Promise<Partial<BaselineCheckResult>>;
   } = {},
 ) {
   const states: { state: TaskState; step: string | null; round: number; atMs: number }[] = [];
@@ -274,9 +277,12 @@ async function runWorkflow(
           }
         );
       },
-      async runBaselineCheck(i: { force: boolean }): Promise<BaselineCheckResult> {
-        baselineCalls.push(i.force);
-        events.push('baseline');
+      async runBaselineCheck(i: { force: boolean; early?: boolean }): Promise<BaselineCheckResult> {
+        if (!i.early) baselineCalls.push(i.force);
+        events.push(i.early ? 'early' : 'baseline');
+        const given = i.early
+          ? await opts.early?.()
+          : ((await opts.gateRun?.()) ?? opts.baseline?.(baselineCalls.length, i.force));
         return {
           result: 'passed',
           cached: false,
@@ -286,7 +292,7 @@ async function runWorkflow(
           findings: [],
           logTail: [],
           note: '',
-          ...opts.baseline?.(baselineCalls.length, i.force),
+          ...given,
         };
       },
       async finishConflictRound(i: { repos: unknown[] }) {
@@ -343,7 +349,7 @@ async function runWorkflow(
           signalSent.open();
         },
         delivered: () => signalsHandled(handle),
-        idle: () => workflowIdle(handle),
+        idle: (openActivities) => workflowIdle(handle, openActivities),
         accepts: () => accepts,
         syncCount: () => syncs.length,
         waitState: async (s, n = 1) => {
@@ -399,6 +405,7 @@ async function runWorkflow(
     events,
     refreshes,
     refreshCalls,
+    baselineStates: states.filter((s) => s.step === 'baseline').map((s) => s.state),
     syncStates: states.filter((s) => s.step === 'sync').map((s) => s.state),
   };
 }
@@ -488,6 +495,206 @@ describe('taskWorkflow', () => {
       );
       expect(r.counts.code).toBe(2);
       expect(r.baselineCalls).toEqual([false]);
+    });
+  });
+
+  describe('early baseline check', () => {
+    const on: Partial<Pipeline> = { baselineCheck: true, specApproval: 'manual' };
+    const red: Partial<BaselineCheckResult> = { result: 'failed' };
+
+    function openActivity() {
+      const started = gate();
+      const finish = gate();
+      const run = async (events?: string[]) => {
+        const ctx = Context.current();
+        let done = false;
+        void finish.opened.then(() => (done = true));
+        started.open();
+        while (!done) {
+          ctx.heartbeat();
+          try {
+            await ctx.sleep(20);
+          } catch {
+            events?.push('ended');
+            throw new CancelledFailure('stopped');
+          }
+        }
+        return {};
+      };
+      return { started, finish, run };
+    }
+
+    it('starts during the first spec run, and the code step waits for it with no second check', async () => {
+      const early = openActivity();
+      let beforeEnd: number | undefined;
+      const calls: string[] = [];
+      const r = await runWorkflow(
+        {
+          spec: async () => {
+            await early.started.opened;
+            return ok('spec');
+          },
+          code: () => {
+            calls.push('code');
+            return ok('code');
+          },
+        },
+        async ({ signal, waitState, idle }) => {
+          await waitState('spec_review');
+          await signal({ approve: 1 });
+          await waitState('coding');
+          await idle(1);
+          beforeEnd = calls.length;
+          early.finish.open();
+        },
+        { pipeline: on, early: () => early.run() },
+      );
+      expect(beforeEnd).toBe(0);
+      expect(r.events.filter((e) => e === 'early' || e === 'baseline')).toEqual(['early', 'baseline']);
+      expect(r.baselineCalls).toEqual([false]);
+      expect(r.counts.code).toBe(1);
+    });
+
+    it('does not stop the spec after a failed result; the gate stops the task, and "Retry" uses force', async () => {
+      const r = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await waitState('spec_review');
+          await signal({ approve: 1 });
+          await waitState('failed');
+          await signal('retry');
+        },
+        { pipeline: on, early: async () => red, baseline: (n) => (n === 1 ? red : {}) },
+      );
+      expect(r.baselineStates).toContain('failed');
+      expect(r.baselineCalls).toEqual([false, true]);
+      expect(r.counts.code).toBe(1);
+    });
+
+    it('runs the check at the gate after an error of the early check', async () => {
+      const r = await runWorkflow({}, undefined, {
+        pipeline: { baselineCheck: true },
+        early: async () => {
+          throw ApplicationFailure.nonRetryable('No connection', SETUP_LIMIT_FAILURE);
+        },
+      });
+      expect(r.baselineStates).not.toContain('failed');
+      expect(r.baselineCalls).toEqual([false]);
+      expect(r.counts.code).toBe(1);
+    });
+
+    it.each(['the spec', 'the wait of the gate'])('"Cancel" during %s ends the early check first', async (when) => {
+      const early = openActivity();
+      const ended: string[] = [];
+      const spec = gate();
+      const r = await runWorkflow(
+        {
+          spec: async () => {
+            await early.started.opened;
+            return ok('spec');
+          },
+        },
+        async ({ signal, waitState }) => {
+          await early.started.opened;
+          if (when === 'the spec') await waitState('spec_review');
+          else {
+            await waitState('spec_review');
+            await signal({ approve: 1 });
+            await waitState('coding');
+          }
+          spec.open();
+          await signal('cancel');
+        },
+        { pipeline: on, early: () => early.run(ended) },
+      );
+      expect(ended).toEqual(['ended']);
+      expect(r.result.cancelled).toBe(true);
+      expect(r.counts.code).toBeUndefined();
+    });
+
+    it('"Stop" at the gate stops the early check, and "Retry" runs the gate', async () => {
+      const early = openActivity();
+      const ended: string[] = [];
+      const r = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await waitState('spec_review');
+          await signal({ approve: 1 });
+          await waitState('coding');
+          await signal('stop');
+          await waitState('stopped');
+          await signal('retry');
+        },
+        { pipeline: on, early: () => early.run(ended) },
+      );
+      expect(ended).toEqual(['ended']);
+      expect(r.baselineStates).toContain('stopped');
+      expect(r.events.filter((e) => e === 'early')).toHaveLength(1);
+      expect(r.baselineCalls).toEqual([false]);
+      expect(r.counts.code).toBe(1);
+    });
+
+    it.each(['stop', 'cancel'] as const)('"%s" ends the check that the gate runs', async (signalName) => {
+      const check = openActivity();
+      const ended: string[] = [];
+      let calls = 0;
+      const r = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await check.started.opened;
+          await signal(signalName);
+          if (signalName === 'stop') {
+            await waitState('stopped');
+            await signal('retry');
+          }
+        },
+        {
+          pipeline: { baselineCheck: true },
+          early: async () => {
+            throw ApplicationFailure.nonRetryable('No connection');
+          },
+          baseline: () => ({}),
+          gateRun: () => (++calls === 1 ? check.run(ended) : Promise.resolve({})),
+        },
+      );
+      expect(ended).toEqual(['ended']);
+      expect(r.counts.code).toBe(signalName === 'stop' ? 1 : undefined);
+    });
+  });
+
+  describe('setup limit of a workspace', () => {
+    const limit = () => {
+      throw ApplicationFailure.nonRetryable('The setup of the workspace did not end. Phase: x.', SETUP_LIMIT_FAILURE);
+    };
+
+    it('starts the step again one time with no person', async () => {
+      const r = await runWorkflow({ code: (_i, n) => (n === 1 ? limit() : ok('code')) });
+      expect(r.counts.code).toBe(2);
+      expect(r.states).not.toContain('failed');
+    });
+
+    it('fails after the second limit, and "Retry" gives two new runs', async () => {
+      let error = '';
+      let runs = 0;
+      const r = await runWorkflow(
+        { code: (_i, n) => (n <= 3 ? limit() : ok('code')) },
+        async ({ signal, waitState }) => {
+          await waitState('failed');
+          runs = 1;
+          await signal('retry');
+        },
+        { onFailed: (e) => (error = e) },
+      );
+      expect(runs).toBe(1);
+      expect(error).toContain('Phase: x.');
+      expect(r.counts.code).toBe(4);
+      expect(r.states.filter((s) => s === 'failed')).toHaveLength(1);
+    });
+
+    it('starts only the step with the limit again in parallel steps', async () => {
+      const r = await runWorkflow({ review: (_i, n) => (n === 1 ? limit() : ok('review')) });
+      expect(r.counts.review).toBe(2);
+      expect(r.counts.qa).toBe(1);
     });
   });
 

@@ -34,6 +34,8 @@ import { leadSettings, storedCheck } from '../task-repo';
 import type { SpecMode, StepInput } from './step-types';
 import { isCodeInput, isPlanInput, isSpecInput } from './step-roles';
 
+const NO_PREPARE_ROLES: ReadonlySet<PipelineStep['role']> = new Set(['plan', 'triage']);
+
 export const specModeOf = (input: StepInput): SpecMode | undefined => (isSpecInput(input) ? input.specMode : undefined);
 
 const instructionOf = (input: StepInput): string | null =>
@@ -257,7 +259,7 @@ export async function collectInputs(
       : null;
   const stored = (await store.getTaskExtra(taskId)).pipeline;
   const check = step.role === 'code' ? storedCheck(stored, (isCodeInput(input) ? input.check : null) ?? null) : null;
-  const prepare = step.role === 'triage' ? null : (stored?.prepare ?? null);
+  const prepare = NO_PREPARE_ROLES.has(step.role) ? null : (stored?.prepare ?? null);
   const prRound = input.prRound ?? 0;
   const wantsReview =
     (isCodeInput(input) && input.prReview) ||

@@ -1,3 +1,5 @@
+import { BASELINE_STEP } from '@ai-factory/shared';
+import type { SetupProgress } from '../runner/types';
 import {
   type Emit,
   type EnvironmentCheckReport,
@@ -30,7 +32,7 @@ export interface OnboardingInput {
 }
 
 export const SYNC_STEP = 'sync';
-export const BASELINE_STEP = 'baseline';
+export { BASELINE_STEP };
 
 export interface ShallowInfo {
   root: string;
@@ -99,6 +101,7 @@ export interface AgentContext {
   emit: Emit;
   signal: AbortSignal;
   reconnect?: boolean;
+  onSetup?: SetupProgress;
 }
 
 export interface AgentResult {

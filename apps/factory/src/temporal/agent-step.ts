@@ -52,6 +52,7 @@ async function runInSlot(
       run,
       control,
       async (runner, lease) => {
+        if (!reconnect) control.startSetup(runner.name, runner.setupSeconds);
         if (reconnect) {
           deps.pool.unhold(base.runId);
           emit('factory', { type: 'log', level: 'info', text: `Connected again to the run on ${runner.name}.` });

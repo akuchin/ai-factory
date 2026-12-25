@@ -10,7 +10,7 @@ import {
   SYNC_STEP,
 } from '../agent/types';
 import type { Store } from '../db/store';
-import type { Runner, Workspace, WorkspaceSpec } from '../runner/types';
+import { type Runner, removeLimit, type Workspace, type WorkspaceSpec } from '../runner/types';
 import { noRunnersText, runnerMatches } from '../runner/labels';
 import type { Lease } from '../runner/pool';
 import { errorMessage, log } from '../util';
@@ -125,13 +125,15 @@ export async function executeInWorkspace(o: {
   let checkResult: CheckResult | null = null;
   let checkRun: CheckRun | undefined;
   try {
-    const workspace = o.reconnect ?? (await runner.start(o.spec, emit, signal));
+    const workspace = o.reconnect ?? (await runner.start(o.spec, emit, signal, control.setupPhase));
+    if (!agentInput.repository) control.endSetup();
     try {
       result = await invoke(agentInput, {
         runner,
         workspace,
         emit,
         signal,
+        onSetup: control.setupPhase,
         ...(o.reconnect ? { reconnect: true } : {}),
       });
       if (check && result.outcome === 'succeeded' && !signal.aborted) {
@@ -157,8 +159,18 @@ export async function executeInWorkspace(o: {
       if (o.keepOnShutdown && control.reason() === 'shutdown') {
         emit('runner', { type: 'log', level: 'info', text: `Kept workspace ${workspace.id} for the reconnect.` });
       } else {
-        await runner.remove(workspace).catch((err) => log('runner', `remove failed: ${errorMessage(err)}`));
-        emit('runner', { type: 'log', level: 'info', text: `Removed workspace ${workspace.id}.` });
+        const limit = control.reason() === 'setup_limit' ? removeLimit() : undefined;
+        try {
+          await runner.remove(workspace, limit);
+          emit('runner', { type: 'log', level: 'info', text: `Removed workspace ${workspace.id}.` });
+        } catch (err) {
+          log('runner', `remove failed: ${errorMessage(err)}`);
+          emit('runner', {
+            type: 'log',
+            level: 'warn',
+            text: `Cannot remove workspace ${workspace.id}: ${errorMessage(err)}`,
+          });
+        }
       }
     }
   } catch (error) {

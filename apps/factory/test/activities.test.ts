@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActivityCancellationDetails, ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { type Emit, LEGACY_PIPELINE, ZERO_USAGE } from '@ai-factory/shared';
+import { ClaudeCodeAgent } from '../src/agent/claude-code';
+import { PromptService } from '../src/prompts/service';
 import { SimulatedRunner } from '../src/runner/simulated';
+import type { Runner } from '../src/runner/types';
+import { SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { HEARTBEAT_INTERVAL_MS } from '../src/temporal/heartbeat';
+import { defaultPipeline } from './helpers/defaults';
 import { activityEnv, GitEditAgent, ScriptedAgent } from './helpers/activities-env';
 
 type Env = Awaited<ReturnType<typeof activityEnv>>;
@@ -176,7 +181,7 @@ describe('runAgentStep', () => {
         throw new Error('runner down');
       }
     }
-    const t = await open({ runner: new DownRunner('down', 'local', 1) });
+    const t = await open({ runner: new DownRunner('down', 'local', 1, 600) });
     await expect(t.run(t.stepInput('code'))).rejects.toThrow('runner down');
     expect(t.runs[0]!.state).toBe('failed');
   });
@@ -253,5 +258,126 @@ describe('runAgentStep', () => {
     const r = await t.run(t.stepInput('spec', {}, { specMode: 'new' }));
     expect(r.openQuestions).toBe(0);
     expect(t.specs[0]!.questions).toEqual([]);
+  });
+});
+
+describe('the prepare script of a run', () => {
+  it.each([
+    { role: 'plan', gets: false },
+    { role: 'triage', gets: false },
+    { role: 'spec', gets: true },
+    { role: 'code', gets: true },
+    { role: 'review', gets: true },
+    { role: 'qa', gets: true },
+  ] as const)('gives it to the role $role: $gets', async ({ role, gets }) => {
+    const prepare = { script: 'npm ci', source: 'command', maxSeconds: 60 };
+    const seen: unknown[] = [];
+    const agent = Object.defineProperty(
+      new ScriptedAgent((input) => {
+        seen.push(input.prepare);
+        return { outcome: 'failed' };
+      }),
+      'usesWorkspaceInputs',
+      { value: true },
+    );
+    const pipeline = defaultPipeline('scripted');
+    const t = await open({ agents: { scripted: agent }, pipeline: { ...pipeline, prepare } });
+    await t.run(
+      t.stepInput('code', { ...pipeline[role === 'qa' || role === 'review' ? 'code' : role], name: role, role }),
+    );
+    expect(seen).toEqual([gets ? prepare : null]);
+  });
+});
+
+describe('the setup limit of an agent run', () => {
+  afterEach(() => vi.useRealTimers());
+
+  class StuckRunner extends SimulatedRunner {
+    override async start(...[, , signal, onSetup]: Parameters<Runner['start']>): Promise<never> {
+      onSetup?.('tools_install');
+      await sleepUntilAbort(signal!);
+      throw new Error('aborted');
+    }
+  }
+
+  it('fails a run whose workspace does not start, with the runner and the phase', async () => {
+    const t = await open({ runner: new StuckRunner('stuck', 'local', 1, 0.05) });
+    const error =
+      'The setup of the workspace on runner stuck did not end in 0.05 seconds. Phase: the installation of the tools.';
+    await expect(t.run(t.stepInput('code'))).rejects.toMatchObject({
+      type: SETUP_LIMIT_FAILURE,
+      nonRetryable: true,
+      message: error,
+    });
+    expect(t.runs[0]).toMatchObject({ state: 'failed', error });
+  });
+
+  it('does not count the wait for a runner slot', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const limitSeconds = 60;
+    const t = await open({
+      agents: scripted(() => ({})),
+      runner: new SimulatedRunner('one', 'local', 1, limitSeconds),
+      pipeline: defaultPipeline('scripted'),
+    });
+    const other = await t.pool.acquire(new AbortController().signal, () => undefined);
+    const run = t.run(t.stepInput('code', { agent: 'scripted' }));
+    const settled = vi.fn();
+    void run.then(settled, settled);
+    await vi.waitFor(() => expect(t.runs).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(limitSeconds * 2000);
+    expect(settled).not.toHaveBeenCalled();
+    expect(t.runs[0]!.state).toBe('running');
+    await other.release();
+    await vi.waitFor(() => expect(settled).toHaveBeenCalled(), { timeout: 10_000 });
+    await expect(run).resolves.toMatchObject({ outcome: 'succeeded' });
+  });
+
+  it('does not count the prepare script', async () => {
+    const limitSeconds = 60;
+    let preparing = false;
+    const runner = new SimulatedRunner('slow-prepare', 'local', 1, limitSeconds, (cmd) => {
+      const prepare = cmd.join(' ').includes('prepare-run.sh');
+      preparing ||= prepare;
+      return { stdout: [], exitCode: 0, durationMs: prepare ? limitSeconds * 3000 : 0 };
+    });
+    const agent = new ClaudeCodeAgent(
+      { models: { 'x-strong': 'a', strong: 'a', base: 'a', light: 'a' }, credentialEnv: ['A'], image: 'x' },
+      await PromptService.create(),
+      () => 30,
+      { A: 'a' },
+    );
+    const pipeline = defaultPipeline('claude-code');
+    const t = await open({
+      agents: { 'claude-code': agent },
+      runner: Object.defineProperty(runner, 'type', { value: 'docker' }),
+      pipeline: { ...pipeline, prepare: { script: 'npm ci', source: 'command', maxSeconds: limitSeconds * 10 } },
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const run = t.run(t.stepInput('code', pipeline.code));
+    const settled = run.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    await vi.waitFor(() => expect(preparing).toBe(true), { timeout: 10_000 });
+    await vi.advanceTimersByTimeAsync(limitSeconds * 4000);
+    vi.useRealTimers();
+    expect(await settled).toBeNull();
+  });
+});
+
+describe('the setup limit of a run with no repository', () => {
+  it('ends when the workspace started, so a longer run of the agent succeeds', async () => {
+    const limitSeconds = 0.05;
+    const agent = new ScriptedAgent(async () => {
+      await new Promise((r) => setTimeout(r, limitSeconds * 4000));
+      return {};
+    });
+    const t = await open({
+      agents: { scripted: agent },
+      runner: new SimulatedRunner('short', 'local', 1, limitSeconds),
+      pipeline: defaultPipeline('scripted'),
+    });
+    await expect(t.run(t.stepInput('code', { agent: 'scripted' }))).resolves.toMatchObject({ outcome: 'succeeded' });
   });
 });

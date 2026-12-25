@@ -142,6 +142,32 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
   });
 
+  describe('active run', () => {
+    it('is the baseline run only while the task is in the step baseline', async () => {
+      const t = await newTask();
+      const spec = await start(t.id);
+      const baseline = randomUUID();
+      await db.store.startRun({
+        id: baseline,
+        taskId: t.id,
+        step: 'baseline',
+        role: 'code',
+        round: 0,
+        prRound: 0,
+        attempt: 1,
+        agent: 'simulated',
+        modelTier: 'base',
+        model: null,
+        issueSnapshot: { title: 'x' },
+        logPath: `/tmp/${baseline}.jsonl`,
+      });
+      await set(t.id, 'spec_running', 'spec');
+      expect((await db.store.getTask(t.id))?.activeRunId).toBe(spec);
+      await set(t.id, 'coding', 'baseline');
+      expect((await db.store.getTask(t.id))?.activeRunId).toBe(baseline);
+    });
+  });
+
   describe('Task dates', () => {
     it('T2: getTask gives createdAt and updatedAt as Date', async () => {
       const t = await newTask();

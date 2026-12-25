@@ -100,6 +100,7 @@ export class Notifier {
     ]);
     const attention = taskAttention({
       state: task.state,
+      step: task.step,
       note: task.note,
       error: task.error,
       prUrl: task.prUrl,

@@ -22,7 +22,25 @@ export async function findRunContainer(cli: DockerCli, runId: string): Promise<{
   return row ? { id: row[0], state: row[2] } : null;
 }
 
-export async function removeRun(cli: DockerCli, runId: string): Promise<void> {
+function bounded(cli: DockerCli, signal: AbortSignal | undefined): Pick<DockerCli, 'call' | 'must'> {
+  if (!signal) return cli;
+  const run = async <T>(command: () => Promise<T>): Promise<T> => {
+    try {
+      const result = await command();
+      if (!signal.aborted) return result;
+    } catch (err) {
+      if (!signal.aborted) throw err;
+    }
+    throw new Error('The removal did not end in its time limit.');
+  };
+  return {
+    call: (args, opts) => run(() => cli.call(args, { ...opts, signal })),
+    must: (args, opts) => run(() => cli.must(args, { ...opts, signal })),
+  };
+}
+
+export async function removeRun(docker: DockerCli, runId: string, signal?: AbortSignal): Promise<void> {
+  const cli = bounded(docker, signal);
   const filter = runFilter(runId);
   const out = await cli.must(['ps', '--all', '--filter', filter, '--format', '{{.ID}}\t{{.Networks}}']);
   const rows = stdoutRows(out) as [string, string?][];
@@ -40,7 +58,7 @@ export async function removeRun(cli: DockerCli, runId: string): Promise<void> {
 }
 
 async function removeLabeled(
-  cli: DockerCli,
+  cli: Pick<DockerCli, 'call' | 'must'>,
   kind: 'network' | 'volume',
   filter: string,
   missing: RegExp,

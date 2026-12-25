@@ -2,6 +2,7 @@ import { runProcess } from '../process';
 import { AbortError } from '../util';
 
 const STDERR_LIMIT = 64_000;
+const KILL_GRACE_MS = 5000;
 
 const dec = new TextDecoder();
 
@@ -48,6 +49,7 @@ export class DockerCli {
     return runProcess('docker', args, {
       env,
       stdin: opts.input ?? '',
+      killGraceMs: KILL_GRACE_MS,
       signal: opts.signal,
       timeoutMs: opts.timeout === false ? undefined : this.commandSeconds * 1000,
       onStdout: opts.onStdout,

@@ -19,7 +19,7 @@ const ac = () => new AbortController().signal;
 const LINES = ['cost:1', 'text:a', 'cost:2', 'text:b', 'cost:4', 'text:c'];
 
 const slowRunner = (name = 'sim', slots = 2) =>
-  new SimulatedRunner(name, 'local', slots, () => ({ stdout: LINES, exitCode: 0, durationMs: 600 }));
+  new SimulatedRunner(name, 'local', slots, 600, () => ({ stdout: LINES, exitCode: 0, durationMs: 600 }));
 
 async function start(runner: SimulatedRunner, runId: string): Promise<Workspace> {
   const w = await runner.start({ taskId: 1, runId, image: 'x', env: {} }, () => {});
@@ -73,6 +73,7 @@ describe('DockerRunner detached exec', () => {
       { ...process.env, PATH: `${dir}:${process.env.PATH}` },
       'missing',
       300,
+      600,
     );
     const w = { id: 'abc123', runner: 'd', runId: 'r' };
     await runner.execDetached(w, ['sh', '-c', 'echo hi'], { signal: ac(), env: { KEY: 'v' } });
@@ -221,6 +222,28 @@ describe('reconnect of runAgentStep', () => {
     expect(r.error).toMatch(/time limit/);
     expect(t.runs).toHaveLength(1);
     expect(t.runs[0]!.state).toBe('failed');
+  });
+
+  it('has no setup limit after a reconnect', async () => {
+    const runner = slowRunner();
+    let first: MockActivityEnvironment | null = null;
+    const agent = Object.defineProperty(
+      agentOf((_l, n) => {
+        if (n === 1 && first) shutdown(first);
+      }),
+      'usesRepository',
+      { value: true },
+    );
+    const t = await activityEnv({ runner, agents: { scripted: agent } });
+    current = t;
+    first = new MockActivityEnvironment();
+    const input = t.stepInput('code', { agent: 'scripted' });
+    await detach(first.run(t.activities.runAgentStep, input));
+    first = null;
+    Object.assign(runner, { setupSeconds: 0.05 });
+    const r = await new MockActivityEnvironment().run(t.activities.runAgentStep, input);
+    expect(r.outcome).toBe('succeeded');
+    expect(t.runs).toHaveLength(1);
   });
 
   it('the reconnect takes a slot above the slots of a full runner', async () => {

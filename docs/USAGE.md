@@ -76,7 +76,9 @@ If the code agent finds a blocking problem in the spec, the task waits in **Need
 
 ## The check of the base branch
 
-Before the first code run, the factory runs the check on the base commit with no agent (setting `baselineCheck`, see [Baseline check](PIPELINE.md#baseline-check)). If it fails, the task stops in **Failed** at the step `baseline`, and the agent does not start. The error names the base branch and shows the findings and the last log lines: the cause is the base branch, not the agent. Fix the base branch, then click **Retry**: the factory runs the check again and starts the code run when it passes. **Cancel** ends the task. Other tasks on the same base commit use the stored result and run no check.
+While the agent writes the first spec, the factory runs the check on the base commit with no agent (setting `baselineCheck`, see [Baseline check](PIPELINE.md#baseline-check)). If it fails, the task stops only after the approval of the spec: it goes to **Failed** at the step `baseline`, and the agent does not start. The error names the base branch and shows the findings and the last log lines: the cause is the base branch, not the agent. Fix the base branch, then click **Retry**: the factory runs the check again and starts the code run when it passes. **Cancel** ends the task. Other tasks on the same base commit use the stored result and run no check.
+
+If the setup of a workspace does not end in the limit of the runner (`setupMinutes`), the factory starts the step again one time by itself. After a second limit, the task goes to **Failed**. The error names the runner and the phase of the setup. **Retry** starts the step again.
 
 ## Failed checks in a PR round
 

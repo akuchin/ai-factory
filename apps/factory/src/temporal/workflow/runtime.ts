@@ -1,5 +1,6 @@
 import {
   ActivityCancellationType,
+  ApplicationFailure,
   CancellationScope,
   condition,
   isCancellation,
@@ -10,6 +11,7 @@ import {
 import {
   type ApprovalUser,
   type Finding,
+  MAX_SETUP_MINUTES,
   type Pipeline,
   type PipelineCheck,
   type ResolvedPipeline,
@@ -29,6 +31,7 @@ import {
   stopSignal,
 } from '../signals';
 import { errorText } from '../error-text';
+import { SETUP_LIMIT_FAILURE } from '../failures';
 import { HEARTBEAT_TIMEOUT } from '../heartbeat';
 import type { Activities, SpecMode, StepInput, StepResult } from '../activities';
 import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from '../step-types';
@@ -62,7 +65,8 @@ function agentStep(step: ResolvedStep, check: Pipeline['check']) {
 }
 
 export const syncTimeout = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
-  ((prepare?.maxSeconds ?? 0) + (check?.maxSeconds ?? 0) + 600) * 1000;
+  // why: The workflow cannot read the setup limit of the runner, so it keeps space for the largest one.
+  ((prepare?.maxSeconds ?? 0) + (check?.maxSeconds ?? 0) + MAX_SETUP_MINUTES * 60 + 600) * 1000;
 
 function syncActivities(prepare: Pipeline['prepare'], check: Pipeline['check']) {
   return proxyActivities<Activities>({
@@ -78,6 +82,17 @@ export const syncActivity = (prepare: Pipeline['prepare'], check: Pipeline['chec
 
 export const baselineActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
   syncActivities(prepare, check).runBaselineCheck;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const earlyBaselineActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
+  proxyActivities<Activities>({
+    // why: The activity also waits for the slot of the spec run and for its own slot.
+    startToCloseTimeout: syncTimeout(prepare, check) + DAY_MS,
+    heartbeatTimeout: HEARTBEAT_TIMEOUT,
+    cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+    retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 3 },
+  }).runBaselineCheck;
 
 export const syncEpicActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
   syncActivities(prepare, check).syncEpic;
@@ -113,6 +128,7 @@ export function createRuntime(taskId: number) {
     reviewVersion: null as number | null,
     changesRequested: false,
     running: null as CancellationScope | null,
+    early: null as { scope: CancellationScope; done: Promise<void> } | null,
     current: { state: 'queued', step: null, round: 0 } as { state: TaskState; step: string | null; round: number },
     round: 0,
     prRound: 0,
@@ -127,6 +143,7 @@ export function createRuntime(taskId: number) {
   setHandler(stopSignal, () => {
     rt.stopRequested = true;
     rt.running?.cancel();
+    rt.early?.scope.cancel();
   });
   setHandler(retrySignal, () => {
     rt.retryRequested = true;
@@ -134,6 +151,7 @@ export function createRuntime(taskId: number) {
   setHandler(cancelSignal, () => {
     rt.cancelRequested = true;
     rt.running?.cancel();
+    rt.early?.scope.cancel();
   });
   setHandler(approveSpecSignal, ({ version, user, repos }) => {
     // why: The workflow ignores an approval of another version, for example from a page that was open during a revision.
@@ -233,6 +251,20 @@ export async function failUntilRetry(w: Runtime, stage: string, error: string): 
   await waitRetry(w);
 }
 
+const isSetupLimit = (err: unknown): boolean => {
+  const cause = err instanceof Error ? err.cause : undefined;
+  return cause instanceof ApplicationFailure && cause.type === SETUP_LIMIT_FAILURE;
+};
+
+export async function withSetupRetry<T>(w: Runtime, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (err) {
+    if (w.rt.stopRequested || w.rt.cancelRequested || !isSetupLimit(err)) throw err;
+    return await call();
+  }
+}
+
 type SettledSteps =
   | { kind: 'results'; results: StepResult[] }
   | { kind: 'stopped' }
@@ -248,7 +280,12 @@ async function runSteps(w: Runtime, list: ResolvedStep[], extras: StepExtras): P
   const settled = await scope.run(() =>
     Promise.allSettled(
       list.map((s) =>
-        agentStep(s, extras.check ?? null)(inputFor({ taskId, step: s, round: rt.round, prRound: rt.prRound }, extras)),
+        withSetupRetry(w, () =>
+          agentStep(
+            s,
+            extras.check ?? null,
+          )(inputFor({ taskId, step: s, round: rt.round, prRound: rt.prRound }, extras)),
+        ),
       ),
     ),
   );

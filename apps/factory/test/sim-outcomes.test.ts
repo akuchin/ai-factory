@@ -36,7 +36,7 @@ const stepOf = (role: Role) => {
 };
 
 async function run(role: Role, body: string, opts: Opts = {}): Promise<AgentResult> {
-  const runner = new SimulatedRunner('sim', 'local', 1);
+  const runner = new SimulatedRunner('sim', 'local', 1, 600);
   const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
   return new SimulatedAgent(0).run(
     {
@@ -289,7 +289,7 @@ describe('the task workflow with a sim block', () => {
           if (overridden) return overridden;
           const prev = earlier[input.step.name] ?? [];
           earlier[input.step.name] = prev;
-          const runner = new SimulatedRunner('sim', 'local', 1);
+          const runner = new SimulatedRunner('sim', 'local', 1, 600);
           const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
           const r = await agent.run(
             {

@@ -130,7 +130,7 @@ describe('parseSimScript', () => {
 
 describe('the simulated parts with a script', () => {
   async function run(role: 'plan' | 'spec' | 'code', body: string) {
-    const runner = new SimulatedRunner('sim', 'local', 1);
+    const runner = new SimulatedRunner('sim', 'local', 1, 600);
     const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
     const p = defaultPipeline('simulated');
     return new SimulatedAgent(0.01).run(

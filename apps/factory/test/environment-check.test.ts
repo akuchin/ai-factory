@@ -41,7 +41,7 @@ afterEach(() => {
 
 async function setup(o: Options = {}) {
   const prepareEnvs: Record<string, string>[] = [];
-  const runner = new SimulatedRunner('test-sim', 'local', 2, (cmd, ws) => {
+  const runner = new SimulatedRunner('test-sim', 'local', 2, 600, (cmd, ws) => {
     if (cmd.join(' ').includes('prepare-run.sh')) prepareEnvs.push(ws.env);
     return defaultResponder(cmd, ws);
   });

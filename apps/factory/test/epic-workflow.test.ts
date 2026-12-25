@@ -71,6 +71,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
   const prsOpened: number[] = [];
   const cleanups: number[] = [];
   const madeEpic: number[] = [];
+  const earlyChecks: number[] = [];
   const syncs: number[] = [];
   const epicPrs: number[] = [];
   const fixes: number[] = [];
@@ -134,6 +135,10 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     taskQueue,
     workflowBundle: await workflowBundle(),
     activities: {
+      async runBaselineCheck(i: { taskId: number; early?: boolean }) {
+        if (i.early) earlyChecks.push(i.taskId);
+        return { result: 'passed' };
+      },
       async recordState(s: { taskId: number; state: TaskState; step: string | null; error?: string }) {
         if (s.error) errors.push({ taskId: s.taskId, error: s.error });
         states.push({ taskId: s.taskId, state: s.state, step: s.step });
@@ -359,6 +364,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
     prsOpened,
     cleanups,
     madeEpic,
+    earlyChecks,
     stateSteps: () => epicStates().map((x) => `${x.state}:${x.step}`),
   };
 }
@@ -827,7 +833,7 @@ describe('epic workflow', () => {
       {
         asTask: true,
         plan: { stories: [story('a'), story('b', ['a'])] },
-        pipeline: { epic: { ...DEFAULT_EPIC, autoSplit: true } },
+        pipeline: { baselineCheck: true, epic: { ...DEFAULT_EPIC, autoSplit: true } },
       },
       async (h) => {
         await h.waitEpic('pr_ready');
@@ -835,6 +841,8 @@ describe('epic workflow', () => {
       },
     );
     expect(r.madeEpic).toEqual([EPIC_ID]);
+    expect(r.earlyChecks).toHaveLength(2);
+    expect(r.earlyChecks).not.toContain(EPIC_ID);
     expect(r.calls.filter((c) => c.step.role === 'plan')).toHaveLength(1);
     expect(r.order).toEqual(['a', 'b']);
     expect(r.result).toMatchObject({ merged: true });

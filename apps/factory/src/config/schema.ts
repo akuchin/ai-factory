@@ -1,4 +1,4 @@
-import { isTranslationLang, MODEL_TIERS } from '@ai-factory/shared';
+import { isTranslationLang, MAX_SETUP_MINUTES, MODEL_TIERS } from '@ai-factory/shared';
 import { z } from 'zod';
 import { isReservedTopDir, SecretName } from '../names';
 import { PipelineLayer, PipelineLimits } from '../pipeline/schema';
@@ -507,6 +507,7 @@ export const FileSchema = z.object({
         labels: z.array(z.string().min(1)),
         pull: z.enum(['always', 'missing', 'never']),
         commandSeconds: z.number().int().min(1),
+        setupMinutes: z.number().positive().max(MAX_SETUP_MINUTES),
         power: PowerSchema.optional(),
       }),
     )

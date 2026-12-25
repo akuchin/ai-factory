@@ -56,6 +56,7 @@ export async function runCheckOnly(
     prRound: input.prRound,
     model: null,
     reconnect: null,
+    timeLimitAtSlot: true,
   });
   const { base, control } = open;
   const { runId } = base;
@@ -82,6 +83,8 @@ export async function runCheckOnly(
       const prepare = stored?.prepare ?? null;
       const check = storedCheck(stored, input.check) ?? input.check;
       attempt = await withRunnerSlot(deps, ctx, run, control, async (runner) => {
+        control.startTimeLimit();
+        control.startSetup(runner.name, runner.setupSeconds);
         await store.setRunRunner(runId, runner.name);
         emit('factory', {
           type: 'log',

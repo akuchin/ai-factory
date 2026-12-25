@@ -1,8 +1,15 @@
-import type { AttentionDto, Finding, RunDto, SpecVersionDto, TaskDetailDto } from '@ai-factory/shared';
+import {
+  type AttentionDto,
+  type Finding,
+  isRunOfTask,
+  type RunDto,
+  type SpecVersionDto,
+  type TaskDetailDto,
+} from '@ai-factory/shared';
 
 export type AttentionInput = Pick<
   TaskDetailDto,
-  'state' | 'note' | 'error' | 'prUrl' | 'prRound' | 'runs' | 'specVersions' | 'problems'
+  'state' | 'step' | 'note' | 'error' | 'prUrl' | 'prRound' | 'runs' | 'specVersions' | 'problems'
 >;
 
 const MAX_LINES = 10;
@@ -19,8 +26,8 @@ const lines = (texts: (string | null | undefined)[]): string[] =>
     .filter((t) => t !== '')
     .slice(0, MAX_LINES);
 
-const lastRunError = (runs: RunDto[]): string | null => {
-  const failed = runs.filter((r) => r.error?.trim());
+const lastRunError = ({ runs, step }: AttentionInput): string | null => {
+  const failed = runs.filter((r) => r.error?.trim() && isRunOfTask(r, step));
   const newest = failed.reduce<RunDto | null>((a, r) => (!a || r.startedAt > a.startedAt ? r : a), null);
   return newest?.error ?? null;
 };
@@ -49,9 +56,9 @@ const blockingFindings = (runs: RunDto[]): Finding[] => {
 export function taskAttention(input: AttentionInput): AttentionDto | null {
   switch (input.state) {
     case 'failed':
-      return { reason: 'failed', details: lines([input.error?.trim() ? input.error : lastRunError(input.runs)]) };
+      return { reason: 'failed', details: lines([input.error?.trim() ? input.error : lastRunError(input)]) };
     case 'stopped':
-      return { reason: 'stopped', details: lines([input.note, lastRunError(input.runs)]) };
+      return { reason: 'stopped', details: lines([input.note, lastRunError(input)]) };
     case 'spec_review': {
       const questions = openQuestions(input.specVersions);
       if (questions.length > 0) return { reason: 'spec_questions', details: lines(questions) };

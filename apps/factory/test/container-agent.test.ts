@@ -149,20 +149,24 @@ describe('FindingsFile', () => {
 });
 
 describe('the no-agent mode of a container agent', () => {
-  it('R6: runs the setup and the prepare script, and not the agent process or finish.sh', async () => {
+  it('R6: runs the setup and the prepare script, not the agent process or finish.sh, and reports the setup phases', async () => {
     const prompts = await PromptService.create();
     const agent = new TestClaude(settings, prompts, () => 30, { A: 'a' });
     const commands: string[][] = [];
     const envs: Record<string, string>[] = [];
+    const order: string[] = [];
     const runner = {
       name: 'fake',
       type: 'docker',
       host: 'local',
       slots: 1,
       start: async () => ({ id: 'w', runner: 'fake', runId: 'r' }),
-      copyIn: async () => {},
+      copyIn: async (_ws: unknown, files: Record<string, unknown>) => {
+        order.push(`copy ${Object.keys(files).join(' ')}`);
+      },
       exec: async (_ws: unknown, cmd: string[], opts: { env?: Record<string, string> }) => {
         commands.push(cmd);
+        order.push(cmd.join(' '));
         envs.push(opts.env ?? {});
         return { exitCode: 0 };
       },
@@ -186,12 +190,14 @@ describe('the no-agent mode of a container agent', () => {
     const input = agentInput({
       repository,
       prepare: { script: 'echo ok', source: '.ai-factory/prepare.sh', maxSeconds: 60 },
+      secrets: { env: {}, files: [{ secret: 'key', path: 'conf/key.env', content: new Uint8Array([1]) }] },
     });
     const ctx = {
       runner,
       workspace: { id: 'w', runner: 'fake', runId: 'r' },
       emit: () => {},
       signal: new AbortController().signal,
+      onSetup: (phase: string) => order.push(`phase ${phase}`),
     } as unknown as AgentContext;
     const r = await agent.prepareForCheck(input, ctx);
     expect(r.outcome).toBe('succeeded');
@@ -201,6 +207,17 @@ describe('the no-agent mode of a container agent', () => {
     expect(prepare).toBeGreaterThanOrEqual(0);
     expect(envs[prepare]?.FACTORY_STEP).toBe('sync');
     expect(envs[prepare]?.FACTORY_WITH).toBe('api web');
+    const steps = [
+      'phase copy',
+      'in/prompt.md',
+      'phase repository_setup',
+      '/work/in/setup.sh',
+      'phase ready',
+      'in/secrets/0',
+      '/work/in/prepare-run.sh',
+    ].map((text) => order.findIndex((entry) => entry.includes(text)));
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
     expect(joined.some((c) => c.includes('finish.sh'))).toBe(false);
     expect(joined.some((c) => c.includes('prompt.md'))).toBe(false);
   });

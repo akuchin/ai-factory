@@ -97,6 +97,13 @@ describe('diagnostics routes', () => {
           ? [
               runRow({ id: RUN_FAILED, taskId: 1, state: 'failed', error: `run failed ${SECRET}` }),
               runRow({
+                id: 'early',
+                taskId: 1,
+                step: 'baseline',
+                state: 'failed',
+                startedAt: '2030-01-01T00:00:00.000Z',
+              }),
+              runRow({
                 id: RUN_FILE,
                 taskId: 1,
                 role: 'review',

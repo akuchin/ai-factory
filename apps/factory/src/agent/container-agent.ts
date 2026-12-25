@@ -165,15 +165,18 @@ export abstract class ContainerAgent implements Agent {
   ): Promise<PreparedSession | { failed: AgentResult }> {
     const prepared = this.openSession(input, ctx);
     const { session, secrets } = prepared;
+    ctx.onSetup?.('copy');
     await this.copyInput(input, session.repo, secrets, ctx);
     const mcpFiles = this.mcpConfig(input);
     if (Object.keys(mcpFiles).length)
       await ctx.runner.copyIn(ctx.workspace, mcpFiles, { mode: 0o600, signal: ctx.signal });
+    ctx.onSetup?.('repository_setup');
     await session.mustExec(
       ['sh', '/work/in/setup.sh'],
       (code) => `The repository setup failed with exit code ${code}`,
       session.gitEnv,
     );
+    ctx.onSetup?.('ready');
     await this.installSecrets(session, secrets);
     const failed = await this.runPrepare(input, session.repo, secrets.env, ctx, stepName);
     return failed ? { failed } : prepared;
