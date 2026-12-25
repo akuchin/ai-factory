@@ -151,25 +151,26 @@ describe('import', () => {
 });
 
 describe('bootstrapState and labelShown', () => {
-  const check = (id: 'config_folder' | 'label_exists', status: 'ok' | 'fail') => ({
+  const check = (id: 'config_folder' | 'label_exists', status: 'ok' | 'note' | 'fail') => ({
     id,
     title: '',
     status,
     detail: '',
   });
 
-  it('hides the button when config_folder does not fail', () => {
+  it('hides the button when the folder is there, is not correct, or was not checked', () => {
     expect(bootstrapState([check('config_folder', 'ok')], true).shown).toBe(false);
+    expect(bootstrapState([check('config_folder', 'fail')], true).shown).toBe(false);
     expect(bootstrapState([], true).shown).toBe(false);
   });
 
   it('disables the button when write is false', () => {
-    expect(bootstrapState([check('config_folder', 'fail')], false)).toEqual({
+    expect(bootstrapState([check('config_folder', 'note')], false)).toEqual({
       shown: true,
       enabled: false,
       reason: 'github.write is false',
     });
-    expect(bootstrapState([check('config_folder', 'fail')], true)).toEqual({
+    expect(bootstrapState([check('config_folder', 'note')], true)).toEqual({
       shown: true,
       enabled: true,
       reason: null,

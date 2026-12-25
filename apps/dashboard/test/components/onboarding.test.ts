@@ -4,7 +4,7 @@ import BootstrapButton from '../../src/components/repositories/BootstrapButton.v
 import Report from '../../src/components/repositories/OnboardingReport.vue';
 import { click, findButton, REPO, serve, show } from './app';
 
-const checks = [{ id: 'config_folder', status: 'fail' }] as unknown as RepoCheck[];
+const checks = [{ id: 'config_folder', status: 'note' }] as unknown as RepoCheck[];
 const report = (over: Partial<OnboardingReport>): OnboardingReport =>
   ({
     repo: REPO,

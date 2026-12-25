@@ -210,7 +210,7 @@ export function bootstrapState(
   onboarding: OnboardingReport | null = null,
 ): BootstrapState {
   const running = onboarding?.state === 'running';
-  const shown = running || checks.some((c) => c.id === 'config_folder' && c.status === 'fail');
+  const shown = running || checks.some((c) => c.id === 'config_folder' && c.status === 'note');
   let reason: string | null = null;
   if (shown && !write) reason = WRITE_OFF_REASON;
   if (running) reason = onboardingProgress(onboarding);
