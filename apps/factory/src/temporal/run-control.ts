@@ -172,7 +172,7 @@ type FinishRun = (
 ) => Promise<void>;
 
 export function makeFinish(
-  store: Store,
+  store: { runs: Pick<Store['runs'], 'finishRun'> },
   runId: string,
   control: RunControl,
   durationMs: number,
@@ -180,7 +180,7 @@ export function makeFinish(
 ): FinishRun {
   return async (state, outcome, r) => {
     const usage = r.usage ?? control.usage();
-    await store.finishRun(runId, {
+    await store.runs.finishRun(runId, {
       state,
       summary: r.summary,
       error: r.error,

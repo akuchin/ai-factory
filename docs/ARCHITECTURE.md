@@ -181,7 +181,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | `Runner` | Starts, uses, and removes workspaces. |
 | `RunnerPool` | Gives each run a free slot on a runner. The slot count stays in memory. |
 | `GitMirror` | Keeps the mirrors. It fetches, makes bundles, imports bundles, and pushes. |
-| `Store` | A facade (`db/store.ts`). It forwards each method to one repository. |
+| `Store` | It makes the repositories and `Changes` on one connection pool, and keeps them (`db/store.ts`). The callers use a repository directly, for example `store.tasks`. It opens and closes the pool. |
 | Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `reports.ts`, `api-tokens.ts`, `profiles.ts`, `task-notifications.ts`. Each has its SQL and its row mappers. `cost.ts` has the SQL of the total cost of a task with its stories. |
 | `Changes` | `db/changes.ts`. The only code that calls `pg_notify`. It owns `CHANGES_CHANNEL`. |
 | `db/sql.ts` | The `transaction` helper, `firstRow`, and the `bigint` parser. |

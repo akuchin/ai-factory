@@ -59,14 +59,18 @@ describe('the inputs of a role', () => {
     const e = await activityEnv({ agents: { scripted }, pipeline });
     cleanup = e.cleanup;
     e.task.kind = 'epic';
-    Object.assign(e.store, {
+    Object.assign(e.store.spec, {
       listSpecVersions: async () => [{ version: 1, content: '# Spec', baseSha: '0'.repeat(40) }],
       latestProblem: async () => ({ content: 'the problem' }),
+    });
+    Object.assign(e.store.prs, {
       prReviewInput: async () => ({
         reviews: [{ id: 1, author: 'a', body: 'add a test', kind: 'test', reason: 'r' }],
         comments: [],
       }),
       prRoundCiFailures: async () => 'the CI failures',
+    });
+    Object.assign(e.store.stories, {
       listStories: async () => [
         { id: 2, storyKey: 'one', title: 'One', state: 'coding', story: { dependsOn: [], areas: [] } },
       ],

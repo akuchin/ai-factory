@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
-import type { Store } from '../src/db/store';
 import type { Task } from '../src/domain/task';
 import type { SettingsService } from '../src/settings/service';
 import type { ChangeSource } from '../src/events/change-hub';
@@ -19,6 +18,7 @@ import {
   asStore,
   commentRow,
   fakeStore,
+  type StoreFake,
   runRow,
   repositoryRow,
   runnerRow,
@@ -48,54 +48,61 @@ const cache = () => {
 
 const defaultStore = (task: Task | null, wait: <T>(v: T) => Promise<T>, calls: string[]) =>
   fakeStore({
-    getTask: async (id) => {
-      calls.push(`getTask:${id}`);
-      return task;
+    tasks: {
+      getTask: async (id) => {
+        calls.push(`getTask:${id}`);
+        return task;
+      },
+      getTaskExtra: () =>
+        wait({
+          pipeline: { ...defaultPipeline('simulated'), maxSpecChanges: 2 },
+          specChanges: 2,
+          withRepos: null,
+          approvedSpec: null,
+        }),
+      taskRepos: async () => ['a/b'],
+      listLiveTasks: async () => [],
+      finishedTasks: async () => [],
+      countFinished: async () => 0,
+      countTasks: async () => 0,
     },
-    listTaskRepos: () => wait([]),
-    listRuns: () => wait([]),
-    checkpointVersion: () => wait(0),
-    latestSpec: () => wait({ version: 2, content: '## Goal\n\nx\n' }),
-    listSpecVersions: () => wait([]),
-    listComments: () => wait([]),
-    listProblems: () => wait([]),
-    listPrReviews: () => wait([]),
-    listPrRounds: () => wait([]),
-    stateLog: () => wait(new Map()),
-    getTaskExtra: () =>
-      wait({
-        pipeline: { ...defaultPipeline('simulated'), maxSpecChanges: 2 },
-        specChanges: 2,
-        withRepos: null,
-        approvedSpec: null,
+    prs: { listTaskRepos: () => wait([]), listPrReviews: () => wait([]), listPrRounds: () => wait([]) },
+    runs: { listRuns: () => wait([]), checkpointVersion: () => wait(0), getRun: async () => null },
+    spec: {
+      ...cache(),
+      latestSpec: () => wait({ version: 2, content: '## Goal\n\nx\n' }),
+      listSpecVersions: () => wait([]),
+      listProblems: () => wait([]),
+      getSpecVersion: async (_id, v) => (v === 2 ? specVersionRow({ version: 2, content: '## Goal\n\nx\n' }) : null),
+    },
+    comments: {
+      listComments: () => wait([]),
+      addComment: async (c) => commentRow({ id: 9, ...c }),
+      openComments: async () => [commentRow()],
+      commentAuthor: async () => undefined,
+      removeOpenComment: async () => false,
+      resolveComment: async () => false,
+    },
+    stories: { stateLog: () => wait(new Map()) },
+    runners: { listRunners: async () => [] },
+    repositories: { listRepositories: async () => [] },
+    reports: {
+      flowFacts: async () => ({
+        tasks: [],
+        log: [],
+        logSince: null,
+        openPrs: 0,
+        spendUsd: 0,
+        codeRuns: [],
+        prRounds: [],
       }),
-    getSpecVersion: async (_id, v) => (v === 2 ? specVersionRow({ version: 2, content: '## Goal\n\nx\n' }) : null),
-    addComment: async (c) => commentRow({ id: 9, ...c }),
-    openComments: async () => [commentRow()],
-    commentAuthor: async () => undefined,
-    removeOpenComment: async () => false,
-    resolveComment: async () => false,
-    taskRepos: async () => ['a/b'],
-    listLiveTasks: async () => [],
-    finishedTasks: async () => [],
-    countFinished: async () => 0,
-    countTasks: async () => 0,
-    getRun: async () => null,
-    listRunners: async () => [],
-    listRepositories: async () => [],
-    flowFacts: async () => ({
-      tasks: [],
-      log: [],
-      logSince: null,
-      openPrs: 0,
-      spendUsd: 0,
-      codeRuns: [],
-      prRounds: [],
-    }),
-    ...cache(),
+    },
   });
 
-type StoreFake = Partial<Pick<Store, keyof ReturnType<typeof defaultStore>>>;
+const mergeFakes = (base: StoreFake, own: StoreFake = {}): StoreFake => {
+  const names = Object.keys({ ...base, ...own }) as (keyof StoreFake)[];
+  return Object.fromEntries(names.map((n) => [n, base[n] && own[n] ? { ...base[n], ...own[n] } : (own[n] ?? base[n])]));
+};
 
 function setup(
   opts: {
@@ -115,7 +122,7 @@ function setup(
       ? null
       : taskRow({ id: 1, state: 'spec_review', workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, ...opts.task });
   const wait = opts.wait ?? (async <T>(v: T) => v);
-  const store: StoreFake = { ...defaultStore(task, wait, calls), ...opts.store };
+  const store: StoreFake = mergeFakes(defaultStore(task, wait, calls), opts.store);
   const temporal = {
     workflow: {
       getHandle: () => ({
@@ -247,13 +254,15 @@ describe('task routes', () => {
     const a = await setup({
       task: { id: 1, state: 'coding', workflowId: 'wf-1' },
       store: {
-        removeOpenComment: async () => {
-          hits.push('remove');
-          return true;
-        },
-        resolveComment: async () => {
-          hits.push('resolve');
-          return true;
+        comments: {
+          removeOpenComment: async () => {
+            hits.push('remove');
+            return true;
+          },
+          resolveComment: async () => {
+            hits.push('resolve');
+            return true;
+          },
         },
       },
     }).app;
@@ -303,14 +312,16 @@ describe('task routes', () => {
     const added: unknown[] = [];
     const { app, signals } = setup({
       store: {
-        addComment: async (c) => {
-          added.push(c);
-          return commentRow({ id: 9, author: c.author });
+        comments: {
+          addComment: async (c) => {
+            added.push(c);
+            return commentRow({ id: 9, author: c.author });
+          },
+          commentAuthor: async () => {
+            throw new Error('The mode none does not check the author.');
+          },
+          removeOpenComment: async () => true,
         },
-        commentAuthor: async () => {
-          throw new Error('The mode none does not check the author.');
-        },
-        removeOpenComment: async () => true,
       },
     });
     const a = await app;
@@ -345,9 +356,11 @@ describe('task routes', () => {
       const a = await setup({
         translator: new SimTranslator(),
         store: {
-          addComment: async (c) => {
-            added.push(c);
-            return commentRow();
+          comments: {
+            addComment: async (c) => {
+              added.push(c);
+              return commentRow();
+            },
           },
         },
       }).app;
@@ -397,9 +410,11 @@ describe('task routes', () => {
       const added: { body: string; bodyOriginal: string | null; translated: boolean }[] = [];
       const a = await setup({
         store: {
-          addComment: async (c) => {
-            added.push(c as never);
-            return commentRow({ ...c });
+          comments: {
+            addComment: async (c) => {
+              added.push(c as never);
+              return commentRow({ ...c });
+            },
           },
         },
       }).app;
@@ -440,9 +455,11 @@ describe('task routes', () => {
       const a = await setup({
         task: { repo: 'a/name' },
         store: {
-          addComment: async (c) => {
-            added.push(c as never);
-            return commentRow({ ...c });
+          comments: {
+            addComment: async (c) => {
+              added.push(c as never);
+              return commentRow({ ...c });
+            },
           },
         },
       }).app;
@@ -559,7 +576,7 @@ const get = (app: Awaited<ReturnType<typeof setup>['app']>, url: string) => app.
 describe('routes with a correct request', () => {
   it('R13: /api/runners returns the power object unchanged', async () => {
     const power = { state: 'ready' as const, lastStartedAt: '2026-01-01T00:00:00.000Z', lastStoppedAt: null };
-    const { app } = setup({ store: { listRunners: async () => [runnerRow({ name: 'r1', power })] } });
+    const { app } = setup({ store: { runners: { listRunners: async () => [runnerRow({ name: 'r1', power })] } } });
     expect((await get(await app, '/api/runners')).json()).toMatchObject([{ power }]);
   });
 
@@ -578,9 +595,9 @@ describe('routes with a correct request', () => {
   it('R13: /api/health, /api/config, and the lists answer 200', async () => {
     const { app, rechecks } = setup({
       store: {
-        listLiveTasks: async () => [taskRow({ id: 1 })],
-        listRunners: async () => [runnerRow({ name: 'r1' })],
-        listRepositories: async () => [repositoryRow({ repo: 'a/b' })],
+        tasks: { listLiveTasks: async () => [taskRow({ id: 1 })] },
+        runners: { listRunners: async () => [runnerRow({ name: 'r1' })] },
+        repositories: { listRepositories: async () => [repositoryRow({ repo: 'a/b' })] },
       },
     });
     const a = await app;
@@ -605,15 +622,17 @@ describe('routes with a correct request', () => {
     const counts: unknown[] = [];
     const { app } = setup({
       store: {
-        finishedTasks: async (f, page) => {
-          pages.push({ ...f, ...page });
-          return [taskRow({ id: 5, state: 'merged' })];
+        tasks: {
+          finishedTasks: async (f, page) => {
+            pages.push({ ...f, ...page });
+            return [taskRow({ id: 5, state: 'merged' })];
+          },
+          countFinished: async (f) => {
+            counts.push(f.states);
+            return f.states.includes('merged') ? 7 : 2;
+          },
+          countTasks: async () => 12,
         },
-        countFinished: async (f) => {
-          counts.push(f.states);
-          return f.states.includes('merged') ? 7 : 2;
-        },
-        countTasks: async () => 12,
       },
     });
     const a = await app;
@@ -632,11 +651,13 @@ describe('routes with a correct request', () => {
     const plan = { key: 'a', title: 't', body: '', acceptance: [], dependsOn: ['b'], areas: ['x.ts'] };
     const { app } = setup({
       store: {
-        listLiveTasks: async () => [
-          taskRow({ id: 1 }),
-          taskRow({ id: 2, kind: 'epic' }),
-          taskRow({ id: 3, kind: 'story', epicId: 2, storyKey: 'a', story: plan, storySkipped: true }),
-        ],
+        tasks: {
+          listLiveTasks: async () => [
+            taskRow({ id: 1 }),
+            taskRow({ id: 2, kind: 'epic' }),
+            taskRow({ id: 3, kind: 'story', epicId: 2, storyKey: 'a', story: plan, storySkipped: true }),
+          ],
+        },
       },
     });
     const list = (await get(await app, '/api/tasks/live')).json();
@@ -678,8 +699,10 @@ describe('routes with a correct request', () => {
 
   it('R13: the DTOs have the labels and the matching runners from the configuration', async () => {
     const store = {
-      listRunners: async () => [runnerRow({ name: 'r1' }), runnerRow({ name: 'r2' })],
-      listRepositories: async () => ['a/b', 'a/none', 'a/name'].map((repo) => repositoryRow({ repo })),
+      runners: { listRunners: async () => [runnerRow({ name: 'r1' }), runnerRow({ name: 'r2' })] },
+      repositories: {
+        listRepositories: async () => ['a/b', 'a/none', 'a/name'].map((repo) => repositoryRow({ repo })),
+      },
     };
     const a = await setup({ store }).app;
     expect((await get(a, '/api/runners')).json()).toMatchObject([
@@ -695,7 +718,9 @@ describe('routes with a correct request', () => {
 
   it('T4: authPresent comes from the environment', async () => {
     const store = {
-      listRepositories: async () => [repositoryRow({ repo: 'a/b', auth: 'token FACTORY_TEST_TOKEN_X' })],
+      repositories: {
+        listRepositories: async () => [repositoryRow({ repo: 'a/b', auth: 'token FACTORY_TEST_TOKEN_X' })],
+      },
     };
     const a = await setup({ store }).app;
     process.env.FACTORY_TEST_TOKEN_X = 'v';
@@ -721,7 +746,7 @@ describe('routes with a correct request', () => {
   it('R13: the comment routes and the spec routes answer 200 with the right state', async () => {
     const { app, signals } = setup({
       task: taskIn('spec_review'),
-      store: { removeOpenComment: async () => true, resolveComment: async () => true },
+      store: { comments: { removeOpenComment: async () => true, resolveComment: async () => true } },
     });
     const a = await app;
     expect((await a.inject({ method: 'DELETE', url: '/api/tasks/1/comments/2' })).json()).toEqual({ ok: true });
@@ -782,9 +807,11 @@ describe('error answers', () => {
     let called = false;
     const a = await setup({
       store: {
-        getRun: async () => {
-          called = true;
-          return null;
+        runs: {
+          getRun: async () => {
+            called = true;
+            return null;
+          },
         },
       },
     }).app;
@@ -810,8 +837,10 @@ describe('error answers', () => {
   it('R16: a store method that throws gives 500 with a fixed message (R2)', async () => {
     const a = await setup({
       store: {
-        listLiveTasks: async () => {
-          throw new Error('db is down');
+        tasks: {
+          listLiveTasks: async () => {
+            throw new Error('db is down');
+          },
         },
       },
     }).app;
@@ -848,7 +877,7 @@ describe('live log stream and a closed client', () => {
   async function open(read: () => Promise<[]>) {
     const spy = vi.spyOn(LogTail.prototype, 'read').mockImplementation(read);
     const a = await setup({
-      store: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: '/no/such/log.jsonl' }) },
+      store: { runs: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: '/no/such/log.jsonl' }) } },
     }).app;
     let left = false;
     a.server.on('request', (r) => r.on('close', () => (left = true)));
@@ -901,7 +930,8 @@ describe('run log stream with a real log file', () => {
     dir = mkdtempSync(join(tmpdir(), 'run-stream-'));
     const path = join(dir, 'run.jsonl');
     const log = new RunEventLog(path, 1, RUN, new Redactor([]));
-    const app = await setup({ store: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: path }) } }).app;
+    const app = await setup({ store: { runs: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: path }) } } })
+      .app;
     return { app, log };
   };
   const finish = (log: RunEventLog) =>
@@ -987,7 +1017,7 @@ describe('run log stream from the run log store', () => {
     ).join('\n');
   const appWith = async (path: string, read: RunLogStore['read']) =>
     setup({
-      store: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: path }) },
+      store: { runs: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: path }) } },
       runLogs: { upload: async () => {}, read },
     }).app;
 
@@ -1109,8 +1139,8 @@ describe('GET /api/tasks/:id/spec/:version/translation', () => {
   const content = '## Goal\n\nText.\n\n```ts\nx\n```\n\n```mermaid\ngraph TD; A-->B\n```\n';
   const questions = [{ id: 'q1', question: 'Which?', options: ['A', 'B'], recommended: 0 }];
   const store: StoreFake = {
-    getSpecVersion: async (_id, v) => (v === 2 ? specVersionRow({ version: 2, content, questions }) : null),
-    listComments: async () => [commentRow({ reply: 'Done.', replyVersion: 2 })],
+    spec: { getSpecVersion: async (_id, v) => (v === 2 ? specVersionRow({ version: 2, content, questions }) : null) },
+    comments: { listComments: async () => [commentRow({ reply: 'Done.', replyVersion: 2 })] },
   };
   const get = async (opts: Parameters<typeof setup>[0], url: string) => {
     const { app } = setup(opts);

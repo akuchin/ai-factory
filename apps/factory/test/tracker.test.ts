@@ -49,7 +49,7 @@ describe('SimulatedTracker', () => {
   const deps = (tracker: SimulatedTracker) => ({
     config,
     tracker,
-    store: { getTask: async () => taskRow, setStatusLabel: async () => {} } as never,
+    store: { tasks: { getTask: async () => taskRow, setStatusLabel: async () => {} } } as never,
   });
 
   it('records the status and the comment of publishStatus', async () => {
@@ -121,7 +121,7 @@ describe('publishStatus for merged', () => {
     const tracker = new SimulatedTracker([], true);
     const task = { id: 1, kind: 'task', repo: 'o/a', issueKey: 'P-1', tracker: 'jira', statusLabel, githubWrite: null };
     await publishStatus(
-      { config, tracker, store: { getTask: async () => task, setStatusLabel: async () => {} } as never },
+      { config, tracker, store: { tasks: { getTask: async () => task, setStatusLabel: async () => {} } } as never },
       1,
       state,
     );

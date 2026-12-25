@@ -9,7 +9,7 @@ import {
   resolvePipeline,
   ZERO_USAGE,
 } from '@ai-factory/shared';
-import { type AgentInput, type AgentResult, agentTraits, type OnboardingInput } from '../agent/types';
+import type { AgentInput, AgentResult, OnboardingInput } from '../agent/types';
 import { commitBootstrapFiles, openBootstrapPr } from '../bootstrap/bootstrap';
 import { onboardingPrBody } from '../bootstrap/pr-body';
 import { readProposal } from '../bootstrap/proposal';
@@ -61,7 +61,7 @@ export function startedOnboarding(repo: string, maxRounds: number): OnboardingRe
 }
 
 async function load(deps: Deps, repo: string): Promise<{ report: OnboardingReport; work: OnboardingWork }> {
-  const row = await deps.store.getOnboarding(repo);
+  const row = await deps.store.onboarding.getOnboarding(repo);
   if (!row) throw new Error(`The repository ${repo} has no onboarding run.`);
   return row;
 }
@@ -87,14 +87,14 @@ export async function runOnboardingAgent(
   const { report, work } = await load(deps, input.repo);
   report.phase = 'agent';
   report.round = input.round;
-  await store.saveOnboarding(input.repo, report);
+  await store.onboarding.saveOnboarding(input.repo, report);
 
   const repo = repoOf(config, input.repo);
   const reader = await deps.codeHost.defaultBranchReader(repo);
   const stop = async (reason: string): Promise<AgentRoundResult> => {
     const safe = redactor.redact(reason);
     report.rounds.push({ round: input.round, result: 'error', sha: null, steps: [], errors: [safe] });
-    await store.saveOnboarding(input.repo, report);
+    await store.onboarding.saveOnboarding(input.repo, report);
     return { kind: 'stop', reason: safe };
   };
   const agentNames = Object.keys(deps.agents);
@@ -166,7 +166,7 @@ export async function runOnboardingAgent(
       deps,
       {
         labels: repo.runsOn,
-        requiredType: agentTraits(agent).requiredRunnerType,
+        requiredType: agent.requiredRunnerType,
         signal: control.signal,
         heartbeat: () => ctx.heartbeat({ runId, line: control.line() }),
         onWaiting: () => undefined,
@@ -216,7 +216,7 @@ export async function runOnboardingAgent(
   const valid = proposal.errors.length === 0;
   if (!valid)
     report.rounds.push({ round: input.round, result: 'invalid', sha: null, steps: [], errors: proposal.errors });
-  await store.saveOnboarding(input.repo, report, {
+  await store.onboarding.saveOnboarding(input.repo, report, {
     proposal: { files: proposal.files, report: proposal.report },
     errors: proposal.errors,
     smoke: null,
@@ -228,7 +228,7 @@ export async function commitOnboardingFiles(deps: Deps, input: { repo: string })
   const { report, work } = await load(deps, input.repo);
   if (!work.proposal) throw new Error('The onboarding run has no files.');
   report.phase = 'commit';
-  await deps.store.saveOnboarding(input.repo, report);
+  await deps.store.onboarding.saveOnboarding(input.repo, report);
   const repo = repoOf(deps.config, input.repo);
   const base = await deps.codeHost.defaultBranchReader(repo);
   if ((await base.read(PIPELINE_PATH)) !== null) return { ok: false, reason: EXISTS };
@@ -257,12 +257,12 @@ export async function runOnboardingSmoke(
   };
   report.phase = 'smoke';
   report.rounds.push(round);
-  await store.saveOnboarding(input.repo, report);
+  await store.onboarding.saveOnboarding(input.repo, report);
   const started = startedReport(input.repo, 'bootstrap', new Date().toISOString());
-  if (!(await store.startEnvironmentCheck(input.repo, started))) {
+  if (!(await store.environmentChecks.startEnvironmentCheck(input.repo, started))) {
     const reason = 'An environment check of this repository is running.';
     round.errors = [reason];
-    await store.saveOnboarding(input.repo, report);
+    await store.onboarding.saveOnboarding(input.repo, report);
     return { kind: 'stop', reason };
   }
   const check = await runEnvironmentCheck(deps, { repo: input.repo, branch: 'bootstrap' }, io);
@@ -279,7 +279,7 @@ export async function runOnboardingSmoke(
   round.result = result.kind === 'stop' ? 'error' : result.kind;
   round.steps = check.steps;
   round.errors = result.kind === 'stop' ? [result.reason] : [];
-  await store.saveOnboarding(input.repo, report, { ...work, errors: [], smoke: check });
+  await store.onboarding.saveOnboarding(input.repo, report, { ...work, errors: [], smoke: check });
   return result;
 }
 
@@ -294,7 +294,7 @@ export async function openOnboardingPullRequest(
     return;
   }
   report.phase = 'pr';
-  await store.saveOnboarding(input.repo, report);
+  await store.onboarding.saveOnboarding(input.repo, report);
   const repo = repoOf(deps.config, input.repo);
   const base = await deps.codeHost.defaultBranchReader(repo);
   const reason = input.passed ? null : (input.reason ?? 'No round passed.');
@@ -313,14 +313,14 @@ async function finish(
 ): Promise<void> {
   const safe = error === null ? null : deps.redactor.redact(error);
   const done = { ...report, state, error: safe, finishedAt: new Date().toISOString() };
-  await deps.store.saveOnboarding(report.repo, done, EMPTY_WORK);
+  await deps.store.onboarding.saveOnboarding(report.repo, done, EMPTY_WORK);
 }
 
 export async function failOnboarding(
   deps: Pick<Deps, 'store' | 'redactor'>,
   input: { repo: string; error: string },
 ): Promise<void> {
-  const row = await deps.store.getOnboarding(input.repo);
+  const row = await deps.store.onboarding.getOnboarding(input.repo);
   if (row?.report.state !== 'running') return;
   if (row.report.phase === 'smoke') await failEnvironmentCheck(deps, input);
   await finish(deps, row.report, 'error', input.error);

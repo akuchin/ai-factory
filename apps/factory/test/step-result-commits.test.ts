@@ -14,7 +14,7 @@ function run(subjects: string[], commitMessage: { pattern: string; prefix: strin
     changedFiles: vi.fn(async () => []),
     log: vi.fn(async () => subjects.map((subject, i) => ({ sha: `${i}`.repeat(40), subject }))),
   };
-  const deps = { mirror, store: { setTaskBranch: vi.fn(async () => {}) } } as unknown as Deps;
+  const deps = { mirror, store: { prs: { setTaskBranch: vi.fn(async () => {}) } } } as unknown as Deps;
   const result = {
     outcome: 'succeeded',
     findings: [],
@@ -55,7 +55,10 @@ describe('the questions of the plan step', () => {
   it('saves out/questions.json of the plan run', async () => {
     const saveSpec = vi.fn(async () => 1);
     const deps = {
-      store: { saveSpec, applyReplies: vi.fn(async () => {}), addComment: vi.fn(async () => {}) },
+      store: {
+        spec: { saveSpec },
+        comments: { applyReplies: vi.fn(async () => {}), addComment: vi.fn(async () => {}) },
+      },
     } as unknown as Deps;
     const questions = [{ id: 'q1', question: 'Which?', options: ['a', 'b'], recommended: 0 }];
     const enc = new TextEncoder();

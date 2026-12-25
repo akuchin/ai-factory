@@ -80,7 +80,7 @@ export class IssueIntake {
     const issues = await this.tracker.triggeredIssues({ ...repo, branchLabelPrefix: labelPrefix });
     const kind = repo.jira ? 'jira' : 'github';
     const keys = issues.map((i) => i.key);
-    await this.store.syncLabelPresence(repo.repo, kind, keys);
+    await this.store.tasks.syncLabelPresence(repo.repo, kind, keys);
     await this.cancelMovedOut(repo, kind, keys);
     for (const { author, trusted, branchValues, ...issue } of issues) {
       if (!trusted) {
@@ -95,7 +95,7 @@ export class IssueIntake {
       }
       const commitMessage: CommitMessage | null = pattern !== undefined && prefix !== null ? { pattern, prefix } : null;
       let target: string | null | undefined;
-      if (!(await this.store.startedTaskExists(repo.repo, issue.tracker, issue.key))) {
+      if (!(await this.store.tasks.startedTaskExists(repo.repo, issue.tracker, issue.key))) {
         const decision = await this.decideBranch(repo, branchValues);
         if (!decision.ok) {
           await this.refuseOnce(repo, issue.key, branchRefusal(repo, decision.reason));
@@ -105,11 +105,11 @@ export class IssueIntake {
         target = decision.branch;
       }
       const workflowId = workflowIdFor({ repo: repo.repo, tracker: issue.tracker, key: issue.key });
-      const task = await this.store.ensureTask(repo.repo, issue, workflowId, 'task', repo.branchPrefix);
+      const task = await this.store.tasks.ensureTask(repo.repo, issue, workflowId, 'task', repo.branchPrefix);
       if (!task.labeledAt) await this.readLabelTime(repo, issue.key, task);
       if (task.workflowStarted) continue;
-      if (target !== undefined) await this.store.setTargetBranch(task.id, target);
-      await this.store.saveTaskSettings(task.id, {
+      if (target !== undefined) await this.store.tasks.setTargetBranch(task.id, target);
+      await this.store.tasks.saveTaskSettings(task.id, {
         githubWrite: config.github.write,
         gitAuthor: repo.gitAuthor ?? config.gitAuthor,
         commitMessage,
@@ -125,7 +125,7 @@ export class IssueIntake {
       } catch (err) {
         if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
       }
-      await this.store.markWorkflowStarted(task.id);
+      await this.store.tasks.markWorkflowStarted(task.id);
       await this.linkTask(repo, config, task.id, issue);
     }
   }
@@ -146,7 +146,7 @@ export class IssueIntake {
   }
 
   private async cancelMovedOut(repo: RepoConfig, kind: 'jira' | 'github', triggeredKeys: string[]): Promise<void> {
-    for (const task of await this.store.tasksWithoutPr(repo.repo, kind, triggeredKeys)) {
+    for (const task of await this.store.tasks.tasksWithoutPr(repo.repo, kind, triggeredKeys)) {
       if (this.cancelSignaled.has(task.id)) continue;
       try {
         if (!(await this.tracker.movedOutByPerson(repo, task.key, task.since))) continue;
@@ -207,7 +207,7 @@ export class IssueIntake {
   private async readLabelTime(repo: RepoConfig, issue: string, task: { id: number; createdAt: Date }): Promise<void> {
     try {
       const at = await this.tracker.triggeredAt(repo, issue, task.createdAt);
-      await this.store.setLabeledAt(task.id, at ?? task.createdAt);
+      await this.store.tasks.setLabeledAt(task.id, at ?? task.createdAt);
     } catch (err) {
       log('poller', `${repo.repo}#${issue}: cannot read the label time: ${errorMessage(err)}`);
     }

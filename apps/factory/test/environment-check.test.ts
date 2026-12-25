@@ -63,14 +63,16 @@ async function setup(o: Options = {}) {
   let report: EnvironmentCheckReport | null = null;
   const baselines: { repo: string; baseSha: string; passed: boolean; findings: unknown[] }[] = [];
   const store = {
-    getEnvironmentCheck: async () => report,
-    finishEnvironmentCheck: async (_repo: string, r: EnvironmentCheckReport) => {
-      report = r;
-    },
-    setBaselineCheck: async (row: (typeof baselines)[number]) => {
-      const at = baselines.findIndex((b) => b.repo === row.repo && b.baseSha === row.baseSha);
-      if (at >= 0) baselines.splice(at, 1);
-      baselines.push(row);
+    environmentChecks: {
+      getEnvironmentCheck: async () => report,
+      finishEnvironmentCheck: async (_repo: string, r: EnvironmentCheckReport) => {
+        report = r;
+      },
+      setBaselineCheck: async (row: (typeof baselines)[number]) => {
+        const at = baselines.findIndex((b) => b.repo === row.repo && b.baseSha === row.baseSha);
+        if (at >= 0) baselines.splice(at, 1);
+        baselines.push(row);
+      },
     },
   };
   const deps = {

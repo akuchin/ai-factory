@@ -37,7 +37,7 @@ export class EditorError extends Error {
 export interface RepositoryEditorDeps {
   settings: SettingsService;
   holder: ConfigHolder;
-  store: Pick<Store, 'listLiveTasks'>;
+  store: { tasks: Pick<Store['tasks'], 'listLiveTasks'> };
   tracker: Tracker;
   codeHost: CodeHost;
   env: NodeJS.ProcessEnv;
@@ -168,7 +168,7 @@ export class RepositoryEditor {
   private async refuseRemove(text: string, names: string[]) {
     const known = repositoryItems(text).flatMap((i) => (typeof i.repo === 'string' ? [i.repo] : []));
     const repos = known.filter((k) => names.some((n) => sameName(k, n)));
-    const tasks = (await this.deps.store.listLiveTasks(repos)).map((t) => ({
+    const tasks = (await this.deps.store.tasks.listLiveTasks(repos)).map((t) => ({
       repo: t.repo,
       issueKey: t.issueKey,
       issueUrl: t.issueUrl,

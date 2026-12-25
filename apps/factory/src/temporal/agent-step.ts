@@ -1,7 +1,7 @@
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
 import { type PipelineStep, type ResolvedStep, resolvePipeline, resolveStep, writesSpec } from '@ai-factory/shared';
-import { type AgentResult, agentTraits, failedResult } from '../agent/types';
+import { type AgentResult, failedResult } from '../agent/types';
 import { checkNeededRepos } from '../agent/contract';
 import { branchOf } from '../domain/branches';
 import { lockedWorkspaceSpec } from './workspace-spec';
@@ -39,7 +39,7 @@ async function runInSlot(
   let runPaths: string[] = [];
   let attempt: Omit<RunAttempt, 'baseSha'> = { result: null, checkResult: null, error: null };
   try {
-    const repository = agentTraits(agent).usesRepository
+    const repository = agent.usesRepository
       ? await prepareRepository(deps, repo, task, emit, { scope: writesSpec(base.step.role) ? 'all' : 'selected' })
       : undefined;
     baseSha = repository?.baseSha ?? null;
@@ -57,7 +57,7 @@ async function runInSlot(
           deps.pool.unhold(base.runId);
           emit('factory', { type: 'log', level: 'info', text: `Connected again to the run on ${runner.name}.` });
         } else {
-          await deps.store.setRunRunner(base.runId, runner.name);
+          await deps.store.runs.setRunRunner(base.runId, runner.name);
           emit('factory', {
             type: 'run.started',
             step: base.step.name,
@@ -162,7 +162,7 @@ async function checkAsk(
 ): Promise<AgentResult> {
   const { result } = o;
   if (result.outcome !== 'needs_repos') return result;
-  const stored = (await deps.store.getTaskExtra(o.task.id)).pipeline;
+  const stored = (await deps.store.tasks.getTaskExtra(o.task.id)).pipeline;
   const checked = checkNeededRepos(result.outputs['out/repos.json'], {
     role: o.step.role,
     withSelection: stored ? resolvePipeline(stored).withSelection : 'all',
@@ -217,7 +217,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
 
     const finish = makeFinish(store, runId, control, Date.now() - open.startedAt, attempt.result?.model);
     const verdict = await classifyAbort(step, control, attempt.error, attempt.result, finish, () =>
-      store.detachRun(runId),
+      store.runs.detachRun(runId),
     );
     if ('done' in verdict) return verdict.done;
     const result = await checkAsk(deps, {
@@ -251,7 +251,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
     }
 
     if (keepsWork(result) && result.checkpoint) {
-      const version = await store.saveCheckpoint(taskId, runId, result.checkpoint);
+      const version = await store.runs.saveCheckpoint(taskId, runId, result.checkpoint);
       control.emit('factory', { type: 'log', level: 'info', text: `Saved checkpoint v${version}.` });
     }
     await finish(result.outcome === 'succeeded' ? 'succeeded' : 'failed', result.outcome, {
@@ -262,7 +262,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
       usage: result.usage,
       evidence: readEvidence(deps, result, step.role),
     });
-    const { usesRepository } = agentTraits(agent);
+    const { usesRepository } = agent;
     const stepped = stepResult(step, result, saved, attempt.checkResult, usesRepository);
     return step.role === 'code' && usesRepository ? { ...stepped, tips: await taskTips(deps, task, repo) } : stepped;
   } finally {

@@ -82,54 +82,62 @@ describe('diagnostics routes', () => {
       read: async (_t, runId) => (runId === RUN_STORE ? `${jsonl(3)}\n` : null),
     };
     const store = {
-      getTask: async (id: number) => tasks.find((t) => t.id === id) ?? null,
-      getRun: async (id: string) => runs.find((r) => r.id === id) ?? null,
-      listRepositories: async () => [
-        repositoryRow({
-          repo: 'org/a',
-          checks: [{ id: 'token_valid', title: 'Token', status: 'ok', detail: `ok ${SECRET}` }],
-          environmentCheck: report(),
-        }),
-      ],
-      getEnvironmentCheck: async () => null,
-      listRuns: async (taskId: number) =>
-        taskId === 1
-          ? [
-              runRow({ id: RUN_FAILED, taskId: 1, state: 'failed', error: `run failed ${SECRET}` }),
-              runRow({
-                id: 'early',
-                taskId: 1,
-                step: 'base-commit',
-                kind: 'baseline',
-                state: 'failed',
-                startedAt: '2030-01-01T00:00:00.000Z',
-              }),
-              runRow({
-                id: RUN_FILE,
-                taskId: 1,
-                role: 'review',
-                state: 'succeeded',
-                findings: [{ source: 'review', severity: 'blocking', title: 'Bug' }],
-              }),
-            ]
-          : [],
-      listSpecVersions: async (taskId: number) =>
-        taskId === 1
-          ? [specVersionRow({ version: 1, baseSha: 'old' }), specVersionRow({ version: 2, baseSha: 'sha2' })]
-          : [],
-      listProblems: async () => [],
-      getBaselineCheck: async (_repo: string, sha: string) =>
-        sha === 'sha2'
-          ? {
-              repo: 'org/a',
-              baseSha: sha,
-              passed: false,
-              findings: [],
-              logTail: [`red ${SECRET}`],
-              seconds: 5,
-              checkedAt: new Date('2026-01-01T00:00:00.000Z'),
-            }
-          : null,
+      tasks: { getTask: async (id: number) => tasks.find((t) => t.id === id) ?? null },
+      runs: {
+        getRun: async (id: string) => runs.find((r) => r.id === id) ?? null,
+        listRuns: async (taskId: number) =>
+          taskId === 1
+            ? [
+                runRow({ id: RUN_FAILED, taskId: 1, state: 'failed', error: `run failed ${SECRET}` }),
+                runRow({
+                  id: 'early',
+                  taskId: 1,
+                  step: 'base-commit',
+                  kind: 'baseline',
+                  state: 'failed',
+                  startedAt: '2030-01-01T00:00:00.000Z',
+                }),
+                runRow({
+                  id: RUN_FILE,
+                  taskId: 1,
+                  role: 'review',
+                  state: 'succeeded',
+                  findings: [{ source: 'review', severity: 'blocking', title: 'Bug' }],
+                }),
+              ]
+            : [],
+      },
+      repositories: {
+        listRepositories: async () => [
+          repositoryRow({
+            repo: 'org/a',
+            checks: [{ id: 'token_valid', title: 'Token', status: 'ok', detail: `ok ${SECRET}` }],
+            environmentCheck: report(),
+          }),
+        ],
+      },
+      environmentChecks: {
+        getEnvironmentCheck: async () => null,
+        getBaselineCheck: async (_repo: string, sha: string) =>
+          sha === 'sha2'
+            ? {
+                repo: 'org/a',
+                baseSha: sha,
+                passed: false,
+                findings: [],
+                logTail: [`red ${SECRET}`],
+                seconds: 5,
+                checkedAt: new Date('2026-01-01T00:00:00.000Z'),
+              }
+            : null,
+      },
+      spec: {
+        listSpecVersions: async (taskId: number) =>
+          taskId === 1
+            ? [specVersionRow({ version: 1, baseSha: 'old' }), specVersionRow({ version: 2, baseSha: 'sha2' })]
+            : [],
+        listProblems: async () => [],
+      },
     };
     app = await buildHttpApp({
       holder: new ConfigHolder({
@@ -253,9 +261,8 @@ describe('diagnostics rate limit', () => {
       response.body = { ...response.body, sub };
     });
     const store = {
-      listRepositories: async () => [repositoryRow({ repo: 'org/a' })],
-      getEnvironmentCheck: async () => null,
-      listTasks: async () => [],
+      repositories: { listRepositories: async () => [repositoryRow({ repo: 'org/a' })] },
+      environmentChecks: { getEnvironmentCheck: async () => null },
     };
     app = await buildHttpApp({
       holder: new ConfigHolder({

@@ -96,8 +96,8 @@ function setup(opts: { text?: string; live?: ReturnType<typeof taskRow>[]; write
   } as unknown as Tracker;
   const store = asStore(
     fakeStore({
-      listLiveTasks: async (repos: string[]) => (opts.live ?? []).filter((t) => repos.includes(t.repo)),
-      setRepoChecks: async (repo: string) => void stored.push(repo),
+      tasks: { listLiveTasks: async (repos: string[]) => (opts.live ?? []).filter((t) => repos.includes(t.repo)) },
+      repositories: { setRepoChecks: async (repo: string) => void stored.push(repo) },
     } as never),
   );
   const editor = new RepositoryEditor({

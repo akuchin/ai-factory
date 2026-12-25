@@ -246,12 +246,14 @@ describe('CLI translators', () => {
     fakeDocker({ stdout: claudeOut(list({ hash: hashes[0], text: 'Один.' }, { hash: hashes[1], text: 'Два.' })) });
     const saved: { hash: string; text: string }[] = [];
     const store = {
-      getSpecVersion: async () => ({ content: `${a}\n\n${b}\n\n${c}\n`, questions: [] }),
-      listComments: async () => [],
-      getTranslations: async () => new Map<string, string>(),
-      saveTranslations: async (_l: string, _m: string, rows: { hash: string; text: string }[]) => {
-        saved.push(...rows);
+      spec: {
+        getSpecVersion: async () => ({ content: `${a}\n\n${b}\n\n${c}\n`, questions: [] }),
+        getTranslations: async () => new Map<string, string>(),
+        saveTranslations: async (_l: string, _m: string, rows: { hash: string; text: string }[]) => {
+          saved.push(...rows);
+        },
       },
+      comments: { listComments: async () => [] },
     };
     const known = await translateVersion({ store, translator: claude() } as never, 1, 1, 'ru');
     expect(saved.map((r) => r.hash)).toEqual([hashes[0], hashes[1]]);

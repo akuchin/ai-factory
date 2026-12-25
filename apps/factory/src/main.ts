@@ -70,7 +70,7 @@ async function connectStore(config: Config): Promise<Store> {
     await store.close();
     process.exit(1);
   }
-  await store.syncRepositories(repositoryRows(config));
+  await store.repositories.syncRepositories(repositoryRows(config));
   return store;
 }
 

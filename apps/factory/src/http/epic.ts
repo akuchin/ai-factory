@@ -18,18 +18,22 @@ function storyDto(s: EpicStory, t: Task | undefined, log: Map<number, StateLogEn
 }
 
 export async function epicDetail(
-  store: Store,
+  store: {
+    tasks: Pick<Store['tasks'], 'getTaskExtra'>;
+    spec: Pick<Store['spec'], 'getSpecVersion'>;
+    stories: Pick<Store['stories'], 'listStories' | 'stateLog'>;
+  },
   task: Task,
   canView: (repo: string) => boolean,
 ): Promise<EpicDto | null> {
   if (task.kind !== 'epic') return null;
-  const { approvedSpec } = await store.getTaskExtra(task.id);
-  const version = approvedSpec ? await store.getSpecVersion(task.id, approvedSpec.version) : null;
+  const { approvedSpec } = await store.tasks.getTaskExtra(task.id);
+  const version = approvedSpec ? await store.spec.getSpecVersion(task.id, approvedSpec.version) : null;
   const plan = version?.plan ?? null;
-  const tasks = (await store.listStories(task.id)).filter((t) => canView(t.repo));
+  const tasks = (await store.stories.listStories(task.id)).filter((t) => canView(t.repo));
   const byKey = new Map(tasks.map((t) => [t.storyKey, t]));
   const inPlan = new Set(plan?.stories.map((s) => s.key) ?? []);
-  const log = await store.stateLog(tasks.map((t) => t.id));
+  const log = await store.stories.stateLog(tasks.map((t) => t.id));
   return {
     plan,
     planVersion: approvedSpec?.version ?? null,
@@ -42,12 +46,12 @@ export async function epicDetail(
 }
 
 export async function storyDetail(
-  store: Store,
+  store: { tasks: Pick<Store['tasks'], 'getTask'> },
   task: Task,
   canView: (repo: string) => boolean,
 ): Promise<(StoryRefDto & { plan: EpicStory }) | null> {
   if (task.kind !== 'story' || task.epicId === null || !task.story) return null;
-  const epic = await store.getTask(task.epicId);
+  const epic = await store.tasks.getTask(task.epicId);
   if (!epic || !canView(epic.repo)) return null;
   return {
     epicTaskId: task.epicId,

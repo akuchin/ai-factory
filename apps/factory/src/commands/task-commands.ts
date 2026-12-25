@@ -50,7 +50,11 @@ type ResolveProblemInput = { action: 'change_spec' | 'continue'; instruction?: s
 type PrecheckAction = 'approveSpec' | 'answerQuestions' | 'epicAction' | 'resolveProblem';
 
 export interface TaskCommandsDeps {
-  store: Pick<Store, 'latestSpec' | 'getSpecVersion' | 'saveAnswers' | 'addComment' | 'openComments' | 'getTaskExtra'>;
+  store: {
+    spec: Pick<Store['spec'], 'latestSpec' | 'getSpecVersion' | 'saveAnswers'>;
+    comments: Pick<Store['comments'], 'addComment' | 'openComments'>;
+    tasks: Pick<Store['tasks'], 'getTaskExtra'>;
+  };
   temporal: SignalClient;
   holder: Pick<ConfigHolder, 'current'>;
 }
@@ -151,7 +155,7 @@ function specCommands({ store, temporal, holder }: TaskCommandsDeps) {
     ): Promise<CommandResult> {
       const wrong = precheck('approveSpec', task) ?? withPathsError(task, input.repos ?? []);
       if (wrong) return wrong;
-      const latest = await store.latestSpec(task.id);
+      const latest = await store.spec.latestSpec(task.id);
       if (!latest || latest.version !== input.version) {
         return conflict(`Only the last version (v${latest?.version ?? 0}) can be approved. Reload the page.`);
       }
@@ -171,18 +175,18 @@ function specCommands({ store, temporal, holder }: TaskCommandsDeps) {
     ): Promise<CommandResult<{ approved: boolean }>> {
       const wrong = precheck('answerQuestions', task);
       if (wrong) return wrong;
-      const latest = await store.latestSpec(task.id);
+      const latest = await store.spec.latestSpec(task.id);
       if (!latest || latest.version !== input.version) {
         return conflict(`Only the last version (v${latest?.version ?? 0}) can get answers. Reload the page.`);
       }
-      const spec = await store.getSpecVersion(task.id, latest.version);
+      const spec = await store.spec.getSpecVersion(task.id, latest.version);
       if (!spec) return conflict('The spec version does not exist.');
       const checked = checkAnswers(input, spec);
       if (!checked.ok) return checked;
-      await store.saveAnswers(task.id, spec.version, checked.answers);
-      for (const c of checked.comments) await store.addComment({ taskId: task.id, ...c, ...author });
+      await store.spec.saveAnswers(task.id, spec.version, checked.answers);
+      for (const c of checked.comments) await store.comments.addComment({ taskId: task.id, ...c, ...author });
       const handle = signal(task);
-      if (checked.allRecommended && (await store.openComments(task.id)).length === 0) {
+      if (checked.allRecommended && (await store.comments.openComments(task.id)).length === 0) {
         await handle.signal(approveSpecSignal, { version: spec.version, ...approval });
         return { ok: true, approved: true };
       }
@@ -193,7 +197,7 @@ function specCommands({ store, temporal, holder }: TaskCommandsDeps) {
     async requestChanges(task: Task): Promise<CommandResult> {
       const wrong = specReviewError(task);
       if (wrong) return wrong;
-      if ((await store.openComments(task.id)).length === 0) return conflict('Add one or more comments first.');
+      if ((await store.comments.openComments(task.id)).length === 0) return conflict('Add one or more comments first.');
       await signal(task).signal(requestChangesSignal);
       return { ok: true };
     },
@@ -221,7 +225,7 @@ function epicCommands({ store, temporal }: TaskCommandsDeps) {
       const { action } = input;
       const instruction = (input.instruction ?? '').trim();
       if (action === 'continue' && !instruction) return badInput('Write the instruction for the agent.');
-      const { pipeline, specChanges } = await store.getTaskExtra(task.id);
+      const { pipeline, specChanges } = await store.tasks.getTaskExtra(task.id);
       if (action === 'change_spec' && pipeline && specChanges >= pipeline.maxSpecChanges) {
         return conflict(`The spec changed ${specChanges} times. The limit is ${pipeline.maxSpecChanges}.`);
       }

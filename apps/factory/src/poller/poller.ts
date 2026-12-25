@@ -47,10 +47,10 @@ export class Poller {
       for (const repo of config.repositories) {
         try {
           await this.intake.poll(repo, config);
-          await this.store.setRepoPoll(repo.repo, null);
+          await this.store.repositories.setRepoPoll(repo.repo, null);
         } catch (err) {
           log('poller', `${repo.repo}: ${errorMessage(err)}`);
-          await this.store
+          await this.store.repositories
             .setRepoPoll(repo.repo, errorMessage(err))
             .catch((e) => log('poller', `${repo.repo}: cannot save the poll result: ${errorMessage(e)}`));
         }

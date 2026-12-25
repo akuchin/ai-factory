@@ -6,7 +6,7 @@ import { GitHubTokens } from '../github/auth';
 import type { GitAuthor } from '../domain/task';
 import type {
   CommitFileInput,
-  GitMirror as GitMirrorApi,
+  GitMirror,
   KeptParentInput,
   MirrorRepo,
   RemoteMerges,
@@ -57,7 +57,7 @@ function authorEnv(author: GitAuthor): NodeJS.ProcessEnv {
   };
 }
 
-export async function tipIfMirrored(mirror: GitMirrorApi, repo: string, branch: string): Promise<string | null> {
+export async function tipIfMirrored(mirror: GitMirror, repo: string, branch: string): Promise<string | null> {
   try {
     return await mirror.tip(repo, branch);
   } catch (err) {
@@ -67,7 +67,7 @@ export async function tipIfMirrored(mirror: GitMirrorApi, repo: string, branch: 
   }
 }
 
-export class LocalGitMirror implements GitMirrorApi {
+export class LocalGitMirror implements GitMirror {
   private readonly locks = new Map<string, Promise<unknown>>();
 
   constructor(
@@ -458,5 +458,3 @@ export class LocalGitMirror implements GitMirrorApi {
     });
   }
 }
-
-export const GitMirror = LocalGitMirror;

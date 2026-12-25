@@ -37,7 +37,7 @@ export async function syncTaskBranch(allDeps: Deps, input: SyncTaskInput): Promi
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
   const { config, store, codeHost, mirror } = deps;
-  const withBranches = await store.listTaskRepos(task.id);
+  const withBranches = await store.prs.listTaskRepos(task.id);
   const branch = task.branch ?? withBranches[0]?.branch ?? null;
   if (!codeHost.write || !branch) {
     return { result: 'up_to_date', note: 'No sync with the base branch: no push.', check: null, repos: [], tips: {} };
@@ -66,7 +66,7 @@ export async function takeRemote(deps: Deps, task: Task, t: SyncTarget, branch: 
   return deps.mirror.takeRemoteMerges(t.settings.repo, {
     branch,
     remoteRef: originRef(branch),
-    pushed: await deps.store.pushedSha(task.id, t.key),
+    pushed: await deps.store.prs.pushedSha(task.id, t.key),
     baseRef: originRef(t.base.baseBranch),
     message: withPrefix(`Merge ${branch} into ${branch}`, task.commitMessage),
     author: taskSettings(deps, task).gitAuthor,

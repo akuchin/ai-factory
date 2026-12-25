@@ -11,7 +11,7 @@ import {
   shortSha,
 } from '@ai-factory/shared';
 import { environmentInputBundle, installSecretsCommand, removeSecretsCommand } from '../agent/inputs';
-import { type Agent, type AgentContext, agentTraits, type RepositoryInput } from '../agent/types';
+import type { Agent, AgentContext, RepositoryInput } from '../agent/types';
 import { copyInputs, copySecrets, runPrepareScript, scriptEnv, type ScriptRun, workspaceEnv } from '../agent/workspace';
 import type { RepoConfig } from '../config';
 import { BOOTSTRAP_BRANCH } from '../domain/branches';
@@ -164,7 +164,8 @@ export async function runEnvironmentCheck(
   io: EnvironmentCheckIo,
 ): Promise<EnvironmentCheckReport> {
   const { store, redactor } = deps;
-  const startedAt = (await store.getEnvironmentCheck(input.repo))?.startedAt ?? new Date().toISOString();
+  const startedAt =
+    (await store.environmentChecks.getEnvironmentCheck(input.repo))?.startedAt ?? new Date().toISOString();
   const report = startedReport(input.repo, input.branch, startedAt);
   const lines: string[] = [];
   const emit: Emit = (source, body) => {
@@ -180,7 +181,7 @@ export async function runEnvironmentCheck(
   report.notFound = [...new Set(lines.filter((l) => NOT_FOUND.test(l)))].slice(0, MAX_NOT_FOUND);
   report.finishedAt = new Date().toISOString();
   const saved = redactReport(report, (t) => redactor.redact(t));
-  await store.finishEnvironmentCheck(input.repo, saved);
+  await store.environmentChecks.finishEnvironmentCheck(input.repo, saved);
   return saved;
 }
 
@@ -219,7 +220,7 @@ async function execute(deps: Deps, report: EnvironmentCheckReport, emit: Emit, i
   const waitStart = Date.now();
   const slot = {
     labels: repo.runsOn,
-    requiredType: agentTraits(agent).requiredRunnerType,
+    requiredType: agent.requiredRunnerType,
     signal: io.signal,
     heartbeat: io.heartbeat,
     onWaiting: () => undefined,
@@ -358,7 +359,7 @@ async function checkProject({ deps, ctx, report, steps, repository, pipeline }: 
     });
     if (report.branch !== 'default') return;
     const redact: Redact = (t) => deps.redactor.redact(t);
-    await deps.store.setBaselineCheck({
+    await deps.store.environmentChecks.setBaselineCheck({
       repo: report.repo,
       baseSha: repository.baseSha,
       passed,
@@ -374,7 +375,7 @@ export async function failEnvironmentCheck(
   deps: Pick<Deps, 'store' | 'redactor'>,
   input: { repo: string; error: string },
 ): Promise<void> {
-  const current = await deps.store.getEnvironmentCheck(input.repo);
+  const current = await deps.store.environmentChecks.getEnvironmentCheck(input.repo);
   if (current?.state !== 'running') return;
   const failed: EnvironmentCheckReport = {
     ...current,
@@ -382,5 +383,5 @@ export async function failEnvironmentCheck(
     error: deps.redactor.redact(input.error),
     finishedAt: new Date().toISOString(),
   };
-  await deps.store.finishEnvironmentCheck(input.repo, failed);
+  await deps.store.environmentChecks.finishEnvironmentCheck(input.repo, failed);
 }

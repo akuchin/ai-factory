@@ -17,7 +17,7 @@ function setup(opts: { check?: (repo: string) => Promise<unknown[]>; set?: () =>
   const holder = new ConfigHolder(config);
   const checker = new RepoChecker({
     holder,
-    store: { setRepoChecks } as never,
+    store: { repositories: { setRepoChecks } } as never,
     tracker: {} as never,
     codeHost: {} as never,
     diagnose: check as never,
@@ -120,7 +120,7 @@ describe('RepoChecker warning for authors: any', () => {
     );
     const checker = new RepoChecker({
       holder,
-      store: { setRepoChecks: vi.fn(async () => {}) } as never,
+      store: { repositories: { setRepoChecks: vi.fn(async () => {}) } } as never,
       tracker: {} as never,
       codeHost: {} as never,
       diagnose: diagnose as never,

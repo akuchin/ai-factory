@@ -59,8 +59,8 @@ export async function openRun(
   const { config, store, redactor, runLogs } = deps;
   const { task, step, round, reconnect } = o;
   const taskId = task.id;
-  if (!reconnect) await closeInterruptedLogs(await store.markInterrupted(taskId, step.name), redactor, runLogs);
-  const previousOutcomes = await store.previousOutcomes(taskId, step.name);
+  if (!reconnect) await closeInterruptedLogs(await store.runs.markInterrupted(taskId, step.name), redactor, runLogs);
+  const previousOutcomes = await store.runs.previousOutcomes(taskId, step.name);
   if (reconnect) previousOutcomes.pop();
   const issue = await taskIssue(deps, o.repo, task);
 
@@ -69,7 +69,7 @@ export async function openRun(
   const events = new RunEventLog(logPath, taskId, runId, redactor);
   const attempt = reconnect?.run.attempt ?? previousOutcomes.length + 1;
   if (!reconnect)
-    await store.startRun({
+    await store.runs.startRun({
       id: runId,
       taskId,
       step: step.name,

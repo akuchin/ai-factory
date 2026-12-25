@@ -9,12 +9,14 @@ function setup(comments: Parameters<typeof commentRow>[0][]) {
   const logs: string[] = [];
   const emit: Emit = (_s, e) => void (e.type === 'log' && logs.push(`${e.level}: ${e.text}`));
   const store = {
-    openComments: async () => rows,
-    setCommentTranslation: async (_t: number, id: number, body: string) => {
-      const r = rows.find((x) => x.id === id && !x.translated);
-      if (!r) return false;
-      Object.assign(r, { body, translated: true });
-      return true;
+    comments: {
+      openComments: async () => rows,
+      setCommentTranslation: async (_t: number, id: number, body: string) => {
+        const r = rows.find((x) => x.id === id && !x.translated);
+        if (!r) return false;
+        Object.assign(r, { body, translated: true });
+        return true;
+      },
     },
   };
   return { rows, logs, emit, store };

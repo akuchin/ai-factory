@@ -144,27 +144,11 @@ export interface Agent {
   readonly requiredRunnerType: 'docker' | null;
   readonly usesRepository: boolean;
   readonly usesWorkspaceInputs: boolean;
-  readonly needsRepository?: boolean;
   readonly defaultImage: string;
   readonly tools?: Record<string, string>;
   modelFor(tier: ModelTier): string | null;
   run(input: AgentInput, ctx: AgentContext): Promise<AgentResult>;
   prepareForCheck?(input: AgentInput, ctx: AgentContext): Promise<AgentResult>;
-}
-
-export function agentTraits(agent: Partial<Agent>): {
-  requiredRunnerType: 'docker' | null;
-  usesRepository: boolean;
-  usesWorkspaceInputs: boolean;
-} {
-  const legacy = agent.needsRepository === true;
-  let requiredRunnerType: 'docker' | null = legacy ? 'docker' : null;
-  if (agent.requiredRunnerType !== undefined) requiredRunnerType = agent.requiredRunnerType;
-  return {
-    requiredRunnerType,
-    usesRepository: agent.usesRepository ?? legacy,
-    usesWorkspaceInputs: agent.usesWorkspaceInputs ?? legacy,
-  };
 }
 
 export interface AgentStreamResult {

@@ -24,11 +24,13 @@ function setup(repoLanguages: string[] | undefined) {
       repositories: [{ repo: 'a/b', ...(repoLanguages ? { translation: { languages: repoLanguages } } : {}) }],
     } as unknown as Config,
     store: {
-      getTask: async () => taskRow({ id: 1, repo: 'a/b' }),
-      getSpecVersion: async () => specVersionRow({ version: 1, content: '## Goal\n\nText.\n' }),
-      listComments: async () => [],
-      getTranslations: async () => new Map(),
-      saveTranslations: async () => {},
+      tasks: { getTask: async () => taskRow({ id: 1, repo: 'a/b' }) },
+      spec: {
+        getSpecVersion: async () => specVersionRow({ version: 1, content: '## Goal\n\nText.\n' }),
+        getTranslations: async () => new Map(),
+        saveTranslations: async () => {},
+      },
+      comments: { listComments: async () => [] },
     },
   } as unknown as Deps;
   return { deps, langs };

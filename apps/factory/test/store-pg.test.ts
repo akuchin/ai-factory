@@ -20,7 +20,7 @@ let nextIssue = 1;
 
 const newTask = async (title = 'Task') => {
   const number = nextIssue++;
-  const t = await db.store.ensureTask(
+  const t = await db.store.tasks.ensureTask(
     REPO,
     githubIssueRef(number, title, `https://github.com/${REPO}/issues/${number}`),
     `wf-${number}`,
@@ -39,11 +39,11 @@ const stateLog = async (taskId: number) =>
 const finishedAt = async (taskId: number) =>
   (await db.pool.query<{ f: Date | null }>('select finished_at as f from tasks where id = $1', [taskId])).rows[0]!.f;
 const set = (taskId: number, state: string, step: string | null, final = false) =>
-  db.store.setTaskState(taskId, { state: state as 'coding', step, round: 0, final });
+  db.store.tasks.setTaskState(taskId, { state: state as 'coding', step, round: 0, final });
 
 const start = async (taskId: number, model: string | null = null) => {
   const id = randomUUID();
-  await db.store.startRun({
+  await db.store.runs.startRun({
     id,
     taskId,
     step: 'code',
@@ -96,32 +96,32 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it.each(['merged', 'pr_ready'])('T2: keeps the mark of a %s task', async (state) => {
       const t = await newTask();
       await set(t.id, state, null);
-      await db.store.syncLabelPresence(REPO, 'github', []);
+      await db.store.tasks.syncLabelPresence(REPO, 'github', []);
       expect(await labelPresent(t.id)).toBe(true);
     });
 
     it('keeps a Jira task row with a null number and syncs it by key', async () => {
       const jira = { tracker: 'jira' as const, key: 'PROJ-7', number: null, title: 'J', url: 'u' };
-      const t = await db.store.ensureTask(REPO, jira, 'task:jira:PROJ-7', 'task', 'factory');
+      const t = await db.store.tasks.ensureTask(REPO, jira, 'task:jira:PROJ-7', 'task', 'factory');
       await set(t.id, 'coding', null);
-      await db.store.syncLabelPresence(REPO, 'github', []);
+      await db.store.tasks.syncLabelPresence(REPO, 'github', []);
       expect(await labelPresent(t.id)).toBe(true);
-      await db.store.syncLabelPresence(REPO, 'jira', []);
+      await db.store.tasks.syncLabelPresence(REPO, 'jira', []);
       expect(await labelPresent(t.id)).toBe(false);
-      await db.store.syncLabelPresence(REPO, 'jira', ['PROJ-7']);
+      await db.store.tasks.syncLabelPresence(REPO, 'jira', ['PROJ-7']);
       expect(await labelPresent(t.id)).toBe(true);
-      await db.store.markWorkflowStarted(t.id);
-      const left = await db.store.tasksWithoutPr(REPO, 'jira', []);
+      await db.store.tasks.markWorkflowStarted(t.id);
+      const left = await db.store.tasks.tasksWithoutPr(REPO, 'jira', []);
       expect(left.map((x) => x.key)).toContain('PROJ-7');
-      expect((await db.store.tasksWithoutPr(REPO, 'jira', ['PROJ-7'])).map((x) => x.key)).not.toContain('PROJ-7');
+      expect((await db.store.tasks.tasksWithoutPr(REPO, 'jira', ['PROJ-7'])).map((x) => x.key)).not.toContain('PROJ-7');
     });
 
     it.each(['coding', 'stopped', 'failed'])('T3: updates the mark of a %s task', async (state) => {
       const t = await newTask();
       await set(t.id, state, null);
-      await db.store.syncLabelPresence(REPO, 'github', []);
+      await db.store.tasks.syncLabelPresence(REPO, 'github', []);
       expect(await labelPresent(t.id)).toBe(false);
-      await db.store.syncLabelPresence(REPO, 'github', [String(t.number)]);
+      await db.store.tasks.syncLabelPresence(REPO, 'github', [String(t.number)]);
       expect(await labelPresent(t.id)).toBe(true);
     });
   });
@@ -129,17 +129,17 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
   describe('Translations', () => {
     it('saves and reads translations, and a second save of the same key does not fail', async () => {
       const h = `t${Date.now()}`;
-      await db.store.saveTranslations('ru', 'simulated', [{ hash: `${h}a`, text: '[ru] a' }]);
-      await db.store.saveTranslations('ru', 'other', [
+      await db.store.spec.saveTranslations('ru', 'simulated', [{ hash: `${h}a`, text: '[ru] a' }]);
+      await db.store.spec.saveTranslations('ru', 'other', [
         { hash: `${h}a`, text: 'changed' },
         { hash: `${h}b`, text: '[ru] b' },
       ]);
-      const got = await db.store.getTranslations('ru', [`${h}a`, `${h}b`, `${h}c`]);
+      const got = await db.store.spec.getTranslations('ru', [`${h}a`, `${h}b`, `${h}c`]);
       expect([...got]).toEqual([
         [`${h}a`, '[ru] a'],
         [`${h}b`, '[ru] b'],
       ]);
-      expect((await db.store.getTranslations('ru', [])).size).toBe(0);
+      expect((await db.store.spec.getTranslations('ru', [])).size).toBe(0);
     });
   });
 
@@ -148,7 +148,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const t = await newTask();
       const spec = await start(t.id);
       const baseline = randomUUID();
-      await db.store.startRun({
+      await db.store.runs.startRun({
         id: baseline,
         taskId: t.id,
         step: 'base-commit',
@@ -164,9 +164,9 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         logPath: `/tmp/${baseline}.jsonl`,
       });
       await set(t.id, 'spec_running', 'spec');
-      expect((await db.store.getTask(t.id))?.activeRunId).toBe(spec);
+      expect((await db.store.tasks.getTask(t.id))?.activeRunId).toBe(spec);
       await set(t.id, 'coding', 'baseline');
-      expect((await db.store.getTask(t.id))?.activeRunId).toBe(baseline);
+      expect((await db.store.tasks.getTask(t.id))?.activeRunId).toBe(baseline);
     });
   });
 
@@ -175,7 +175,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const t = await newTask();
       const add = async (kind: RunKind, step: string, round: number) => {
         const id = randomUUID();
-        await db.store.startRun({
+        await db.store.runs.startRun({
           id,
           taskId: t.id,
           step,
@@ -195,7 +195,11 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await add('sync', 'merge-check', 2);
       await add('baseline', 'base-commit', 3);
       await db.pool.query('update tasks set pr_merged_at = now() where id = $1', [t.id]);
-      const facts = await db.store.flowFacts([REPO], new Date(Date.now() - 60_000), new Date(Date.now() + 60_000));
+      const facts = await db.store.reports.flowFacts(
+        [REPO],
+        new Date(Date.now() - 60_000),
+        new Date(Date.now() + 60_000),
+      );
       expect(facts.codeRuns.filter((r) => r.taskId === t.id).map((r) => r.round)).toEqual([1, 2]);
     });
   });
@@ -203,7 +207,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
   describe('Task dates', () => {
     it('T2: getTask gives createdAt and updatedAt as Date', async () => {
       const t = await newTask();
-      const one = (await db.store.getTask(t.id))!;
+      const one = (await db.store.tasks.getTask(t.id))!;
       expect(one.createdAt).toBeInstanceOf(Date);
       expect(one.updatedAt).toBeInstanceOf(Date);
     });
@@ -213,9 +217,9 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     const seq = async (states: string[]) => {
       const t = await newTask();
       for (const s of states) await set(t.id, s, null);
-      const one = await db.store.getTask(t.id);
-      const live = await db.store.listLiveTasks([REPO]);
-      const finished = await db.store.finishedTasks(
+      const one = await db.store.tasks.getTask(t.id);
+      const live = await db.store.tasks.listLiveTasks([REPO]);
+      const finished = await db.store.tasks.finishedTasks(
         { repos: [REPO], repo: null, text: null, states: FINISHED_STATES },
         { offset: 0, limit: 100 },
       );
@@ -241,13 +245,19 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('R20: the first call creates a queued task, the second gives the same ID and a new title with no sequence value', async () => {
       const number = nextIssue++;
       const issue = githubIssueRef(number, 'First title', `https://github.com/${REPO}/issues/${number}`);
-      const a = await db.store.ensureTask(REPO, issue, `wf-${number}`, 'task', 'factory');
+      const a = await db.store.tasks.ensureTask(REPO, issue, `wf-${number}`, 'task', 'factory');
       expect(a.workflowStarted).toBe(false);
-      expect((await db.store.getTask(a.id))!.state).toBe('queued');
+      expect((await db.store.tasks.getTask(a.id))!.state).toBe('queued');
 
-      const b = await db.store.ensureTask(REPO, { ...issue, title: 'Second title' }, `wf-${number}`, 'task', 'factory');
+      const b = await db.store.tasks.ensureTask(
+        REPO,
+        { ...issue, title: 'Second title' },
+        `wf-${number}`,
+        'task',
+        'factory',
+      );
       expect(b.id).toBe(a.id);
-      expect((await db.store.getTask(a.id))!.title).toBe('Second title');
+      expect((await db.store.tasks.getTask(a.id))!.title).toBe('Second title');
 
       const c = await newTask();
       expect(c.id).toBe(a.id + 1);
@@ -256,12 +266,12 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('R5: targetBranch is null at first, setTargetBranch saves it, startedTaskExists follows the start', async () => {
       const t = await newTask();
       const key = String(t.number);
-      expect((await db.store.getTask(t.id))!.targetBranch).toBeNull();
-      await db.store.setTargetBranch(t.id, 'de-master');
-      expect((await db.store.getTask(t.id))!.targetBranch).toBe('de-master');
-      expect(await db.store.startedTaskExists(REPO, 'github', key)).toBe(false);
-      await db.store.markWorkflowStarted(t.id);
-      expect(await db.store.startedTaskExists(REPO, 'github', key)).toBe(true);
+      expect((await db.store.tasks.getTask(t.id))!.targetBranch).toBeNull();
+      await db.store.tasks.setTargetBranch(t.id, 'de-master');
+      expect((await db.store.tasks.getTask(t.id))!.targetBranch).toBe('de-master');
+      expect(await db.store.tasks.startedTaskExists(REPO, 'github', key)).toBe(false);
+      await db.store.tasks.markWorkflowStarted(t.id);
+      expect(await db.store.tasks.startedTaskExists(REPO, 'github', key)).toBe(true);
     });
 
     it('T6: notifies on insert and on a new title, not on the same title', async () => {
@@ -269,11 +279,11 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       try {
         const number = nextIssue++;
         const issue = githubIssueRef(number, 'T', `https://github.com/${REPO}/issues/${number}`);
-        await db.store.ensureTask(REPO, issue, `wf-${number}`, 'task', 'factory');
+        await db.store.tasks.ensureTask(REPO, issue, `wf-${number}`, 'task', 'factory');
         expect(spy).toHaveBeenCalledTimes(1);
-        await db.store.ensureTask(REPO, issue, `wf-${number}`, 'task', 'factory');
+        await db.store.tasks.ensureTask(REPO, issue, `wf-${number}`, 'task', 'factory');
         expect(spy).toHaveBeenCalledTimes(1);
-        await db.store.ensureTask(REPO, { ...issue, title: 'New' }, `wf-${number}`, 'task', 'factory');
+        await db.store.tasks.ensureTask(REPO, { ...issue, title: 'New' }, `wf-${number}`, 'task', 'factory');
         expect(spy).toHaveBeenCalledTimes(2);
       } finally {
         spy.mockRestore();
@@ -288,21 +298,27 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         title: 'J',
         url: 'https://j/browse/P',
       };
-      const a = await db.store.ensureTask(REPO, jira, `task:jira:${jira.key}`, 'epic', 'factory');
-      const b = await db.store.ensureTask(REPO, { ...jira, title: 'J2' }, `task:jira:${jira.key}`, 'epic', 'factory');
+      const a = await db.store.tasks.ensureTask(REPO, jira, `task:jira:${jira.key}`, 'epic', 'factory');
+      const b = await db.store.tasks.ensureTask(
+        REPO,
+        { ...jira, title: 'J2' },
+        `task:jira:${jira.key}`,
+        'epic',
+        'factory',
+      );
       expect(b.id).toBe(a.id);
-      expect(await db.store.getTask(a.id)).toMatchObject({
+      expect(await db.store.tasks.getTask(a.id)).toMatchObject({
         tracker: 'jira',
         issueKey: jira.key,
         issueNumber: null,
         title: 'J2',
       });
-      const [story] = await db.store.upsertStories(
+      const [story] = await db.store.stories.upsertStories(
         a.id,
         [{ key: 's1', title: 'S', body: 'b', acceptance: [], dependsOn: [], areas: [] }],
         { baseBranch: 'x', workflowId: (k: string) => `wf-${jira.key}/${k}` },
       );
-      expect(await db.store.getTask(story!.taskId)).toMatchObject({
+      expect(await db.store.tasks.getTask(story!.taskId)).toMatchObject({
         tracker: 'jira',
         issueKey: jira.key,
         issueNumber: null,
@@ -311,7 +327,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
 
     it('gives a GitHub task the tracker github and the number as the key', async () => {
       const t = await newTask();
-      expect(await db.store.getTask(t.id)).toMatchObject({
+      expect(await db.store.tasks.getTask(t.id)).toMatchObject({
         tracker: 'github',
         issueKey: String(t.number),
         issueNumber: t.number,
@@ -340,7 +356,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('R21: saves the result of the run and adds the usage to the task', async () => {
       const t = await newTask();
       const id = await start(t.id, 'model-a');
-      await db.store.finishRun(id, finish);
+      await db.store.runs.finishRun(id, finish);
       const run = await runRow(id);
       expect(run).toMatchObject({
         state: 'succeeded',
@@ -364,15 +380,15 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('R21: a model from the agent replaces the model of the start', async () => {
       const t = await newTask();
       const id = await start(t.id, 'model-a');
-      await db.store.finishRun(id, { ...finish, model: 'model-b' });
+      await db.store.runs.finishRun(id, { ...finish, model: 'model-b' });
       expect((await runRow(id)).model).toBe('model-b');
     });
 
     it('R21: a second call for the same run changes nothing and the task totals stay', async () => {
       const t = await newTask();
       const id = await start(t.id, null);
-      await db.store.finishRun(id, finish);
-      await db.store.finishRun(id, {
+      await db.store.runs.finishRun(id, finish);
+      await db.store.runs.finishRun(id, {
         ...finish,
         state: 'failed',
         summary: 'Other.',
@@ -400,14 +416,14 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await at(id, state, runner, startedAt);
       return id;
     };
-    const stateOf = async (id: string) => (await db.store.getRun(id))?.state;
+    const stateOf = async (id: string) => (await db.store.runs.getRun(id))?.state;
 
     it('detaches all the running runs, and gives also the ones that were detached before', async () => {
       const t = await newTask();
       const running = await runIn(t.id, 'running');
       const detached = await runIn(t.id, 'detached', null);
       const done = await runIn(t.id, 'succeeded');
-      const got = await db.store.markAllDetached();
+      const got = await db.store.runs.markAllDetached();
       expect(got).toEqual(
         expect.arrayContaining([
           { id: running, runner: 'r1' },
@@ -425,7 +441,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       ['interrupted', 'interrupted'],
     ])('detachRun changes a run in %s to %s', async (before, after) => {
       const id = await runIn((await newTask()).id, before);
-      await db.store.detachRun(id);
+      await db.store.runs.detachRun(id);
       expect(await stateOf(id)).toBe(after);
     });
 
@@ -438,42 +454,42 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const t = await newTask();
       const id = await runIn(t.id, before);
       const other = await runIn(t.id, 'detached');
-      expect(await db.store.claimDetached(id)).toBe(claimed);
+      expect(await db.store.runs.claimDetached(id)).toBe(claimed);
       expect(await stateOf(id)).toBe(after);
       expect(await stateOf(other)).toBe('detached');
     });
 
     it('a claim of an unknown run gives false', async () => {
-      expect(await db.store.claimDetached(randomUUID())).toBe(false);
+      expect(await db.store.runs.claimDetached(randomUUID())).toBe(false);
     });
 
     it('finds the newest run of the step that has a runner and did not end', async () => {
       const t = await newTask();
-      expect(await db.store.findReconnectRun(t.id, 'code')).toBeNull();
+      expect(await db.store.runs.findReconnectRun(t.id, 'code')).toBeNull();
       await runIn(t.id, 'detached', 'r1', '2026-01-01T00:00:00Z');
       const newest = await runIn(t.id, 'detached', 'r2', '2026-01-02T00:00:00Z');
       await runIn(t.id, 'detached', null, '2026-01-03T00:00:00Z');
       await runIn(t.id, 'interrupted', 'r3', '2026-01-04T00:00:00Z');
       await runIn((await newTask()).id, 'detached', 'r4', '2026-01-05T00:00:00Z');
-      expect(await db.store.findReconnectRun(t.id, 'code')).toMatchObject({ id: newest, runner: 'r2' });
-      expect(await db.store.findReconnectRun(t.id, 'review')).toBeNull();
+      expect(await db.store.runs.findReconnectRun(t.id, 'code')).toMatchObject({ id: newest, runner: 'r2' });
+      expect(await db.store.runs.findReconnectRun(t.id, 'review')).toBeNull();
     });
 
     it('interrupts the detached runs that nobody claimed, and no other run', async () => {
       const t = await newTask();
       const lost = await runIn(t.id, 'detached');
       const claimed = await runIn(t.id, 'detached');
-      await db.store.claimDetached(claimed);
-      const expired = await db.store.expireDetached();
+      await db.store.runs.claimDetached(claimed);
+      const expired = await db.store.runs.expireDetached();
       expect(expired).toContainEqual({ id: lost, runner: 'r1', logPath: `/tmp/${lost}.jsonl` });
       expect(expired.map((r) => r.id)).not.toContain(claimed);
-      expect(await db.store.getRun(lost)).toMatchObject({
+      expect(await db.store.runs.getRun(lost)).toMatchObject({
         state: 'interrupted',
         error: STOPPED_RUN_ERROR,
         finishedAt: expect.any(String),
       });
-      expect(await db.store.getRun(claimed)).toMatchObject({ state: 'running', finishedAt: null });
-      expect((await db.store.expireDetached()).map((r) => r.id)).not.toContain(lost);
+      expect(await db.store.runs.getRun(claimed)).toMatchObject({ state: 'running', finishedAt: null });
+      expect((await db.store.runs.expireDetached()).map((r) => r.id)).not.toContain(lost);
     });
 
     it('interrupts the open runs of one step of one task before a new attempt', async () => {
@@ -481,8 +497,8 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const open = [await runIn(t.id, 'running'), await runIn(t.id, 'detached')];
       const done = await runIn(t.id, 'succeeded');
       const stranger = await runIn(other.id, 'running');
-      expect(await db.store.markInterrupted(t.id, 'review')).toEqual([]);
-      expect((await db.store.markInterrupted(t.id, 'code')).sort()).toEqual(
+      expect(await db.store.runs.markInterrupted(t.id, 'review')).toEqual([]);
+      expect((await db.store.runs.markInterrupted(t.id, 'code')).sort()).toEqual(
         open.map((id) => `/tmp/${id}.jsonl`).sort(),
       );
       expect(await Promise.all([...open, done, stranger].map(stateOf))).toEqual([
@@ -499,8 +515,8 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await runIn(t.id, 'failed', null, '2026-01-01T00:00:00Z');
       await runIn(t.id, 'interrupted', null, '2026-01-02T00:00:00Z');
       await runIn((await newTask()).id, 'running');
-      expect(await db.store.previousOutcomes(t.id, 'code')).toEqual(['failed', 'interrupted', 'succeeded']);
-      expect(await db.store.previousOutcomes(t.id, 'review')).toEqual([]);
+      expect(await db.store.runs.previousOutcomes(t.id, 'code')).toEqual(['failed', 'interrupted', 'succeeded']);
+      expect(await db.store.runs.previousOutcomes(t.id, 'review')).toEqual([]);
     });
   });
 
@@ -508,13 +524,13 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('counts the versions of each task and gives the bytes of the last one', async () => {
       const [a, b] = [await newTask(), await newTask()];
       const run = await start(a.id);
-      expect(await db.store.latestCheckpoint(a.id)).toBeNull();
-      expect(await db.store.checkpointVersion(a.id)).toBe(0);
-      expect(await db.store.saveCheckpoint(a.id, run, new Uint8Array([1]))).toBe(1);
-      expect(await db.store.saveCheckpoint(a.id, run, new Uint8Array([0, 255, 10]))).toBe(2);
-      expect(await db.store.saveCheckpoint(b.id, await start(b.id), new Uint8Array([7]))).toBe(1);
-      expect(await db.store.latestCheckpoint(a.id)).toEqual({ version: 2, content: new Uint8Array([0, 255, 10]) });
-      expect(await db.store.checkpointVersion(a.id)).toBe(2);
+      expect(await db.store.runs.latestCheckpoint(a.id)).toBeNull();
+      expect(await db.store.runs.checkpointVersion(a.id)).toBe(0);
+      expect(await db.store.runs.saveCheckpoint(a.id, run, new Uint8Array([1]))).toBe(1);
+      expect(await db.store.runs.saveCheckpoint(a.id, run, new Uint8Array([0, 255, 10]))).toBe(2);
+      expect(await db.store.runs.saveCheckpoint(b.id, await start(b.id), new Uint8Array([7]))).toBe(1);
+      expect(await db.store.runs.latestCheckpoint(a.id)).toEqual({ version: 2, content: new Uint8Array([0, 255, 10]) });
+      expect(await db.store.runs.checkpointVersion(a.id)).toBe(2);
     });
   });
 
@@ -524,37 +540,37 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const b = await newTask();
       const runA = await start(a.id);
       const runB = await start(b.id);
-      expect(await db.store.saveSpec(a.id, runA, 'one')).toBe(1);
-      expect(await db.store.saveSpec(a.id, runA, 'two', { baseSha: 'abc' })).toBe(2);
-      expect(await db.store.saveSpec(b.id, runB, 'other')).toBe(1);
-      expect(await db.store.latestSpec(a.id)).toEqual({ version: 2, content: 'two' });
-      expect(await db.store.latestSpec(b.id)).toEqual({ version: 1, content: 'other' });
+      expect(await db.store.spec.saveSpec(a.id, runA, 'one')).toBe(1);
+      expect(await db.store.spec.saveSpec(a.id, runA, 'two', { baseSha: 'abc' })).toBe(2);
+      expect(await db.store.spec.saveSpec(b.id, runB, 'other')).toBe(1);
+      expect(await db.store.spec.latestSpec(a.id)).toEqual({ version: 2, content: 'two' });
+      expect(await db.store.spec.latestSpec(b.id)).toEqual({ version: 1, content: 'other' });
     });
 
     it('R18: getSpecVersion gives a row, or null', async () => {
       const t = await newTask();
       const run = await start(t.id);
-      await db.store.saveSpec(t.id, run, 'text', { baseSha: 'abc' });
-      expect(await db.store.getSpecVersion(t.id, 1)).toMatchObject({
+      await db.store.spec.saveSpec(t.id, run, 'text', { baseSha: 'abc' });
+      expect(await db.store.spec.getSpecVersion(t.id, 1)).toMatchObject({
         version: 1,
         content: 'text',
         baseSha: 'abc',
         runId: run,
         mermaidErrors: [],
       });
-      expect(await db.store.getSpecVersion(t.id, 2)).toBeNull();
+      expect(await db.store.spec.getSpecVersion(t.id, 2)).toBeNull();
     });
 
     it('keeps the questions of a version, and a new answer replaces the old answer to the same question', async () => {
       const t = await newTask();
       const run = await start(t.id);
       const q = { id: 'q1', question: 'Which format?', options: ['JSON', 'YAML'], recommended: 0 };
-      await db.store.saveSpec(t.id, run, 'old');
-      await db.store.saveSpec(t.id, run, 'new', { questions: [q] });
-      expect((await db.store.getSpecVersion(t.id, 1))?.questions).toBeNull();
-      await db.store.saveAnswers(t.id, 2, [{ questionId: 'q1', choice: 0, text: null, by: 'default' }]);
-      await db.store.saveAnswers(t.id, 2, [{ questionId: 'q1', choice: 1, text: null, by: 'person' }]);
-      expect(await db.store.getSpecVersion(t.id, 2)).toMatchObject({
+      await db.store.spec.saveSpec(t.id, run, 'old');
+      await db.store.spec.saveSpec(t.id, run, 'new', { questions: [q] });
+      expect((await db.store.spec.getSpecVersion(t.id, 1))?.questions).toBeNull();
+      await db.store.spec.saveAnswers(t.id, 2, [{ questionId: 'q1', choice: 0, text: null, by: 'default' }]);
+      await db.store.spec.saveAnswers(t.id, 2, [{ questionId: 'q1', choice: 1, text: null, by: 'person' }]);
+      expect(await db.store.spec.getSpecVersion(t.id, 2)).toMatchObject({
         questions: [q],
         answers: [{ questionId: 'q1', choice: 1, text: null, by: 'person' }],
       });
@@ -563,21 +579,21 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('keeps the repository selection of a spec version and of a task', async () => {
       const t = await newTask();
       const run = await start(t.id);
-      await db.store.saveSpec(t.id, run, 'one');
-      await db.store.saveSpec(t.id, run, 'two', { repos: ['api'] });
-      expect((await db.store.getSpecVersion(t.id, 1))?.repos).toBeNull();
-      expect((await db.store.getSpecVersion(t.id, 2))?.repos).toEqual(['api']);
-      expect((await db.store.getTaskExtra(t.id)).withRepos).toBeNull();
-      await db.store.setTaskWithRepos(t.id, ['web']);
-      expect((await db.store.getTaskExtra(t.id)).withRepos).toEqual(['web']);
-      await db.store.setTaskWithRepos(t.id, null);
-      expect((await db.store.getTaskExtra(t.id)).withRepos).toBeNull();
+      await db.store.spec.saveSpec(t.id, run, 'one');
+      await db.store.spec.saveSpec(t.id, run, 'two', { repos: ['api'] });
+      expect((await db.store.spec.getSpecVersion(t.id, 1))?.repos).toBeNull();
+      expect((await db.store.spec.getSpecVersion(t.id, 2))?.repos).toEqual(['api']);
+      expect((await db.store.tasks.getTaskExtra(t.id)).withRepos).toBeNull();
+      await db.store.tasks.setTaskWithRepos(t.id, ['web']);
+      expect((await db.store.tasks.getTaskExtra(t.id)).withRepos).toEqual(['web']);
+      await db.store.tasks.setTaskWithRepos(t.id, null);
+      expect((await db.store.tasks.getTaskExtra(t.id)).withRepos).toBeNull();
     });
 
     it('keeps the kind of the spec approval', async () => {
       const t = await newTask();
-      await db.store.setApprovedSpec(t.id, 1, 'docs/specs/1.md', 'abc', 'no_questions');
-      expect((await db.store.getTaskExtra(t.id)).approvedSpec).toEqual({
+      await db.store.spec.setApprovedSpec(t.id, 1, 'docs/specs/1.md', 'abc', 'no_questions');
+      expect((await db.store.tasks.getTaskExtra(t.id)).approvedSpec).toEqual({
         version: 1,
         path: 'docs/specs/1.md',
         sha: 'abc',
@@ -589,36 +605,49 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('keeps the name of the person who approved the spec', async () => {
       const t = await newTask();
       const user = { providerId: 'kc', sub: 'u1', name: 'Anna Smith' };
-      await db.store.setApprovedSpec(t.id, 1, 'docs/specs/1.md', 'abc', 'person', user);
-      expect((await db.store.getTaskExtra(t.id)).approvedSpec).toMatchObject({ by: 'person', userName: 'Anna Smith' });
-      await db.store.setApprovedSpec(t.id, 2, 'docs/specs/1.md', 'abd', 'timeout');
-      expect((await db.store.getTaskExtra(t.id)).approvedSpec).toMatchObject({ by: 'timeout', userName: null });
+      await db.store.spec.setApprovedSpec(t.id, 1, 'docs/specs/1.md', 'abc', 'person', user);
+      expect((await db.store.tasks.getTaskExtra(t.id)).approvedSpec).toMatchObject({
+        by: 'person',
+        userName: 'Anna Smith',
+      });
+      await db.store.spec.setApprovedSpec(t.id, 2, 'docs/specs/1.md', 'abd', 'timeout');
+      expect((await db.store.tasks.getTaskExtra(t.id)).approvedSpec).toMatchObject({ by: 'timeout', userName: null });
     });
 
     it('keeps the identity of a comment author', async () => {
       const t = await newTask();
       const base = { taskId: t.id, version: 1, blockId: '', blockText: '', body: 'x' };
-      const mine = await db.store.addComment({ ...base, author: 'Anna', authorProvider: 'kc', authorSub: 'u1' });
-      const old = await db.store.addComment({ ...base, author: 'you' });
-      expect(await db.store.commentAuthor(t.id, mine.id)).toEqual({ providerId: 'kc', sub: 'u1' });
-      expect(await db.store.commentAuthor(t.id, old.id)).toBeNull();
-      expect(await db.store.commentAuthor(t.id, 99999)).toBeUndefined();
+      const mine = await db.store.comments.addComment({
+        ...base,
+        author: 'Anna',
+        authorProvider: 'kc',
+        authorSub: 'u1',
+      });
+      const old = await db.store.comments.addComment({ ...base, author: 'you' });
+      expect(await db.store.comments.commentAuthor(t.id, mine.id)).toEqual({ providerId: 'kc', sub: 'u1' });
+      expect(await db.store.comments.commentAuthor(t.id, old.id)).toBeNull();
+      expect(await db.store.comments.commentAuthor(t.id, 99999)).toBeUndefined();
       expect(mine).not.toHaveProperty('identity');
     });
 
     it('keeps the original text of a comment and translates it one time', async () => {
       const t = await newTask();
       const base = { taskId: t.id, version: 1, blockId: '', blockText: '', author: 'you' };
-      const ru = await db.store.addComment({ ...base, body: 'Привет', bodyOriginal: 'Привет', translated: false });
-      const en = await db.store.addComment({ ...base, body: 'Hi', bodyOriginal: 'Привет' });
-      const old = await db.store.addComment({ ...base, body: 'Old' });
+      const ru = await db.store.comments.addComment({
+        ...base,
+        body: 'Привет',
+        bodyOriginal: 'Привет',
+        translated: false,
+      });
+      const en = await db.store.comments.addComment({ ...base, body: 'Hi', bodyOriginal: 'Привет' });
+      const old = await db.store.comments.addComment({ ...base, body: 'Old' });
       expect(ru).toMatchObject({ bodyOriginal: 'Привет', translated: false });
       expect(en).toMatchObject({ body: 'Hi', bodyOriginal: 'Привет', translated: true });
       expect(old).toMatchObject({ bodyOriginal: null, translated: true });
-      expect(await db.store.setCommentTranslation(t.id, ru.id, 'Hello')).toBe(true);
-      expect(await db.store.setCommentTranslation(t.id, ru.id, 'Again')).toBe(false);
-      expect(await db.store.setCommentTranslation(t.id, en.id, 'Other')).toBe(false);
-      const rows = await db.store.listComments(t.id);
+      expect(await db.store.comments.setCommentTranslation(t.id, ru.id, 'Hello')).toBe(true);
+      expect(await db.store.comments.setCommentTranslation(t.id, ru.id, 'Again')).toBe(false);
+      expect(await db.store.comments.setCommentTranslation(t.id, en.id, 'Other')).toBe(false);
+      const rows = await db.store.comments.listComments(t.id);
       expect(rows.find((c) => c.id === ru.id)).toMatchObject({
         body: 'Hello',
         translated: true,
@@ -631,36 +660,40 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
   describe('problems', () => {
     it('R18: latestProblem gives the last problem, or null', async () => {
       const t = await newTask();
-      expect(await db.store.latestProblem(t.id)).toBeNull();
+      expect(await db.store.spec.latestProblem(t.id)).toBeNull();
       const run = await start(t.id);
-      await db.store.addProblem(t.id, run, 'first');
-      const second = await db.store.addProblem(t.id, run, 'second');
-      expect(await db.store.latestProblem(t.id)).toMatchObject({ id: second, content: 'second', resolvedAt: null });
+      await db.store.spec.addProblem(t.id, run, 'first');
+      const second = await db.store.spec.addProblem(t.id, run, 'second');
+      expect(await db.store.spec.latestProblem(t.id)).toMatchObject({
+        id: second,
+        content: 'second',
+        resolvedAt: null,
+      });
     });
 
     it('resolves only the newest problem of the task, and keeps the first decision', async () => {
       const [t, other] = [await newTask(), await newTask()];
       const run = await start(t.id);
-      const first = await db.store.addProblem(t.id, run, 'first');
-      const second = await db.store.addProblem(t.id, run, 'second');
-      await db.store.addProblem(other.id, await start(other.id), 'other');
-      await db.store.resolveProblem(t.id, 'continue', 'Use pg.');
-      await db.store.resolveProblem(t.id, 'change_spec', null);
-      const problems = await db.store.listProblems(t.id);
+      const first = await db.store.spec.addProblem(t.id, run, 'first');
+      const second = await db.store.spec.addProblem(t.id, run, 'second');
+      await db.store.spec.addProblem(other.id, await start(other.id), 'other');
+      await db.store.spec.resolveProblem(t.id, 'continue', 'Use pg.');
+      await db.store.spec.resolveProblem(t.id, 'change_spec', null);
+      const problems = await db.store.spec.listProblems(t.id);
       expect(problems.find((x) => x.id === first)?.resolvedAt).toBeNull();
       expect(problems.find((x) => x.id === second)).toMatchObject({
         action: 'continue',
         instruction: 'Use pg.',
         resolvedAt: expect.any(String),
       });
-      expect((await db.store.latestProblem(other.id))?.resolvedAt).toBeNull();
+      expect((await db.store.spec.latestProblem(other.id))?.resolvedAt).toBeNull();
     });
   });
 
   describe('open comments', () => {
     const add = (taskId: number, body: string) =>
-      db.store.addComment({ taskId, version: 1, blockId: '', blockText: '', body, author: 'Ann' });
-    const open = async (taskId: number) => (await db.store.openComments(taskId)).map((c) => c.body);
+      db.store.comments.addComment({ taskId, version: 1, blockId: '', blockText: '', body, author: 'Ann' });
+    const open = async (taskId: number) => (await db.store.comments.openComments(taskId)).map((c) => c.body);
 
     it('are the ones of the task with no answer and no decision, in the order of writing', async () => {
       const [t, other] = [await newTask(), await newTask()];
@@ -670,11 +703,11 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const answered = await add(t.id, 'answered');
       await add(t.id, 'two');
       await add(other.id, 'other');
-      expect(await db.store.resolveComment(t.id, resolved.id)).toBe(true);
-      expect(await db.store.resolveComment(t.id, resolved.id)).toBe(false);
-      await db.store.markCommentsSent([answered.id], run);
+      expect(await db.store.comments.resolveComment(t.id, resolved.id)).toBe(true);
+      expect(await db.store.comments.resolveComment(t.id, resolved.id)).toBe(false);
+      await db.store.comments.markCommentsSent([answered.id], run);
       expect(await open(t.id)).toEqual(['one', 'answered', 'two']);
-      await db.store.applyReplies(run, 2, new Map([[answered.id, 'Done.']]));
+      await db.store.comments.applyReplies(run, 2, new Map([[answered.id, 'Done.']]));
       expect(await open(t.id)).toEqual(['one', 'two']);
     });
 
@@ -682,32 +715,40 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const [t, other] = [await newTask(), await newTask()];
       const sent = await add(t.id, 'sent');
       const free = await add(t.id, 'free');
-      await db.store.markCommentsSent([sent.id], await start(t.id));
-      expect(await db.store.removeOpenComment(t.id, sent.id)).toBe(false);
-      expect(await db.store.removeOpenComment(other.id, free.id)).toBe(false);
-      expect(await db.store.resolveComment(other.id, free.id)).toBe(false);
-      expect(await db.store.removeOpenComment(t.id, free.id)).toBe(true);
+      await db.store.comments.markCommentsSent([sent.id], await start(t.id));
+      expect(await db.store.comments.removeOpenComment(t.id, sent.id)).toBe(false);
+      expect(await db.store.comments.removeOpenComment(other.id, free.id)).toBe(false);
+      expect(await db.store.comments.resolveComment(other.id, free.id)).toBe(false);
+      expect(await db.store.comments.removeOpenComment(t.id, free.id)).toBe(true);
       expect(await open(t.id)).toEqual(['sent']);
     });
   });
 
   describe('applyReplies', () => {
     const comment = (taskId: number, blockId: string) =>
-      db.store.addComment({ taskId, version: 1, blockId, blockText: 'text', body: `about ${blockId}`, author: 'you' });
+      db.store.comments.addComment({
+        taskId,
+        version: 1,
+        blockId,
+        blockText: 'text',
+        body: `about ${blockId}`,
+        author: 'you',
+      });
     const setup = async () => {
       const t = await newTask();
       const run = await start(t.id);
-      await db.store.saveSpec(t.id, run, 'spec');
+      await db.store.spec.saveSpec(t.id, run, 'spec');
       const a = await comment(t.id, 'b1');
       const b = await comment(t.id, 'b2');
-      await db.store.markCommentsSent([a.id, b.id], run);
+      await db.store.comments.markCommentsSent([a.id, b.id], run);
       return { t, run, a, b };
     };
-    const byId = async (taskId: number) => new Map((await db.store.listComments(taskId)).map((c) => [c.id, c]));
+    const byId = async (taskId: number) =>
+      new Map((await db.store.comments.listComments(taskId)).map((c) => [c.id, c]));
 
     it('R18: gives the reply to each comment, and a fixed text to a comment with no reply', async () => {
       const { t, run, a, b } = await setup();
-      await db.store.applyReplies(run, 2, new Map([[a.id, 'Done.']]));
+      await db.store.comments.applyReplies(run, 2, new Map([[a.id, 'Done.']]));
       const rows = await byId(t.id);
       expect(rows.get(a.id)).toMatchObject({ state: 'answered', reply: 'Done.', replyVersion: 2 });
       expect(rows.get(b.id)).toMatchObject({
@@ -719,7 +760,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
 
     it('R18: replies for two comments', async () => {
       const { t, run, a, b } = await setup();
-      await db.store.applyReplies(
+      await db.store.comments.applyReplies(
         run,
         2,
         new Map([
@@ -736,8 +777,8 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const other = await newTask();
       const otherRun = await start(other.id);
       const stranger = await comment(other.id, 'b1');
-      await db.store.markCommentsSent([stranger.id], otherRun);
-      await db.store.applyReplies(run, 2, new Map());
+      await db.store.comments.markCommentsSent([stranger.id], otherRun);
+      await db.store.comments.applyReplies(run, 2, new Map());
       expect([...(await byId(t.id)).values()].map((c) => c.reply)).toEqual([
         'The agent gave no reply to this comment.',
         'The agent gave no reply to this comment.',
@@ -757,36 +798,36 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
 
     it('saves the sync before the triage with the round and gives it to the agent input', async () => {
       const t = await newTask();
-      await db.store.startPrRound(t.id, 1, round(55));
-      expect((await db.store.prReviewInput(t.id, 1)).sync).toBeUndefined();
+      await db.store.prs.startPrRound(t.id, 1, round(55));
+      expect((await db.store.prs.prReviewInput(t.id, 1)).sync).toBeUndefined();
       const sync = {
         result: 'conflict' as const,
         note: 'conflict with main in a.ts.',
         check: 'none' as const,
         repos: [{ repo: 'o/r', baseBranch: 'main', files: ['a.ts'] }],
       };
-      await db.store.setPrRoundSync(t.id, 1, sync);
-      expect((await db.store.prReviewInput(t.id, 1)).sync).toEqual(sync);
+      await db.store.prs.setPrRoundSync(t.id, 1, sync);
+      expect((await db.store.prs.prReviewInput(t.id, 1)).sync).toEqual(sync);
     });
 
     it('P1: saves a round, the input of the agent, the replies, and the posted replies', async () => {
       const t = await newTask();
       const run = await start(t.id);
-      await db.store.startPrRound(t.id, 1, round(55));
-      const task = await db.store.getTask(t.id);
+      await db.store.prs.startPrRound(t.id, 1, round(55));
+      const task = await db.store.tasks.getTask(t.id);
       expect([task?.prRound, task?.prReviewId]).toEqual([1, 55]);
-      const input = await db.store.prReviewInput(t.id, 1);
+      const input = await db.store.prs.prReviewInput(t.id, 1);
       expect(input.reviews).toEqual([{ id: 55, author: 'alice', body: 'Fix' }]);
       expect(input.comments.map((c) => [c.id, c.earlier])).toEqual([
         [101, false],
         [90, true],
       ]);
-      await db.store.savePrReplies(t.id, 1, run, new Map([[101, 'Renamed.']]));
-      await db.store.markPrReplied(t.id, 1, 90);
-      expect(await db.store.unpostedPrReplies(t.id, 1)).toEqual([
+      await db.store.prs.savePrReplies(t.id, 1, run, new Map([[101, 'Renamed.']]));
+      await db.store.prs.markPrReplied(t.id, 1, 90);
+      expect(await db.store.prs.unpostedPrReplies(t.id, 1)).toEqual([
         { id: 101, reply: 'Renamed.', prRepo: null, prNumber: null },
       ]);
-      const [dto] = await db.store.listPrReviews(t.id);
+      const [dto] = await db.store.prs.listPrReviews(t.id);
       expect(dto).toMatchObject({ id: 55, prRound: 1, author: 'alice' });
       expect(dto!.comments.map((c) => [c.id, c.reply, c.repliedAt !== null])).toEqual([
         [101, 'Renamed.', false],
@@ -798,18 +839,18 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const t = await newTask();
       const ref = { prRepo: 'o/x', prNumber: 4 };
       const r = round(56);
-      await db.store.startPrRound(t.id, 1, {
+      await db.store.prs.startPrRound(t.id, 1, {
         reviews: r.reviews.map((x) => ({ ...x, ...ref })),
         comments: [{ ...r.comments[0]!, ...ref }, r.comments[1]!],
       });
-      const input = await db.store.prReviewInput(t.id, 1);
+      const input = await db.store.prs.prReviewInput(t.id, 1);
       expect(input.reviews).toEqual([{ id: 56, author: 'alice', body: 'Fix', repo: 'o/x' }]);
       expect(input.comments.map((c) => [c.id, c.repo])).toEqual([
         [101, 'o/x'],
         [90, undefined],
       ]);
-      expect(await db.store.prRoundReviewers(t.id, 1)).toEqual([{ author: 'alice', ...ref }]);
-      expect(await db.store.unpostedPrReplies(t.id, 1)).toEqual([
+      expect(await db.store.prs.prRoundReviewers(t.id, 1)).toEqual([{ author: 'alice', ...ref }]);
+      expect(await db.store.prs.unpostedPrReplies(t.id, 1)).toEqual([
         { id: 90, reply: null, prRepo: null, prNumber: null },
         { id: 101, reply: null, ...ref },
       ]);
@@ -818,9 +859,9 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     it('P3: saves the triage, the reply of a "no_change" thread, the route, and the override', async () => {
       const t = await newTask();
       const run = await start(t.id);
-      await db.store.startPrRound(t.id, 1, round(55), 'code');
-      expect(await db.store.prRoundInfo(t.id, 1)).toEqual({ override: 'code', route: null });
-      await db.store.saveTriage(
+      await db.store.prs.startPrRound(t.id, 1, round(55), 'code');
+      expect(await db.store.prs.prRoundInfo(t.id, 1)).toEqual({ override: 'code', route: null });
+      await db.store.prs.saveTriage(
         t.id,
         1,
         run,
@@ -833,35 +874,35 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         },
         'code',
       );
-      const input = await db.store.prReviewInput(t.id, 1);
+      const input = await db.store.prs.prReviewInput(t.id, 1);
       expect(input.reviews).toEqual([{ id: 55, author: 'alice', body: 'Fix', kind: 'test', reason: 'A test.' }]);
       expect(input.comments.map((c) => [c.id, c.kind])).toEqual([
         [101, 'code'],
         [90, 'no_change'],
       ]);
-      expect(await db.store.unpostedPrReplies(t.id, 1)).toEqual([
+      expect(await db.store.prs.unpostedPrReplies(t.id, 1)).toEqual([
         { id: 90, reply: 'Because.', prRepo: null, prNumber: null },
         { id: 101, reply: null, prRepo: null, prNumber: null },
       ]);
-      expect(await db.store.listPrRounds(t.id)).toEqual([
+      expect(await db.store.prs.listPrRounds(t.id)).toEqual([
         { prRound: 1, route: 'code', override: 'code', kind: 'review', ciFailed: [] },
       ]);
-      const [dto] = await db.store.listPrReviews(t.id);
+      const [dto] = await db.store.prs.listPrReviews(t.id);
       expect(dto).toMatchObject({ kind: 'test', kindReason: 'A test.', reply: null });
     });
 
     it('P4: the override "spec" gives the route with no triage', async () => {
       const t = await newTask();
-      await db.store.startPrRound(t.id, 1, round(55), 'spec');
-      expect(await db.store.prRoundInfo(t.id, 1)).toEqual({ override: 'spec', route: 'spec' });
+      await db.store.prs.startPrRound(t.id, 1, round(55), 'spec');
+      expect(await db.store.prs.prRoundInfo(t.id, 1)).toEqual({ override: 'spec', route: 'spec' });
     });
 
     it('P2: the same thread in the next round is a new row, and pr_review_id does not go down', async () => {
       const t = await newTask();
-      await db.store.startPrRound(t.id, 1, round(55));
-      await db.store.startPrRound(t.id, 2, { ...round(40), reviews: [{ ...round(40).reviews[0]!, id: 40 }] });
-      expect((await db.store.getTask(t.id))?.prReviewId).toBe(55);
-      expect((await db.store.prReviewInput(t.id, 2)).comments).toHaveLength(2);
+      await db.store.prs.startPrRound(t.id, 1, round(55));
+      await db.store.prs.startPrRound(t.id, 2, { ...round(40), reviews: [{ ...round(40).reviews[0]!, id: 40 }] });
+      expect((await db.store.tasks.getTask(t.id))?.prReviewId).toBe(55);
+      expect((await db.store.prs.prReviewInput(t.id, 2)).comments).toHaveLength(2);
     });
 
     it('P3: follows pr_ready and a recent pr_closed, not a merge or an old close', async () => {
@@ -874,11 +915,11 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await set(closed.id, 'pr_closed', null, true);
       await set(old.id, 'pr_closed', null, true);
       await set(merged.id, 'merged', null, true);
-      await db.store.setPrEnd(lost.id, { mergedAt: new Date(), closedAt: new Date() });
-      await db.store.setPrEnd(closed.id, { mergedAt: null, closedAt: new Date() });
-      await db.store.setPrEnd(old.id, { mergedAt: null, closedAt: new Date(Date.now() - 20 * 86400_000) });
-      await db.store.setPrEnd(merged.id, { mergedAt: new Date(), closedAt: new Date() });
-      const ids = (await db.store.listFollowedPrs(REPO)).map((p) => p.taskId);
+      await db.store.prs.setPrEnd(lost.id, { mergedAt: new Date(), closedAt: new Date() });
+      await db.store.prs.setPrEnd(closed.id, { mergedAt: null, closedAt: new Date() });
+      await db.store.prs.setPrEnd(old.id, { mergedAt: null, closedAt: new Date(Date.now() - 20 * 86400_000) });
+      await db.store.prs.setPrEnd(merged.id, { mergedAt: new Date(), closedAt: new Date() });
+      const ids = (await db.store.prs.listFollowedPrs(REPO)).map((p) => p.taskId);
       expect(ids).toEqual(expect.arrayContaining([ready.id, closed.id, lost.id]));
       expect(ids).not.toContain(old.id);
       expect(ids).not.toContain(merged.id);
@@ -888,14 +929,14 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const t = await newTask();
       await set(t.id, 'pr_ready', null);
       for (const repo of ['o/y', 'o/x', 'o/z'])
-        await db.store.setTaskRepoBranch(t.id, repo, 'factory/1', 'a'.repeat(40));
-      await db.store.setTaskRepoPr(t.id, 'o/x', 4, 'u4');
-      await db.store.setTaskRepoPr(t.id, 'o/y', 5, 'u5');
-      await db.store.setTaskPr(t.id, 5, 'u5', 'o/y');
-      const pr = (await db.store.listFollowedPrs(REPO)).find((p) => p.taskId === t.id);
+        await db.store.prs.setTaskRepoBranch(t.id, repo, 'factory/1', 'a'.repeat(40));
+      await db.store.prs.setTaskRepoPr(t.id, 'o/x', 4, 'u4');
+      await db.store.prs.setTaskRepoPr(t.id, 'o/y', 5, 'u5');
+      await db.store.prs.setTaskPr(t.id, 5, 'u5', 'o/y');
+      const pr = (await db.store.prs.listFollowedPrs(REPO)).find((p) => p.taskId === t.id);
       expect(pr).toMatchObject({ prNumber: 5, prRepo: 'o/y', otherPrs: [{ repo: 'o/x', number: 4 }] });
-      await db.store.setTaskPr(t.id, 9, 'u9', null);
-      const main = (await db.store.listFollowedPrs(REPO)).find((p) => p.taskId === t.id);
+      await db.store.prs.setTaskPr(t.id, 9, 'u9', null);
+      const main = (await db.store.prs.listFollowedPrs(REPO)).find((p) => p.taskId === t.id);
       expect(main).toMatchObject({ prNumber: 9, prRepo: null });
       expect(main?.otherPrs).toEqual([
         { repo: 'o/x', number: 4 },
@@ -907,29 +948,30 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const t = await newTask();
       await set(t.id, 'pr_ready', null);
       const spy = vi.spyOn(db.store.changes, 'notify');
-      await db.store.setPrConflict(t.id, 'main');
-      await db.store.setPrConflict(t.id, 'main');
+      await db.store.prs.setPrConflict(t.id, 'main');
+      await db.store.prs.setPrConflict(t.id, 'main');
       expect(spy.mock.calls.filter((c) => c[0] === 'tasks')).toHaveLength(1);
-      const mark = async () => (await db.store.listFollowedPrs(REPO)).find((p) => p.taskId === t.id)?.prConflictBase;
+      const mark = async () =>
+        (await db.store.prs.listFollowedPrs(REPO)).find((p) => p.taskId === t.id)?.prConflictBase;
       expect(await mark()).toBe('main');
-      expect((await db.store.getTask(t.id))?.prConflictBase).toBe('main');
-      await db.store.setPrEnd(t.id, { mergedAt: null, closedAt: null });
+      expect((await db.store.tasks.getTask(t.id))?.prConflictBase).toBe('main');
+      await db.store.prs.setPrEnd(t.id, { mergedAt: null, closedAt: null });
       expect(await mark()).toBe('main');
-      await db.store.setPrConflict(t.id, null);
+      await db.store.prs.setPrConflict(t.id, null);
       expect(await mark()).toBeNull();
-      await db.store.setPrConflict(t.id, 'dev');
-      await db.store.setPrEnd(t.id, { mergedAt: new Date(), closedAt: new Date() });
-      expect((await db.store.getTask(t.id))?.prConflictBase).toBeNull();
+      await db.store.prs.setPrConflict(t.id, 'dev');
+      await db.store.prs.setPrEnd(t.id, { mergedAt: new Date(), closedAt: new Date() });
+      expect((await db.store.tasks.getTask(t.id))?.prConflictBase).toBeNull();
       spy.mockRestore();
     });
 
     it('P4: keeps the commit of the last push for each repository', async () => {
       const t = await newTask();
-      expect(await db.store.pushedSha(t.id, null)).toBeNull();
-      await db.store.setPushedSha(t.id, null, 'abc');
-      await db.store.setTaskRepoBranch(t.id, 'test/extra', 'factory/1', 'def');
-      await db.store.setPushedSha(t.id, 'test/extra', 'def');
-      expect([await db.store.pushedSha(t.id, null), await db.store.pushedSha(t.id, 'test/extra')]).toEqual([
+      expect(await db.store.prs.pushedSha(t.id, null)).toBeNull();
+      await db.store.prs.setPushedSha(t.id, null, 'abc');
+      await db.store.prs.setTaskRepoBranch(t.id, 'test/extra', 'factory/1', 'def');
+      await db.store.prs.setPushedSha(t.id, 'test/extra', 'def');
+      expect([await db.store.prs.pushedSha(t.id, null), await db.store.prs.pushedSha(t.id, 'test/extra')]).toEqual([
         'abc',
         'def',
       ]);
@@ -947,7 +989,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
     const newEpic = async () => {
       const number = nextIssue++;
-      const t = await db.store.ensureTask(
+      const t = await db.store.tasks.ensureTask(
         REPO,
         githubIssueRef(number, 'Epic', `https://github.com/${REPO}/issues/${number}`),
         `wf-${number}`,
@@ -961,41 +1003,50 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const epic = await newEpic();
       expect(epic.kind).toBe('epic');
       const o = { baseBranch: `factory/epic-${epic.number}`, workflowId: (k: string) => `wf-${epic.number}/${k}` };
-      const first = await db.store.upsertStories(epic.id, [story('a'), story('b')], o);
-      const again = await db.store.upsertStories(epic.id, [story('a', 'New title')], o);
+      const first = await db.store.stories.upsertStories(epic.id, [story('a'), story('b')], o);
+      const again = await db.store.stories.upsertStories(epic.id, [story('a', 'New title')], o);
       expect(again[0]?.taskId).toBe(first[0]?.taskId);
-      const stories = await db.store.listStories(epic.id);
+      const stories = await db.store.stories.listStories(epic.id);
       expect(stories.map((s) => [s.storyKey, s.title, s.kind, s.issueNumber, s.baseBranch])).toEqual([
         ['a', 'New title', 'story', epic.number, o.baseBranch],
         ['b', 'Story b', 'story', epic.number, o.baseBranch],
       ]);
       expect(stories[0]?.workflowId).toBe(`wf-${epic.number}/a`);
-      const same = await db.store.ensureTask(REPO, githubIssueRef(epic.number, 'Epic', ''), 'x', 'task', 'factory');
+      const same = await db.store.tasks.ensureTask(
+        REPO,
+        githubIssueRef(epic.number, 'Epic', ''),
+        'x',
+        'task',
+        'factory',
+      );
       expect(same.id).toBe(epic.id);
     });
 
     it('R2, R3, R4: saves the settings once, and a story copies the ones of its epic', async () => {
       const epic = await newEpic();
-      expect(await db.store.getTask(epic.id)).toMatchObject({ githubWrite: null, gitAuthor: null });
+      expect(await db.store.tasks.getTask(epic.id)).toMatchObject({ githubWrite: null, gitAuthor: null });
       const first = { githubWrite: false, gitAuthor: { name: 'A', email: 'a@example.com' } };
-      await db.store.saveTaskSettings(epic.id, first);
-      await db.store.saveTaskSettings(epic.id, { githubWrite: true, gitAuthor: { name: 'B', email: 'b@example.com' } });
-      expect(await db.store.getTask(epic.id)).toMatchObject(first);
+      await db.store.tasks.saveTaskSettings(epic.id, first);
+      await db.store.tasks.saveTaskSettings(epic.id, {
+        githubWrite: true,
+        gitAuthor: { name: 'B', email: 'b@example.com' },
+      });
+      expect(await db.store.tasks.getTask(epic.id)).toMatchObject(first);
       const o = { baseBranch: `factory/epic-${epic.number}`, workflowId: (k: string) => `wf-${epic.number}/${k}` };
-      const [a] = await db.store.upsertStories(epic.id, [story('a')], o);
-      expect(await db.store.getTask(a!.taskId)).toMatchObject(first);
+      const [a] = await db.store.stories.upsertStories(epic.id, [story('a')], o);
+      expect(await db.store.tasks.getTask(a!.taskId)).toMatchObject(first);
       const bare = await newEpic();
-      const [b] = await db.store.upsertStories(bare.id, [story('a')], {
+      const [b] = await db.store.stories.upsertStories(bare.id, [story('a')], {
         ...o,
         workflowId: (k: string) => `wf-${bare.number}/${k}`,
       });
-      expect(await db.store.getTask(b!.taskId)).toMatchObject({ githubWrite: null, gitAuthor: null });
+      expect(await db.store.tasks.getTask(b!.taskId)).toMatchObject({ githubWrite: null, gitAuthor: null });
     });
 
     it('gives the total cost of an epic with all its stories, the same as the report', async () => {
       const epic = await newEpic();
       const o = { baseBranch: `factory/epic-${epic.number}`, workflowId: (k: string) => `wf-${epic.number}/${k}` };
-      const stories = await db.store.upsertStories(
+      const stories = await db.store.stories.upsertStories(
         epic.id,
         ['a', 'b', 'c', 'old'].map((k) => story(k)),
         o,
@@ -1016,61 +1067,65 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await db.pool.query(`update tasks set cost_usd = 1, pr_merged_at = now() where id = $1`, [epic.id]);
       await db.pool.query(`update tasks set story_key = 'removed' where id = $1`, [stories[3]!.taskId]);
       const total = 31;
-      expect((await db.store.getTask(epic.id))!.totalCostUsd).toBe(total);
-      expect((await db.store.getTask(epic.id))!.costUsd).toBe(1);
-      expect((await db.store.getTask(stories[1]!.taskId))!).toMatchObject({ costUsd: 4, totalCostUsd: 4 });
-      expect((await db.store.listLiveTasks([REPO])).find((t) => t.id === epic.id)!.totalCostUsd).toBe(total);
-      const facts = await db.store.flowFacts([REPO], new Date(Date.now() - 3600_000), new Date(Date.now() + 3600_000));
+      expect((await db.store.tasks.getTask(epic.id))!.totalCostUsd).toBe(total);
+      expect((await db.store.tasks.getTask(epic.id))!.costUsd).toBe(1);
+      expect((await db.store.tasks.getTask(stories[1]!.taskId))!).toMatchObject({ costUsd: 4, totalCostUsd: 4 });
+      expect((await db.store.tasks.listLiveTasks([REPO])).find((t) => t.id === epic.id)!.totalCostUsd).toBe(total);
+      const facts = await db.store.reports.flowFacts(
+        [REPO],
+        new Date(Date.now() - 3600_000),
+        new Date(Date.now() + 3600_000),
+      );
       expect(facts.tasks.find((t) => t.id === epic.id)!.costUsd).toBe(total);
     });
 
     it('keeps the branch prefix of the first insert, and a story copies the one of its epic', async () => {
       const number = nextIssue++;
       const ref = githubIssueRef(number, 'Epic', '');
-      const epic = await db.store.ensureTask(REPO, ref, `wf-${number}`, 'epic', 'nextgen');
-      await db.store.ensureTask(REPO, ref, `wf-${number}`, 'epic', 'other');
-      expect(await db.store.getTask(epic.id)).toMatchObject({ branchPrefix: 'nextgen' });
-      const [a] = await db.store.upsertStories(epic.id, [story('a')], {
+      const epic = await db.store.tasks.ensureTask(REPO, ref, `wf-${number}`, 'epic', 'nextgen');
+      await db.store.tasks.ensureTask(REPO, ref, `wf-${number}`, 'epic', 'other');
+      expect(await db.store.tasks.getTask(epic.id)).toMatchObject({ branchPrefix: 'nextgen' });
+      const [a] = await db.store.stories.upsertStories(epic.id, [story('a')], {
         baseBranch: `nextgen/epic-${number}`,
         workflowId: (k: string) => `wf-${number}/${k}`,
       });
-      expect(await db.store.getTask(a!.taskId)).toMatchObject({ branchPrefix: 'nextgen' });
-      expect(await db.store.getTask((await newTask()).id)).toMatchObject({ branchPrefix: 'factory' });
+      expect(await db.store.tasks.getTask(a!.taskId)).toMatchObject({ branchPrefix: 'nextgen' });
+      expect(await db.store.tasks.getTask((await newTask()).id)).toMatchObject({ branchPrefix: 'factory' });
     });
 
     it('EP2: keeps the text of a story that started, and removes only a story with no runs', async () => {
       const epic = await newEpic();
       const o = { baseBranch: 'b', workflowId: (k: string) => `wf-${epic.number}/${k}` };
-      const [a, b] = await db.store.upsertStories(epic.id, [story('a'), story('b')], o);
+      const [a, b] = await db.store.stories.upsertStories(epic.id, [story('a'), story('b')], o);
       await start(a!.taskId);
-      await db.store.upsertStories(epic.id, [story('a', 'Changed')], o);
-      await db.store.removeStory(a!.taskId);
-      await db.store.removeStory(b!.taskId);
-      const left = await db.store.listStories(epic.id);
+      await db.store.stories.upsertStories(epic.id, [story('a', 'Changed')], o);
+      await db.store.stories.removeStory(a!.taskId);
+      await db.store.stories.removeStory(b!.taskId);
+      const left = await db.store.stories.listStories(epic.id);
       expect(left.map((s) => [s.storyKey, s.title])).toEqual([['a', 'Story a']]);
-      await db.store.setStorySkipped(a!.taskId, true);
-      expect((await db.store.getTask(a!.taskId))?.storySkipped).toBe(true);
+      await db.store.stories.setStorySkipped(a!.taskId, true);
+      expect((await db.store.tasks.getTask(a!.taskId))?.storySkipped).toBe(true);
     });
 
     it('makes an epic only from a usual task', async () => {
       const t = await newTask();
-      await db.store.makeEpic(t.id);
-      expect((await db.store.getTask(t.id))?.kind).toBe('epic');
-      const [story] = await db.store.upsertStories(
+      await db.store.stories.makeEpic(t.id);
+      expect((await db.store.tasks.getTask(t.id))?.kind).toBe('epic');
+      const [story] = await db.store.stories.upsertStories(
         t.id,
         [{ key: 's1', title: 'S', body: 'b', acceptance: [], dependsOn: [], areas: [] }],
         { baseBranch: 'x', workflowId: (k: string) => `wf-${t.number}/${k}` },
       );
-      await db.store.makeEpic(story!.taskId);
-      expect((await db.store.getTask(story!.taskId))?.kind).toBe('story');
+      await db.store.stories.makeEpic(story!.taskId);
+      expect((await db.store.tasks.getTask(story!.taskId))?.kind).toBe('story');
     });
 
     it('EP3: a spec version keeps its plan', async () => {
       const epic = await newEpic();
       const run = await start(epic.id);
       const plan = { stories: [story('a')] };
-      const v = await db.store.saveSpec(epic.id, run, '## Summary', { plan });
-      expect((await db.store.getSpecVersion(epic.id, v))?.plan).toEqual(plan);
+      const v = await db.store.spec.saveSpec(epic.id, run, '## Summary', { plan });
+      expect((await db.store.spec.getSpecVersion(epic.id, v))?.plan).toEqual(plan);
     });
   });
 
@@ -1080,7 +1135,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     let issue = 1;
     const add = async (repo: string, title: string, state: string, kind: 'task' | 'epic' = 'task') => {
       const number = issue++;
-      const t = await db.store.ensureTask(
+      const t = await db.store.tasks.ensureTask(
         repo,
         githubIssueRef(number, title, `u/${number}`),
         `wf-${repo}-${number}`,
@@ -1117,7 +1172,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       cancelled = await add(B, 'Cancelled task', 'cancelled');
       hidden = await add('board/hidden', 'Hidden task', 'merged');
       epic = await add(A, 'Live epic', 'stories_running', 'epic');
-      const live = await db.store.upsertStories(
+      const live = await db.store.stories.upsertStories(
         epic,
         [
           { key: 'a', title: 'Done story', body: '', acceptance: [], dependsOn: [], areas: [] },
@@ -1130,7 +1185,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await set(doneStory, 'merged', null);
       await set(failedStory, 'failed', null);
       finishedEpic = await add(B, 'Old epic', 'merged', 'epic');
-      const old = await db.store.upsertStories(
+      const old = await db.store.stories.upsertStories(
         finishedEpic,
         [
           { key: 'a', title: 'Needle story', body: '', acceptance: [], dependsOn: [], areas: [] },
@@ -1145,49 +1200,53 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
 
     it('BL1: the live list has the active tasks, all stories of a live epic, and a story that needs a person', async () => {
-      expect(new Set(ids(await db.store.listLiveTasks([A, B])))).toEqual(
+      expect(new Set(ids(await db.store.tasks.listLiveTasks([A, B])))).toEqual(
         new Set([running, epic, doneStory, failedStory, waitingStory]),
       );
-      expect(ids(await db.store.listLiveTasks([B]))).toEqual([waitingStory]);
+      expect(ids(await db.store.tasks.listLiveTasks([B]))).toEqual([waitingStory]);
     });
 
     it('BL2: a finished page has the top tasks (done first, newest first), then the stories of its epics', async () => {
-      expect(ids(await db.store.finishedTasks(filter(), page))).toEqual([
+      expect(ids(await db.store.tasks.finishedTasks(filter(), page))).toEqual([
         finishedEpic,
         merged,
         cancelled,
         finishedStory,
         waitingStory,
       ]);
-      expect(ids(await db.store.finishedTasks(filter(), { offset: 1, limit: 1 }))).toEqual([merged]);
-      expect(ids(await db.store.finishedTasks(filter(), { offset: 0, limit: 0 }))).toEqual([]);
-      expect(await db.store.countFinished(filter())).toBe(3);
-      expect(await db.store.countTasks([A, B])).toBe(9);
+      expect(ids(await db.store.tasks.finishedTasks(filter(), { offset: 1, limit: 1 }))).toEqual([merged]);
+      expect(ids(await db.store.tasks.finishedTasks(filter(), { offset: 0, limit: 0 }))).toEqual([]);
+      expect(await db.store.tasks.countFinished(filter())).toBe(3);
+      expect(await db.store.tasks.countTasks([A, B])).toBe(9);
     });
 
     it('BL3: filters by the repository and by a text in the title, the repository and the issue number', async () => {
-      expect(ids(await db.store.finishedTasks(filter({ repo: B, states: ['cancelled'] }), page))).toEqual([cancelled]);
-      expect(ids(await db.store.finishedTasks(filter({ text: ' 100% ' }), page))).toEqual([merged]);
-      expect(ids(await db.store.finishedTasks(filter({ text: '100_' }), page))).toEqual([]);
-      expect(await db.store.countFinished(filter({ text: 'BOARD/BETA' }))).toBe(2);
-      expect(await db.store.countFinished(filter({ text: `alpha#${2}` }))).toBe(1);
+      expect(ids(await db.store.tasks.finishedTasks(filter({ repo: B, states: ['cancelled'] }), page))).toEqual([
+        cancelled,
+      ]);
+      expect(ids(await db.store.tasks.finishedTasks(filter({ text: ' 100% ' }), page))).toEqual([merged]);
+      expect(ids(await db.store.tasks.finishedTasks(filter({ text: '100_' }), page))).toEqual([]);
+      expect(await db.store.tasks.countFinished(filter({ text: 'BOARD/BETA' }))).toBe(2);
+      expect(await db.store.tasks.countFinished(filter({ text: `alpha#${2}` }))).toBe(1);
     });
 
     it('BL4: an epic matches by the title of a story in the same states', async () => {
-      expect(ids(await db.store.finishedTasks(filter({ text: 'needle' }), page))).toEqual([
+      expect(ids(await db.store.tasks.finishedTasks(filter({ text: 'needle' }), page))).toEqual([
         finishedEpic,
         finishedStory,
         waitingStory,
       ]);
-      expect(await db.store.countFinished(filter({ text: 'stuck' }))).toBe(0);
-      expect(await db.store.countFinished(filter({ text: 'needle', states: ['cancelled'] }))).toBe(0);
+      expect(await db.store.tasks.countFinished(filter({ text: 'stuck' }))).toBe(0);
+      expect(await db.store.tasks.countFinished(filter({ text: 'needle', states: ['cancelled'] }))).toBe(0);
     });
 
     it('BL5: a repository that the user cannot see gives nothing', async () => {
-      expect(ids(await db.store.finishedTasks(filter({ repo: 'board/hidden' }), page))).toEqual([]);
+      expect(ids(await db.store.tasks.finishedTasks(filter({ repo: 'board/hidden' }), page))).toEqual([]);
       const all = [A, B, 'board/hidden'];
-      expect(ids(await db.store.finishedTasks(filter({ repos: all, repo: 'board/hidden' }), page))).toEqual([hidden]);
-      expect(await db.store.taskRepos()).toEqual(expect.arrayContaining(all));
+      expect(ids(await db.store.tasks.finishedTasks(filter({ repos: all, repo: 'board/hidden' }), page))).toEqual([
+        hidden,
+      ]);
+      expect(await db.store.tasks.taskRepos()).toEqual(expect.arrayContaining(all));
     });
   });
 
@@ -1361,33 +1420,33 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     const T1 = new Date('2026-01-01T10:00:00Z');
     const T2 = new Date('2026-01-01T11:00:00Z');
     const base = { type: 'docker', host: 'h', slots: 1 };
-    const runner = async (name: string) => (await db.store.listRunners(60)).find((r) => r.name === name)!;
+    const runner = async (name: string) => (await db.store.runners.listRunners(60)).find((r) => r.name === name)!;
 
     it('RP1: syncRunners and setRunnerPower keep the state and the times', async () => {
-      await db.store.syncRunners([
+      await db.store.runners.syncRunners([
         { ...base, name: 'rp-a', power: 'stopped' },
         { ...base, name: 'rp-b', power: null },
       ]);
       expect((await runner('rp-a')).power).toEqual({ state: 'stopped', lastStartedAt: null, lastStoppedAt: null });
       expect((await runner('rp-b')).power).toBeNull();
 
-      await db.store.setRunnerPower('rp-a', 'starting', T1);
-      await db.store.setRunnerPower('rp-a', 'ready', T2);
+      await db.store.runners.setRunnerPower('rp-a', 'starting', T1);
+      await db.store.runners.setRunnerPower('rp-a', 'ready', T2);
       expect((await runner('rp-a')).power).toEqual({
         state: 'ready',
         lastStartedAt: T1.toISOString(),
         lastStoppedAt: null,
       });
-      await db.store.setRunnerPower('rp-a', 'stopping', T2);
+      await db.store.runners.setRunnerPower('rp-a', 'stopping', T2);
       expect((await runner('rp-a')).power?.lastStoppedAt).toBeNull();
-      await db.store.setRunnerPower('rp-a', 'stopped', T2);
+      await db.store.runners.setRunnerPower('rp-a', 'stopped', T2);
       expect((await runner('rp-a')).power).toEqual({
         state: 'stopped',
         lastStartedAt: T1.toISOString(),
         lastStoppedAt: T2.toISOString(),
       });
 
-      await db.store.syncRunners([
+      await db.store.runners.syncRunners([
         { ...base, name: 'rp-a', power: 'stopped' },
         { ...base, name: 'rp-b', power: null },
       ]);
@@ -1395,12 +1454,12 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         lastStartedAt: T1.toISOString(),
         lastStoppedAt: T2.toISOString(),
       });
-      await db.store.syncRunners([{ ...base, name: 'rp-a', power: null }]);
+      await db.store.runners.syncRunners([{ ...base, name: 'rp-a', power: null }]);
       expect((await runner('rp-a')).power).toBeNull();
     });
 
     it('RP2: the table rejects a bad power state', async () => {
-      await db.store.syncRunners([{ ...base, name: 'rp-c', power: null }]);
+      await db.store.runners.syncRunners([{ ...base, name: 'rp-c', power: null }]);
       await expect(db.pool.query("update runners set power_state = 'broken' where name = 'rp-c'")).rejects.toThrow();
     });
   });
@@ -1423,48 +1482,48 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     const sha = 'b'.repeat(40);
 
     it('EC1: the start refuses a second run, the finish allows the next, and the list has the check', async () => {
-      await db.store.syncRepositories([{ repo: 'ec/one', label: 'factory', auth: 'token T' }]);
-      expect(await db.store.startEnvironmentCheck('ec/one', report('ec/one'))).toBe(true);
-      expect(await db.store.startEnvironmentCheck('ec/one', report('ec/one'))).toBe(false);
-      const running = (await db.store.listRepositories()).find((r) => r.repo === 'ec/one');
+      await db.store.repositories.syncRepositories([{ repo: 'ec/one', label: 'factory', auth: 'token T' }]);
+      expect(await db.store.environmentChecks.startEnvironmentCheck('ec/one', report('ec/one'))).toBe(true);
+      expect(await db.store.environmentChecks.startEnvironmentCheck('ec/one', report('ec/one'))).toBe(false);
+      const running = (await db.store.repositories.listRepositories()).find((r) => r.repo === 'ec/one');
       expect(running?.checks.find((c) => c.id === 'environment')).toMatchObject({ status: 'unknown' });
-      await db.store.finishEnvironmentCheck('ec/one', report('ec/one', 'passed'));
-      expect((await db.store.getEnvironmentCheck('ec/one'))?.state).toBe('passed');
-      const done = (await db.store.listRepositories()).find((r) => r.repo === 'ec/one');
+      await db.store.environmentChecks.finishEnvironmentCheck('ec/one', report('ec/one', 'passed'));
+      expect((await db.store.environmentChecks.getEnvironmentCheck('ec/one'))?.state).toBe('passed');
+      const done = (await db.store.repositories.listRepositories()).find((r) => r.repo === 'ec/one');
       expect(done?.checks.find((c) => c.id === 'environment')).toMatchObject({ status: 'ok' });
-      await db.store.setRepoChecks('ec/one', []);
-      const kept = (await db.store.listRepositories()).find((r) => r.repo === 'ec/one');
+      await db.store.repositories.setRepoChecks('ec/one', []);
+      const kept = (await db.store.repositories.listRepositories()).find((r) => r.repo === 'ec/one');
       expect(kept?.checks.filter((c) => c.id === 'environment')).toHaveLength(1);
-      expect(await db.store.startEnvironmentCheck('ec/one', report('ec/one'))).toBe(true);
+      expect(await db.store.environmentChecks.startEnvironmentCheck('ec/one', report('ec/one'))).toBe(true);
     });
 
     it('starts one onboarding run at a time and lists its report', async () => {
-      await db.store.syncRepositories([{ repo: 'on/one', label: 'factory', auth: 'token T' }]);
+      await db.store.repositories.syncRepositories([{ repo: 'on/one', label: 'factory', auth: 'token T' }]);
       const report = startedOnboarding('on/one', 3);
       const both = await Promise.all([
-        db.store.startOnboarding('on/one', report),
-        db.store.startOnboarding('on/one', report),
+        db.store.onboarding.startOnboarding('on/one', report),
+        db.store.onboarding.startOnboarding('on/one', report),
       ]);
       expect(both.sort()).toEqual([false, true]);
       const work = { proposal: { files: { 'check.sh': 'x' }, report: '' }, errors: [], smoke: null };
-      await db.store.saveOnboarding('on/one', report, work);
-      await db.store.saveOnboarding('on/one', { ...report, state: 'passed' });
-      expect((await db.store.getOnboarding('on/one'))?.work).toEqual(work);
-      const listed = (await db.store.listRepositories()).find((r) => r.repo === 'on/one');
+      await db.store.onboarding.saveOnboarding('on/one', report, work);
+      await db.store.onboarding.saveOnboarding('on/one', { ...report, state: 'passed' });
+      expect((await db.store.onboarding.getOnboarding('on/one'))?.work).toEqual(work);
+      const listed = (await db.store.repositories.listRepositories()).find((r) => r.repo === 'on/one');
       expect(listed?.onboarding).toMatchObject({ state: 'passed' });
-      expect(await db.store.startOnboarding('on/one', report)).toBe(true);
+      expect(await db.store.onboarding.startOnboarding('on/one', report)).toBe(true);
     });
 
     it('EC2: a second baseline row for the same SHA replaces the first, and the delete cascades', async () => {
-      await db.store.syncRepositories([{ repo: 'ec/two', label: 'factory', auth: 'token T' }]);
+      await db.store.repositories.syncRepositories([{ repo: 'ec/two', label: 'factory', auth: 'token T' }]);
       const row = { repo: 'ec/two', baseSha: sha, findings: [], logTail: ['x'], seconds: 3, checkedAt: new Date() };
-      await db.store.setBaselineCheck({ ...row, passed: true });
-      await db.store.setBaselineCheck({ ...row, passed: false });
-      expect((await db.store.getBaselineCheck('ec/two', sha))?.passed).toBe(false);
-      await db.store.startEnvironmentCheck('ec/two', report('ec/two'));
-      await db.store.syncRepositories([{ repo: 'ec/one', label: 'factory', auth: 'token T' }]);
-      expect(await db.store.getBaselineCheck('ec/two', sha)).toBeNull();
-      expect(await db.store.getEnvironmentCheck('ec/two')).toBeNull();
+      await db.store.environmentChecks.setBaselineCheck({ ...row, passed: true });
+      await db.store.environmentChecks.setBaselineCheck({ ...row, passed: false });
+      expect((await db.store.environmentChecks.getBaselineCheck('ec/two', sha))?.passed).toBe(false);
+      await db.store.environmentChecks.startEnvironmentCheck('ec/two', report('ec/two'));
+      await db.store.repositories.syncRepositories([{ repo: 'ec/one', label: 'factory', auth: 'token T' }]);
+      expect(await db.store.environmentChecks.getBaselineCheck('ec/two', sha)).toBeNull();
+      expect(await db.store.environmentChecks.getEnvironmentCheck('ec/two')).toBeNull();
     });
   });
 });

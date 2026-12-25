@@ -75,7 +75,7 @@ export async function startRunners(o: { config: Config; holder: ConfigHolder; st
     if (!power.has(name)) return null;
     return readyAtStart.includes(name) ? 'ready' : 'stopped';
   };
-  await store.syncRunners(
+  await store.runners.syncRunners(
     runners.map((r) => ({ name: r.name, type: r.type, host: r.host, slots: r.slots, power: startPower(r.name) })),
   );
   let powerWrites: Promise<void> = Promise.resolve();
@@ -85,7 +85,7 @@ export async function startRunners(o: { config: Config; holder: ConfigHolder; st
     onPowerChange: (name, state, at) => {
       log('main', `Runner ${name}: power ${state}.`);
       powerWrites = powerWrites
-        .then(() => store.setRunnerPower(name, state, at))
+        .then(() => store.runners.setRunnerPower(name, state, at))
         .catch((err) => log('main', `Cannot save the power state of runner ${name}: ${errorMessage(err)}`));
     },
   });

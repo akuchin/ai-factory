@@ -122,7 +122,9 @@ describe('the triage step', () => {
 
   it('R5: maps the sync result to the format of pr-review.json and saves it with the round', async () => {
     const saved: unknown[] = [];
-    const deps = { store: { setPrRoundSync: async (...a: unknown[]) => void saved.push(a) } } as unknown as Deps;
+    const deps = {
+      store: { prs: { setPrRoundSync: async (...a: unknown[]) => void saved.push(a) } },
+    } as unknown as Deps;
     await savePrRoundSync(deps, {
       taskId: 1,
       prRound: 2,
@@ -168,15 +170,16 @@ describe('the triage step', () => {
   it('R3: startPrRound returns the conflict mark of the task', async () => {
     const mark = async (prConflictBase: string | null) => {
       const store = {
-        getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prRepo: null, prConflictBase, withPrs: [] }),
-        lastIssueBody: async () => 'sim:prreply',
-        startPrRound: async () => undefined,
-        getTaskExtra: async () => ({ pipeline: null }),
+        tasks: {
+          getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prRepo: null, prConflictBase, withPrs: [] }),
+          lastIssueBody: async () => 'sim:prreply',
+          getTaskExtra: async () => ({ pipeline: null }),
+        },
+        prs: { startPrRound: async () => undefined },
       };
       const deps = {
         store,
         config: { repositories: [{ repo: 'o/a', with: [] }] },
-        github: {},
         pullRequests: new SimulatedPullRequestSource(store),
       } as unknown as Deps;
       return (await startPrRound(deps, { taskId: 1, prRound: 1, reviewIds: [] })).conflictMark;

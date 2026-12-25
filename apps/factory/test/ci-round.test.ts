@@ -43,11 +43,20 @@ describe('startPrRound with the CI checks', () => {
   const make = (pipeline: Record<string, unknown> | null, ciFailures: () => Promise<string | null>) => {
     const saved: (string | null)[] = [];
     const store = {
-      getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prRepo: null, prConflictBase: null, withPrs: [] }),
-      getTaskExtra: async () => ({ pipeline }),
-      lastIssueBody: async () => 'sim:prreply',
-      startPrRound: async (_id: number, _round: number, _input: unknown, _override: unknown, failures: string | null) =>
-        void saved.push(failures),
+      tasks: {
+        getTask: async () => ({ id: 1, repo: 'o/a', prNumber: null, prRepo: null, prConflictBase: null, withPrs: [] }),
+        getTaskExtra: async () => ({ pipeline }),
+        lastIssueBody: async () => 'sim:prreply',
+      },
+      prs: {
+        startPrRound: async (
+          _id: number,
+          _round: number,
+          _input: unknown,
+          _override: unknown,
+          failures: string | null,
+        ) => void saved.push(failures),
+      },
     };
     const pullRequests = new SimulatedPullRequestSource(store);
     const reads: CiSettings[] = [];
@@ -195,7 +204,7 @@ repositories:
 });
 
 describe('the simulation of the CI checks', () => {
-  const source = (body: string) => new SimulatedPullRequestSource({ lastIssueBody: async () => body });
+  const source = (body: string) => new SimulatedPullRequestSource({ tasks: { lastIssueBody: async () => body } });
   const task = { id: 1, repo: 'o/a' } as never;
   const settings = { limits: DEFAULTS.ciFailureContext, ignore: [] };
 

@@ -47,13 +47,17 @@ export function register(
     holder: ConfigHolder;
     settings: SettingsService;
     bootstrap: RepositoryBootstrap;
-    store: Store;
+    store: {
+      onboarding: Pick<Store['onboarding'], 'getOnboarding' | 'startOnboarding' | 'saveOnboarding'>;
+      environmentChecks: Pick<Store['environmentChecks'], 'getEnvironmentCheck'>;
+    };
     temporal: Client;
     codeHost?: CodeHost;
   },
 ): void {
   const { holder, settings, bootstrap, store, temporal, codeHost } = deps;
-  const onboardingRuns = async (repo: string) => (await store.getOnboarding(repo))?.report.state === 'running';
+  const onboardingRuns = async (repo: string) =>
+    (await store.onboarding.getOnboarding(repo))?.report.state === 'running';
   const url = '/api/repositories/:owner/:name/bootstrap';
   const admin = adminGuard(holder, 'Only an admin can use the bootstrap.');
 
@@ -87,13 +91,13 @@ export function register(
     const refuse = (error: string) => reply.code(409).send({ error });
     if (!codeHost?.write) return refuse(WRITE_OFF);
     if (await onboardingRuns(repo.repo)) return refuse(ONBOARDING);
-    if ((await store.getEnvironmentCheck(repo.repo))?.state === 'running') return refuse(CHECK_RUNS);
+    if ((await store.environmentChecks.getEnvironmentCheck(repo.repo))?.state === 'running') return refuse(CHECK_RUNS);
     const base = await codeHost.defaultBranchReader(repo);
     if ((await base.read(PIPELINE_PATH)) !== null) return refuse(EXISTS);
     if (await bootstrap.openPullRequestOf(repo)) return refuse(OPEN_PR);
     const { model, maxRounds, maxMinutes, maxCostUsd } = config.onboarding;
     const report = startedOnboarding(repo.repo, maxRounds);
-    if (!(await store.startOnboarding(repo.repo, report))) return refuse(ONBOARDING);
+    if (!(await store.onboarding.startOnboarding(repo.repo, report))) return refuse(ONBOARDING);
     try {
       await temporal.workflow.start(onboardingWorkflow, {
         taskQueue: config.temporal.taskQueue,
@@ -102,7 +106,12 @@ export function register(
       });
     } catch (err) {
       const error = errorMessage(err);
-      await store.saveOnboarding(repo.repo, { ...report, state: 'error', error, finishedAt: new Date().toISOString() });
+      await store.onboarding.saveOnboarding(repo.repo, {
+        ...report,
+        state: 'error',
+        error,
+        finishedAt: new Date().toISOString(),
+      });
       if (err instanceof WorkflowExecutionAlreadyStartedError) return refuse(ONBOARDING);
       throw err;
     }

@@ -3,7 +3,10 @@ import type { Store } from '../db/store';
 import { checkTranslation } from './check';
 import type { TranslationItem, Translator } from './types';
 
-export type TranslationStore = Pick<Store, 'getSpecVersion' | 'listComments' | 'getTranslations' | 'saveTranslations'>;
+export type TranslationStore = {
+  spec: Pick<Store['spec'], 'getSpecVersion' | 'getTranslations' | 'saveTranslations'>;
+  comments: Pick<Store['comments'], 'listComments'>;
+};
 
 interface TranslationDeps {
   store: TranslationStore;
@@ -13,18 +16,21 @@ interface TranslationDeps {
 const NOT_TRANSLATED = new Set(['code', 'mermaid']);
 
 export async function versionItems(
-  store: Pick<TranslationStore, 'getSpecVersion' | 'listComments'>,
+  store: {
+    spec: Pick<Store['spec'], 'getSpecVersion'>;
+    comments: Pick<Store['comments'], 'listComments'>;
+  },
   taskId: number,
   version: number,
 ): Promise<TranslationItem[] | null> {
-  const spec = await store.getSpecVersion(taskId, version);
+  const spec = await store.spec.getSpecVersion(taskId, version);
   if (!spec) return null;
   const items = new Map<string, TranslationItem>();
   const add = (kind: TranslationItem['kind'], text: string, hash = textHash(text)) => {
     if (text.trim() && !items.has(hash)) items.set(hash, { hash, kind, text });
   };
   for (const b of splitBlocks(spec.content)) if (!NOT_TRANSLATED.has(b.kind)) add(b.kind, b.text, b.hash);
-  for (const c of await store.listComments(taskId)) {
+  for (const c of await store.comments.listComments(taskId)) {
     if (c.reply && c.replyVersion === version) add('text', c.reply);
   }
   for (const q of spec.questions ?? []) {
@@ -42,7 +48,7 @@ export async function translateVersion(
 ): Promise<Map<string, string>> {
   const items = await versionItems(store, taskId, version);
   if (!items) throw new Error(`Spec v${version} of task ${taskId} does not exist.`);
-  const known = await store.getTranslations(
+  const known = await store.spec.getTranslations(
     lang,
     items.map((i) => i.hash),
   );
@@ -58,7 +64,7 @@ export async function translateVersion(
         sent.delete(r.hash);
       }
     }
-    await store.saveTranslations(lang, translator.model, accepted);
+    await store.spec.saveTranslations(lang, translator.model, accepted);
     for (const a of accepted) known.set(a.hash, a.text);
   }
   return known;

@@ -129,46 +129,60 @@ describe('route access', () => {
       } as unknown as Config),
       store: asStore(
         fakeStore({
-          getTask: async (id) => tasks.find((t) => t.id === id) ?? null,
-          taskRepos: async () => [...new Set(tasks.map((t) => t.repo))],
-          listLiveTasks: async (repos) => tasks.filter((t) => t.kind !== 'story' && repos.includes(t.repo)),
-          finishedTasks: async (f) => tasks.filter((t) => t.kind !== 'story' && f.repos.includes(t.repo)),
-          countFinished: async () => 0,
-          countTasks: async (repos) => tasks.filter((t) => repos.includes(t.repo)).length,
-          listStories: async (epicId) => tasks.filter((t) => t.epicId === epicId),
-          stateLog: async () => new Map(),
-          listRepositories: async () => [repositoryRow({ repo: 'org/a' }), repositoryRow({ repo: 'org/b' })],
-          flowFacts: async (repos) => {
-            flowRepos.push(repos);
-            return { tasks: [], log: [], logSince: null, openPrs: 0, spendUsd: 0, codeRuns: [], prRounds: [] };
+          tasks: {
+            getTask: async (id) => tasks.find((t) => t.id === id) ?? null,
+            taskRepos: async () => [...new Set(tasks.map((t) => t.repo))],
+            listLiveTasks: async (repos) => tasks.filter((t) => t.kind !== 'story' && repos.includes(t.repo)),
+            finishedTasks: async (f) => tasks.filter((t) => t.kind !== 'story' && f.repos.includes(t.repo)),
+            countFinished: async () => 0,
+            countTasks: async (repos) => tasks.filter((t) => repos.includes(t.repo)).length,
+            getTaskExtra: async () => ({ pipeline: null, specChanges: 0, approvedSpec: { version: 1 } }) as never,
           },
-          getRun: async (id) => (id === RUN ? { ...runRow({ id: RUN, taskId: 1 }), logPath: path } : null),
-          listTaskRepos: async () => [],
-          listRuns: async () => [],
-          checkpointVersion: async () => 0,
-          latestSpec: async () => ({ version: 1, content: '## Goal\n\nx\n' }),
-          listSpecVersions: async () => [],
-          listComments: async () => [],
-          listProblems: async () => [],
-          listPrReviews: async () => [],
-          listPrRounds: async () => [],
-          getTaskExtra: async () => ({ pipeline: null, specChanges: 0, approvedSpec: { version: 1 } }) as never,
-          getSpecVersion: async () =>
-            specVersionRow({
-              version: 1,
-              content: '## Goal\n\nx\n',
-              plan,
-              questions: [{ id: 'q1', question: 'Which?', options: ['A', 'B'], recommended: 0 }],
-            }),
-          openComments: async () => [],
-          addComment: async (c) => ({ id: 9, ...c }) as never,
-          resolveComment: async () => true,
-          removeOpenComment: async () => true,
-          saveAnswers: async () => undefined,
-          getOnboarding: async () => null,
-          startEnvironmentCheck: async (repo) => {
-            environmentChecks.push(repo);
-            return true;
+          stories: {
+            listStories: async (epicId) => tasks.filter((t) => t.epicId === epicId),
+            stateLog: async () => new Map(),
+          },
+          repositories: {
+            listRepositories: async () => [repositoryRow({ repo: 'org/a' }), repositoryRow({ repo: 'org/b' })],
+          },
+          reports: {
+            flowFacts: async (repos) => {
+              flowRepos.push(repos);
+              return { tasks: [], log: [], logSince: null, openPrs: 0, spendUsd: 0, codeRuns: [], prRounds: [] };
+            },
+          },
+          runs: {
+            getRun: async (id) => (id === RUN ? { ...runRow({ id: RUN, taskId: 1 }), logPath: path } : null),
+            listRuns: async () => [],
+            checkpointVersion: async () => 0,
+          },
+          prs: { listTaskRepos: async () => [], listPrReviews: async () => [], listPrRounds: async () => [] },
+          spec: {
+            latestSpec: async () => ({ version: 1, content: '## Goal\n\nx\n' }),
+            listSpecVersions: async () => [],
+            listProblems: async () => [],
+            getSpecVersion: async () =>
+              specVersionRow({
+                version: 1,
+                content: '## Goal\n\nx\n',
+                plan,
+                questions: [{ id: 'q1', question: 'Which?', options: ['A', 'B'], recommended: 0 }],
+              }),
+            saveAnswers: async () => undefined,
+          },
+          comments: {
+            listComments: async () => [],
+            openComments: async () => [],
+            addComment: async (c) => ({ id: 9, ...c }) as never,
+            resolveComment: async () => true,
+            removeOpenComment: async () => true,
+          },
+          onboarding: { getOnboarding: async () => null },
+          environmentChecks: {
+            startEnvironmentCheck: async (repo) => {
+              environmentChecks.push(repo);
+              return true;
+            },
           },
         }),
       ),

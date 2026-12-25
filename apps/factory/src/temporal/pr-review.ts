@@ -23,7 +23,7 @@ async function readCiFailures(
   { config, store, pullRequests }: Deps,
   { main, lead, others, task }: { main: ReturnType<typeof repoOf>; lead: RepoSettings; others: OtherPr[]; task: Task },
 ): Promise<string | null> {
-  const stored = (await store.getTaskExtra(task.id)).pipeline;
+  const stored = (await store.tasks.getTaskExtra(task.id)).pipeline;
   if (!stored || resolvePipeline(stored).prChecks === 'off') return null;
   try {
     return await pullRequests.ciFailures(lead, task, others, {
@@ -55,7 +55,7 @@ export async function startPrRound(
   }
   const override = routeOverride(round.reviews.map((r) => r.body));
   const ciFailures = await readCiFailures(deps, { main, lead, others, task });
-  await store.startPrRound(task.id, input.prRound, round, override, ciFailures);
+  await store.prs.startPrRound(task.id, input.prRound, round, override, ciFailures);
   const reviewers = [...new Set(round.reviews.map((r) => r.author))];
   log(
     'pr',
@@ -76,19 +76,18 @@ export async function startCiRound(
   const ciFailures = await readCiFailures(deps, { main, lead, others, task });
   const names = input.names ?? task.prChecksFailed ?? [];
   if (!ciFailures) return { started: false, names };
-  await store.startCiRound(task.id, input.prRound, ciFailures, names);
+  await store.prs.startCiRound(task.id, input.prRound, ciFailures, names);
   log('pr', `task ${task.id}: CI round ${input.prRound} for the failed checks ${names.join(', ')}.`);
   return { started: true, names };
 }
 
 export async function hasNoPrChecks(deps: Deps, input: { taskId: number }): Promise<boolean> {
   const { config, store, pullRequests } = deps;
-  if (!pullRequests) return true;
   try {
     const task = await requireTask(store, input.taskId);
     const main = repoOf(config, task.repo);
     const { lead, others } = prTargets(main, task.prRepo, task.withPrs);
-    const stored = (await store.getTaskExtra(task.id)).pipeline;
+    const stored = (await store.tasks.getTaskExtra(task.id)).pipeline;
     return (await pullRequests.checks(lead, task, others, ignoredChecks(stored))).result === 'none';
   } catch (err) {
     log('pr', `task ${input.taskId}: warning: the first read of the CI checks failed: ${errorMessage(err)}`);
@@ -97,7 +96,7 @@ export async function hasNoPrChecks(deps: Deps, input: { taskId: number }): Prom
 }
 
 export async function setPrChecksMark(deps: Deps, input: { taskId: number; names: string[] | null }): Promise<void> {
-  await deps.store.setPrChecksMark(input.taskId, input.names);
+  await deps.store.prs.setPrChecksMark(input.taskId, input.names);
 }
 
 export function prRoundSync(sync: SyncTaskResult): PrRoundSync {
@@ -115,5 +114,5 @@ export async function savePrRoundSync(
   { store }: Deps,
   input: { taskId: number; prRound: number; sync: SyncTaskResult },
 ): Promise<void> {
-  await store.setPrRoundSync(input.taskId, input.prRound, prRoundSync(input.sync));
+  await store.prs.setPrRoundSync(input.taskId, input.prRound, prRoundSync(input.sync));
 }

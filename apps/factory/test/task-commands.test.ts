@@ -23,17 +23,23 @@ function setup(o: { latest?: number; questions?: boolean; comments?: number; spe
     questions: o.questions ? [{ id: 'q1', text: 'Q?', options: ['a', 'b'], recommended: 0 }] : [],
   } as never);
   const store = {
-    latestSpec: async () => spec,
-    getSpecVersion: async () => spec,
-    saveAnswers: async (...a: unknown[]) => {
-      saved.push(a);
+    spec: {
+      latestSpec: async () => spec,
+      getSpecVersion: async () => spec,
+      saveAnswers: async (...a: unknown[]) => {
+        saved.push(a);
+      },
     },
-    addComment: async (c: unknown) => {
-      saved.push(c);
-      return undefined as never;
+    comments: {
+      addComment: async (c: unknown) => {
+        saved.push(c);
+        return undefined as never;
+      },
+      openComments: async () => Array.from({ length: o.comments ?? 0 }, () => ({})) as never,
     },
-    openComments: async () => Array.from({ length: o.comments ?? 0 }, () => ({})) as never,
-    getTaskExtra: async () => ({ pipeline: defaultPipeline('simulated'), specChanges: o.specChanges ?? 0 }) as never,
+    tasks: {
+      getTaskExtra: async () => ({ pipeline: defaultPipeline('simulated'), specChanges: o.specChanges ?? 0 }) as never,
+    },
   };
   const holder = { current: () => ({ repositories: [] }) as never };
   const commands = createTaskCommands({ store: store as never as TaskCommandsDeps['store'], temporal, holder });

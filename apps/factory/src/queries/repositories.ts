@@ -6,7 +6,10 @@ import { runnerMatches } from '../runner/labels';
 import { RUNNER_OFFLINE_SECONDS } from '../runner/liveness';
 
 export interface RepositoryQueriesDeps {
-  store: Pick<Store, 'listRunners' | 'listRepositories'>;
+  store: {
+    runners: Pick<Store['runners'], 'listRunners'>;
+    repositories: Pick<Store['repositories'], 'listRepositories'>;
+  };
   holder: ConfigHolder;
   env: NodeJS.ProcessEnv;
 }
@@ -15,14 +18,14 @@ export function createRepositoryQueries({ store, holder, env }: RepositoryQuerie
   return {
     async listRunners() {
       const configured = holder.current().runners;
-      return (await store.listRunners(RUNNER_OFFLINE_SECONDS)).map((r) => ({
+      return (await store.runners.listRunners(RUNNER_OFFLINE_SECONDS)).map((r) => ({
         ...r,
         labels: configured.find((c) => c.name === r.name)?.labels ?? [],
       }));
     },
 
     async listRepositories(canView: (repo: string) => boolean) {
-      return (await store.listRepositories())
+      return (await store.repositories.listRepositories())
         .filter((r) => canView(r.repo))
         .map((r) => {
           const config = holder.current();

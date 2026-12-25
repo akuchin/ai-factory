@@ -77,7 +77,7 @@ export class RunnerPool {
 
   constructor(
     readonly runners: Runner[],
-    private readonly store: Store,
+    private readonly store: { runners: Pick<Store['runners'], 'setRunnerBusy'> },
     private readonly options: PoolOptions = {},
   ) {
     for (const r of runners) this.busy.set(r.name, 0);
@@ -323,7 +323,7 @@ export class RunnerPool {
     this.busy.set(runner.name, n);
     this.refreshIdle();
     try {
-      await this.store.setRunnerBusy(runner.name, n);
+      await this.store.runners.setRunnerBusy(runner.name, n);
     } catch (err) {
       this.busy.set(runner.name, this.count(runner.name) - 1);
       this.refreshIdle();
@@ -338,7 +338,7 @@ export class RunnerPool {
         const m = Math.max(0, this.count(runner.name) - 1);
         this.busy.set(runner.name, m);
         this.refreshIdle();
-        await this.store.setRunnerBusy(runner.name, m);
+        await this.store.runners.setRunnerBusy(runner.name, m);
       },
       checkPower: async () => {
         const p = this.power.get(runner.name);

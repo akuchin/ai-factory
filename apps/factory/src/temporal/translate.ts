@@ -8,7 +8,7 @@ type TranslateResult = { ok: true; skipped?: true } | { ok: false; error: string
 export async function translateSpec(deps: Deps, input: { taskId: number; version: number }): Promise<TranslateResult> {
   const { translators, store } = deps;
   if (!translators) return { ok: true, skipped: true };
-  const task = await store.getTask(input.taskId);
+  const task = await store.tasks.getTask(input.taskId);
   if (!task) return { ok: false, error: `Task ${input.taskId} does not exist.` };
   const translator = translators.forRepo(task.repo);
   if (!translator) return { ok: true, skipped: true };

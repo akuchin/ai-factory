@@ -1,7 +1,7 @@
 import { findRepo } from '../config/select';
 import type { Context } from '@temporalio/activity';
 import type { PipelineCheck, ResolvedStep, RunKind } from '@ai-factory/shared';
-import { type AgentContext, type AgentInput, type AgentResult, agentTraits } from '../agent/types';
+import type { AgentContext, AgentInput, AgentResult } from '../agent/types';
 import type { Store } from '../db/store';
 import { type Runner, removeLimit, type Workspace, type WorkspaceSpec } from '../runner/types';
 import { noRunnersText, runnerMatches } from '../runner/labels';
@@ -12,7 +12,7 @@ import { type CheckRun, runCheckDetailed } from './check';
 import type { CheckResult, Deps } from './deps';
 import type { RunControl } from './run-control';
 
-type RunRecord = NonNullable<Awaited<ReturnType<Store['findReconnectRun']>>>;
+type RunRecord = NonNullable<Awaited<ReturnType<Store['runs']['findReconnectRun']>>>;
 
 export interface RunAttempt {
   result: AgentResult | null;
@@ -78,7 +78,7 @@ export async function withRunnerSlot<T>(
     shown = text;
     if (text) control.emit('factory', { type: 'log', level: 'info', text: `${text}.` });
     writes = writes
-      .then(() => store.setRunWaitingFor(run.base.runId, text))
+      .then(() => store.runs.setRunWaitingFor(run.base.runId, text))
       .catch((err) => log('run', `Cannot save the waiting text: ${errorMessage(err)}`));
   };
   try {
@@ -87,7 +87,7 @@ export async function withRunnerSlot<T>(
       deps,
       {
         labels: findRepo(deps.config, run.task.repo)?.runsOn ?? [],
-        requiredType: agentTraits(run.agent).requiredRunnerType,
+        requiredType: run.agent.requiredRunnerType,
         only,
         signal: control.signal,
         heartbeat: () => ctx.heartbeat({ runId: run.base.runId, line: control.line() }),
@@ -186,17 +186,17 @@ export async function findReconnect(
   step: ResolvedStep,
 ): Promise<Reconnect | null> {
   const { store, pool } = deps;
-  const earlier = await store.previousOutcomes(taskId, step.name);
+  const earlier = await store.runs.previousOutcomes(taskId, step.name);
   if (!earlier.some((s) => s === 'running' || s === 'detached')) return null;
   const details = ctx.info.heartbeatDetails as { runId?: unknown } | undefined;
-  const fromHeartbeat = typeof details?.runId === 'string' ? await store.getRun(details.runId) : null;
+  const fromHeartbeat = typeof details?.runId === 'string' ? await store.runs.getRun(details.runId) : null;
   const usable = (r: RunRecord | null): r is RunRecord =>
     !!r &&
     r.taskId === taskId &&
     r.step === step.name &&
     !!r.runner &&
     (r.state === 'running' || r.state === 'detached');
-  const run = usable(fromHeartbeat) ? fromHeartbeat : await store.findReconnectRun(taskId, step.name);
+  const run = usable(fromHeartbeat) ? fromHeartbeat : await store.runs.findReconnectRun(taskId, step.name);
   if (!run) return null;
   const runner = pool.runners.find((r) => r.name === run.runner);
   if (!runner || pool.powerState(runner.name) !== 'ready') return null;
@@ -207,7 +207,7 @@ export async function findReconnect(
       await runner.remove(found.workspace);
       return null;
     }
-    if (!(await store.claimDetached(run.id))) return null;
+    if (!(await store.runs.claimDetached(run.id))) return null;
     return { run, runner, workspace: found.workspace };
   } catch (err) {
     log('run', `Cannot connect again to the run ${run.id}: ${errorMessage(err)}`);

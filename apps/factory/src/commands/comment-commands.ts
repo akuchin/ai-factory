@@ -9,7 +9,10 @@ import { reviewLanguage } from './review-language';
 import type { CommandError, CommandResult } from './task-commands';
 
 export interface CommentCommandsDeps {
-  store: Pick<Store, 'getSpecVersion' | 'addComment' | 'commentAuthor' | 'removeOpenComment' | 'resolveComment'>;
+  store: {
+    spec: Pick<Store['spec'], 'getSpecVersion'>;
+    comments: Pick<Store['comments'], 'addComment' | 'commentAuthor' | 'removeOpenComment' | 'resolveComment'>;
+  };
   holder: Pick<ConfigHolder, 'current'>;
   translators: RepoTranslators | null;
 }
@@ -41,9 +44,9 @@ export function createCommentCommands({ store, holder, translators }: CommentCom
       } else if (input.lang !== undefined) {
         return badInput('A comment with no original text has no language.');
       }
-      const checked = await checkNewComment(input, (v) => store.getSpecVersion(task.id, v));
+      const checked = await checkNewComment(input, (v) => store.spec.getSpecVersion(task.id, v));
       if (!checked.ok) return checked;
-      const saved = await store.addComment({ taskId: task.id, ...checked.comment, ...author });
+      const saved = await store.comments.addComment({ taskId: task.id, ...checked.comment, ...author });
       return { ok: true as const, saved };
     },
 
@@ -64,7 +67,7 @@ export function createCommentCommands({ store, holder, translators }: CommentCom
 
     async remove(task: Task, commentId: number, actor: DeleteActor): Promise<CommandResult> {
       if (actor.loginOn) {
-        const author = await store.commentAuthor(task.id, commentId);
+        const author = await store.comments.commentAuthor(task.id, commentId);
         if (author !== undefined && !(author && actor.isAuthor(author)) && !actor.canApprove) {
           return {
             ok: false,
@@ -73,13 +76,13 @@ export function createCommentCommands({ store, holder, translators }: CommentCom
           };
         }
       }
-      const ok = await store.removeOpenComment(task.id, commentId);
+      const ok = await store.comments.removeOpenComment(task.id, commentId);
       if (!ok) return { ok: false, kind: 'conflict', error: 'Only an open comment that no run used can be removed.' };
       return { ok: true };
     },
 
     async resolve(task: Task, commentId: number): Promise<CommandResult> {
-      const ok = await store.resolveComment(task.id, commentId);
+      const ok = await store.comments.resolveComment(task.id, commentId);
       if (!ok) return { ok: false, kind: 'conflict', error: 'The comment is already resolved.' };
       return { ok: true };
     },
