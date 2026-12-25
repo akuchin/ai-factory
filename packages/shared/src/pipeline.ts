@@ -204,5 +204,8 @@ export const MAX_SETUP_MINUTES = 60;
 
 export const BASELINE_STEP = 'baseline';
 
-export const isRunOfTask = (run: { step: string }, taskStep: string | null | undefined): boolean =>
-  run.step !== BASELINE_STEP || taskStep === BASELINE_STEP;
+export const RUN_KINDS = ['agent', 'sync', 'baseline'] as const;
+export type RunKind = (typeof RUN_KINDS)[number];
+
+export const isRunOfTask = (run: { kind: RunKind }, taskStep: string | null | undefined): boolean =>
+  run.kind !== 'baseline' || taskStep === BASELINE_STEP;

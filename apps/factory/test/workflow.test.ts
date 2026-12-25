@@ -23,7 +23,7 @@ import {
   retrySignal,
   stopSignal,
 } from '../src/temporal/signals';
-import { SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
+import { CHECK_NOT_RUN_FAILURE, SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { taskWorkflow } from '../src/temporal/workflows';
 import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
 
@@ -481,6 +481,35 @@ describe('taskWorkflow', () => {
     it('does not call the activity when baselineCheck is false', async () => {
       const r = await runWorkflow({}, undefined, { pipeline: { baselineCheck: false }, baseline: () => red });
       expect(r.baselineCalls).toEqual([]);
+      expect(r.counts.code).toBe(1);
+    });
+
+    it.each([
+      { early: 'with', opts: {} },
+      { early: 'after an error of', opts: { early: async () => Promise.reject(ApplicationFailure.nonRetryable('x')) } },
+    ])('fails with the cause when the check did not run, $early the early check, and "Retry" runs it', async (c) => {
+      let calls = 0;
+      let error = '';
+      const r = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await waitState('failed');
+          await signal('retry');
+        },
+        {
+          pipeline: { baselineCheck: true },
+          ...c.opts,
+          gateRun: async () => {
+            if (++calls === 1)
+              throw ApplicationFailure.nonRetryable('The prepare script failed: no make', CHECK_NOT_RUN_FAILURE);
+            return {};
+          },
+          onFailed: (e) => (error = e),
+        },
+      );
+      expect(error).toContain('The prepare script failed: no make');
+      expect(r.baselineStates).toContain('failed');
+      expect(calls).toBe(2);
       expect(r.counts.code).toBe(1);
     });
 

@@ -99,7 +99,8 @@ describe('diagnostics routes', () => {
               runRow({
                 id: 'early',
                 taskId: 1,
-                step: 'baseline',
+                step: 'base-commit',
+                kind: 'baseline',
                 state: 'failed',
                 startedAt: '2030-01-01T00:00:00.000Z',
               }),

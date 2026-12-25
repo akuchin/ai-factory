@@ -78,6 +78,7 @@ async function runInSlot(
         const spec = await lockedWorkspaceSpec(deps, runner, run, control.signal);
         const outcome = await executeInWorkspace({
           runner,
+          kind: 'agent',
           spec,
           agentInput: buildAgentInput(run, inputs, secrets, mcp, repository),
           invoke: (i, c) => agent.run(i, c),
@@ -196,6 +197,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
     repo,
     agent,
     step,
+    kind: 'agent',
     round: input.round,
     prRound: input.prRound ?? 0,
     model,

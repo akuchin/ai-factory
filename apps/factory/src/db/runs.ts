@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import type { Finding, RunDto, RunState, StepRole, Usage } from '@ai-factory/shared';
+import type { Finding, RunDto, RunKind, RunState, StepRole, Usage } from '@ai-factory/shared';
 import { iso } from '../util';
 import { firstRow, transaction } from './sql';
 import type { Changes } from './changes';
@@ -11,6 +11,7 @@ export interface NewRun {
   taskId: number;
   step: string;
   role: StepRole;
+  kind: RunKind;
   round: number;
   prRound: number;
   attempt: number;
@@ -26,6 +27,7 @@ interface RunRow {
   task_id: number;
   step: string;
   role: StepRole;
+  kind: RunKind;
   round: number;
   pr_round: number;
   attempt: number;
@@ -55,6 +57,7 @@ function toRun(r: RunRow): RunDto {
     taskId: r.task_id,
     step: r.step,
     role: r.role,
+    kind: r.kind,
     round: r.round,
     prRound: r.pr_round,
     attempt: r.attempt,
@@ -157,9 +160,9 @@ export class RunRepository {
   async startRun(r: NewRun): Promise<void> {
     await this.pool.query(
       `insert into runs (
-         id, task_id, step, role, round, attempt, agent, model_tier, model, state, issue_snapshot, log_path, pr_round
+         id, task_id, step, role, round, attempt, agent, model_tier, model, state, issue_snapshot, log_path, pr_round, kind
        )
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running', $10, $11, $12)`,
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running', $10, $11, $12, $13)`,
       [
         r.id,
         r.taskId,
@@ -173,6 +176,7 @@ export class RunRepository {
         JSON.stringify(r.issueSnapshot),
         r.logPath,
         r.prRound,
+        r.kind,
       ],
     );
     await this.changes.notify('tasks');

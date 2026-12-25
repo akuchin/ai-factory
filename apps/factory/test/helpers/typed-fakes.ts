@@ -240,6 +240,7 @@ export function runRow(o: Partial<RunDto> = {}): RunDto {
     taskId: 1,
     step: 'code',
     role: 'code',
+    kind: 'agent',
     round: 0,
     prRound: 0,
     attempt: 1,

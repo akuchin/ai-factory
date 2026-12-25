@@ -1,5 +1,4 @@
 import { type Finding, issueLabel, shortSha, TASK_STATE_INFO, TRIAGE_KINDS, type TriageKind } from '@ai-factory/shared';
-import { BASELINE_STEP, SYNC_STEP } from '../agent/types';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../config/repo-settings';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
@@ -241,7 +240,7 @@ async function announcePullRequests(
 type TaskRun = Awaited<ReturnType<Deps['store']['listRuns']>>[number];
 
 const codeRuns = (runs: TaskRun[]): TaskRun[] =>
-  runs.filter((r) => r.role === 'code' && r.step !== SYNC_STEP && r.step !== BASELINE_STEP && r.state === 'succeeded');
+  runs.filter((r) => r.role === 'code' && r.kind === 'agent' && r.state === 'succeeded');
 
 interface OpenedPr {
   repo: string;

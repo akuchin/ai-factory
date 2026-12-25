@@ -13,6 +13,7 @@ import {
   type PrRoundDto,
   type PrRoute,
   type RunDto,
+  type RunKind,
   type RunState,
   type TaskRepoDto,
   ZERO_USAGE,
@@ -58,6 +59,7 @@ export interface RecordedRun {
   id: string;
   step: string;
   role?: string;
+  kind: RunKind;
   state: string;
   summary?: string;
   error?: string;
@@ -161,6 +163,7 @@ function runDto(r: RecordedRun): RunDto {
     id: r.id,
     taskId: 1,
     step: r.step,
+    kind: r.kind,
     state: r.state as RunState,
     runner: r.runner ?? null,
     attempt: r.attempt ?? 1,
@@ -309,6 +312,7 @@ function memoryStore(
         id: r.id,
         step: r.step,
         role: r.role,
+        kind: r.kind,
         state: 'running',
         findings: [],
         attempt: r.attempt,

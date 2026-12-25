@@ -1,6 +1,6 @@
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure } from '@temporalio/common';
-import type { PipelineCheck, ResolvedStep } from '@ai-factory/shared';
+import type { PipelineCheck, ResolvedStep, RunKind } from '@ai-factory/shared';
 import {
   type Agent,
   type AgentContext,
@@ -21,6 +21,17 @@ import { classifyAbort, makeFinish } from './run-control';
 import { executeInWorkspace, type RunAttempt, withRunnerSlot } from './run-slot';
 import { lockedWorkspaceSpec } from './workspace-spec';
 
+export type CheckOutcome =
+  | { ran: true; check: CheckResult; run?: CheckRun }
+  | { ran: false; cause: string; check: CheckResult };
+
+type CheckKind = Exclude<RunKind, 'agent'>;
+
+const UNFINISHED_TITLE: Record<CheckKind, string> = {
+  baseline: 'The check of the base branch did not finish',
+  sync: 'The check of the merge did not finish',
+};
+
 export async function runCheckOnly(
   deps: Deps,
   input: {
@@ -31,20 +42,20 @@ export async function runCheckOnly(
     prRound: number;
     bases?: Record<string, BaseInfo>;
     branch?: string;
-    baseline?: boolean;
+    kind: CheckKind;
   },
-): Promise<CheckResult & { run?: CheckRun }> {
+): Promise<CheckOutcome> {
   const { config, store, agents } = deps;
   const ctx = Context.current();
-  const { taskId, round } = input;
-  const step: ResolvedStep = { ...input.step, name: input.baseline ? BASELINE_STEP : SYNC_STEP };
+  const { taskId, round, kind } = input;
+  const step: ResolvedStep = { ...input.step, name: kind === 'baseline' ? BASELINE_STEP : SYNC_STEP };
   const task = await requireTask(store, taskId);
   const repo = repoOf(config, task.repo);
   const agent = agents[step.agent];
   if (!agent) throw ApplicationFailure.nonRetryable(`The agent "${step.agent}" does not exist.`);
   if (!agentTraits(agent).usesRepository) {
     log('sync', `task ${taskId}: the agent ${agent.id} has no repository. The factory skips the check of the merge.`);
-    return { passed: true, findings: [] };
+    return { ran: false, cause: 'The agent has no repository.', check: { passed: true, findings: [] } };
   }
 
   const open = await openRun(deps, ctx, {
@@ -52,6 +63,7 @@ export async function runCheckOnly(
     repo,
     agent,
     step,
+    kind,
     round,
     prRound: input.prRound,
     model: null,
@@ -89,12 +101,14 @@ export async function runCheckOnly(
         emit('factory', {
           type: 'log',
           level: 'info',
-          text: input.baseline
-            ? 'The check of the base branch. No agent.'
-            : 'The check of the merge with the base branch. No agent.',
+          text:
+            kind === 'baseline'
+              ? 'The check of the base branch. No agent.'
+              : 'The check of the merge with the base branch. No agent.',
         });
         return executeInWorkspace({
           runner,
+          kind,
           spec: await lockedWorkspaceSpec(deps, runner, run, control.signal),
           agentInput: checkInput(base, { check, prepare, secrets, repository }),
           invoke: checkInvoker(agent),
@@ -116,20 +130,25 @@ export async function runCheckOnly(
       passed: false,
       findings: [{ source: 'check', severity: 'blocking', title, detail }],
     });
-    if ('done' in verdict)
-      return blocking('The check of the merge did not finish', verdict.done.error ?? verdict.done.summary);
+    if ('done' in verdict) {
+      const cause = verdict.done.error ?? verdict.done.summary;
+      return { ran: false, cause, check: blocking(UNFINISHED_TITLE[kind], cause) };
+    }
     const { result } = verdict;
+    const prepareError = result.outcome === 'succeeded' ? null : (result.error ?? result.summary);
     const checked =
-      result.outcome !== 'succeeded'
-        ? blocking('The prepare script failed', result.error ?? result.summary)
-        : (attempt.checkResult ?? { passed: true, findings: [] });
+      prepareError === null
+        ? (attempt.checkResult ?? { passed: true, findings: [] })
+        : blocking('The prepare script failed', prepareError);
     const state = checked.passed ? 'succeeded' : 'failed';
     await finish(state, state, {
-      summary: summaryOf(checked.passed, input.baseline === true),
+      summary: summaryOf(kind, prepareError === null, checked.passed),
       ...(checked.passed ? {} : { error: checked.findings[0]?.title }),
       findings: checked.findings,
     });
-    return { ...checked, ...(input.baseline && attempt.checkRun ? { run: attempt.checkRun } : {}) };
+    if (prepareError !== null)
+      return { ran: false, cause: `The prepare script failed: ${prepareError}`, check: checked };
+    return { ran: true, check: checked, ...(attempt.checkRun ? { run: attempt.checkRun } : {}) };
   } finally {
     await open.close();
   }
@@ -165,7 +184,10 @@ function checkInvoker(agent: Agent): (input: AgentInput, ctx: AgentContext) => P
   return prepareForCheck ? (i, c) => prepareForCheck.call(agent, i, c) : (i, c) => agent.run(i, c);
 }
 
-function summaryOf(passed: boolean, baseline: boolean): string {
-  if (baseline) return passed ? 'The check passed on the base branch.' : 'The check failed on the base branch.';
+function summaryOf(kind: CheckKind, ran: boolean, passed: boolean): string {
+  if (kind === 'baseline') {
+    if (!ran) return 'The check of the base branch did not run.';
+    return passed ? 'The check passed on the base branch.' : 'The check failed on the base branch.';
+  }
   return passed ? 'The check passed on the merge with the base branch.' : 'The check failed on the merge.';
 }

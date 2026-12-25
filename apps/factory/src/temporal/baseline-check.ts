@@ -5,6 +5,7 @@ import { agentTraits } from '../agent/types';
 import { abortableSleep } from '../util';
 import { runCheckOnly } from './check-step';
 import { baseOf, type Deps, forTask, repoOf, requireTask } from './deps';
+import { CHECK_NOT_RUN_FAILURE } from './failures';
 
 const TAIL_LINES = 50;
 
@@ -106,13 +107,17 @@ export async function runBaselineCheck(allDeps: Deps, input: BaselineCheckInput)
     prRound: 0,
     bases: { [repo.repo]: base },
     branch: `ai-factory/baseline-${task.id}`,
-    baseline: true,
+    kind: 'baseline',
   });
+  if (!run.ran) {
+    const message = `The check of the base branch did not run. Base: ${base.baseBranch} (${base.baseSha.slice(0, 7)}). ${run.cause}`;
+    throw ApplicationFailure.nonRetryable(redactor.redact(message), CHECK_NOT_RUN_FAILURE);
+  }
   const row = {
     repo: repo.repo,
     baseSha: base.baseSha,
-    passed: run.passed,
-    findings: run.findings.map((f) => ({
+    passed: run.check.passed,
+    findings: run.check.findings.map((f) => ({
       ...f,
       title: redactor.redact(f.title),
       ...(f.detail === undefined ? {} : { detail: redactor.redact(f.detail) }),

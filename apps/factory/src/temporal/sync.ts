@@ -157,7 +157,7 @@ export async function syncWithBase(deps: Deps, task: Task, input: SyncCore): Pro
     return { result, note, check: null, repos, tips };
   }
   const bases = Object.fromEntries(targets.map((t) => [t.settings.repo, t.base]));
-  const check = await runCheckOnly(deps, {
+  const { check } = await runCheckOnly(deps, {
     taskId: task.id,
     step: input.step,
     check: input.check,
@@ -165,6 +165,7 @@ export async function syncWithBase(deps: Deps, task: Task, input: SyncCore): Pro
     prRound: input.prRound,
     bases,
     branch,
+    kind: 'sync',
   });
   const lead = merged.length ? note : `${note} The tip has no passed check.`;
   return {
