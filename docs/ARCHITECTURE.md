@@ -470,7 +470,7 @@ At the start of a PR round, `startPrRound` reads the stored pipeline of the task
 
 ## One agent run
 
-The activity `runAgentStep` executes one run. The sequence is the same for each step.
+The activity `runAgentStep` executes one run. The sequence is the same for each step. The table `ROLE_INPUTS` in `temporal/role-inputs.ts` tells the inputs of each role.
 
 ```mermaid
 sequenceDiagram

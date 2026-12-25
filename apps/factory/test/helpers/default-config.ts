@@ -8,7 +8,7 @@ export const DEFAULT_CONFIG = parse(readFileSync(DEFAULTS_PATH, 'utf8')) as {
   toolcache: { image: string; volume: string };
   defaults: {
     smtp: { port: number; secure: boolean };
-    runner: Record<string, unknown>;
+    runner: { pull: string; commandSeconds: number; setupMinutes: number } & Record<string, unknown>;
     power: { idleMinutes: number; pollSeconds: number; startMinutes: number; stopMinutes: number };
     repository: { jira: { statuses: { trigger: string; review: string; merged: string } } };
   };

@@ -1,3 +1,4 @@
+import { simulatedRunner } from './helpers/runners';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
 import type { Agent, AgentInput, AgentResult } from '../src/agent/types';
-import { SimulatedRunner } from '../src/runner/simulated';
 import type { EpicSyncResult } from '../src/temporal/epic';
 import type { SyncTaskResult } from '../src/temporal/sync';
 import { activityEnv, recordingGitHub } from './helpers/activities-env';
@@ -45,12 +45,16 @@ class CheckOnlyAgent extends PlainAgent {
 
 function checkRunner(exitCode: number) {
   const checks: { env: Record<string, string> }[] = [];
-  const runner = new SimulatedRunner('test-docker', 'local', 2, 600, (cmd, ws) => {
-    if (cmd.join(' ').includes('/work/check/check.sh')) {
-      checks.push({ env: ws.env });
-      return { stdout: ['check output'], exitCode, durationMs: 0 };
-    }
-    return { stdout: [], exitCode: 0, durationMs: 0 };
+  const runner = simulatedRunner({
+    name: 'test-docker',
+    slots: 2,
+    responder: (cmd, ws) => {
+      if (cmd.join(' ').includes('/work/check/check.sh')) {
+        checks.push({ env: ws.env });
+        return { stdout: ['check output'], exitCode, durationMs: 0 };
+      }
+      return { stdout: [], exitCode: 0, durationMs: 0 };
+    },
   });
   Object.defineProperty(runner, 'type', { value: 'docker' });
   return { runner, checks };

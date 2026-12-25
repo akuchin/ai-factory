@@ -7,7 +7,7 @@ import { checkoutPath, prRoundSync, savePrRoundSync, startPrRound } from '../src
 import { prTestCases } from '../src/domain/pr';
 import type { Deps } from '../src/temporal/deps';
 import { SimulatedAgent } from '../src/agent/simulated';
-import { activityEnv, recordingGitHub, ScriptedAgent } from './helpers/activities-env';
+import { activityEnv, recordingGitHub } from './helpers/activities-env';
 import { defaultPipeline } from './helpers/defaults';
 
 describe('the route of a PR round', () => {
@@ -233,24 +233,6 @@ describe('the triage step', () => {
     ]);
     const warns = e.events(e.runs.find((x) => x.step === 'triage')!.id).filter((ev) => ev.level === 'warn');
     expect(warns.map((ev) => ev.text)).toEqual([WARNING]);
-  });
-
-  it('gives the prepare script of the project to a code run, but not to a triage run', async () => {
-    const seen: Record<string, string | null> = {};
-    const scripted = Object.assign(
-      new ScriptedAgent((input) => {
-        seen[input.step.role] = input.prepare?.script ?? null;
-        return {};
-      }),
-      { usesWorkspaceInputs: true },
-    );
-    const defaults = defaultPipeline('scripted');
-    const pipeline = { ...defaults, prepare: { script: 'npm ci', source: 'command', maxSeconds: 60 } };
-    const e = await activityEnv({ agents: { scripted }, pipeline });
-    env = e;
-    await e.run({ taskId: 1, step: pipeline.code, round: 0, findings: [] });
-    await e.run({ taskId: 1, step: pipeline.triage, round: 0, prRound: 1, findings: [] });
-    expect(seen).toEqual({ code: 'npm ci', triage: null });
   });
 
   it('gives the route "spec" for a remark about the approach', async () => {

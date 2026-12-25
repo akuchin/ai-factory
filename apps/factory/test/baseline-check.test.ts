@@ -1,9 +1,9 @@
+import { simulatedRunner } from './helpers/runners';
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Finding, ZERO_USAGE } from '@ai-factory/shared';
 import type { Agent, AgentContext, AgentInput, AgentResult } from '../src/agent/types';
 import { Redactor } from '../src/events/log';
-import { SimulatedRunner } from '../src/runner/simulated';
 import { CHECK_NOT_RUN_FAILURE, SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { activityEnv } from './helpers/activities-env';
 import { defaultPipeline } from './helpers/defaults';
@@ -69,10 +69,15 @@ interface SetupOptions {
 
 async function setup(o: SetupOptions = {}) {
   let checks = 0;
-  const runner = new SimulatedRunner('test-sim', 'local', o.slots ?? 2, o.setupSeconds ?? 600, (cmd) => {
-    if (!cmd.join(' ').includes('/work/check/check.sh')) return { stdout: [], exitCode: 0, durationMs: 0 };
-    checks++;
-    return { stdout: ['line 1', `token ${SECRET}`], exitCode: o.exitCode ?? 0, durationMs: o.durationMs ?? 0 };
+  const runner = simulatedRunner({
+    name: 'test-sim',
+    slots: o.slots ?? 2,
+    setupSeconds: o.setupSeconds,
+    responder: (cmd) => {
+      if (!cmd.join(' ').includes('/work/check/check.sh')) return { stdout: [], exitCode: 0, durationMs: 0 };
+      checks++;
+      return { stdout: ['line 1', `token ${SECRET}`], exitCode: o.exitCode ?? 0, durationMs: o.durationMs ?? 0 };
+    },
   });
   const agent = new CheckOnlyAgent(o.repository !== false);
   const pipeline = defaultPipeline('check-only');

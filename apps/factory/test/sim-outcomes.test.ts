@@ -1,3 +1,4 @@
+import { simulatedRunner } from './helpers/runners';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
@@ -8,7 +9,6 @@ import { SimulatedAgent } from '../src/agent/simulated';
 import type { AgentInput, AgentResult } from '../src/agent/types';
 import { simulatedReviewIds, simulatedPrRound } from '../src/github/simulated-pr';
 import { checkMermaid } from '../src/pipeline/mermaid';
-import { SimulatedRunner } from '../src/runner/simulated';
 import { simulatedCheck } from '../src/runner/simulated-responder';
 import type { StepResult } from '../src/temporal/activities';
 import { prEventSignal } from '../src/temporal/signals';
@@ -36,7 +36,7 @@ const stepOf = (role: Role) => {
 };
 
 async function run(role: Role, body: string, opts: Opts = {}): Promise<AgentResult> {
-  const runner = new SimulatedRunner('sim', 'local', 1, 600);
+  const runner = simulatedRunner();
   const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
   return new SimulatedAgent(0).run(
     {
@@ -289,7 +289,7 @@ describe('the task workflow with a sim block', () => {
           if (overridden) return overridden;
           const prev = earlier[input.step.name] ?? [];
           earlier[input.step.name] = prev;
-          const runner = new SimulatedRunner('sim', 'local', 1, 600);
+          const runner = simulatedRunner();
           const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
           const r = await agent.run(
             {

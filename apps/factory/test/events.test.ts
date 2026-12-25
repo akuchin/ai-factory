@@ -1,3 +1,4 @@
+import { simulatedRunner } from './helpers/runners';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import type { RunEvent } from '@ai-factory/shared';
 import { LogTail, Redactor, RunEventLog } from '../src/events/log';
 import { SimulatedAgent } from '../src/agent/simulated';
-import { SimulatedRunner } from '../src/runner/simulated';
 import type { Runner } from '../src/runner/types';
 import type { IssueSnapshot } from '../src/domain/issue';
 import { defaultPipeline } from './helpers/defaults';
@@ -104,7 +104,7 @@ describe('SimulatedAgent', () => {
     body: string,
     extra: { round?: number; previousOutcomes?: never[] | 'failed'[]; checkpoint?: Uint8Array; wrap?: boolean } = {},
   ) {
-    const inner = new SimulatedRunner('sim', 'local', 1, 600);
+    const inner = simulatedRunner();
     const runner: Runner = extra.wrap ? forwardOnly(inner) : inner;
     const events: string[] = [];
     const full: { type: string; [k: string]: unknown }[] = [];
@@ -177,7 +177,7 @@ describe('SimulatedAgent', () => {
   });
 
   it('stops when the signal aborts', async () => {
-    const runner = new SimulatedRunner('sim', 'local', 1, 600);
+    const runner = simulatedRunner();
     const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
     const ac = new AbortController();
     const p = defaultPipeline('simulated');

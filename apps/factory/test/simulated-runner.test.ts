@@ -1,6 +1,6 @@
+import { simulatedRunner } from './helpers/runners';
 import { describe, expect, it } from 'vitest';
 import { defaultResponder, type SimulatedResponder } from '../src/runner/simulated-responder';
-import { SimulatedRunner } from '../src/runner/simulated';
 
 const enc = new TextEncoder();
 const files = (o: Record<string, string>) => new Map(Object.entries(o).map(([k, v]) => [k, enc.encode(v)]));
@@ -8,7 +8,7 @@ const CHECK = ['sh', '-c', 'cd /work/repo && exec /work/check/check.sh'];
 
 describe('SimulatedRunner.lockTools', () => {
   it('gives a stable lock for each tool, with a checksum for each platform', async () => {
-    const runner = new SimulatedRunner('sim', 'local', 1, 600);
+    const runner = simulatedRunner();
     const signal = new AbortController().signal;
     const a = await runner.lockTools('img', { java: 'zulu-21', node: '24' }, { signal });
     const b = await runner.lockTools('img', { java: 'zulu-21', node: '24' }, { signal });
@@ -30,7 +30,7 @@ describe('SimulatedRunner', () => {
       seen.push([cmd, new TextDecoder().decode(ws.files.get('a.txt')), ws.env]);
       return { stdout: ['one', 'two'], exitCode: 3, durationMs: 0 };
     };
-    const runner = new SimulatedRunner('sim', 'local', 1, 600, responder);
+    const runner = simulatedRunner({ responder });
     const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
     await runner.copyIn(ws, { 'a.txt': enc.encode('hi') });
     const lines: string[] = [];

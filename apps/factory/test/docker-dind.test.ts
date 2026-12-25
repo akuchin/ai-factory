@@ -1,8 +1,8 @@
+import { dockerRunner } from './helpers/runners';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { EventBody } from '@ai-factory/shared';
-import { DockerRunner } from '../src/runner/docker';
 import type { Workspace } from '../src/runner/types';
 
 import { dockerReady } from './helpers/container-agent';
@@ -13,7 +13,7 @@ function docker(...args: string[]): string {
 }
 
 describe.skipIf(!dockerReady())('Docker daemon of a run', () => {
-  const runner = new DockerRunner('test', 'local', 1, process.env, 'missing', 300, 600);
+  const runner = dockerRunner();
   const events: EventBody[] = [];
   const emit = (_s: unknown, b: EventBody) => void events.push(b);
   const runId = randomUUID();

@@ -12,12 +12,12 @@ import {
   sendComments,
   describeInput,
   inputParts,
-  specModeOf,
   loadMcp,
   loadSecrets,
   prepareRepository,
   type RunContext,
 } from './agent-input';
+import { specModeOf } from './role-inputs';
 import { type CheckResult, type Deps, repoOf, requireTask } from './deps';
 import type { CodeStepResult, SpecStepResult, StepInput, StepResult, TriageStepResult } from './step-types';
 import { isCodeInput } from './step-roles';

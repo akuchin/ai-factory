@@ -1,216 +1,48 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import type { TableColumn } from '@nuxt/ui';
 import {
   DONE_STATES,
-  type FinishedTasksDto,
   issueLabel,
-  matchesText,
-  NEEDS_PERSON_STATES,
   RETRYABLE_STATES,
   STOPPABLE_STATES,
   TASK_STAGES,
   type TaskDto,
 } from '@ai-factory/shared';
-import { api, useChanges } from '../api';
+import { api } from '../api';
 import { canApprove } from '../auth';
+import { useBoardFilters } from '../composables/useBoardFilters';
+import { useBoardRows } from '../composables/useBoardRows';
+import { useEpicOpen } from '../composables/useEpicOpen';
 import { useMe } from '../composables/useMe';
-import { useAsyncAction } from '../composables/useAsyncAction';
 import { useNow } from '../composables/useNow';
-import { useQueryState } from '../composables/useQueryState';
-import { readStored, writeStored } from '../storage';
-import { BOARD_PAGE_SIZE, boardLoader, pageCount, pageWindow } from '../board';
+import { attentionText, BOARD_PAGE_SIZE, reviewLink } from '../board';
 import { stage, stagePartTone } from '../stage';
-import {
-  epicMark,
-  epicOpenKey,
-  storyLabel,
-  groupRows,
-  initialOpen,
-  rowGroup,
-  rowUpdated,
-  type BoardRow,
-} from '../epic';
+import { epicMark, storyLabel } from '../epic';
 import { ago, cost, duration, stateNote, taskWorkMs } from '../format';
 import StateBadge from '../components/StateBadge.vue';
 import PrLinks from '../components/PrLinks.vue';
 import EpicToggle from '../components/EpicToggle.vue';
 import EpicSummary from '../components/EpicSummary.vue';
 
-type Group = 'attention' | 'active' | 'done' | 'cancelled';
-type Filter = 'all' | Exclude<Group, 'attention'>;
-
-const FILTER_VALUES: readonly Filter[] = ['all', 'active', 'done', 'cancelled'];
-const ALL_REPOS = 'all';
-
-const { queryText, setQuery } = useQueryState();
-const filter = computed<Filter>(() => FILTER_VALUES.find((f) => f === queryText('tab')) ?? 'all');
-const repo = computed(() => queryText('repo') || null);
-const search = computed(() => queryText('q'));
-const page = computed(() => Math.max(1, Math.floor(Number(queryText('page'))) || 1));
-
-const searchInput = ref(search.value);
-watch(search, (v) => (searchInput.value = v));
-let typing: ReturnType<typeof setTimeout> | null = null;
-watch(searchInput, (v) => {
-  if (typing) clearTimeout(typing);
-  typing = setTimeout(() => {
-    if (v.trim() !== search.value.trim()) setQuery({ q: v.trim(), page: null });
-  }, 250);
-});
-
-const repos = ref<string[]>([]);
-void api
-  .repositories()
-  .then((list) => (repos.value = list.map((r) => r.repo)))
-  .catch(() => undefined);
-const repoItems = computed(() => [
-  { label: 'All repositories', value: ALL_REPOS },
-  ...repos.value.map((r) => ({ label: r, value: r })),
-]);
-const repoModel = computed({
-  get: () => repo.value ?? ALL_REPOS,
-  set: (v: string) => setQuery({ repo: v === ALL_REPOS ? null : v, page: null }),
-});
-
-const live = ref<TaskDto[]>([]);
-const finished = ref<FinishedTasksDto>({ tasks: [], done: 0, cancelled: 0, total: 0 });
-const { busy, error, run, load } = useAsyncAction({ revision: () => live.value });
+const filters = useBoardFilters();
+const { searchInput, repoItems, repoModel, filterModel } = filters;
+const { isOpen, toggleEpic } = useEpicOpen();
+const {
+  finished,
+  attention,
+  queued,
+  running,
+  tabs: FILTERS,
+  rowCount,
+  pageModel,
+  tableRows,
+  busy,
+  error,
+  run,
+} = useBoardRows(filters, isOpen);
 const actingId = ref<number | null>(null);
 const now = useNow();
-
-const GROUP_ORDER: Record<Group, number> = { attention: 0, active: 1, done: 2, cancelled: 3 };
-
-function group(t: TaskDto): Group {
-  if (NEEDS_PERSON_STATES.includes(t.state)) return 'attention';
-  if (DONE_STATES.includes(t.state)) return 'done';
-  if (t.state === 'cancelled') return 'cancelled';
-  return 'active';
-}
-
-const byUpdated = (a: TaskDto, b: TaskDto) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
-const ofGroup = (g: Group) => live.value.filter((t) => group(t) === g).sort(byUpdated);
-
-const attention = computed(() => ofGroup('attention'));
-const active = computed(() => ofGroup('active'));
-const queued = computed(() => active.value.filter((t) => t.state === 'queued').length);
-const running = computed(() => active.value.filter((t) => t.activeRunStartedAt).length);
-
-const clicked = reactive(new Map<number, boolean>());
-const loaded = new Map<number, boolean>();
-function isOpen(epic: TaskDto, all: TaskDto[]): boolean {
-  const c = clicked.get(epic.id);
-  if (c !== undefined) return c;
-  const known = loaded.get(epic.id);
-  if (known !== undefined) return known;
-  const first = initialOpen(epic, all, { getItem: readStored });
-  loaded.set(epic.id, first);
-  return first;
-}
-function toggleEpic(epic: TaskDto, all: TaskDto[]) {
-  const next = !isOpen(epic, all);
-  clicked.set(epic.id, next);
-  writeStored(epicOpenKey(epic.id), next ? 'open' : 'closed');
-}
-
-interface Line {
-  t: TaskDto;
-  epic?: { all: TaskDto[]; open: boolean };
-  story?: true;
-}
-function lines(rows: BoardRow[]): Line[] {
-  return rows.flatMap((r): Line[] => {
-    if (r.kind === 'task') return [{ t: r.task }];
-    const open = isOpen(r.epic, r.all);
-    return [
-      { t: r.epic, epic: { all: r.all, open } },
-      ...(open ? r.stories.map((t): Line => ({ t, story: true })) : []),
-    ];
-  });
-}
-
-const shown = (f: Filter) => (t: TaskDto) =>
-  group(t) !== 'attention' &&
-  (f === 'all' || group(t) === f) &&
-  (!repo.value || t.repo === repo.value) &&
-  matchesText(t, search.value);
-const rank = (t: TaskDto) => GROUP_ORDER[group(t)];
-const order = (a: BoardRow, b: BoardRow) => rowGroup(a, rank) - rowGroup(b, rank) || rowUpdated(b) - rowUpdated(a);
-const liveRows = (f: Filter) => groupRows(live.value, shown(f), order);
-const liveRowsShown = computed(() => liveRows(filter.value));
-
-function finishedCount(f: Filter): number {
-  if (f === 'active') return 0;
-  return f === 'all' ? finished.value.done + finished.value.cancelled : finished.value[f];
-}
-const FILTERS = computed(() =>
-  [
-    { value: 'all' as const, label: 'All' },
-    { value: 'active' as const, label: 'In progress' },
-    { value: 'done' as const, label: 'Done' },
-    { value: 'cancelled' as const, label: 'Cancelled' },
-  ].map((f) => ({
-    ...f,
-    badge: {
-      label: String(liveRows(f.value).length + finishedCount(f.value)),
-      color: 'neutral' as const,
-      variant: 'soft' as const,
-    },
-  })),
-);
-const filterModel = computed({
-  get: () => filter.value,
-  set: (v: string | number) => setQuery({ tab: v === 'all' ? null : String(v), page: null }),
-});
-
-const rowCount = computed(() => liveRowsShown.value.length + finishedCount(filter.value));
-const pageModel = computed({
-  get: () => page.value,
-  set: (p: number) => setQuery({ page: p === 1 ? null : String(p) }),
-});
-const pageRows = computed(() => pageWindow(page.value, BOARD_PAGE_SIZE, liveRowsShown.value.length));
-
-const loader = boardLoader({
-  liveTasks: () => api.liveTasks(),
-  finishedTasks: (q) => api.finishedTasks(q),
-  query: () => {
-    const f = filter.value;
-    const w = pageRows.value.finished;
-    return {
-      group: f === 'all' || f === 'active' ? 'all' : f,
-      repo: repo.value,
-      q: search.value,
-      offset: w.offset,
-      limit: f === 'active' ? 0 : w.limit,
-    };
-  },
-  setLive: (rows) => (live.value = rows),
-  setFinished: (answer) => (finished.value = answer),
-});
-useChanges(['tasks'], () => load(loader.reload));
-watch(
-  () => [filter.value, repo.value, search.value, pageRows.value.finished.offset, pageRows.value.finished.limit],
-  () => void load(loader.queryChanged),
-);
-watch(rowCount, (n) => {
-  if (page.value > pageCount(n, BOARD_PAGE_SIZE)) pageModel.value = pageCount(n, BOARD_PAGE_SIZE);
-});
-
-const finishedRows = computed(() => {
-  const liveIds = new Set(live.value.map((t) => t.id));
-  const f = filter.value;
-  return groupRows(
-    finished.value.tasks.filter((t) => !liveIds.has(t.id)),
-    (t) => t.kind !== 'story' || shown(f)(t),
-    () => 0,
-  );
-});
-const tableRows = computed(() =>
-  lines([
-    ...liveRowsShown.value.slice(pageRows.value.live.start, pageRows.value.live.end),
-    ...(filter.value === 'active' ? [] : finishedRows.value),
-  ]),
-);
 
 function segClass(t: TaskDto, i: number): string {
   const width = !DONE_STATES.includes(t.state) && i === stage(t) ? 'w-[26px]' : 'w-3.5';
@@ -221,26 +53,6 @@ function waitingMs(t: TaskDto): number {
   return now.value - Date.parse(t.updatedAt);
 }
 
-function attentionText(t: TaskDto): string {
-  switch (t.state) {
-    case 'spec_review':
-      return t.note ?? 'The spec waits for a review.';
-    case 'needs_spec_change':
-      return t.error ?? t.note ?? 'The developer agent found a problem in the spec.';
-    case 'epic_blocked':
-      return t.error ?? 'A story or the sync with the default branch blocks the epic.';
-    default:
-      return t.error ?? t.note ?? '';
-  }
-}
-
-function reviewLink(t: TaskDto): { to: string; title: string } | null {
-  if (t.state === 'spec_review')
-    return { to: `/tasks/${t.id}#spec`, title: t.kind === 'epic' ? 'Review plan' : 'Review spec' };
-  if (t.state === 'epic_blocked') return { to: `/tasks/${t.id}#epic`, title: 'Decide' };
-  if (t.state === 'needs_spec_change') return { to: `/tasks/${t.id}#problem`, title: 'Decide' };
-  return null;
-}
 const attentionRows = computed(() => attention.value.map((t) => ({ t, link: reviewLink(t) })));
 const tableRowLinks = computed(() => tableRows.value.map((line) => ({ ...line, link: reviewLink(line.t) })));
 type TableLine = (typeof tableRowLinks.value)[number];

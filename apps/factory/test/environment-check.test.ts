@@ -1,3 +1,4 @@
+import { simulatedRunner } from './helpers/runners';
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EnvironmentCheckReport } from '@ai-factory/shared';
@@ -5,7 +6,6 @@ import { Redactor } from '../src/events/log';
 import { runEnvironmentCheck } from '../src/temporal/environment-check';
 import type { Deps } from '../src/temporal/deps';
 import { SimulatedAgent } from '../src/agent/simulated';
-import { SimulatedRunner } from '../src/runner/simulated';
 import { defaultResponder } from '../src/runner/simulated-responder';
 import { activityEnv } from './helpers/activities-env';
 
@@ -41,9 +41,12 @@ afterEach(() => {
 
 async function setup(o: Options = {}) {
   const prepareEnvs: Record<string, string>[] = [];
-  const runner = new SimulatedRunner('test-sim', 'local', 2, 600, (cmd, ws) => {
-    if (cmd.join(' ').includes('prepare-run.sh')) prepareEnvs.push(ws.env);
-    return defaultResponder(cmd, ws);
+  const runner = simulatedRunner({
+    slots: 2,
+    responder: (cmd, ws) => {
+      if (cmd.join(' ').includes('prepare-run.sh')) prepareEnvs.push(ws.env);
+      return defaultResponder(cmd, ws);
+    },
   });
   const env = await activityEnv({ runner });
   cleanups.push(env.cleanup);

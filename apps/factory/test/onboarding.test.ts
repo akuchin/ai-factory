@@ -1,3 +1,4 @@
+import { simulatedRunner } from './helpers/runners';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
@@ -6,7 +7,6 @@ import { SimulatedAgent } from '../src/agent/simulated';
 import type { AgentContext, AgentInput, AgentResult } from '../src/agent/types';
 import { EMPTY_WORK, type OnboardingWork } from '../src/db/onboarding';
 import { Redactor } from '../src/events/log';
-import { SimulatedRunner } from '../src/runner/simulated';
 import { defaultResponder } from '../src/runner/simulated-responder';
 import { createActivities } from '../src/temporal/activities';
 import type { Deps } from '../src/temporal/deps';
@@ -40,9 +40,12 @@ type Tamper = (result: AgentResult, run: number) => AgentResult;
 async function setup(o: { tamper?: Tamper; withSecret?: boolean } = {}) {
   const seen: string[] = [];
   const inputs: AgentInput[] = [];
-  const runner = new SimulatedRunner('test-sim', 'local', 2, 600, (cmd, ws) => {
-    seen.push(JSON.stringify(ws.env), ...[...ws.files.values()].map((f) => new TextDecoder().decode(f)));
-    return defaultResponder(cmd, ws);
+  const runner = simulatedRunner({
+    slots: 2,
+    responder: (cmd, ws) => {
+      seen.push(JSON.stringify(ws.env), ...[...ws.files.values()].map((f) => new TextDecoder().decode(f)));
+      return defaultResponder(cmd, ws);
+    },
   });
   const env = await activityEnv({ runner });
   cleanups.push(env.cleanup);

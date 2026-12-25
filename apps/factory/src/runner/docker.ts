@@ -35,19 +35,27 @@ const WORK_DIR = '/work';
 const RUN_DETACHED_SCRIPT = loadScript('run-detached.sh', { RUN_DIR });
 const PROBE_RUN_SCRIPT = loadScript('probe-run.sh', { RUN_DIR });
 
+export interface DockerRunnerOptions {
+  env?: NodeJS.ProcessEnv;
+  pull: PullPolicy;
+  commandSeconds: number;
+  setupSeconds: number;
+}
+
 export class DockerRunner implements Runner {
   readonly type = 'docker';
   private readonly cli: DockerCli;
+  private readonly pull: PullPolicy;
+  readonly setupSeconds: number;
 
   constructor(
     readonly name: string,
     readonly host: string,
     readonly slots: number,
-    env: NodeJS.ProcessEnv = process.env,
-    private readonly pull: PullPolicy,
-    commandSeconds: number,
-    readonly setupSeconds: number,
+    { env = process.env, pull, commandSeconds, setupSeconds }: DockerRunnerOptions,
   ) {
+    this.pull = pull;
+    this.setupSeconds = setupSeconds;
     this.cli = new DockerCli(name, host, env, commandSeconds);
   }
 

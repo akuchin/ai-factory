@@ -1,3 +1,4 @@
+import { simulatedRunner } from './runners';
 import { fileRunLogStore } from '../../src/events/run-log-store';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,7 +31,7 @@ import { GitHubPullRequestSource, selectPullRequestSource } from '../../src/gith
 import { SimulatedPullRequestSource } from '../../src/github/simulated-pr';
 import { LocalGitMirror } from '../../src/git/mirror';
 import { RunnerPool } from '../../src/runner/pool';
-import { SimulatedRunner } from '../../src/runner/simulated';
+import type { SimulatedRunner } from '../../src/runner/simulated';
 import type { Runner } from '../../src/runner/types';
 import { createActivities, type StepInput } from '../../src/temporal/activities';
 import type { AnyStepResult } from './step-types';
@@ -155,7 +156,7 @@ export class GitEditAgent implements Agent {
 }
 
 export function dockerLikeRunner(name = 'test-docker'): SimulatedRunner {
-  return Object.defineProperty(new SimulatedRunner(name, 'local', 2, 600), 'type', { value: 'docker' });
+  return Object.defineProperty(simulatedRunner({ name, slots: 2 }), 'type', { value: 'docker' });
 }
 
 function runDto(r: RecordedRun): RunDto {
@@ -510,7 +511,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     origins.set(name!, o);
   }
 
-  const runner = opts.runner ?? (opts.docker ? dockerLikeRunner() : new SimulatedRunner('test-sim', 'local', 2, 600));
+  const runner = opts.runner ?? (opts.docker ? dockerLikeRunner() : simulatedRunner({ name: 'test-sim', slots: 2 }));
   writeFileSync(
     join(dir, 'factory.yaml'),
     [
