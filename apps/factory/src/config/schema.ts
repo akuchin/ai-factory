@@ -151,19 +151,32 @@ const ModelMap = z.record(
   z.string().regex(/^[A-Za-z0-9._:/[\]-]+$/, 'use a model alias or a model name'),
 );
 
+const PowerTimes = {
+  idleMinutes: z.number().int().min(1),
+  pollSeconds: z.number().positive(),
+  startMinutes: z.number().positive(),
+  stopMinutes: z.number().positive(),
+};
 const AzureVmPower = z
   .object({
     provider: z.literal('azure-vm'),
     resourceGroup: z.string().min(1),
     vm: z.string().min(1),
-    idleMinutes: z.number().int().min(1),
-    pollSeconds: z.number().positive(),
-    startMinutes: z.number().positive(),
-    stopMinutes: z.number().positive(),
+    ...PowerTimes,
   })
   .strict();
-const PowerSchema = z.discriminatedUnion('provider', [AzureVmPower]);
+const AwsEc2Power = z
+  .object({
+    provider: z.literal('aws-ec2'),
+    region: z.string().regex(/^[a-z]+(-[a-z]+)+-\d+$/, 'use a region name, for example eu-central-1'),
+    instanceId: z.string().regex(/^i-[0-9a-f]+$/, 'use an instance ID, for example i-0123456789abcdef0'),
+    ...PowerTimes,
+  })
+  .strict();
+const PowerSchema = z.discriminatedUnion('provider', [AzureVmPower, AwsEc2Power]);
 export type PowerConfig = z.infer<typeof PowerSchema>;
+
+export const AWS_ENV = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'] as const;
 
 export const AZURE_ENV = [
   'AZURE_TENANT_ID',

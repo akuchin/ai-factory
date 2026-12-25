@@ -1,6 +1,6 @@
 # Factory host on Hetzner Cloud
 
-`cloud-init.yaml` prepares an Ubuntu 24.04 server on Hetzner Cloud for the factory: PostgreSQL, Temporal, the Temporal UI, and the factory in Docker Compose. The agents do not run on this host. They run on the runner VMs (see `infra/terraform/azure-runners`).
+`cloud-init.yaml` prepares an Ubuntu 24.04 server on Hetzner Cloud for the factory: PostgreSQL, Temporal, the Temporal UI, and the factory in Docker Compose. The agents do not run on this host. They run on the runner VMs (see `infra/terraform/azure-runners` and `infra/terraform/aws-runners`).
 
 The file makes:
 

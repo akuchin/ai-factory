@@ -1,0 +1,41 @@
+# Copy to terraform.tfvars. The file is ignored by Git.
+
+# Required. The public key of the factory (the file that the factory SSH key makes, ending in .pub).
+ssh_public_key = "ssh-ed25519 AAAA... factory"
+
+# Optional. Region of all resources, and one zone of it. A later change of the zone deletes the data disks.
+region            = "eu-central-1"
+availability_zone = "eu-central-1a"
+
+# Optional. Sources that may open port 22. Keep [] when you use Tailscale.
+# Set the public IP of the factory host, for example ["203.0.113.10/32"].
+# Behind a NAT with a changing IPv4 address, ["0.0.0.0/0"]: login is by key only.
+ssh_allowed_cidrs = []
+
+# Optional. false: no IAM user. Attach the policy of the output factory_policy_arn to your own user or role.
+create_factory_user = true
+
+# Optional. Daily shutdown as HHMM, as a safety net. Set null to turn it off.
+auto_shutdown_time     = "2300"
+auto_shutdown_timezone = "UTC"
+
+# Optional. One-time key that expires (Tailscale admin console). Without it, each VM gets an Elastic IP.
+# tailscale_auth_key = "tskey-auth-..."
+
+# Optional. Minutes without a task before the factory stops a VM.
+idle_minutes = 15
+
+# Optional. Tags on all resources.
+tags = {}
+
+# One VM for each key. The key is lower-case letters, digits, and "-".
+# size: a Nitro type, x86 or Graviton (arm64). With arm64, the images and the tools of your projects must support it.
+# data_disk_gb: 32 or more.
+# slots: the number of parallel tasks on the runner.
+runners = {
+  build-1 = {
+    size         = "m7i.xlarge"
+    data_disk_gb = 128
+    slots        = 2
+  }
+}

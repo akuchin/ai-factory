@@ -101,6 +101,7 @@ To release the MCP server, see [Release](MCP.md#release) in MCP.md.
 | `packages/mermaid-check` | The `mermaid-check` command for the agent image and the factory |
 | `infra` | The data move, the local HTTPS, and the SSH tunnel scripts (`migrate_data.sh`, `caddy_https.sh`, `ssh_tunnel.sh`), and the deploy script of a factory server |
 | `infra/terraform/azure-runners` | The Terraform of the Azure VMs for the runners on demand |
+| `infra/terraform/aws-runners` | The Terraform of the AWS VMs for the runners on demand |
 | `infra/images` | The base image of the agents |
 | `charts/ai-factory` | The Helm chart for Kubernetes |
 | `README.md` | The quick start with the simulated agent, the start, and the basic use |

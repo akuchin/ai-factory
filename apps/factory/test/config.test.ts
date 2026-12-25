@@ -562,6 +562,39 @@ repositories:
       );
       expect(text).toBe('x *** y');
     });
+
+    describe('aws-ec2', () => {
+      const aws = (region: string, instanceId: string) =>
+        runner(`    power:\n      provider: aws-ec2\n      region: ${region}\n      instanceId: ${instanceId}\n`);
+
+      it('fills the times from defaults.power', () => {
+        expect(load(aws('us-gov-west-1', 'i-0abc')).runners[0]?.power).toEqual({
+          ...DEFAULT_CONFIG.defaults.power,
+          provider: 'aws-ec2',
+          region: 'us-gov-west-1',
+          instanceId: 'i-0abc',
+        });
+      });
+
+      it('refuses an availability zone as the region and a name as the instance ID', () => {
+        expect(errorKeys(aws('eu-central-1a', 'build-1'))).toEqual([
+          'runners.0.power.region',
+          'runners.0.power.instanceId',
+        ]);
+      });
+
+      it('hides the AWS login only when a runner uses aws-ec2', () => {
+        const login = {
+          AWS_ACCESS_KEY_ID: 'key-id-1',
+          AWS_SECRET_ACCESS_KEY: 'secret-1',
+          AWS_SESSION_TOKEN: 'session-1',
+        };
+        const text = Object.values(login).join(' ');
+        const redact = (yaml: string) => new Redactor(load(yaml).secretEnvNames, login).redact(text);
+        expect(redact(aws('eu-central-1', 'i-0abc'))).toBe('*** *** ***');
+        expect(redact(runner(''))).toBe(text);
+      });
+    });
   });
 
   describe('access', () => {

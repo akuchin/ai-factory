@@ -24,5 +24,6 @@
 | Local Docker | `host: local` |
 | Remote Docker | `host: ssh://user@host`. The host needs only Docker and an SSH account. |
 | Azure VM on demand | `power: { provider: azure-vm, ... }`. The factory starts the VM for a run and deallocates it after `idleMinutes` with no runs. |
+| AWS VM on demand | `power: { provider: aws-ec2, ... }`. The factory starts the EC2 instance for a run and stops it after `idleMinutes` with no runs. |
 
 A repository uses only a runner that has all labels in its `runsOn`. An empty `runsOn` matches no runner: the run waits with "No runners".

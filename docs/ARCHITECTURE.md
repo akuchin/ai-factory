@@ -22,7 +22,7 @@ The code is the source of truth. If this document and the code are different, th
 
 ## System context
 
-The factory is one Node.js process. It uses Temporal for the task workflows and PostgreSQL for its data. Only the factory talks to GitHub, Jira, and Azure. The MCP server is a separate service that reads the API of the factory.
+The factory is one Node.js process. It uses Temporal for the task workflows and PostgreSQL for its data. Only the factory talks to GitHub, Jira, Azure, and AWS. The MCP server is a separate service that reads the API of the factory.
 
 ```mermaid
 flowchart LR
@@ -30,6 +30,7 @@ flowchart LR
     github["GitHub<br/>issues, branches, PRs"]
     jira["Jira<br/>issues, statuses, comments"]
     azure["Azure<br/>VM power, Blob Storage"]
+    aws["AWS<br/>EC2 power"]
     oidc["OIDC providers"]
     smtp["SMTP server"]
     models["Model providers<br/>Anthropic, OpenAI, Google,<br/>OpenRouter, GitHub Copilot"]
@@ -54,6 +55,7 @@ flowchart LR
     factory -- "poll issues, push branch, open PR, labels" --> github
     factory -- "poll issues, statuses, comments" --> jira
     factory -- "start and deallocate runner VMs, upload run logs" --> azure
+    factory -- "start and stop runner VMs" --> aws
     factory -- "login, code flow" --> oidc
     factory -- "notification email" --> smtp
     client -- "MCP over HTTP or stdio" --> mcpsrv
@@ -69,7 +71,7 @@ flowchart LR
     agent -- "MCP calls" --> mcpremote
 ```
 
-Jira, Azure, the OIDC providers, the SMTP server, and the remote MCP servers are optional.
+Jira, Azure, AWS, the OIDC providers, the SMTP server, and the remote MCP servers are optional.
 
 Important rules:
 
@@ -96,7 +98,7 @@ flowchart TB
         agents["Agents<br/>ClaudeCodeAgent, CopilotCliAgent,<br/>OpenCodeAgent, SimulatedAgent"]
         pool["RunnerPool<br/>runner slots"]
         runners["Runners<br/>DockerRunner, SimulatedRunner"]
-        power["Power providers<br/>AzureVmProvider, runner/power.ts"]
+        power["Power providers<br/>AzureVmProvider, AwsEc2Provider,<br/>runner/power.ts"]
         mirror["GitMirror<br/>git/mirror.ts"]
         tracker["Tracker<br/>RepoTracker (tracker/by-repo.ts):<br/>GitHubTracker, JiraTracker, SimulatedTracker"]
         gh["CodeHost (GitHubCodeHost)<br/>github/code-host.ts, github/github.ts"]
@@ -187,7 +189,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | `ConfigHolder` | `config-holder.ts`. Keeps the current configuration and the reload listeners. See "Reload of factory.yaml". |
 | `SettingsService` | `settings/service.ts`. Checks, saves, and applies a text of `factory.yaml` for the settings routes and the watch. |
 | Translation | `translation/`. `liveTranslator` selects the translator of the agent (a CLI translator in `translation/cli/`) or the simulated one. `translation/service.ts` translates the blocks of a spec version and keeps the cache. |
-| Power providers | `runner/power.ts` makes the provider of a `power` section. `AzureVmProvider` (`runner/azure-vm.ts`) starts and deallocates an Azure VM. The `RunnerPool` calls it. |
+| Power providers | `runner/power.ts` makes the provider of a `power` section. `AzureVmProvider` (`runner/azure-vm.ts`) starts and deallocates an Azure VM. `AwsEc2Provider` (`runner/aws-ec2.ts`) starts and stops an EC2 instance. The `RunnerPool` calls it. |
 | `RepositoryBootstrap` | `bootstrap/bootstrap.ts`. Opens the bootstrap PR. See "Git data flow". |
 
 The dashboard (`apps/dashboard`) is a Vue application. The factory serves its built files. `packages/shared` contains the types that the factory and the dashboard both use: the task states, the event format, the API types, and the pipeline.

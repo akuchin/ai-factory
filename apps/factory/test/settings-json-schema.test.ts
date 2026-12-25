@@ -31,6 +31,7 @@ authProviders:
 runners:
   - { name: sim-1, type: simulated, host: local, slots: 1 }
   - { name: az, type: docker, power: { provider: azure-vm, resourceGroup: g, vm: v } }
+  - { name: aws, type: docker, power: { provider: aws-ec2, region: eu-central-1, instanceId: i-0abc } }
 repositories:
   - { repo: org/one, tokenEnv: ONE_TOKEN, label: factory, authors: any, access: { viewers: a, approvers: [b] } }
 `;

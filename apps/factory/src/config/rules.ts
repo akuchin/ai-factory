@@ -2,7 +2,15 @@ import { resolve } from 'node:path';
 import { AGENT_CREDENTIAL_VARS, pairsOf, permittedAs } from '../agent/credentials';
 import { patternGroups } from '../domain/commit-message';
 import { TOOLS_DIR } from '../runner/types';
-import { AGENT_SECTIONS, AZURE_ENV, type FileConfig, SECRET_REF, SECTION_TYPES, SIMULATED_AGENT } from './schema';
+import {
+  AGENT_SECTIONS,
+  AWS_ENV,
+  AZURE_ENV,
+  type FileConfig,
+  SECRET_REF,
+  SECTION_TYPES,
+  SIMULATED_AGENT,
+} from './schema';
 import { agentNamesOf, agentsOf, configuredAgent, plainEnv, secretEnv, type stepAgents } from './select';
 import type { Config, ConfigError, EnvironmentOverride, RepoConfig } from './types';
 
@@ -309,6 +317,7 @@ export function secretEnvNames(data: FileConfig, repositories: RepoConfig[], ses
       ...(sessionKey === null ? [] : ['FACTORY_SESSION_KEY']),
       ...Object.values(data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
       ...(data.runners.some((r) => r.power?.provider === 'azure-vm') ? AZURE_ENV : []),
+      ...(data.runners.some((r) => r.power?.provider === 'aws-ec2') ? AWS_ENV : []),
     ]),
   ];
 }
