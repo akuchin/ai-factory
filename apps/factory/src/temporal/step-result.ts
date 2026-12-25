@@ -121,14 +121,14 @@ export async function persistResult(
   }
   if (keepsWork(result) && step.role === 'code' && p.prReviewRound) {
     const replies = result.replies ?? [];
-    await store.savePrReplies(task.id, p.prReviewRound, p.runId, new Map(replies.map((r) => [r.id, r.reply])));
+    await store.prs.savePrReplies(task.id, p.prReviewRound, p.runId, new Map(replies.map((r) => [r.id, r.reply])));
     emit('factory', { type: 'log', level: 'info', text: `Saved ${replies.length} replies to the PR review threads.` });
   }
   if (result.outcome === 'succeeded' && step.role === 'triage' && p.prRound && result.triage) {
     saved = { ...saved, prRoute: await saveTriage(deps, task.id, p.prRound, p.runId, result.triage, emit) };
   }
   if (result.outcome === 'blocked' && step.role === 'code') {
-    await store.addProblem(task.id, p.runId, result.problem ?? result.error ?? 'The agent gave no report.');
+    await store.spec.addProblem(task.id, p.runId, result.problem ?? result.error ?? 'The agent gave no report.');
     emit('factory', {
       type: 'log',
       level: 'warn',
@@ -146,7 +146,7 @@ async function saveTriage(
   triage: TriageResult,
   emit: Emit,
 ): Promise<PrRoute> {
-  const input = await store.prReviewInput(taskId, prRound);
+  const input = await store.prs.prReviewInput(taskId, prRound);
   const unknown = new Set([
     ...triage.reviews.filter((x) => !input.reviews.some((r) => r.id === x.id)).map((x) => x.id),
     ...triage.threads.filter((x) => !input.comments.some((c) => c.id === x.id)).map((x) => x.id),
@@ -169,14 +169,14 @@ async function saveTriage(
     (c) =>
       triage.threads.find((x) => x.id === c.id) ?? { id: c.id, kind: 'code' as const, reason: missing, reply: null },
   );
-  const { override } = await store.prRoundInfo(taskId, prRound);
-  const failedChecks = (await store.prRoundCiFailures(taskId, prRound)) !== null;
+  const { override } = await store.prs.prRoundInfo(taskId, prRound);
+  const failedChecks = (await store.prs.prRoundCiFailures(taskId, prRound)) !== null;
   const decided = prRoute(
     [...reviews, ...threads].map((x) => x.kind),
     override,
   );
   const route: PrRoute = failedChecks && decided === 'reply' ? 'code' : decided;
-  await store.saveTriage(taskId, prRound, runId, { reviews, threads }, route);
+  await store.prs.saveTriage(taskId, prRound, runId, { reviews, threads }, route);
   const counts = TRIAGE_KINDS.map((k) => [k, [...reviews, ...threads].filter((x) => x.kind === k).length] as const)
     .filter(([, n]) => n > 0)
     .map(([k, n]) => `${n} ${k}`);
@@ -218,8 +218,8 @@ async function importBranches(
   for (const x of targets) {
     if (!x.bundle) continue;
     const head = await mirror.importBranch(x.m.repo, x.bundle, branch);
-    if (x.main) await store.setTaskBranch(task.id, branch, head);
-    else await store.setTaskRepoBranch(task.id, x.m.repo, branch, head);
+    if (x.main) await store.prs.setTaskBranch(task.id, branch, head);
+    else await store.prs.setTaskRepoBranch(task.id, x.m.repo, branch, head);
     emit('factory', {
       type: 'log',
       level: 'info',
@@ -267,17 +267,17 @@ async function saveSpecOutput(
   } catch (err) {
     emit('factory', { type: 'log', level: 'warn', text: `Cannot check the Mermaid diagrams: ${errorMessage(err)}` });
   }
-  const specVersion = await store.saveSpec(taskId, runId, content, {
+  const specVersion = await store.spec.saveSpec(taskId, runId, content, {
     baseSha,
     mermaidErrors,
     questions,
     plan: o.plan,
     repos: o.repos,
   });
-  await store.applyReplies(runId, specVersion, new Map(replies.map((r) => [r.id, r.reply])));
+  await store.comments.applyReplies(runId, specVersion, new Map(replies.map((r) => [r.id, r.reply])));
   for (const e of mermaidErrors) {
     const block = splitBlocksSafe(content).find((b) => b.id === e.blockId);
-    await store.addComment({
+    await store.comments.addComment({
       taskId,
       version: specVersion,
       blockId: e.blockId,

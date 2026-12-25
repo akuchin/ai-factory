@@ -1,7 +1,6 @@
 import { Context } from '@temporalio/activity';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { type Finding, resolvePipeline } from '@ai-factory/shared';
-import { agentTraits } from '../agent/types';
 import { abortableSleep } from '../util';
 import { runCheckOnly } from './check-step';
 import { baseOf, type Deps, forTask, repoOf, requireTask } from './deps';
@@ -20,7 +19,7 @@ const SLOT_POLL_MS = 1000;
 async function waitForSpecSlot({ store }: Pick<Deps, 'store'>, taskId: number): Promise<void> {
   const ctx = Context.current();
   try {
-    while (!(await store.hasSpecRunner(taskId))) {
+    while (!(await store.runs.hasSpecRunner(taskId))) {
       ctx.heartbeat();
       await abortableSleep(SLOT_POLL_MS, ctx.cancellationSignal);
     }
@@ -57,12 +56,12 @@ export async function runBaselineCheck(allDeps: Deps, input: BaselineCheckInput)
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
   const { config, store, mirror, agents, redactor } = deps;
-  const stored = (await store.getTaskExtra(task.id)).pipeline;
+  const stored = (await store.tasks.getTaskExtra(task.id)).pipeline;
   if (!stored) return skipped('The task has no pipeline.');
   const pipeline = resolvePipeline(stored);
   const agent = agents[pipeline.code.agent];
   if (!pipeline.check) return skipped('The pipeline has no check.');
-  if (!agent || !agentTraits(agent).usesRepository) return skipped('The code agent has no repository.');
+  if (!agent?.usesRepository) return skipped('The code agent has no repository.');
 
   const repo = repoOf(config, task.repo);
   let base = await baseOf(mirror, repo, task);
@@ -87,7 +86,7 @@ export async function runBaselineCheck(allDeps: Deps, input: BaselineCheckInput)
   });
 
   const earlier = async () => {
-    const row = input.force ? null : await store.getBaselineCheck(repo.repo, base.baseSha);
+    const row = input.force ? null : await store.environmentChecks.getBaselineCheck(repo.repo, base.baseSha);
     return row ? answer(row, true, 'The result of an earlier check of this base commit.') : null;
   };
   const cached = await earlier();
@@ -126,6 +125,6 @@ export async function runBaselineCheck(allDeps: Deps, input: BaselineCheckInput)
     seconds: run.run?.seconds ?? 0,
     checkedAt: new Date(),
   };
-  await store.setBaselineCheck(row);
+  await store.environmentChecks.setBaselineCheck(row);
   return answer(row, false, 'The factory ran the check on the base commit.');
 }

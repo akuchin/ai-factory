@@ -7,14 +7,16 @@ const author = { providerId: 'p', sub: 'a' };
 function setup(commentAuthor: typeof author | null | undefined = author) {
   const removed: number[] = [];
   const store = {
-    getSpecVersion: async () => ({ content: '## Goal\n\nText.\n' }),
-    addComment: async (c: object) => ({ id: 1, ...c }),
-    commentAuthor: async () => commentAuthor,
-    removeOpenComment: async (_t: number, id: number) => {
-      removed.push(id);
-      return true;
+    spec: { getSpecVersion: async () => ({ content: '## Goal\n\nText.\n' }) },
+    comments: {
+      addComment: async (c: object) => ({ id: 1, ...c }),
+      commentAuthor: async () => commentAuthor,
+      removeOpenComment: async (_t: number, id: number) => {
+        removed.push(id);
+        return true;
+      },
+      resolveComment: async () => true,
     },
-    resolveComment: async () => true,
   };
   const holder = { current: () => ({ translation: { languages: [] }, repositories: [] }) as never };
   return { commands: createCommentCommands({ store: store as never, holder, translators: null }), removed };

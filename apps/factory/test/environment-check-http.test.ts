@@ -45,14 +45,16 @@ describe('environment check routes', () => {
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
     const holder = new ConfigHolder(parsed.config);
     const store = fakeStore({
-      startEnvironmentCheck: async (_repo: string, report: EnvironmentCheckReport) => {
-        if (alreadyRunning) return false;
-        started = report;
-        return true;
+      environmentChecks: {
+        startEnvironmentCheck: async (_repo: string, report: EnvironmentCheckReport) => {
+          if (alreadyRunning) return false;
+          started = report;
+          return true;
+        },
+        finishEnvironmentCheck: async () => undefined,
+        getEnvironmentCheck: async () => started,
       },
-      finishEnvironmentCheck: async () => undefined,
-      getEnvironmentCheck: async () => started,
-      getOnboarding: async () => null,
+      onboarding: { getOnboarding: async () => null },
     } as never);
     return buildHttpApp({
       holder,

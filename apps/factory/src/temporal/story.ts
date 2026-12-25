@@ -42,14 +42,14 @@ export async function epicContext(deps: Deps, task: Task): Promise<EpicContext |
   if (task.kind === 'story') epicId = task.epicId;
   else if (task.kind === 'epic') epicId = task.id;
   if (epicId === null) return null;
-  const epic = task.kind === 'epic' ? task : await store.getTask(epicId);
+  const epic = task.kind === 'epic' ? task : await store.tasks.getTask(epicId);
   if (!epic) return null;
-  const stories = await store.listStories(epicId);
+  const stories = await store.stories.listStories(epicId);
   if (!stories.length) return null;
   const rows: EpicContext['stories'] = [];
   for (const s of stories) {
     if (!s.story) continue;
-    const spec = s.state === 'merged' || s.state === 'pr_ready' ? await store.latestSpec(s.id) : null;
+    const spec = s.state === 'merged' || s.state === 'pr_ready' ? await store.spec.latestSpec(s.id) : null;
     rows.push({
       key: s.storyKey,
       title: s.title,

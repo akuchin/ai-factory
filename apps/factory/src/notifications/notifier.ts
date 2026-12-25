@@ -76,10 +76,10 @@ export class Notifier {
   async checkAll(quiet = false): Promise<void> {
     const { store } = this.deps;
     const candidates = new Map<number, Task>();
-    for (const task of await store.tasksInStates(CANDIDATE_STATES)) candidates.set(task.id, task);
+    for (const task of await store.tasks.tasksInStates(CANDIDATE_STATES)) candidates.set(task.id, task);
     for (const id of await store.taskNotifications.tasksWithReason()) {
       if (candidates.has(id)) continue;
-      const task = await store.getTask(id);
+      const task = await store.tasks.getTask(id);
       if (task) candidates.set(id, task);
     }
     for (const task of candidates.values()) {
@@ -94,9 +94,9 @@ export class Notifier {
   private async checkTask(task: Task, quiet: boolean): Promise<void> {
     const { store, holder } = this.deps;
     const [runs, specVersions, problems] = await Promise.all([
-      store.listRuns(task.id),
-      store.listSpecVersions(task.id),
-      store.listProblems(task.id),
+      store.runs.listRuns(task.id),
+      store.spec.listSpecVersions(task.id),
+      store.spec.listProblems(task.id),
     ]);
     const attention = taskAttention({
       state: task.state,

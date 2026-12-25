@@ -35,9 +35,9 @@ function registerReads(
 ): void {
   const { store, holder, oidc, withTask, sameUser, visible } = ctx;
 
-  const visibleRepos = async (req: FastifyRequest) => (await store.taskRepos()).filter(visible(requestUser(req)));
+  const visibleRepos = async (req: FastifyRequest) => (await store.tasks.taskRepos()).filter(visible(requestUser(req)));
 
-  app.get('/api/tasks/live', async (req) => (await store.listLiveTasks(await visibleRepos(req))).map(toTaskDto));
+  app.get('/api/tasks/live', async (req) => (await store.tasks.listLiveTasks(await visibleRepos(req))).map(toTaskDto));
 
   app.get('/api/tasks/finished', async (req, reply): Promise<FinishedTasksDto | FastifyReply> => {
     const parsed = FinishedTasksQuery.safeParse(req.query);
@@ -46,10 +46,13 @@ function registerReads(
     const repos = await visibleRepos(req);
     const filter = (states: readonly TaskState[]) => ({ repos, repo: repo || null, text: q || null, states });
     const [tasks, done, cancelled, total] = await Promise.all([
-      store.finishedTasks(filter(group === 'all' ? FINISHED_STATES : FINISHED_GROUP_STATES[group]), { offset, limit }),
-      store.countFinished(filter(FINISHED_GROUP_STATES.done)),
-      store.countFinished(filter(FINISHED_GROUP_STATES.cancelled)),
-      store.countTasks(repos),
+      store.tasks.finishedTasks(filter(group === 'all' ? FINISHED_STATES : FINISHED_GROUP_STATES[group]), {
+        offset,
+        limit,
+      }),
+      store.tasks.countFinished(filter(FINISHED_GROUP_STATES.done)),
+      store.tasks.countFinished(filter(FINISHED_GROUP_STATES.cancelled)),
+      store.tasks.countTasks(repos),
     ]);
     return { tasks: tasks.map(toTaskDto), done, cancelled, total };
   });
@@ -72,19 +75,19 @@ function registerReads(
         story,
         log,
       ] = await Promise.all([
-        store.listTaskRepos(task.id),
-        store.listRuns(task.id),
-        store.checkpointVersion(task.id),
-        store.latestSpec(task.id),
-        store.listSpecVersions(task.id),
-        store.listComments(task.id),
-        store.listProblems(task.id),
-        store.getTaskExtra(task.id),
-        store.listPrReviews(task.id),
-        store.listPrRounds(task.id),
+        store.prs.listTaskRepos(task.id),
+        store.runs.listRuns(task.id),
+        store.runs.checkpointVersion(task.id),
+        store.spec.latestSpec(task.id),
+        store.spec.listSpecVersions(task.id),
+        store.comments.listComments(task.id),
+        store.spec.listProblems(task.id),
+        store.tasks.getTaskExtra(task.id),
+        store.prs.listPrReviews(task.id),
+        store.prs.listPrRounds(task.id),
         epicDetail(store, task, visible(user)),
         storyDetail(store, task, visible(user)),
-        store.stateLog([task.id]),
+        store.stories.stateLog([task.id]),
       ]);
       const isMine = (identity: { providerId: string; sub: string } | null, author: string) => {
         if (identity) return sameUser(user, identity);

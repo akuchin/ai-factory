@@ -7,13 +7,13 @@ import { type Tracker, trackerStatusOf, taskTracker } from './tracker';
 import { taskUrl } from '../task-repo';
 
 export async function publishStatus(
-  deps: { config: Config; store: Pick<Store, 'getTask' | 'setStatusLabel'>; tracker: Tracker },
+  deps: { config: Config; store: { tasks: Pick<Store['tasks'], 'getTask' | 'setStatusLabel'> }; tracker: Tracker },
   taskId: number,
   state: TaskState,
   error?: string,
 ): Promise<void> {
   const { config, store } = deps;
-  const task = await store.getTask(taskId);
+  const task = await store.tasks.getTask(taskId);
   if (!task || task.kind === 'story') return;
   const tracker = taskTracker(deps.tracker, task);
   if (!tracker.write) return;
@@ -22,7 +22,7 @@ export async function publishStatus(
     const repo = requireRepo(config, task.repo);
     if (task.statusLabel !== label || state === 'merged') {
       await tracker.setStatus(repo, task.issueKey, trackerStatusOf(state));
-      await store.setStatusLabel(taskId, label);
+      await store.tasks.setStatusLabel(taskId, label);
     }
     const comment = statusComment(state, error, taskUrl(config, taskId), task.kind === 'epic');
     if (comment) await tracker.comment(repo, task.issueKey, comment);

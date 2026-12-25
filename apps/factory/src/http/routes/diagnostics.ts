@@ -71,12 +71,14 @@ function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
     if (!can(requestUser(req), 'view', repo, config) || !findRepo(config, repo)) {
       return reply.code(404).send({ error: 'Repository not found.' });
     }
-    const row = (await store.listRepositories()).find((r) => r.repo === repo);
+    const row = (await store.repositories.listRepositories()).find((r) => r.repo === repo);
     const body: RepoChecksDto = {
       repo,
       checkedAt: row?.checkedAt ?? null,
       checks: row?.checks ?? [],
-      environmentCheck: row ? row.environmentCheck : ((await store.getEnvironmentCheck(repo)) ?? null),
+      environmentCheck: row
+        ? row.environmentCheck
+        : ((await store.environmentChecks.getEnvironmentCheck(repo)) ?? null),
     };
     return redactDeep(body, redactor);
   });
@@ -108,9 +110,9 @@ function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
     '/api/tasks/:id/failure',
     withTask('view', async (task) => {
       const [runs, specVersions, problems] = await Promise.all([
-        store.listRuns(task.id),
-        store.listSpecVersions(task.id),
-        store.listProblems(task.id),
+        store.runs.listRuns(task.id),
+        store.spec.listSpecVersions(task.id),
+        store.spec.listProblems(task.id),
       ]);
       const dto = toTaskDto(task);
       const attention = taskAttention({ ...dto, runs, specVersions, problems });
@@ -120,7 +122,7 @@ function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
           .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0] ?? null;
       const newest = [...specVersions].sort((a, b) => b.version - a.version)[0];
       const baseSha = newest?.baseSha ?? null;
-      const row = baseSha ? await store.getBaselineCheck(task.repo, baseSha) : null;
+      const row = baseSha ? await store.environmentChecks.getBaselineCheck(task.repo, baseSha) : null;
       const baseline: BaselineDto | null = row
         ? {
             passed: row.passed,

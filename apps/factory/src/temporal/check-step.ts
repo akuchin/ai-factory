@@ -6,7 +6,6 @@ import {
   type AgentContext,
   type AgentInput,
   type AgentResult,
-  agentTraits,
   BASELINE_STEP,
   SYNC_STEP,
 } from '../agent/types';
@@ -53,7 +52,7 @@ export async function runCheckOnly(
   const repo = repoOf(config, task.repo);
   const agent = agents[step.agent];
   if (!agent) throw ApplicationFailure.nonRetryable(`The agent "${step.agent}" does not exist.`);
-  if (!agentTraits(agent).usesRepository) {
+  if (!agent.usesRepository) {
     log('sync', `task ${taskId}: the agent ${agent.id} has no repository. The factory skips the check of the merge.`);
     return { ran: false, cause: 'The agent has no repository.', check: { passed: true, findings: [] } };
   }
@@ -91,13 +90,13 @@ export async function runCheckOnly(
         branch: input.branch,
       });
       const secrets = loadSecrets(deps, repo, step, agent, emit);
-      const stored = (await store.getTaskExtra(taskId)).pipeline;
+      const stored = (await store.tasks.getTaskExtra(taskId)).pipeline;
       const prepare = stored?.prepare ?? null;
       const check = storedCheck(stored, input.check) ?? input.check;
       attempt = await withRunnerSlot(deps, ctx, run, control, async (runner) => {
         control.startTimeLimit();
         control.startSetup(runner.name, runner.setupSeconds);
-        await store.setRunRunner(runId, runner.name);
+        await store.runs.setRunRunner(runId, runner.name);
         emit('factory', {
           type: 'log',
           level: 'info',

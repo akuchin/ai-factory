@@ -45,7 +45,7 @@ export class PrFollower {
   ) {}
 
   async follow(repo: RepoConfig): Promise<void> {
-    for (const pr of await this.store.listFollowedPrs(repo.repo)) {
+    for (const pr of await this.store.prs.listFollowedPrs(repo.repo)) {
       if (pr.state !== 'pr_checks') this.checksSent.delete(pr.taskId);
       try {
         const found = await this.prEvent(repo, pr);
@@ -54,7 +54,7 @@ export class PrFollower {
         if (found.checksKey) this.checksSent.set(pr.taskId, found.checksKey);
         else this.checksSent.delete(pr.taskId);
         if (found.end)
-          await this.store.setPrEnd(pr.taskId, { mergedAt: found.end.mergedAt, closedAt: found.end.closedAt });
+          await this.store.prs.setPrEnd(pr.taskId, { mergedAt: found.end.mergedAt, closedAt: found.end.closedAt });
         if (found.event.kind !== 'review')
           log(
             'poller',
@@ -89,9 +89,9 @@ export class PrFollower {
 
   private async checksEvent(pr: FollowedPr, lead: RepoSettings, others: OtherPr[]): Promise<FoundPrEvent | null> {
     try {
-      const task = await this.store.getTask(pr.taskId);
+      const task = await this.store.tasks.getTask(pr.taskId);
       if (!task) return null;
-      const ignore = ignoredChecks((await this.store.getTaskExtra(pr.taskId)).pipeline);
+      const ignore = ignoredChecks((await this.store.tasks.getTaskExtra(pr.taskId)).pipeline);
       const checks = await this.pullRequests.checks(lead, task, others, ignore);
       const key = `${pr.prRound}|${checks.headSha}|${checks.result}|${checks.names.join(',')}`;
       if (this.checksSent.get(pr.taskId) === key) return null;
@@ -128,7 +128,7 @@ export class PrFollower {
     const next = nextConflictBase(pr.prConflictBase, merge);
     if (next === pr.prConflictBase) return next;
     try {
-      await this.store.setPrConflict(pr.taskId, next);
+      await this.store.prs.setPrConflict(pr.taskId, next);
     } catch (err) {
       log(
         'poller',
@@ -171,8 +171,8 @@ export class PrFollower {
       return;
     }
     const [state, note] = NO_WORKFLOW_STATE[event.kind];
-    const task = await this.store.getTask(pr.taskId);
-    await this.store.setTaskState(pr.taskId, {
+    const task = await this.store.tasks.getTask(pr.taskId);
+    await this.store.tasks.setTaskState(pr.taskId, {
       state,
       step: null,
       round: task?.round ?? 0,

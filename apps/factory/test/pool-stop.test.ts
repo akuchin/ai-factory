@@ -22,7 +22,7 @@ function setup(state: () => Promise<string>) {
     },
   };
   const r = { name: 'p1', slots: 1, health: async () => ({ ok: true, detail: 'ok' }) } as unknown as Runner;
-  const store = { setRunnerBusy: async () => undefined } as unknown as Store;
+  const store = { runners: { setRunnerBusy: async () => undefined } } as unknown as Store;
   const changes: PoolPowerState[] = [];
   const pool = new RunnerPool([r], store, {
     power: new Map([

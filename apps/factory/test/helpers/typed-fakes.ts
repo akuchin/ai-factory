@@ -15,7 +15,9 @@ import type { IssueSnapshot } from '../../src/domain/issue';
 import type { RepoSettings } from '../../src/config/repo-settings';
 import type { Tracker } from '../../src/tracker/tracker';
 
-export const fakeStore = <K extends keyof Store>(methods: Pick<Store, K>): Pick<Store, K> => methods;
+export type StoreFake = { [K in keyof Store]?: Partial<Store[K]> };
+
+export const fakeStore = (fake: StoreFake): StoreFake => fake;
 
 export type GitHubClient = Omit<CodeHost, 'withWrite' | 'commentOnPullRequest'> & {
   withWrite(write: boolean): GitHubClient;
@@ -119,8 +121,20 @@ export class MemoryApiTokens implements Pick<ApiTokenRepository, keyof ApiTokenR
   }
 }
 
-export const asStore = (fake: Partial<Pick<Store, keyof Store>>): Store =>
-  ({ apiTokens: new MemoryApiTokens(), profiles: { updateOwner: async () => undefined }, ...fake }) as unknown as Store;
+const strict = <T extends object>(target: T, path: string): T =>
+  new Proxy(target, {
+    get(t, prop, receiver) {
+      if (typeof prop !== 'string' || prop === 'then') return undefined;
+      if (!(prop in t)) throw new Error(`The test Store has no fake for ${path}.${prop}. Add it to the fake.`);
+      return Reflect.get(t, prop, receiver);
+    },
+  });
+
+export const asStore = (fake: StoreFake): Store => {
+  const all = { apiTokens: new MemoryApiTokens(), profiles: { updateOwner: async () => undefined }, ...fake };
+  const repositories = Object.entries(all).map(([name, r]) => [name, strict(r as object, `Store.${name}`)]);
+  return strict(Object.fromEntries(repositories), 'Store') as unknown as Store;
+};
 export const asGitHub = (fake: Partial<Pick<GitHubClient, keyof GitHubClient>>): GitHubClient =>
   fake as unknown as GitHubClient;
 

@@ -91,11 +91,11 @@ function simulatedCheckRuns(kind: 'pass' | 'fail' | 'pending'): CiCheckRun[] {
 }
 
 export class SimulatedPullRequestSource implements PullRequestSource {
-  constructor(private readonly store: Pick<Store, 'lastIssueBody'>) {}
+  constructor(private readonly store: { tasks: Pick<Store['tasks'], 'lastIssueBody'> }) {}
 
   async watch(_repo: RepoSettings, pr: FollowedPr) {
     if (pr.state !== 'pr_ready' && pr.state !== 'pr_checks') return null;
-    const body = (await this.store.lastIssueBody(pr.taskId)) ?? '';
+    const body = (await this.store.tasks.lastIssueBody(pr.taskId)) ?? '';
     const mergeableState = simulatedMergeState(body);
     return {
       end: {
@@ -125,11 +125,11 @@ export class SimulatedPullRequestSource implements PullRequestSource {
   }
 
   async round(_repo: RepoSettings, task: Task): Promise<NewPrRound> {
-    return simulatedPrRound((await this.store.lastIssueBody(task.id)) ?? '');
+    return simulatedPrRound((await this.store.tasks.lastIssueBody(task.id)) ?? '');
   }
 
   async checks(_repo: RepoSettings, task: Task): Promise<PrChecks> {
-    const parsed = parseSimScript((await this.store.lastIssueBody(task.id)) ?? '');
+    const parsed = parseSimScript((await this.store.tasks.lastIssueBody(task.id)) ?? '');
     let kind: 'pass' | 'fail' | 'pending' = 'pass';
     if (parsed.ok && (task.prRound === 0 || (parsed.script.ci?.length ?? 0) > 1)) {
       kind = simOutcome(parsed.script, 'ci', task.prRound);
@@ -142,7 +142,7 @@ export class SimulatedPullRequestSource implements PullRequestSource {
   }
 
   async ciFailures(_repo: RepoSettings, task: Task, _others: OtherPr[], settings: CiSettings): Promise<string | null> {
-    const parsed = parseSimScript((await this.store.lastIssueBody(task.id)) ?? '');
+    const parsed = parseSimScript((await this.store.tasks.lastIssueBody(task.id)) ?? '');
     const kind = parsed.ok ? simOutcome(parsed.script, 'ci', 0) : 'pass';
     return buildCiFailureContext(
       [{ repo: task.repo, number: 1, checkRuns: simulatedCheckRuns(kind), statuses: [] }],

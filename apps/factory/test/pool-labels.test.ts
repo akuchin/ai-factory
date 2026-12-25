@@ -4,7 +4,7 @@ import { runnerMatches } from '../src/runner/labels';
 import { RunnerPool } from '../src/runner/pool';
 import type { Runner } from '../src/runner/types';
 
-const store = { setRunnerBusy: async () => undefined } as unknown as Store;
+const store = { runners: { setRunnerBusy: async () => undefined } } as unknown as Store;
 const runner = { name: 'server', slots: 1, type: 'docker' } as Runner;
 const sig = new AbortController().signal;
 

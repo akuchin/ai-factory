@@ -5,7 +5,7 @@ import type { Store } from '../db/store';
 import { buildFlowReport } from '../reports/flow';
 
 export interface ReportQueriesDeps {
-  store: Pick<Store, 'flowFacts'>;
+  store: { reports: Pick<Store['reports'], 'flowFacts'> };
   holder: ConfigHolder;
 }
 
@@ -29,7 +29,7 @@ export function createReportQueries({ store, holder }: ReportQueriesDeps) {
       const fromText = query.from ?? holder.current().reports.defaultFrom;
       const period = parsePeriod(fromText, query.to ?? '', now);
       if (!period.ok) return { ok: false as const, error: period.error };
-      const facts = await store.flowFacts(repos, period.from, period.to);
+      const facts = await store.reports.flowFacts(repos, period.from, period.to);
       return {
         ok: true as const,
         report: { ...buildFlowReport({ repo, from: period.from, to: period.to, now, ...facts }), fromText },

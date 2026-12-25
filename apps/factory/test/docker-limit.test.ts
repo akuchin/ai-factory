@@ -61,9 +61,13 @@ describe('DockerRunner time limit', () => {
       startTimeoutMs: START_LIMIT_MS,
       stopTimeoutMs: 1000,
     };
-    const pool = new RunnerPool([docker.runner], { setRunnerBusy: async () => undefined } as unknown as Store, {
-      power: new Map([['test', power]]),
-    });
+    const pool = new RunnerPool(
+      [docker.runner],
+      { runners: { setRunnerBusy: async () => undefined } } as unknown as Store,
+      {
+        power: new Map([['test', power]]),
+      },
+    );
     const error = errorOf(pool.acquire(new AbortController().signal, () => undefined));
     await started(docker);
     await vi.advanceTimersByTimeAsync(START_LIMIT_MS);

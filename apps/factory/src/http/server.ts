@@ -91,7 +91,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       if (!params.success) return badBody(reply, params.error);
       const id = parseId(params.data.id);
       if (id === null) return reply.code(400).send({ error: 'The task ID must be a positive integer.' });
-      const task = await store.getTask(id);
+      const task = await store.tasks.getTask(id);
       const user = requestUser(req);
       if (!task || !can(user, 'view', task.repo, holder.current()))
         return reply.code(404).send({ error: 'Task not found.' });

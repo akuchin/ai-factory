@@ -543,7 +543,7 @@ describe('a lead PR in a with repository', () => {
       Object.assign(e.taskRepos[0]!, { prNumber: 7 });
       Object.assign(e.task, { kind: 'story', baseBranch: EPIC, prNumber: 7, prRepo: 'test/extra' });
       const ended: unknown[] = [];
-      Object.assign(e.store, { setPrEnd: async (_id: number, end: unknown) => void ended.push(end) });
+      Object.assign(e.store.prs, { setPrEnd: async (_id: number, end: unknown) => void ended.push(end) });
       return { e, calls, merges, deleted, ended };
     };
 

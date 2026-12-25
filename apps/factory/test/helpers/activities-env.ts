@@ -217,167 +217,169 @@ function memoryStore(
   const roundSyncs = new Map<number, PrRoundSync>();
   const roundCiFailures = new Map<number, string>();
   const impl = fakeStore({
-    pushedSha: async (_id, repo) => pushed.get(repo ?? '') ?? null,
-    setPushedSha: async (_id, repo, sha) => void pushed.set(repo ?? '', sha),
-    listPrReviews: async () => prReviews,
-    listPrRounds: async () => prRounds,
-    stateLog: async () => new Map(),
-    prRoundInfo: async (_id, prRound) => {
-      const r = prRounds.find((x) => x.prRound === prRound);
-      return { override: r?.override ?? null, route: r?.route ?? null };
-    },
-    prReviewInput: async (_id, prRound) => {
-      const round = prReviews.filter((r) => r.prRound === prRound);
-      const mark = (x: { kind: PrReviewDto['kind']; kindReason: string | null }) =>
-        x.kind ? { kind: x.kind, reason: x.kindReason ?? '' } : {};
-      return {
-        reviews: round.map((r) => ({ id: r.id, author: r.author, body: r.body, ...mark(r) })),
-        comments: round
-          .flatMap((r) => r.comments)
-          .map((c) => ({
-            id: c.id,
-            path: c.path,
-            line: c.line,
-            author: c.author,
-            body: c.body,
-            earlier: c.earlier,
-            ...mark(c),
-          })),
-        ...(roundSyncs.has(prRound) ? { sync: roundSyncs.get(prRound) } : {}),
-      };
-    },
-    setPrRoundSync: async (_id, prRound, sync) => void roundSyncs.set(prRound, sync),
-    prRoundCiFailures: async (_id, prRound) => roundCiFailures.get(prRound) ?? null,
-    saveTriage: async (_id, prRound, _run, triage, route) => {
-      triages.push({ prRound, triage, route });
-      const info = prRounds.find((x) => x.prRound === prRound);
-      if (info) info.route = route;
-      else prRounds.push({ prRound, route, override: null, kind: 'review', ciFailed: [] });
-    },
-    unpostedPrReplies: async (_id, prRound) =>
-      prReviews
-        .filter((r) => r.prRound === prRound)
-        .flatMap((r) => r.comments)
-        .filter((c) => !replied.includes(c.id))
-        .map((c) => ({ id: c.id, reply: c.reply, ...targetOf(c) })),
-    prRoundReviewers: async (_id, prRound) =>
-      prReviews.filter((r) => r.prRound === prRound).map((r) => ({ author: r.author, ...targetOf(r) })),
-    markPrReplied: async (_id, _round, id) => void replied.push(id),
-    setPrEnd: async () => undefined,
-    setMergedSha: async () => undefined,
-    getTask: async () => ({ ...task }),
-    getTaskExtra: async () => ({ specChanges: 0, withRepos: null, ...extra }),
-    setTaskWithRepos: async (_id, repos) => {
-      extra.withRepos = repos;
-    },
-    setTaskPipeline: async (_id, pipeline) => {
-      extra.pipeline = pipeline;
-    },
-    latestSpec: async () => specs.at(-1) ?? null,
-    setApprovedSpec: async (_id, version, path, sha, by, user) => {
-      approved.push({ version, path, sha });
-      approvers.push({ by, user });
-    },
-    listTaskRepos: async () => taskRepos,
-    listRuns: async () => [],
-    listProblems: async () => [],
-    setTaskPr: async (_id, number, url, prRepo = null) => void prs.push({ number, url, prRepo }),
-    setStatusLabel: async (_id, label) => void statusLabels.push(label),
-    setTaskRepoPr: async (_id, repo, number, url) => void repoPrs.push({ repo, number, url }),
-    markInterrupted: async (_id, step) => {
-      for (const r of runs)
-        if (r.step === step && (r.state === 'running' || r.state === 'detached')) r.state = 'interrupted';
-      return [];
-    },
-    detachRun: async (id) => {
-      const r = runs.find((x) => x.id === id);
-      if (r?.state === 'running') r.state = 'detached';
-    },
-    claimDetached: async (id) => {
-      const r = runs.find((x) => x.id === id);
-      if (r && (r.state === 'running' || r.state === 'detached')) r.state = 'running';
-      return !!r && r.state === 'running';
-    },
-    findReconnectRun: async (_id, step) => {
-      const r = runs.findLast((x) => x.step === step && (x.state === 'running' || x.state === 'detached') && x.runner);
-      return r ? runDto(r) : null;
-    },
-    getRun: async (id) => {
-      const r = runs.find((x) => x.id === id);
-      return r ? { ...runDto(r), logPath: '' } : null;
-    },
-    hasSpecRunner: async () => runs.some((r) => r.role === 'spec' && !!r.runner),
-    previousOutcomes: async (_id, step) => runs.filter((r) => r.step === step).map((r) => r.state as RunState),
-    startRun: async (r) =>
-      void runs.push({
-        id: r.id,
-        step: r.step,
-        role: r.role,
-        kind: r.kind,
-        state: 'running',
-        findings: [],
-        attempt: r.attempt,
-        startedAt: new Date().toISOString(),
-      }),
-    finishRun: async (id, f) => {
-      const r = runs.find((x) => x.id === id);
-      if (r && r.state === 'running') Object.assign(r, f);
-    },
-    setRunRunner: async (id, runner) => {
-      const r = runs.find((x) => x.id === id);
-      if (r) r.runner = runner;
-    },
-    setRunWaitingFor: async (_id, text) => void waitingFor.push(text),
-    latestCheckpoint: async () => null,
-    listSpecVersions: async () => specs.map((s) => specVersionRow(s)),
-    getSpecVersion: async (_id, version) => {
-      const s = specs.find((x) => x.version === version);
-      return s ? specVersionRow(s) : null;
-    },
-    openComments: async () => [],
-    markCommentsSent: async () => undefined,
-    latestProblem: async () => null,
-    saveSpec: async (_id, _run, content, x = {}) => {
-      specs.push({
-        version: specs.length + 1,
-        content,
-        mermaidErrors: x.mermaidErrors ?? [],
-        questions: x.questions ?? null,
-        repos: x.repos ?? null,
-      });
-      return specs.length;
-    },
-    applyReplies: async () => undefined,
-    addComment: async (c) => {
-      comments.push(c);
-      return commentRow({ blockId: c.blockId, body: c.body });
-    },
-    addProblem: async (_id, _run, content) => {
-      problems.push(content);
-      return problems.length;
-    },
-    saveCheckpoint: async (_id, _run, content) => checkpoints.push(content),
-    setTaskBranch: async (_id, branch, head) => {
-      task.branch = branch;
-      task.headSha = head;
-      branches.push({ branch, head });
-    },
-    setPrConflict: async (_id: number, base: string | null) => {
-      task.prConflictBase = base;
-    },
-    setRunnerBusy: async () => undefined,
-  });
-  const store = asStore(
-    new Proxy(impl, {
-      get(target, prop) {
-        if (typeof prop !== 'string' || prop === 'then') return undefined;
-        const fn = (target as Record<string, unknown>)[prop];
-        if (!fn)
-          throw new Error(`The test Store has no fake for Store.${prop}. Add it to test/helpers/activities-env.ts.`);
-        return fn;
+    environmentChecks: {},
+    prs: {
+      pushedSha: async (_id, repo) => pushed.get(repo ?? '') ?? null,
+      setPushedSha: async (_id, repo, sha) => void pushed.set(repo ?? '', sha),
+      listPrReviews: async () => prReviews,
+      listPrRounds: async () => prRounds,
+      prRoundInfo: async (_id, prRound) => {
+        const r = prRounds.find((x) => x.prRound === prRound);
+        return { override: r?.override ?? null, route: r?.route ?? null };
       },
-    }),
-  );
+      prReviewInput: async (_id, prRound) => {
+        const round = prReviews.filter((r) => r.prRound === prRound);
+        const mark = (x: { kind: PrReviewDto['kind']; kindReason: string | null }) =>
+          x.kind ? { kind: x.kind, reason: x.kindReason ?? '' } : {};
+        return {
+          reviews: round.map((r) => ({ id: r.id, author: r.author, body: r.body, ...mark(r) })),
+          comments: round
+            .flatMap((r) => r.comments)
+            .map((c) => ({
+              id: c.id,
+              path: c.path,
+              line: c.line,
+              author: c.author,
+              body: c.body,
+              earlier: c.earlier,
+              ...mark(c),
+            })),
+          ...(roundSyncs.has(prRound) ? { sync: roundSyncs.get(prRound) } : {}),
+        };
+      },
+      setPrRoundSync: async (_id, prRound, sync) => void roundSyncs.set(prRound, sync),
+      prRoundCiFailures: async (_id, prRound) => roundCiFailures.get(prRound) ?? null,
+      saveTriage: async (_id, prRound, _run, triage, route) => {
+        triages.push({ prRound, triage, route });
+        const info = prRounds.find((x) => x.prRound === prRound);
+        if (info) info.route = route;
+        else prRounds.push({ prRound, route, override: null, kind: 'review', ciFailed: [] });
+      },
+      unpostedPrReplies: async (_id, prRound) =>
+        prReviews
+          .filter((r) => r.prRound === prRound)
+          .flatMap((r) => r.comments)
+          .filter((c) => !replied.includes(c.id))
+          .map((c) => ({ id: c.id, reply: c.reply, ...targetOf(c) })),
+      prRoundReviewers: async (_id, prRound) =>
+        prReviews.filter((r) => r.prRound === prRound).map((r) => ({ author: r.author, ...targetOf(r) })),
+      markPrReplied: async (_id, _round, id) => void replied.push(id),
+      setPrEnd: async () => undefined,
+      listTaskRepos: async () => taskRepos,
+      setTaskPr: async (_id, number, url, prRepo = null) => void prs.push({ number, url, prRepo }),
+      setTaskRepoPr: async (_id, repo, number, url) => void repoPrs.push({ repo, number, url }),
+      setTaskBranch: async (_id, branch, head) => {
+        task.branch = branch;
+        task.headSha = head;
+        branches.push({ branch, head });
+      },
+      setPrConflict: async (_id: number, base: string | null) => {
+        task.prConflictBase = base;
+      },
+    },
+    stories: { stateLog: async () => new Map(), setMergedSha: async () => undefined },
+    tasks: {
+      getTask: async () => ({ ...task }),
+      getTaskExtra: async () => ({ specChanges: 0, withRepos: null, ...extra }),
+      setTaskWithRepos: async (_id, repos) => {
+        extra.withRepos = repos;
+      },
+      setTaskPipeline: async (_id, pipeline) => {
+        extra.pipeline = pipeline;
+      },
+      setStatusLabel: async (_id, label) => void statusLabels.push(label),
+    },
+    spec: {
+      latestSpec: async () => specs.at(-1) ?? null,
+      setApprovedSpec: async (_id, version, path, sha, by, user) => {
+        approved.push({ version, path, sha });
+        approvers.push({ by, user });
+      },
+      listProblems: async () => [],
+      listSpecVersions: async () => specs.map((s) => specVersionRow(s)),
+      getSpecVersion: async (_id, version) => {
+        const s = specs.find((x) => x.version === version);
+        return s ? specVersionRow(s) : null;
+      },
+      latestProblem: async () => null,
+      saveSpec: async (_id, _run, content, x = {}) => {
+        specs.push({
+          version: specs.length + 1,
+          content,
+          mermaidErrors: x.mermaidErrors ?? [],
+          questions: x.questions ?? null,
+          repos: x.repos ?? null,
+        });
+        return specs.length;
+      },
+      addProblem: async (_id, _run, content) => {
+        problems.push(content);
+        return problems.length;
+      },
+    },
+    runs: {
+      listRuns: async () => [],
+      markInterrupted: async (_id, step) => {
+        for (const r of runs)
+          if (r.step === step && (r.state === 'running' || r.state === 'detached')) r.state = 'interrupted';
+        return [];
+      },
+      detachRun: async (id) => {
+        const r = runs.find((x) => x.id === id);
+        if (r?.state === 'running') r.state = 'detached';
+      },
+      claimDetached: async (id) => {
+        const r = runs.find((x) => x.id === id);
+        if (r && (r.state === 'running' || r.state === 'detached')) r.state = 'running';
+        return !!r && r.state === 'running';
+      },
+      findReconnectRun: async (_id, step) => {
+        const r = runs.findLast(
+          (x) => x.step === step && (x.state === 'running' || x.state === 'detached') && x.runner,
+        );
+        return r ? runDto(r) : null;
+      },
+      getRun: async (id) => {
+        const r = runs.find((x) => x.id === id);
+        return r ? { ...runDto(r), logPath: '' } : null;
+      },
+      hasSpecRunner: async () => runs.some((r) => r.role === 'spec' && !!r.runner),
+      previousOutcomes: async (_id, step) => runs.filter((r) => r.step === step).map((r) => r.state as RunState),
+      startRun: async (r) =>
+        void runs.push({
+          id: r.id,
+          step: r.step,
+          role: r.role,
+          kind: r.kind,
+          state: 'running',
+          findings: [],
+          attempt: r.attempt,
+          startedAt: new Date().toISOString(),
+        }),
+      finishRun: async (id, f) => {
+        const r = runs.find((x) => x.id === id);
+        if (r && r.state === 'running') Object.assign(r, f);
+      },
+      setRunRunner: async (id, runner) => {
+        const r = runs.find((x) => x.id === id);
+        if (r) r.runner = runner;
+      },
+      setRunWaitingFor: async (_id, text) => void waitingFor.push(text),
+      latestCheckpoint: async () => null,
+      saveCheckpoint: async (_id, _run, content) => checkpoints.push(content),
+    },
+    comments: {
+      openComments: async () => [],
+      markCommentsSent: async () => undefined,
+      applyReplies: async () => undefined,
+      addComment: async (c) => {
+        comments.push(c);
+        return commentRow({ blockId: c.blockId, body: c.body });
+      },
+    },
+    runners: { setRunnerBusy: async () => undefined },
+  });
+  const store = asStore(impl);
   return {
     store,
     task,

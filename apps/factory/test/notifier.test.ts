@@ -42,7 +42,7 @@ const configWith = (email: boolean, authProviders: { id: string }[] = [{ id: 'kc
 
 const newTask = async (title = 'Add a button') => {
   const number = nextIssue++;
-  return db.store.ensureTask(
+  return db.store.tasks.ensureTask(
     REPO,
     githubIssueRef(number, title, `https://github.com/${REPO}/issues/${number}`),
     `wf-${number}`,
@@ -51,10 +51,10 @@ const newTask = async (title = 'Add a button') => {
   );
 };
 const setState = (taskId: number, state: string, extra: { error?: string; note?: string } = {}) =>
-  db.store.setTaskState(taskId, { state: state as 'failed', step: null, round: 0, final: false, ...extra });
+  db.store.tasks.setTaskState(taskId, { state: state as 'failed', step: null, round: 0, final: false, ...extra });
 const startRun = async (taskId: number) => {
   const id = randomUUID();
-  await db.store.startRun({
+  await db.store.runs.startRun({
     id,
     taskId,
     step: 'spec',
@@ -97,7 +97,7 @@ describe.skipIf(!db.available)(db.available ? 'Notifier on PostgreSQL' : NO_POST
     );
     const task = await newTask();
     const run = await startRun(task.id);
-    await db.store.saveSpec(task.id, run, '# Spec', {
+    await db.store.spec.saveSpec(task.id, run, '# Spec', {
       questions: [{ id: 'q1', question: 'Which color?', options: ['red', 'blue'], recommended: 0 }],
     });
     await setState(task.id, 'spec_review');
@@ -234,7 +234,7 @@ describe.skipIf(!db.available)(db.available ? 'Notifier on PostgreSQL' : NO_POST
     expect(failure).toContain(`task ${task.id}`);
     expect(failure).toContain('failed');
     expect(failure).not.toContain('bad@example.com');
-    expect((await db.store.getTask(task.id))?.state).toBe('failed');
+    expect((await db.store.tasks.getTask(task.id))?.state).toBe('failed');
     await notifier().checkAll();
     expect(sender.sent).toHaveLength(1);
   });

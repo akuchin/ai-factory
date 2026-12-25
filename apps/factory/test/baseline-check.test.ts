@@ -106,7 +106,7 @@ async function setup(o: SetupOptions = {}) {
       checkedAt: new Date('2026-01-01T00:00:00Z'),
     });
   }
-  Object.assign(e.store, {
+  Object.assign(e.store.environmentChecks, {
     getBaselineCheck: async (repo: string, baseSha: string) => {
       const row = rows.get(baseSha);
       return row?.repo === repo ? row : null;
@@ -124,8 +124,10 @@ async function setup(o: SetupOptions = {}) {
       false,
     );
   const specGetsRunner = async () => {
-    await e.store.startRun({ id: 'spec-run', step: 'spec', role: 'spec' } as Parameters<typeof e.store.startRun>[0]);
-    await e.store.setRunRunner('spec-run', runner.name);
+    await e.store.runs.startRun({ id: 'spec-run', step: 'spec', role: 'spec' } as Parameters<
+      typeof e.store.runs.startRun
+    >[0]);
+    await e.store.runs.setRunRunner('spec-run', runner.name);
   };
   return { e, run, runEarly, takeSlot, specGetsRunner, runner, rows, sha, agent, checks: () => checks };
 }
@@ -270,7 +272,7 @@ describe('a baseline check that did not run', () => {
 describe('the early baseline check', () => {
   it('asks for a runner slot only after the spec run of the task has one', async () => {
     const { e, runEarly, takeSlot, specGetsRunner, checks } = await setup({ slots: 1 });
-    const waits = vi.spyOn(e.store, 'hasSpecRunner');
+    const waits = vi.spyOn(e.store.runs, 'hasSpecRunner');
     const early = runEarly();
     await vi.waitFor(() => expect(waits).toHaveBeenCalled());
     expect(e.runs).toEqual([]);
@@ -284,7 +286,7 @@ describe('the early baseline check', () => {
 
   it('stops at a cancel during the wait, with no run', async () => {
     const { e, runEarly, checks } = await setup();
-    const waits = vi.spyOn(e.store, 'hasSpecRunner');
+    const waits = vi.spyOn(e.store.runs, 'hasSpecRunner');
     const early = runEarly();
     await vi.waitFor(() => expect(waits).toHaveBeenCalled());
     e.env.cancel('CANCELLED');

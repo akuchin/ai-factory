@@ -69,12 +69,12 @@ describe('runAgentStep', () => {
 
     const slowSave = async (input: (t: Env) => Parameters<Env['run']>[0], fails = false) => {
       const t = await open();
-      const { saveSpec } = t.store;
+      const saveSpec = t.store.spec.saveSpec.bind(t.store.spec);
       let started = () => {};
       let release = () => {};
       const saving = new Promise<void>((res) => (started = res));
       const released = new Promise<void>((res) => (release = res));
-      Object.assign(t.store, {
+      Object.assign(t.store.spec, {
         saveSpec: async (...a: Parameters<typeof saveSpec>) => {
           started();
           await released;
@@ -383,8 +383,8 @@ describe('a simulated runner with no options', () => {
     }
   }
 
-  it('has no setup limit that stops a start', async () => {
-    const runner = new SlowStartRunner('bare', 'local', 1);
+  it('does not stop a start that is shorter than the setup limit', async () => {
+    const runner = new SlowStartRunner('bare', 'local', 1, { setupSeconds: 3600 });
     const t = await open({ agents: scripted(() => ({})), runner, pipeline: defaultPipeline('scripted') });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const run = t.run(t.stepInput('code', { agent: 'scripted' }));

@@ -179,7 +179,7 @@ describe('syncTaskBranch', () => {
     const { e, checks, step } = await setup();
     const pushed = await taskCommit(e, 'test/demo', 'task.txt', 't');
     git(e.mirrorPath, 'push', '-q', e.origin, `${pushed}:refs/heads/factory/1`);
-    e.store.setPushedSha(1, null, pushed);
+    e.store.prs.setPushedSha(1, null, pushed);
     const base = baseCommit(e.origin, 'base.txt', 'b');
     work = work ?? mkdtempSync(join(tmpdir(), 'sync-work-'));
     const clone = join(work, 'ub');

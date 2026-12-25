@@ -27,7 +27,7 @@ describe('selectPullRequestSource', () => {
 });
 
 describe('SimulatedPullRequestSource', () => {
-  const source = (body = '') => new SimulatedPullRequestSource({ lastIssueBody: async () => body });
+  const source = (body = '') => new SimulatedPullRequestSource({ tasks: { lastIssueBody: async () => body } });
 
   it('watches a PR only in pr_ready and pr_checks', async () => {
     for (const state of ['pr_ready', 'pr_checks'])

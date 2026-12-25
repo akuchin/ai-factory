@@ -52,41 +52,47 @@ function setup(
   } = {},
 ) {
   const store = {
-    setRepoPoll: vi.fn((_repo: string, _err: string | null) =>
-      opts.setRepoPoll ? opts.setRepoPoll() : Promise.resolve(),
-    ),
-    syncLabelPresence: vi.fn(async () => {}),
-    ensureTask: vi.fn(),
-    markWorkflowStarted: vi.fn(),
-    setTargetBranch: vi.fn(async () => {}),
-    startedTaskExists: vi.fn(async () => opts.started ?? false),
-    saveTaskSettings: vi.fn(async () => {}),
-    setLabeledAt: vi.fn(),
-    tasksWithoutPr: vi.fn(async () => opts.noPr ?? []),
-    listFollowedPrs: vi.fn(async (repo: string) => (repo === 'o/a' ? (opts.followed ?? []) : [])),
-    setPrEnd: vi.fn(async () => {}),
-    setPrConflict: vi.fn(async (_taskId: number, _base: string | null) =>
-      opts.setPrConflict ? opts.setPrConflict() : undefined,
-    ),
-    lastIssueBody: vi.fn(async () => opts.issueBody ?? null),
-    getTaskExtra: vi.fn(async () => ({
-      pipeline: { ...defaultPipeline('simulated'), prChecksIgnore: opts.ignore ?? [] },
-    })),
-    getTask: vi.fn(async () => ({
-      id: 5,
-      prNumber: opts.followed?.[0] ? opts.followed[0].prNumber : 9,
-      prRound: 0,
-      round: 2,
-      kind: 'task',
-      repo: 'o/a',
-      issueNumber: 7,
-      issueKey: '7',
-      statusLabel: null,
-      githubWrite: null,
-      gitAuthor: null,
-    })),
-    setTaskState: vi.fn(async () => {}),
-    setStatusLabel: vi.fn(async () => {}),
+    repositories: {
+      setRepoPoll: vi.fn((_repo: string, _err: string | null) =>
+        opts.setRepoPoll ? opts.setRepoPoll() : Promise.resolve(),
+      ),
+    },
+    tasks: {
+      syncLabelPresence: vi.fn(async () => {}),
+      ensureTask: vi.fn(),
+      markWorkflowStarted: vi.fn(),
+      setTargetBranch: vi.fn(async () => {}),
+      startedTaskExists: vi.fn(async () => opts.started ?? false),
+      saveTaskSettings: vi.fn(async () => {}),
+      setLabeledAt: vi.fn(),
+      tasksWithoutPr: vi.fn(async () => opts.noPr ?? []),
+      lastIssueBody: vi.fn(async () => opts.issueBody ?? null),
+      getTaskExtra: vi.fn(async () => ({
+        pipeline: { ...defaultPipeline('simulated'), prChecksIgnore: opts.ignore ?? [] },
+      })),
+      getTask: vi.fn(async () => ({
+        id: 5,
+        prNumber: opts.followed?.[0] ? opts.followed[0].prNumber : 9,
+        prRound: 0,
+        round: 2,
+        kind: 'task',
+        repo: 'o/a',
+        issueNumber: 7,
+        issueKey: '7',
+        statusLabel: null,
+        githubWrite: null,
+        gitAuthor: null,
+      })),
+      setTaskState: vi.fn(async () => {}),
+      setStatusLabel: vi.fn(async () => {}),
+    },
+    prs: {
+      listFollowedPrs: vi.fn(async (repo: string) => (repo === 'o/a' ? (opts.followed ?? []) : [])),
+      setPrEnd: vi.fn(async () => {}),
+      setPrConflict: vi.fn(async (_taskId: number, _base: string | null) =>
+        opts.setPrConflict ? opts.setPrConflict() : undefined,
+      ),
+    },
   };
   const github = {
     write: true,
@@ -222,7 +228,7 @@ const jiraIssue = (key: string, trusted = true) => ({
 
 describe('Poller with Jira', () => {
   const ensure = (store: ReturnType<typeof setup>['store'], started = false) =>
-    store.ensureTask.mockResolvedValue({
+    store.tasks.ensureTask.mockResolvedValue({
       id: 5,
       createdAt: new Date(),
       labeledAt: new Date(),
@@ -237,7 +243,7 @@ describe('Poller with Jira', () => {
     ensure(store);
     await poller.pollAll();
     expect(start.mock.calls[0]?.[1]).toMatchObject({ workflowId: 'task:jira:PROJ-1' });
-    expect(store.syncLabelPresence).toHaveBeenCalledWith('o/a', 'jira', ['PROJ-1']);
+    expect(store.tasks.syncLabelPresence).toHaveBeenCalledWith('o/a', 'jira', ['PROJ-1']);
     expect(github.linkTask).toHaveBeenCalledTimes(1);
     expect(github.linkTask.mock.calls[0]).toMatchObject([
       expect.anything(),
@@ -278,12 +284,10 @@ describe('Poller with Jira', () => {
 describe('Poller', () => {
   it('T1: continues when setRepoPoll fails', async () => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const { poller, github, store } = setup({
-      setRepoPoll: () => Promise.reject(new Error('db down')),
-    });
+    const { poller, github, store } = setup({ setRepoPoll: () => Promise.reject(new Error('db down')) });
     await expect(poller.pollAll()).resolves.toBeUndefined();
     expect(github.triggeredIssues).toHaveBeenCalledTimes(2);
-    expect(store.listFollowedPrs).toHaveBeenCalledTimes(2);
+    expect(store.prs.listFollowedPrs).toHaveBeenCalledTimes(2);
     expect(logged(spy, 'db down')).toBe(true);
   });
 
@@ -307,7 +311,7 @@ describe('Poller', () => {
       await gate;
       return r.repo === 'o/a' ? [{ ...ref(5), trusted: true, branchValues: [] }] : [];
     });
-    store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
+    store.tasks.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
     const polls = [poller.pollAll(), poller.pollAll()];
     release();
     await Promise.all(polls);
@@ -330,28 +334,28 @@ describe('Poller', () => {
     github.triggeredIssues.mockImplementation(async (r) =>
       r.repo === 'o/a' ? [{ ...ref(5), trusted: true, branchValues: [] }] : [],
     );
-    store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
+    store.tasks.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
     start.mockRejectedValue(error);
     await poller.pollAll();
-    expect(store.markWorkflowStarted.mock.calls).toEqual(marked);
-    expect(store.setRepoPoll).toHaveBeenCalledWith('o/a', pollError);
+    expect(store.tasks.markWorkflowStarted.mock.calls).toEqual(marked);
+    expect(store.repositories.setRepoPoll).toHaveBeenCalledWith('o/a', pollError);
   });
 
   it('gives the new task the branch prefix of the repository', async () => {
     const { poller, github, store } = setup({ branchPrefix: 'factory/ng' });
     github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true, branchValues: [] }] as never);
-    store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
+    store.tasks.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
     await poller.pollAll();
-    expect(store.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task', 'factory/ng');
+    expect(store.tasks.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task', 'factory/ng');
   });
 
   it('starts a task for an issue with the label of the repository', async () => {
     const { poller, github, store, start } = setup();
     github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true, branchValues: [] }]);
-    store.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
+    store.tasks.ensureTask.mockResolvedValue({ id: 1, kind: 'task', labeledAt: new Date(), workflowStarted: false });
     await poller.pollAll();
     for (const c of github.triggeredIssues.mock.calls) expect(c[0]).toMatchObject({ label: 'factory' });
-    expect(store.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task', 'factory');
+    expect(store.tasks.ensureTask).toHaveBeenCalledWith('o/a', ref(5), 'task:o/a#5', 'task', 'factory');
     expect(start).toHaveBeenCalledWith(taskWorkflow, expect.objectContaining({ workflowId: 'task:o/a#5' }));
   });
 
@@ -365,16 +369,16 @@ describe('Poller', () => {
     const { poller, github, store } = setup();
     github.triggeredIssues.mockResolvedValue([{ ...ref(5), trusted: true, branchValues: [] }]);
     github.triggeredAt.mockResolvedValue(found);
-    store.ensureTask.mockResolvedValue({ id: 1, kind: 'epic', createdAt, workflowStarted: true });
+    store.tasks.ensureTask.mockResolvedValue({ id: 1, kind: 'epic', createdAt, workflowStarted: true });
     await poller.pollAll();
-    expect(store.setLabeledAt).toHaveBeenCalledWith(1, saved);
+    expect(store.tasks.setLabeledAt).toHaveBeenCalledWith(1, saved);
   });
 
   it('R3: saves github.write and the author from the current configuration before the workflow start', async () => {
     const { poller, store, github, holder, start } = setup();
     const order: string[] = [];
-    store.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
-    store.saveTaskSettings.mockImplementation(async () => void order.push('save'));
+    store.tasks.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
+    store.tasks.saveTaskSettings.mockImplementation(async () => void order.push('save'));
     start.mockImplementation(async () => void order.push('start'));
     github.triggeredIssues.mockImplementation(
       async () => [{ ...ref(7), author: 'owner', trusted: true, branchValues: [] }] as never,
@@ -387,7 +391,7 @@ describe('Poller', () => {
       repositories: [{ repo: 'o/a', label: 'factory', commitMessage: {} }],
     } as unknown as Config);
     await poller.pollAll();
-    expect(store.saveTaskSettings).toHaveBeenCalledWith(5, {
+    expect(store.tasks.saveTaskSettings).toHaveBeenCalledWith(5, {
       githubWrite: false,
       gitAuthor: author,
       commitMessage: null,
@@ -402,7 +406,7 @@ describe('Poller', () => {
     ] as never);
     await poller.pollAll();
     await poller.pollAll();
-    expect(store.ensureTask).not.toHaveBeenCalled();
+    expect(store.tasks.ensureTask).not.toHaveBeenCalled();
     expect(github.comment.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
       expect.objectContaining({ repo: 'o/a' }),
       expect.objectContaining({ repo: 'o/b' }),
@@ -426,7 +430,7 @@ describe('Poller', () => {
     ] as never);
     await poller.pollAll();
     await poller.pollAll();
-    expect(store.ensureTask).not.toHaveBeenCalled();
+    expect(store.tasks.ensureTask).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
     expect(github.comment).toHaveBeenCalledTimes(1);
     expect(github.comment).toHaveBeenCalledWith(
@@ -438,10 +442,10 @@ describe('Poller', () => {
     github.triggeredIssues.mockResolvedValue([
       { ...githubIssueRef(9, 'TECH Fix the login', 'u'), author: 'owner', trusted: true, branchValues: [] },
     ] as never);
-    store.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
+    store.tasks.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
     await poller.pollAll();
     expect(start).toHaveBeenCalledTimes(1);
-    expect(store.saveTaskSettings).toHaveBeenCalledWith(
+    expect(store.tasks.saveTaskSettings).toHaveBeenCalledWith(
       5,
       expect.objectContaining({ commitMessage: { pattern, prefix: 'TECH' } }),
     );
@@ -463,7 +467,7 @@ describe('Poller', () => {
           { ...ref(8), author: 'p', trusted: true, branchValues: [], ...issue },
         ]);
         await poller.pollAll();
-        expect(store.ensureTask).not.toHaveBeenCalled();
+        expect(store.tasks.ensureTask).not.toHaveBeenCalled();
         return github.comment.mock.calls.map((c) => String((c as unknown[])[2]).startsWith(marker));
       };
       expect(await comments([], true)).toEqual([true]);
@@ -476,7 +480,7 @@ describe('Poller', () => {
     const issueWith = (number: number, branchValues: string[]) =>
       ({ ...githubIssueRef(number, 't', 'u'), author: 'owner', trusted: true, branchValues }) as never;
     const started = (store: ReturnType<typeof setup>['store']) =>
-      store.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
+      store.tasks.ensureTask.mockResolvedValue({ id: 5, kind: 'task', workflowStarted: false, labeledAt: new Date() });
     const onlyA = (github: ReturnType<typeof setup>['github'], issues: unknown[]) =>
       github.triggeredIssues.mockImplementation(async (r) => (r.repo === 'o/a' ? issues : []) as never);
 
@@ -485,8 +489,8 @@ describe('Poller', () => {
       started(store);
       onlyA(github, [issueWith(1, ['de-master'])]);
       await poller.pollAll();
-      expect(store.setTargetBranch).toHaveBeenCalledWith(5, 'de-master');
-      const order = [store.setTargetBranch, start].map((m) => m.mock.invocationCallOrder[0]);
+      expect(store.tasks.setTargetBranch).toHaveBeenCalledWith(5, 'de-master');
+      const order = [store.tasks.setTargetBranch, start].map((m) => m.mock.invocationCallOrder[0]);
       expect(order[0]).toBeLessThan(order[1] ?? 0);
     });
 
@@ -495,7 +499,7 @@ describe('Poller', () => {
       started(store);
       onlyA(github, [issueWith(1, []), issueWith(2, ['master'])]);
       await poller.pollAll();
-      expect(store.setTargetBranch.mock.calls.map((c) => (c as unknown[])[1])).toEqual([null, null]);
+      expect(store.tasks.setTargetBranch.mock.calls.map((c) => (c as unknown[])[1])).toEqual([null, null]);
       expect(github.comment).not.toHaveBeenCalled();
     });
 
@@ -509,7 +513,7 @@ describe('Poller', () => {
       onlyA(github, [issueWith(1, values)]);
       await poller.pollAll();
       await poller.pollAll();
-      expect(store.ensureTask).not.toHaveBeenCalled();
+      expect(store.tasks.ensureTask).not.toHaveBeenCalled();
       expect(github.comment).toHaveBeenCalledTimes(1);
       const body = (github.comment.mock.calls[0] as unknown[])[2] as string;
       expect(body).toContain(ISSUE_BRANCH_REFUSAL);
@@ -524,7 +528,7 @@ describe('Poller', () => {
       expect(start).not.toHaveBeenCalled();
       onlyA(github, [issueWith(1, ['de-master'])]);
       await poller.pollAll();
-      expect(store.setTargetBranch).toHaveBeenCalledWith(5, 'de-master');
+      expect(store.tasks.setTargetBranch).toHaveBeenCalledWith(5, 'de-master');
       expect(start).toHaveBeenCalledTimes(1);
     });
 
@@ -533,7 +537,7 @@ describe('Poller', () => {
       started(store);
       onlyA(github, [issueWith(1, ['dev'])]);
       await poller.pollAll();
-      expect(store.setTargetBranch).not.toHaveBeenCalled();
+      expect(store.tasks.setTargetBranch).not.toHaveBeenCalled();
       expect(github.comment).not.toHaveBeenCalled();
     });
   });
@@ -541,7 +545,7 @@ describe('Poller', () => {
   it('saves the result of the poll of each repository', async () => {
     const { poller, store } = setup();
     await poller.pollAll();
-    expect(store.setRepoPoll.mock.calls).toEqual([
+    expect(store.repositories.setRepoPoll.mock.calls).toEqual([
       ['o/a', null],
       ['o/b', null],
     ]);
@@ -669,7 +673,7 @@ describe('Poller', () => {
         end: { open: false, mergedAt, closedAt: mergedAt },
       });
       await poller.pollAll();
-      expect(store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt, closedAt: mergedAt });
+      expect(store.prs.setPrEnd).toHaveBeenCalledWith(5, { mergedAt, closedAt: mergedAt });
       expect(signals).toEqual([{ workflowId: 'task:o/a#5', signal: prEventSignal.name, event: { kind: 'merged' } }]);
     });
 
@@ -707,7 +711,7 @@ describe('Poller', () => {
 
       const reopened = setup({ followed: [followed({ state: 'pr_closed' })] });
       await reopened.poller.pollAll();
-      expect(reopened.store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt: null, closedAt: null });
+      expect(reopened.store.prs.setPrEnd).toHaveBeenCalledWith(5, { mergedAt: null, closedAt: null });
       expect(reopened.signals.map((s) => s.event)).toEqual([{ kind: 'reopened' }]);
     });
 
@@ -777,7 +781,7 @@ describe('Poller', () => {
       spy.mockClear();
       await poller.pollAll();
       expect(spy).not.toHaveBeenCalled();
-      expect(store.setTaskState).not.toHaveBeenCalled();
+      expect(store.tasks.setTaskState).not.toHaveBeenCalled();
     });
 
     const endedAt = new Date('2026-11-18T14:47:17Z');
@@ -793,8 +797,8 @@ describe('Poller', () => {
         signal: noWorkflow,
       });
       await poller.pollAll();
-      expect(store.setTaskState).toHaveBeenCalledWith(5, expect.objectContaining({ state, final, round: 2 }));
-      expect(store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt: end.mergedAt, closedAt: end.closedAt });
+      expect(store.tasks.setTaskState).toHaveBeenCalledWith(5, expect.objectContaining({ state, final, round: 2 }));
+      expect(store.prs.setPrEnd).toHaveBeenCalledWith(5, { mergedAt: end.mergedAt, closedAt: end.closedAt });
       expect(github.setStatus).toHaveBeenCalledWith(
         expect.objectContaining({ repo: 'o/a' }),
         '7',
@@ -813,12 +817,12 @@ describe('Poller', () => {
         },
       });
       await poller.pollAll();
-      expect(store.setPrEnd).not.toHaveBeenCalled();
-      expect(store.setTaskState).not.toHaveBeenCalled();
+      expect(store.prs.setPrEnd).not.toHaveBeenCalled();
+      expect(store.tasks.setTaskState).not.toHaveBeenCalled();
       down = false;
       await poller.pollAll();
       expect(signals.map((s) => s.event)).toEqual([{ kind: 'merged' }]);
-      expect(store.setPrEnd).toHaveBeenCalledWith(5, { mergedAt: endedAt, closedAt: endedAt });
+      expect(store.prs.setPrEnd).toHaveBeenCalledWith(5, { mergedAt: endedAt, closedAt: endedAt });
     });
   });
 
@@ -835,7 +839,7 @@ describe('Poller', () => {
       const pr = followed();
       const t = setup({ followed: [pr], end: dirty });
       await t.poller.pollAll();
-      expect(t.store.setPrConflict).toHaveBeenCalledWith(5, 'main');
+      expect(t.store.prs.setPrConflict).toHaveBeenCalledWith(5, 'main');
       expect(t.signals).toEqual([conflict]);
       pr.prConflictBase = 'main';
       await t.poller.pollAll();
@@ -845,7 +849,7 @@ describe('Poller', () => {
     it('R11: a new poller sends the signal again for a saved mark', async () => {
       const t = setup({ followed: [followed({ prConflictBase: 'main' })], end: dirty });
       await t.poller.pollAll();
-      expect(t.store.setPrConflict).not.toHaveBeenCalled();
+      expect(t.store.prs.setPrConflict).not.toHaveBeenCalled();
       expect(t.signals).toEqual([conflict]);
     });
 
@@ -890,7 +894,7 @@ describe('Poller', () => {
     it('removes the mark when the PR is clean', async () => {
       const { poller, store } = setup({ followed: [followed({ prConflictBase: 'main' })] });
       await poller.pollAll();
-      expect(store.setPrConflict).toHaveBeenCalledWith(5, null);
+      expect(store.prs.setPrConflict).toHaveBeenCalledWith(5, null);
     });
 
     it('keeps the mark while GitHub calculates', async () => {
@@ -899,26 +903,26 @@ describe('Poller', () => {
         end: { mergeable: null, mergeableState: 'unknown' },
       });
       await poller.pollAll();
-      expect(store.setPrConflict).not.toHaveBeenCalled();
+      expect(store.prs.setPrConflict).not.toHaveBeenCalled();
     });
 
     it('does not write when the mark does not change', async () => {
       const marked = setup({ followed: [followed({ prConflictBase: 'main' })], end: dirty });
       await marked.poller.pollAll();
-      expect(marked.store.setPrConflict).not.toHaveBeenCalled();
+      expect(marked.store.prs.setPrConflict).not.toHaveBeenCalled();
       const clean = setup({ followed: [followed()] });
       await clean.poller.pollAll();
-      expect(clean.store.setPrConflict).not.toHaveBeenCalled();
+      expect(clean.store.prs.setPrConflict).not.toHaveBeenCalled();
     });
 
     it('does not mark a PR in pr_closed or a merged PR, and a merge still goes to the workflow', async () => {
       const closed = setup({ followed: [followed({ state: 'pr_closed' })], end: dirty });
       await closed.poller.pollAll();
-      expect(closed.store.setPrConflict).not.toHaveBeenCalled();
+      expect(closed.store.prs.setPrConflict).not.toHaveBeenCalled();
       const mergedAt = new Date();
       const merged = setup({ followed: [followed()], end: { ...dirty, open: false, mergedAt, closedAt: mergedAt } });
       await merged.poller.pollAll();
-      expect(merged.store.setPrConflict).not.toHaveBeenCalled();
+      expect(merged.store.prs.setPrConflict).not.toHaveBeenCalled();
       expect(merged.signals.map((s) => s.event)).toEqual([{ kind: 'merged' }]);
     });
 
@@ -943,7 +947,7 @@ describe('Poller', () => {
     ])('a simulated PR: %s', async (_name, pr, issueBody, marks) => {
       const { poller, store, github } = setup({ followed: [followed({ prNumber: null, ...pr })], issueBody });
       await poller.pollAll();
-      expect(store.setPrConflict.mock.calls).toEqual(marks);
+      expect(store.prs.setPrConflict.mock.calls).toEqual(marks);
       expect(github.pullRequestEnd).not.toHaveBeenCalled();
     });
 

@@ -44,24 +44,8 @@ export type { Deps } from './deps';
 export type { SpecMode, StepInput, StepResult } from './step-types';
 export { decideAbort } from './run-control';
 
-type LegacyGithubDeps = Omit<Deps, 'tracker' | 'codeHost'> &
-  Partial<Pick<Deps, 'tracker' | 'codeHost'>> & {
-    github?: Deps['tracker'] & Deps['codeHost'];
-  };
-
-function withTrackerAndCodeHost(input: LegacyGithubDeps): Deps {
-  const { github, ...descriptors } = Object.getOwnPropertyDescriptors(input);
-  // why: a spread reads the "config" getter once. The worker then keeps the config of its start,
-  // and a repository that a reload of factory.yaml adds stays unknown to the activities.
-  return Object.defineProperties({} as Deps, {
-    ...descriptors,
-    tracker: { value: input.tracker ?? input.github, enumerable: true },
-    codeHost: { value: input.codeHost ?? input.github, enumerable: true },
-  });
-}
-
-export function createActivities(input: Deps | LegacyGithubDeps) {
-  const deps = withTrackerAndCodeHost(input);
+// why: "deps.config" is a getter. A spread of "deps" reads it one time and keeps the config of the worker start.
+export function createActivities(deps: Deps) {
   return {
     recordState: (input: Parameters<typeof recordState>[1]) => recordState(deps, input),
     loadPipeline: (input: { taskId: number }) => loadPipeline(deps, input),
@@ -90,7 +74,7 @@ export function createActivities(input: Deps | LegacyGithubDeps) {
     mergeStoryBranch: (input: Parameters<typeof mergeStoryBranch>[1]) =>
       withHeartbeat(() => mergeStoryBranch(deps, input)),
     cleanupEpic: (input: Parameters<typeof cleanupEpic>[1]) => cleanupEpic(deps, input),
-    makeEpic: (input: { taskId: number }) => deps.store.makeEpic(input.taskId),
+    makeEpic: (input: { taskId: number }) => deps.store.stories.makeEpic(input.taskId),
     openEpicPr: (input: Parameters<typeof openEpicPr>[1]) => withHeartbeat(() => openEpicPr(deps, input)),
     createFixStory: (input: Parameters<typeof createFixStory>[1]) => createFixStory(deps, input),
     createSyncStory: (input: Parameters<typeof createSyncStory>[1]) => createSyncStory(deps, input),

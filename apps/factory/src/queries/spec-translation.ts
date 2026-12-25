@@ -21,7 +21,7 @@ export function createSpecTranslationQueries({ store, holder, translators }: Spe
       return await translateVersion({ store, translator }, task.id, version, lang);
     } catch (err) {
       log('http', `Translation of task ${task.id} spec v${version} (${lang}) failed: ${errorMessage(err)}`);
-      return store.getTranslations(lang, hashes);
+      return store.spec.getTranslations(lang, hashes);
     }
   };
 

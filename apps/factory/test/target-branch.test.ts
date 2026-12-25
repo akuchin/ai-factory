@@ -111,8 +111,9 @@ describe('the story texts of an epic with a target branch', () => {
     const deps = {
       config: { repositories: [{ repo: 'o/a', with: [] }] },
       store: {
-        getTask: async () => taskRow({ id: 1, repo: 'o/a', kind: 'epic', targetBranch: 'de-master' }),
-        upsertStories,
+        tasks: { getTask: async () => taskRow({ id: 1, repo: 'o/a', kind: 'epic', targetBranch: 'de-master' }) },
+        stories: { upsertStories },
+        prs: {},
       },
       mirror: {
         fetch: async () => ({ defaultBranch: 'master', baseSha: 'd' }),
@@ -132,8 +133,11 @@ describe('the story texts of an epic with a target branch', () => {
 
   it('R5: the fix story names the target branch', async () => {
     const { deps, upsertStories } = setup(true);
-    (deps as { store: Record<string, unknown> }).store.prReviewInput = async () => ({ reviews: [], comments: [] });
-    (deps as { store: Record<string, unknown> }).store.prRoundCiFailures = async () => null;
+    (deps as { store: { prs: Record<string, unknown> } }).store.prs.prReviewInput = async () => ({
+      reviews: [],
+      comments: [],
+    });
+    (deps as { store: { prs: Record<string, unknown> } }).store.prs.prRoundCiFailures = async () => null;
     await createFixStory(deps, { taskId: 1, prRound: 1, conflict: 'a conflict' });
     const story = upsertStories.mock.calls[0]?.[1][0] as { body: string };
     expect(story.body).toContain('First merge the target branch: Merge origin/de-master');
@@ -141,12 +145,12 @@ describe('the story texts of an epic with a target branch', () => {
 
   const reviewRound = (ciFailures: string | null) => {
     const { deps, upsertStories } = setup(true);
-    const store = (deps as { store: Record<string, unknown> }).store;
-    store.prReviewInput = async () => ({
+    const store = (deps as { store: { prs: Record<string, unknown> } }).store;
+    store.prs.prReviewInput = async () => ({
       reviews: [{ id: 1, author: 'ann', body: 'ci/cd failed', url: null, submittedAt: null }],
       comments: [],
     });
-    store.prRoundCiFailures = async () => ciFailures;
+    store.prs.prRoundCiFailures = async () => ciFailures;
     return { deps, upsertStories };
   };
 

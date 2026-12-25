@@ -16,7 +16,7 @@ export const repositoryRows = (config: Config) =>
 
 export async function onRepositoriesReplaced(
   deps: {
-    store: Pick<Store, 'syncRepositories'>;
+    store: { repositories: Pick<Store['repositories'], 'syncRepositories'> };
     checker: { checkRepos(repos: string[]): Promise<void> };
     tokens: Pick<GitHubTokens, 'missingEnv'>;
   },
@@ -28,7 +28,7 @@ export async function onRepositoriesReplaced(
   const added = [...after.keys()].filter((n) => !before.has(n));
   const removed = [...before.keys()].filter((n) => !after.has(n));
   const changed = [...after.keys()].filter((n) => before.has(n) && !isDeepStrictEqual(before.get(n), after.get(n)));
-  await deps.store.syncRepositories(repositoryRows(next));
+  await deps.store.repositories.syncRepositories(repositoryRows(next));
   if (added.length) log('config', `Added repositories: ${added.join(', ')}`);
   if (removed.length) log('config', `Removed repositories: ${removed.join(', ')}`);
   for (const r of next.repositories.filter((x) => added.includes(x.repo))) {
@@ -60,13 +60,15 @@ export function startListeners(o: {
       prev.repositories.map((r) => [r.repo, r.runsOn]),
     );
     if (!runnersChanged && !reposChanged) return;
-    void store.notifyLabelsChanged().catch((err) => log('main', `Cannot send the label change: ${errorMessage(err)}`));
+    void store.changes
+      .labelsChanged()
+      .catch((err) => log('main', `Cannot send the label change: ${errorMessage(err)}`));
   });
   const removeRedactorListener = holder.onReplace((next) =>
     redactor.add(next.secretEnvNames.map((n) => process.env[n]).filter((v): v is string => typeof v === 'string')),
   );
   const runnerTimer = setInterval(
-    () => void store.touchRunners(runners.map((r) => r.name)).catch(() => undefined),
+    () => void store.runners.touchRunners(runners.map((r) => r.name)).catch(() => undefined),
     RUNNER_TOUCH_MS,
   );
   return () => {

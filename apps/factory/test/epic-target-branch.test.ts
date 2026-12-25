@@ -35,13 +35,13 @@ async function setup(o: { targetBranch?: string; withBranch?: string } = {}) {
   });
   env = e;
   Object.assign(e.task, { kind: 'epic', targetBranch: o.targetBranch ?? null });
-  Object.assign(e.store, {
-    getSpecVersion: async () => ({ content: '# Plan', plan: PLAN }),
+  Object.assign(e.store.spec, { getSpecVersion: async () => ({ content: '# Plan', plan: PLAN }) });
+  Object.assign(e.store.stories, {
     setBaseBranch: async () => undefined,
     upsertStories: async () => [],
     listStories: async () => [],
-    setTaskRepoBranch: async () => undefined,
   });
+  Object.assign(e.store.prs, { setTaskRepoBranch: async () => undefined });
   return {
     e,
     main: e.origin,

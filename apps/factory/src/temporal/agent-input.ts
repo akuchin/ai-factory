@@ -9,14 +9,7 @@ import {
   shortSha,
   writesSpec,
 } from '@ai-factory/shared';
-import {
-  type Agent,
-  type AgentInput,
-  agentTraits,
-  type ShallowInfo,
-  type RepositoryInput,
-  type WithCheckoutInput,
-} from '../agent/types';
+import type { Agent, AgentInput, ShallowInfo, RepositoryInput, WithCheckoutInput } from '../agent/types';
 import type { RepoConfig, WithRepoConfig } from '../config';
 import { compilePattern } from '../domain/commit-message';
 import { branchOf } from '../domain/branches';
@@ -107,13 +100,13 @@ export async function prepareRepository(
   const { mirror, store } = deps;
   const { scope, bases } = o;
   const branch = o.branch ?? branchOf(task);
-  const extra = await store.getTaskExtra(task.id);
+  const extra = await store.tasks.getTaskExtra(task.id);
   const selected = scope === 'selected' ? extra.withRepos : null;
   const pipeline = extra.pipeline === null ? null : resolvePipeline(extra.pipeline);
   const describes = scope === 'all' && pipeline?.withSelection === 'spec';
   const shallow = pipeline?.history === 'shallow';
   const specBaseSha =
-    shallow && scope === 'all' ? ((await store.listSpecVersions(task.id)).at(-1)?.baseSha ?? null) : null;
+    shallow && scope === 'all' ? ((await store.spec.listSpecVersions(task.id)).at(-1)?.baseSha ?? null) : null;
   const bundleFor = async (m: MirrorRepo) => {
     const base = bases?.[m.repo] ?? (await baseOf(mirror, m, task));
     const { baseBranch: defaultBranch, baseSha } = base;
@@ -195,7 +188,7 @@ export function loadSecrets(
   agent: Agent,
   emit: Emit,
 ) {
-  const secrets = agentTraits(agent).usesWorkspaceInputs ? resolveStepSecrets(config, repo, step) : NO_SECRETS;
+  const secrets = agent.usesWorkspaceInputs ? resolveStepSecrets(config, repo, step) : NO_SECRETS;
   for (const f of secrets.files) redactor.add(secretValues(dec.decode(f.content)));
   for (const v of Object.values(secrets.env)) redactor.add(secretValues(v));
   if (secrets.files.length || Object.keys(secrets.env).length) {
@@ -205,7 +198,7 @@ export function loadSecrets(
 }
 
 export function loadMcp({ config, redactor }: Deps, repo: RepoConfig, step: PipelineStep, agent: Agent, emit: Emit) {
-  const mcp = agentTraits(agent).usesWorkspaceInputs ? resolveStepMcp(config, repo, step) : NO_MCP;
+  const mcp = agent.usesWorkspaceInputs ? resolveStepMcp(config, repo, step) : NO_MCP;
   for (const v of Object.values(mcp.env)) redactor.add(secretValues(v));
   if (mcp.servers.length) emit('factory', { type: 'log', level: 'info', text: describeMcp(mcp) });
   for (const name of mcp.skipped) {
@@ -226,8 +219,8 @@ export async function sendComments(
   const { taskId, runId, step } = base;
   if (!writesSpec(step.role) || !['revise', 'replan'].includes(specModeOf(input) ?? '')) return [];
   await retryCommentTranslations(store, translators?.forRepo(repo.repo) ?? null, taskId, emit);
-  const comments = await store.openComments(taskId);
-  await store.markCommentsSent(
+  const comments = await store.comments.openComments(taskId);
+  await store.comments.markCommentsSent(
     comments.map((c) => c.id),
     runId,
   );
@@ -244,21 +237,21 @@ export async function collectInputs(
   const { input, base } = run;
   const { taskId, step } = base;
   const rules = ROLE_INPUTS[step.role];
-  const checkpoint = await store.latestCheckpoint(taskId);
-  const lastSpec = (await store.listSpecVersions(taskId)).at(-1) ?? null;
+  const checkpoint = await store.runs.latestCheckpoint(taskId);
+  const lastSpec = (await store.spec.listSpecVersions(taskId)).at(-1) ?? null;
   const spec = rules.spec(input) ? lastSpec : null;
-  const problem = rules.problem(input) ? ((await store.latestProblem(taskId))?.content ?? null) : null;
+  const problem = rules.problem(input) ? ((await store.spec.latestProblem(taskId))?.content ?? null) : null;
   const specBase =
     rules.specBase(input) && spec && lastSpec?.baseSha && baseSha && lastSpec.baseSha !== baseSha
       ? { old: lastSpec.baseSha, current: baseSha }
       : null;
-  const stored = (await store.getTaskExtra(taskId)).pipeline;
+  const stored = (await store.tasks.getTaskExtra(taskId)).pipeline;
   const check = rules.check(input) ? storedCheck(stored, (isCodeInput(input) ? input.check : null) ?? null) : null;
   const prepare = rules.prepare(input) ? (stored?.prepare ?? null) : null;
   const prRound = input.prRound ?? 0;
-  const prReview = rules.prReview(input) && prRound ? await store.prReviewInput(taskId, prRound) : null;
-  const prTests = rules.prTests(input) && prRound ? prTestCases(await store.prReviewInput(taskId, prRound)) : [];
-  const ciFailures = rules.ciFailures(input) && prReview ? await store.prRoundCiFailures(taskId, prRound) : null;
+  const prReview = rules.prReview(input) && prRound ? await store.prs.prReviewInput(taskId, prRound) : null;
+  const prTests = rules.prTests(input) && prRound ? prTestCases(await store.prs.prReviewInput(taskId, prRound)) : [];
+  const ciFailures = rules.ciFailures(input) && prReview ? await store.prs.prRoundCiFailures(taskId, prRound) : null;
   const epic = rules.epic(input) ? await epicContext(deps, run.task) : null;
   const withSelection = stored ? resolvePipeline(stored).withSelection : 'all';
   return {
@@ -332,7 +325,7 @@ export function buildAgentInput(
     specBase: c.specBase,
     instruction: instructionOf(run.input),
     check: c.check ? { script: c.check.script } : null,
-    prepare: agentTraits(run.agent).usesWorkspaceInputs ? c.prepare : null,
+    prepare: run.agent.usesWorkspaceInputs ? c.prepare : null,
     prReview: c.prReview,
     ciFailures: c.ciFailures,
     prTests: c.prTests,

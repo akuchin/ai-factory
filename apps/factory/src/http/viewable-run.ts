@@ -6,7 +6,10 @@ import { requestUser } from './auth';
 import { parseUuid } from './params';
 
 export async function viewableRun(
-  { store, holder }: { store: Pick<Store, 'getRun' | 'getTask'>; holder: ConfigHolder },
+  {
+    store,
+    holder,
+  }: { store: { runs: Pick<Store['runs'], 'getRun'>; tasks: Pick<Store['tasks'], 'getTask'> }; holder: ConfigHolder },
   id: string | undefined,
   req: FastifyRequest,
   reply: FastifyReply,
@@ -16,8 +19,8 @@ export async function viewableRun(
     void reply.code(400).send({ error: 'The run ID must be a UUID.' });
     return null;
   }
-  const run = await store.getRun(runId);
-  const task = run && (await store.getTask(run.taskId));
+  const run = await store.runs.getRun(runId);
+  const task = run && (await store.tasks.getTask(run.taskId));
   if (!run || !task || !can(requestUser(req), 'view', task.repo, holder.current())) {
     void reply.code(404).send({ error: 'Run not found.' });
     return null;

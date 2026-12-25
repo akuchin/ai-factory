@@ -11,12 +11,14 @@ function make(failFirst = false) {
   const calls: number[] = [];
   let first = failFirst;
   const store = {
-    setRunnerBusy: async (_n: string, v: number) => {
-      calls.push(v);
-      if (first) {
-        first = false;
-        throw new Error('db down');
-      }
+    runners: {
+      setRunnerBusy: async (_n: string, v: number) => {
+        calls.push(v);
+        if (first) {
+          first = false;
+          throw new Error('db down');
+        }
+      },
     },
   } as unknown as Store;
   return { pool: new RunnerPool([runner], store), calls };
@@ -33,7 +35,9 @@ describe('RunnerPool.lockTools', () => {
         return [];
       },
     } as unknown as Runner;
-    const store = { setRunnerBusy: async (_n: string, v: number) => void calls.push(`busy ${v}`) } as unknown as Store;
+    const store = {
+      runners: { setRunnerBusy: async (_n: string, v: number) => void calls.push(`busy ${v}`) },
+    } as unknown as Store;
     const pool = new RunnerPool([locker], store);
     await pool.lockTools('img', { jq: '1' }, {});
     expect(calls).toEqual(['busy 1', 'lock img', 'busy 0']);
@@ -103,7 +107,7 @@ function fakeVm(initial: PowerState = 'stopped'): FakeVm {
 function makePowered(vm: FakeVm, slots = 2) {
   const r = { name: 'p1', slots, health: async () => ({ ok: true, detail: 'docker ok' }) } as unknown as Runner;
   const changes: PoolPowerState[] = [];
-  const store = { setRunnerBusy: async () => undefined } as unknown as Store;
+  const store = { runners: { setRunnerBusy: async () => undefined } } as unknown as Store;
   const pool = new RunnerPool([r], store, {
     power: new Map([
       [

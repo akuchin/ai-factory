@@ -82,20 +82,24 @@ async function setup(o: { tamper?: Tamper; withSecret?: boolean } = {}) {
   let check: EnvironmentCheckReport | null = null;
   const copy = <T>(value: T): T => structuredClone(value);
   const store = {
-    getOnboarding: async () => copy(row),
-    saveOnboarding: async (_repo: string, report: OnboardingReport, work?: OnboardingWork) => {
-      row = { report: copy(report), work: copy(work ?? row!.work) };
+    onboarding: {
+      getOnboarding: async () => copy(row),
+      saveOnboarding: async (_repo: string, report: OnboardingReport, work?: OnboardingWork) => {
+        row = { report: copy(report), work: copy(work ?? row!.work) };
+      },
     },
-    getEnvironmentCheck: async () => copy(check),
-    startEnvironmentCheck: async (_repo: string, report: EnvironmentCheckReport) => {
-      if (check?.state === 'running') return false;
-      check = copy(report);
-      return true;
+    environmentChecks: {
+      getEnvironmentCheck: async () => copy(check),
+      startEnvironmentCheck: async (_repo: string, report: EnvironmentCheckReport) => {
+        if (check?.state === 'running') return false;
+        check = copy(report);
+        return true;
+      },
+      finishEnvironmentCheck: async (_repo: string, report: EnvironmentCheckReport) => {
+        check = copy(report);
+      },
+      setBaselineCheck: async () => undefined,
     },
-    finishEnvironmentCheck: async (_repo: string, report: EnvironmentCheckReport) => {
-      check = copy(report);
-    },
-    setBaselineCheck: async () => undefined,
   };
   const redactor = new Redactor([]);
   redactor.add([SECRET]);
@@ -284,9 +288,9 @@ describe('onboarding run', () => {
     if (phase === 'commit') t.host.commitFiles = boom;
     if (phase === 'pr') t.host.upsertPullRequest = boom;
     if (phase === 'smoke') {
-      const finish = t.store.finishEnvironmentCheck;
+      const finish = t.store.environmentChecks.finishEnvironmentCheck;
       let broken = true;
-      t.store.finishEnvironmentCheck = async (repo, report) => {
+      t.store.environmentChecks.finishEnvironmentCheck = async (repo, report) => {
         if (!broken) return finish(repo, report);
         broken = false;
         return boom();

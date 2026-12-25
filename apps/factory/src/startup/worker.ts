@@ -3,7 +3,7 @@ import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
 import type { Config } from '../config';
 import type { ConfigHolder } from '../config-holder';
-import { createActivities } from '../temporal/activities';
+import { createActivities, type Deps } from '../temporal/activities';
 import { retry } from '../util';
 
 export async function connectTemporal(config: Config) {
@@ -12,11 +12,7 @@ export async function connectTemporal(config: Config) {
   return { connection, temporal };
 }
 
-export async function createWorker(
-  config: Config,
-  holder: ConfigHolder,
-  deps: Omit<Parameters<typeof createActivities>[0], 'config'>,
-) {
+export async function createWorker(config: Config, holder: ConfigHolder, deps: Omit<Deps, 'config'>) {
   Runtime.install({ shutdownSignals: ['SIGINT', 'SIGTERM'] });
   const nativeConnection = await NativeConnection.connect({ address: config.temporalAddress });
   return Worker.create({

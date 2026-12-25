@@ -249,7 +249,7 @@ describe('reconnect of runAgentStep', () => {
     await detach(first.run(t.activities.runAgentStep, input));
     first = null;
     const busy: number[] = [];
-    Object.assign(t.store, { setRunnerBusy: async (_name: string, n: number) => void busy.push(n) });
+    Object.assign(t.store.runners, { setRunnerBusy: async (_name: string, n: number) => void busy.push(n) });
     const other = await t.pool.acquire(ac(), () => {});
     const r = await new MockActivityEnvironment().run(t.activities.runAgentStep, input);
     expect(r.outcome).toBe('succeeded');
@@ -276,8 +276,7 @@ describe('cleanup at the start', () => {
     return {
       state,
       store: {
-        markAllDetached: async () => state.detached,
-        expireDetached: async () => state.expired,
+        runs: { markAllDetached: async () => state.detached, expireDetached: async () => state.expired },
       } as unknown as Store,
     };
   };

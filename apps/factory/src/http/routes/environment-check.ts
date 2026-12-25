@@ -26,7 +26,13 @@ export function register(
   app: FastifyInstance,
   deps: {
     holder: ConfigHolder;
-    store: Store;
+    store: {
+      onboarding: Pick<Store['onboarding'], 'getOnboarding'>;
+      environmentChecks: Pick<
+        Store['environmentChecks'],
+        'startEnvironmentCheck' | 'finishEnvironmentCheck' | 'getEnvironmentCheck'
+      >;
+    };
     temporal: Client;
     codeHost: CodeHost;
     bootstrap?: RepositoryBootstrap;
@@ -66,8 +72,8 @@ export function register(
       error: null,
     };
     const refused = await serial(name, async () => {
-      if ((await store.getOnboarding(name))?.report.state === 'running') return ONBOARDING;
-      return (await store.startEnvironmentCheck(name, report)) ? null : RUNNING;
+      if ((await store.onboarding.getOnboarding(name))?.report.state === 'running') return ONBOARDING;
+      return (await store.environmentChecks.startEnvironmentCheck(name, report)) ? null : RUNNING;
     });
     if (refused) return reply.code(409).send({ error: refused });
     try {
@@ -78,7 +84,7 @@ export function register(
       });
     } catch (err) {
       if (err instanceof WorkflowExecutionAlreadyStartedError) return reply.code(409).send({ error: RUNNING });
-      await store.finishEnvironmentCheck(name, {
+      await store.environmentChecks.finishEnvironmentCheck(name, {
         ...report,
         state: 'error',
         error: errorMessage(err),
@@ -97,6 +103,6 @@ export function register(
     if (!can(requestUser(req), 'view', name, config) || !findRepo(config, name)) {
       return reply.code(404).send({ error: 'Repository not found.' });
     }
-    return (await store.getEnvironmentCheck(name)) ?? null;
+    return (await store.environmentChecks.getEnvironmentCheck(name)) ?? null;
   });
 }

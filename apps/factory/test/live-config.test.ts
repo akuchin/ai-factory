@@ -8,7 +8,7 @@ const configWith = (...repos: string[]) =>
   ({ repositories: repos.map((repo) => ({ repo, label: 'factory' })), publicUrl: 'http://x' }) as unknown as Config;
 
 const task = { id: 1, kind: 'task', repo: 'o/new', issueKey: '3', tracker: 'github', githubWrite: null };
-const store = { getTask: async () => task, setStatusLabel: async () => {} } as never;
+const store = { tasks: { getTask: async () => task, setStatusLabel: async () => {} } } as never;
 
 describe('activities and a reload of factory.yaml', () => {
   it('loadPipeline sees a repository that a reload adds after the start of the worker', async () => {

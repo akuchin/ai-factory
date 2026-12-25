@@ -44,17 +44,21 @@ describe('bootstrap routes', () => {
   const running = { onboarding: null as string | null, check: null as string | null };
   const started: string[] = [];
   const store = {
-    getOnboarding: async () => (running.onboarding ? { report: { state: running.onboarding } } : null),
-    startOnboarding: async () => {
-      if (running.onboarding === 'running') return false;
-      running.onboarding = 'running';
-      return true;
+    onboarding: {
+      getOnboarding: async () => (running.onboarding ? { report: { state: running.onboarding } } : null),
+      startOnboarding: async () => {
+        if (running.onboarding === 'running') return false;
+        running.onboarding = 'running';
+        return true;
+      },
+      saveOnboarding: async (_repo: string, report: { state: string }) => {
+        running.onboarding = report.state;
+      },
     },
-    saveOnboarding: async (_repo: string, report: { state: string }) => {
-      running.onboarding = report.state;
+    environmentChecks: {
+      getEnvironmentCheck: async () => (running.check ? { state: running.check } : null),
+      startEnvironmentCheck: async () => true,
     },
-    getEnvironmentCheck: async () => (running.check ? { state: running.check } : null),
-    startEnvironmentCheck: async () => true,
   };
   const temporal = {
     workflow: {

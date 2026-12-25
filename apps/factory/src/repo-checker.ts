@@ -9,7 +9,7 @@ import { errorMessage, log } from './util';
 
 interface RepoCheckerDeps {
   holder: ConfigHolder;
-  store: Pick<Store, 'setRepoChecks'>;
+  store: { repositories: Pick<Store['repositories'], 'setRepoChecks'> };
   tracker: Tracker;
   codeHost: CodeHost;
   agentNames: () => string[];
@@ -69,7 +69,7 @@ export class RepoChecker {
     for (const r of config.repositories) {
       if (only && !only.includes(r.repo)) continue;
       try {
-        await store.setRepoChecks(
+        await store.repositories.setRepoChecks(
           r.repo,
           await checkRepository({ tracker, codeHost, agentNames, diagnose }, config, r, (isPrivate) =>
             this.warnPublicAny(r.repo, r.authors, isPrivate),

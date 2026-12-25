@@ -79,8 +79,8 @@ export function forTask(deps: Deps, task: Task): Deps {
   return { ...deps, tracker, codeHost };
 }
 
-export async function requireTask(store: Store, taskId: number): Promise<Task> {
-  const task = await store.getTask(taskId);
+export async function requireTask(store: { tasks: Pick<Store['tasks'], 'getTask'> }, taskId: number): Promise<Task> {
+  const task = await store.tasks.getTask(taskId);
   if (!task) throw ApplicationFailure.nonRetryable(`Task ${taskId} does not exist.`);
   return task;
 }

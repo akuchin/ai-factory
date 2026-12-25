@@ -40,7 +40,7 @@ function config(over: Partial<Config>): Config {
 const build = (over: Partial<Config>, holder = new ConfigHolder(config(over))) =>
   buildHttpApp({
     holder,
-    store: asStore(fakeStore({ taskRepos: async () => [], listLiveTasks: async () => [] })),
+    store: asStore(fakeStore({ tasks: { taskRepos: async () => [], listLiveTasks: async () => [] } })),
     temporal: {} as unknown as Client,
     recheckRepositories: async () => undefined,
     settings: {} as SettingsService,
@@ -376,38 +376,41 @@ describe('auth', () => {
       nextId = 1;
       signals.length = 0;
       const store = fakeStore({
-        getTask: async () => taskRow({ id: 1, state: 'spec_review', workflowId: 'wf', repo: 'a/one' }),
-        latestSpec: async () => ({ version: 1, content: '## Goal\n\nx\n' }),
-        getSpecVersion: async () => specVersionRow({ version: 1, content: '## Goal\n\nx\n' }),
-        addComment: async (c) => {
-          const row = commentRow({
-            id: nextId++,
-            author: c.author,
-            identity: c.authorProvider ? { providerId: c.authorProvider, sub: c.authorSub ?? '' } : null,
-          });
-          comments.push(row);
-          const { identity: _identity, ...dto } = row;
-          return dto;
+        tasks: {
+          getTask: async () => taskRow({ id: 1, state: 'spec_review', workflowId: 'wf', repo: 'a/one' }),
+          getTaskExtra: async () => ({ pipeline: null, specChanges: 0, withRepos: null, approvedSpec: null }),
         },
-        commentAuthor: async (_t, id) => {
-          const c = comments.find((x) => x.id === id);
-          return c ? c.identity : undefined;
+        spec: {
+          latestSpec: async () => ({ version: 1, content: '## Goal\n\nx\n' }),
+          getSpecVersion: async () => specVersionRow({ version: 1, content: '## Goal\n\nx\n' }),
+          listSpecVersions: async () => [],
+          listProblems: async () => [],
         },
-        removeOpenComment: async (_t, id) => {
-          const i = comments.findIndex((c) => c.id === id);
-          if (i >= 0) comments.splice(i, 1);
-          return i >= 0;
+        comments: {
+          addComment: async (c) => {
+            const row = commentRow({
+              id: nextId++,
+              author: c.author,
+              identity: c.authorProvider ? { providerId: c.authorProvider, sub: c.authorSub ?? '' } : null,
+            });
+            comments.push(row);
+            const { identity: _identity, ...dto } = row;
+            return dto;
+          },
+          commentAuthor: async (_t, id) => {
+            const c = comments.find((x) => x.id === id);
+            return c ? c.identity : undefined;
+          },
+          removeOpenComment: async (_t, id) => {
+            const i = comments.findIndex((c) => c.id === id);
+            if (i >= 0) comments.splice(i, 1);
+            return i >= 0;
+          },
+          listComments: async () => comments,
         },
-        listComments: async () => comments,
-        listTaskRepos: async () => [],
-        listRuns: async () => [],
-        checkpointVersion: async () => 0,
-        listSpecVersions: async () => [],
-        listProblems: async () => [],
-        getTaskExtra: async () => ({ pipeline: null, specChanges: 0, withRepos: null, approvedSpec: null }),
-        listPrReviews: async () => [],
-        listPrRounds: async () => [],
-        stateLog: async () => new Map(),
+        prs: { listTaskRepos: async () => [], listPrReviews: async () => [], listPrRounds: async () => [] },
+        runs: { listRuns: async () => [], checkpointVersion: async () => 0 },
+        stories: { stateLog: async () => new Map() },
       });
       const temporal = {
         workflow: { getHandle: () => ({ signal: async (_n: unknown, arg: unknown) => void signals.push(arg) }) },

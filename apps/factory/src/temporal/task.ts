@@ -15,7 +15,6 @@ import {
 } from '@ai-factory/shared';
 import { SIMULATED_SHA } from '../domain/simulation';
 import { agentFor } from '../config';
-import { agentTraits } from '../agent/types';
 import { branchOf, epicBranchFor } from '../domain/branches';
 import { originRef } from '../git/mirror';
 import { PIPELINE_PATH } from '../pipeline/load';
@@ -36,7 +35,7 @@ export async function recordState(
     error?: string;
   },
 ): Promise<void> {
-  await deps.store.setTaskState(input.taskId, { ...input, final: TASK_STATE_INFO[input.state].final });
+  await deps.store.tasks.setTaskState(input.taskId, { ...input, final: TASK_STATE_INFO[input.state].final });
   await publishStatus(deps, input.taskId, input.state, input.error);
 }
 
@@ -60,7 +59,7 @@ export async function loadPipeline(deps: Deps, input: { taskId: number }): Promi
   }
   const built = await buildPipeline(deps, input.taskId);
   if (!built.ok) return built;
-  await deps.store.setTaskPipeline(input.taskId, built.pipeline);
+  await deps.store.tasks.setTaskPipeline(input.taskId, built.pipeline);
   log('pipeline', `task ${input.taskId}: pipeline from ${built.pipeline.source}.`);
   return built;
 }
@@ -76,7 +75,7 @@ export async function refreshScripts(
   deps: Deps,
   input: { taskId: number; when?: 'retry' | 'round' },
 ): Promise<{ ok: true; changed: boolean } | { ok: false; error: string }> {
-  const { pipeline } = await deps.store.getTaskExtra(input.taskId);
+  const { pipeline } = await deps.store.tasks.getTaskExtra(input.taskId);
   if (!pipeline) return { ok: true, changed: false };
   const when = input.when ?? 'retry';
   const prefix =
@@ -93,7 +92,7 @@ export async function refreshScripts(
   const { check, prepare } = built.pipeline;
   const changed =
     scriptText(check) !== scriptText(pipeline.check) || scriptText(prepare) !== scriptText(pipeline.prepare);
-  await deps.store.setTaskPipeline(input.taskId, { ...pipeline, check, prepare });
+  await deps.store.tasks.setTaskPipeline(input.taskId, { ...pipeline, check, prepare });
   const refs = [check, prepare].map((c) => (c ? scriptRef(c) : 'none'));
   log(
     'pipeline',
@@ -103,10 +102,10 @@ export async function refreshScripts(
 }
 
 export async function addTaskWithRepos(deps: Deps, input: { taskId: number; repos: string[] }): Promise<void> {
-  const { withRepos } = await deps.store.getTaskExtra(input.taskId);
+  const { withRepos } = await deps.store.tasks.getTaskExtra(input.taskId);
   const stored = withRepos ?? [];
   const union = [...stored, ...input.repos.filter((p) => !stored.includes(p))];
-  await deps.store.setTaskWithRepos(input.taskId, union);
+  await deps.store.tasks.setTaskWithRepos(input.taskId, union);
   log('pipeline', `task ${input.taskId}: the agent asked for the repositories ${input.repos.join(', ')}.`);
 }
 
@@ -124,19 +123,19 @@ export async function commitSpec(
   const by = input.by ?? null;
   const user = input.user ?? null;
   const task = await requireTask(store, input.taskId);
-  const latest = await store.latestSpec(task.id);
+  const latest = await store.spec.latestSpec(task.id);
   if (!latest || latest.version !== input.version) {
     throw ApplicationFailure.nonRetryable(`Spec v${input.version} is not the last version (v${latest?.version ?? 0}).`);
   }
-  const { pipeline } = await store.getTaskExtra(task.id);
+  const { pipeline } = await store.tasks.getTaskExtra(task.id);
   const selecting = pipeline !== null && resolvePipeline(pipeline).withSelection === 'spec';
-  const agentRepos = selecting ? ((await store.getSpecVersion(task.id, input.version))?.repos ?? null) : null;
+  const agentRepos = selecting ? ((await store.spec.getSpecVersion(task.id, input.version))?.repos ?? null) : null;
   const approvedRepos = selecting ? (input.repos ?? agentRepos ?? task.story?.repos ?? null) : null;
-  if (selecting) await store.setTaskWithRepos(task.id, approvedRepos);
+  if (selecting) await store.tasks.setTaskWithRepos(task.id, approvedRepos);
   const path = taskSpecPath(config, task, pipeline, task.kind === 'epic' ? 'epic' : '');
   const codeAgent = agents[pipeline?.code.agent ?? agentFor(config, repoOf(config, task.repo))];
-  if (!codeAgent || !agentTraits(codeAgent).usesRepository) {
-    await store.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, by, user);
+  if (!codeAgent?.usesRepository) {
+    await store.spec.setApprovedSpec(task.id, input.version, path, SIMULATED_SHA, by, user);
     return { path, sha: SIMULATED_SHA };
   }
   const repo = repoOf(config, task.repo);
@@ -156,8 +155,8 @@ export async function commitSpec(
         author: taskSettings(deps, task).gitAuthor,
       })
     : await mirror.createBranch(repo.repo, branch, originRef(baseBranch));
-  await store.setTaskBranch(task.id, branch, sha);
-  await store.setApprovedSpec(task.id, input.version, path, sha, by, user);
+  await store.prs.setTaskBranch(task.id, branch, sha);
+  await store.spec.setApprovedSpec(task.id, input.version, path, sha, by, user);
   log('spec', `task ${task.id}: spec v${input.version} approved on ${branch}, ${path} (${shortSha(sha)}).`);
   return { path, sha };
 }
@@ -166,19 +165,19 @@ export async function recordDecision(
   { store }: Deps,
   input: { taskId: number; action: SpecProblemAction; instruction: string | null; specChanges: number },
 ): Promise<void> {
-  await store.resolveProblem(input.taskId, input.action, input.instruction);
-  await store.setSpecChanges(input.taskId, input.specChanges);
+  await store.spec.resolveProblem(input.taskId, input.action, input.instruction);
+  await store.spec.setSpecChanges(input.taskId, input.specChanges);
 }
 
 export async function acceptRecommended(
   { store }: Deps,
   input: { taskId: number; version: number },
 ): Promise<{ accepted: boolean }> {
-  if ((await store.openComments(input.taskId)).length) return { accepted: false };
-  const spec = await store.getSpecVersion(input.taskId, input.version);
+  if ((await store.comments.openComments(input.taskId)).length) return { accepted: false };
+  const spec = await store.spec.getSpecVersion(input.taskId, input.version);
   if (!spec?.questions) return { accepted: false };
   const answered = new Set(spec.answers.map((a) => a.questionId));
-  await store.saveAnswers(
+  await store.spec.saveAnswers(
     input.taskId,
     input.version,
     spec.questions

@@ -9,12 +9,14 @@ import type { StoredComment } from '../src/db/comments';
 function memory(versions: Record<number, Partial<SpecVersionDto>>, comments: StoredComment[] = []) {
   const cache = new Map<string, string>();
   const store: TranslationStore = {
-    getSpecVersion: async (_t, v) => (versions[v] ? specVersionRow({ version: v, ...versions[v] }) : null),
-    listComments: async () => comments,
-    getTranslations: async (_l, hashes) => new Map(hashes.flatMap((h) => (cache.has(h) ? [[h, cache.get(h)!]] : []))),
-    saveTranslations: async (_l, _m, items) => {
-      for (const i of items) if (!cache.has(i.hash)) cache.set(i.hash, i.text);
+    spec: {
+      getSpecVersion: async (_t, v) => (versions[v] ? specVersionRow({ version: v, ...versions[v] }) : null),
+      getTranslations: async (_l, hashes) => new Map(hashes.flatMap((h) => (cache.has(h) ? [[h, cache.get(h)!]] : []))),
+      saveTranslations: async (_l, _m, items) => {
+        for (const i of items) if (!cache.has(i.hash)) cache.set(i.hash, i.text);
+      },
     },
+    comments: { listComments: async () => comments },
   };
   return { store, cache };
 }

@@ -41,7 +41,7 @@ describe('refreshScripts', () => {
     return e;
   }
 
-  const stored = async (e: Env) => (await e.store.getTaskExtra(1)).pipeline;
+  const stored = async (e: Env) => (await e.store.tasks.getTaskExtra(1)).pipeline;
 
   it('takes the check and prepare scripts of the default branch and keeps the other settings', async () => {
     const e = await setup({

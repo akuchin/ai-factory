@@ -8,8 +8,11 @@ import type { Runner } from '../runner/types';
 import { closeInterruptedLogs } from '../temporal/activities';
 import { errorMessage, log } from '../util';
 
-export async function markDetachedRuns(o: { store: Store; pool: RunnerPool }): Promise<Set<string>> {
-  const detached = await o.store.markAllDetached();
+export async function markDetachedRuns(o: {
+  store: { runs: Pick<Store['runs'], 'markAllDetached'> };
+  pool: RunnerPool;
+}): Promise<Set<string>> {
+  const detached = await o.store.runs.markAllDetached();
   if (detached.length) log('main', `Marked ${detached.length} runs as detached. A step can connect again to them.`);
   for (const r of detached) if (r.runner) o.pool.hold(r.id, r.runner);
   return new Set(detached.map((r) => r.id));
@@ -32,12 +35,12 @@ export async function removeOrphanWorkspaces(
 }
 
 export async function expireDetachedRuns(o: {
-  store: Store;
+  store: { runs: Pick<Store['runs'], 'expireDetached'> };
   pool: RunnerPool;
   redactor: Redactor;
   runLogs: RunLogStore;
 }): Promise<void> {
-  const expired = await o.store.expireDetached();
+  const expired = await o.store.runs.expireDetached();
   if (!expired.length) return;
   log('main', `No step took ${expired.length} detached runs. Removing their containers.`);
   const ids = new Set(expired.map((r) => r.id));
@@ -57,7 +60,12 @@ export async function expireDetachedRuns(o: {
 }
 
 export function scheduleDetachedExpiry(
-  o: { store: Store; pool: RunnerPool; redactor: Redactor; runLogs: RunLogStore },
+  o: {
+    store: { runs: Pick<Store['runs'], 'expireDetached'> };
+    pool: RunnerPool;
+    redactor: Redactor;
+    runLogs: RunLogStore;
+  },
   seconds: number,
 ): ReturnType<typeof setTimeout> {
   const timer = setTimeout(() => {
