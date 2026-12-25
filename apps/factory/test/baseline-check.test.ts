@@ -1,10 +1,10 @@
+import { simulatedRunner } from './helpers/runners';
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Finding, ZERO_USAGE } from '@ai-factory/shared';
-import type { Agent, AgentInput, AgentResult } from '../src/agent/types';
+import type { Agent, AgentContext, AgentInput, AgentResult } from '../src/agent/types';
 import { Redactor } from '../src/events/log';
-import { SimulatedRunner } from '../src/runner/simulated';
-import { SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
+import { CHECK_NOT_RUN_FAILURE, SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { activityEnv } from './helpers/activities-env';
 import { defaultPipeline } from './helpers/defaults';
 
@@ -31,9 +31,19 @@ class CheckOnlyAgent implements Agent {
   modelFor(): string | null {
     return null;
   }
-  async run(input: AgentInput): Promise<AgentResult> {
+  prepare: (ctx: AgentContext) => Promise<Partial<AgentResult>> = async () => ({});
+  async run(input: AgentInput, ctx: AgentContext): Promise<AgentResult> {
     this.inputs.push(input);
-    return { outcome: 'succeeded', summary: 'ok', checkpoint: null, outputs: {}, findings: [], usage: ZERO_USAGE };
+    const given = await this.prepare(ctx);
+    return {
+      outcome: 'succeeded',
+      summary: 'ok',
+      checkpoint: null,
+      outputs: {},
+      findings: [],
+      usage: ZERO_USAGE,
+      ...given,
+    };
   }
 }
 
@@ -52,22 +62,32 @@ interface SetupOptions {
   earlier?: boolean;
   slots?: number;
   setupSeconds?: number;
+  secrets?: string[];
+  checkSeconds?: number;
+  durationMs?: number;
 }
 
 async function setup(o: SetupOptions = {}) {
   let checks = 0;
-  const runner = new SimulatedRunner('test-sim', 'local', o.slots ?? 2, o.setupSeconds ?? 600, (cmd) => {
-    if (!cmd.join(' ').includes('/work/check/check.sh')) return { stdout: [], exitCode: 0, durationMs: 0 };
-    checks++;
-    return { stdout: ['line 1', `token ${SECRET}`], exitCode: o.exitCode ?? 0, durationMs: 0 };
+  const runner = simulatedRunner({
+    name: 'test-sim',
+    slots: o.slots ?? 2,
+    setupSeconds: o.setupSeconds,
+    responder: (cmd) => {
+      if (!cmd.join(' ').includes('/work/check/check.sh')) return { stdout: [], exitCode: 0, durationMs: 0 };
+      checks++;
+      return { stdout: ['line 1', `token ${SECRET}`], exitCode: o.exitCode ?? 0, durationMs: o.durationMs ?? 0 };
+    },
   });
   const agent = new CheckOnlyAgent(o.repository !== false);
+  const pipeline = defaultPipeline('check-only');
   const e = await activityEnv({
     agents: { 'check-only': agent },
     runner,
     pipeline: {
-      ...defaultPipeline('check-only'),
-      check: o.check === false ? null : { script: 'true', source: 'c.sh', maxSeconds: 60 },
+      ...pipeline,
+      code: { ...pipeline.code, secrets: o.secrets ?? [] },
+      check: o.check === false ? null : { script: 'true', source: 'c.sh', maxSeconds: o.checkSeconds ?? 60 },
     },
   });
   env = e;
@@ -149,6 +169,101 @@ describe('runBaselineCheck', () => {
     expect((await run()).result).toBe('skipped');
     expect(checks()).toBe(0);
     expect(rows.size).toBe(0);
+  });
+});
+
+const prepareFails = async (): Promise<Partial<AgentResult>> => ({ outcome: 'failed', error: 'no make' });
+
+describe('a baseline check that did not run', () => {
+  it.each([
+    { name: 'the prepare script failed', o: {}, prepare: prepareFails, cause: 'The prepare script failed: no make' },
+    { name: 'a secret is missing', o: { secrets: ['missing-secret'] }, prepare: undefined, cause: 'missing-secret' },
+  ])('stores no row and gives the cause when $name', async ({ o, prepare, cause }) => {
+    const { run, rows, agent } = await setup(o);
+    if (prepare) agent.prepare = prepare;
+    await expect(run()).rejects.toMatchObject({
+      type: CHECK_NOT_RUN_FAILURE,
+      nonRetryable: true,
+      message: expect.stringContaining(cause),
+    });
+    expect(rows.size).toBe(0);
+  });
+
+  it('stores no row when the time limit of the step passes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { run, rows, agent } = await setup();
+      let started = false;
+      agent.prepare = (ctx) => {
+        started = true;
+        ctx.onSetup?.('ready');
+        return new Promise((_resolve, reject) => ctx.signal.addEventListener('abort', () => reject(new Error('end'))));
+      };
+      const result = expect(run()).rejects.toMatchObject({
+        type: CHECK_NOT_RUN_FAILURE,
+        nonRetryable: true,
+        message: expect.stringContaining('above the time limit'),
+      });
+      await vi.waitFor(() => expect(started).toBe(true));
+      await vi.advanceTimersByTimeAsync((defaultPipeline('check-only').code.maxSeconds + 1) * 1000);
+      await result;
+      expect(rows.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('redacts a secret value in the cause', async () => {
+    const redact = Redactor.prototype.redact;
+    vi.spyOn(Redactor.prototype, 'redact').mockImplementation(function (this: Redactor, text: string) {
+      return redact.call(this, text).replaceAll(SECRET, '***');
+    });
+    const { run, agent } = await setup();
+    agent.prepare = async () => ({ outcome: 'failed', error: `bad token ${SECRET}` });
+    const error = await run().then(
+      () => null,
+      (e: Error) => e,
+    );
+    expect(error?.message).toContain('bad token ***');
+    expect(error?.message).not.toContain(SECRET);
+  });
+
+  it('runs the check at the next call with no force', async () => {
+    const { e, run, rows, sha, agent, checks } = await setup();
+    agent.prepare = prepareFails;
+    await expect(run()).rejects.toMatchObject({ type: CHECK_NOT_RUN_FAILURE });
+    agent.prepare = async () => ({});
+    await expect(run()).resolves.toMatchObject({ result: 'passed', cached: false });
+    expect(checks()).toBe(1);
+    expect(rows.get(sha)?.passed).toBe(true);
+    expect(e.runs.map((r) => r.kind)).toEqual(['baseline', 'baseline']);
+  });
+
+  it('keeps the earlier row when a forced check does not run', async () => {
+    const { run, rows, sha, agent } = await setup({ earlier: true });
+    agent.prepare = prepareFails;
+    await expect(run(true)).rejects.toMatchObject({ type: CHECK_NOT_RUN_FAILURE });
+    expect(rows.get(sha)).toMatchObject({ passed: true, seconds: 1 });
+  });
+
+  it.each([
+    { name: 'the prepare script failed', o: {}, prepare: prepareFails },
+    { name: 'a secret is missing', o: { secrets: ['missing-secret'] }, prepare: undefined },
+  ])('has no text about a merge in the run when $name', async ({ o, prepare }) => {
+    const { e, run, agent } = await setup(o);
+    if (prepare) agent.prepare = prepare;
+    await expect(run()).rejects.toMatchObject({ type: CHECK_NOT_RUN_FAILURE });
+    const recorded = e.runs[0]!;
+    expect(recorded.kind).toBe('baseline');
+    expect(JSON.stringify([recorded.summary, recorded.error, recorded.findings])).not.toMatch(
+      /merge|failed on the base/,
+    );
+  });
+
+  it('stores a failed row for a check script above its own limit', async () => {
+    const { run, rows, sha } = await setup({ checkSeconds: 0.05, durationMs: 60_000 });
+    await expect(run()).resolves.toMatchObject({ result: 'failed' });
+    expect(rows.get(sha)?.findings[0]?.title).toBe('The check went above the time limit of 0.05 s');
   });
 });
 

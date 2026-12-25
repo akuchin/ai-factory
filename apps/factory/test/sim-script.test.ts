@@ -1,9 +1,9 @@
+import { simulatedRunner } from './helpers/runners';
 import { describe, expect, it } from 'vitest';
 import { SimulatedAgent } from '../src/agent/simulated';
 import { formatSimScript, parseSimScript, type SimScript, simOutcome } from '../src/agent/sim-script';
 import { simulatedMergeState, simulatedReviewIds } from '../src/github/simulated-pr';
 import { simulatedCheck } from '../src/runner/simulated-responder';
-import { SimulatedRunner } from '../src/runner/simulated';
 import { defaultPipeline } from './helpers/defaults';
 
 function script(text: string): SimScript {
@@ -130,7 +130,7 @@ describe('parseSimScript', () => {
 
 describe('the simulated parts with a script', () => {
   async function run(role: 'plan' | 'spec' | 'code', body: string) {
-    const runner = new SimulatedRunner('sim', 'local', 1, 600);
+    const runner = simulatedRunner();
     const ws = await runner.start({ taskId: 1, runId: 'r', image: 'x', env: {} }, () => undefined);
     const p = defaultPipeline('simulated');
     return new SimulatedAgent(0.01).run(

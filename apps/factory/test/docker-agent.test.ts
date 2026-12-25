@@ -1,3 +1,4 @@
+import { dockerRunner } from './helpers/runners';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -11,7 +12,6 @@ import { PromptService } from '../src/prompts/service';
 import type { RepositoryInput } from '../src/agent/types';
 import type { StepSecrets } from '../src/secrets';
 import { LocalGitMirror } from '../src/git/mirror';
-import { DockerRunner } from '../src/runner/docker';
 import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
 import { defaultPipeline } from './helpers/defaults';
 
@@ -54,7 +54,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
   let dir: string;
   let origin: string;
   const env = { ...process.env, TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin', TEST_CLAUDE_TOKEN: 'fake-token' };
-  const runner = new DockerRunner('test', 'local', 1, env, 'missing', 300, 600);
+  const runner = dockerRunner({ env });
   let mirror: LocalGitMirror;
   const repoSettings = { repo: 'owner/demo', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
   const toolsSettings = { repo: 'owner/tools', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };

@@ -31,12 +31,9 @@ import { errorMessage } from '../util';
 import { retryCommentTranslations } from '../translation/comments';
 import { type EpicContext, epicContext } from './story';
 import { leadSettings, storedCheck } from '../task-repo';
-import type { SpecMode, StepInput } from './step-types';
-import { isCodeInput, isPlanInput, isSpecInput } from './step-roles';
-
-const NO_PREPARE_ROLES: ReadonlySet<PipelineStep['role']> = new Set(['plan', 'triage']);
-
-export const specModeOf = (input: StepInput): SpecMode | undefined => (isSpecInput(input) ? input.specMode : undefined);
+import type { StepInput } from './step-types';
+import { ROLE_INPUTS, specModeOf } from './role-inputs';
+import { isCodeInput, isPlanInput } from './step-roles';
 
 const instructionOf = (input: StepInput): string | null =>
   (isCodeInput(input) || isPlanInput(input) ? input.instruction : null) ?? null;
@@ -246,32 +243,23 @@ export async function collectInputs(
   const { store } = deps;
   const { input, base } = run;
   const { taskId, step } = base;
+  const rules = ROLE_INPUTS[step.role];
   const checkpoint = await store.latestCheckpoint(taskId);
   const lastSpec = (await store.listSpecVersions(taskId)).at(-1) ?? null;
-  const spec = writesSpec(step.role) && (specModeOf(input) ?? 'new') === 'new' ? null : lastSpec;
-  const problem =
-    step.role === 'spec' && specModeOf(input) === 'problem'
-      ? ((await store.latestProblem(taskId))?.content ?? null)
-      : null;
+  const spec = rules.spec(input) ? lastSpec : null;
+  const problem = rules.problem(input) ? ((await store.latestProblem(taskId))?.content ?? null) : null;
   const specBase =
-    writesSpec(step.role) && spec && lastSpec?.baseSha && baseSha && lastSpec.baseSha !== baseSha
+    rules.specBase(input) && spec && lastSpec?.baseSha && baseSha && lastSpec.baseSha !== baseSha
       ? { old: lastSpec.baseSha, current: baseSha }
       : null;
   const stored = (await store.getTaskExtra(taskId)).pipeline;
-  const check = step.role === 'code' ? storedCheck(stored, (isCodeInput(input) ? input.check : null) ?? null) : null;
-  const prepare = NO_PREPARE_ROLES.has(step.role) ? null : (stored?.prepare ?? null);
+  const check = rules.check(input) ? storedCheck(stored, (isCodeInput(input) ? input.check : null) ?? null) : null;
+  const prepare = rules.prepare(input) ? (stored?.prepare ?? null) : null;
   const prRound = input.prRound ?? 0;
-  const wantsReview =
-    (isCodeInput(input) && input.prReview) ||
-    step.role === 'triage' ||
-    (step.role === 'spec' && specModeOf(input) === 'pr_feedback');
-  const prReview = wantsReview && prRound ? await store.prReviewInput(taskId, prRound) : null;
-  const prTests = step.role === 'qa' && prRound ? prTestCases(await store.prReviewInput(taskId, prRound)) : [];
-  const ciFailures =
-    prReview && (step.role === 'triage' || step.role === 'code')
-      ? await store.prRoundCiFailures(taskId, prRound)
-      : null;
-  const epic = step.role === 'triage' ? null : await epicContext(deps, run.task);
+  const prReview = rules.prReview(input) && prRound ? await store.prReviewInput(taskId, prRound) : null;
+  const prTests = rules.prTests(input) && prRound ? prTestCases(await store.prReviewInput(taskId, prRound)) : [];
+  const ciFailures = rules.ciFailures(input) && prReview ? await store.prRoundCiFailures(taskId, prRound) : null;
+  const epic = rules.epic(input) ? await epicContext(deps, run.task) : null;
   const withSelection = stored ? resolvePipeline(stored).withSelection : 'all';
   return {
     checkpoint,

@@ -24,18 +24,30 @@ const EXIT = 'run/exit';
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+// why: a Node.js timer changes a longer delay, Infinity, or undefined to 1 ms.
+const LONGEST_TIMER_SECONDS = 2_147_483_647 / 1000;
+
+export interface SimulatedRunnerOptions {
+  setupSeconds: number;
+  responder?: SimulatedResponder;
+}
+
 export class SimulatedRunner implements Runner {
   readonly type = 'simulated';
   private readonly workspaces = new Map<string, { spec: WorkspaceSpec; files: Map<string, Uint8Array> }>();
   private counter = 0;
+  readonly setupSeconds: number;
+  private readonly responder: SimulatedResponder;
 
   constructor(
     readonly name: string,
     readonly host: string,
     readonly slots: number,
-    readonly setupSeconds: number,
-    private readonly responder: SimulatedResponder = defaultResponder,
-  ) {}
+    { setupSeconds, responder = defaultResponder }: SimulatedRunnerOptions = { setupSeconds: LONGEST_TIMER_SECONDS },
+  ) {
+    this.setupSeconds = setupSeconds;
+    this.responder = responder;
+  }
 
   async start(spec: WorkspaceSpec, emit: Emit, _signal?: AbortSignal): Promise<Workspace> {
     const id = `${this.name}-ws-${++this.counter}`;

@@ -1,7 +1,8 @@
+import { dockerRunner } from './runners';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DockerRunner } from '../../src/runner/docker';
+import type { DockerRunner } from '../../src/runner/docker';
 
 const ARG_END = '\x1f';
 const CALL_END = '\x1e';
@@ -23,7 +24,7 @@ function install(script: string): string {
 const envIn = (dir: string): NodeJS.ProcessEnv => ({ ...process.env, PATH: `${dir}:${process.env.PATH}` });
 
 function runnerIn(dir: string, commandSeconds: number): DockerRunner {
-  return new DockerRunner('test', 'local', 1, envIn(dir), 'missing', commandSeconds, 600);
+  return dockerRunner({ env: envIn(dir), commandSeconds });
 }
 
 export function flagValues(args: string[], flag: string): string[] {

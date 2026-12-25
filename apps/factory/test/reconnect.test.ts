@@ -1,3 +1,4 @@
+import { dockerRunner, simulatedRunner } from './helpers/runners';
 import { fileRunLogStore } from '../src/events/run-log-store';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,9 +7,8 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import { ActivityCancellationDetails, CancelledFailure } from '@temporalio/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ZERO_USAGE } from '@ai-factory/shared';
-import { DockerRunner } from '../src/runner/docker';
 import { RunnerPool } from '../src/runner/pool';
-import { SimulatedRunner } from '../src/runner/simulated';
+import type { SimulatedRunner } from '../src/runner/simulated';
 import type { Workspace } from '../src/runner/types';
 import { expireDetachedRuns, markDetachedRuns, removeOrphanWorkspaces } from '../src/startup/cleanup';
 import { Redactor } from '../src/events/log';
@@ -19,7 +19,7 @@ const ac = () => new AbortController().signal;
 const LINES = ['cost:1', 'text:a', 'cost:2', 'text:b', 'cost:4', 'text:c'];
 
 const slowRunner = (name = 'sim', slots = 2) =>
-  new SimulatedRunner(name, 'local', slots, 600, () => ({ stdout: LINES, exitCode: 0, durationMs: 600 }));
+  simulatedRunner({ name, slots, responder: () => ({ stdout: LINES, exitCode: 0, durationMs: 600 }) });
 
 async function start(runner: SimulatedRunner, runId: string): Promise<Workspace> {
   const w = await runner.start({ taskId: 1, runId, image: 'x', env: {} }, () => {});
@@ -66,15 +66,7 @@ describe('DockerRunner detached exec', () => {
       '#!/bin/sh\nprintf "%s" "$*" | tr "\\n" " " >> "$(dirname "$0")/log"\necho >> "$(dirname "$0")/log"\ncase "$*" in *"cat /work/run/exit"*) echo 7;; esac\nexit 0\n',
     );
     chmodSync(join(dir, 'docker'), 0o755);
-    const runner = new DockerRunner(
-      'd',
-      'local',
-      1,
-      { ...process.env, PATH: `${dir}:${process.env.PATH}` },
-      'missing',
-      300,
-      600,
-    );
+    const runner = dockerRunner({ name: 'd', env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
     const w = { id: 'abc123', runner: 'd', runId: 'r' };
     await runner.execDetached(w, ['sh', '-c', 'echo hi'], { signal: ac(), env: { KEY: 'v' } });
     const r = await runner.follow(w, { fromLine: 3, signal: ac(), onStdout: () => {} });

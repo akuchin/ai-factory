@@ -25,7 +25,7 @@ export const TASK_SELECT = `
   from tasks t
   left join lateral (
     select x.id, x.started_at, x.waiting_for from runs x
-    where x.task_id = t.id and x.state = 'running' and (x.step <> 'baseline' or t.step = 'baseline')
+    where x.task_id = t.id and x.state = 'running' and (x.kind <> 'baseline' or t.step = 'baseline')
     order by x.started_at desc limit 1
   ) a on true
   left join lateral (

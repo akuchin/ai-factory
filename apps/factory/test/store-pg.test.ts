@@ -6,10 +6,10 @@ import { copyFileSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type pg from 'pg';
+import pg from 'pg';
 import { MigrationError, migrate, migrationFiles, migrationStatus } from '../src/db/migrations';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { FINISHED_STATES } from '@ai-factory/shared';
+import { FINISHED_STATES, type RunKind } from '@ai-factory/shared';
 import type { FinishedFilter } from '../src/db/tasks';
 import { githubIssueRef } from '../src/domain/task';
 import { NO_POSTGRES, usePostgres } from './helpers/postgres';
@@ -48,6 +48,7 @@ const start = async (taskId: number, model: string | null = null) => {
     taskId,
     step: 'code',
     role: 'code',
+    kind: 'agent',
     round: 0,
     prRound: 0,
     attempt: 1,
@@ -150,8 +151,9 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       await db.store.startRun({
         id: baseline,
         taskId: t.id,
-        step: 'baseline',
+        step: 'base-commit',
         role: 'code',
+        kind: 'baseline',
         round: 0,
         prRound: 0,
         attempt: 1,
@@ -165,6 +167,36 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect((await db.store.getTask(t.id))?.activeRunId).toBe(spec);
       await set(t.id, 'coding', 'baseline');
       expect((await db.store.getTask(t.id))?.activeRunId).toBe(baseline);
+    });
+  });
+
+  describe('flowFacts', () => {
+    it('counts a sync run as a code run and leaves out a baseline run, by the kind', async () => {
+      const t = await newTask();
+      const add = async (kind: RunKind, step: string, round: number) => {
+        const id = randomUUID();
+        await db.store.startRun({
+          id,
+          taskId: t.id,
+          step,
+          role: 'code',
+          kind,
+          round,
+          prRound: 0,
+          attempt: 1,
+          agent: 'simulated',
+          modelTier: 'base',
+          model: null,
+          issueSnapshot: { title: 'x' },
+          logPath: `/tmp/${id}.jsonl`,
+        });
+      };
+      await add('agent', 'code', 1);
+      await add('sync', 'merge-check', 2);
+      await add('baseline', 'base-commit', 3);
+      await db.pool.query('update tasks set pr_merged_at = now() where id = $1', [t.id]);
+      const facts = await db.store.flowFacts([REPO], new Date(Date.now() - 60_000), new Date(Date.now() + 60_000));
+      expect(facts.codeRuns.filter((r) => r.taskId === t.id).map((r) => r.round)).toEqual([1, 2]);
     });
   });
 
@@ -1475,6 +1507,72 @@ describe.skipIf(!db.available)('Migrations on PostgreSQL', () => {
     expect(error.file).toBe('0037_order_broken');
     expect(error.message.startsWith('Migration failed: 0037_order_broken: ')).toBe(true);
     expect((await db.pool.query("select 1 from pgmigrations where name = '0037_order_broken'")).rowCount).toBe(0);
+  });
+
+  it('gives each stored run its kind and deletes only the failed baseline checks', async () => {
+    const src = fileURLToPath(new URL('../migrations', import.meta.url));
+    const files = readdirSync(src).filter((f) => f.endsWith('.sql'));
+    const dir = mkdtempSync(join(tmpdir(), 'factory-migrations-'));
+    for (const f of files.filter((f) => f < '0041')) copyFileSync(join(src, f), join(dir, f));
+    const name = `factory_kind_${randomUUID().replaceAll('-', '')}`;
+    await db.pool.query(`create database ${name}`);
+    const url = new URL(String(db.store.pool.options.connectionString));
+    url.pathname = `/${name}`;
+    const pool = new pg.Pool({ connectionString: url.toString() });
+    try {
+      await migrate(pool, dir);
+      await pool.query("insert into repositories (repo, label, auth) values ('k/one', 'factory', 'token T')");
+      const task = await pool.query<{ id: number }>(
+        `insert into tasks (repo, issue_number, issue_key, tracker, title, issue_url, workflow_id, state, branch_prefix)
+         values ('k/one', 1, '1', 'github', 't', 'u', 'wf', 'queued', 'factory') returning id`,
+      );
+      const runs = [
+        ['code', 'code'],
+        ['code', 'sync'],
+        ['code', 'baseline'],
+        ['spec', 'spec'],
+      ];
+      for (const [role, step] of runs)
+        await pool.query(
+          `insert into runs (id, task_id, step, role, round, attempt, agent, state, log_path)
+           values ($1, $2, $3, $4, 0, 1, 'simulated', 'succeeded', 'l')`,
+          [randomUUID(), task.rows[0]!.id, step, role],
+        );
+      for (const [sha, passed] of [
+        ['passed', true],
+        ['failed', false],
+      ])
+        await pool.query(
+          `insert into baseline_checks (repo, base_sha, passed, findings, log_tail, seconds, checked_at)
+           values ('k/one', $1, $2, '[]', '[]', 1, now())`,
+          [sha, passed],
+        );
+
+      copyFileSync(join(src, '0041_run_kind.sql'), join(dir, '0041_run_kind.sql'));
+      await migrate(pool, dir);
+
+      const kinds = await pool.query('select step, kind from runs order by step');
+      expect(kinds.rows).toEqual([
+        { step: 'baseline', kind: 'baseline' },
+        { step: 'code', kind: 'agent' },
+        { step: 'spec', kind: 'agent' },
+        { step: 'sync', kind: 'sync' },
+      ]);
+      expect((await pool.query('select base_sha from baseline_checks')).rows).toEqual([{ base_sha: 'passed' }]);
+      await expect(pool.query("update runs set kind = 'other'")).rejects.toMatchObject({
+        constraint: 'runs_kind_check',
+      });
+      await expect(
+        pool.query(
+          `insert into runs (id, task_id, step, role, round, attempt, agent, state, log_path)
+           values ($1, $2, 'code', 'code', 0, 2, 'simulated', 'succeeded', 'l')`,
+          [randomUUID(), task.rows[0]!.id],
+        ),
+      ).rejects.toMatchObject({ column: 'kind' });
+    } finally {
+      await pool.end();
+      await db.pool.query(`drop database ${name} with (force)`);
+    }
   });
 
   it('reports a migration of the database that has no file', async () => {

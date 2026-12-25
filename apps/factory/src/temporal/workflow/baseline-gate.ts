@@ -4,6 +4,7 @@ import type { BaselineCheckResult } from '../baseline-check';
 import { errorText } from '../error-text';
 import {
   baselineActivity,
+  baselineActivityOnce,
   earlyBaselineActivity,
   failUntilRetry,
   guarded,
@@ -11,7 +12,6 @@ import {
   setState,
   TaskCancelled,
   waitRetry,
-  withSetupRetry,
 } from './runtime';
 
 interface GateContext {
@@ -46,9 +46,7 @@ async function gateCall({ w, pipeline }: GateContext, force: boolean): Promise<B
   const scope = new CancellationScope();
   w.rt.running = scope;
   try {
-    return await scope.run(() =>
-      withSetupRetry(w, () => baselineActivity(pipeline.prepare, pipeline.check)({ taskId: w.taskId, force })),
-    );
+    return await scope.run(() => baselineActivity(w, pipeline.prepare, pipeline.check)({ taskId: w.taskId, force }));
   } finally {
     w.rt.running = null;
   }
@@ -95,7 +93,7 @@ export async function baselineGate(ctx: GateContext): Promise<void> {
   let force = false;
   for (;;) {
     const r = await guarded(w, 'baseline', () =>
-      baselineActivity(pipeline.prepare, pipeline.check)({ taskId: w.taskId, force }),
+      baselineActivityOnce(pipeline.prepare, pipeline.check)({ taskId: w.taskId, force }),
     );
     if (r.result !== 'failed') return;
     await failUntilRetry(w, 'baseline', baselineStopText(r));

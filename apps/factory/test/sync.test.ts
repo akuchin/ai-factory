@@ -1,3 +1,4 @@
+import { simulatedRunner } from './helpers/runners';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type PipelineCheck, ZERO_USAGE } from '@ai-factory/shared';
 import type { Agent, AgentInput, AgentResult } from '../src/agent/types';
-import { SimulatedRunner } from '../src/runner/simulated';
 import type { EpicSyncResult } from '../src/temporal/epic';
 import type { SyncTaskResult } from '../src/temporal/sync';
 import { activityEnv, recordingGitHub } from './helpers/activities-env';
@@ -45,12 +45,16 @@ class CheckOnlyAgent extends PlainAgent {
 
 function checkRunner(exitCode: number) {
   const checks: { env: Record<string, string> }[] = [];
-  const runner = new SimulatedRunner('test-docker', 'local', 2, 600, (cmd, ws) => {
-    if (cmd.join(' ').includes('/work/check/check.sh')) {
-      checks.push({ env: ws.env });
-      return { stdout: ['check output'], exitCode, durationMs: 0 };
-    }
-    return { stdout: [], exitCode: 0, durationMs: 0 };
+  const runner = simulatedRunner({
+    name: 'test-docker',
+    slots: 2,
+    responder: (cmd, ws) => {
+      if (cmd.join(' ').includes('/work/check/check.sh')) {
+        checks.push({ env: ws.env });
+        return { stdout: ['check output'], exitCode, durationMs: 0 };
+      }
+      return { stdout: [], exitCode: 0, durationMs: 0 };
+    },
   });
   Object.defineProperty(runner, 'type', { value: 'docker' });
   return { runner, checks };
@@ -151,7 +155,7 @@ describe('syncTaskBranch', () => {
     expect(agent.runs).toBe(0);
     expect(agent.inputs).toHaveLength(1);
     expect(agent.inputs[0]?.repository?.branchTip).toBe(merged);
-    expect(e.runs.map((x) => [x.step, x.state])).toEqual([['sync', 'succeeded']]);
+    expect(e.runs.map((x) => [x.step, x.kind, x.state])).toEqual([['sync', 'sync', 'succeeded']]);
   });
 
   it('R5: a retry after the ref moved runs the check; the checked tip gives up_to_date and no check', async () => {
@@ -223,6 +227,37 @@ describe('syncTaskBranch', () => {
     expect(r.check?.passed).toBe(false);
     expect(r.check?.findings[0]).toMatchObject({ severity: 'blocking', title: 'The check failed with exit code 1' });
     expect(e.runs.map((x) => [x.step, x.state])).toEqual([['sync', 'failed']]);
+  });
+
+  it.each([
+    {
+      name: 'the prepare script fails',
+      secrets: [],
+      fails: true,
+      finding: { title: 'The prepare script failed', detail: 'no make' },
+    },
+    {
+      name: 'a secret is missing',
+      secrets: ['missing-secret'],
+      fails: false,
+      finding: { title: 'The check of the merge did not finish', detail: expect.stringContaining('missing-secret') },
+    },
+  ])('gives a failed check with no other key when $name', async ({ secrets, fails, finding }) => {
+    const { e, agent, step } = await setup();
+    if (fails)
+      vi.spyOn(agent as CheckOnlyAgent, 'prepareForCheck').mockResolvedValue({
+        outcome: 'failed',
+        summary: 'no make',
+        checkpoint: null,
+        outputs: {},
+        findings: [],
+        usage: ZERO_USAGE,
+      });
+    await taskCommit(e, 'test/demo', 'task.txt', 't');
+    baseCommit(e.origin, 'base.txt', 'b');
+    const r = await sync(e, { ...step, secrets }, CHECK);
+    expect(r.check).toStrictEqual({ passed: false, findings: [{ source: 'check', severity: 'blocking', ...finding }] });
+    expect(e.runs.map((x) => [x.kind, x.state])).toEqual([['sync', 'failed']]);
   });
 
   it('R7: with no check in the pipeline, it merges and starts no container', async () => {

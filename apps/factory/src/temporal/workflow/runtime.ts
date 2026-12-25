@@ -50,7 +50,7 @@ export type StepExtras = {
   scriptsNote?: string | null;
 };
 
-function agentStep(step: ResolvedStep, check: Pipeline['check']) {
+function agentProxy(step: ResolvedStep, check: Pipeline['check']) {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
   return proxyActivities<Activities>({
     // why: The agent stops itself at maxSeconds. This timeout is the last guard.
@@ -63,6 +63,13 @@ function agentStep(step: ResolvedStep, check: Pipeline['check']) {
     retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },
   }).runAgentStep;
 }
+
+const retried =
+  <Input, Output>(w: Runtime, call: (input: Input) => Promise<Output>) =>
+  (input: Input) =>
+    withSetupRetry(w, () => call(input));
+
+const agentStep = (w: Runtime, step: ResolvedStep, check: Pipeline['check']) => retried(w, agentProxy(step, check));
 
 export const syncTimeout = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
   // why: The workflow cannot read the setup limit of the runner, so it keeps space for the largest one.
@@ -77,11 +84,14 @@ function syncActivities(prepare: Pipeline['prepare'], check: Pipeline['check']) 
   });
 }
 
-export const syncActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
-  syncActivities(prepare, check).syncTaskBranch;
+export const syncActivity = (w: Runtime, prepare: Pipeline['prepare'], check: Pipeline['check']) =>
+  retried(w, syncActivities(prepare, check).syncTaskBranch);
 
-export const baselineActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
+export const baselineActivityOnce = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
   syncActivities(prepare, check).runBaselineCheck;
+
+export const baselineActivity = (w: Runtime, prepare: Pipeline['prepare'], check: Pipeline['check']) =>
+  retried(w, baselineActivityOnce(prepare, check));
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -94,8 +104,8 @@ export const earlyBaselineActivity = (prepare: Pipeline['prepare'], check: Pipel
     retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 3 },
   }).runBaselineCheck;
 
-export const syncEpicActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
-  syncActivities(prepare, check).syncEpic;
+export const syncEpicActivity = (w: Runtime, prepare: Pipeline['prepare'], check: Pipeline['check']) =>
+  retried(w, syncActivities(prepare, check).syncEpic);
 
 function inputFor(c: Parameters<typeof baseInput>[0], extras: StepExtras): StepInput {
   switch (c.step.role) {
@@ -256,7 +266,7 @@ const isSetupLimit = (err: unknown): boolean => {
   return cause instanceof ApplicationFailure && cause.type === SETUP_LIMIT_FAILURE;
 };
 
-export async function withSetupRetry<T>(w: Runtime, call: () => Promise<T>): Promise<T> {
+async function withSetupRetry<T>(w: Runtime, call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (err) {
@@ -280,12 +290,11 @@ async function runSteps(w: Runtime, list: ResolvedStep[], extras: StepExtras): P
   const settled = await scope.run(() =>
     Promise.allSettled(
       list.map((s) =>
-        withSetupRetry(w, () =>
-          agentStep(
-            s,
-            extras.check ?? null,
-          )(inputFor({ taskId, step: s, round: rt.round, prRound: rt.prRound }, extras)),
-        ),
+        agentStep(
+          w,
+          s,
+          extras.check ?? null,
+        )(inputFor({ taskId, step: s, round: rt.round, prRound: rt.prRound }, extras)),
       ),
     ),
   );

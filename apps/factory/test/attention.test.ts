@@ -54,7 +54,7 @@ describe('taskAttention', () => {
   ])('failed in the step $step: the newest run error of a run of the task', ({ step, details }) => {
     const runs = [
       run({ step: 'spec', error: 'spec run' }),
-      run({ step: 'baseline', error: 'baseline run', startedAt: '2026-02-01T00:00:00Z' }),
+      run({ step: 'base-commit', kind: 'baseline', error: 'baseline run', startedAt: '2026-02-01T00:00:00Z' }),
     ];
     expect(taskAttention(input({ state: 'failed', step, runs }))?.details).toEqual(details);
   });

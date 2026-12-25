@@ -3,7 +3,7 @@ import type { TrackerKind } from './issue';
 import type { EpicDto, EpicPlan, EpicStory, StateLogEntryDto, StoryRefDto } from './epic';
 import type { EnvironmentCheckReport } from './environment-check';
 import type { Finding, Usage } from './events';
-import type { Pipeline, StepRole, WithSelection } from './pipeline';
+import type { Pipeline, RunKind, StepRole, WithSelection } from './pipeline';
 import type {
   MermaidError,
   SpecAnswer,
@@ -83,6 +83,7 @@ export interface RunDto {
   taskId: number;
   step: string;
   role: StepRole;
+  kind: RunKind;
   round: number;
   prRound: number;
   attempt: number;

@@ -1,9 +1,11 @@
+import { simulatedRunner } from './helpers/runners';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActivityCancellationDetails, ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { type Emit, LEGACY_PIPELINE, ZERO_USAGE } from '@ai-factory/shared';
 import { ClaudeCodeAgent } from '../src/agent/claude-code';
 import { PromptService } from '../src/prompts/service';
 import { SimulatedRunner } from '../src/runner/simulated';
+import { abortableSleep } from '../src/util';
 import type { Runner } from '../src/runner/types';
 import { SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { HEARTBEAT_INTERVAL_MS } from '../src/temporal/heartbeat';
@@ -181,7 +183,7 @@ describe('runAgentStep', () => {
         throw new Error('runner down');
       }
     }
-    const t = await open({ runner: new DownRunner('down', 'local', 1, 600) });
+    const t = await open({ runner: simulatedRunner({ name: 'down' }, DownRunner) });
     await expect(t.run(t.stepInput('code'))).rejects.toThrow('runner down');
     expect(t.runs[0]!.state).toBe('failed');
   });
@@ -301,7 +303,7 @@ describe('the setup limit of an agent run', () => {
   }
 
   it('fails a run whose workspace does not start, with the runner and the phase', async () => {
-    const t = await open({ runner: new StuckRunner('stuck', 'local', 1, 0.05) });
+    const t = await open({ runner: simulatedRunner({ name: 'stuck', setupSeconds: 0.05 }, StuckRunner) });
     const error =
       'The setup of the workspace on runner stuck did not end in 0.05 seconds. Phase: the installation of the tools.';
     await expect(t.run(t.stepInput('code'))).rejects.toMatchObject({
@@ -317,7 +319,7 @@ describe('the setup limit of an agent run', () => {
     const limitSeconds = 60;
     const t = await open({
       agents: scripted(() => ({})),
-      runner: new SimulatedRunner('one', 'local', 1, limitSeconds),
+      runner: simulatedRunner({ setupSeconds: limitSeconds }),
       pipeline: defaultPipeline('scripted'),
     });
     const other = await t.pool.acquire(new AbortController().signal, () => undefined);
@@ -336,10 +338,13 @@ describe('the setup limit of an agent run', () => {
   it('does not count the prepare script', async () => {
     const limitSeconds = 60;
     let preparing = false;
-    const runner = new SimulatedRunner('slow-prepare', 'local', 1, limitSeconds, (cmd) => {
-      const prepare = cmd.join(' ').includes('prepare-run.sh');
-      preparing ||= prepare;
-      return { stdout: [], exitCode: 0, durationMs: prepare ? limitSeconds * 3000 : 0 };
+    const runner = simulatedRunner({
+      setupSeconds: limitSeconds,
+      responder: (cmd) => {
+        const prepare = cmd.join(' ').includes('prepare-run.sh');
+        preparing ||= prepare;
+        return { stdout: [], exitCode: 0, durationMs: prepare ? limitSeconds * 3000 : 0 };
+      },
     });
     const agent = new ClaudeCodeAgent(
       { models: { 'x-strong': 'a', strong: 'a', base: 'a', light: 'a' }, credentialEnv: ['A'], image: 'x' },
@@ -366,6 +371,34 @@ describe('the setup limit of an agent run', () => {
   });
 });
 
+describe('a simulated runner with no options', () => {
+  afterEach(() => vi.useRealTimers());
+
+  class SlowStartRunner extends SimulatedRunner {
+    started = false;
+    override async start(...args: Parameters<SimulatedRunner['start']>) {
+      this.started = true;
+      await abortableSleep(60_000, args[2]);
+      return super.start(...args);
+    }
+  }
+
+  it('has no setup limit that stops a start', async () => {
+    const runner = new SlowStartRunner('bare', 'local', 1);
+    const t = await open({ agents: scripted(() => ({})), runner, pipeline: defaultPipeline('scripted') });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const run = t.run(t.stepInput('code', { agent: 'scripted' }));
+    const settled = run.then(
+      (r) => r.outcome,
+      (e: unknown) => e,
+    );
+    await vi.waitFor(() => expect(runner.started).toBe(true), { timeout: 10_000 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+    expect(await settled).toBe('succeeded');
+  });
+});
+
 describe('the setup limit of a run with no repository', () => {
   it('ends when the workspace started, so a longer run of the agent succeeds', async () => {
     const limitSeconds = 0.05;
@@ -375,7 +408,7 @@ describe('the setup limit of a run with no repository', () => {
     });
     const t = await open({
       agents: { scripted: agent },
-      runner: new SimulatedRunner('short', 'local', 1, limitSeconds),
+      runner: simulatedRunner({ setupSeconds: limitSeconds }),
       pipeline: defaultPipeline('scripted'),
     });
     await expect(t.run(t.stepInput('code', { agent: 'scripted' }))).resolves.toMatchObject({ outcome: 'succeeded' });

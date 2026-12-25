@@ -1,14 +1,7 @@
 import { findRepo } from '../config/select';
 import type { Context } from '@temporalio/activity';
-import type { PipelineCheck, ResolvedStep } from '@ai-factory/shared';
-import {
-  type AgentContext,
-  type AgentInput,
-  type AgentResult,
-  agentTraits,
-  BASELINE_STEP,
-  SYNC_STEP,
-} from '../agent/types';
+import type { PipelineCheck, ResolvedStep, RunKind } from '@ai-factory/shared';
+import { type AgentContext, type AgentInput, type AgentResult, agentTraits } from '../agent/types';
 import type { Store } from '../db/store';
 import { type Runner, removeLimit, type Workspace, type WorkspaceSpec } from '../runner/types';
 import { noRunnersText, runnerMatches } from '../runner/labels';
@@ -109,6 +102,7 @@ export async function withRunnerSlot<T>(
 
 export async function executeInWorkspace(o: {
   runner: Runner;
+  kind: RunKind;
   spec: WorkspaceSpec;
   agentInput: AgentInput;
   invoke: (input: AgentInput, ctx: AgentContext) => Promise<AgentResult>;
@@ -141,7 +135,7 @@ export async function executeInWorkspace(o: {
           baseSha: o.baseSha ?? '',
           branch: o.branch,
           round: agentInput.round,
-          step: [SYNC_STEP, BASELINE_STEP].includes(agentInput.step.name) ? agentInput.step.name : agentInput.step.role,
+          step: o.kind === 'agent' ? agentInput.step.role : agentInput.step.name,
           withPaths: (agentInput.repository?.with ?? []).map((w) => w.path),
           signal,
           emit,

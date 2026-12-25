@@ -14,8 +14,12 @@ export const labelsOf = (c: Config) => new Map(c.runners.map((r) => [r.name, r.l
 function createRunners(config: Config): Runner[] {
   return config.runners.map((r) =>
     r.type === 'docker'
-      ? new DockerRunner(r.name, r.host, r.slots, process.env, r.pull, r.commandSeconds, r.setupMinutes * 60)
-      : new SimulatedRunner(r.name, r.host, r.slots, r.setupMinutes * 60),
+      ? new DockerRunner(r.name, r.host, r.slots, {
+          pull: r.pull,
+          commandSeconds: r.commandSeconds,
+          setupSeconds: r.setupMinutes * 60,
+        })
+      : new SimulatedRunner(r.name, r.host, r.slots, { setupSeconds: r.setupMinutes * 60 }),
   );
 }
 

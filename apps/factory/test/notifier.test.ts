@@ -59,6 +59,7 @@ const startRun = async (taskId: number) => {
     taskId,
     step: 'spec',
     role: 'spec',
+    kind: 'agent',
     round: 0,
     prRound: 0,
     attempt: 1,

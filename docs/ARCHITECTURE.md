@@ -292,7 +292,7 @@ Notes:
 - The states `stories_running` and `epic_blocked` are only for an epic. The diagram shows the epic path only in short. See "Life of an epic".
 - "No CI checks" in the diagram means `prChecks: off`, a story, or a PR with no check at the first read. In the other cases, each push and each reopen go to `pr_checks` first. See "CI checks after a push".
 - After the review and QA with no blocking finding, the state is `coding` again with the step `sync`: the factory merges the base branch before the push. A draft PR at the round limit has no sync.
-- With `baselineCheck: true`, the check of the base commit starts together with the first spec run, and does not change the state. The first code step starts with the step `baseline` in the state `coding`: it waits for this check and reads its result. A failed base commit puts the task in `failed`.
+- With `baselineCheck: true`, the check of the base commit starts together with the first spec run, and does not change the state. The first code step starts with the step `baseline` in the state `coding`: it waits for this check and reads its result. A failed base commit puts the task in `failed`. A check that cannot run also puts the task in `failed`, and stores no result.
 - The triage of a PR round runs in the state `coding`. When the reviewer writes `factory: spec`, the factory skips the triage, and the task goes from `pr_ready` or `pr_checks` to `spec_running`.
 - A conflict round starts from `pr_ready` when the PR has a conflict: after **Resolve conflicts**, or after the signal of the poller when `prConflict` is `auto`.
 - The review step and the QA step run at the same time in the state `reviewing`.
@@ -470,7 +470,7 @@ At the start of a PR round, `startPrRound` reads the stored pipeline of the task
 
 ## One agent run
 
-The activity `runAgentStep` executes one run. The sequence is the same for each step.
+The activity `runAgentStep` executes one run. The sequence is the same for each step. The table `ROLE_INPUTS` in `temporal/role-inputs.ts` tells the inputs of each role.
 
 ```mermaid
 sequenceDiagram
@@ -551,7 +551,7 @@ Error handling:
 
 - An agent failure is a result, not an error. The workflow shows `failed` and waits for **Retry**.
 - Temporal retries the activity only after an infrastructure error, for example a lost heartbeat.
-- A setup of a workspace that does not end in the limit of the runner ends the run as `failed` with the error type `SetupLimit`. Temporal does not retry it. The workflow starts the activity one more time (`withSetupRetry`). A second limit puts the task in `failed`. A removal of containers after this limit or after a failed start has a limit of 60 s.
+- A setup of a workspace that does not end in the limit of the runner ends the run as `failed` with the error type `SetupLimit`. Temporal does not retry it. The workflow starts the activity of an agent step, a sync of a task branch, a sync of an epic branch, or the baseline check of the gate one more time. The early baseline check does not start again, and a task with no early check does not start its baseline check again. A second limit puts the task in `failed`. A removal of containers after this limit or after a failed start has a limit of 60 s.
 - The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check.
 - The git activities (`openPullRequest`, `startEpic`, `mergeStoryBranch`, `openEpicPr`, `commitSpec`) and the sync activities send a heartbeat the same way (`withHeartbeat`). The workflow runs the git activities with a limit of 15 minutes, so a slow push ends in one attempt, and a lost worker shows after 15 seconds.
 
@@ -635,7 +635,7 @@ The environment check tests the environment of a repository with no agent and no
 - Each text of the report goes through the redactor before the database write. When the activity fails or the factory stops it, `failEnvironmentCheck` writes the state `error`.
 - A run on the default branch gives the prepare script the project secrets of the `code` step. A run on the bootstrap branch (`ai-factory/bootstrap`) gives no secrets.
 - A run on the default branch that reached the check writes one row in `baseline_checks` for the repository and the checked-out SHA: passed or failed, the findings, the log tail, and the times. A later run on the same SHA replaces the row.
-- The baseline check of a task reads this table before the first code run. The activity `runBaselineCheck` (`temporal/baseline-check.ts`) takes the base branch and SHA of the task with `baseOf()`. It returns the stored row, or (with `force`, or with no row) it runs `runCheckOnly()` on the base commit with no agent, with the step name `baseline`, and writes the row with redacted findings and log tail. The task workflow calls it with `early` beside the first spec run (patch `early-baseline-check`): with no stored row, the activity waits until a `spec` run of the task has a runner, then runs the check. The workflow calls it again at the start of the first code step, behind a version marker and `baselineCheck`. A failed result puts the task in `failed` with step `baseline`; **Retry** calls the activity with `force`.
+- The baseline check of a task reads this table before the first code run. The activity `runBaselineCheck` (`temporal/baseline-check.ts`) takes the base branch and SHA of the task with `baseOf()`. It returns the stored row, or (with `force`, or with no row) it runs `runCheckOnly()` on the base commit with no agent, with the step name `baseline` and the run kind `baseline`. It writes the row, with redacted findings and log tail, only when the check ran. If the check did not run (the prepare script failed, a secret is missing, or the time limit of the step passed), it writes no row and throws a non-retryable failure with the redacted cause. The task workflow calls it with `early` beside the first spec run (patch `early-baseline-check`): with no stored row, the activity waits until a `spec` run of the task has a runner, then runs the check. The workflow calls it again at the start of the first code step, behind a version marker and `baselineCheck`. A failed result puts the task in `failed` with step `baseline`; **Retry** calls the activity with `force`. A check that did not run also puts the task in `failed` with step `baseline`, and **Retry** calls the activity again.
 - `listRepositories()` adds the check `environment` ("The environment works") from the last report at read time, so the periodic checks of `RepoChecker` do not remove it.
 
 ## Live updates in the dashboard
@@ -700,6 +700,13 @@ erDiagram
     tasks |o--o{ tasks : "epic has stories"
     runs |o--o{ pr_rounds : "triage run"
     runners ||--o{ runs : executes
+    runs {
+        uuid id PK
+        int task_id FK
+        text step
+        text role
+        text kind "agent, sync, or baseline"
+    }
     spec_translations {
         text block_hash PK
         text lang PK
@@ -728,7 +735,7 @@ erDiagram
 |---|---|
 | `repositories` | The repositories from `factory.yaml` and the results of their checks. |
 | `tasks` | One row for each issue, epic story, and epic: the kind, the state, the branch, the PR, the status label, the label time, and the merge or close of the PR. |
-| `runs` | One row for each run: the step, the round, the outcome, the findings, the cost, and the path of the log. |
+| `runs` | One row for each run: the step, the kind (`agent`, `sync`, or `baseline`), the round, the outcome, the findings, the cost, and the path of the log. |
 | `checkpoints` | The notes of the agent. |
 | `spec_versions` | All versions of the spec. |
 | `spec_comments` | The comments of a person on the spec blocks or on the whole spec, and the replies of the agent. A comment on the whole spec has an empty `block_id` and an empty `block_text`. |
@@ -744,7 +751,7 @@ erDiagram
 | `profiles` | The profile of a user (`provider_id`, `sub`): the name, the email address, and the copy of the roles from the last login. Each login updates the name and the roles. |
 | `profile_subscriptions` | The repositories that a user subscribed to. Deleted with the profile. |
 | `environment_checks` | The last report of the environment check of each repository. See "Environment check". |
-| `baseline_checks` | The result of the check on a base commit, one row for each repository and SHA. See "Environment check". |
+| `baseline_checks` | The result of a check that ran on a base commit, one row for each repository and SHA. See "Environment check". |
 | `tool_locks` | The exact version and the checksums of each tool for a version text, with the replaced locks. See "Tools of a run". |
 | `onboarding_runs` | The last onboarding run of each repository. See "Onboarding run". |
 | `task_notifications` | The last attention reason that the notifier handled for each task (`null`: none). Deleted with the task. |
@@ -784,7 +791,7 @@ The reconnect of a step:
 
 ## Replay test of the workflows
 
-A change of the code in `apps/factory/src/temporal/workflow/` (the entry is `temporal/workflows.ts`) can break a task that already runs. Temporal saves each step of a task in a history. After a deploy, the worker replays the history on the new code. If the new code gives other steps, the task stops with a nondeterminism error.
+A change of the code in `apps/factory/src/temporal/workflow/` (the entry is `temporal/workflows.ts`) can break a task that already runs. The task workflow has these modules: `task.ts` selects the step, `code-loop.ts`, `publication.ts`, and `pr-rounds.ts` do the steps, and `sync-branch.ts` syncs the task branch. Temporal saves each step of a task in a history. After a deploy, the worker replays the history on the new code. If the new code gives other steps, the task stops with a nondeterminism error.
 
 The replay test finds this before the merge:
 

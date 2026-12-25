@@ -1,3 +1,4 @@
+import { dockerRunner } from './helpers/runners';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -9,7 +10,6 @@ import { CopilotCliAgent } from '../src/agent/copilot-cli';
 
 import { LocalGitMirror } from '../src/git/mirror';
 import { PromptService } from '../src/prompts/service';
-import { DockerRunner } from '../src/runner/docker';
 import { agentInput, buildFakeCliImage, dockerReady, makeOrigin } from './helpers/container-agent';
 import { defaultPipeline } from './helpers/defaults';
 
@@ -51,7 +51,7 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
     TEST_GITHUB_TOKEN: 'not-used-by-a-local-origin',
     TEST_COPILOT_SOURCE: 'fake-copilot-token',
   };
-  const runner = new DockerRunner('test', 'local', 1, env, 'missing', 300, 600);
+  const runner = dockerRunner({ env });
   const repoSettings = { repo: 'owner/demo', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
   let image: string;
   let agent: CopilotCliAgent;

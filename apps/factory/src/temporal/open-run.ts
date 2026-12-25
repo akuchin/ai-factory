@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { basename, dirname } from 'node:path';
 import type { Context } from '@temporalio/activity';
-import { type ResolvedStep, ZERO_USAGE } from '@ai-factory/shared';
+import { type ResolvedStep, type RunKind, ZERO_USAGE } from '@ai-factory/shared';
 import type { Agent } from '../agent/types';
 import type { RepoConfig } from '../config';
 import { STOPPED_RUN_ERROR } from '../db/runs';
@@ -48,6 +48,7 @@ export async function openRun(
     repo: RepoConfig;
     agent: Agent;
     step: ResolvedStep;
+    kind: RunKind;
     round: number;
     prRound: number;
     model: string | null;
@@ -73,6 +74,7 @@ export async function openRun(
       taskId,
       step: step.name,
       role: step.role,
+      kind: o.kind,
       round,
       prRound: o.prRound,
       attempt,

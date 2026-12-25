@@ -12,12 +12,12 @@ import {
   sendComments,
   describeInput,
   inputParts,
-  specModeOf,
   loadMcp,
   loadSecrets,
   prepareRepository,
   type RunContext,
 } from './agent-input';
+import { specModeOf } from './role-inputs';
 import { type CheckResult, type Deps, repoOf, requireTask } from './deps';
 import type { CodeStepResult, SpecStepResult, StepInput, StepResult, TriageStepResult } from './step-types';
 import { isCodeInput } from './step-roles';
@@ -78,6 +78,7 @@ async function runInSlot(
         const spec = await lockedWorkspaceSpec(deps, runner, run, control.signal);
         const outcome = await executeInWorkspace({
           runner,
+          kind: 'agent',
           spec,
           agentInput: buildAgentInput(run, inputs, secrets, mcp, repository),
           invoke: (i, c) => agent.run(i, c),
@@ -196,6 +197,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
     repo,
     agent,
     step,
+    kind: 'agent',
     round: input.round,
     prRound: input.prRound ?? 0,
     model,
