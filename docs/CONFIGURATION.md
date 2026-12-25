@@ -63,18 +63,32 @@ The quick start uses the simulated agent. For a real agent, do these steps:
 
    For OpenCode (`agent: opencode`), set the key variable of your model provider, for example `OPENAI_API_KEY`, and set `opencode.opencode.models` to `provider/model` IDs of that provider (`openai/gpt-6.1-sol`). The compose file passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. For another variable, add it to `compose.override.yaml` and to `opencode.opencode.credentialEnv`. The `opencode` command gets each variable that is set.
 
-6. Get the base image. All agents use one image, `ai-factory-base`: Debian, Git, mise, `mermaid-check`, `unzip`, `nc`, and `lsof`. It has no agent and no language: the installer puts them in each run (see [Tools from the tool cache](#tools-from-the-tool-cache)). `PATH` has `/home/agent/.local/bin`: a command that `prepare` installs there (for example, with `uv tool install`) is available to `check` and to the agent.
+6. Get the base image. All agents use `ai-factory-base` by default: Debian, Git, mise, `mermaid-check`, `unzip`, `nc`, and `lsof`. It has no agent and no language: the installer puts them in each run (see [Tools from the tool cache](#tools-from-the-tool-cache)). `PATH` has `/home/agent/.local/bin`: a command that `prepare` installs there (for example, with `uv tool install`) is available to `check` and to the agent.
 
-   The workflow `Images` builds the image in GitHub Container Registry of the repository (`ghcr.io/<owner>/<repo>/ai-factory-base:1`) when a file in `infra/images/ai-factory-base/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. To build the image on your machine (for example, to test a change of the Dockerfile with `pull: never`):
+   The workflow `Images` builds the images `ai-factory-base` and `ai-factory-web` in GitHub Container Registry of the repository (for example `ghcr.io/<owner>/<repo>/ai-factory-base:1`) when a file in their folders in `infra/images/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. To build the image on your machine (for example, to test a change of the Dockerfile with `pull: never`):
 
    ```sh
-   pnpm images
+   pnpm images       # ai-factory-base
+   pnpm images web   # ai-factory-base and ai-factory-web
    FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory pnpm images   # the name of your registry
    ```
 
    The default name is `ghcr.io/akuchin/ai-factory/ai-factory-base:1`. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the image to your registry and set its name in `factory.yaml`: `toolcache.image` gives the image of the installer, `claude.claude-code.image`, `copilot.copilot-cli.image`, and `opencode.opencode.image` give the image of a repository with no `environment`, and `environments.<name>.image` gives the image of a template. If the package is private, the factory needs a registry login (see [Private images](#private-images)).
 
-   A project that needs system packages (for example, libraries for a desktop application) uses its own image: write a Dockerfile with `FROM ghcr.io/akuchin/ai-factory/ai-factory-base:1`, and set the image in `environments.<name>.image`. It needs no agent CLI.
+   For a project with browser tests, use the image `ai-factory-web`. It is `ai-factory-base` with Chromium, and it is approximately two times larger:
+
+   ```yaml
+   # factory.yaml
+   environments:
+     web:
+       image: ghcr.io/akuchin/ai-factory/ai-factory-web:1
+       tools:
+         node: "24"
+   ```
+
+   The path of the browser is `/usr/bin/chromium`. This command always adds `--no-sandbox` and `--disable-dev-shm-usage`, which a container needs. `PUPPETEER_EXECUTABLE_PATH` and `CHROME_BIN` contain the path. For Playwright, set it in the configuration of the project: `launchOptions: { executablePath: '/usr/bin/chromium' }`. Use the headless mode: the image has no display.
+
+   A project that needs other system packages (for example, libraries for a desktop application) uses its own image: write a Dockerfile with `FROM ghcr.io/akuchin/ai-factory/ai-factory-base:1`, and set the image in `environments.<name>.image`. It needs no agent CLI.
 
    A remote runner host needs only Docker. Set `pull: always` on its runner in `factory.yaml`: then each run gets the newest image.
 

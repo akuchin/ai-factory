@@ -5,6 +5,7 @@ on:
     branches: [master]
     paths:
       - infra/images/ai-factory-base/**
+      - infra/images/ai-factory-web/**
       - packages/mermaid-check/check.mjs
       - packages/mermaid-check/package.json
       - .github/workflows/images.yml
@@ -48,3 +49,33 @@ jobs:
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=images-ai-factory-base
           cache-to: type=gha,mode=max,scope=images-ai-factory-base
+
+  factory-web:
+    needs: factory-base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: infra/images/ai-factory-web
+          file: infra/images/ai-factory-web/Dockerfile
+          build-args: BASE_IMAGE=${{ env.REGISTRY }}/ai-factory-base:sha-${{ github.sha }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/ai-factory-web:1
+            ${{ env.REGISTRY }}/ai-factory-web:sha-${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=images-ai-factory-web
+          cache-to: type=gha,mode=max,scope=images-ai-factory-web
