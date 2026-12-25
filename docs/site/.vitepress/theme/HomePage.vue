@@ -458,6 +458,10 @@ h2 {
   padding: 15px 18px;
 }
 
+.contents li {
+  margin-bottom: 14px;
+}
+
 .story li + li {
   border-top: 1px solid var(--vp-c-divider);
 }
@@ -516,10 +520,6 @@ h2 {
   margin-bottom: 14px;
   font-size: 20px;
   line-height: 1.3;
-}
-
-.contents li {
-  margin-bottom: 14px;
 }
 
 .contents li a {
