@@ -9,7 +9,7 @@ import {
   ZERO_USAGE,
 } from '@ai-factory/shared';
 import type { AgentResult } from '../agent/types';
-import type { SetupPhase, SetupProgress } from '../runner/types';
+import { type SetupPhase, type SetupProgress, SHUTDOWN_ABORT } from '../runner/types';
 import { STOPPED_RUN_ERROR } from '../db/runs';
 import type { Store } from '../db/store';
 import type { RunEventLog } from '../events/log';
@@ -19,7 +19,7 @@ import { SETUP_LIMIT_FAILURE } from './failures';
 import type { StepResult } from './step-types';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 
-type AbortReason = 'stop' | 'shutdown' | 'time_limit' | 'cost_limit' | 'setup_limit';
+type AbortReason = 'stop' | typeof SHUTDOWN_ABORT | 'time_limit' | 'cost_limit' | 'setup_limit';
 
 const PHASE_TEXT: Record<SetupPhase, string> = {
   tools_lock: 'the lock of the tools',
@@ -75,7 +75,7 @@ export function startControl(
     }
   };
   ctx.cancellationSignal.addEventListener('abort', () =>
-    stop(ctx.cancellationDetails?.cancelRequested ? 'stop' : 'shutdown'),
+    stop(ctx.cancellationDetails?.cancelRequested ? 'stop' : SHUTDOWN_ABORT),
   );
   const heartbeat = setInterval(() => ctx.heartbeat({ runId, line }), HEARTBEAT_INTERVAL_MS);
   const spent = resume ? Date.now() - resume.startedAt : 0;

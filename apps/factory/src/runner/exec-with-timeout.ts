@@ -39,7 +39,7 @@ export async function execWithTimeout(
     timedOut = true;
     ac.abort();
   }, o.maxSeconds * 1000);
-  const onParent = () => ac.abort();
+  const onParent = () => ac.abort(o.signal.reason);
   o.signal.addEventListener('abort', onParent, { once: true });
   const started = Date.now();
   let exitCode = -1;

@@ -1,5 +1,9 @@
 #!/bin/sh
 set -eu
+if [ -e /work/run/finished ]; then
+  echo "The commits of this workspace are collected already."
+  exit 0
+fi
 # shellcheck source=lib.sh
 . /work/in/lib.sh
 collect() {
@@ -38,3 +42,5 @@ collect_with() {
 [ ! -f /work/in/with.tsv ] || mkdir -p /work/out/with
 each_with collect_with
 collect /work/repo "$FACTORY_START" /work/out/branch.bundle "$FACTORY_BASE"
+mkdir -p /work/run
+: > /work/run/finished

@@ -21,6 +21,7 @@ import {
   type Runner,
   type RunnerHealth,
   type SetupProgress,
+  SHUTDOWN_ABORT,
   TOOLS_DIR,
   type ToolLock,
   type ToolsSpec,
@@ -152,6 +153,7 @@ export class DockerRunner implements Runner {
     for (const key of Object.keys(opts.env ?? {})) args.push('--env', key);
     args.push(ws.id, ...cmd);
     const onAbort = () => {
+      if (opts.signal.reason === SHUTDOWN_ABORT) return;
       void this.cli.call(['kill', ws.id]).catch(() => undefined);
     };
     opts.signal.addEventListener('abort', onAbort, { once: true });

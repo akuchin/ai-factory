@@ -99,6 +99,22 @@ describe('execWithTimeout', () => {
     }
   });
 
+  it('passes the reason of the parent to exec, and no shutdown at its own time limit', async () => {
+    const reasons: unknown[] = [];
+    const run = fake(async (o) => {
+      await waitAbort(o);
+      reasons.push(o.signal.reason);
+      return { exitCode: 137 };
+    });
+    const parent = new AbortController();
+    const p = execWithTimeout(run, ws, ['x'], base(setup().emit, parent.signal));
+    parent.abort('shutdown');
+    await expect(p).rejects.toBeInstanceOf(AbortError);
+    await execWithTimeout(run, ws, ['x'], { ...base(setup().emit), maxSeconds: 0.02 });
+    expect(reasons[0]).toBe('shutdown');
+    expect(reasons[1]).not.toBe('shutdown');
+  });
+
   it('throws when the parent signal aborts', async () => {
     const { emit } = setup();
     const cases: [Runner, unknown][] = [
