@@ -4,7 +4,9 @@ import type { NewApiTokenDto, RepositoryDto } from '@ai-factory/shared';
 import { api } from '../../api';
 import { useAsyncAction } from '../../composables/useAsyncAction';
 import { lifetimeDays, lifetimeItems } from './lifetime';
+import RemovedReposAlert from './RemovedReposAlert.vue';
 import RepositoriesField from './RepositoriesField.vue';
+import { splitRepos } from './token-repos';
 
 const props = defineProps<{
   id: string;
@@ -18,7 +20,8 @@ const emit = defineEmits<{ close: []; made: [NewApiTokenDto] }>();
 
 const items = computed(() => lifetimeItems(props.dayChoices, props.neverExpires));
 const days = ref(items.value[0]?.value ?? '7');
-const selected = ref<string[]>([...props.repos]);
+const { available, unavailable } = splitRepos(props.repos, props.options);
+const selected = ref<string[]>(available);
 const { busy, error, run } = useAsyncAction();
 
 async function submit() {
@@ -39,6 +42,7 @@ async function submit() {
         <UFormField label="Expires">
           <USelect v-model="days" :items="items" class="w-full" />
         </UFormField>
+        <RemovedReposAlert :repos="unavailable" action="regeneration" />
         <RepositoriesField v-model="selected" :options="options" />
       </div>
     </template>
