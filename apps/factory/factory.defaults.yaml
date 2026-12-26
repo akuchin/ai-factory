@@ -467,7 +467,7 @@ defaults:
 # this file, factory.yaml, "pipeline" of the repository in factory.yaml, .ai-factory/pipeline.yaml.
 pipeline:
   # manual, auto, or questions.
-  specApproval: manual
+  specApproval: questions
   # "questions" mode: after this time with no answer, the factory takes the recommended options. 0: no limit.
   questionTimeoutMinutes: 180
   specPath: docs/specs/{issue}-{slug}.md
