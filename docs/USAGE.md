@@ -165,6 +165,7 @@ A tool that is not a browser (the [MCP server](MCP.md), a script, a remote agent
 - A token can see a repository only while your roles still give you access to it.
 - **Edit** changes the name and the repositories of a token. The value and the expiry stay the same, so the tools continue to work. You can edit only your own tokens.
 - **Regenerate** gives a new value and stops the old one at once. You select the lifetime and the repositories again.
+- If a repository of the token is removed from the factory, or you have no more access to it, **Edit** and **Regenerate** do not select it. The dialog names it, and the save or the regeneration removes it from the token. **Cancel** changes nothing. If the repository is available again later, select it again. If no repository is available, select a minimum of one.
 - An expired token stays in the list until you delete it. A user can have at most `apiTokens.maxPerUser` tokens (default 10). An admin sees and can delete all tokens.
 - A token with no expiry stays valid until you or an admin delete it. To forbid new tokens with no expiry, set `apiTokens.neverExpires: false`. The existing tokens continue to work.
 - A change of `FACTORY_SESSION_KEY` stops all tokens.

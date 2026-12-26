@@ -3,7 +3,9 @@ import { computed, ref } from 'vue';
 import type { RepositoryDto } from '@ai-factory/shared';
 import { api } from '../../api';
 import { useAsyncAction } from '../../composables/useAsyncAction';
+import RemovedReposAlert from './RemovedReposAlert.vue';
 import RepositoriesField from './RepositoriesField.vue';
+import { splitRepos } from './token-repos';
 
 const props = defineProps<{
   id: string;
@@ -14,7 +16,8 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; saved: [] }>();
 
 const title = ref(props.name);
-const selected = ref<string[]>([...props.repos]);
+const { available, unavailable } = splitRepos(props.repos, props.options);
+const selected = ref<string[]>(available);
 const { busy, error, run } = useAsyncAction();
 const invalid = computed(() => title.value.trim() === '' || selected.value.length === 0);
 
@@ -35,6 +38,7 @@ async function submit() {
         <UFormField label="Name" required>
           <UInput v-model="title" class="w-full" :maxlength="100" />
         </UFormField>
+        <RemovedReposAlert :repos="unavailable" action="save" />
         <RepositoriesField v-model="selected" :options="options" />
       </div>
     </template>
