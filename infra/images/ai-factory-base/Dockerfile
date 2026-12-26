@@ -9,7 +9,7 @@ RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
 FROM debian:bookworm-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git jq lsof netcat-openbsd procps ripgrep unzip xz-utils \
+ && apt-get install -y --no-install-recommends ca-certificates curl git jq lsof netcat-openbsd poppler-utils procps ripgrep unzip xz-utils \
  && rm -rf /var/lib/apt/lists/* \
  && useradd -m -u 1000 agent \
  && mkdir -p /work /cache /opt/mise && chown agent:agent /work /cache /opt/mise

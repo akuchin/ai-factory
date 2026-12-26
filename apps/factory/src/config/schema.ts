@@ -402,15 +402,15 @@ export const FileSchema = z.object({
     })
     .strict()
     .describe('The size limits of the failed CI checks that a PR round gives to the agent.'),
-  issueImages: z
+  issueAttachments: z
     .object({
       maxCount: z.number().int().min(0),
-      maxImageMb: z.number().positive(),
+      maxFileMb: z.number().positive(),
       maxTotalMb: z.number().positive(),
       maxSeconds: z.number().int().min(1),
     })
     .strict()
-    .describe('The limits of the images of an issue that the factory gives to the agent.'),
+    .describe('The limits of the attachments of an issue that the factory gives to the agent.'),
   settingsHistory: z
     .number()
     .int()

@@ -35,18 +35,22 @@ The PR body has the result, each round, the open problems, the decisions, and th
 - **Normal PR**: read each line of `check.sh` and `prepare.sh`: after the merge they run on the runners, and `prepare` can get the project secrets. Check the decisions, then merge. After the merge, click **Check environment** on the default branch.
 - **Draft PR**: do the open problems first, for example add a tool or a secret in `factory.yaml`. Then correct the files on the branch, or close the PR and start the run again.
 
-## Images of an issue
+## Attachments of an issue
 
-The agent gets the images of the issue as files in `/work/in/images/`, and the issue text that it gets points to these files.
+The agent gets the attachments of the issue (images, PDF files, archives, logs, videos, and all other files) as files in `/work/in/attachments/`, and the issue text that it gets points to these files. The factory only copies the files: the agent opens, unpacks, or converts them in its container.
 
-- The images are those in the issue text and in the comments that the agent gets. A story gets the images of its text and of the epic text.
-- GitHub: the images that you attach to an issue or a comment, and images on `*.githubusercontent.com`. An image on another host stays a link.
-- Jira: the image attachments that the description and the comments show. A video or another file that the text shows gets the mark "not found".
-- Only PNG, JPEG, GIF, and WebP. Videos, images in PR review comments and spec comments, and images in the dashboard are not included.
+- The attachments are those in the issue text and in the comments that the agent gets. A story gets the attachments of its text and of the epic text.
+- GitHub: the files, images, and videos that you attach to an issue or a comment, and images on `*.githubusercontent.com`. A link to another host or another repository stays a link.
+- Jira: the attachments that the description and the comments show. The other attachments of the issue are in a list `## Attachments` at the end of the issue text. A story gets no such list.
+- Links in code blocks do not change. Attachments in PR review comments and spec comments, and attachments in the dashboard, are not included.
 
-An image that is not available does not stop the task. The agent reads `[Image not available: <alt text>: <reason>]` in place of the image, and the run log has a warning with the position of the image. The reasons are: not found, download failed, time limit, host not permitted after a redirect, type not permitted, image too large, total size limit, too many images. The input line of the run log shows the number, for example `issue text, 2 images (1 not available)`. See `issueImages` in [Other settings](CONFIGURATION.md#other-settings-in-factoryyaml) for the limits.
+**A private GitHub repository:** the factory can get images and videos, but it can probably not get other files (for example, a PDF or a zip). GitHub has no documented way to download them with a token, so the file gets the mark "not public". Put the file in the repository, or paste its text into the issue. This limit is **not tested with a real private repository**.
 
-The agent opens an image with its own file tool. These results come from the documents and the reports of the agents. They are **not tested with the factory**:
+**Videos:** the images of the factory have no `ffmpeg`, so the agent cannot look at a video. It tells this in its report. A project that needs videos makes [its own image](CONFIGURATION.md#an-image-with-a-video-tool).
+
+An attachment that is not available does not stop the task. The agent reads `[Attachment not available: <name>: <reason>]` in place of the attachment, and the run log has a warning with its position. The reasons are: not found, not public, download failed, time limit, host not permitted after a redirect, file too large, total size limit, too many attachments. The input line of the run log shows the number, for example `issue text, 3 attachments (1 not available)`. See `issueAttachments` in [Other settings](CONFIGURATION.md#other-settings-in-factoryyaml) for the limits.
+
+The agent opens a file with its own tools. The base image has `unzip`, `xz`, and the PDF tools of `poppler-utils`. These results for images come from the documents and the reports of the agents. The attachments are **not tested with the factory**:
 
 | Agent | Image files |
 |---|---|
@@ -54,7 +58,7 @@ The agent opens an image with its own file tool. These results come from the doc
 | Copilot CLI | Its `view` tool opens PNG images (reported for version 1.0.105). |
 | OpenCode | Its `read` tool has open bug reports: it can refuse an image file, also with a model that reads images. |
 
-If an agent or its model cannot read images, the task continues with the text only.
+If an agent or its model cannot read a file, the task continues with the text only.
 
 ## Review a spec
 

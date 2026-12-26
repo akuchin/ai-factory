@@ -1,3 +1,4 @@
+import { escapeName } from '../attachments/issue-attachments';
 import { markdownToAdf as libraryMarkdownToAdf } from 'marklassian';
 import { JIRA_MEDIA_SCHEME } from '../tracker/tracker';
 
@@ -39,9 +40,7 @@ function mediaImage(attrs: Record<string, unknown>): string {
     ? str(attrs.url).replace(/[\s()<>\\]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0').toUpperCase()}`)
     : encodeURIComponent(str(attrs.id));
   if (!target) return '';
-  const alt = str(attrs.alt)
-    .replace(/[\r\n]+/g, ' ')
-    .replace(/[\\[\]]/g, '\\$&');
+  const alt = escapeName(str(attrs.alt));
   return `![${alt}](${external ? '' : JIRA_MEDIA_SCHEME}${target})`;
 }
 

@@ -221,6 +221,7 @@ export abstract class ContainerAgent implements Agent {
     emit('factory', { type: 'log', level: 'info', text: `Prompt (${templates.join(', ')}):\n${prompt}` });
     files['in/prompt.md'] = enc.encode(prompt);
     const copied = await copyInputs(ctx, files);
+    input.issueAttachments?.files.splice(0);
     emit('runner', { type: 'log', level: 'info', text: `Copied the input: ${copied.join(', ')}.` });
   }
 

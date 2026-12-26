@@ -290,3 +290,48 @@ describe('the MCP variables of a container agent', () => {
     expect(execEnvs.some((e) => 'FACTORY_MCP_X' in e)).toBe(false);
   });
 });
+
+describe('the attachments of the issue', () => {
+  it('copies the files to the container, and then keeps no bytes of them in the agent input', async () => {
+    const agent = new TestClaude(settings, await PromptService.create(), () => 30, { A: 'a' });
+    const copied: Record<string, Uint8Array> = {};
+    const stop = async () => {
+      throw new Error('stop');
+    };
+    const runner = {
+      name: 'fake',
+      type: 'docker',
+      host: 'local',
+      slots: 1,
+      copyIn: async (_w: unknown, files: Record<string, Uint8Array>) => {
+        Object.assign(copied, files);
+      },
+      exec: async () => ({ exitCode: 0 }),
+      execDetached: async () => {},
+      follow: stop,
+      copyOut: async () => ({}),
+    };
+    const content = new Uint8Array([1, 2, 3]);
+    const input = agentInput({
+      repository: {
+        bundle: new Uint8Array(),
+        defaultBranch: 'main',
+        baseSha: 'b'.repeat(40),
+        branch: 'factory/1',
+        branchTip: null,
+        gitAuthor: { name: 'T', email: 't@example.com' },
+        with: [],
+      },
+      issueAttachments: { files: [{ name: '1.pdf', content }], unshown: [] },
+    });
+    const ctx = {
+      runner,
+      workspace: { id: 'w', runner: 'fake', runId: 'r' },
+      emit: () => {},
+      signal: new AbortController().signal,
+    } as unknown as AgentContext;
+    await expect(agent.run(input, ctx)).rejects.toThrow('stop');
+    expect(copied['in/attachments/1.pdf']).toEqual(content);
+    expect(input.issueAttachments?.files).toEqual([]);
+  });
+});
