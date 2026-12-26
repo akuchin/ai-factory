@@ -128,6 +128,10 @@ describe('the layers of factory.yaml', () => {
     expect(() => load(`${minimal}defaults:\n  other: {}\n`)).toThrow(/other/);
   });
 
+  it('names the new key when factory.yaml still sets issueImages', () => {
+    expect(() => load(`${minimal}issueImages: { maxCount: 1 }\n`)).toThrow(/renamed to .issueAttachments./);
+  });
+
   it('stops with a clear message when factory.yaml still sets epicLabel', () => {
     const removed = /epicLabel. was removed/;
     expect(() => load(`${minimal.replace('ONE_TOKEN }', 'ONE_TOKEN, epicLabel: factory-epic }')}`)).toThrow(removed);

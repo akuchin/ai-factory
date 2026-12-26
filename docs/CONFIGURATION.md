@@ -90,6 +90,21 @@ The quick start uses the simulated agent. For a real agent, do these steps:
 
    A project that needs other system packages (for example, libraries for a desktop application) uses its own image: write a Dockerfile with `FROM ghcr.io/akuchin/ai-factory/ai-factory-base:1`, and set the image in `environments.<name>.image`. It needs no agent CLI.
 
+   The base image has `unzip`, `xz`, and `poppler-utils` (PDF) to read the attachments of an issue. A runner with `pull: missing` that already has the image must pull it again to get a new tool.
+
+   #### An image with a video tool
+
+   The images of the factory have no `ffmpeg`. For a project whose issues have videos, make your own image and set it in `environments.<name>.image`:
+
+   ```dockerfile
+   FROM ghcr.io/akuchin/ai-factory/ai-factory-base:1
+   USER root
+   RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+   USER agent
+   ```
+
    A remote runner host needs only Docker. Set `pull: always` on its runner in `factory.yaml`: then each run gets the newest image.
 
 ### Private images
@@ -542,7 +557,7 @@ repositories:
 | `translation` | The review languages of the spec and the settings of the translator. See [Review languages](#review-languages). |
 | `onboarding` | The [onboarding run](USAGE.md#onboarding-run). `model`: the model level (default `strong`). `maxRounds`: the number of agent runs, 1 to 5 (default 3). `maxMinutes` (default 60) and `maxCostUsd` (default 5): the limits of one agent run. A run keeps the values from its start. Example: `onboarding: { maxRounds: 2, maxCostUsd: 3 }`. |
 | `epicPlan.maxStories` | The most stories that the plan of an epic can have. The factory refuses a larger plan. The default is 30. |
-| `issueImages` | The limits of the images of an issue that the factory downloads for the agent: `maxCount` (10, the images of one run), `maxImageMb` (5, the size of one image), `maxTotalMb` (20, the size of all images), and `maxSeconds` (60, the time for all images of one run). `maxCount: 0` turns off the download. The download needs no new permission of the token or the App. Example: `issueImages: { maxCount: 20 }`. See [Images of an issue](USAGE.md#images-of-an-issue). |
+| `issueAttachments` | The limits of the attachments of an issue that the factory downloads for the agent: `maxCount` (10, the attachments of one run), `maxFileMb` (25, the size of one file), `maxTotalMb` (50, the size of all files), and `maxSeconds` (120, the time for all downloads of one run; `setupMinutes` of the runner contains this time). `maxCount: 0` turns off the download. The factory keeps the files of a run in memory (approximately two times their size) until it copies them to the container. When many runs start at the same time, increase the memory limit of the factory, or make `maxTotalMb` smaller. The download needs no new permission of the token or the App. It replaces `issueImages`, which now gives an error. Example: `issueAttachments: { maxCount: 20 }`. See [Attachments of an issue](USAGE.md#attachments-of-an-issue). |
 | `ciFailureContext` | The size limits of the failed CI checks that a PR round gives to the agent: `summaryChars` (3000), `annotations` (20), `annotationChars` (500), `logLines` (60), `logChars` (6000), `totalChars` (20000). The factory cuts a longer part and writes a mark. Example: `ciFailureContext: { logLines: 100 }`. See [CI failures in a PR round](PIPELINE.md#ci-failures-in-a-pr-round). |
 | `configWatchSeconds` | The seconds between two reads of `factory.yaml`. When the file changed, the factory applies it as **Reload from file** does. The default is 30. |
 | `reports.defaultFrom` | The start of the period of the Reports page when the URL has none. The default is `-30 days`. See [Reports page](USAGE.md#reports-page) in USAGE.md. |

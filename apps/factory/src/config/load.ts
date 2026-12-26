@@ -133,6 +133,12 @@ function removedMcpKeyErrors(value: unknown): ConfigError[] {
     }));
 }
 
+function renamedKeyErrors(user: Record<string, unknown>): ConfigError[] {
+  if (!('issueImages' in user)) return [];
+  const message = '`issueImages` was renamed to `issueAttachments`, and `maxImageMb` to `maxFileMb`.';
+  return [{ key: 'issueImages', message }];
+}
+
 function parseLayers(text: string): { data: FileConfig } | { errors: ConfigError[] } {
   let user: unknown;
   try {
@@ -140,7 +146,10 @@ function parseLayers(text: string): { data: FileConfig } | { errors: ConfigError
   } catch (err) {
     return { errors: [{ key: '', message: errorMessage(err) }] };
   }
-  if (!asMap(user)) return { errors: [{ key: '', message: 'the file must be a map of settings.' }] };
+  const map = asMap(user);
+  if (!map) return { errors: [{ key: '', message: 'the file must be a map of settings.' }] };
+  const renamed = renamedKeyErrors(map);
+  if (renamed.length > 0) return { errors: renamed };
   const layered = withItemDefaults(mergeLayers(readYaml(DEFAULTS_PATH), user));
   if ('errors' in layered) return { errors: layered.errors };
   const removed = removedMcpKeyErrors(layered.value);

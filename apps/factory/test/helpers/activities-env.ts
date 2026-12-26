@@ -410,7 +410,7 @@ function memoryStore(
 
 export interface ActivityEnvOptions {
   issueBody?: string;
-  imageLinks?: Tracker['imageLinks'];
+  attachmentLinks?: Tracker['attachmentLinks'];
   agents?: Record<string, Agent>;
   docker?: boolean;
   runner?: Runner;
@@ -568,7 +568,9 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     config,
     store: mem.store,
     ...splitGitHub(github),
-    ...(opts.imageLinks ? { tracker: { ...splitGitHub(github).tracker, imageLinks: opts.imageLinks } as Tracker } : {}),
+    ...(opts.attachmentLinks
+      ? { tracker: { ...splitGitHub(github).tracker, attachmentLinks: opts.attachmentLinks } as Tracker }
+      : {}),
     pullRequests: selectPullRequestSource(
       new SimulatedPullRequestSource(mem.store),
       new GitHubPullRequestSource(splitGitHub(github).codeHost),

@@ -2,8 +2,16 @@ import type { IssueSnapshot } from '../domain/issue';
 import type { TriggeredIssue } from '../domain/task';
 import type { Probe } from '../net/probe';
 import type { RepoSettings } from '../config/repo-settings';
-import { type ImageLink, type ImageRef, JIRA_MEDIA_SCHEME, type Tracker, type TrackerStatus } from '../tracker/tracker';
-import { isJiraMediaLocation } from '../net/image-download';
+import {
+  type AttachmentLink,
+  type AttachmentLinks,
+  type AttachmentOptions,
+  type AttachmentRef,
+  JIRA_MEDIA_SCHEME,
+  type Tracker,
+  type TrackerStatus,
+} from '../tracker/tracker';
+import { isJiraMediaLocation } from '../net/attachment-download';
 import { errorMessage } from '../util';
 import { adfToMarkdown, type AdfDoc, markdownToAdf } from './adf';
 import { JiraClient, JiraError, type JiraUser } from './client';
@@ -117,32 +125,55 @@ export class JiraTracker implements Tracker {
     };
   }
 
-  async imageLinks(
+  async attachmentLinks(
     r: RepoSettings,
     key: string,
-    images: ImageRef[],
+    refs: AttachmentRef[],
     signal: AbortSignal,
-  ): Promise<Map<string, ImageLink>> {
-    const wanted = images.filter((i) => i.source.startsWith(JIRA_MEDIA_SCHEME));
-    const links = new Map<string, ImageLink>(wanted.map((i) => [i.source, { reason: 'not found' }]));
-    if (!wanted.length) return links;
+    options: AttachmentOptions,
+  ): Promise<AttachmentLinks> {
+    const wanted = refs.filter((a) => a.source.startsWith(JIRA_MEDIA_SCHEME));
+    const links = new Map<string, AttachmentLink>(wanted.map((a) => [a.source, { reason: 'not found' }]));
+    if (!wanted.length && !options.unshown) return { links, unshown: [] };
     const j = jiraOf(r);
-    const open = new Map(wanted.map((i) => [i.source.slice(JIRA_MEDIA_SCHEME.length).toLowerCase(), i.source]));
-    const alts = new Set(wanted.map((i) => i.alt));
-    const attachments = (await this.client.attachments(j, key, signal))
-      .filter((a) => a.mimeType?.startsWith('image/'))
-      .sort((a, b) => Number(alts.has(b.filename)) - Number(alts.has(a.filename)));
-    for (const attachment of attachments) {
+    const open = new Map(wanted.map((a) => [a.source.slice(JIRA_MEDIA_SCHEME.length).toLowerCase(), a.source]));
+    const alts = new Set(wanted.map((a) => a.alt));
+    const attachments = await this.client.attachments(j, key, signal);
+    const located = new Map<string, URL | null>();
+    const locate = async (id: string): Promise<URL | null> => {
+      const known = located.get(id);
+      if (known !== undefined) return known;
+      const location = await this.client.attachmentLocation(j, id, signal);
+      const usable = location && isJiraMediaLocation(location) ? location : null;
+      located.set(id, usable);
+      return usable;
+    };
+    const shown = new Set<string>();
+    const named = [...attachments].sort((a, b) => Number(alts.has(b.filename)) - Number(alts.has(a.filename)));
+    for (const { id, filename } of named) {
       if (!open.size) break;
-      const location = await this.client.attachmentLocation(j, attachment.id, signal);
-      if (!location || !isJiraMediaLocation(location)) continue;
+      const location = await locate(id);
+      if (!location) continue;
       const mediaId = /^\/file\/([^/]+)\/binary$/.exec(location.pathname)?.[1]?.toLowerCase();
       const source = mediaId && open.get(mediaId);
       if (!mediaId || !source) continue;
-      links.set(source, { url: location.href });
+      links.set(source, { url: location.href, name: filename });
       open.delete(mediaId);
+      shown.add(id);
     }
-    return links;
+    if (!options.unshown) return { links, unshown: [] };
+    const others = attachments.filter((a) => !shown.has(a.id)).sort((a, b) => Number(a.id) - Number(b.id));
+    const unshown: AttachmentLinks['unshown'] = [];
+    for (const [index, { id, filename }] of others.entries()) {
+      if (index >= options.maxCount) {
+        unshown.push({ name: filename, link: { reason: 'too many attachments' } });
+        continue;
+      }
+      const location = await locate(id);
+      const link: AttachmentLink = location ? { url: location.href, name: filename } : { reason: 'download failed' };
+      unshown.push({ name: filename, link });
+    }
+    return { links, unshown };
   }
 
   async setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void> {

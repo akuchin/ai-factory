@@ -1,5 +1,5 @@
 import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
-import type { ImageFailure } from '../images/issue-images';
+import type { AttachmentFailure, AttachmentKind } from '../attachments/issue-attachments';
 import type { IssueSnapshot } from '../domain/issue';
 import type { Task, TriggeredIssue } from '../domain/task';
 import type { Probe } from '../net/probe';
@@ -14,15 +14,32 @@ export function trackerStatusOf(state: TaskState): TrackerStatus {
 
 export const JIRA_MEDIA_SCHEME = 'jira-media:';
 
-export interface ImageRef {
+export interface AttachmentRef {
   source: string;
   alt: string;
+  kind: AttachmentKind;
 }
 
-export type ImageLink = { url: string } | { reason: ImageFailure };
+export type AttachmentLink = { url: string; name?: string } | { reason: AttachmentFailure };
+
+export interface AttachmentLinks {
+  links: Map<string, AttachmentLink>;
+  unshown: { name: string; link: AttachmentLink }[];
+}
+
+export interface AttachmentOptions {
+  unshown: boolean;
+  maxCount: number;
+}
 
 export interface Tracker {
-  imageLinks(r: RepoSettings, key: string, images: ImageRef[], signal: AbortSignal): Promise<Map<string, ImageLink>>;
+  attachmentLinks(
+    r: RepoSettings,
+    key: string,
+    refs: AttachmentRef[],
+    signal: AbortSignal,
+    options: AttachmentOptions,
+  ): Promise<AttachmentLinks>;
   readonly write: boolean;
   withWrite(write: boolean): Tracker;
   triggeredIssues(r: RepoSettings): Promise<TriggeredIssue[]>;

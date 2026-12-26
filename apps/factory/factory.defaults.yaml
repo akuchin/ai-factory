@@ -333,15 +333,17 @@ ciFailureContext:
   logChars: 6000
   totalChars: 20000
 
-issueImages:
-  # The limits of the images of an issue that the factory downloads for the agent.
-  # maxCount: the most images of one run. 0 turns off the download.
-  # maxImageMb and maxTotalMb: the size of one image and of all images, in MB.
-  # maxSeconds: the time limit for all images of one run together.
+issueAttachments:
+  # The limits of the attachments of an issue (images, documents, archives, videos) that the factory downloads for
+  # the agent.
+  # maxCount: the most attachments of one run. 0 turns off the download.
+  # maxFileMb and maxTotalMb: the size of one file and of all files, in MB. The factory keeps the files of a run in
+  # memory until it copies them to the agent container.
+  # maxSeconds: the time limit for all downloads of one run together.
   maxCount: 10
-  maxImageMb: 5
-  maxTotalMb: 20
-  maxSeconds: 60
+  maxFileMb: 25
+  maxTotalMb: 50
+  maxSeconds: 120
 
 # The number of old versions of factory.yaml that the settings page keeps.
 settingsHistory: 20

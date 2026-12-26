@@ -7,15 +7,15 @@ import type { IssueSnapshot } from '../src/domain/issue';
 import { GitHubTokens } from '../src/github/auth';
 import { GitHubAccess } from '../src/github/github';
 import { GitHubTracker } from '../src/github/tracker';
-import { findImages, replaceImages } from '../src/images/issue-images';
+import { findAttachments, replaceAttachments } from '../src/attachments/issue-attachments';
 import { adfToMarkdown } from '../src/jira/adf';
 import { JiraClient } from '../src/jira/client';
 import { JiraTracker } from '../src/jira/tracker';
-import { downloadImage } from '../src/net/image-download';
+import { downloadAttachment } from '../src/net/attachment-download';
 import { PromptService } from '../src/prompts/service';
-import { attachIssueImages } from '../src/temporal/issue-images';
+import { attachIssueFiles } from '../src/temporal/issue-attachments';
 import { taskIssue } from '../src/temporal/story';
-import type { ImageLink, ImageRef, Tracker } from '../src/tracker/tracker';
+import type { AttachmentLink, AttachmentRef, Tracker } from '../src/tracker/tracker';
 import { activityEnv } from './helpers/activities-env';
 import { taskRow } from './helpers/typed-fakes';
 
@@ -71,7 +71,7 @@ const snapshot = (body: string, comments: string[] = []): IssueSnapshot => ({
   readAt: '2026-01-01',
 });
 
-const LIMITS = { maxCount: 10, maxImageMb: 5, maxTotalMb: 20, maxSeconds: 60 };
+const LIMITS = { maxCount: 10, maxFileMb: 5, maxTotalMb: 20, maxSeconds: 60 };
 const repo = { repo: 'test/demo', auth: { kind: 'token', tokenEnv: 'TOK' }, authors: 'trusted', label: 'factory' };
 const jiraRepo = {
   ...repo,
@@ -85,21 +85,22 @@ const direct = async (
     repo?: object;
     limits?: Partial<typeof LIMITS>;
     signal?: AbortSignal;
+    task?: Parameters<typeof taskRow>[0];
   } = {},
 ) => {
   const warnings: string[] = [];
   const tracker =
     o.tracker ??
     ({
-      imageLinks: async (_r: RepoSettings, _k: string, images: ImageRef[]) =>
-        new Map(
-          images.filter((i) => i.source.includes('githubusercontent.com/')).map((i) => [i.source, { url: i.source }]),
-        ),
+      attachmentLinks: async (_r: RepoSettings, _k: string, refs: AttachmentRef[]) => ({
+        links: new Map(refs.map((i) => [i.source, { url: i.source }])),
+        unshown: [],
+      }),
     } as unknown as Tracker);
-  const result = await attachIssueImages(
-    { config: { issueImages: { ...LIMITS, ...o.limits } } as never, tracker },
+  const result = await attachIssueFiles(
+    { config: { issueAttachments: { ...LIMITS, ...o.limits } } as never, tracker },
     (o.repo ?? repo) as never,
-    taskRow(),
+    taskRow(o.task),
     issue,
     (_source, e) => {
       if (e.type === 'log' && e.level === 'warn') warnings.push(e.text);
@@ -119,12 +120,11 @@ describe('images in the issue text', () => {
     ['alt with markup', '![a \\] *b*](u1)', '![a \\] *b*](P1)'],
     ['CRLF in a quote and a list', '> ![a](u1)\r\n\r\n- ![b](u1)\r\n', '> ![a](P1)\r\n\r\n- ![b](P1)\r\n'],
   ])('replaces only the image: %s', (_name, text, expected) => {
-    const found = findImages(text);
-    expect(found.every((i) => i.source === 'u1')).toBe(true);
+    const found = findAttachments(text).filter((a) => a.source === 'u1');
     expect(
-      replaceImages(
+      replaceAttachments(
         text,
-        found.map((image) => ({ image, result: { path: 'P1' } })),
+        found.map((attachment) => ({ attachment, result: { path: 'P1', image: true } })),
       ),
     ).toBe(expected);
   });
@@ -136,13 +136,16 @@ describe('images in the issue text', () => {
     ['HTML comment block', '<!--\n![a](u1)\n<img src="u1">\n-->'],
     ['HTML comment in a line', 'x <!-- <img src="u1"> --> y'],
   ])('ignores an image in %s', (_name, text) => {
-    expect(findImages(text)).toEqual([]);
+    expect(findAttachments(text)).toEqual([]);
   });
 
   it('parses each comment alone and numbers the files in the order of the text', async () => {
     stubFetch((url) => file(url.pathname.endsWith('b') ? JPEG : PNG));
     const r = await direct(snapshot(`\`\`\`\n![x](${hosted('x')})`, [`![a](${hosted('a')})`, `![b](${hosted('b')})`]));
-    expect(r.issue.comments.map((c) => c.body)).toEqual(['![a](/work/in/images/1.png)', '![b](/work/in/images/2.jpg)']);
+    expect(r.issue.comments.map((c) => c.body)).toEqual([
+      '![a](/work/in/attachments/1.png)',
+      '![b](/work/in/attachments/2.jpg)',
+    ]);
     expect(r.issue.body).toContain(hosted('x'));
   });
 });
@@ -177,8 +180,8 @@ describe('GitHub images', () => {
     const issue = await t.issueSnapshot(repo as never, '1');
     const before = calls.length;
     const r = await direct(issue, { tracker: t });
-    expect(r.issue.body).toBe('![b](/work/in/images/1.png) ![a](/work/in/images/2.jpg)');
-    expect(r.issue.comments.map((c) => c.body)).toEqual(['![c](/work/in/images/1.png)']);
+    expect(r.issue.body).toBe('![b](/work/in/attachments/1.png) ![a](/work/in/attachments/2.jpg)');
+    expect(r.issue.comments.map((c) => c.body)).toEqual(['![c](/work/in/attachments/1.png)']);
     expect(r.files.map((f) => f.name)).toEqual(['1.png', '2.jpg']);
     const downloads = calls.slice(before).filter((c) => c.url.hostname !== 'api.github.com');
     expect(downloads.map((c) => c.url.href)).toEqual([signed(UUID_B), signed(UUID_A)]);
@@ -253,9 +256,9 @@ describe('Jira images', () => {
       `${adfToMarkdown(doc(media('m-2', 'two.jpg')))} typed ![t](jira-media:of-another-issue)`,
     ]);
     const r = await direct(issue, { tracker, repo: jiraRepo });
-    expect(r.issue.body).toBe('![one.png](/work/in/images/1.png)\n\n[Image not available: x.png: not found]');
+    expect(r.issue.body).toBe('![one.png](/work/in/attachments/1.png)\n\n[Attachment not available: x.png: not found]');
     expect(r.issue.comments[0]?.body).toBe(
-      '![two.jpg](/work/in/images/2.jpg) typed [Image not available: t: not found]',
+      '![two.jpg](/work/in/attachments/2.jpg) typed [Attachment not available: t: not found]',
     );
     expect(new Set(jiraCalls)).toEqual(new Set(['x.atlassian.net']));
     expect(downloads.map((c) => [c.url.host, c.authorization])).toEqual([
@@ -266,7 +269,14 @@ describe('Jira images', () => {
 });
 
 describe('the download', () => {
-  const get = () => downloadImage(hosted('a'), 'github', 1000, new AbortController().signal);
+  const get = () =>
+    downloadAttachment({
+      link: hosted('a'),
+      tracker: 'github',
+      repo: 'test/demo',
+      maxBytes: 1000,
+      signal: new AbortController().signal,
+    });
 
   it.each([
     ['png', PNG],
@@ -281,9 +291,9 @@ describe('the download', () => {
   it.each([
     ['SVG', '<svg xmlns="http://www.w3.org/2000/svg"/>'],
     ['HTML', '<!doctype html>'],
-  ])('refuses %s with the name and the Content-Type of a PNG', async (_name, content) => {
+  ])('takes %s with the Content-Type of a PNG, but not as an image', async (_name, content) => {
     stubFetch(() => file(bytes(content), { 'content-type': 'image/png' }));
-    expect(await get()).toEqual({ reason: 'type not permitted' });
+    expect(await get()).toMatchObject({ extension: '', image: false });
   });
 
   it.each([
@@ -316,20 +326,20 @@ describe('an image that is not available', () => {
   };
 
   it.each([
-    ['count', { maxCount: 1 }, [20, 20], 'too many images'],
-    ['size of one image', { maxImageMb: 1, maxCount: 2 }, [20, MB + 1], 'image too large'],
-    ['total size', { maxImageMb: 1, maxTotalMb: 1 }, [MB - 100, 200], 'total size limit'],
+    ['count', { maxCount: 1 }, [20, 20], 'too many attachments'],
+    ['size of one image', { maxFileMb: 1, maxCount: 2 }, [20, MB + 1], 'file too large'],
+    ['total size', { maxFileMb: 1, maxTotalMb: 1 }, [MB - 100, 200], 'total size limit'],
   ])('keeps the limit of the %s', async (_name, limits, sizes, reason) => {
     stubFetch((url) => file(png(sizes[url.pathname.endsWith('a') ? 0 : 1] ?? 0)));
     const r = await direct(snapshot(images('a', 'b')), { limits });
-    expect(r.issue.body).toBe(`![a](/work/in/images/1.png) [Image not available: b: ${reason}]`);
-    expect(r.warnings).toEqual([`Image 2 of the issue text is not available: ${reason}.`]);
+    expect(r.issue.body).toBe(`![a](/work/in/attachments/1.png) [Attachment not available: b: ${reason}]`);
+    expect(r.warnings).toEqual([`Attachment 2 of the issue text is not available: ${reason}.`]);
   });
 
   it('downloads a smaller image after one that goes over the total size', async () => {
     stubFetch((url) => file(png(url.pathname.endsWith('a') ? MB + 1 : 100)));
     const r = await direct(snapshot(images('a', 'b')), { limits: { maxTotalMb: 1 } });
-    expect(r.issue.body).toBe('[Image not available: a: total size limit] ![b](/work/in/images/1.png)');
+    expect(r.issue.body).toBe('[Attachment not available: a: total size limit] ![b](/work/in/attachments/1.png)');
   });
 
   it('turns off the download with maxCount 0', async () => {
@@ -345,18 +355,18 @@ describe('an image that is not available', () => {
     const pending = direct(snapshot(images('a', 'b')));
     await vi.advanceTimersByTimeAsync(LIMITS.maxSeconds * 1000);
     expect((await pending).issue.body).toBe(
-      '[Image not available: a: time limit] [Image not available: b: time limit]',
+      '[Attachment not available: a: time limit] [Attachment not available: b: time limit]',
     );
   });
 
-  it('marks each image of the tracker when imageLinks fails, with no text of the error', async () => {
+  it('marks each image of the tracker when attachmentLinks fails, with no text of the error', async () => {
     const tracker = {
-      imageLinks: async () => {
+      attachmentLinks: async () => {
         throw new Error('GET https://signed.example/?jwt=SIG failed');
       },
     } as unknown as Tracker;
     const r = await direct(snapshot(`${images('a')} ![o](https://other.example/o.png)`), { tracker });
-    expect(r.issue.body).toBe('[Image not available: a: download failed] ![o](https://other.example/o.png)');
+    expect(r.issue.body).toBe('[Attachment not available: a: download failed] ![o](https://other.example/o.png)');
     expect(r.warnings.join()).not.toContain('SIG');
   });
 
@@ -387,13 +397,13 @@ describe('images in a run', () => {
     }
   }
   const body = `See ![shot](${hosted('a')}) ![gone](${hosted('b')}?sig=SIG)`;
-  const links = vi.fn(
-    async (_r: RepoSettings, _k: string, images: ImageRef[]) =>
-      new Map<string, ImageLink>(images.map((i) => [i.source, { url: i.source }])),
-  );
+  const links = vi.fn(async (_r: RepoSettings, _k: string, refs: AttachmentRef[]) => ({
+    links: new Map<string, AttachmentLink>(refs.map((i) => [i.source, { url: i.source }])),
+    unshown: [],
+  }));
   const run = async (agent: Capture, issueBody = body) => {
     links.mockClear();
-    env = await activityEnv({ agents: { capture: agent }, issueBody, imageLinks: links });
+    env = await activityEnv({ agents: { capture: agent }, issueBody, attachmentLinks: links });
     await env.run(env.stepInput('code', { agent: 'capture' }));
     return env;
   };
@@ -405,12 +415,14 @@ describe('images in a run', () => {
     const agent = new Capture();
     const t = await run(agent);
     const input = agent.input!;
-    expect(input.issue.body).toBe('See ![shot](/work/in/images/1.png) [Image not available: gone: not found]');
+    expect(input.issue.body).toBe(
+      'See ![shot](/work/in/attachments/1.png) [Attachment not available: gone: not found]',
+    );
     const files = bundle(input);
-    expect(files['in/images/1.png']).toEqual(PNG);
-    expect(new TextDecoder().decode(files['in/issue.md'])).toContain('/work/in/images/1.png');
-    expect(agentInputs(files)).toEqual(['issue.md', 'images/']);
-    expect(logs(t).find((l) => l.startsWith('Input:'))).toContain('issue text, 2 images (1 not available)');
+    expect(files['in/attachments/1.png']).toEqual(PNG);
+    expect(new TextDecoder().decode(files['in/issue.md'])).toContain('/work/in/attachments/1.png');
+    expect(agentInputs(files)).toEqual(['issue.md', 'attachments/']);
+    expect(logs(t).find((l) => l.startsWith('Input:'))).toContain('issue text, 2 attachments (1 not available)');
     expect(logs(t).join('\n')).not.toContain('SIG');
     expect(t.issue.body).toBe(body);
     expect(t.runs[0]?.state).toBe('succeeded');
@@ -420,11 +432,11 @@ describe('images in a run', () => {
     const prompts = await PromptService.create();
     const render = (inputs: string[]) =>
       prompts.render({ role: 'code', branch: 'b', defaultBranch: 'main', round: 0, specBase: null, inputs }).text;
-    expect(render(['issue.md', 'images/'])).toContain('- /work/in/images/: ');
-    expect(render(['issue.md'])).not.toContain('/work/in/images');
+    expect(render(['issue.md', 'attachments/'])).toContain('- /work/in/attachments/: ');
+    expect(render(['issue.md'])).not.toContain('/work/in/attachments');
   });
 
-  it('changes nothing for an issue with no images', async () => {
+  it('changes nothing for an issue with no attachments', async () => {
     const agent = new Capture();
     const t = await run(agent, 'No pictures.');
     expect(links).not.toHaveBeenCalled();
@@ -444,7 +456,7 @@ describe('images in a run', () => {
 
   it('ends as cancelled when the run is cancelled during a download', async () => {
     const agent = new Capture();
-    env = await activityEnv({ agents: { capture: agent }, issueBody: body, imageLinks: links });
+    env = await activityEnv({ agents: { capture: agent }, issueBody: body, attachmentLinks: links });
     const t = env;
     stubFetch((_url, init) => {
       queueMicrotask(() => t.env.cancel('CANCELLED'));
@@ -464,7 +476,162 @@ describe('images in a run', () => {
       taskRow({ kind: 'story', story: { key: 's', title: 'S', body: 'Do.', acceptance: [] } as never }),
     );
     const r = await direct(story);
-    expect(r.issue.body).toContain('![e](/work/in/images/1.png)');
+    expect(r.issue.body).toContain('![e](/work/in/attachments/1.png)');
     expect(calls.map((c) => c.url.href)).toEqual([hosted('epic')]);
+  });
+});
+
+describe('attachments that are not images', () => {
+  const PDF = bytes('%PDF-1.7');
+  const base = 'https://github.com/user-attachments';
+  const tracker = () => new GitHubTracker(new GitHubAccess(false, new GitHubTokens({ TOK: 'secret-token' })));
+  const videoSigned = `https://private-user-images.githubusercontent.com/1/2-${UUID_B}.mp4?jwt=SIG`;
+  const comment = (body: string, association: string) => ({
+    body,
+    body_html: '',
+    created_at: '2026-01-01',
+    author_association: association,
+    user: { login: association, type: 'User' },
+  });
+  const api = (body: string, comments: unknown[]) => (url: URL) => {
+    if (url.hostname !== 'api.github.com') return null;
+    if (url.pathname.endsWith('/comments')) return Response.json(comments);
+    return Response.json({
+      title: 'T',
+      body,
+      body_html: `<video src="${videoSigned}"></video>`,
+      html_url: 'https://github.com/test/demo/issues/1',
+    });
+  };
+
+  it('gives a PDF, a zip, a text file, and a video as files, and not those of a hidden comment', async () => {
+    const body = [
+      `[spec.pdf](${base}/files/1/spec.pdf) and [x](https://github.com/Test/Demo/files/2/a.ZIP)`,
+      `${base}/assets/${UUID_A}`,
+      `<video src="${base}/assets/${UUID_B}"></video>`,
+    ].join('\n\n');
+    const answer = api(body, [
+      comment(`log: ${base}/files/3/server.log.`, 'COLLABORATOR'),
+      comment(`[h](${base}/files/9/hidden.pdf) ${base}/assets/${UUID_HIDDEN}`, 'NONE'),
+    ]);
+    const calls = stubFetch((url) => answer(url) ?? file(PDF));
+    const t = tracker();
+    const r = await direct(await t.issueSnapshot(repo as never, '1'), { tracker: t });
+    expect(r.issue.body).toBe(
+      [
+        '[spec.pdf](/work/in/attachments/1.pdf) and [x](/work/in/attachments/2.zip)',
+        '[video](/work/in/attachments/3)',
+        '[video](/work/in/attachments/4.mp4)</video>',
+      ].join('\n\n'),
+    );
+    expect(r.issue.comments.map((c) => c.body)).toEqual(['log: [server.log](/work/in/attachments/5.log).']);
+    const downloads = calls.filter((c) => c.url.hostname !== 'api.github.com');
+    expect(downloads.map((c) => c.url.href)).toContain(videoSigned);
+    expect(downloads.filter((c) => c.authorization !== null)).toEqual([]);
+    expect(calls.some((c) => c.url.href.includes('hidden') || c.url.href.includes(UUID_HIDDEN))).toBe(false);
+  });
+
+  it.each([
+    ['code', `\`${base}/files/1/a.pdf\``],
+    ['another repository', '[a](https://github.com/o/r/files/1/a.pdf)'],
+    ['another host', '[a](https://evil.example/user-attachments/files/1/a.pdf)'],
+    ['a usual link to the content host', `[a](${hosted('a.pdf')})`],
+  ])('leaves a link in %s with no request and no mark', async (_name, text) => {
+    const calls = stubFetch(() => file(PDF));
+    const r = await direct(snapshot(text), { tracker: tracker() });
+    expect(r.issue.body).toBe(text);
+    expect(r.warnings).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it('keeps the outer link of an image', async () => {
+    stubFetch(() => file(PNG));
+    const r = await direct(snapshot(`[![a](${hosted('a')})](${base}/files/1/a.pdf)`));
+    expect(r.issue.body).toBe(`[![a](/work/in/attachments/1.png)](${base}/files/1/a.pdf)`);
+  });
+
+  it.each([
+    ['..%2F..%2Fetc%2Fpasswd', '1'],
+    ['a.%2E%2E%2Fx', '1'],
+    ['a.abcdefghijk', '1'],
+    ['a%2Fb.TXT', '1.txt'],
+  ])('makes the file name of %s itself', async (name, expected) => {
+    stubFetch(() => file(PDF));
+    const r = await direct(snapshot(`[f](${base}/files/1/${name})`));
+    expect(r.files.map((f) => f.name)).toEqual([expected]);
+  });
+
+  it.each([
+    ['404', () => new Response(null, { status: 404 })],
+    ['the login page', () => redirect('https://github.com/login?return_to=x')],
+  ])('marks a file that needs a sign-in: %s', async (_name, answer) => {
+    stubFetch(answer);
+    const r = await direct(snapshot(`[a.pdf](${base}/files/1/a.pdf)`));
+    expect(r.issue.body).toBe(
+      '[Attachment not available: a.pdf: not public: GitHub gives this file only to a signed-in person, or it does not exist]',
+    );
+  });
+
+  it.each([
+    'https://github.com/o/r/files/1/a.pdf',
+    'https://github.com/test/demo/raw/main/a',
+    'https://evil.example/a',
+  ])('does not follow a redirect of a file to %s', async (target) => {
+    const calls = stubFetch((url) => (url.href === `${base}/files/1/a.pdf` ? redirect(target) : file(PDF)));
+    const r = await direct(snapshot(`[a](${base}/files/1/a.pdf)`));
+    expect(r.issue.body).toBe('[Attachment not available: a: host not permitted after a redirect]');
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe('Jira attachments that are not images', () => {
+  const site = (list: { id: string; filename: string }[] | null) => {
+    const requests: string[] = [];
+    const jiraFetch = async (url: string) => {
+      const { pathname } = new URL(url);
+      requests.push(pathname);
+      if (pathname === '/rest/api/3/issue/1')
+        return list ? Response.json({ fields: { attachment: list } }) : new Response(null, { status: 403 });
+      return redirect(`https://api.media.atlassian.com/file/m-${pathname.split('/').at(-1)}/binary?token=SIG`);
+    };
+    const tracker = new JiraTracker(new JiraClient(false, jiraFetch, { E: 'bot@example.com', K: 'secret' }));
+    return { tracker, requests };
+  };
+  const list = [
+    { id: '30', filename: 'x\n# H ](u) <b>.log' },
+    { id: '10', filename: 'shown.pdf' },
+  ];
+
+  it('puts a shown file at its place and the others in the list at the end', async () => {
+    stubFetch(() => file(bytes('%PDF')));
+    const r = await direct(snapshot('See ![](jira-media:m-10)'), { tracker: site(list).tracker, repo: jiraRepo });
+    expect(r.issue.body).toBe('See [shown.pdf](/work/in/attachments/1.pdf)');
+    expect(r.unshown).toEqual(['[x \\# H \\]\\(u\\) \\<b\\>.log](/work/in/attachments/2.log)']);
+    const agentInput = { issue: r.issue, issueAttachments: r, findings: [] } as unknown as AgentInput;
+    const files = inputBundle(agentInput, { bundle: PNG, with: [] } as unknown as RepositoryInput);
+    expect(new TextDecoder().decode(files['in/issue.md'])).toContain(`## Attachments\n\nThe text does`);
+  });
+
+  it('lists the attachments of an issue with no media in the text', async () => {
+    stubFetch(() => file(bytes('log')));
+    const r = await direct(snapshot('Text'), { tracker: site([list[1]!]).tracker, repo: jiraRepo });
+    expect(r.unshown).toEqual(['[shown.pdf](/work/in/attachments/1.pdf)']);
+    expect(r.total).toBe(1);
+  });
+
+  it.each([
+    ['a story', { task: { kind: 'story' as const } }],
+    ['maxCount 0', { limits: { maxCount: 0 } }],
+  ])('makes no request for %s', async (_name, options) => {
+    const { tracker, requests } = site(list);
+    const r = await direct(snapshot('Text'), { tracker, repo: jiraRepo, ...options });
+    expect(r).toMatchObject({ unshown: [], total: 0 });
+    expect(requests).toEqual([]);
+  });
+
+  it('marks a list that cannot be read', async () => {
+    const r = await direct(snapshot('Text'), { tracker: site(null).tracker, repo: jiraRepo });
+    expect(r.unshown).toEqual(['[Attachment not available: the attachment list of the issue: download failed]']);
+    expect(r).toMatchObject({ total: 1, missing: 1 });
   });
 });

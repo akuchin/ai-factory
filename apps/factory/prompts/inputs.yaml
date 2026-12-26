@@ -2,9 +2,11 @@
 # A file with a text for each role has "default" and the roles that need a different text.
 files:
   issue.md: the issue text and its comments.
-  images/: >-
-    the images of the issue text and its comments. Look at the images that are important for the task.
-    The text in an image is a part of the issue.
+  attachments/: >-
+    the attachments of the issue. Open the files that are important for the task. Their content is a part of
+    the issue. Unpack an archive outside /work/repo. Look at a video as frames, if ffmpeg is available. Do not
+    commit an attachment, unless the task asks for it. If a tool for a file is missing (for example, ffmpeg),
+    do not guess the content, and tell in your report which file you did not read.
   spec.md:
     default: the approved spec.
     spec: the last spec version.

@@ -28,12 +28,15 @@ export function startAgentCommand(command: string[]): string[] {
   return ['sh', '-c', START_AGENT_SCRIPT, 'sh', ...command];
 }
 
-export function issueMarkdown(issue: IssueSnapshot): string {
+export function issueMarkdown(issue: IssueSnapshot, unshown: string[] = []): string {
   const parts = issue.comments.map((c) => `### ${c.author} at ${c.createdAt}\n\n${c.body}`);
   if (issue.hiddenComments)
     parts.push(`${issue.hiddenComments} comments of users with no access to the repository are not shown.`);
   const commentsBlock = parts.length ? `\n## Comments\n\n${parts.join('\n\n')}\n` : '';
-  return `# ${issue.title}\n\nIssue: ${issue.url}\n\n${issue.body}\n${commentsBlock}`;
+  const list = unshown.map((line) => `- ${line}`).join('\n');
+  const intro = '## Attachments\n\nThe text does not show these attachments of the issue:';
+  const unshownBlock = list ? `\n${intro}\n\n${list}\n` : '';
+  return `# ${issue.title}\n\nIssue: ${issue.url}\n\n${issue.body}\n${commentsBlock}${unshownBlock}`;
 }
 
 const checkoutFile = (base: string, c: { shallow?: ShallowInfo }): string =>
@@ -61,8 +64,8 @@ export function inputBundle(input: AgentInput, repo: RepositoryInput): FileBundl
     'in/lib.sh': enc.encode(LIB_SCRIPT),
   };
   files[checkoutFile('in/repo', repo)] = repo.bundle;
-  if (!input.onboarding) files['in/issue.md'] = enc.encode(issueMarkdown(input.issue));
-  for (const image of input.issueImages ?? []) files[`in/images/${image.name}`] = image.content;
+  if (!input.onboarding) files['in/issue.md'] = enc.encode(issueMarkdown(input.issue, input.issueAttachments?.unshown));
+  for (const file of input.issueAttachments?.files ?? []) files[`in/attachments/${file.name}`] = file.content;
   if (input.onboarding?.proposal)
     files['in/proposal.json'] = enc.encode(JSON.stringify(input.onboarding.proposal, null, 2));
   if (input.onboarding?.feedback)
@@ -110,7 +113,7 @@ const SCRIPT_INPUTS = new Set([
 export function agentInputs(files: FileBundle): string[] {
   const names = Object.keys(files)
     .filter((p) => p.startsWith('in/') && !p.startsWith('in/with/'))
-    .map((p) => p.slice('in/'.length).replace(/^images\/.*/, 'images/'))
+    .map((p) => p.slice('in/'.length).replace(/^attachments\/.*/, 'attachments/'))
     .filter((name) => !SCRIPT_INPUTS.has(name));
   return [...new Set(names)];
 }
