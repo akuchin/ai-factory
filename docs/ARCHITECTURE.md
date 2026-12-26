@@ -790,7 +790,10 @@ The reconnect of a step:
 - The time limit of the step counts from the start of the run. If the run is already above the limit, the reconnect stops it as `failed`.
 - If the container or the agent process is missing, the attempt removes the container, sets the old run to `interrupted`, and starts a new run from the last checkpoint.
 - A restart during the check, or between the end of the agent and the save, runs the check again in the same workspace.
-- A worker shutdown keeps the workspace, and the run gets the state `detached`. **Stop**, the time limit, the cost limit, an infrastructure error, and the end of the run remove the container. After a reconnect, **Stop** kills the agent process.
+- A worker shutdown ends only the docker client of the check. The check continues in the container until the new attempt stops it.
+- The new attempt does not collect the commits again after `finish.sh` completed. Thus the files of the interrupted check do not go into a commit.
+- The check runs in its own session. Before the new attempt starts the check, it stops all processes of the session of the old check. Two checks do not run at the same time.
+- A worker shutdown keeps the workspace, and the run gets the state `detached`. **Stop**, the time limit, the cost limit, an infrastructure error, and the end of the run remove the container. **Stop** and the limits kill it, also during the check. After a reconnect, **Stop** kills the agent process.
 - The merge check has no reconnect. A shutdown removes its workspace, and the run is `interrupted`.
 - A runner with a container of a `detached` run is not idle for "Runners on demand" until a step takes the run or the factory removes the container.
 

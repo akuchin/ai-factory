@@ -65,6 +65,8 @@ export interface WorkspaceState {
 
 export const RUN_DIR = '/work/run';
 
+export const SHUTDOWN_ABORT = 'shutdown';
+
 export interface RunnerHealth {
   ok: boolean;
   detail: string;

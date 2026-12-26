@@ -1,12 +1,12 @@
 import { type Emit, type Finding, type PipelineCheck, scriptRef } from '@ai-factory/shared';
 import { type ScriptRun, scriptEnv } from '../agent/workspace';
 import { execWithTimeout } from '../runner/exec-with-timeout';
-import type { Runner, Workspace } from '../runner/types';
+import { RUN_DIR, type Runner, type Workspace } from '../runner/types';
 import { loadScript } from '../scripts';
 import { type CheckResult, dec, enc } from './deps';
 
 const CHECK_TAIL_LINES = 200;
-const RUN_CHECK_SCRIPT = loadScript('run-check.sh');
+const RUN_CHECK_SCRIPT = loadScript('run-check.sh', { RUN_DIR });
 
 type CheckRunOptions = ScriptRun & { signal: AbortSignal; emit: Emit };
 

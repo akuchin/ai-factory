@@ -1,4 +1,5 @@
 import { simulatedRunner } from './helpers/runners';
+import { ActivityCancellationDetails } from '@temporalio/common';
 import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Finding, ZERO_USAGE } from '@ai-factory/shared';
@@ -148,6 +149,17 @@ describe('runBaselineCheck', () => {
     expect(row.findings[0]).toMatchObject({ severity: 'blocking' });
     expect(row.logTail).toEqual(['line 1', 'token ***']);
     expect(JSON.stringify([row, r])).not.toContain(SECRET);
+  });
+
+  it('removes the workspace and marks the run interrupted at a shutdown during the check', async () => {
+    const { e, run, runner, rows, checks } = await setup({ durationMs: 60_000 });
+    const stopped = expect(run()).rejects.toMatchObject({ type: 'WorkerShutdown' });
+    await vi.waitFor(() => expect(checks()).toBe(1));
+    e.env.cancel('WORKER_SHUTDOWN', new ActivityCancellationDetails({ workerShutdown: true }));
+    await stopped;
+    expect(await runner.listOrphans(new Set())).toEqual([]);
+    expect(e.runs.map((r) => r.state)).toEqual(['interrupted']);
+    expect(rows.size).toBe(0);
   });
 
   it.each([true, false])('uses a stored result (passed %s) with no run', async (passed) => {

@@ -258,6 +258,36 @@ describe('reconnect of runAgentStep', () => {
     expect(busy).toEqual([1, 2, 1, 0]);
   });
 
+  it('keeps the run at a shutdown during the check, and runs only the check again', async () => {
+    let checks = 0;
+    let agents = 0;
+    let first: MockActivityEnvironment | null = null;
+    const runner = simulatedRunner({
+      responder: (cmd) => {
+        if (cmd.join(' ').includes('/work/check/check.sh')) {
+          checks++;
+          if (first) setTimeout(shutdown, 20, first);
+          return { stdout: ['check'], exitCode: 0, durationMs: first ? 60_000 : 0 };
+        }
+        agents++;
+        return { stdout: LINES, exitCode: 0, durationMs: 0 };
+      },
+    });
+    const t = await setup(runner);
+    first = new MockActivityEnvironment();
+    const check = { script: 'true', source: 'c.sh', maxSeconds: 120 };
+    const input = t.stepInput('code', { agent: 'scripted' }, { check });
+    await detach(first.run(t.activities.runAgentStep, input));
+    first = null;
+    const runId = t.runs[0]!.id;
+    expect(t.runs[0]!.state).toBe('detached');
+
+    const r = await new MockActivityEnvironment().run(t.activities.runAgentStep, input);
+    expect(r.outcome).toBe('succeeded');
+    expect(t.runs.map((run) => [run.id, run.state])).toEqual([[runId, 'succeeded']]);
+    expect({ agents, checks }).toEqual({ agents: 1, checks: 2 });
+  });
+
   it('T8: a shutdown keeps the workspace', async () => {
     const runner = slowRunner();
     let first: MockActivityEnvironment | null = null;

@@ -1,9 +1,9 @@
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { agentInputs, inputBundle } from '../src/agent/inputs';
 import { loadScript, renderTemplate } from '../src/scripts';
 import type { AgentInput, RepositoryInput } from '../src/agent/types';
@@ -24,7 +24,7 @@ const templates: Record<string, Record<string, string | number>> = {
   'probe-run.sh': { RUN_DIR: '/work/run' },
   'install-secrets.sh': {},
   'start-agent.sh': {},
-  'run-check.sh': {},
+  'run-check.sh': { RUN_DIR: '/work/run' },
 };
 const plain = readdirSync(dir).filter((name) => name.endsWith('.sh') && !(name in templates));
 const hasShellcheck = spawnSync('shellcheck', ['--version']).status === 0;
@@ -133,6 +133,43 @@ describe('the container scripts in the input bundle', () => {
   });
 });
 
+const hasProcessTools = ['setsid', 'ps', 'pkill'].every((tool) => spawnSync(tool, ['--version']).status === 0);
+
+describe.skipIf(!hasProcessTools && !process.env.CI)('run-check.sh', () => {
+  const alive = (sid: string): string[] =>
+    spawnSync('ps', ['-o', 'stat=,pid=', '-s', sid], { encoding: 'utf8' })
+      .stdout.split('\n')
+      .filter((line) => line.trim() && !line.trim().startsWith('Z'));
+
+  it('stops all processes of the previous check before it starts the check again', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'run-check-'));
+    for (const path of ['work/repo', 'work/check']) mkdirSync(join(root, path), { recursive: true });
+    const script = loadScript('run-check.sh', { RUN_DIR: '/work/run' }).replaceAll('/work/', `${root}/work/`);
+    const check = (body: string) =>
+      writeFileSync(join(root, 'work/check/check.sh'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const sidFile = join(root, 'work/run/check.sid');
+    const ready = join(root, 'ready');
+    check(`trap '' TERM\ntimeout 60 sh -c 'echo > "${ready}"; sleep 60'`);
+    const first = spawn('sh', ['-c', script], { stdio: 'ignore', detached: true });
+    let sid = '';
+    try {
+      await vi.waitFor(() => expect(existsSync(ready)).toBe(true), 5000);
+      sid = readFileSync(sidFile, 'utf8').trim();
+      expect(alive(sid).length).toBeGreaterThan(1);
+
+      check(`ps -o stat=,pid= -s ${sid} | grep -v '^ *Z'\nexit 3`);
+      const second = spawnSync('sh', ['-c', script], { encoding: 'utf8', timeout: 20_000 });
+      expect(second.stderr).toBe('');
+      expect(second.stdout).toBe('');
+      expect(second.status).toBe(3);
+      expect(readFileSync(sidFile, 'utf8').trim()).not.toBe(sid);
+    } finally {
+      if (sid) spawnSync('pkill', ['-KILL', '-s', sid]);
+      first.kill('SIGKILL');
+    }
+  }, 30_000);
+});
+
 describe('finish.sh', () => {
   const git = (cwd: string, ...args: string[]): string => {
     const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -146,7 +183,7 @@ describe('finish.sh', () => {
     return git(cwd, 'rev-parse', 'HEAD');
   };
 
-  it('removes co-author lines from the agent commits but keeps the merged base commits', () => {
+  const checkout = () => {
     const root = mkdtempSync(join(tmpdir(), 'finish-'));
     const repo = join(root, 'work/repo');
     mkdirSync(join(root, 'work/in'), { recursive: true });
@@ -167,11 +204,39 @@ describe('finish.sh', () => {
     commit(repo, 'c', 'Agent change\n\nCo-authored-by: Agent <agent@example.com>');
     git(repo, 'merge', '-q', '--no-edit', 'origin/main');
 
-    const r = spawnSync('sh', [join(root, 'finish.sh')], {
-      cwd: root,
-      encoding: 'utf8',
-      env: { ...process.env, FACTORY_BRANCH: 'factory/1', FACTORY_BASE: 'main', FACTORY_START: start },
-    });
+    const finish = () =>
+      spawnSync('sh', [join(root, 'finish.sh')], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, FACTORY_BRANCH: 'factory/1', FACTORY_BASE: 'main', FACTORY_START: start },
+      });
+    return { root, repo, start, base, finish };
+  };
+
+  it('makes no commit and keeps the bundle when it runs again after it completed', () => {
+    const { root, repo, finish } = checkout();
+    expect(finish().status).toBe(0);
+    const tip = git(repo, 'rev-parse', 'factory/1');
+    const bundle = readFileSync(join(root, 'work/out/branch.bundle'));
+    writeFileSync(join(repo, 'from-the-check'), 'x');
+    expect(finish().status).toBe(0);
+    expect(git(repo, 'rev-parse', 'factory/1')).toBe(tip);
+    expect(readFileSync(join(root, 'work/out/branch.bundle')).equals(bundle)).toBe(true);
+  });
+
+  it('does the full work when an earlier run did not complete', () => {
+    const { repo, finish } = checkout();
+    git(repo, 'branch', '-m', 'factory/1', 'elsewhere');
+    expect(finish().status).not.toBe(0);
+    git(repo, 'branch', '-m', 'elsewhere', 'factory/1');
+    writeFileSync(join(repo, 'left'), 'x');
+    expect(finish().status).toBe(0);
+    expect(git(repo, 'status', '--porcelain')).toBe('');
+  });
+
+  it('removes co-author lines from the agent commits but keeps the merged base commits', () => {
+    const { repo, start, base, finish } = checkout();
+    const r = finish();
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
     expect(spawnSync('git', ['merge-base', '--is-ancestor', base, 'factory/1'], { cwd: repo }).status).toBe(0);

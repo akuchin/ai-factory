@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DockerCli } from '../src/runner/docker-cli';
 import { AbortError } from '../src/util';
 import { scriptedDocker } from './helpers/fake-docker';
 
@@ -27,6 +28,31 @@ describe('DockerRunner with an aborted signal', () => {
     const r = await docker.runner.exec(ws, ['true'], { signal: new AbortController().signal });
     expect(r.exitCode).toBe(3);
     expect(docker.has('exec', ws.id, 'true')).toBe(true);
+  });
+});
+
+describe('DockerRunner with an abort during exec', () => {
+  const running = async (reason: string | undefined) => {
+    const docker = scriptedDocker(
+      'case "$1" in exec) touch "$(dirname "$0")/running"; exec sleep 30;; kill) touch "$(dirname "$0")/killed";; esac',
+    );
+    const abort = new AbortController();
+    const done = docker.runner.exec(ws, ['true'], { signal: abort.signal }).catch((err: Error) => err);
+    await vi.waitFor(() => expect(docker.exists('running')).toBe(true));
+    const calls = vi.spyOn(DockerCli.prototype, 'call');
+    abort.abort(reason);
+    await done;
+    return { docker, sent: calls.mock.calls.map(([args]) => args) };
+  };
+
+  it('ends only its client at a shutdown of the worker', async () => {
+    const { sent } = await running('shutdown');
+    expect(sent).not.toContainEqual(['kill', ws.id]);
+  });
+
+  it.each(['stop', 'time_limit', undefined])('kills the container at the reason %s', async (reason) => {
+    const { docker } = await running(reason);
+    await vi.waitFor(() => expect(docker.exists('killed')).toBe(true));
   });
 });
 
