@@ -2,7 +2,8 @@ import type { IssueSnapshot } from '../domain/issue';
 import type { TriggeredIssue } from '../domain/task';
 import type { Probe } from '../net/probe';
 import type { RepoSettings } from '../config/repo-settings';
-import type { Tracker, TrackerStatus } from '../tracker/tracker';
+import { type ImageLink, type ImageRef, JIRA_MEDIA_SCHEME, type Tracker, type TrackerStatus } from '../tracker/tracker';
+import { isJiraMediaLocation } from '../net/image-download';
 import { errorMessage } from '../util';
 import { adfToMarkdown, type AdfDoc, markdownToAdf } from './adf';
 import { JiraClient, JiraError, type JiraUser } from './client';
@@ -114,6 +115,34 @@ export class JiraTracker implements Tracker {
       hiddenComments: 0,
       readAt: new Date().toISOString(),
     };
+  }
+
+  async imageLinks(
+    r: RepoSettings,
+    key: string,
+    images: ImageRef[],
+    signal: AbortSignal,
+  ): Promise<Map<string, ImageLink>> {
+    const wanted = images.filter((i) => i.source.startsWith(JIRA_MEDIA_SCHEME));
+    const links = new Map<string, ImageLink>(wanted.map((i) => [i.source, { reason: 'not found' }]));
+    if (!wanted.length) return links;
+    const j = jiraOf(r);
+    const open = new Map(wanted.map((i) => [i.source.slice(JIRA_MEDIA_SCHEME.length).toLowerCase(), i.source]));
+    const alts = new Set(wanted.map((i) => i.alt));
+    const attachments = (await this.client.attachments(j, key, signal))
+      .filter((a) => a.mimeType?.startsWith('image/'))
+      .sort((a, b) => Number(alts.has(b.filename)) - Number(alts.has(a.filename)));
+    for (const attachment of attachments) {
+      if (!open.size) break;
+      const location = await this.client.attachmentLocation(j, attachment.id, signal);
+      if (!location || !isJiraMediaLocation(location)) continue;
+      const mediaId = /^\/file\/([^/]+)\/binary$/.exec(location.pathname)?.[1]?.toLowerCase();
+      const source = mediaId && open.get(mediaId);
+      if (!mediaId || !source) continue;
+      links.set(source, { url: location.href });
+      open.delete(mediaId);
+    }
+    return links;
   }
 
   async setStatus(r: RepoSettings, key: string, status: TrackerStatus): Promise<void> {

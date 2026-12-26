@@ -54,7 +54,7 @@ const RoleTexts = z.strictObject({
 });
 
 const InputsFile = z.strictObject({
-  files: z.record(z.string().regex(/^[a-z][a-z0-9.-]*$/), z.union([z.string().min(1), RoleTexts])),
+  files: z.record(z.string().regex(/^[a-z][a-z0-9.-]*\/?$/), z.union([z.string().min(1), RoleTexts])),
   secrets: z.string().min(1),
   mcp: z.string().min(1),
 });

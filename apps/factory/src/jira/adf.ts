@@ -1,4 +1,5 @@
 import { markdownToAdf as libraryMarkdownToAdf } from 'marklassian';
+import { JIRA_MEDIA_SCHEME } from '../tracker/tracker';
 
 interface AdfMark {
   type: string;
@@ -32,6 +33,18 @@ function applyMarks(text: string, marks: AdfMark[] = []): string {
   return out;
 }
 
+function mediaImage(attrs: Record<string, unknown>): string {
+  const external = attrs.type === 'external';
+  const target = external
+    ? str(attrs.url).replace(/[\s()<>\\]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0').toUpperCase()}`)
+    : encodeURIComponent(str(attrs.id));
+  if (!target) return '';
+  const alt = str(attrs.alt)
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[\\[\]]/g, '\\$&');
+  return `![${alt}](${external ? '' : JIRA_MEDIA_SCHEME}${target})`;
+}
+
 function inline(nodes: AdfNode[] = []): string {
   return nodes.map(inlineNode).join('');
 }
@@ -48,6 +61,9 @@ function inlineNode(node: AdfNode): string {
       return str(node.attrs?.text) || str(node.attrs?.shortName);
     case 'inlineCard':
       return str(node.attrs?.url);
+    case 'media':
+    case 'mediaInline':
+      return mediaImage(node.attrs ?? {});
     default:
       return node.content ? inline(node.content) : (node.text ?? '');
   }

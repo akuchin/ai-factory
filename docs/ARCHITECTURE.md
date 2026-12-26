@@ -166,7 +166,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 |---|---|
 | `main.ts` | Reads `factory.yaml`, runs the database migrations, and starts the other parts in order. The start tries again only the connection to PostgreSQL. A migration error stops the start with the file name. The files in `startup/` do the steps: `runners.ts` (runners, power providers, VM state, `RunnerPool`), `cleanup.ts` (marks runs in progress as detached, removes orphan containers, and removes the containers that no step took after `reconnectSeconds`), `worker.ts` (Temporal connections and the worker), `listeners.ts` (config reload listeners and the runner touch timer), and `store.ts` (waits for PostgreSQL and applies the migrations), `docker-endpoint.ts` (stops the start when a `local` runner or a CLI translator has no Docker endpoint). `preflight.ts` is not part of the start: `check.ts` runs it as the preflight of a factory image. It loads the configuration, connects to PostgreSQL and Temporal, compares the applied migrations with the files of the image, runs the Docker endpoint check, and stops. |
 | `Poller` | Runs each `pollIntervalSeconds`. For each repository, it reads the triggered issues from GitHub or Jira through the tracker, and syncs the label presence of the tasks. It refuses an issue of an untrusted author, and an issue with no task tag for the commit message pattern (in the title on GitHub, in the key on Jira). It reads the target branch of a new issue (a label with the prefix, or the Jira branch field), checks it against `branches` and the repository, and refuses the start with one comment when it is not correct. It creates a task, saves `tasks.target_branch`, and starts one `taskWorkflow` for each new issue. It sends `cancel` when a person moves a Jira issue out of the trigger status before the task has a PR. It follows the PRs of the tasks in `pr_ready` and `pr_closed`: it sends `prEvent` (merge, close, reopen, new reviews of trusted authors) and `resolveConflict` for a PR with a conflict. |
-| `Tracker` | The source of the tasks. `RepoTracker` (`tracker/by-repo.ts`) sends each call to `JiraTracker` (`jira/tracker.ts`) for a repository with a `jira` block, else to `GitHubTracker`. |
+| `Tracker` | The source of the tasks. `RepoTracker` (`tracker/by-repo.ts`) sends each call to `JiraTracker` (`jira/tracker.ts`) for a repository with a `jira` block, else to `GitHubTracker`. It reads the issue as text, and gives the download links of its images (`imageLinks`). |
 | `CodeHost` | The PRs, the reviews, the branches, and the files on GitHub. |
 | `Notifier` | `notifications/notifier.ts`. Runs one time at the start and after each `tasks` change event of the `ChangeHub`, one check at a time (an event during a check causes one more check). For each task in an attention state, or with a recorded reason, it calls `taskAttention` and records the reason with `claimReason` (one atomic statement). When the record changes to a reason that needs a person (not `stopped`) and `notifications.email` is set, it sends one plain-text email to each subscriber of the repository who has an address and can still view it (`can()` with the copy of the roles). The first start only records. A `MailSender` (`SmtpMailSender`, `nodemailer`) sends the mail. A failed send goes to the log and is not repeated. The workflow does not send email. |
 | `RepoChecker` | `repo-checker.ts` has the timer, and `repo-diagnosis.ts` has the checks. Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A check also tests that each secret that the repository can use has its variable set or its file readable. It never reads the value. A call during a running check gets that check. |
@@ -489,6 +489,10 @@ sequenceDiagram
     A->>M: fetch, then bundle of base and task branch
     A->>P: acquire a slot, heartbeat while waiting
     Note over A,R: the setup limit of the runner (setupMinutes) starts
+    opt the issue has images, and this is not a reconnect
+        A->>K: imageLinks: short-life links
+        A->>A: download from the image hosts, with no credentials
+    end
     A->>S: read the tool locks
     opt a tool with no lock
         A->>R: lockTools: mise lock in a short container
@@ -525,6 +529,7 @@ The files of a run:
 | `/work/in/repo.bundle` | The base branch and the task branch. |
 | `/work/in/with/<path>.bundle` | The other repositories of the task, if the task has them. |
 | `/work/in/notes.md` | The checkpoint, if it exists. |
+| `/work/in/images/<n>.<ext>` | The images of the issue text and comments, if they have images. `temporal/issue-images.ts` downloads them when it prepares the run, and `issue.md` has their paths. |
 | `/work/in/comments.json` | Spec step: the open comments with their blocks. |
 | `/work/in/problem.md` | Spec step: the problem report for **Change the spec**. |
 | `/work/in/spec-base.txt` | Spec step: the old and the new commit of the default branch. |

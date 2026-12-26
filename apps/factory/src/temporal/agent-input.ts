@@ -25,6 +25,7 @@ import { retryCommentTranslations } from '../translation/comments';
 import { type EpicContext, epicContext } from './story';
 import { leadSettings, storedCheck } from '../task-repo';
 import type { StepInput } from './step-types';
+import type { IssueImages } from './issue-images';
 import { ROLE_INPUTS, specModeOf } from './role-inputs';
 import { isCodeInput, isPlanInput } from './step-roles';
 
@@ -287,11 +288,15 @@ export function inputParts(
     ciFailures?: string | null;
     prTests?: unknown[];
     epic?: { stories: unknown[] } | null;
+    images?: Pick<IssueImages, 'total' | 'missing'> | null;
   },
   input: { findings: unknown[]; instruction?: string | null },
 ): string[] {
   return [
     'issue text',
+    ...(c.images?.total
+      ? [`${c.images.total} images${c.images.missing ? ` (${c.images.missing} not available)` : ''}`]
+      : []),
     c.checkpoint ? `checkpoint v${c.checkpoint.version}` : 'no checkpoint',
     c.spec ? `spec v${c.spec.version}` : 'no spec',
     ...(input.findings.length ? [`${input.findings.length} findings`] : []),
@@ -314,9 +319,12 @@ export function buildAgentInput(
   secrets: AgentInput['secrets'],
   mcp: StepMcp,
   repository: RepositoryInput | undefined,
+  images: IssueImages | null = null,
 ): AgentInput {
   return {
     ...run.base,
+    ...(images?.total ? { issue: images.issue } : {}),
+    ...(images?.files.length ? { issueImages: images.files } : {}),
     checkpoint: c.checkpoint?.content ?? null,
     findings: run.input.findings,
     spec: c.spec?.content ?? null,
