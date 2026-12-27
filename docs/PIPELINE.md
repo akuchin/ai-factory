@@ -82,7 +82,7 @@ repositories:
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `version` | `1` | — | The version of the file format. Necessary. |
-| `specApproval` | `manual`, `auto`, `questions` | `manual` | `manual`: a person approves each spec in the dashboard. `auto`: the factory continues with no review. `questions`: the factory approves a spec with no open questions. See [Open questions](#open-questions). |
+| `specApproval` | `manual`, `auto`, `questions` | `questions` | `manual`: a person approves each spec in the dashboard. `auto`: the factory continues with no review. `questions`: the factory approves a spec with no open questions. See [Open questions](#open-questions). |
 | `questionTimeoutMinutes` | An integer from 0 to 10080 | `180` | Only for `questions`. The time that the factory waits for the answers. After this time, it takes the recommended options. `0`: wait with no limit. |
 | `specPath` | A relative path | `docs/specs/{issue}-{slug}.md` | The path of the spec file in the repository. See [specPath](#specpath). |
 | `commitSpec` | `true`, `false` | `true` | `false`: the factory commits no spec file and no epic plan file, for each kind of task. The spec stays in the factory database and on the task page, and the agents get it as `in/spec.md`. The PR shows the spec version and the task page link. A task that started before this setting has `true`. |
