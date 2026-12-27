@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { diagrams } from '../../diagrams';
 import { layoutDiagram } from './diagram-layout';
+import { findOverlaps } from './diagram-overlaps';
 
 const props = defineProps<{ name: keyof typeof diagrams; alt: string }>();
 
@@ -9,6 +10,12 @@ const view = computed(() => {
   const diagram = diagrams[props.name];
   if (!diagram) {
     throw new Error(`Diagram: unknown name "${props.name}"`);
+  }
+  if (import.meta.env.DEV) {
+    const overlaps = findOverlaps(props.name, diagram);
+    if (overlaps.length > 0) {
+      console.warn(overlaps.join('\n'));
+    }
   }
   return layoutDiagram(diagram);
 });

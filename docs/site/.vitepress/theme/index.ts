@@ -5,12 +5,19 @@ import '@fontsource/public-sans/600.css';
 import '@fontsource/public-sans/700.css';
 import DefaultTheme from 'vitepress/theme-without-fonts';
 import { h } from 'vue';
+import { diagrams } from '../../diagrams';
 import ArchDiagram from './ArchDiagram.vue';
 import AuthorBadge from './AuthorBadge.vue';
+import { assertNoOverlaps } from './diagram-overlaps';
 import HomePage from './HomePage.vue';
 import { useMermaid } from './mermaid';
 import SiteFooter from './SiteFooter.vue';
 import './style.css';
+
+// why: the diagrams have a second importer here. Without this, Vite reloads the page for each change of a diagram.
+if (import.meta.hot) {
+  import.meta.hot.accept('../../diagrams/index', () => {});
+}
 
 export default {
   extends: DefaultTheme,
@@ -21,6 +28,9 @@ export default {
     app.config.throwUnhandledErrorInProduction = import.meta.env.SSR;
     app.component('ArchDiagram', ArchDiagram);
     app.component('HomePage', HomePage);
+    if (import.meta.env.SSR) {
+      assertNoOverlaps(diagrams);
+    }
   },
   setup() {
     useMermaid();

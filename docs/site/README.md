@@ -56,4 +56,24 @@ export const example: Diagram = {
 
 Add a new diagram to `diagrams/index.ts`.
 
-An unknown diagram, node, or side stops `pnpm docs:build` with an error. The arrows do not go around the nodes, and the build does not find overlaps: look at the page after a change.
+### Checks
+
+The arrows do not go around the nodes, and the labels do not make space for each other. An unknown diagram, node, or side stops `pnpm docs:build` with an error. The build also calculates the geometry of all diagrams of `diagrams/index.ts`, also of a diagram that no page shows. It stops and lists all these overlaps:
+
+- an arrow goes through a node or along its side, also its own start or end node;
+- a label covers a node, a different label, a different arrow, or the head of its own arrow;
+- two arrows use the same line for a part of their path, also near a common start or end point;
+- a label goes out of the drawing.
+
+These are not overlaps: two arrows cross at a right angle, an arrow touches its own node at the connection point, an arrow crosses a frame, and a label is on the line of its own arrow.
+
+`pnpm docs:dev` shows a diagram with overlaps and writes them to the browser console. It writes only the diagrams of the open page. No setting turns off the check.
+
+The build does not check these things. Look at the page for them:
+
+- text that is wider than its node or its label;
+- the titles of the frames;
+- the extra outlines of `stack: true`;
+- an arrow that goes out of the drawing;
+- an arrow that is near an element but does not touch it;
+- the Mermaid diagrams.
