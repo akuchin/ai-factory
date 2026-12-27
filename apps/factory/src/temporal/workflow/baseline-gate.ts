@@ -37,7 +37,9 @@ export function startEarlyBaseline(w: Runtime, pipeline: ResolvedPipeline): void
   const ignore = () => undefined;
   // why: The gate before the code step makes the decision, so an error of this call does not fail the task.
   const done = scope
-    .run(() => earlyBaselineActivity(pipeline.prepare, pipeline.check)({ taskId: w.taskId, force: false, early: true }))
+    .run(() =>
+      earlyBaselineActivity(w, pipeline.prepare, pipeline.check)({ taskId: w.taskId, force: false, early: true }),
+    )
     .then(ignore, ignore);
   w.rt.early = { scope, done };
 }
@@ -93,7 +95,7 @@ export async function baselineGate(ctx: GateContext): Promise<void> {
   let force = false;
   for (;;) {
     const r = await guarded(w, 'baseline', () =>
-      baselineActivityOnce(pipeline.prepare, pipeline.check)({ taskId: w.taskId, force }),
+      baselineActivityOnce(w, pipeline.prepare, pipeline.check)({ taskId: w.taskId, force }),
     );
     if (r.result !== 'failed') return;
     await failUntilRetry(w, 'baseline', baselineStopText(r));

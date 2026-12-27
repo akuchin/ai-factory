@@ -65,7 +65,7 @@ Rules for this file:
 - A run survives a restart of the factory. The agent process runs detached in its container, and the next attempt of the step connects to it again.
 - The factory runs as one instance. Reason: the start must tell a container that nobody uses from a container that waits for a reconnect.
 - A long activity (an agent step, a push, a sync) sends a heartbeat until it returns. Reason: Temporal starts an activity again when its time limit ends, so a slow activity with a short limit repeats with no end.
-- An agent failure is a result, not an exception. Temporal repeats an activity only after an infrastructure error.
+- An agent failure is a result, not an exception. The workflow repeats a run after an infrastructure error, up to a small limit, and then a person decides. Temporal repeats an activity after a restart or a lost worker. Reason: a restart must not use the attempts of a step, and an error that stays must not repeat many times.
 
 ### Workflow versions and replay
 

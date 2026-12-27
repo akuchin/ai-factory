@@ -555,7 +555,8 @@ The files of a run:
 Error handling:
 
 - An agent failure is a result, not an error. The workflow shows `failed` and waits for **Retry**.
-- Temporal retries the activity only after an infrastructure error, for example a lost heartbeat.
+- An infrastructure error of a run (for example, the runner or Docker does not answer) ends the run as `failed` with the error type `InfrastructureError`. Temporal does not retry it. The workflow starts the activity again after 10 s and then after 60 s. After the third error, the task goes to `failed`. Each call of a step has its own count, also each of the parallel steps, and **Retry** makes a new call. This applies to the agent steps, the sync of a task branch or an epic branch, and both baseline checks. After the third error, the early baseline check ends with no effect on the task, and the gate runs its own check. **Stop** and **Cancel** end a pause at once.
+- Temporal retries the activity after a shutdown of the worker or a lost heartbeat. These attempts have their own limit (10, and 3 for the early baseline check) and do not count as infrastructure errors.
 - A setup of a workspace that does not end in the limit of the runner ends the run as `failed` with the error type `SetupLimit`. Temporal does not retry it. The workflow starts the activity of an agent step, a sync of a task branch, a sync of an epic branch, or the baseline check of the gate one more time. The early baseline check does not start again, and a task with no early check does not start its baseline check again. A second limit puts the task in `failed`. A removal of containers after this limit or after a failed start has a limit of 60 s.
 - The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check.
 - The git activities (`openPullRequest`, `startEpic`, `mergeStoryBranch`, `openEpicPr`, `commitSpec`) and the sync activities send a heartbeat the same way (`withHeartbeat`). The workflow runs the git activities with a limit of 15 minutes, so a slow push ends in one attempt, and a lost worker shows after 15 seconds.
@@ -777,7 +778,7 @@ Data of the "Reports" page:
 - Temporal keeps the history of each workflow. After a restart, the workflow continues from the last completed activity.
 - The agent process runs detached in its container and writes to files in `/work/run/`, so it continues when the factory stops.
 - At the start, the factory marks all runs with the state `running` as `detached`. Then it removes the orphan containers on each runner, but not the containers of detached runs.
-- Temporal sees the missing heartbeat after 15 seconds. It then starts the activity again. The new attempt connects again to the detached run, reads the output file from line 1, and continues the run. If the container is missing, it starts a new run.
+- Temporal sees the missing heartbeat after 15 seconds. It then starts the activity again. A restart does not use the 3 attempts of a step for infrastructure errors. The new attempt connects again to the detached run, reads the output file from line 1, and continues the run. If the container is missing, it starts a new run.
 - After `reconnectSeconds`, the factory removes the containers of the runs that no step took, and marks these runs `interrupted`.
 
 The reconnect of a step:

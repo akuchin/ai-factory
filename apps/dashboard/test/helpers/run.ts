@@ -1,0 +1,27 @@
+import type { RunDto } from '@ai-factory/shared';
+
+export const run = (id: string, { costUsd = 0, ...over }: Partial<RunDto> & { costUsd?: number } = {}): RunDto => ({
+  id,
+  taskId: 7,
+  step: 'code',
+  role: 'code',
+  kind: 'agent',
+  round: 1,
+  prRound: 0,
+  attempt: 1,
+  agent: 'simulated',
+  modelTier: null,
+  model: null,
+  runner: null,
+  waitingFor: null,
+  state: 'succeeded',
+  summary: null,
+  error: null,
+  findings: [],
+  neededRepos: null,
+  evidence: null,
+  usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd },
+  startedAt: '2026-01-01T00:00:00.000Z',
+  finishedAt: '2026-01-01T00:01:00.000Z',
+  ...over,
+});

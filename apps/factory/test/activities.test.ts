@@ -7,7 +7,7 @@ import { PromptService } from '../src/prompts/service';
 import { SimulatedRunner } from '../src/runner/simulated';
 import { abortableSleep } from '../src/util';
 import type { Runner } from '../src/runner/types';
-import { SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
+import { INFRA_FAILURE, SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { HEARTBEAT_INTERVAL_MS } from '../src/temporal/heartbeat';
 import { defaultPipeline } from './helpers/defaults';
 import { activityEnv, GitEditAgent, ScriptedAgent } from './helpers/activities-env';
@@ -177,14 +177,29 @@ describe('runAgentStep', () => {
     expect(t.runs[0]!.state).toBe('failed');
   });
 
-  it('R9: an error of the runner is thrown, so that Temporal repeats the step, and the run failed', async () => {
+  it.each([
+    {
+      kind: 'an error of the runner',
+      thrown: new Error('runner down'),
+      type: INFRA_FAILURE,
+    },
+    {
+      kind: 'a non-retryable failure',
+      thrown: ApplicationFailure.nonRetryable('runner down', 'NoBaseBranch'),
+      type: 'NoBaseBranch',
+    },
+  ])('$kind fails the run and stops Temporal from a repeat', async ({ thrown, type }) => {
     class DownRunner extends SimulatedRunner {
       override async start(): Promise<never> {
-        throw new Error('runner down');
+        throw thrown;
       }
     }
     const t = await open({ runner: simulatedRunner({ name: 'down' }, DownRunner) });
-    await expect(t.run(t.stepInput('code'))).rejects.toThrow('runner down');
+    await expect(t.run(t.stepInput('code'))).rejects.toMatchObject({
+      type,
+      nonRetryable: true,
+      message: 'runner down',
+    });
     expect(t.runs[0]!.state).toBe('failed');
   });
 

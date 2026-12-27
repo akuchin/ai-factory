@@ -17,7 +17,7 @@ import {
   resolveConflictSignal,
   retrySignal,
 } from '../src/temporal/signals';
-import { SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
+import { INFRA_FAILURE, SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { epicWorkflow, taskWorkflow } from '../src/temporal/workflows';
 import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
 
@@ -57,6 +57,7 @@ interface Opts {
   storySyncConflicts?: number;
   syncCheckFailCalls?: number[];
   syncSetupLimitCalls?: number[];
+  syncDown?: boolean;
   actErrors?: Partial<Record<'skipStory' | 'cleanupEpic' | 'makeEpic', number>>;
   planQuestions?: number | null;
   noApproval?: boolean;
@@ -194,6 +195,7 @@ async function runEpic(opts: Opts, drive?: (h: Driver) => Promise<void>) {
       },
       async syncEpic() {
         syncs.push(Date.now());
+        if (opts.syncDown) throw ApplicationFailure.nonRetryable(`Runner down ${syncs.length}.`, INFRA_FAILURE);
         if (opts.syncSetupLimitCalls?.includes(syncs.length)) {
           throw ApplicationFailure.nonRetryable('The setup of the workspace did not end.', SETUP_LIMIT_FAILURE);
         }
@@ -489,6 +491,17 @@ describe('epic workflow', () => {
     });
     expect(r.syncs).toHaveLength(2);
     expect(r.epicErrors).toEqual([]);
+  }, 60_000);
+
+  it('fails an epic sync after 3 infrastructure errors', async () => {
+    const plan = { stories: [story('a')] };
+    const r = await runEpic({ plan, syncDown: true }, async (h) => {
+      await env.sleep('2 minutes');
+      await h.waitEpic('failed');
+      await h.cancel();
+    });
+    expect(r.syncs).toHaveLength(3);
+    expect(r.epicErrors).toEqual([expect.stringContaining('Runner down 3.')]);
   }, 60_000);
 
   it('E3c: a moved epic branch makes the story sync again with no conflict round', async () => {
