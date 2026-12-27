@@ -214,6 +214,7 @@ export function layoutDiagram(diagram: Diagram) {
       from: from.node,
       to: to.node,
       style: edge.style ?? 'plain',
+      points: points.map(({ x, y }) => ({ x, y })),
       bottom: Math.max(...points.map((point) => point.y)),
       ...arrow(points),
       label: edge.label ? placeLabel(edge.label, points) : undefined,
