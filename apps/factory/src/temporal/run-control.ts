@@ -15,7 +15,7 @@ import type { Store } from '../db/store';
 import type { RunEventLog } from '../events/log';
 import { SecretError } from '../secrets';
 import { errorMessage } from '../util';
-import { SETUP_LIMIT_FAILURE } from './failures';
+import { INFRA_FAILURE, SETUP_LIMIT_FAILURE } from './failures';
 import type { StepResult } from './step-types';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 
@@ -195,6 +195,16 @@ export function makeFinish(
   };
 }
 
+function infraFailure(thrown: unknown): ApplicationFailure {
+  if (thrown instanceof ApplicationFailure && thrown.nonRetryable) return thrown;
+  return ApplicationFailure.create({
+    message: errorMessage(thrown),
+    type: INFRA_FAILURE,
+    nonRetryable: true,
+    cause: thrown instanceof Error ? thrown : undefined,
+  });
+}
+
 export async function classifyAbort(
   step: PipelineStep,
   control: RunControl,
@@ -224,7 +234,7 @@ export async function classifyAbort(
       throw ApplicationFailure.nonRetryable(d.error, SETUP_LIMIT_FAILURE);
     case 'infra':
       await finish('failed', 'failed', { error: d.error });
-      throw thrown;
+      throw infraFailure(thrown);
     case 'continue':
       return { result: d.result };
   }

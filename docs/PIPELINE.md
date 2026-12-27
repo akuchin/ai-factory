@@ -177,7 +177,7 @@ After the PR, the task waits for the merge, the close, or a review with the stat
 
 When `baselineCheck` is `true`, the factory checks the base commit once for each task. The check starts together with the first spec run, after the spec run has its runner slot. With `epic.autoSplit`, it starts after the split run, and only when the task does not become an epic. The factory reads the result before the first code run. It runs the prepare script and the check script on the base commit (the default branch, the target branch, or the epic branch of a story) in the container, with no agent. The run has the step name `baseline` on the task page. `FACTORY_STEP` is `baseline` for the check script and `sync` for the prepare script.
 
-- The early check does not change the state of the task and does not stop the spec, the review, or the approval. If it still runs at the approval, the task waits for it in the step `baseline`. If the early check has an error, the factory runs the check again before the code run.
+- The early check does not change the state of the task and does not stop the spec, the review, or the approval. If it still runs at the approval, the task waits for it in the step `baseline`. If the early check still has an error after its attempts, the factory runs the check again before the code run.
 - If the base branch moved after the early check, the factory runs the check on the new commit before the code run.
 - **Cancel** and **Stop** also stop the early check. After a **Stop** at the step `baseline`, **Retry** runs the check.
 - The time limit of the step starts when the run has a runner slot.

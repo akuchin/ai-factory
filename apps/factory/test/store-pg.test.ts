@@ -1630,7 +1630,7 @@ describe.skipIf(!db.available)('Migrations on PostgreSQL', () => {
       ).rejects.toMatchObject({ column: 'kind' });
     } finally {
       await pool.end();
-      await db.pool.query(`drop database ${name} with (force)`);
+      await db.pool.query(`drop database ${name}`);
     }
   });
 

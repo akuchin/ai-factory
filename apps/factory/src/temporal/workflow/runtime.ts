@@ -31,7 +31,7 @@ import {
   stopSignal,
 } from '../signals';
 import { errorText } from '../error-text';
-import { SETUP_LIMIT_FAILURE } from '../failures';
+import { INFRA_FAILURE, SETUP_LIMIT_FAILURE } from '../failures';
 import { HEARTBEAT_TIMEOUT } from '../heartbeat';
 import type { Activities, SpecMode, StepInput, StepResult } from '../activities';
 import type { CodeStepResult, PlanStepResult, SpecStepResult, TriageStepResult } from '../step-types';
@@ -59,15 +59,15 @@ function agentProxy(step: ResolvedStep, check: Pipeline['check']) {
     heartbeatTimeout: HEARTBEAT_TIMEOUT,
     // why: The workflow waits until the run reports that it stopped. The log then ends correctly.
     cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
-    // why: Retries are only for infrastructure errors. An agent failure is a result, not an error.
+    // why: These retries are for a lost worker and a restart. The workflow repeats a run after an infrastructure error.
     retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 10 },
   }).runAgentStep;
 }
 
 const retried =
-  <Input, Output>(w: Runtime, call: (input: Input) => Promise<Output>) =>
+  <Input, Output>(w: Runtime, call: (input: Input) => Promise<Output>, { setupRetry = true } = {}) =>
   (input: Input) =>
-    withSetupRetry(w, () => call(input));
+    withRunRetry(w, () => call(input), setupRetry);
 
 const agentStep = (w: Runtime, step: ResolvedStep, check: Pipeline['check']) => retried(w, agentProxy(step, check));
 
@@ -87,22 +87,24 @@ function syncActivities(prepare: Pipeline['prepare'], check: Pipeline['check']) 
 export const syncActivity = (w: Runtime, prepare: Pipeline['prepare'], check: Pipeline['check']) =>
   retried(w, syncActivities(prepare, check).syncTaskBranch);
 
-export const baselineActivityOnce = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
-  syncActivities(prepare, check).runBaselineCheck;
+export const baselineActivityOnce = (w: Runtime, prepare: Pipeline['prepare'], check: Pipeline['check']) =>
+  retried(w, syncActivities(prepare, check).runBaselineCheck, { setupRetry: false });
 
 export const baselineActivity = (w: Runtime, prepare: Pipeline['prepare'], check: Pipeline['check']) =>
-  retried(w, baselineActivityOnce(prepare, check));
+  retried(w, syncActivities(prepare, check).runBaselineCheck);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const earlyBaselineActivity = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
-  proxyActivities<Activities>({
+export const earlyBaselineActivity = (w: Runtime, prepare: Pipeline['prepare'], check: Pipeline['check']) => {
+  const { runBaselineCheck } = proxyActivities<Activities>({
     // why: The activity also waits for the slot of the spec run and for its own slot.
     startToCloseTimeout: syncTimeout(prepare, check) + DAY_MS,
     heartbeatTimeout: HEARTBEAT_TIMEOUT,
     cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
     retry: { initialInterval: '2s', backoffCoefficient: 2, maximumInterval: '30s', maximumAttempts: 3 },
-  }).runBaselineCheck;
+  });
+  return retried(w, runBaselineCheck, { setupRetry: false });
+};
 
 export const syncEpicActivity = (w: Runtime, prepare: Pipeline['prepare'], check: Pipeline['check']) =>
   retried(w, syncActivities(prepare, check).syncEpic);
@@ -261,17 +263,30 @@ export async function failUntilRetry(w: Runtime, stage: string, error: string): 
   await waitRetry(w);
 }
 
-const isSetupLimit = (err: unknown): boolean => {
+const INFRA_PAUSES_MS = [10_000, 60_000];
+
+const failureType = (err: unknown): string | null | undefined => {
   const cause = err instanceof Error ? err.cause : undefined;
-  return cause instanceof ApplicationFailure && cause.type === SETUP_LIMIT_FAILURE;
+  return cause instanceof ApplicationFailure ? cause.type : undefined;
 };
 
-async function withSetupRetry<T>(w: Runtime, call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (err) {
-    if (w.rt.stopRequested || w.rt.cancelRequested || !isSetupLimit(err)) throw err;
-    return await call();
+async function withRunRetry<T>(w: Runtime, call: () => Promise<T>, setupRetry: boolean): Promise<T> {
+  const interrupted = () => w.rt.stopRequested || w.rt.cancelRequested;
+  let setupRetries = setupRetry ? 1 : 0;
+  let infraErrors = 0;
+  for (;;) {
+    try {
+      return await call();
+    } catch (err) {
+      if (interrupted()) throw err;
+      const type = failureType(err);
+      if (type === SETUP_LIMIT_FAILURE && setupRetries > 0) {
+        setupRetries--;
+        continue;
+      }
+      const pause = type === INFRA_FAILURE ? INFRA_PAUSES_MS[infraErrors++] : undefined;
+      if (pause === undefined || (await condition(interrupted, pause))) throw err;
+    }
   }
 }
 
