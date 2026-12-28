@@ -205,6 +205,37 @@ def deploy_docs():
     log(f"Docs deployed: {image_info(f'{repo}:latest')['revision']}.")
 
 
+def old_images(repo, keep):
+    used = {json.loads(line) for line in run(["docker", "inspect", "--format", "{{json .Image}}", *all_containers()]).splitlines()}
+    rows = run(["docker", "images", "--no-trunc", "--digests", "--format", "{{.Repository}} {{.Tag}} {{.ID}} {{.Digest}}"])
+    refs = []
+    for row in rows.splitlines():
+        name, tag, image_id, digest = row.split()
+        if name == repo and tag == "<none>" and digest.startswith("sha256:") and image_id not in used | keep:
+            refs.append(f"{repo}@{digest}")
+    return refs
+
+
+def all_containers():
+    return run(["docker", "ps", "-a", "-q", "--no-trunc"]).split()
+
+
+def remove_old_images(repo, previous):
+    # An image that was pulled by digest is not dangling, so "docker image prune" does not remove it.
+    try:
+        refs = old_images(repo, {previous})
+        run(["docker", "image", "prune", "-f"])
+    except Fail as e:
+        log(f"Image cleanup failed: {e}")
+        return
+    for ref in refs:
+        try:
+            run(["docker", "rmi", ref])
+            log(f"Removed the old image {ref}.")
+        except Fail as e:
+            log(f"Image cleanup failed: {e}")
+
+
 def deploy(force):
     held = lock(blocking=False)
     if held is None:
@@ -231,6 +262,13 @@ def deploy(force):
     if digest in state.get("failed", []) and not force:
         return 0
 
+    try:
+        return deploy_image(state, repo, digest, current, current_info)
+    finally:
+        remove_old_images(repo, state.get("previous"))
+
+
+def deploy_image(state, repo, digest, current, current_info):
     ref = f"{repo}@{digest}"
     run(["docker", "pull", "-q", ref], timeout=900)
     new = image_info(ref)
@@ -249,8 +287,9 @@ def deploy(force):
     run(["docker", "tag", ref, f"{repo}:latest"])
     problem = up_and_probe()
     if problem is None:
+        if current:
+            state["previous"] = current["image_id"]
         record(state, "deployed", digest, revision, "")
-        run(["docker", "image", "prune", "-f"])
         return 0
     if current is None:
         record(state, "rollback-failed", digest, revision, f"{problem}. No previous version.")
