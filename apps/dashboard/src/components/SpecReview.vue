@@ -27,6 +27,7 @@ import MarkdownBlock from './MarkdownBlock.vue';
 import SpecCommentList from './SpecCommentList.vue';
 import SpecQuestions from './SpecQuestions.vue';
 import SpecReplies from './SpecReplies.vue';
+import { useChoice } from '../composables/useChoice';
 
 const props = defineProps<{ task: TaskDetailDto }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -34,7 +35,7 @@ const emit = defineEmits<{ changed: [] }>();
 const route = useRoute();
 const selected = ref<number | null>(null);
 const expanded = ref(false);
-const view = ref<'document' | 'changes'>('document');
+const view = useChoice(['document', 'changes'], 'document');
 const chosenLang = ref<SpecLang>(readSpecLang(props.task.translationLangs));
 const lang = computed<SpecLang>(() =>
   props.task.translationLangs.includes(chosenLang.value) ? chosenLang.value : 'en',

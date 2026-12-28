@@ -7,6 +7,7 @@ class SilentEventSource {
   onmessage = null;
   onopen = null;
   onerror = null;
+  addEventListener() {}
   close() {}
 }
 

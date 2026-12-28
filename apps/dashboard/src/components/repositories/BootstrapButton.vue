@@ -4,6 +4,7 @@ import type { OnboardingReport, RepoCheck } from '@ai-factory/shared';
 import { api, type BootstrapPr } from '../../api';
 import { useAsyncAction } from '../../composables/useAsyncAction';
 import { bootstrapState } from '../../repositories';
+import { useChoice } from '../../composables/useChoice';
 
 const props = defineProps<{
   repo: string;
@@ -16,7 +17,7 @@ const props = defineProps<{
 const { busy, error, run } = useAsyncAction();
 const pr = ref<BootstrapPr | null>(null);
 const state = computed(() => bootstrapState(props.checks, props.write, props.onboarding));
-const mode = ref<'template' | 'agent'>('template');
+const mode = useChoice(['template', 'agent'], 'template');
 const MODES = [
   { label: 'Template', value: 'template' },
   { label: 'With an agent', value: 'agent' },
