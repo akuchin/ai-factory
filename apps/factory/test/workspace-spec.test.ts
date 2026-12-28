@@ -3,6 +3,7 @@ import { workspaceSpec } from '../src/temporal/workspace-spec';
 
 const environment = { image: 'env-img', volumes: [], files: [], env: {}, docker: false, tools: {} };
 const config = {
+  imageBuild: { maxMinutes: 30, maxAgeDays: 30 },
   toolcache: { image: 'base-img', volume: 'factory-toolcache' },
   environments: {
     plain: environment,
@@ -61,6 +62,20 @@ describe('workspaceSpec', () => {
     );
     expect(spec.vars).toEqual({ GRADLE_USER_HOME: '/cache/g2', UV_CACHE_DIR: '/cache/uv' });
     expect(spec.tools?.tools).toEqual({ 'aqua:anthropics/claude-code': '2.1.323', node: '24' });
+  });
+
+  it('names the image of a dockerfile by its text, not by the tools or the variables of the repository', () => {
+    const built = (dockerfile: string) => ({
+      ...config,
+      environments: { rust: { ...environment, image: undefined, dockerfile } },
+    });
+    const repo = { environment: 'rust' };
+    const override = { ...repo, environmentOverride: { tools: { node: '24' }, env: { A: 'b' } } };
+    const first = workspaceSpec(built('FROM a'), repo, agent, 1, 'r');
+    expect(first.image).toMatch(/^ai-factory-env-rust:[0-9a-f]{16}$/);
+    expect(first.build).toEqual({ template: 'rust', dockerfile: 'FROM a', maxSeconds: 1800, maxAgeDays: 30 });
+    expect(workspaceSpec(built('FROM a'), override, agent, 1, 'r').image).toBe(first.image);
+    expect(workspaceSpec(built('FROM a '), repo, agent, 1, 'r').image).not.toBe(first.image);
   });
 
   it('changes the version of a tool of the environment', () => {

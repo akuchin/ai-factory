@@ -11,6 +11,7 @@ import {
 import {
   type ApprovalUser,
   type Finding,
+  MAX_IMAGE_BUILD_MINUTES,
   MAX_SETUP_MINUTES,
   type Pipeline,
   type PipelineCheck,
@@ -50,11 +51,15 @@ export type StepExtras = {
   scriptsNote?: string | null;
 };
 
-function agentProxy(step: ResolvedStep, check: Pipeline['check']) {
+export function agentTimeoutSeconds(step: ResolvedStep, check: Pipeline['check']): number {
   const checkSeconds = step.role === 'code' && check ? check.maxSeconds : 0;
+  return step.maxSeconds + checkSeconds + MAX_IMAGE_BUILD_MINUTES * 60 + 600;
+}
+
+function agentProxy(step: ResolvedStep, check: Pipeline['check']) {
   return proxyActivities<Activities>({
     // why: The agent stops itself at maxSeconds. This timeout is the last guard.
-    startToCloseTimeout: `${step.maxSeconds + checkSeconds + 600} seconds`,
+    startToCloseTimeout: `${agentTimeoutSeconds(step, check)} seconds`,
     // why: A lost worker shows as a missing heartbeat. Temporal then starts the step again.
     heartbeatTimeout: HEARTBEAT_TIMEOUT,
     // why: The workflow waits until the run reports that it stopped. The log then ends correctly.
@@ -72,8 +77,9 @@ const retried =
 const agentStep = (w: Runtime, step: ResolvedStep, check: Pipeline['check']) => retried(w, agentProxy(step, check));
 
 export const syncTimeout = (prepare: Pipeline['prepare'], check: Pipeline['check']) =>
-  // why: The workflow cannot read the setup limit of the runner, so it keeps space for the largest one.
-  ((prepare?.maxSeconds ?? 0) + (check?.maxSeconds ?? 0) + MAX_SETUP_MINUTES * 60 + 600) * 1000;
+  // why: The workflow cannot read the setup limit of the runner or the build limit, so it keeps space for the largest ones.
+  ((prepare?.maxSeconds ?? 0) + (check?.maxSeconds ?? 0) + (MAX_SETUP_MINUTES + MAX_IMAGE_BUILD_MINUTES) * 60 + 600) *
+  1000;
 
 function syncActivities(prepare: Pipeline['prepare'], check: Pipeline['check']) {
   return proxyActivities<Activities>({

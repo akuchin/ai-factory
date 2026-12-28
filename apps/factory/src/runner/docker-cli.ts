@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runProcess } from '../process';
 import { AbortError } from '../util';
 
@@ -8,11 +10,32 @@ const dec = new TextDecoder();
 
 export type PullPolicy = 'always' | 'missing' | 'never';
 
+const CLIENT_ENV = [
+  'PATH',
+  'HOME',
+  'TMPDIR',
+  'XDG_RUNTIME_DIR',
+  'SSH_AUTH_SOCK',
+  'DOCKER_HOST',
+  'DOCKER_CONTEXT',
+  'DOCKER_CONFIG',
+  'DOCKER_CERT_PATH',
+  'DOCKER_TLS_VERIFY',
+  'DOCKER_API_VERSION',
+];
+
+function clientEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const kept = Object.fromEntries(CLIENT_ENV.flatMap((key) => (env[key] === undefined ? [] : [[key, env[key]]])));
+  // why: buildx writes its state in DOCKER_CONFIG/buildx by default, and that folder is read-only.
+  return { ...kept, BUILDX_CONFIG: join(tmpdir(), 'factory-buildx') };
+}
+
 class TimedOutError extends Error {}
 
 interface DockerCall {
   input?: Uint8Array;
   env?: Record<string, string>;
+  cleanEnv?: boolean;
   signal?: AbortSignal;
   timeout?: boolean;
   onStdout?: (line: string) => void;
@@ -44,7 +67,7 @@ export class DockerCli {
   ) {}
 
   call(args: string[], opts: DockerCall = {}): Promise<DockerResult> {
-    const env: NodeJS.ProcessEnv = { ...this.env, ...opts.env };
+    const env: NodeJS.ProcessEnv = { ...(opts.cleanEnv ? clientEnv(this.env) : this.env), ...opts.env };
     if (this.host !== 'local') env.DOCKER_HOST = this.host;
     return runProcess('docker', args, {
       env,

@@ -2,6 +2,7 @@ import type { Config } from '../config';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import { DockerRunner } from '../runner/docker';
+import { ImageBuilds } from '../runner/docker-image-build';
 import { type PoweredRunner, RunnerPool } from '../runner/pool';
 import { createPowerProvider, vmNameOf } from '../runner/power';
 import type { PowerState } from '../runner/power-provider';
@@ -12,12 +13,14 @@ import { errorMessage, log } from '../util';
 export const labelsOf = (c: Config) => new Map(c.runners.map((r) => [r.name, r.labels]));
 
 function createRunners(config: Config): Runner[] {
+  const builds = new ImageBuilds();
   return config.runners.map((r) =>
     r.type === 'docker'
       ? new DockerRunner(r.name, r.host, r.slots, {
           pull: r.pull,
           commandSeconds: r.commandSeconds,
           setupSeconds: r.setupMinutes * 60,
+          builds,
         })
       : new SimulatedRunner(r.name, r.host, r.slots, { setupSeconds: r.setupMinutes * 60 }),
   );
