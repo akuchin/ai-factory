@@ -611,6 +611,7 @@ repositories:
 | `onboarding` | The [onboarding run](USAGE.md#onboarding-run). `model`: the model level (default `strong`). `maxRounds`: the number of agent runs, 1 to 5 (default 3). `maxMinutes` (default 60) and `maxCostUsd` (default 5): the limits of one agent run. A run keeps the values from its start. Example: `onboarding: { maxRounds: 2, maxCostUsd: 3 }`. |
 | `epicPlan.maxStories` | The most stories that the plan of an epic can have. The factory refuses a larger plan. The default is 30. |
 | `imageBuild` | The builds of the images of the templates with `dockerfile` (see [An image from a Dockerfile](#an-image-from-a-dockerfile)). `maxMinutes` (default 30, a number above 0, 120 or less) is the time limit of one build. `maxAgeDays` (default 30, a whole number, 1 or more) is the age at which the factory builds an image again. A reload applies them. Example: `imageBuild: { maxMinutes: 60 }`. |
+| `runnerDisk` | The disk space of the runner hosts: when the factory removes old images and caches, and when a host gets no new runs. See [Disk space of the runners](#disk-space-of-the-runners). |
 | `issueAttachments` | The limits of the attachments of an issue that the factory downloads for the agent: `maxCount` (10, the attachments of one run), `maxFileMb` (25, the size of one file), `maxTotalMb` (50, the size of all files), and `maxSeconds` (120, the time for all downloads of one run; `setupMinutes` of the runner contains this time). `maxCount: 0` turns off the download. The factory keeps the files of a run in memory (approximately two times their size) until it copies them to the container. When many runs start at the same time, increase the memory limit of the factory, or make `maxTotalMb` smaller. The download needs no new permission of the token or the App. It replaces `issueImages`, which now gives an error. Example: `issueAttachments: { maxCount: 20 }`. See [Attachments of an issue](USAGE.md#attachments-of-an-issue). |
 | `screenshots` | The screenshots of a UI change that the code and QA steps make: `maxCount` (10, the screenshots of one run), `maxFileMb` (5, the size of one file, 10 or less), and `keepDays` (30, the days after the end of a task or of its epic until the factory deletes its own copies). `maxCount: 0` turns off the feature. Example: `screenshots: { maxCount: 4 }`. See [Screenshots](USAGE.md#screenshots). |
 | `ciFailureContext` | The size limits of the failed CI checks that a PR round gives to the agent: `summaryChars` (3000), `annotations` (20), `annotationChars` (500), `logLines` (60), `logChars` (6000), `totalChars` (20000). The factory cuts a longer part and writes a mark. Example: `ciFailureContext: { logLines: 100 }`. See [CI failures in a PR round](PIPELINE.md#ci-failures-in-a-pr-round). |
@@ -659,6 +660,29 @@ repositories:
 - The key `labels` on a repository is an error. Use `runsOn`. The simulated runner has the name `sim-1`.
 - A change of only `runsOn` or the runner `labels` applies at a reload of `factory.yaml` with no restart (see [Apply a configuration change](#apply-a-configuration-change)). A waiting run continues. A new runner or a change of `host`, `slots`, `pull`, or `power` still needs a restart.
 - The "Repositories" page shows `runsOn` and the matching runners of each repository. The "Runners" page shows the labels of each runner.
+
+### Disk space of the runners
+
+The factory removes old images and caches from the Docker host of each `docker` runner. No setting is necessary. The defaults are:
+
+```yaml
+runnerDisk:
+  cleanBelowPercent: 15   # less free space than this: remove caches
+  stopBelowPercent: 5     # still less than this after the removal: no new runs on this host. 0 turns this limit off
+  tidyHours: 24           # the hours between two regular removals
+  buildCacheDays: 7       # the regular removal deletes build cache that was not used for this time
+```
+
+- **The regular removal** starts when the host has no run, and new runs wait until it ends. It removes the containers and volumes of runs that ended, the images of removed or changed templates, the old versions of the images in `factory.yaml`, and the old build cache.
+- **Before a run**, the factory reads the free space in a short container of `toolcache.image`. Below `cleanBelowPercent`, it removes the build cache, then the tool cache (`toolcache.volume`), then the volumes of `environments`, until there is sufficient space. Docker keeps a volume that a container uses. The next runs fill the caches again, so they are slower. Above `stopBelowPercent`, the factory removes the caches at most one time in 24 hours.
+- **Below `stopBelowPercent`**, the host gets no new runs. A run uses another runner with the correct labels, or it waits with "Low disk space on <runner>". The factory tries again each minute.
+- **A runner on demand** does not wait with a full disk. When no other run uses the VM and the removal did not help, the factory stops the VM. The waiting run ends with an infrastructure error, which the factory tries again two times (see [USAGE.md](USAGE.md)). Then the task goes to **Failed**. Make the disk larger, then click **Retry**.
+
+Caution: use the volumes of `environments` only for caches. The factory also removes each volume with a name that starts with `factory-cache-`.
+
+On a `local` host, other programs can use the same Docker. There, the factory removes only the images `ai-factory-env-*`, the old untagged versions of `ai-factory-*` images, and its volumes. It does not remove the build cache: use `docker builder prune` for this. On an `ssh://` host, it removes all unused build cache and all untagged images, so do not use this host for other work.
+
+A reload applies a change of `runnerDisk`.
 
 ### Runners on demand
 

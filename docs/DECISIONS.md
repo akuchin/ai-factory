@@ -175,6 +175,13 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 - The workspace never gets the Docker socket of the host.
 - Caution: the agent can start a privileged container in its daemon and reach the kernel of the runner host. Set `docker: true` only for repositories with trusted issue authors.
 
+### Disk space of the runners
+
+- The factory cleans the runner hosts through Docker. There is no timer on the host. Reason: a remote host needs only Docker, and a VM on demand is off most of the time.
+- With too little space, the factory also removes the cache volumes of the projects. When this is not sufficient, the host gets no new runs. Reason: a cold cache costs only time, but a full disk stops a run in the middle and loses its cost.
+- A VM on demand with a full disk stops, and the waiting run fails. Reason: a VM that waits for a person costs money.
+- On the `local` host, the factory removes only its own objects. Reason: other programs use the same Docker.
+
 ### Runners on demand
 
 - A runner on a cloud VM can have a `power` section. The factory starts the VM for a run and stops it (Azure: deallocates it) after a period with no run. It does not create or delete VMs. Reason: the disk keeps the images and the caches, and such a VM costs only the disks and the fixed IP address.

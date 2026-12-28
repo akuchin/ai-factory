@@ -4,7 +4,7 @@ import type { PipelineCheck, ResolvedStep, RunKind } from '@ai-factory/shared';
 import type { AgentContext, AgentInput, AgentResult } from '../agent/types';
 import type { Store } from '../db/store';
 import { type Runner, removeLimit, type Workspace, type WorkspaceSpec } from '../runner/types';
-import { noRunnersText, runnerMatches } from '../runner/labels';
+import { lowDiskText, noRunnersText, runnerMatches } from '../runner/labels';
 import type { Lease } from '../runner/pool';
 import { errorMessage, log } from '../util';
 import type { RunContext } from './agent-input';
@@ -39,11 +39,15 @@ export async function withSlot<T>(
 ): Promise<T> {
   const only = o.only ?? null;
   let shown = false;
+  let lowDisk = '';
   const lease = await pool.acquire(
     o.signal,
-    () => {
+    (lowRunners) => {
       o.heartbeat();
-      if (shown) o.onWaiting(noRunnersText(o.labels));
+      if (shown) return o.onWaiting(noRunnersText(o.labels));
+      const text = lowRunners.length ? lowDiskText(lowRunners) : '';
+      if (text !== lowDisk) o.onWaiting(text || null);
+      lowDisk = text;
     },
     (r) =>
       (only === null || r.name === only) &&
@@ -55,6 +59,7 @@ export async function withSlot<T>(
     },
     only !== null,
   );
+  if (lowDisk) o.onWaiting(null);
   try {
     return await fn(lease.runner, lease);
   } finally {

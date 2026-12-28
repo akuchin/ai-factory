@@ -249,6 +249,18 @@ toolcache:
   image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
   volume: factory-toolcache
 
+# The disk space of the Docker hosts of the runners. The factory checks it before a run and removes only what it can make again.
+runnerDisk:
+  # Below this percentage of free space, the factory removes the build cache, the tool cache, and the volumes of the environments,
+  # in this order, until there is sufficient space. The next runs are then slower.
+  cleanBelowPercent: 15
+  # Below this percentage, after the removal, the host gets no new runs. 0 turns this limit off.
+  stopBelowPercent: 5
+  # The hours between two removals of old images and left containers. It waits until the host has no run.
+  tidyHours: 24
+  # This removal deletes the build cache that was not used for this number of days. Not on a "local" host.
+  buildCacheDays: 7
+
 # The target repositories. factory.yaml must give at least one. Each repository gets the values of
 # defaults.repository. Each repository sets one of the two: "app" (a name in github.apps) or "tokenEnv"
 # (a variable with a fine-grained token).

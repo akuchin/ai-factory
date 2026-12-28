@@ -90,12 +90,28 @@ export interface CopyOutOptions {
   signal?: AbortSignal;
 }
 
+export interface DiskPlan {
+  probeImage: string;
+  images: string[];
+  toolVolume: string;
+  cacheVolumes: string[];
+  buildCacheDays: number;
+}
+
+export interface RunnerDisk {
+  freePercent(plan: DiskPlan): Promise<number>;
+  removeLeftRuns(): Promise<void>;
+  tidy(plan: DiskPlan): Promise<void>;
+  reclaim(plan: DiskPlan): AsyncIterable<void>;
+}
+
 export interface Runner {
   readonly name: string;
   readonly type: string;
   readonly host: string;
   readonly slots: number;
   readonly setupSeconds: number;
+  readonly disk?: RunnerDisk;
 
   start(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal, onSetup?: SetupProgress): Promise<Workspace>;
   copyIn(ws: Workspace, files: FileBundle, opts?: CopyInOptions): Promise<void>;

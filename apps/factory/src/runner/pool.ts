@@ -1,5 +1,6 @@
 import type { RunnerPowerState } from '@ai-factory/shared';
 import type { Store } from '../db/store';
+import type { DiskGuard } from './disk-guard';
 import type { PowerProvider } from './power-provider';
 import type { LockToolsOptions, Runner, ToolLock } from './types';
 import { abortableSleep, errorMessage, log } from '../util';
@@ -20,6 +21,7 @@ interface PoolOptions {
   onPowerChange?: (name: string, state: PoolPowerState, at: Date) => void;
   now?: () => Date;
   labels?: Map<string, string[]>;
+  disk?: DiskGuard;
 }
 
 export interface Lease {
@@ -72,6 +74,7 @@ export class RunnerPool {
   private readonly power = new Map<string, PowerEntry>();
   private readonly waiters = new Set<Waiter>();
   private readonly failures = new Map<string, Failure>();
+  private readonly cleaning = new Set<string>();
   private readonly now: () => Date;
   private labels: Map<string, string[]>;
 
@@ -114,6 +117,7 @@ export class RunnerPool {
   private setState(name: string, p: PowerEntry, state: PoolPowerState): void {
     if (p.state === state) return;
     p.state = state;
+    if (state === 'stopped') this.forgetDisk(name);
     this.options.onPowerChange?.(name, state, this.now());
   }
 
@@ -136,6 +140,66 @@ export class RunnerPool {
     return this.powerState(r.name) === 'ready';
   }
 
+  private isLow(r: Runner): boolean {
+    return this.options.disk?.isLow(r) ?? false;
+  }
+
+  private forgetDisk(name: string): void {
+    const runner = this.runners.find((r) => r.name === name);
+    if (runner) this.options.disk?.forget(runner);
+  }
+
+  private isHostIdle(host: string): boolean {
+    const held = new Set(this.held.values());
+    return this.runners.every((r) => r.host !== host || (this.count(r.name) === 0 && !held.has(r.name)));
+  }
+
+  async keepDisks(): Promise<void> {
+    const hosts = new Map(this.runners.filter((r) => r.disk && this.isReady(r)).map((r) => [r.host, r]));
+    await Promise.all([...hosts.values()].map((r) => this.keepDisk(r)));
+  }
+
+  private async keepDisk(runner: Runner): Promise<void> {
+    const { disk } = this.options;
+    const { host } = runner;
+    if (!disk || this.cleaning.has(host)) return;
+    if (!this.isHostIdle(host)) {
+      if (disk.isLow(runner)) await disk.check(runner);
+      return;
+    }
+    if (!disk.isLow(runner) && !disk.tidyDue(runner)) return;
+    this.cleaning.add(host);
+    this.refreshIdle();
+    try {
+      await disk.cleanIdleHost(runner);
+    } finally {
+      this.cleaning.delete(host);
+      this.refreshIdle();
+    }
+    if (disk.isLow(runner) && this.isHostIdle(host)) this.stopFullVms(host);
+  }
+
+  private stopFullVms(host: string): void {
+    for (const { name } of this.runners.filter((r) => r.host === host)) {
+      const p = this.power.get(name);
+      if (p?.state !== 'ready') continue;
+      const error = new Error(
+        `The disk of the runner ${name} is full, also after the removal of the caches. The factory stops its VM. ` +
+          'Make the disk larger or remove data from it, then try again.',
+      );
+      log('pool', error.message);
+      this.failures.set(name, { error, waiters: new Set(this.waiters) });
+      this.beginStop(name, p);
+    }
+    this.refreshIdle();
+  }
+
+  private beginStop(name: string, p: PowerEntry): void {
+    p.stopFlow = this.stopVm(name, p).finally(() => {
+      p.stopFlow = null;
+    });
+  }
+
   private refreshIdle(): void {
     for (const r of this.runners) {
       const p = this.power.get(r.name);
@@ -143,6 +207,7 @@ export class RunnerPool {
       const idle =
         p.state === 'ready' &&
         this.count(r.name) === 0 &&
+        !this.cleaning.has(r.host) &&
         ![...this.held.values()].includes(r.name) &&
         ![...this.waiters].some((w) => w.accepts(r));
       if (!idle && p.idleTimer) {
@@ -151,9 +216,7 @@ export class RunnerPool {
       } else if (idle && !p.idleTimer) {
         p.idleTimer = setTimeout(() => {
           p.idleTimer = null;
-          p.stopFlow = this.stopVm(r.name, p).finally(() => {
-            p.stopFlow = null;
-          });
+          this.beginStop(r.name, p);
         }, p.idleMinutes * 60000);
       }
     }
@@ -254,7 +317,7 @@ export class RunnerPool {
 
   async acquire(
     signal: AbortSignal,
-    onWait: () => void,
+    onWait: (lowDisk: string[]) => void,
     accepts: (r: Runner) => boolean = () => true,
     onNoMatch?: (noMatch: boolean) => void,
     force = false,
@@ -271,17 +334,22 @@ export class RunnerPool {
           onNoMatch?.(none);
         }
         if (none) {
-          onWait();
+          onWait([]);
           await abortableSleep(1000, signal);
           continue;
         }
         const runner = this.runners
-          .filter((r) => accepts(r) && this.isReady(r) && (force || this.count(r.name) < r.slots))
+          .filter((r) => accepts(r) && this.isReady(r) && !this.cleaning.has(r.host))
+          .filter((r) => force || (this.count(r.name) < r.slots && !this.isLow(r)))
           .sort((a, b) => this.count(a.name) - this.count(b.name))[0];
-        if (runner) return await this.lease(runner);
+        if (runner) {
+          const lease = await this.lease(runner);
+          if (force || (await this.hasSpace(lease, signal, onWait))) return lease;
+          continue;
+        }
         this.failIfBroken(waiter);
         this.beginBringUp(waiter);
-        onWait();
+        onWait(this.lowDiskOnly(waiter));
         await abortableSleep(1000, signal);
       }
     } finally {
@@ -289,6 +357,33 @@ export class RunnerPool {
       if (noMatch) onNoMatch?.(false);
       this.refreshIdle();
     }
+  }
+
+  private async hasSpace(lease: Lease, signal: AbortSignal, onWait: (lowDisk: string[]) => void): Promise<boolean> {
+    const { disk } = this.options;
+    const { runner } = lease;
+    if (!disk || !runner.disk) return true;
+    let done = false;
+    const check = disk.check(runner).finally(() => {
+      done = true;
+    });
+    try {
+      while (!done) {
+        onWait([]);
+        await Promise.race([check, abortableSleep(1000, signal)]);
+      }
+    } catch (err) {
+      await lease.release();
+      throw err;
+    }
+    if (!disk.isLow(runner)) return true;
+    await lease.release();
+    return false;
+  }
+
+  private lowDiskOnly(waiter: Waiter): string[] {
+    const open = this.runners.filter((r) => waiter.accepts(r) && (this.isReady(r) || this.incoming(r)));
+    return open.length > 0 && open.every((r) => this.isLow(r)) ? open.map((r) => r.name) : [];
   }
 
   private failIfBroken(waiter: Waiter): void {
@@ -304,6 +399,7 @@ export class RunnerPool {
   private beginBringUp(waiter: Waiter): void {
     const accepted = this.runners.filter((r) => waiter.accepts(r));
     const free = accepted.reduce((sum, r) => {
+      if (this.isLow(r)) return sum;
       if (this.isReady(r)) return sum + r.slots - this.count(r.name);
       return this.incoming(r) ? sum + r.slots : sum;
     }, 0);

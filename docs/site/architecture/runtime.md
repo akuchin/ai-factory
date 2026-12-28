@@ -28,3 +28,5 @@
 | AWS VM on demand | `power: { provider: aws-ec2, ... }`. The factory starts the EC2 instance for a run and stops it after `idleMinutes` with no runs. |
 
 A repository uses only a runner that has all labels in its `runsOn`. An empty `runsOn` matches no runner: the run waits with "No runners".
+
+The factory checks the free disk space of a Docker host before a run. It removes old images and caches when there is too little space. If this is not sufficient, the host gets no new runs.

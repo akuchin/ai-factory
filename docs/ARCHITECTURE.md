@@ -164,7 +164,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 
 | Part | Job |
 |---|---|
-| `main.ts` | Reads `factory.yaml`, runs the database migrations, and starts the other parts in order. The start tries again only the connection to PostgreSQL. A migration error stops the start with the file name. The files in `startup/` do the steps: `runners.ts` (runners, power providers, VM state, `RunnerPool`), `cleanup.ts` (marks runs in progress as detached, removes orphan containers, and removes the containers that no step took after `reconnectSeconds`), `worker.ts` (Temporal connections and the worker), `listeners.ts` (config reload listeners and the runner touch timer), and `store.ts` (waits for PostgreSQL and applies the migrations), `docker-endpoint.ts` (stops the start when a `local` runner or a CLI translator has no Docker endpoint). `preflight.ts` is not part of the start: `check.ts` runs it as the preflight of a factory image. It loads the configuration, connects to PostgreSQL and Temporal, compares the applied migrations with the files of the image, runs the Docker endpoint check, and stops. |
+| `main.ts` | Reads `factory.yaml`, runs the database migrations, and starts the other parts in order. The start tries again only the connection to PostgreSQL. A migration error stops the start with the file name. The files in `startup/` do the steps: `runners.ts` (runners, power providers, VM state, `RunnerPool`), `cleanup.ts` (marks runs in progress as detached, removes orphan containers, and removes the containers that no step took after `reconnectSeconds`), `worker.ts` (Temporal connections and the worker), `listeners.ts` (config reload listeners the runner touch timer, and the timer of the disk cleaning), and `store.ts` (waits for PostgreSQL and applies the migrations), `docker-endpoint.ts` (stops the start when a `local` runner or a CLI translator has no Docker endpoint). `preflight.ts` is not part of the start: `check.ts` runs it as the preflight of a factory image. It loads the configuration, connects to PostgreSQL and Temporal, compares the applied migrations with the files of the image, runs the Docker endpoint check, and stops. |
 | `Poller` | Runs each `pollIntervalSeconds`. For each repository, it reads the triggered issues from GitHub or Jira through the tracker, and syncs the label presence of the tasks. It refuses an issue of an untrusted author, and an issue with no task tag for the commit message pattern (in the title on GitHub, in the key on Jira). It reads the target branch of a new issue (a label with the prefix, or the Jira branch field), checks it against `branches` and the repository, and refuses the start with one comment when it is not correct. It creates a task, saves `tasks.target_branch`, and starts one `taskWorkflow` for each new issue. It sends `cancel` when a person moves a Jira issue out of the trigger status before the task has a PR. It follows the PRs of the tasks in `pr_ready` and `pr_closed`: it sends `prEvent` (merge, close, reopen, new reviews of trusted authors) and `resolveConflict` for a PR with a conflict. |
 | `Tracker` | The source of the tasks. `RepoTracker` (`tracker/by-repo.ts`) sends each call to `JiraTracker` (`jira/tracker.ts`) for a repository with a `jira` block, else to `GitHubTracker`. It reads the issue as text, and gives the download links of its attachments (`attachmentLinks`). |
 | `CodeHost` | The PRs, the reviews, the branches, and the files on GitHub. |
@@ -180,6 +180,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | `Agent` | Prepares the input files, runs the agent in the workspace, and reads the result files. |
 | `Runner` | Starts, uses, and removes workspaces. |
 | `RunnerPool` | Gives each run a free slot on a runner. The slot count stays in memory. |
+| `DiskGuard` | Checks the free disk space of a runner host before a run, and removes old images and caches (`runner/disk-guard.ts`, `runner/docker-disk.ts`). The `RunnerPool` calls it. |
 | `GitMirror` | Keeps the mirrors. It fetches, makes bundles, imports bundles, and pushes. |
 | `Store` | It makes the repositories and `Changes` on one connection pool, and keeps them (`db/store.ts`). The callers use a repository directly, for example `store.tasks`. It opens and closes the pool. |
 | Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `reports.ts`, `api-tokens.ts`, `profiles.ts`, `task-notifications.ts`. Each has its SQL and its row mappers. `cost.ts` has the SQL of the total cost of a task with its stories. |
@@ -583,6 +584,17 @@ A template with `dockerfile` has no image name in `factory.yaml`. `workspace-spe
 
 The containers of a built image start with `--pull=never`. During a build, the setup timer and the step timer of the run stand still. The heartbeat keeps the paused time, so a reconnect does not count it. The limits of the Temporal activities keep space for the largest build limit.
 
+### Disk space of a runner host
+
+All runners with the same `host` share one state in `DiskGuard`.
+
+- `RunnerPool.acquire` takes the slot and then waits for the check of the host. With too little space, it gives the slot back and looks for another runner. A reconnect to a run skips the check.
+- This check can run next to other runs. Thus it removes only images and caches that no container uses. `ImageBuilds` protects the image of a run that starts.
+- `RunnerPool.keepDisks` runs each minute. It removes the left containers of tasks only when no runner of the host has a run or a detached run. During this time, the pool gives no slot on the host and does not stop its VM.
+- The containers of the translator have no label `ai-factory.task`, so the removal does not touch them.
+- When the disk of an idle runner on demand stays full after this removal, the pool stops the VM and gives an error to the waiting runs, as for a VM that does not start.
+- A check that fails does not stop a run.
+
 ### Tools of a run
 
 The workspace spec has the agent CLI and the tools of the environment (`workspace-spec.ts`). Only an agent with no `tools` (the simulated agent) in an environment with no `tools` has no installer. Before the workspace starts, the agent step activity reads the current lock of each pair (tool, version text) from the table `tool_locks`. For a pair with no lock, it runs `mise lock` for `linux-x64` and `linux-arm64` in a short container of `toolcache.image` on the runner of the run (`Runner.lockTools`), and inserts the result (the first writer wins; a lock never changes here). It makes the text of a `mise.lock` for exactly the tools of the run. Then the Docker runner:
@@ -775,7 +787,7 @@ erDiagram
 | `pr_review_comments` | The review threads of each PR round, with the PR, the kind and the reason of the triage, and the posted reply. |
 | `pr_rounds` | One row for each PR round: the route, the override of the reviewer, the triage run, the result of the sync before the triage, and `ci_failures`, the text of the failed CI checks that the agent gets (null: none). |
 | `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
-| `runners` | The runners and their last health check. |
+| `runners` | The runners, their last health check, and the free disk space of their hosts. |
 | `screenshot_uploads` | The GitHub address of each uploaded screenshot, for each repository and file hash. A retry or a later PR uses it again. |
 | `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |
 | `profiles` | The profile of a user (`provider_id`, `sub`): the name, the email address, and the copy of the roles from the last login. Each login updates the name and the roles. |

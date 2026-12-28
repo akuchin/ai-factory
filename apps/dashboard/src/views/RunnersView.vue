@@ -39,6 +39,7 @@ watch(now, () => void refresh());
         <span class="mr-auto text-[15px] font-semibold">{{ r.name }}</span>
         <UBadge :color="r.state === 'online' ? 'success' : 'error'" variant="subtle" :label="r.state" />
         <UBadge v-if="r.power" :color="powerColor(r.power.state)" variant="subtle" :label="r.power.state" />
+        <UBadge v-if="r.disk?.low" color="error" variant="subtle" label="low disk space" />
       </div>
       <div v-if="r.power" class="text-muted">
         last start {{ ago(r.power.lastStartedAt, now) }} · last stop {{ ago(r.power.lastStoppedAt, now) }}
@@ -49,6 +50,7 @@ watch(now, () => void refresh());
       </div>
       <div class="text-muted">
         type <code>{{ r.type }}</code> · host <code>{{ r.host }}</code> · last seen {{ ago(r.lastSeenAt, now) }}
+        <template v-if="r.disk"> · disk {{ r.disk.freePercent }}% free</template>
       </div>
       <div class="flex items-center gap-3" :aria-label="`${r.busy} of ${r.slots} slots busy`">
         <div class="flex w-32 gap-[3px]">

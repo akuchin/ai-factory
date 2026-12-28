@@ -6,8 +6,9 @@ import { loadScript } from '../scripts';
 import { AbortError, errorMessage } from '../util';
 import { DockerCli, type PullPolicy, stdoutText } from './docker-cli';
 import { DIND_ALIAS, startDind } from './docker-dind';
+import { DockerDisk } from './docker-disk';
 import { ImageBuilds } from './docker-image-build';
-import { findRunContainer, listLabeledRuns, removeRun, runLabel } from './docker-objects';
+import { findRunContainer, listLabeledRuns, removeRun, runLabel, TASK_LABEL } from './docker-objects';
 import { followStream } from './docker-stream';
 import { type InstalledTools, installTools, lockTools } from './docker-tools';
 import {
@@ -51,6 +52,7 @@ export class DockerRunner implements Runner {
   private readonly pull: PullPolicy;
   private readonly builds: ImageBuilds;
   readonly setupSeconds: number;
+  readonly disk: DockerDisk;
 
   constructor(
     readonly name: string,
@@ -62,6 +64,7 @@ export class DockerRunner implements Runner {
     this.builds = builds;
     this.setupSeconds = setupSeconds;
     this.cli = new DockerCli(name, host, env, commandSeconds);
+    this.disk = new DockerDisk(this.cli, name, host, pull, builds);
   }
 
   async start(spec: WorkspaceSpec, emit: Emit, signal?: AbortSignal, onSetup?: SetupProgress): Promise<Workspace> {
@@ -114,7 +117,7 @@ export class DockerRunner implements Runner {
     onSetup?: SetupProgress,
   ): Promise<Workspace> {
     const name = `factory-${spec.taskId}-${spec.runId.slice(0, 8)}`;
-    const labels = [...runLabel(spec.runId), '--label', `ai-factory.task=${spec.taskId}`];
+    const labels = [...runLabel(spec.runId), '--label', `${TASK_LABEL}=${spec.taskId}`];
     const args = ['run', `--pull=${imagePull}`, '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
     for (const v of spec.volumes ?? []) args.push('--volume', `${v.name}:${v.path}`);
     for (const key of Object.keys(spec.env)) args.push('--env', key);

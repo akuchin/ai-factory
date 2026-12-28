@@ -1473,6 +1473,19 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       expect((await runner('rp-a')).power).toBeNull();
     });
 
+    it('keeps the disk space of the Docker runners of a host until the next start', async () => {
+      const rows = [
+        { ...base, name: 'rd-a', host: 'h1', power: null },
+        { ...base, name: 'rd-b', host: 'h2', power: null },
+      ];
+      await db.store.runners.syncRunners(rows);
+      await db.store.runners.setHostDisk('h1', { freePercent: 3.7, low: true });
+      expect((await runner('rd-a')).disk).toEqual({ freePercent: 3, low: true });
+      expect((await runner('rd-b')).disk).toBeNull();
+      await db.store.runners.syncRunners(rows);
+      expect((await runner('rd-a')).disk).toBeNull();
+    });
+
     it('RP2: the table rejects a bad power state', async () => {
       await db.store.runners.syncRunners([{ ...base, name: 'rp-c', power: null }]);
       await expect(db.pool.query("update runners set power_state = 'broken' where name = 'rp-c'")).rejects.toThrow();

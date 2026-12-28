@@ -1,6 +1,7 @@
 import { type DockerCli, stdoutRows, stdoutText } from './docker-cli';
 
 const LABEL = 'ai-factory.run';
+export const TASK_LABEL = 'ai-factory.task';
 const SIDE_CONTAINERS = ['-docker', '-tools'];
 
 export const runLabel = (runId: string): string[] => ['--label', `${LABEL}=${runId}`];
@@ -71,10 +72,10 @@ async function removeLabeled(
   if (r.exitCode !== 0 && !missing.test(r.stderr)) throw new Error(`docker ${kind} rm failed: ${r.stderr.trim()}`);
 }
 
-export async function listLabeledRuns(cli: DockerCli): Promise<{ id: string; runId: string }[]> {
+export async function listLabeledRuns(cli: DockerCli, having = LABEL): Promise<{ id: string; runId: string }[]> {
   const rows = async (command: string[], idField: string) => {
     const format = `{{.${idField}}}\t{{.Label "${LABEL}"}}`;
-    const out = await cli.must([...command, '--filter', `label=${LABEL}`, '--format', format]);
+    const out = await cli.must([...command, '--filter', `label=${having}`, '--format', format]);
     return (stdoutRows(out) as [string, string][]).map(([id, runId]) => ({ id, runId }));
   };
   const containers = await rows(['ps', '--all'], 'ID');

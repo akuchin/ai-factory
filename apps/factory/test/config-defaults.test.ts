@@ -241,6 +241,15 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
   });
 });
 
+describe('runnerDisk', () => {
+  it('refuses a stop limit above the clean limit', () => {
+    const disk = (clean: number, stop: number) =>
+      load(`${minimal}runnerDisk: { cleanBelowPercent: ${clean}, stopBelowPercent: ${stop} }\n`).runnerDisk;
+    expect(disk(10, 10)).toMatchObject({ cleanBelowPercent: 10, stopBelowPercent: 10 });
+    expect(() => disk(10, 11)).toThrow(/runnerDisk\.stopBelowPercent/);
+  });
+});
+
 describe('configWatchSeconds', () => {
   it('takes 5 seconds, and refuses 2', () => {
     expect(load(`${minimal}configWatchSeconds: 5\n`).configWatchSeconds).toBe(5);

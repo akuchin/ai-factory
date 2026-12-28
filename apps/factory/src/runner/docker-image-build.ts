@@ -4,7 +4,7 @@ import { AbortError, errorMessage } from '../util';
 import { type DockerCli, lastLines, type PullPolicy, stdoutRows, stdoutText } from './docker-cli';
 import type { ImageBuild, SetupProgress } from './types';
 
-const TEMPLATE_LABEL = 'ai-factory.environment';
+export const TEMPLATE_LABEL = 'ai-factory.environment';
 const BUILT_AT_LABEL = 'ai-factory.built-at';
 const ERROR_LINES = 20;
 const RENEWAL_PAUSE_MS = 24 * 60 * 60 * 1000;
@@ -13,7 +13,9 @@ const UNNAMED = '<none>';
 
 export class BuildTimeLimitError extends Error {}
 
-const repositoryOf = (template: string): string => `ai-factory-env-${template}`;
+export const ENVIRONMENT_REPOSITORY = 'ai-factory-env-';
+
+const repositoryOf = (template: string): string => `${ENVIRONMENT_REPOSITORY}${template}`;
 
 export function environmentImage(template: string, dockerfile: string): string {
   const hash = createHash('sha256').update(dockerfile).digest('hex').slice(0, 16);
@@ -60,6 +62,10 @@ export class ImageBuilds {
       if (left > 0) this.reserved.set(key, left);
       else this.reserved.delete(key);
     };
+  }
+
+  isReserved(host: string, image: string): boolean {
+    return this.reserved.has(keyOf(host, image));
   }
 
   ensure(request: Request, waiter: Waiter, signal?: AbortSignal): Promise<void> {
@@ -228,7 +234,7 @@ export class ImageBuilds {
         if (id === current || (repo !== repository && repo !== UNNAMED)) continue;
         const ref = repo === UNNAMED || tag === UNNAMED ? id : `${repo}:${tag}`;
         const users = await cli.must(['ps', '--all', '--quiet', '--filter', `ancestor=${id}`], { signal });
-        if (stdoutText(users).trim() || this.reserved.has(keyOf(host, ref))) continue;
+        if (stdoutText(users).trim() || this.isReserved(host, ref)) continue;
         const removed = await cli.call(['image', 'rm', ref], { signal });
         if (removed.exitCode !== 0) log(op, 'warn', `Cannot remove the old image ${ref}: ${removed.stderr.trim()}`);
         else log(op, 'info', `Removed the old image ${ref}.`);

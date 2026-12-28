@@ -119,10 +119,11 @@ async function runners(client: FactoryClient, out: Record<string, unknown>, text
     busy: r.busy,
     slots: r.slots,
     lastSeenAt: r.lastSeenAt,
+    disk: r.disk,
   }));
   text.push(
     list.length
-      ? `Runners:\n${list.map((r) => `${r.name} ${r.type} ${r.state} busy ${r.busy}/${r.slots}${r.lastSeenAt ? ` seen ${age(r.lastSeenAt)} ago` : ''}`).join('\n')}`
+      ? `Runners:\n${list.map((r) => `${r.name} ${r.type} ${r.state} busy ${r.busy}/${r.slots}${r.disk?.low ? ` low disk space (${r.disk.freePercent}% free)` : ''}${r.lastSeenAt ? ` seen ${age(r.lastSeenAt)} ago` : ''}`).join('\n')}`
       : 'No runners.',
   );
 }

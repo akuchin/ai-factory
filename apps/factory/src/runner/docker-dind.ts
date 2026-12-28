@@ -2,7 +2,7 @@ import type { Emit } from '@ai-factory/shared';
 import { AbortError, abortableSleep, errorMessage } from '../util';
 import { type DockerCli, stdoutText } from './docker-cli';
 
-const DIND_IMAGE = 'docker:29.9.2-dind';
+export const DIND_IMAGE = 'docker:29.9.2-dind';
 export const DIND_ALIAS = 'docker';
 const DIND_READY_SECONDS = 60;
 

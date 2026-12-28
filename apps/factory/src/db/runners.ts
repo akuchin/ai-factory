@@ -14,6 +14,8 @@ interface RunnerRow {
   power_state: RunnerPowerState | null;
   power_started_at: Date | null;
   power_stopped_at: Date | null;
+  disk_free_percent: number | null;
+  disk_low: boolean;
   online: boolean;
   active: { runId: string; taskId: number; step: string }[];
 }
@@ -34,6 +36,7 @@ export class RunnerRepository {
            values ($1, $2, $3, $4, 0, now(), $5::text)
            on conflict (name) do update set type = excluded.type, host = excluded.host, slots = excluded.slots,
              busy = 0, last_seen_at = now(), power_state = excluded.power_state,
+             disk_free_percent = null, disk_low = false,
              power_started_at = case when excluded.power_state is null then null else runners.power_started_at end,
              power_stopped_at = case when excluded.power_state is null then null else runners.power_stopped_at end`,
           [r.name, r.type, r.host, r.slots, r.power],
@@ -56,6 +59,14 @@ export class RunnerRepository {
          power_stopped_at = case when $2::text = 'stopped' then $3::timestamptz else power_stopped_at end
        where name = $1`,
       [name, state, at],
+    );
+    await this.changes.notify('runners');
+  }
+
+  async setHostDisk(host: string, disk: { freePercent: number | null; low: boolean }): Promise<void> {
+    await this.pool.query(
+      `update runners set disk_free_percent = $2, disk_low = $3 where host = $1 and type = 'docker'`,
+      [host, disk.freePercent, disk.low],
     );
     await this.changes.notify('runners');
   }
@@ -85,6 +96,7 @@ export class RunnerRepository {
       power: r.power_state
         ? { state: r.power_state, lastStartedAt: iso(r.power_started_at), lastStoppedAt: iso(r.power_stopped_at) }
         : null,
+      disk: r.disk_free_percent === null ? null : { freePercent: Math.floor(r.disk_free_percent), low: r.disk_low },
     }));
   }
 }

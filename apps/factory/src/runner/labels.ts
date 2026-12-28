@@ -4,6 +4,10 @@ export function runnerMatches(runner: { name: string; labels: string[] }, repoLa
   return repoLabels.every((l) => own.has(l));
 }
 
+export function lowDiskText(runners: string[]): string {
+  return `Low disk space on ${runners.join(', ')}`;
+}
+
 export function noRunnersText(repoLabels: string[]): string {
   return `No runners (labels: ${repoLabels.length ? repoLabels.join(', ') : 'none'})`;
 }

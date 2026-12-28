@@ -283,6 +283,7 @@ export interface RunnerDto {
   lastSeenAt: string | null;
   activeRuns: { runId: string; taskId: number; step: string }[];
   power: { state: RunnerPowerState; lastStartedAt: string | null; lastStoppedAt: string | null } | null;
+  disk: { freePercent: number; low: boolean } | null;
 }
 
 export type CheckStatus = 'ok' | 'fail' | 'note' | 'unknown';

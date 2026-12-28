@@ -288,6 +288,7 @@ export function runnerRow(o: Partial<RunnerDto> = {}): RunnerDto {
     lastSeenAt: null,
     activeRuns: [],
     power: null,
+    disk: null,
     ...o,
   };
 }

@@ -1,6 +1,8 @@
 import type { Config } from '../config';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
+import { DiskGuard } from '../runner/disk-guard';
+import { diskPlan } from '../runner/disk-plan';
 import { DockerRunner } from '../runner/docker';
 import { ImageBuilds } from '../runner/docker-image-build';
 import { type PoweredRunner, RunnerPool } from '../runner/pool';
@@ -56,7 +58,7 @@ async function readVmStates(power: Map<string, PoweredRunner>): Promise<Map<stri
 }
 
 export async function startRunners(o: { config: Config; holder: ConfigHolder; store: Store }) {
-  const { config, store } = o;
+  const { config, holder, store } = o;
   const runners = createRunners(config);
   const power = createPowered(config);
   const vmState = await readVmStates(power);
@@ -81,10 +83,21 @@ export async function startRunners(o: { config: Config; holder: ConfigHolder; st
   await store.runners.syncRunners(
     runners.map((r) => ({ name: r.name, type: r.type, host: r.host, slots: r.slots, power: startPower(r.name) })),
   );
+  let diskWrites: Promise<void> = Promise.resolve();
+  const disk = new DiskGuard({
+    plan: () => diskPlan(holder.current()),
+    limits: () => holder.current().runnerDisk,
+    onChange: (host, state) => {
+      diskWrites = diskWrites
+        .then(() => store.runners.setHostDisk(host, state))
+        .catch((err) => log('main', `Cannot save the disk space of ${host}: ${errorMessage(err)}`));
+    },
+  });
   let powerWrites: Promise<void> = Promise.resolve();
   const pool = new RunnerPool(runners, store, {
     labels: labelsOf(config),
     power,
+    disk,
     onPowerChange: (name, state, at) => {
       log('main', `Runner ${name}: power ${state}.`);
       powerWrites = powerWrites

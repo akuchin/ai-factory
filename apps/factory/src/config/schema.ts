@@ -390,6 +390,27 @@ export const FileSchema = z.object({
     })
     .strict()
     .describe('The builds of the images of the environments that have a "dockerfile".'),
+  runnerDisk: z
+    .object({
+      cleanBelowPercent: z
+        .number()
+        .min(0)
+        .max(90)
+        .describe('The free disk space, in percent, below which the factory removes the caches of a runner host.'),
+      stopBelowPercent: z
+        .number()
+        .min(0)
+        .max(90)
+        .describe('The free disk space, in percent, below which a runner host gets no new runs. 0 turns it off.'),
+      tidyHours: z.number().min(1).describe('The hours between two removals of old images and containers.'),
+      buildCacheDays: z.number().int().min(1).describe('The age at which the regular removal deletes build cache.'),
+    })
+    .strict()
+    .refine((d) => d.stopBelowPercent <= d.cleanBelowPercent, {
+      path: ['stopBelowPercent'],
+      message: 'stopBelowPercent must not be above cleanBelowPercent.',
+    })
+    .describe('The disk space of the runner hosts: when the factory removes old images and caches.'),
   mcpServers: z
     .record(McpServerName, McpServer)
     .describe('The MCP servers by name. A repository grants them in "mcp".'),

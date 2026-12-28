@@ -11,6 +11,8 @@ import type { Runner } from '../runner/types';
 import { errorMessage, log } from '../util';
 import { labelsOf } from './runners';
 
+const DISK_CHECK_MS = 60_000;
+
 export const repositoryRows = (config: Config) =>
   config.repositories.map((r) => ({ ...r, auth: describeAuth(r.auth) }));
 
@@ -71,10 +73,15 @@ export function startListeners(o: {
     () => void store.runners.touchRunners(runners.map((r) => r.name)).catch(() => undefined),
     RUNNER_TOUCH_MS,
   );
+  const diskTimer = setInterval(
+    () => void pool.keepDisks().catch((err) => log('main', `Cannot clean the runners: ${errorMessage(err)}`)),
+    DISK_CHECK_MS,
+  );
   return () => {
     removeRepoListener();
     removeLabelsListener();
     removeRedactorListener();
     clearInterval(runnerTimer);
+    clearInterval(diskTimer);
   };
 }
