@@ -65,8 +65,8 @@ export function specAnswers(
 }
 
 export function prEvidence(
-  runs: { role: string; round: number; prRound?: number; state: string; evidence: string | null }[],
-): { title: string; text: string }[] {
+  runs: { id: string; role: string; round: number; prRound?: number; state: string; evidence: string | null }[],
+): { runId: string; title: string; text: string }[] {
   const ok = runs.filter((r) => r.state === 'succeeded' && r.evidence?.trim());
   const code = ok.filter((r) => r.role === 'code').at(-1);
   if (!code) return [];
@@ -74,8 +74,8 @@ export function prEvidence(
     .filter((r) => r.role === 'qa' && r.round === code.round && (r.prRound ?? 0) === (code.prRound ?? 0))
     .at(-1);
   return [
-    { title: `Developer, ${roundName(code)}`, text: code.evidence?.trim() ?? '' },
-    ...(qa ? [{ title: `QA, ${roundName(qa)}`, text: qa.evidence?.trim() ?? '' }] : []),
+    { runId: code.id, title: `Developer, ${roundName(code)}`, text: code.evidence?.trim() ?? '' },
+    ...(qa ? [{ runId: qa.id, title: `QA, ${roundName(qa)}`, text: qa.evidence?.trim() ?? '' }] : []),
   ];
 }
 

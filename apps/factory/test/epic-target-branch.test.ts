@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EpicPlan } from '@ai-factory/shared';
 import { activityEnv, GitEditAgent, recordingGitHub } from './helpers/activities-env';
+import { runRow, taskRow } from './helpers/typed-fakes';
 import { defaultPipeline } from './helpers/defaults';
 
 const EPIC = 'factory/epic-1';
@@ -51,6 +52,7 @@ async function setup(o: { targetBranch?: string; withBranch?: string } = {}) {
       e.activities.syncEpic({ taskId: 1, step: defaultPipeline('simulated').code, check: null, round: 0, prRound: 0 }),
     openPr: () => e.activities.openEpicPr({ taskId: 1, prRound: 0 }),
     bases: () => calls.upsertPullRequest.map((p) => [p.repo, p.base]),
+    bodies: () => calls.upsertPullRequest.map((p) => p.body),
   };
 }
 
@@ -84,6 +86,35 @@ describe('an epic with a target branch', () => {
       ['test/demo', 'de-master'],
       ['test/extra', 'develop'],
     ]);
+  });
+
+  it('puts the evidence of the merged stories only in the first PR, in the order of the table', async () => {
+    const s = await setup({ targetBranch: 'de-master', withBranch: 'develop' });
+    commitOn(s.main, 'de-master', 'main');
+    commitOn(s.extra, 'develop');
+    await s.start();
+    commitOn(s.extra, EPIC);
+    const merged = new Date();
+    const stories = [
+      { id: 2, storyKey: 's1', prMergedAt: merged },
+      { id: 3, storyKey: 'skipped', prMergedAt: merged, storySkipped: true },
+      { id: 4, storyKey: 'empty', prMergedAt: merged },
+      { id: 5, storyKey: 'fix-1', prMergedAt: merged },
+    ].map((o) => taskRow({ kind: 'story', epicId: 1, ...o }));
+    Object.assign(s.e.store.stories, { listStories: async () => stories });
+    Object.assign(s.e.store.runs, {
+      listRuns: async (id: number) =>
+        id === 4 ? [] : [runRow({ role: 'code', kind: 'agent', state: 'succeeded', evidence: `proof of ${id}` })],
+    });
+    await s.openPr();
+    const [first, second] = s.bodies();
+    expect(first?.match(/### `[\w-]+`|proof of \d/g)).toEqual([
+      expect.stringContaining('s1'),
+      'proof of 2',
+      expect.stringContaining('fix-1'),
+      'proof of 5',
+    ]);
+    expect(second).not.toContain('## Evidence');
   });
 
   it('the sync merges the target branch and the configured branch of a with repository', async () => {

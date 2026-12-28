@@ -411,6 +411,14 @@ export const FileSchema = z.object({
     })
     .strict()
     .describe('The limits of the attachments of an issue that the factory gives to the agent.'),
+  screenshots: z
+    .object({
+      maxCount: z.number().int().min(0),
+      maxFileMb: z.number().positive().max(10),
+      keepDays: z.number().int().min(1),
+    })
+    .strict()
+    .describe('The screenshots that the agents make of a UI change.'),
   settingsHistory: z
     .number()
     .int()

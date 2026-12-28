@@ -182,11 +182,11 @@ export const ROLE_CONTRACTS: Record<AgentRole, RoleContract> = {
     },
   },
   code: {
-    outputs: ['result.json', 'problem.md', 'notes.md', 'evidence.md', 'replies.json', 'repos.json'],
+    outputs: ['result.json', 'problem.md', 'notes.md', 'evidence.md', 'screenshots', 'replies.json', 'repos.json'],
     read: () => NOTHING,
   },
   review: findingsContract('review', ['result.json', 'findings.json', 'repos.json']),
-  qa: findingsContract('qa', ['result.json', 'findings.json', 'evidence.md', 'repos.json']),
+  qa: findingsContract('qa', ['result.json', 'findings.json', 'evidence.md', 'screenshots', 'repos.json']),
   triage: {
     outputs: ['result.json', 'triage.json', 'repos.json'],
     read(out) {

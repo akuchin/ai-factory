@@ -47,7 +47,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     <p v-if="run.summary">{{ run.summary }}</p>
     <section v-if="run.evidence" class="flex flex-col gap-2">
       <h3 class="font-semibold text-highlighted">Evidence of this run</h3>
-      <MarkdownBlock :text="run.evidence" />
+      <MarkdownBlock :text="run.evidence" mark-broken-images />
     </section>
   </div>
 </template>

@@ -27,7 +27,14 @@ class TestCopilot extends CopilotCliAgent {
     return this.credentials();
   }
 }
-const claude = (env: NodeJS.ProcessEnv) => new TestClaude(settings, {} as PromptService, () => 30, env);
+const claude = (env: NodeJS.ProcessEnv) =>
+  new TestClaude(
+    settings,
+    {} as PromptService,
+    () => 30,
+    () => true,
+    env,
+  );
 
 describe('the credential of a container agent', () => {
   it('Claude gets only the first variable that is set', () => {
@@ -48,7 +55,15 @@ describe('the credential of a container agent', () => {
       ...settings,
       credentialEnv: [{ env: 'TEAM_CLAUDE_TOKEN', as: 'CLAUDE_CODE_OAUTH_TOKEN' }],
     };
-    const agent = (env: NodeJS.ProcessEnv) => new TestClaude(team, {} as PromptService, () => 30, env, 'team-claude');
+    const agent = (env: NodeJS.ProcessEnv) =>
+      new TestClaude(
+        team,
+        {} as PromptService,
+        () => 30,
+        () => true,
+        env,
+        'team-claude',
+      );
     expect(agent({ TEAM_CLAUDE_TOKEN: 't' }).creds()).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: 't' });
     expect(agent({ TEAM_CLAUDE_TOKEN: 't' }).id).toBe('team-claude');
     expect(agent({ TEAM_CLAUDE_TOKEN: 't' }).type).toBe('claude-code');
@@ -58,7 +73,13 @@ describe('the credential of a container agent', () => {
   });
 
   it('Copilot sends only the first variable that is set, as COPILOT_GITHUB_TOKEN', () => {
-    const agent = new TestCopilot(settings, {} as PromptService, () => 30, { A: 'a', B: 'b' });
+    const agent = new TestCopilot(
+      settings,
+      {} as PromptService,
+      () => 30,
+      () => true,
+      { A: 'a', B: 'b' },
+    );
     expect(agent.creds()).toEqual({ COPILOT_GITHUB_TOKEN: 'a' });
   });
 });
@@ -70,6 +91,7 @@ describe('the settings of a container agent', () => {
       () => current,
       {} as PromptService,
       () => 30,
+      () => true,
       {},
     );
     expect(agent.modelFor('base')).toBe('a');
@@ -151,7 +173,13 @@ describe('FindingsFile', () => {
 describe('the no-agent mode of a container agent', () => {
   it('R6: runs the setup and the prepare script, not the agent process or finish.sh, and reports the setup phases', async () => {
     const prompts = await PromptService.create();
-    const agent = new TestClaude(settings, prompts, () => 30, { A: 'a' });
+    const agent = new TestClaude(
+      settings,
+      prompts,
+      () => 30,
+      () => true,
+      { A: 'a' },
+    );
     const commands: string[][] = [];
     const envs: Record<string, string>[] = [];
     const order: string[] = [];
@@ -240,7 +268,13 @@ describe('issueMarkdown', () => {
 describe('the MCP variables of a container agent', () => {
   it('R1, R2: only the agent command gets them, and the files are copied', async () => {
     const prompts = await PromptService.create();
-    const agent = new TestClaude(settings, prompts, () => 30, { A: 'a' });
+    const agent = new TestClaude(
+      settings,
+      prompts,
+      () => 30,
+      () => true,
+      { A: 'a' },
+    );
     const execEnvs: Record<string, string>[] = [];
     const detachedEnvs: Record<string, string>[] = [];
     const copied: string[] = [];
@@ -293,7 +327,13 @@ describe('the MCP variables of a container agent', () => {
 
 describe('the attachments of the issue', () => {
   it('copies the files to the container, and then keeps no bytes of them in the agent input', async () => {
-    const agent = new TestClaude(settings, await PromptService.create(), () => 30, { A: 'a' });
+    const agent = new TestClaude(
+      settings,
+      await PromptService.create(),
+      () => 30,
+      () => true,
+      { A: 'a' },
+    );
     const copied: Record<string, Uint8Array> = {};
     const stop = async () => {
       throw new Error('stop');

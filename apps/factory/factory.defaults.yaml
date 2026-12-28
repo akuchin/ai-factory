@@ -345,6 +345,15 @@ issueAttachments:
   maxTotalMb: 50
   maxSeconds: 120
 
+screenshots:
+  # The screenshots that the code and QA steps make of a changed user interface. The PR and the task page show them.
+  # maxCount: the most screenshots of one run. 0 turns off the feature.
+  # maxFileMb: the size of one file, in MB, 10 or less.
+  # keepDays: the factory deletes its own copies this number of days after the end of the task.
+  maxCount: 10
+  maxFileMb: 5
+  keepDays: 30
+
 # The number of old versions of factory.yaml that the settings page keeps.
 settingsHistory: 20
 

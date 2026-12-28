@@ -335,7 +335,10 @@ The code step and the QA step can write `/work/out/evidence.md`: Markdown with t
 
 - The factory hides the secret values, as in the log, and cuts a long text.
 - The PR body has the section "Evidence": the evidence of the last successful code run, and the evidence of the successful QA run of the same round.
+- The final PR of an epic has one part of "Evidence" for each merged story that has evidence.
 - The task page shows the evidence of the selected run above its log.
+
+**Screenshots.** The same steps can write PNG, JPEG, or WebP images to `/work/out/screenshots/` and refer to them in the evidence, for example `![Employee card](screenshots/employee-card.png)`. The factory keeps only the referenced images, uploads them when it writes the PR, and puts their addresses in the PR text. The agent gets no GitHub access, and the task branch gets no images. An image that is not available gets the mark `[Screenshot not available: <name>: <reason>]`. A problem with a screenshot does not stop the task. The limits are in the key `screenshots` of `factory.yaml`.
 
 ### prepare
 

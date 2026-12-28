@@ -1,6 +1,6 @@
 import { type EventBody, type Usage, ZERO_USAGE } from '@ai-factory/shared';
 import { estimateCost, type TokenCounts } from './prices';
-import { clip, describeToolInput, MAX_TOOL_OUTPUT } from './text';
+import { clip, describeToolInput, MAX_TOOL_OUTPUT, toolResultText } from './text';
 import type { AgentStream } from './types';
 
 interface ClaudeResult {
@@ -8,17 +8,6 @@ interface ClaudeResult {
   subtype: string;
   text: string;
   costUsd: number;
-}
-
-function toText(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((c) => (c && typeof c === 'object' && 'text' in c ? String((c as { text: unknown }).text) : ''))
-      .filter(Boolean)
-      .join('\n');
-  }
-  return content == null ? '' : JSON.stringify(content);
 }
 
 export class ClaudeStreamParser implements AgentStream {
@@ -111,7 +100,7 @@ export class ClaudeStreamParser implements AgentStream {
             callId: b.tool_use_id,
             name,
             ok: !b.is_error,
-            output: clip(toText(b.content), MAX_TOOL_OUTPUT),
+            output: clip(toolResultText(b.content), MAX_TOOL_OUTPUT),
           });
         }
         break;

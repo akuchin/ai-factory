@@ -365,6 +365,7 @@ describe('the setup limit of an agent run', () => {
       { models: { 'x-strong': 'a', strong: 'a', base: 'a', light: 'a' }, credentialEnv: ['A'], image: 'x' },
       await PromptService.create(),
       () => 30,
+      () => true,
       { A: 'a' },
     );
     const pipeline = defaultPipeline('claude-code');

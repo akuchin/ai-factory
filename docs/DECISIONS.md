@@ -82,7 +82,7 @@ A workflow that started on old code must replay on new code. Each change of the 
 ### Spec review
 
 - The approval contains the spec version. The workflow accepts it only for the version in the review. Reason: a page that was open during a revision can send an old version.
-- The spec comments stay in the dashboard. GitHub gets only the approved spec, the code, and the status.
+- The spec comments stay in the dashboard. GitHub gets only the approved spec, the code, the evidence with its screenshots, and the status.
 - With `specApproval: questions`, the factory approves the spec after a timeout when nobody answers. Open comments stop this approval. A missing questions file is not "no questions". Reason: a lost file must not approve a spec.
 
 ### Wrong spec during the code step

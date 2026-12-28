@@ -11,6 +11,10 @@ export const branchOf = (task: BranchKey & Pick<Task, 'storyKey'>) =>
 
 export const epicBranchFor = (t: BranchKey) => `${t.branchPrefix}/epic-${t.issueKey}`;
 
+export const ASSETS_SUFFIX = '/assets';
+
+export const assetsBranchFor = (branchPrefix: string) => `${branchPrefix}${ASSETS_SUFFIX}`;
+
 export const isTaskBranch = (branch: string, branchPrefix: string) => branch.startsWith(`${branchPrefix}/`);
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

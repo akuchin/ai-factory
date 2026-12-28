@@ -4,7 +4,7 @@ import { errorText } from '../format';
 import { mermaidSource, renderMarkdown, renderMermaid } from '../markdown';
 import { useDark } from '@vueuse/core';
 
-const props = defineProps<{ text: string; mermaid?: boolean }>();
+const props = defineProps<{ text: string; mermaid?: boolean; markBrokenImages?: boolean }>();
 
 const dark = useDark();
 const html = ref('');
@@ -27,6 +27,13 @@ watchEffect(async () => {
     html.value = '';
   }
 });
+
+function markBrokenImage(event: Event) {
+  const image = event.target;
+  if (!props.markBrokenImages || !(image instanceof HTMLImageElement)) return;
+  const name = image.alt || 'image';
+  image.replaceWith(document.createTextNode(`[Screenshot not available: ${name}: cannot be loaded]`));
+}
 </script>
 
 <template>
@@ -36,7 +43,7 @@ watchEffect(async () => {
     <pre class="bg-error/10 p-2 font-mono text-[12.5px] whitespace-pre-wrap text-error">{{ error }}</pre>
   </div>
   <div v-else-if="mermaid" class="diagram overflow-x-auto text-center" v-html="html"></div>
-  <div v-else class="md min-w-0 wrap-break-word" v-html="html"></div>
+  <div v-else class="md min-w-0 wrap-break-word" v-html="html" @error.capture="markBrokenImage"></div>
 </template>
 
 <style scoped>
@@ -72,6 +79,10 @@ watchEffect(async () => {
 .md :deep(strong) {
   color: var(--ui-text-highlighted);
   font-weight: 600;
+}
+.md :deep(img) {
+  max-width: 100%;
+  height: auto;
 }
 .md :deep(a) {
   color: var(--ui-primary);

@@ -4,6 +4,7 @@ import { RepositoryRepository } from './repositories';
 import { EnvironmentCheckRepository } from './environment-checks';
 import { OnboardingRepository } from './onboarding';
 import { TaskRepository } from './tasks';
+import { ScreenshotRepository } from './screenshots';
 import { StoryRepository } from './stories';
 import { RunRepository } from './runs';
 import { SpecRepository } from './spec';
@@ -23,6 +24,7 @@ export class Store {
   readonly onboarding: OnboardingRepository;
   readonly tasks: TaskRepository;
   readonly stories: StoryRepository;
+  readonly screenshots: ScreenshotRepository;
   readonly runs: RunRepository;
   readonly spec: SpecRepository;
   readonly comments: CommentRepository;
@@ -41,6 +43,7 @@ export class Store {
     this.onboarding = new OnboardingRepository(pool, this.changes);
     this.tasks = new TaskRepository(pool, this.changes);
     this.stories = new StoryRepository(pool, this.changes);
+    this.screenshots = new ScreenshotRepository(pool);
     this.runs = new RunRepository(pool, this.changes);
     this.spec = new SpecRepository(pool, this.changes);
     this.comments = new CommentRepository(pool, this.changes);

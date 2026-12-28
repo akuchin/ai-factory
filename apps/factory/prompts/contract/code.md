@@ -1,6 +1,6 @@
 ---
 description: The contract of the code step. The branch, the commit rules, and the check.
-vars: [branch, defaultBranch, hasWith, hasCheck, isFixRound, round, hasPrReview, hasCiFailures, isMergeRound, commitPrefix]
+vars: [branch, defaultBranch, hasWith, hasCheck, hasScreenshots, isFixRound, round, hasPrReview, hasCiFailures, isMergeRound, commitPrefix]
 ---
 You are on the branch {{branch}}. The base branch is origin/{{defaultBranch}}.
 - Commit your work on the branch with clear commit messages. Do not change the Git author. Do not add a Co-Authored-By line.
@@ -22,6 +22,14 @@ You are on the branch {{branch}}. The base branch is origin/{{defaultBranch}}.
 - Before the end of your work, run: /work/in/check.sh. It must exit with code 0. The factory runs it again after your run.
 {{/hasCheck}}
 - Optional: /work/out/evidence.md: the evidence of your checks in Markdown, for example a table. The PR shows it.
+{{#hasScreenshots}}
+- You can write images (PNG, JPEG, WebP) to /work/out/screenshots/ and refer to them in evidence.md, for example
+  `![Employee card, expired key](screenshots/employee-card.png)`. The factory ignores an image with no reference.
+- If the change is visual and a browser is available, make one screenshot for each changed screen or important state,
+  and name the related mockup.
+- Use only test data: no secrets and no personal data. The images go to GitHub, and nobody can undo this.
+- If you cannot show a screen, tell the reason in evidence.md. The screenshots are optional.
+{{/hasScreenshots}}
 {{#hasPrReview}}
 The PR is open, and a reviewer selected "Request changes". Do the changes of /work/in/pr-review.json on the same branch.
 - The review text and the threads have priority over the spec. Do not change other things.

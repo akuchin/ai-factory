@@ -46,6 +46,20 @@ export interface PullRequestEnd {
   headSha: string;
 }
 
+export interface AttachmentUpload {
+  name: string;
+  contentType: string;
+  bytes: Uint8Array;
+  signal: AbortSignal;
+}
+
+export interface AssetCommit {
+  branch: string;
+  path: string;
+  bytes: Uint8Array;
+  signal: AbortSignal;
+}
+
 export interface CodeHost {
   readonly write: boolean;
   withWrite(write: boolean): CodeHost;
@@ -78,6 +92,8 @@ export interface CodeHost {
   commentOnPullRequest(r: RepoSettings, number: number, body: string): Promise<void>;
   replyToReviewComment(r: RepoSettings, number: number, commentId: number, body: string): Promise<void>;
   requestReviewers(r: RepoSettings, number: number, logins: string[]): Promise<void>;
+  uploadAttachment(r: RepoSettings, file: AttachmentUpload): Promise<string>;
+  commitAsset(r: RepoSettings, asset: AssetCommit): Promise<string>;
   upsertPullRequest(
     r: RepoSettings,
     pr: { head: string; base: string; title: string; body: string; draft: boolean },

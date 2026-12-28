@@ -68,6 +68,7 @@ export abstract class ContainerAgent implements Agent {
     private readonly source: ContainerAgentSettings | (() => ContainerAgentSettings),
     private readonly prompts: PromptService,
     private readonly maxStories: () => number,
+    private readonly screenshots: () => boolean,
     protected readonly env: NodeJS.ProcessEnv = process.env,
     private readonly name?: string,
   ) {}
@@ -202,6 +203,7 @@ export abstract class ContainerAgent implements Agent {
       instructions: input.step.instructions,
       extraInstructions: input.step.extraInstructions,
       splitCheck: input.splitCheck ?? false,
+      screenshots: this.screenshots(),
       mergeBase: input.mergeBase ?? false,
       commitPrefix: repo.commitPrefix ?? '',
       shallowRoot: shallowRootOf(repo),

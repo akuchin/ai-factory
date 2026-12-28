@@ -38,6 +38,7 @@ import {
   removeOrphanWorkspaces,
   scheduleDetachedExpiry,
 } from './startup/cleanup';
+import { scheduleScreenshotCleanup } from './startup/screenshot-cleanup';
 import { dockerEndpointProblems } from './startup/docker-endpoint';
 import type { RunnerPool } from './runner/pool';
 import { startRunners } from './startup/runners';
@@ -155,6 +156,8 @@ async function main() {
   void archiveFinishedLogs({ dataDir: config.dataDir, runLogs, redactor }).catch((err) =>
     log('main', `Cannot upload the run logs that stayed: ${errorMessage(err)}`),
   );
+
+  scheduleScreenshotCleanup(config.dataDir, store, () => holder.current().screenshots.keepDays);
 
   const { connection, temporal } = await connectTemporal(config);
   const worker = await createWorker(config, holder, {
