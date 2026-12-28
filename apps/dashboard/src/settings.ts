@@ -2,9 +2,7 @@ import type { SettingsError } from '@ai-factory/shared';
 import { diffLines } from 'diff';
 
 export type SettingsWrite<T> =
-  | { kind: 'done'; result: T }
-  | { kind: 'conflict'; hash: string }
-  | { kind: 'error'; message: string };
+  { kind: 'done'; result: T } | { kind: 'conflict'; hash: string } | { kind: 'error'; message: string };
 
 export function settingsStatus(status: number, body: unknown): SettingsWrite<unknown> | null {
   if (status === 200 || status === 422) return { kind: 'done', result: body };

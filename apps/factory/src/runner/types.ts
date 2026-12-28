@@ -34,13 +34,7 @@ export interface ToolsSpec {
 export const TOOLS_DIR = '/opt/mise';
 
 export type SetupPhase =
-  | 'tools_lock'
-  | 'image_build'
-  | 'tools_install'
-  | 'docker_daemon'
-  | 'container'
-  | 'copy'
-  | 'repository_setup';
+  'tools_lock' | 'image_build' | 'tools_install' | 'docker_daemon' | 'container' | 'copy' | 'repository_setup';
 
 export type SetupProgress = (phase: SetupPhase | 'ready') => void;
 

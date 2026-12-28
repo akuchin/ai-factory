@@ -221,9 +221,7 @@ export async function syncEpic(allDeps: Deps, input: EpicSyncInput): Promise<Epi
 }
 
 export type MergeStoryResult =
-  | { merged: true; note: string }
-  | { merged: false; conflict: string }
-  | { merged: false; moved: true };
+  { merged: true; note: string } | { merged: false; conflict: string } | { merged: false; moved: true };
 
 async function epicMoved(deps: Deps, task: Task, parts: { settings: RepoSettings }[]): Promise<boolean> {
   const { mirror } = deps;

@@ -3,8 +3,7 @@ import { requireEnv } from '../env';
 import { fetchWithTimeout } from '../net/fetch';
 
 export type GitHubAuth =
-  | { kind: 'token'; tokenEnv: string }
-  | { kind: 'app'; app: string; appIdEnv: string; privateKeyEnv: string };
+  { kind: 'token'; tokenEnv: string } | { kind: 'app'; app: string; appIdEnv: string; privateKeyEnv: string };
 
 export function describeAuth(auth: GitHubAuth): string {
   return auth.kind === 'token' ? `token ${auth.tokenEnv}` : `app ${auth.app}`;

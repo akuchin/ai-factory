@@ -65,8 +65,11 @@ describe('a Mermaid diagram of an agent', () => {
     const box = document.createElement('div');
     box.innerHTML = svg;
     expect(box.textContent).toContain('Two');
-    expect(svg).not.toMatch(/javascript:|onerror=/i);
-    expect(box.querySelector('img, foreignObject')).toBeNull();
+    const active = [...box.querySelectorAll('*')]
+      .flatMap((element) => [...element.attributes])
+      .filter((a) => /^on/i.test(a.name) || /javascript:/i.test(a.value));
+    expect(active.map((a) => `${a.name}=${a.value}`)).toEqual([]);
+    expect(box.querySelector('img, script, foreignObject')).toBeNull();
   });
 
   it.each(['```mermaid\nflowchart LR\n  a --> b\n```', '  ``` mermaid title\nflowchart LR\n  a --> b\n  ```'])(

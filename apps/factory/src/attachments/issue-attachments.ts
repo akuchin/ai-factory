@@ -25,8 +25,7 @@ export interface FoundAttachment {
 }
 
 export type AttachmentResult =
-  | { path: string; image: boolean; name?: string }
-  | { reason: AttachmentFailure; name?: string };
+  { path: string; image: boolean; name?: string } | { reason: AttachmentFailure; name?: string };
 
 export interface AttachmentReplacement {
   attachment: FoundAttachment;
