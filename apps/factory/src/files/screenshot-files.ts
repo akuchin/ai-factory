@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const SCREENSHOT_FILE = /^[0-9a-f]{64}\.(png|jpg|webp)$/;
@@ -22,6 +22,16 @@ export async function readScreenshot(dataDir: string, taskId: number, file: stri
   } catch {
     return null;
   }
+}
+
+export async function hasScreenshot(dataDir: string, taskId: number, file: string): Promise<boolean> {
+  return (
+    SCREENSHOT_FILE.test(file) &&
+    access(screenshotPath(dataDir, taskId, file)).then(
+      () => true,
+      () => false,
+    )
+  );
 }
 
 export async function saveScreenshot(dataDir: string, taskId: number, file: string, bytes: Uint8Array) {

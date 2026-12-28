@@ -14,6 +14,7 @@ import { Redactor, RunEventLog } from '../src/events/log';
 import type { RepositoryEditor } from '../src/settings/repository-editor';
 import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';
+import { withShownEvidence } from '../src/http/shown-evidence';
 import { login, provider, startServer } from './helpers/oidc';
 import { asStore, fakeStore, repositoryRow, runRow, specVersionRow, taskRow } from './helpers/typed-fakes';
 
@@ -300,6 +301,17 @@ describe('route access', () => {
     ]) {
       expect((await as('viewer', 'GET', url)).statusCode, url).toBe(404);
     }
+  });
+
+  it('shows the evidence with addresses of the factory, or a mark for a removed file', async () => {
+    const [kept, gone] = [`${'c'.repeat(64)}.png`, `${'d'.repeat(64)}.png`];
+    mkdirSync(join(dir, 'screenshots', '1'), { recursive: true });
+    writeFileSync(join(dir, 'screenshots', '1', kept), 'bytes');
+    const evidence = `![A](screenshots/${kept}) ![B](screenshots/${gone})`;
+    const [run] = await withShownEvidence(dir, 1, [{ ...runRow(), evidence }]);
+    expect(run?.evidence).toBe(
+      `![A](/api/tasks/1/screenshots/${kept}) [Screenshot not available: B: no longer stored]`,
+    );
   });
 
   it('T3: gives 404 for a hidden task, the same as for a missing task', async () => {
