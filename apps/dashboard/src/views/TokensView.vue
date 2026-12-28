@@ -12,6 +12,7 @@ import EditDialog from '../components/tokens/EditDialog.vue';
 import NewTokenDialog from '../components/tokens/NewTokenDialog.vue';
 import RegenerateDialog from '../components/tokens/RegenerateDialog.vue';
 import TokenValueDialog from '../components/tokens/TokenValueDialog.vue';
+import { useChoice } from '../composables/useChoice';
 
 const me = useMe();
 const { error, load } = useAsyncAction();
@@ -21,7 +22,7 @@ const neverExpires = ref(false);
 const maxPerUser = ref(0);
 const repos = ref<RepositoryDto[]>([]);
 const all = ref<AdminApiTokenDto[]>([]);
-const tab = ref('mine');
+const tab = useChoice(['mine', 'all'], 'mine');
 const userFilter = ref('');
 const repoFilter = ref('');
 const shownValue = ref<string | null>(null);

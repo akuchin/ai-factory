@@ -10,6 +10,7 @@ import {
   yamlToItem,
 } from '../../repositories';
 import YamlEditor from '../YamlEditor.vue';
+import { useChoice } from '../../composables/useChoice';
 
 const props = defineProps<{
   facts: FactoryFacts;
@@ -21,7 +22,7 @@ const fields = defineModel<Item>({ required: true });
 const yamlError = defineModel<string | null>('yamlError', { required: true });
 
 const NONE = '__default';
-const tab = ref<'form' | 'yaml'>('form');
+const tab = useChoice(['form', 'yaml'], 'form');
 const yamlText = ref(itemToYaml(fields.value));
 const form = computed(() => formFromItem(fields.value));
 

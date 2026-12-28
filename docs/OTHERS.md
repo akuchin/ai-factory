@@ -76,6 +76,8 @@ pnpm docs:dev        # the documentation site in development mode
 pnpm docs:build      # build the documentation site
 ```
 
+`pnpm build` writes `apps/dashboard/components.d.ts`, the types of the Nuxt UI components. Run it and commit the file after the first use of a Nuxt UI component, or when `typecheck` or the path test of the dashboard reports the file.
+
 A schema change is a new file in `apps/factory/migrations` with the next free number. Do not change an applied file. Before the merge, make sure that no other branch has the same number. A parallel branch can have a lower number than an applied one: the start applies it.
 
 See [docs/site/README.md](site/README.md) for the documentation site.

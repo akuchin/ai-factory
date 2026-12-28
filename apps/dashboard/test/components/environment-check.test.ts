@@ -1,7 +1,8 @@
 import type { EnvironmentCheckReport } from '@ai-factory/shared';
+import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import EnvironmentCheck from '../../src/components/repositories/EnvironmentCheck.vue';
-import { click, findButton, REPO, serve, show } from './app';
+import { button, click, findButton, REPO, serve, show } from './app';
 
 const report = {
   repo: REPO,
@@ -47,5 +48,23 @@ describe('the environment check of a repository', () => {
     await click('Check environment');
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ method: 'POST', body: { branch: 'default' } });
+  });
+});
+
+describe('the branch of the environment check', () => {
+  it('starts the check on the bootstrap branch after the admin selects it', async () => {
+    const sent = serve({
+      'GET /api/repositories/acme/app/bootstrap': { pr: { url: 'https://github.com/acme/app/pull/1' } },
+    });
+    await show(EnvironmentCheck, { repo: REPO, report, admin: true });
+    button(/Default branch/).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    await flushPromises();
+    const option = [...document.querySelectorAll<HTMLElement>('[role=option]')].find((o) =>
+      o.textContent?.includes('Bootstrap branch'),
+    );
+    option?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+    await flushPromises();
+    await click('Check environment');
+    expect(sent[0]).toMatchObject({ method: 'POST', body: { branch: 'bootstrap' } });
   });
 });
