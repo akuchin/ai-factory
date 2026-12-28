@@ -11,6 +11,7 @@ const RECORD_CALL = `#!/bin/sh
 d="$(dirname "$0")"
 printf '%s\\037' "$@" >> "$d/calls"
 printf '\\036' >> "$d/calls"
+if [ "$1" = build ]; then env > "$d/build.env"; cat > "$d/build.stdin"; fi
 echo $$ > "$d/pid.new" && mv "$d/pid.new" "$d/pid"
 `;
 
@@ -38,6 +39,8 @@ export interface ScriptedDocker {
   has(...parts: string[]): boolean;
   find(...parts: string[]): string[];
   exists(file: string): boolean;
+  read(file: string): string;
+  write(file: string, text: string): void;
   alive(): boolean;
 }
 
@@ -67,6 +70,8 @@ export function scriptedDocker(
       return found;
     },
     exists,
+    read: (file) => readFileSync(join(dir, file), 'utf8'),
+    write: (file, text) => writeFileSync(join(dir, file), text),
     alive: () => {
       const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'));
       try {

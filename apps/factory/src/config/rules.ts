@@ -113,6 +113,12 @@ export function environmentErrors(data: FileConfig): ConfigError[] {
   const reserved = reservedEnvNames(data);
   for (const [name, e] of Object.entries(data.environments)) {
     const key = `environments.${name}`;
+    if ((e.image === undefined) === (e.dockerfile === undefined))
+      fail(key, `the environment "${name}" must have exactly one of "image" and "dockerfile".`);
+    if (e.dockerfile !== undefined && !e.dockerfile.trim())
+      fail(key, `the environment "${name}" has an empty "dockerfile".`);
+    if (e.dockerfile !== undefined && (name.startsWith('-') || name.endsWith('-')))
+      fail(key, `the environment "${name}" has a "dockerfile", so its name must not start or end with "-".`);
     for (const secret of [...e.files.map((f) => f.secret), ...Object.values(secretEnv(e.env))]) {
       if (!data.secrets[secret])
         fail(key, `the environment "${name}" uses the secret "${secret}", but "secrets" has no such secret.`);

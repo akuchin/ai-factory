@@ -73,7 +73,7 @@ The quick start uses the simulated agent. For a real agent, do these steps:
    FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory pnpm images   # the name of your registry
    ```
 
-   The default name is `ghcr.io/akuchin/ai-factory/ai-factory-base:1`. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the image to your registry and set its name in `factory.yaml`: `toolcache.image` gives the image of the installer, `claude.claude-code.image`, `copilot.copilot-cli.image`, and `opencode.opencode.image` give the image of a repository with no `environment`, and `environments.<name>.image` gives the image of a template. If the package is private, the factory needs a registry login (see [Private images](#private-images)).
+   The default name is `ghcr.io/akuchin/ai-factory/ai-factory-base:1`. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the image to your registry and set its name in `factory.yaml`: `toolcache.image` gives the image of the installer, `claude.claude-code.image`, `copilot.copilot-cli.image`, and `opencode.opencode.image` give the image of a repository with no `environment`, and `environments.<name>.image` gives the image of a template. A template with `dockerfile` needs no image in a registry (see [An image from a Dockerfile](#an-image-from-a-dockerfile)). If the package is private, the factory needs a registry login (see [Private images](#private-images)).
 
    For a project with browser tests, use the image `ai-factory-web`. It is `ai-factory-base` with Chromium, and it is approximately two times larger:
 
@@ -88,24 +88,77 @@ The quick start uses the simulated agent. For a real agent, do these steps:
 
    The path of the browser is `/usr/bin/chromium`. This command always adds `--no-sandbox` and `--disable-dev-shm-usage`, which a container needs. `PUPPETEER_EXECUTABLE_PATH` and `CHROME_BIN` contain the path. For Playwright, set it in the configuration of the project: `launchOptions: { executablePath: '/usr/bin/chromium' }`. Use the headless mode: the image has no display.
 
-   A project that needs other system packages (for example, libraries for a desktop application) uses its own image: write a Dockerfile with `FROM ghcr.io/akuchin/ai-factory/ai-factory-base:1`, and set the image in `environments.<name>.image`. It needs no agent CLI.
+   A project that needs system packages (for example, libraries for a desktop application), or a tool with its own installer (for example, Rust), writes a `dockerfile` in its environment template. See [An image from a Dockerfile](#an-image-from-a-dockerfile).
 
    The base image has `unzip`, `xz`, and `poppler-utils` (PDF) to read the attachments of an issue. A runner with `pull: missing` that already has the image must pull it again to get a new tool.
 
    #### An image with a video tool
 
-   The images of the factory have no `ffmpeg`. For a project whose issues have videos, make your own image and set it in `environments.<name>.image`:
+   The images of the factory have no `ffmpeg`. For a project whose issues have videos, add it with a `dockerfile` in the environment template:
 
-   ```dockerfile
-   FROM ghcr.io/akuchin/ai-factory/ai-factory-base:1
-   USER root
-   RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
-   USER agent
+   ```yaml
+   environments:
+     video:
+       dockerfile: |
+         FROM ghcr.io/akuchin/ai-factory/ai-factory-base:1
+         USER root
+         RUN apt-get update \
+          && apt-get install -y --no-install-recommends ffmpeg \
+          && rm -rf /var/lib/apt/lists/*
+         USER agent
    ```
 
    A remote runner host needs only Docker. Set `pull: always` on its runner in `factory.yaml`: then each run gets the newest image.
+
+### An image from a Dockerfile
+
+An environment template has exactly one of `image` and `dockerfile`. With `dockerfile`, the factory builds the image on the runner host. You need no registry, no push, and no registry login for this image. The rule:
+
+- `tools`: self-contained tools that mise installs in its own folder (Node.js, Java, uv, Helm, the agent CLI).
+- `dockerfile`: system packages, and tools with their own installer (Rust).
+
+A Rust project:
+
+```yaml
+environments:
+  rust:
+    dockerfile: |
+      FROM ghcr.io/akuchin/ai-factory/ai-factory-base:1
+      USER root
+      RUN apt-get update \
+       && apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev \
+       && rm -rf /var/lib/apt/lists/*
+      ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+      RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path \
+            --profile minimal --default-toolchain 1.92.0 -c clippy -c rustfmt \
+       && mkdir -p /opt/cargo/registry \
+       && chown -R agent:agent /opt/rustup /opt/cargo
+      USER agent
+    volumes:
+      - { name: factory-cache-rust, path: /cache }
+      - { name: factory-cargo-registry, path: /opt/cargo/registry }
+    env:
+      CARGO_TARGET_DIR: /cache/cargo-target
+```
+
+What the image must have:
+
+- Start from `ai-factory-base` or `ai-factory-web`.
+- End with `USER agent`.
+
+Rules:
+
+- `tools`, `volumes`, `env`, `files`, and `docker` work as with `image`. The agent CLI comes from the tool cache.
+- Only a template can have `dockerfile`. The `environment` map of a repository and `.ai-factory/` cannot set it. The name of the template must not start or end with `-`.
+- The build has no build context: `COPY` of a file is not possible. `COPY --from=<image>` is possible.
+- The build gets no secrets and no code of a repository. Do not write a secret in the text.
+- The image name is `ai-factory-env-<template>:<hash of the text>`. A change of the text gives a new build at the next run.
+- Each runner host builds its own image, and the factory does not copy it. Two runners can have small differences in the `apt` packages. A project that needs the same image on all runners uses `image`.
+- The first run on a host waits for the build. **Check environment** on the **Repositories** page builds the image before the first task, only on the host of the runner that the check uses.
+- A build has the limit `imageBuild.maxMinutes`. The build time does not count in `setupMinutes` or in the time limit of a step.
+- An image older than `imageBuild.maxAgeDays` is built again with no cache and, unless the runner has `pull: never`, with a new pull of the `FROM` image. If this fails, runs use the old image with a warning, and the factory tries again after 24 hours or after a restart.
+- After a build, the factory removes the older images of the same template on that host that no container uses. Two factories on one runner host must not use the same template name: each one removes the images of the other.
+- A private `FROM` image uses the registry login of the factory (see [Private images](#private-images)).
 
 ### Private images
 
@@ -175,8 +228,8 @@ The images `agent-base`, `agent-node`, `agent-python`, `agent-java25-gradle`, `a
 | `agent-base` | none | none |
 | `agent-node` | `node: "24"`, `pnpm: "12.18.0"`, `"aqua:helm/helm": "4.3.2"`, `shellcheck: "0.11.0"` | `npm_config_store_dir: /cache/pnpm-store` |
 | `agent-python` | `uv`, `python` | `UV_CACHE_DIR: /cache/uv`, `UV_LINK_MODE: copy` |
-| `agent-java25-gradle` | `java` (a Zulu version). `mongod` is not a tool: use Testcontainers with `docker: true`, or your own image | `GRADLE_USER_HOME: /cache/gradle` |
-| `agent-rust-tauri`, `agent-rust-gpui`, `agent-akamai` | They need system packages: make your own image from `ai-factory-base`. The old Dockerfiles are in the Git history of `infra/images/` | as in the old Dockerfile |
+| `agent-java25-gradle` | `java` (a Zulu version). `mongod` is not a tool: use Testcontainers with `docker: true`, or a `dockerfile` | `GRADLE_USER_HOME: /cache/gradle` |
+| `agent-rust-tauri`, `agent-rust-gpui`, `agent-akamai` | They need system packages: write a `dockerfile` in the template (see [An image from a Dockerfile](#an-image-from-a-dockerfile)). The old Dockerfiles are in the Git history of `infra/images/` | as in the old Dockerfile |
 
 #### Change an environment for one repository
 
@@ -194,7 +247,7 @@ repositories:
         UV_CACHE_DIR: /cache/uv   # adds a plain variable or replaces its value
 ```
 
-- Only `name`, `tools`, and `env` are permitted. For another image, other volumes, `files`, or `docker`, make a new template.
+- Only `name`, `tools`, and `env` are permitted. For another image or `dockerfile`, other volumes, `files`, or `docker`, make a new template.
 - Each value of `env` is a plain string. A repository cannot add a secret, and it cannot change a variable that the template gets from a secret. Give the secrets in the template (see "Project secrets").
 - `tools` on a template with no `tools` starts the installer for this repository.
 - The **Repositories** page of the dashboard changes only `name`. It keeps `tools` and `env`. Change them in **Advanced YAML**.
@@ -546,7 +599,7 @@ repositories:
 | `opencode.opencode.credentialEnv` | The names of the variables with the provider keys. The defaults are `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. The container gets each variable that is set, with its own name. |
 | `github.write` | `false`: the factory only reads GitHub, and the task branch stays in the factory. `true`: the factory pushes the branch, opens the PR, and sets the labels and comments. |
 | `github.apps` | GitHub Apps by name: `appIdEnv` and `privateKeyEnv`. A repository selects one with `app`. See [GitHub access](#github-access-an-app-or-a-token). |
-| `runners` | Each runner needs `name` (lowercase letters, digits, and dashes) and `type`. `type: simulated` is the simulated runner: the default list has one, `sim-1`. `type: docker` has `host: local` (the default) or `host: ssh://user@host`. `slots` is the number of parallel runs (default 3). `pull` is `missing` (the default: pull an image only if the host does not have it), `always` (get the newest image at each start), or `never` (use only the images on the host, for example of `pnpm images`). `labels` is a list of texts: see [Runner labels](#runner-labels). A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). `commandSeconds` (default 300) is the time limit of a short `docker` command (copy, inspect, remove, health check). After it, the factory stops the command and shows an error. The agent run and the check have no such limit. The start of a container and the image pull have the setup limit. Example: `commandSeconds: 600` on a runner with a slow SSH link. `setupMinutes` (default 10, a number above 0, 60 or less) is the time limit of the setup of a workspace. It starts when the run has a slot and ends when the repository is ready, before the prepare script. It contains the lock and the installation of the tools, the Docker daemon of the run, the start of the container, the copy of the input, and the setup of the repository. Example: `setupMinutes: 20` on a runner that pulls large images. A change of these settings needs a restart. |
+| `runners` | Each runner needs `name` (lowercase letters, digits, and dashes) and `type`. `type: simulated` is the simulated runner: the default list has one, `sim-1`. `type: docker` has `host: local` (the default) or `host: ssh://user@host`. `slots` is the number of parallel runs (default 3). `pull` is `missing` (the default: pull an image only if the host does not have it), `always` (get the newest image at each start), or `never` (use only the images on the host, for example of `pnpm images`). `labels` is a list of texts: see [Runner labels](#runner-labels). A `docker` runner can have `power`: see [Runners on demand](#runners-on-demand). `commandSeconds` (default 300) is the time limit of a short `docker` command (copy, inspect, remove, health check). After it, the factory stops the command and shows an error. The agent run and the check have no such limit. The start of a container and the image pull have the setup limit. Example: `commandSeconds: 600` on a runner with a slow SSH link. `setupMinutes` (default 10, a number above 0, 60 or less) is the time limit of the setup of a workspace. It does not count the build of an image from a `dockerfile`. It starts when the run has a slot and ends when the repository is ready, before the prepare script. It contains the lock and the installation of the tools, the Docker daemon of the run, the start of the container, the copy of the input, and the setup of the repository. Example: `setupMinutes: 20` on a runner that pulls large images. A change of these settings needs a restart. |
 | `repositories[].authors` | `trusted` (default): the factory takes issues and comments only from an owner, a member, a collaborator, or a Bot, and reviews only from an owner, a member, or a collaborator. `any`: from all authors. Use `any` in a private repository where the members have a private organization membership: a GitHub App cannot see it. On a public repository `any` is a risk, and the factory logs a warning. |
 | `repositories[].runsOn` | The runner labels of the repository: see [Runner labels](#runner-labels). |
 | `admins`, `repositories[].access` | The roles of the users with a login: see [Roles and access](#roles-and-access). |
@@ -557,6 +610,7 @@ repositories:
 | `translation` | The review languages of the spec and the settings of the translator. See [Review languages](#review-languages). |
 | `onboarding` | The [onboarding run](USAGE.md#onboarding-run). `model`: the model level (default `strong`). `maxRounds`: the number of agent runs, 1 to 5 (default 3). `maxMinutes` (default 60) and `maxCostUsd` (default 5): the limits of one agent run. A run keeps the values from its start. Example: `onboarding: { maxRounds: 2, maxCostUsd: 3 }`. |
 | `epicPlan.maxStories` | The most stories that the plan of an epic can have. The factory refuses a larger plan. The default is 30. |
+| `imageBuild` | The builds of the images of the templates with `dockerfile` (see [An image from a Dockerfile](#an-image-from-a-dockerfile)). `maxMinutes` (default 30, a number above 0, 120 or less) is the time limit of one build. `maxAgeDays` (default 30, a whole number, 1 or more) is the age at which the factory builds an image again. A reload applies them. Example: `imageBuild: { maxMinutes: 60 }`. |
 | `issueAttachments` | The limits of the attachments of an issue that the factory downloads for the agent: `maxCount` (10, the attachments of one run), `maxFileMb` (25, the size of one file), `maxTotalMb` (50, the size of all files), and `maxSeconds` (120, the time for all downloads of one run; `setupMinutes` of the runner contains this time). `maxCount: 0` turns off the download. The factory keeps the files of a run in memory (approximately two times their size) until it copies them to the container. When many runs start at the same time, increase the memory limit of the factory, or make `maxTotalMb` smaller. The download needs no new permission of the token or the App. It replaces `issueImages`, which now gives an error. Example: `issueAttachments: { maxCount: 20 }`. See [Attachments of an issue](USAGE.md#attachments-of-an-issue). |
 | `screenshots` | The screenshots of a UI change that the code and QA steps make: `maxCount` (10, the screenshots of one run), `maxFileMb` (5, the size of one file, 10 or less), and `keepDays` (30, the days after the end of a task or of its epic until the factory deletes its own copies). `maxCount: 0` turns off the feature. Example: `screenshots: { maxCount: 4 }`. See [Screenshots](USAGE.md#screenshots). |
 | `ciFailureContext` | The size limits of the failed CI checks that a PR round gives to the agent: `summaryChars` (3000), `annotations` (20), `annotationChars` (500), `logLines` (60), `logChars` (6000), `totalChars` (20000). The factory cuts a longer part and writes a mark. Example: `ciFailureContext: { logLines: 100 }`. See [CI failures in a PR round](PIPELINE.md#ci-failures-in-a-pr-round). |

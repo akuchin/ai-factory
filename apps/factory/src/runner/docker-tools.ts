@@ -72,6 +72,7 @@ export async function installTools(
   spec: ToolsSpec,
   emit: Emit,
   signal?: AbortSignal,
+  imagePull: PullPolicy = pull,
 ): Promise<InstalledTools> {
   if (!spec.lock) throw new Error('Cannot install the tools: the run has no lock for them.');
   const names = Object.keys(spec.tools);
@@ -81,7 +82,7 @@ export async function installTools(
     text: `Installing the tools with ${spec.image}: ${names.map((t) => `${t}@${spec.tools[t]}`).join(', ')}.`,
   });
   const started = Date.now();
-  const imagePath = await cli.must(['run', '--rm', `--pull=${pull}`, '--entrypoint', 'printenv', image, 'PATH'], {
+  const imagePath = await cli.must(['run', '--rm', `--pull=${imagePull}`, '--entrypoint', 'printenv', image, 'PATH'], {
     signal,
     timeout: false,
   });

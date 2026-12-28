@@ -169,7 +169,8 @@ export async function runEnvironmentCheck(
   const report = startedReport(input.repo, input.branch, startedAt);
   const lines: string[] = [];
   const emit: Emit = (source, body) => {
-    if (source === 'runner' && body.type === 'log') lines.push(body.text.replace(/^\[[a-z-]+\] /, ''));
+    if (source === 'runner' && body.type === 'log' && !body.text.startsWith('[image] '))
+      lines.push(body.text.replace(/^\[[a-z-]+\] /, ''));
   };
   try {
     await execute(deps, report, emit, io);
