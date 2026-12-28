@@ -35,3 +35,6 @@ steps:
       A change that makes a diagram or its text false in docs/ARCHITECTURE.md, docs/site/architecture/, or docs/site/diagrams/*.ts, and does not update it, is a blocking finding.
   qa:
     secrets: []
+    extraInstructions: |
+      Do not run the full test suite: the check already ran it. Run only the test files of the change.
+      If you change the code to see if a test fails, do it only for the main requirements, and run only the related test files.
