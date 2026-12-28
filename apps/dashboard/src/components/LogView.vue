@@ -146,7 +146,13 @@ function kind(e: RunEvent): string {
     <div class="flex items-center gap-3 px-3 py-2.5">
       <span class="font-semibold">Log</span>
       <span class="text-(--log-muted)">{{ events.length + hidden }} events</span>
-      <UCheckbox v-model="follow" label="follow" class="ml-auto" :ui="{ label: 'text-(--log-muted) font-normal' }" />
+      <UCheckbox
+        :model-value="follow"
+        label="follow"
+        class="ml-auto"
+        :ui="{ label: 'text-(--log-muted) font-normal' }"
+        @update:model-value="(v: boolean | 'indeterminate') => (follow = v === true)"
+      />
       <UButton
         icon="i-lucide-x"
         color="neutral"

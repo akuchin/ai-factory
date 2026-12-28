@@ -520,6 +520,21 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
     });
   });
 
+  describe('screenshots', () => {
+    it('keeps the first address of an image and expires a story with its epic', async () => {
+      await db.store.screenshots.save('o/a', 'h', 'first');
+      await db.store.screenshots.save('o/a', 'h', 'second');
+      expect(await db.store.screenshots.url('o/a', 'h')).toBe('first');
+      expect(await db.store.screenshots.url('o/b', 'h')).toBeNull();
+      const [old, open, epic, story] = [await newTask(), await newTask(), await newTask(), await newTask()];
+      const finish = 'update tasks set finished_at = $2, epic_id = $3, story_key = $4 where id = $1';
+      await db.pool.query(finish, [old.id, '2020-01-01', null, '']);
+      await db.pool.query(finish, [story.id, '2020-01-01', epic.id, 's1']);
+      const expired = await db.store.screenshots.expiredTasks([old.id, open.id, story.id], new Date('2021-01-01'));
+      expect(expired).toEqual([old.id]);
+    });
+  });
+
   describe('checkpoints', () => {
     it('counts the versions of each task and gives the bytes of the last one', async () => {
       const [a, b] = [await newTask(), await newTask()];
@@ -1630,7 +1645,7 @@ describe.skipIf(!db.available)('Migrations on PostgreSQL', () => {
       ).rejects.toMatchObject({ column: 'kind' });
     } finally {
       await pool.end();
-      await db.pool.query(`drop database ${name} with (force)`);
+      await db.pool.query(`drop database ${name}`);
     }
   });
 

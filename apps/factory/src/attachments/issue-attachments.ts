@@ -60,11 +60,11 @@ function attributes(tag: string, name: string): Map<string, string> {
 
 const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ');
 
-export function escapeName(name: string): string {
+export function escapeName(name: string, escapeChar = (char: string) => `\\${char}`): string {
   return [...oneLine(name)]
     .slice(0, NAME_LIMIT)
     .join('')
-    .replace(/[\\`*_[\]<>()#!|~&]/g, '\\$&');
+    .replace(/[\\`*_[\]<>()#!|~&]/g, escapeChar);
 }
 
 export function findHtmlMedia(html: string, offset = 0): FoundAttachment[] {

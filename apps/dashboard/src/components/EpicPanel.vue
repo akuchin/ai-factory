@@ -13,6 +13,7 @@ import EpicGraph from './EpicGraph.vue';
 import EpicTimeline from './EpicTimeline.vue';
 import StateBadge from './StateBadge.vue';
 import StoryLink from './StoryLink.vue';
+import { useChoice } from '../composables/useChoice';
 
 const props = defineProps<{ task: TaskDetailDto; epic: EpicDto }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -31,7 +32,7 @@ const sync = computed(() => blocked.value && syncBlocked(props.task));
 const progress = computed(() => epicProgress(props.epic));
 const totals = computed(() => epicCost(props.task));
 const VIEW_KEY = 'epic.view';
-const view = ref(readStored(VIEW_KEY) === 'timeline' ? 'timeline' : 'plan');
+const view = useChoice(['plan', 'timeline'], readStored(VIEW_KEY) === 'timeline' ? 'timeline' : 'plan');
 watch(view, (v) => writeStored(VIEW_KEY, v));
 const VIEW_TABS = [
   { label: 'Plan', value: 'plan', icon: 'i-lucide-git-fork' },

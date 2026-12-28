@@ -14,6 +14,7 @@ type Make = new (
   settings: () => ContainerAgentSettings,
   prompts: PromptService,
   maxStories: () => number,
+  screenshots: () => boolean,
   env: NodeJS.ProcessEnv | undefined,
   name: string,
 ) => ContainerAgent;
@@ -54,6 +55,7 @@ export class AgentRegistry {
         settings,
         this.prompts,
         () => this.holder.current().epicPlan.maxStories,
+        () => this.holder.current().screenshots.maxCount > 0,
         this.env,
         name,
       );

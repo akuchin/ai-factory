@@ -157,6 +157,17 @@ describe('the fixed values of a prompt', () => {
     expect(p.indexOf('git merge origin/develop')).toBeLessThan(p.indexOf('merge origin/other'));
   });
 
+  it.each(['code', 'qa'] as const)('tells the %s step about screenshots only when they are on', (role) => {
+    const own = { ...base, role, instructions: 'Own role.', ...inputs() };
+    expect(render({ ...own, screenshots: true })).toContain('/work/out/screenshots/');
+    expect(render({ ...own, screenshots: false })).not.toContain('/work/out/screenshots/');
+  });
+
+  it('keeps the rules for mockups when the project has its own role text', () => {
+    const p = render({ ...base, role: 'review', instructions: 'Own role.', ...inputs('attachments/') });
+    expect(p).toContain('pixel-exact');
+  });
+
   it('keeps the contract when the project has its own role text', () => {
     const own = { ...base, instructions: 'Your role: our own reviewer.' };
     const triage = render({ ...own, role: 'triage' });
@@ -308,6 +319,7 @@ describe('prompt templates', () => {
         selectsRepos: true,
         asksRepos: REPO_ASKING_ROLES.includes(role),
         missingWith: [{ repo: 'acme/api', path: 'api', description: null }],
+        screenshots: true,
       });
     const all = [...new Set(Object.values(AGENT_OUTPUTS).flat())];
 

@@ -90,7 +90,7 @@ export async function openRun(
     step,
     events,
     runId,
-    reconnect ? { startedAt, loggedLine: lastStreamLine(logPath) } : undefined,
+    reconnect ? { startedAt, loggedLine: lastStreamLine(logPath), pausedMs: reconnect.pausedMs } : undefined,
     o.timeLimitAtSlot,
   );
   return {

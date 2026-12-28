@@ -1,5 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["vite/client"], "jsx": "preserve" },
-  "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts", "auto-imports.d.ts", "components.d.ts"]
+  "vueCompilerOptions": { "strictVModel": true, "checkUnknownComponents": true },
+  "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts", "components.d.ts"]
 }

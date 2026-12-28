@@ -26,8 +26,6 @@ import { checkMermaid } from '../pipeline/mermaid';
 import { errorMessage } from '../util';
 import { baseOf, type CheckResult, dec, type Deps } from './deps';
 
-const EVIDENCE_MAX = 20_000;
-
 export interface SavedResult {
   findings: Finding[];
   specVersion: number | undefined;
@@ -296,13 +294,4 @@ async function saveSpecOutput(
     text: `Saved spec v${specVersion}.${mermaidNote}${questionsNote}`,
   });
   return { specVersion, mermaidErrors, questions };
-}
-
-export function readEvidence({ redactor }: Deps, result: AgentResult, role: PipelineStep['role']): string | undefined {
-  const file = role === 'code' || role === 'qa' ? result.outputs['out/evidence.md'] : undefined;
-  if (!file) return undefined;
-  const text = redactor.redact(dec.decode(file));
-  return text.length > EVIDENCE_MAX
-    ? `${text.slice(0, EVIDENCE_MAX)}\n\n(The factory cut the evidence at ${EVIDENCE_MAX} characters.)`
-    : text;
 }

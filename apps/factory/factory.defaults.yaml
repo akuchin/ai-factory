@@ -181,6 +181,8 @@ jira:
   sites: {}
 
 # Environment templates. The volumes keep the build caches on the runner host.
+# Each template has "image" or "dockerfile", not both. "tools": tools that mise installs in its own folder.
+# "dockerfile": system packages, and tools with their own installer. The factory builds it on the runner host.
 # Each template gets the values of defaults.environment.
 # environments:
 #   node-pnpm:
@@ -201,6 +203,24 @@ jira:
 #     # Variables of the container. A string is a plain value. { secret: name } is a secret from "secrets".
 #     env:
 #       AKAMAI_DEBUG_CLIENT: { secret: akamai-debug-client }
+#   rust:
+#     dockerfile: |
+#       FROM ghcr.io/akuchin/ai-factory/ai-factory-base:1
+#       USER root
+#       RUN apt-get update \
+#        && apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev \
+#        && rm -rf /var/lib/apt/lists/*
+#       ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+#       RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path \
+#             --profile minimal --default-toolchain 1.92.0 -c clippy -c rustfmt \
+#        && mkdir -p /opt/cargo/registry \
+#        && chown -R agent:agent /opt/rustup /opt/cargo
+#       USER agent
+#     volumes:
+#       - { name: factory-cache-rust, path: /cache }
+#       - { name: factory-cargo-registry, path: /opt/cargo/registry }
+#     env:
+#       CARGO_TARGET_DIR: /cache/cargo-target
 #   java21:
 #     image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
 #     # Each run gets its own Docker daemon (a docker:dind sidecar), for example for Testcontainers.
@@ -214,6 +234,13 @@ jira:
 #     env:
 #       GRADLE_USER_HOME: /cache/gradle
 environments: {}
+
+# The builds of the images of the environment templates that have a "dockerfile".
+imageBuild:
+  # The time limit of one build, in minutes. At most 120.
+  maxMinutes: 30
+  # The factory builds an image again, with no cache, when it is older than this number of days.
+  maxAgeDays: 30
 
 # The tool cache of the runners.
 # Before each run, the installer container installs the agent CLI and the tools of the environment with mise into the volume on the runner host,
@@ -344,6 +371,15 @@ issueAttachments:
   maxFileMb: 25
   maxTotalMb: 50
   maxSeconds: 120
+
+screenshots:
+  # The screenshots that the code and QA steps make of a changed user interface. The PR and the task page show them.
+  # maxCount: the most screenshots of one run. 0 turns off the feature.
+  # maxFileMb: the size of one file, in MB, 10 or less.
+  # keepDays: the factory deletes its own copies this number of days after the end of the task.
+  maxCount: 10
+  maxFileMb: 5
+  keepDays: 30
 
 # The number of old versions of factory.yaml that the settings page keeps.
 settingsHistory: 20

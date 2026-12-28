@@ -1,6 +1,7 @@
 import { Octokit, type RestEndpointMethodTypes } from '@octokit/rest';
 import type { AuthorsMode } from '../config';
-import { BOOTSTRAP_BRANCH, isTaskBranch } from '../domain/branches';
+import { ASSETS_SUFFIX, BOOTSTRAP_BRANCH, isTaskBranch } from '../domain/branches';
+import { SCREENSHOT_FILE } from '../files/screenshot-files';
 import { errorMessage, httpStatus } from '../util';
 import { type GitHubAuth, GitHubTokens, type InstallationRepositories } from './auth';
 import type { RepoRef, RepoSettings } from '../config/repo-settings';
@@ -9,6 +10,8 @@ import type { Probe } from '../net/probe';
 import type {
   CheckRunInfo,
   CiPermission,
+  AssetCommit,
+  AttachmentUpload,
   CodeHost,
   CommitFile,
   PrReview,
@@ -26,6 +29,9 @@ const refuseOtherBranch = (branch: string) => {
   }
 };
 
+const ATTACHMENT_UPLOAD = 'https://uploads.github.com/user-attachments/assets{?name,content_type,repository_id}';
+const ATTACHMENT_URL = /^https:\/\/github\.com\/user-attachments\/assets\/[\w-]+$/;
+
 const ALLOWED_WRITES = new Set([
   'POST /repos/{owner}/{repo}/labels',
   'POST /repos/{owner}/{repo}/issues/{issue_number}/labels',
@@ -42,6 +48,7 @@ const ALLOWED_WRITES = new Set([
   'POST /repos/{owner}/{repo}/git/blobs',
   'POST /repos/{owner}/{repo}/git/trees',
   'POST /repos/{owner}/{repo}/git/commits',
+  `POST ${ATTACHMENT_UPLOAD}`,
 ]);
 
 export function isGraphqlQuery(query: unknown): boolean {
@@ -97,6 +104,8 @@ interface ThreadsAnswer {
     } | null;
   } | null;
 }
+
+const ASSET_ATTEMPTS = 3;
 
 type WriteMode = 'base' | 'on' | 'off';
 
@@ -396,6 +405,73 @@ export class GitHubCodeHost implements CodeHost {
   async requestReviewers(r: RepoSettings, number: number, logins: string[]): Promise<void> {
     if (!logins.length) return;
     await this.client(r).pulls.requestReviewers({ ...this.split(r.repo), pull_number: number, reviewers: logins });
+  }
+
+  async uploadAttachment(r: RepoSettings, file: AttachmentUpload): Promise<string> {
+    const gh = this.client(r);
+    const request = { signal: file.signal };
+    const { data: repository } = await gh.repos.get({ ...this.split(r.repo), request });
+    const { data } = await gh.request(`POST ${ATTACHMENT_UPLOAD}`, {
+      name: file.name,
+      content_type: file.contentType,
+      repository_id: repository.id,
+      data: file.bytes,
+      headers: { 'content-type': 'application/octet-stream' },
+      request,
+    });
+    const url = (data as { url?: unknown } | null)?.url;
+    if (typeof url !== 'string' || !ATTACHMENT_URL.test(url)) {
+      throw new Error('GitHub answered the upload with no correct attachment address.');
+    }
+    return url;
+  }
+
+  async commitAsset(r: RepoSettings, asset: AssetCommit): Promise<string> {
+    if (!asset.branch.endsWith(ASSETS_SUFFIX) || !SCREENSHOT_FILE.test(asset.path)) {
+      throw new Error(`The factory writes only screenshots to its assets branch, not to ${asset.branch}.`);
+    }
+    const gh = this.client(r);
+    const where = { ...this.split(r.repo), request: { signal: asset.signal } };
+    const address = (commit: string) => `https://github.com/${r.repo}/blob/${commit}/${asset.path}?raw=true`;
+    let blob: string | null = null;
+    for (let attempt = 1; ; attempt++) {
+      let head: { commit: string; tree: string } | null = null;
+      try {
+        const { data: ref } = await gh.git.getRef({ ...where, ref: `heads/${asset.branch}` });
+        const { data: commit } = await gh.git.getCommit({ ...where, commit_sha: ref.object.sha });
+        head = { commit: ref.object.sha, tree: commit.tree.sha };
+      } catch (err) {
+        if (httpStatus(err) !== 404) throw err;
+      }
+      if (head) {
+        const { data: tree } = await gh.git.getTree({ ...where, tree_sha: head.tree });
+        if (tree.truncated || tree.tree.some((f) => !SCREENSHOT_FILE.test(f.path ?? ''))) {
+          throw new Error(`The branch ${asset.branch} has files that are not screenshots of the factory.`);
+        }
+        if (tree.tree.some((f) => f.path === asset.path)) return address(head.commit);
+      }
+      blob ??= (
+        await gh.git.createBlob({ ...where, content: Buffer.from(asset.bytes).toString('base64'), encoding: 'base64' })
+      ).data.sha;
+      const { data: tree } = await gh.git.createTree({
+        ...where,
+        ...(head ? { base_tree: head.tree } : {}),
+        tree: [{ path: asset.path, mode: '100644', type: 'blob', sha: blob }],
+      });
+      const { data: commit } = await gh.git.createCommit({
+        ...where,
+        message: 'AI Factory: add a screenshot',
+        tree: tree.sha,
+        parents: head ? [head.commit] : [],
+      });
+      try {
+        if (head) await gh.git.updateRef({ ...where, ref: `heads/${asset.branch}`, sha: commit.sha, force: false });
+        else await gh.git.createRef({ ...where, ref: `refs/heads/${asset.branch}`, sha: commit.sha });
+        return address(commit.sha);
+      } catch (err) {
+        if (httpStatus(err) !== 422 || attempt >= ASSET_ATTEMPTS) throw err;
+      }
+    }
   }
 
   async upsertPullRequest(

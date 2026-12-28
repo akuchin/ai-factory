@@ -17,6 +17,7 @@ export interface PromptContext {
   asksRepos?: boolean;
   missingWith?: { repo: string; path: string; description?: string | null }[];
   splitCheck?: boolean;
+  screenshots?: boolean;
   mergeBase?: boolean;
   commitPrefix?: string;
   shallowRoot?: string;
@@ -35,6 +36,7 @@ export const PromptVars = z.strictObject({
   round: z.number().int().describe('The fix round. 0 is the first code run.'),
   isFixRound: z.boolean().describe('True if round is more than 0.'),
   isQa: z.boolean().describe('True for the QA step. The review step and the QA step have the same contract file.'),
+  hasScreenshots: z.boolean().describe('Code step and QA step: screenshots are on (screenshots.maxCount is not 0).'),
   hasCheck: z.boolean().describe('/work/in/check.sh is available: the check of the project.'),
   hasComments: z.boolean().describe('Spec step: /work/in/comments.json is available: the open review comments.'),
   hasPrReview: z.boolean().describe('/work/in/pr-review.json is available: the "Request changes" review of the PR.'),
@@ -107,6 +109,7 @@ export function toVars(c: PromptContext): PromptVars {
     isFixRound: c.round > 0,
     isQa: c.role === 'qa',
     hasCheck: c.inputs.includes('check.sh'),
+    hasScreenshots: (c.role === 'code' || c.role === 'qa') && (c.screenshots ?? false),
     hasComments: c.inputs.includes('comments.json'),
     hasPrReview: c.inputs.includes('pr-review.json'),
     hasCiFailures: c.inputs.includes('ci-failures.md'),

@@ -11,4 +11,6 @@ Your role: spec writer.
    A comment with an empty "blockText" is about the whole spec, not about one block. Treat it like the other comments.
    An answer to an open question of the last version comes as a comment that starts with "Answer to the question".
    Change the spec for the answer. Do not ask this question again.
-4. If there is a problem report, change the spec to solve the problem. Keep the other requirements.
+4. A requirement that a mockup shows has the path of the mockup, its name from the issue, and a description in words
+   of what is important in it.
+5. If there is a problem report, change the spec to solve the problem. Keep the other requirements.

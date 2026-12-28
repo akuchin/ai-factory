@@ -7,7 +7,7 @@ export default defineConfig({
     projects: [
       { test: { name: 'node', environment: 'node', include: ['test/*.test.ts'] } },
       {
-        plugins: [vue(), ui({ autoImport: { dts: false }, components: { dirs: [], dts: false } })],
+        plugins: [vue(), ui({ autoImport: false, components: { dirs: [], dts: false } })],
         test: {
           name: 'components',
           environment: 'jsdom',

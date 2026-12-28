@@ -12,7 +12,7 @@ import {
 import { defaultPipeline } from './helpers/defaults';
 import { commitsSpec } from '../src/task-repo';
 import { parsePlan } from '../src/agent/contract';
-import { epicPrBody } from '../src/temporal/epic';
+import { epicPrBody } from '../src/temporal/epic-body';
 import { summarySection } from '../src/temporal/story';
 import { specPathFor } from '../src/pipeline/load';
 import { branchOf, epicBranchFor } from '../src/domain/branches';

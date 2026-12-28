@@ -65,7 +65,7 @@ Rules for this file:
 - A run survives a restart of the factory. The agent process runs detached in its container, and the next attempt of the step connects to it again.
 - The factory runs as one instance. Reason: the start must tell a container that nobody uses from a container that waits for a reconnect.
 - A long activity (an agent step, a push, a sync) sends a heartbeat until it returns. Reason: Temporal starts an activity again when its time limit ends, so a slow activity with a short limit repeats with no end.
-- An agent failure is a result, not an exception. Temporal repeats an activity only after an infrastructure error.
+- An agent failure is a result, not an exception. The workflow repeats a run after an infrastructure error, up to a small limit, and then a person decides. Temporal repeats an activity after a restart or a lost worker. Reason: a restart must not use the attempts of a step, and an error that stays must not repeat many times.
 
 ### Workflow versions and replay
 
@@ -82,7 +82,7 @@ A workflow that started on old code must replay on new code. Each change of the 
 ### Spec review
 
 - The approval contains the spec version. The workflow accepts it only for the version in the review. Reason: a page that was open during a revision can send an old version.
-- The spec comments stay in the dashboard. GitHub gets only the approved spec, the code, and the status.
+- The spec comments stay in the dashboard. GitHub gets only the approved spec, the code, the evidence with its screenshots, and the status.
 - With `specApproval: questions`, the factory approves the spec after a timeout when nobody answers. Open comments stop this approval. A missing questions file is not "no questions". Reason: a lost file must not approve a spec.
 
 ### Wrong spec during the code step
@@ -187,7 +187,7 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 - The images contain only public tools: no private code and no secrets.
 - The agent runs as a user that is not root. Reason: Claude Code refuses to skip the permission checks for root.
 - An image with an agent CLI must stay private. Reason: the licences of Claude Code and Copilot CLI give no permission to share copies.
-- Each run and each translation gets the agent CLI and the tools of the project from a tool cache on the runner host, not from an image. The factory has the agent image `ai-factory-base`, and `ai-factory-web`, which adds Chromium for browser tests. Chromium is not in the base image, because it makes the image two times larger for all projects. A project that needs other system packages makes its own image from `ai-factory-base`. The base image has only small tools to read the attachments of an issue (for example, for a PDF), because an issue of each project can have these files. A large tool, such as `ffmpeg` for a video, goes into the own image of the project, because most projects do not need it, and all projects would download it. An installer container installs them with mise into the cache, and copies them into a volume of the run. Reason: one base image with no agent CLI (`ai-factory-base`) serves all projects and can be public, and a new tool version needs no image build.
+- Each run and each translation gets the agent CLI and the tools of the project from a tool cache on the runner host, not from an image. The factory has the agent image `ai-factory-base`, and `ai-factory-web`, which adds Chromium for browser tests. Chromium is not in the base image, because it makes the image two times larger for all projects. A project that needs system packages gives the text of a Dockerfile in its environment template, and the factory builds that image on the runner host. Reason: the project gets system packages with no registry and no second build system, and only the owner of the factory controls what runs. The base image has only small tools to read the attachments of an issue (for example, for a PDF), because an issue of each project can have these files. A large tool, such as `ffmpeg` for a video, goes into the image of the project, because most projects do not need it, and all projects would download it. An installer container installs them with mise into the cache, and copies them into a volume of the run. Reason: one base image with no agent CLI (`ai-factory-base`) serves all projects and can be public, and a new tool version needs no image build.
 - The installer installs the tools only from the locks in the database (exact version, URL, and checksum for each platform). Only the factory, with `mise lock`, makes or replaces a lock. Reason: a checksum from the same source as the binary does not find a changed release, and a version text that is not complete must give the same build in all runs.
 - Only the installer writes the tool cache. The agent gets only the copy of its run. Reason: with write access to a shared cache, one task can change the tools of all other tasks.
 - The image names include the registry. Reason: with no registry, Docker can pull a missing image from Docker Hub, where anyone can own the name.

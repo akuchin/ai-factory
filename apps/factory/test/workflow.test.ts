@@ -23,7 +23,7 @@ import {
   retrySignal,
   stopSignal,
 } from '../src/temporal/signals';
-import { CHECK_NOT_RUN_FAILURE, SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
+import { CHECK_NOT_RUN_FAILURE, INFRA_FAILURE, SETUP_LIMIT_FAILURE } from '../src/temporal/failures';
 import { taskWorkflow } from '../src/temporal/workflows';
 import { DEFAULT_EPIC, defaultPipeline } from './helpers/defaults';
 
@@ -774,6 +774,189 @@ describe('taskWorkflow', () => {
       const r = await runWorkflow({ review: (_i, n) => (n === 1 ? limit() : ok('review')) });
       expect(r.counts.review).toBe(2);
       expect(r.counts.qa).toBe(1);
+    });
+  });
+
+  describe('infrastructure errors', () => {
+    const down = (n: number) => {
+      throw ApplicationFailure.nonRetryable(`Runner down ${n}.`, INFRA_FAILURE);
+    };
+    const shutdown = () => {
+      throw ApplicationFailure.retryable('The worker stopped during the run.', 'WorkerShutdown');
+    };
+    const skipPauses = () => env.sleep('2 minutes');
+    const upToDate: SyncTaskResult = { result: 'up_to_date', note: 'no news', check: null, repos: [], tips: {} };
+
+    it('fails the step after 3 runs with pauses of 10 s and 60 s, and shows the third error', async () => {
+      const times: number[] = [];
+      let error = '';
+      const r = await runWorkflow(
+        {
+          code: (_i, n) => {
+            times.push(Context.current().info.scheduledTimestampMs);
+            return down(n);
+          },
+        },
+        async ({ signal, waitState }) => {
+          await skipPauses();
+          await waitState('failed');
+          await signal('cancel');
+        },
+        { onFailed: (e) => (error = e) },
+      );
+      expect(r.counts.code).toBe(3);
+      expect(error).toContain('Runner down 3.');
+      expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(10_000);
+      expect(times[2]! - times[1]!).toBeGreaterThanOrEqual(60_000);
+    });
+
+    it('does not count a shutdown of the worker', async () => {
+      let error = '';
+      const r = await runWorkflow(
+        { code: (_i, n) => (n % 2 === 0 ? shutdown() : down(n)) },
+        async ({ signal, waitState }) => {
+          await skipPauses();
+          await waitState('failed');
+          await signal('cancel');
+        },
+        { onFailed: (e) => (error = e) },
+      );
+      expect(r.counts.code).toBe(5);
+      expect(error).toContain('Runner down 5.');
+    });
+
+    it('gives 3 attempts again after "Retry"', async () => {
+      const r = await runWorkflow({ code: (_i, n) => (n <= 5 ? down(n) : ok('code')) }, async (h) => {
+        await skipPauses();
+        await h.waitState('failed');
+        await h.signal('retry');
+        await skipPauses();
+        await h.waitState('pr_ready');
+      });
+      expect(r.counts.code).toBe(6);
+      expect(r.states.filter((s) => s === 'failed')).toHaveLength(1);
+    });
+
+    it('fails a sync of the task branch after 3 runs', async () => {
+      let error = '';
+      let n = 0;
+      const r = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await skipPauses();
+          await waitState('failed');
+          await signal('cancel');
+        },
+        { sync: () => down(++n), onFailed: (e) => (error = e) },
+      );
+      expect(r.syncs).toHaveLength(3);
+      expect(error).toContain('Runner down 3.');
+    });
+
+    it('fails the baseline check of the gate after 3 runs', async () => {
+      let n = 0;
+      const r = await runWorkflow(
+        {},
+        async ({ signal, waitState }) => {
+          await skipPauses();
+          await waitState('failed');
+          await signal('cancel');
+        },
+        { pipeline: { baselineCheck: true }, gateRun: async () => down(++n) },
+      );
+      expect(r.baselineCalls).toHaveLength(3);
+    });
+
+    it('ends the early check after 3 runs, and the gate runs its own check', async () => {
+      let n = 0;
+      const r = await runWorkflow(
+        {},
+        async ({ waitState }) => {
+          await skipPauses();
+          await waitState('pr_ready');
+        },
+        { pipeline: { baselineCheck: true }, early: async () => down(++n) },
+      );
+      expect(r.events.filter((e) => e === 'early')).toHaveLength(3);
+      expect(r.baselineCalls).toEqual([false]);
+      expect(r.states).not.toContain('failed');
+    });
+
+    it('starts only the step with the error again in parallel steps', async () => {
+      const r = await runWorkflow({ review: (_i, n) => (n === 1 ? down(n) : ok('review')) }, async (h) => {
+        await skipPauses();
+        await h.waitState('pr_ready');
+      });
+      expect(r.counts.review).toBe(2);
+      expect(r.counts.qa).toBe(1);
+    });
+
+    it('does not count a setup limit, and its extra start keeps the count', async () => {
+      const limit = () => {
+        throw ApplicationFailure.nonRetryable('The setup did not end.', SETUP_LIMIT_FAILURE);
+      };
+      const r = await runWorkflow({ code: (_i, n) => (n === 2 ? limit() : down(n)) }, async ({ signal, waitState }) => {
+        await skipPauses();
+        await waitState('failed');
+        await signal('cancel');
+      });
+      expect(r.counts.code).toBe(4);
+    });
+
+    it.each([
+      { signalName: 'stop', state: 'stopped' },
+      { signalName: 'cancel', state: 'cancelled' },
+    ] as const)('"$signalName" during the pause of an agent step starts no new run', async ({ signalName, state }) => {
+      const failed = gate();
+      let atEnd = 0;
+      let runs = 0;
+      await runWorkflow(
+        {
+          code: (_i, n) => {
+            runs = n;
+            failed.open();
+            return down(n);
+          },
+        },
+        async ({ signal, idle, waitState }) => {
+          await failed.opened;
+          await idle();
+          await signal(signalName);
+          await waitState(state);
+          atEnd = runs;
+          if (signalName === 'stop') await signal('cancel');
+        },
+      );
+      expect(atEnd).toBe(1);
+      expect(runs).toBe(1);
+    });
+
+    it.each([
+      { signalName: 'stop', state: 'failed' },
+      { signalName: 'cancel', state: 'cancelled' },
+    ] as const)('"$signalName" during the pause of a sync starts no new run', async ({ signalName, state }) => {
+      const failed = gate();
+      let atEnd = 0;
+      const r = await runWorkflow(
+        {},
+        async ({ signal, idle, waitState, syncCount }) => {
+          await failed.opened;
+          await idle();
+          await signal(signalName);
+          await waitState(state);
+          atEnd = syncCount();
+          if (signalName === 'stop') await signal('cancel');
+        },
+        {
+          sync: (n) => {
+            if (n > 1) return upToDate;
+            failed.open();
+            return down(n);
+          },
+        },
+      );
+      expect(atEnd).toBe(1);
+      expect(r.syncs).toHaveLength(1);
     });
   });
 

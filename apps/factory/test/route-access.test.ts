@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OAuth2Server } from 'oauth2-mock-server';
@@ -14,6 +14,7 @@ import { Redactor, RunEventLog } from '../src/events/log';
 import type { RepositoryEditor } from '../src/settings/repository-editor';
 import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';
+import { withShownEvidence } from '../src/http/shown-evidence';
 import { login, provider, startServer } from './helpers/oidc';
 import { asStore, fakeStore, repositoryRow, runRow, specVersionRow, taskRow } from './helpers/typed-fakes';
 
@@ -114,6 +115,7 @@ describe('route access', () => {
     app = await buildHttpApp({
       holder: new ConfigHolder({
         dashboardDir: '/no/such/dir',
+        dataDir: dir,
         publicUrl: PUBLIC,
         reports: { defaultFrom: '-30 days' },
         temporal: { uiUrl: 'http://t', namespace: 'default' },
@@ -278,6 +280,48 @@ describe('route access', () => {
     ['POST', '/epic/action', { action: 'retry_sync' }],
     ['POST', '/problem/resolve', { action: 'continue', instruction: 'x' }],
   ];
+
+  it('serves a screenshot only to a user who can view the task', async () => {
+    const file = `${'a'.repeat(64)}.png`;
+    for (const id of [1, 2]) {
+      mkdirSync(join(dir, 'screenshots', String(id)), { recursive: true });
+      writeFileSync(join(dir, 'screenshots', String(id), file), 'bytes');
+    }
+    const ok = await as('viewer', 'GET', `/api/tasks/1/screenshots/${file}`);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.headers).toMatchObject({
+      'content-type': 'image/png',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'private',
+    });
+    for (const url of [
+      `/api/tasks/2/screenshots/${file}`,
+      `/api/tasks/1/screenshots/${'b'.repeat(64)}.png`,
+      '/api/tasks/1/screenshots/..%2F2%2Fsecret.png',
+    ]) {
+      expect((await as('viewer', 'GET', url)).statusCode, url).toBe(404);
+    }
+  });
+
+  it('shows the evidence with addresses of the factory, or a mark for a removed file', async () => {
+    const [kept, gone] = [`${'c'.repeat(64)}.png`, `${'d'.repeat(64)}.png`];
+    mkdirSync(join(dir, 'screenshots', '1'), { recursive: true });
+    writeFileSync(join(dir, 'screenshots', '1', kept), 'bytes');
+    const evidence = `![A](screenshots/${kept}) ![B](screenshots/${gone})`;
+    const [run] = await withShownEvidence(dir, 1, [{ ...runRow(), evidence }]);
+    expect(run?.evidence).toBe(
+      `![A](/api/tasks/1/screenshots/${kept}) [Screenshot not available: B: no longer stored]`,
+    );
+  });
+
+  it('shows an <img> tag of the evidence as a Markdown image, because the page shows no HTML', async () => {
+    const file = `${'c'.repeat(64)}.png`;
+    mkdirSync(join(dir, 'screenshots', '1'), { recursive: true });
+    writeFileSync(join(dir, 'screenshots', '1', file), 'bytes');
+    const evidence = `<p><img src="screenshots/${file}" alt="A"></p>`;
+    const [run] = await withShownEvidence(dir, 1, [{ ...runRow(), evidence }]);
+    expect(run?.evidence).toBe(`<p>![A](/api/tasks/1/screenshots/${file})</p>`);
+  });
 
   it('T3: gives 404 for a hidden task, the same as for a missing task', async () => {
     for (const [method, path, body] of [...viewerRoutes, ...approverRoutes]) {

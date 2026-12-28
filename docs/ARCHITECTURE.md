@@ -43,7 +43,7 @@ flowchart LR
         tui["Temporal UI"]
         mcpsrv["mcp<br/>MCP server, 127.0.0.1:8090"]
         pg[("PostgreSQL")]
-        data[("factory-data volume<br/>mirrors, run logs")]
+        data[("factory-data volume<br/>mirrors, run logs, screenshots")]
     end
 
     subgraph runner["Runner host: local or ssh://"]
@@ -457,7 +457,7 @@ The stories:
 
 The final PR:
 
-- When all stories are merged or skipped, the factory syncs the epic branch with the default branch, then opens a PR from the epic branch to the default branch. Each `with` repository with new commits gets its own final PR. With no new commit in any repository, no final PR opens.
+- When all stories are merged or skipped, the factory syncs the epic branch with the default branch, then opens a PR from the epic branch to the default branch. Each `with` repository with new commits gets its own final PR. With no new commit in any repository, no final PR opens. The first of these PRs has the section "Evidence" with the evidence and the screenshots of the merged stories. The activity that writes a PR body uploads its screenshots to GitHub (`temporal/screenshots.ts`): as an attachment, or on the branch `<prefix>/assets` when GitHub refuses the attachment.
 - A "Request changes" review of the final PR starts a PR round of the epic. The factory syncs the epic branch and makes the story `fix-<round>` with the remarks as its text. After its merge, the factory updates the final PR, answers the reviews, and requests the review again.
 
 ### CI checks after a push
@@ -499,6 +499,11 @@ sequenceDiagram
         A->>S: save the new tool locks
     end
     A->>R: start workspace with image, env, volumes, tools
+    opt a dockerfile, and the image is missing or too old
+        Note over A,R: the setup limit and the step limit stand still
+        R->>R: docker build, one for all runs that wait
+        Note over A,R: the limits continue
+    end
     R->>R: installer: tools into the tool cache, copy into the run volume
     A->>R: copyIn /work/in: prompt, bundle, notes
     R->>C: setup.sh: checkout /work/repo
@@ -509,6 +514,7 @@ sequenceDiagram
     C-->>A: stream events to the run log
     R->>C: finish.sh: commit and make branch.bundle, code step only
     A->>R: copyOut /work/out
+    A->>A: check the screenshots of the evidence and keep them, code and QA steps
     A->>R: run the check of the project, code step only
     A->>R: remove workspace
     A->>P: release the slot
@@ -548,6 +554,7 @@ The files of a run:
 | `/work/out/problem.md` | The problem report when the code step returns "blocked". |
 | `/work/out/triage.json` | Triage step: the kind, the reason, and the reply of each remark. |
 | `/work/out/evidence.md` | Code and QA steps: the evidence of the checks. Optional. |
+| `/work/out/screenshots/` | Code and QA steps: the images that the evidence refers to. Optional. At the end of the run, the factory checks them and keeps them in `screenshots/<task>/<sha256>.<ext>` of the data volume. |
 | `/work/out/check.json` | The check script: optional findings. |
 | `/work/out/branch.bundle` | The new commits of the task branch. |
 | `/work/out/notes.md` | The new checkpoint. |
@@ -555,20 +562,32 @@ The files of a run:
 Error handling:
 
 - An agent failure is a result, not an error. The workflow shows `failed` and waits for **Retry**.
-- Temporal retries the activity only after an infrastructure error, for example a lost heartbeat.
-- A setup of a workspace that does not end in the limit of the runner ends the run as `failed` with the error type `SetupLimit`. Temporal does not retry it. The workflow starts the activity of an agent step, a sync of a task branch, a sync of an epic branch, or the baseline check of the gate one more time. The early baseline check does not start again, and a task with no early check does not start its baseline check again. A second limit puts the task in `failed`. A removal of containers after this limit or after a failed start has a limit of 60 s.
-- The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check.
+- An infrastructure error of a run (for example, the runner or Docker does not answer) ends the run as `failed` with the error type `InfrastructureError`. Temporal does not retry it. The workflow starts the activity again after 10 s and then after 60 s. After the third error, the task goes to `failed`. Each call of a step has its own count, also each of the parallel steps, and **Retry** makes a new call. This applies to the agent steps, the sync of a task branch or an epic branch, and both baseline checks. After the third error, the early baseline check ends with no effect on the task, and the gate runs its own check. **Stop** and **Cancel** end a pause at once.
+- Temporal retries the activity after a shutdown of the worker or a lost heartbeat. These attempts have their own limit (10, and 3 for the early baseline check) and do not count as infrastructure errors.
+- A setup of a workspace that does not end in the limit of the runner, or a build of an image that is above its limit, ends the run as `failed` with the error type `SetupLimit`. Temporal does not retry it. The workflow starts the activity of an agent step, a sync of a task branch, a sync of an epic branch, or the baseline check of the gate one more time. The early baseline check does not start again, and a task with no early check does not start its baseline check again. A second limit puts the task in `failed`. A removal of containers after this limit or after a failed start has a limit of 60 s.
+- The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check, not a build of an image.
 - The git activities (`openPullRequest`, `startEpic`, `mergeStoryBranch`, `openEpicPr`, `commitSpec`) and the sync activities send a heartbeat the same way (`withHeartbeat`). The workflow runs the git activities with a limit of 15 minutes, so a slow push ends in one attempt, and a lost worker shows after 15 seconds.
 
 ### Docker in a run
 
 With `docker: true` in the environment template, the Docker runner makes a network for the run and starts a `docker:dind` sidecar container in it, with the network alias `docker`. The workspace joins the network and gets `DOCKER_HOST=tcp://docker:2375` and `TESTCONTAINERS_HOST_OVERRIDE=docker`. The removal of the run deletes the workspace, the sidecar with its volume, and the network. The cleanup at the start also finds a network with no container.
 
+### Image of an environment
+
+A template with `dockerfile` has no image name in `factory.yaml`. `workspace-spec.ts` makes the name `ai-factory-env-<template>:<hash of the text>` and puts the text and the limits of `imageBuild` in the workspace spec. Before the installer, the Docker runner (`runner/docker-image-build.ts`) inspects this name on its host:
+
+- A missing image is built. The Dockerfile goes to `docker build` through stdin, with no context, and with only the variables of the Docker client.
+- An image older than `maxAgeDays` (label `ai-factory.built-at`) is built again with no cache. If this fails, the run uses the old image, and the factory does not try again for 24 hours.
+- Runs that need the same name on the same host share one inspection and one build. The build stops only when no run waits for it.
+- After a build, the runner removes the older images of the template that no container and no starting run uses.
+
+The containers of a built image start with `--pull=never`. During a build, the setup timer and the step timer of the run stand still. The heartbeat keeps the paused time, so a reconnect does not count it. The limits of the Temporal activities keep space for the largest build limit.
+
 ### Tools of a run
 
 The workspace spec has the agent CLI and the tools of the environment (`workspace-spec.ts`). Only an agent with no `tools` (the simulated agent) in an environment with no `tools` has no installer. Before the workspace starts, the agent step activity reads the current lock of each pair (tool, version text) from the table `tool_locks`. For a pair with no lock, it runs `mise lock` for `linux-x64` and `linux-arm64` in a short container of `toolcache.image` on the runner of the run (`Runner.lockTools`), and inserts the result (the first writer wins; a lock never changes here). It makes the text of a `mise.lock` for exactly the tools of the run. Then the Docker runner:
 
-1. Reads `PATH` of the image of the workspace in a short container of this image.
+1. Reads `PATH` of the image of the workspace in a short container of this image. The pull policy of the runner applies, and a built image is never pulled.
 2. Makes the volume `<container>-tools` with the labels of the run.
 3. Runs the installer container `<container>-tools` of `toolcache.image` as root, with the tool cache volume on `/opt/mise` and the run volume on `/out`. The container gets `mise.toml` and the lock text in variables, writes them in the project folder `/tmp/factory-tools`, and sets `MISE_LOCKED=1`. With a `flock` on the cache, it runs `mise install`, copies the folder of each tool (and the links of mise to it) to the same path in `/out`, and prints the bin paths and the variables of the tools as JSON.
 4. Starts the workspace with the run volume on `/opt/mise`, so each path stays the same, and with `PATH` (the tool paths before the image path) and the tool variables.
@@ -636,7 +655,7 @@ The phases of a running report are `agent`, `commit`, `smoke`, and `pr`. The rou
 The environment check tests the environment of a repository with no agent and no task. An admin starts it on the "Repositories" page: `POST /api/repositories/:owner/:name/environment-check` with `{ "branch": "default" | "bootstrap" }`. `GET` on the same path gives the last report.
 
 - The route writes the report with the state `running` in `environment_checks` (one row for each repository) and starts the workflow `environmentCheckWorkflow` with the ID `environment-check/<owner>/<name>`. A second start while a run is running gives `409`. The workflow has no relation to the task workflow.
-- The activity `runEnvironmentCheck` (`temporal/environment-check.ts`) reads `.ai-factory/pipeline.yaml` from the branch, takes a runner slot with the labels of the repository, starts the workspace of the environment template, checks out the commit with `setup.sh`, runs the prepare script, and runs the check script (`runCheckDetailed()` of `temporal/check.ts`). It writes no run log file and no `runs` row. It keeps the output in memory for the report: a step has a status, an exit code, a time, a detail, and the last 50 lines when it failed.
+- The activity `runEnvironmentCheck` (`temporal/environment-check.ts`) reads `.ai-factory/pipeline.yaml` from the branch, takes a runner slot with the labels of the repository, starts the workspace of the environment template (with the build of its image, if necessary), checks out the commit with `setup.sh`, runs the prepare script, and runs the check script (`runCheckDetailed()` of `temporal/check.ts`). It writes no run log file and no `runs` row. It keeps the output in memory for the report: a step has a status, an exit code, a time, a detail, and the last 50 lines when it failed.
 - Each text of the report goes through the redactor before the database write. When the activity fails or the factory stops it, `failEnvironmentCheck` writes the state `error`.
 - A run on the default branch gives the prepare script the project secrets of the `code` step. A run on the bootstrap branch (`ai-factory/bootstrap`) gives no secrets.
 - A run on the default branch that reached the check writes one row in `baseline_checks` for the repository and the checked-out SHA: passed or failed, the findings, the log tail, and the times. A later run on the same SHA replaces the row.
@@ -727,6 +746,11 @@ erDiagram
         text sub PK
     }
     tasks ||--o| task_notifications : has
+    screenshot_uploads {
+        text repo PK
+        text sha256 PK
+        text url
+    }
     tool_locks {
         int id PK
         text tool
@@ -734,7 +758,7 @@ erDiagram
     }
 ```
 
-`spec_translations`, `api_tokens`, and `tool_locks` have no foreign key. The translation cache and the tool locks are global, and a token belongs to a user (`provider_id`, `sub`), not to a task.
+`spec_translations`, `api_tokens`, `screenshot_uploads`, and `tool_locks` have no foreign key. The translation cache, the upload addresses, and the tool locks are global, and a token belongs to a user (`provider_id`, `sub`), not to a task.
 
 | Table | Content |
 |---|---|
@@ -752,6 +776,7 @@ erDiagram
 | `pr_rounds` | One row for each PR round: the route, the override of the reviewer, the triage run, the result of the sync before the triage, and `ci_failures`, the text of the failed CI checks that the agent gets (null: none). |
 | `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
 | `runners` | The runners and their last health check. |
+| `screenshot_uploads` | The GitHub address of each uploaded screenshot, for each repository and file hash. A retry or a later PR uses it again. |
 | `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |
 | `profiles` | The profile of a user (`provider_id`, `sub`): the name, the email address, and the copy of the roles from the last login. Each login updates the name and the roles. |
 | `profile_subscriptions` | The repositories that a user subscribed to. Deleted with the profile. |
@@ -761,7 +786,7 @@ erDiagram
 | `onboarding_runs` | The last onboarding run of each repository. See "Onboarding run". |
 | `task_notifications` | The last attention reason that the notifier handled for each task (`null`: none). Deleted with the task. |
 
-The `factory-data` volume contains the mirrors in `repos/` and the run logs in `runs/`.
+The `factory-data` volume contains the mirrors in `repos/`, the run logs in `runs/`, and the screenshots in `screenshots/`. The factory deletes the screenshots of a task `screenshots.keepDays` days after its end, or after the end of its epic.
 
 A run writes its log to a local file `runs/<task>/<run>.jsonl`. With `runLogs.store: azure-blob`, the factory uploads the file to the blob `<task>/<run>.jsonl` after `run.finished` and deletes the local file. When the upload fails, the file stays and the next start of the factory uploads it. The log route reads the local file, and else the blob.
 
@@ -777,7 +802,7 @@ Data of the "Reports" page:
 - Temporal keeps the history of each workflow. After a restart, the workflow continues from the last completed activity.
 - The agent process runs detached in its container and writes to files in `/work/run/`, so it continues when the factory stops.
 - At the start, the factory marks all runs with the state `running` as `detached`. Then it removes the orphan containers on each runner, but not the containers of detached runs.
-- Temporal sees the missing heartbeat after 15 seconds. It then starts the activity again. The new attempt connects again to the detached run, reads the output file from line 1, and continues the run. If the container is missing, it starts a new run.
+- Temporal sees the missing heartbeat after 15 seconds. It then starts the activity again. A restart does not use the 3 attempts of a step for infrastructure errors. The new attempt connects again to the detached run, reads the output file from line 1, and continues the run. If the container is missing, it starts a new run.
 - After `reconnectSeconds`, the factory removes the containers of the runs that no step took, and marks these runs `interrupted`.
 
 The reconnect of a step:
@@ -787,7 +812,7 @@ The reconnect of a step:
 - The attempt reads the output file from line 1 into a new parser, so the usage, the model, and the result come back. The run log does not write the lines that it already has, but the cost counts them.
 - The Docker runner follows the output file with `tail -F`. After the agent process ends, it reads the file once more from the next line, so no last line is lost.
 - A run that connects again has no setup limit.
-- The time limit of the step counts from the start of the run. If the run is already above the limit, the reconnect stops it as `failed`.
+- The time limit of the step counts from the start of the run, without the time of a build of an image. If the run is already above the limit, the reconnect stops it as `failed`.
 - If the container or the agent process is missing, the attempt removes the container, sets the old run to `interrupted`, and starts a new run from the last checkpoint.
 - A restart during the check, or between the end of the agent and the save, runs the check again in the same workspace.
 - A worker shutdown ends only the docker client of the check. The check continues in the container until the new attempt stops it.

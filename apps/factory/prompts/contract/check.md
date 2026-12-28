@@ -1,6 +1,6 @@
 ---
 description: The contract of the review step and the QA step. The format of the findings.
-vars: [branch, defaultBranch, hasWith, isQa, hasPrTests]
+vars: [branch, defaultBranch, hasWith, isQa, hasPrTests, hasScreenshots]
 ---
 You are on the branch {{branch}}. See the change with: git diff origin/{{defaultBranch}}...HEAD
 {{#hasWith}}
@@ -17,3 +17,11 @@ You are on the branch {{branch}}. See the change with: git diff origin/{{default
 {{#isQa}}
 - Optional: /work/out/evidence.md: the evidence of your checks in Markdown, for example a table. The PR shows it.
 {{/isQa}}
+{{#hasScreenshots}}
+- You can write images (PNG, JPEG, WebP) to /work/out/screenshots/ and refer to them in evidence.md, for example
+  `![Employee card, expired key](screenshots/employee-card.png)`. The factory ignores an image with no reference.
+- If the change is visual and a browser is available, make one screenshot for each changed screen or important state,
+  and name the related mockup.
+- Use only test data: no secrets and no personal data. The images go to GitHub, and nobody can undo this.
+- If you cannot show a screen, tell the reason in evidence.md. The screenshots are optional.
+{{/hasScreenshots}}

@@ -44,7 +44,13 @@ class Claude extends ClaudeCodeAgent {
 }
 class Copilot extends CopilotCliAgent {
   constructor() {
-    super({ ...DEFAULTS.copilot, credentialEnv: ['A'] }, {} as never, () => 1, { A: 'a' });
+    super(
+      { ...DEFAULTS.copilot, credentialEnv: ['A'] },
+      {} as never,
+      () => 1,
+      () => true,
+      { A: 'a' },
+    );
   }
   cmd(input: AgentInput) {
     return this.command(input, null);
@@ -55,14 +61,26 @@ class Copilot extends CopilotCliAgent {
 }
 class OpenCode extends OpenCodeAgent {
   constructor() {
-    super({ ...DEFAULTS.opencode, credentialEnv: ['A'] }, {} as never, () => 1, {});
+    super(
+      { ...DEFAULTS.opencode, credentialEnv: ['A'] },
+      {} as never,
+      () => 1,
+      () => true,
+      {},
+    );
   }
   cmd(input: AgentInput) {
     return this.command(input, null);
   }
 }
 const inputOf = (m: StepMcp) => ({ step: { maxCostUsd: 1 }, mcp: m }) as unknown as AgentInput;
-const claude = new Claude({ ...DEFAULTS.claude, credentialEnv: ['A'] }, {} as never, () => 1, { A: 'a' });
+const claude = new Claude(
+  { ...DEFAULTS.claude, credentialEnv: ['A'] },
+  {} as never,
+  () => 1,
+  () => true,
+  { A: 'a' },
+);
 const dec = new TextDecoder();
 
 describe('mcp-config', () => {

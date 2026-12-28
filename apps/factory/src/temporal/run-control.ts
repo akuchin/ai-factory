@@ -9,13 +9,14 @@ import {
   ZERO_USAGE,
 } from '@ai-factory/shared';
 import type { AgentResult } from '../agent/types';
+import { BuildTimeLimitError } from '../runner/docker-image-build';
 import { type SetupPhase, type SetupProgress, SHUTDOWN_ABORT } from '../runner/types';
 import { STOPPED_RUN_ERROR } from '../db/runs';
 import type { Store } from '../db/store';
 import type { RunEventLog } from '../events/log';
 import { SecretError } from '../secrets';
 import { errorMessage } from '../util';
-import { SETUP_LIMIT_FAILURE } from './failures';
+import { INFRA_FAILURE, SETUP_LIMIT_FAILURE } from './failures';
 import type { StepResult } from './step-types';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 
@@ -23,6 +24,7 @@ type AbortReason = 'stop' | typeof SHUTDOWN_ABORT | 'time_limit' | 'cost_limit' 
 
 const PHASE_TEXT: Record<SetupPhase, string> = {
   tools_lock: 'the lock of the tools',
+  image_build: 'the build of the image',
   tools_install: 'the installation of the tools',
   docker_daemon: 'the start of the Docker daemon of the run',
   container: 'the start of the container',
@@ -41,6 +43,7 @@ export interface RunControl {
   reason(): AbortReason | null;
   usage(): Usage;
   line(): number;
+  heartbeatDetails(): { runId: string; line: number; pausedMs: number };
   emit: Emit;
   startTimeLimit(): void;
   startSetup(runnerName: string, limitSeconds: number): void;
@@ -54,6 +57,41 @@ export interface RunControl {
 interface ResumeOptions {
   startedAt: number;
   loggedLine: number;
+  pausedMs?: number;
+}
+
+function countdown() {
+  let timer: NodeJS.Timeout | undefined;
+  let pending: { onEnd: () => void; leftMs: number; armedAt: number | null } | null = null;
+  let paused = false;
+  const arm = () => {
+    if (!pending) return;
+    pending.armedAt = Date.now();
+    timer = setTimeout(pending.onEnd, pending.leftMs);
+  };
+  return {
+    start(ms: number, onEnd: () => void) {
+      clearTimeout(timer);
+      pending = { onEnd, leftMs: Math.max(0, ms), armedAt: null };
+      if (!paused) arm();
+    },
+    pause() {
+      if (paused) return;
+      paused = true;
+      clearTimeout(timer);
+      if (pending && pending.armedAt !== null)
+        pending.leftMs = Math.max(0, pending.leftMs - (Date.now() - pending.armedAt));
+    },
+    resume() {
+      if (!paused) return;
+      paused = false;
+      arm();
+    },
+    stop() {
+      clearTimeout(timer);
+      pending = null;
+    },
+  };
 }
 
 export function startControl(
@@ -77,28 +115,40 @@ export function startControl(
   ctx.cancellationSignal.addEventListener('abort', () =>
     stop(ctx.cancellationDetails?.cancelRequested ? 'stop' : SHUTDOWN_ABORT),
   );
-  const heartbeat = setInterval(() => ctx.heartbeat({ runId, line }), HEARTBEAT_INTERVAL_MS);
-  const spent = resume ? Date.now() - resume.startedAt : 0;
-  let timeLimit: NodeJS.Timeout | undefined;
-  const startTimeLimit = () => {
-    clearTimeout(timeLimit);
-    timeLimit = setTimeout(() => stop('time_limit'), Math.max(0, step.maxSeconds * 1000 - spent));
-  };
+  let pausedBefore = resume?.pausedMs ?? 0;
+  let pausedAt: number | null = null;
+  const pausedMs = () => pausedBefore + (pausedAt === null ? 0 : Date.now() - pausedAt);
+  const heartbeatDetails = () => ({ runId, line, pausedMs: pausedMs() });
+  const heartbeat = setInterval(() => ctx.heartbeat(heartbeatDetails()), HEARTBEAT_INTERVAL_MS);
+  const spent = resume ? Date.now() - resume.startedAt - pausedBefore : 0;
+  const timeLimit = countdown();
+  const startTimeLimit = () => timeLimit.start(step.maxSeconds * 1000 - spent, () => stop('time_limit'));
   if (!timeLimitAtSlot) startTimeLimit();
-  let setupTimer: NodeJS.Timeout | undefined;
+  const setupLimit = countdown();
   let phase: SetupPhase = 'tools_lock';
   let setupError: string | null = null;
-  const endSetup = () => clearTimeout(setupTimer);
+  const pause = () => {
+    pausedAt ??= Date.now();
+    timeLimit.pause();
+    setupLimit.pause();
+  };
+  const unpause = () => {
+    pausedBefore = pausedMs();
+    pausedAt = null;
+    timeLimit.resume();
+    setupLimit.resume();
+  };
+  const endSetup = () => setupLimit.stop();
   return {
     startTimeLimit,
-    startSetup: (runnerName, limitSeconds) => {
-      endSetup();
-      setupTimer = setTimeout(() => {
+    startSetup: (runnerName, limitSeconds) =>
+      setupLimit.start(limitSeconds * 1000, () => {
         setupError = setupLimitError(runnerName, limitSeconds, phase);
         stop('setup_limit');
-      }, limitSeconds * 1000);
-    },
+      }),
     setupPhase: (next) => {
+      if (next === 'image_build') pause();
+      else unpause();
       if (next === 'ready') endSetup();
       else phase = next;
     },
@@ -109,6 +159,7 @@ export function startControl(
     reason: () => reason,
     usage: () => usage,
     line: () => line,
+    heartbeatDetails,
     emit: (source, body) => {
       const replayed = resume !== undefined && body.streamLine !== undefined && body.streamLine <= resume.loggedLine;
       if (body.streamLine !== undefined) line = Math.max(line, body.streamLine);
@@ -119,12 +170,12 @@ export function startControl(
       }
     },
     stopTimeLimit: () => {
-      clearTimeout(timeLimit);
+      timeLimit.stop();
       endSetup();
     },
     dispose: () => {
       clearInterval(heartbeat);
-      clearTimeout(timeLimit);
+      timeLimit.stop();
       endSetup();
     },
   };
@@ -149,6 +200,7 @@ export function decideAbort(
   if (reason === 'stop') return { kind: 'cancel' };
   if (reason === 'shutdown') return { kind: 'shutdown' };
   if (reason === 'setup_limit' && setupError) return { kind: 'setup', error: setupError };
+  if (!reason && thrown instanceof BuildTimeLimitError) return { kind: 'setup', error: thrown.message };
   if (reason === 'time_limit')
     return { kind: 'limit', error: `The step went above the time limit of ${step.maxSeconds} s.` };
   if (reason === 'cost_limit')
@@ -195,6 +247,16 @@ export function makeFinish(
   };
 }
 
+function infraFailure(thrown: unknown): ApplicationFailure {
+  if (thrown instanceof ApplicationFailure && thrown.nonRetryable) return thrown;
+  return ApplicationFailure.create({
+    message: errorMessage(thrown),
+    type: INFRA_FAILURE,
+    nonRetryable: true,
+    cause: thrown instanceof Error ? thrown : undefined,
+  });
+}
+
 export async function classifyAbort(
   step: PipelineStep,
   control: RunControl,
@@ -224,7 +286,7 @@ export async function classifyAbort(
       throw ApplicationFailure.nonRetryable(d.error, SETUP_LIMIT_FAILURE);
     case 'infra':
       await finish('failed', 'failed', { error: d.error });
-      throw thrown;
+      throw infraFailure(thrown);
     case 'continue':
       return { result: d.result };
   }

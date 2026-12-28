@@ -201,6 +201,7 @@ export function resolvePipeline(p: Pipeline): ResolvedPipeline {
 export const PROTECTED_DIRS = ['.ai-factory/', '.github/workflows/'] as const;
 
 export const MAX_SETUP_MINUTES = 60;
+export const MAX_IMAGE_BUILD_MINUTES = 120;
 
 export const BASELINE_STEP = 'baseline';
 

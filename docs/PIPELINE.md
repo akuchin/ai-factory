@@ -82,7 +82,7 @@ repositories:
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `version` | `1` | — | The version of the file format. Necessary. |
-| `specApproval` | `manual`, `auto`, `questions` | `manual` | `manual`: a person approves each spec in the dashboard. `auto`: the factory continues with no review. `questions`: the factory approves a spec with no open questions. See [Open questions](#open-questions). |
+| `specApproval` | `manual`, `auto`, `questions` | `questions` | `manual`: a person approves each spec in the dashboard. `auto`: the factory continues with no review. `questions`: the factory approves a spec with no open questions. See [Open questions](#open-questions). |
 | `questionTimeoutMinutes` | An integer from 0 to 10080 | `180` | Only for `questions`. The time that the factory waits for the answers. After this time, it takes the recommended options. `0`: wait with no limit. |
 | `specPath` | A relative path | `docs/specs/{issue}-{slug}.md` | The path of the spec file in the repository. See [specPath](#specpath). |
 | `commitSpec` | `true`, `false` | `true` | `false`: the factory commits no spec file and no epic plan file, for each kind of task. The spec stays in the factory database and on the task page, and the agents get it as `in/spec.md`. The PR shows the spec version and the task page link. A task that started before this setting has `true`. |
@@ -177,7 +177,7 @@ After the PR, the task waits for the merge, the close, or a review with the stat
 
 When `baselineCheck` is `true`, the factory checks the base commit once for each task. The check starts together with the first spec run, after the spec run has its runner slot. With `epic.autoSplit`, it starts after the split run, and only when the task does not become an epic. The factory reads the result before the first code run. It runs the prepare script and the check script on the base commit (the default branch, the target branch, or the epic branch of a story) in the container, with no agent. The run has the step name `baseline` on the task page. `FACTORY_STEP` is `baseline` for the check script and `sync` for the prepare script.
 
-- The early check does not change the state of the task and does not stop the spec, the review, or the approval. If it still runs at the approval, the task waits for it in the step `baseline`. If the early check has an error, the factory runs the check again before the code run.
+- The early check does not change the state of the task and does not stop the spec, the review, or the approval. If it still runs at the approval, the task waits for it in the step `baseline`. If the early check still has an error after its attempts, the factory runs the check again before the code run.
 - If the base branch moved after the early check, the factory runs the check on the new commit before the code run.
 - **Cancel** and **Stop** also stop the early check. After a **Stop** at the step `baseline`, **Retry** runs the check.
 - The time limit of the step starts when the run has a runner slot.
@@ -335,7 +335,10 @@ The code step and the QA step can write `/work/out/evidence.md`: Markdown with t
 
 - The factory hides the secret values, as in the log, and cuts a long text.
 - The PR body has the section "Evidence": the evidence of the last successful code run, and the evidence of the successful QA run of the same round.
+- The final PR of an epic has one part of "Evidence" for each merged story that has evidence.
 - The task page shows the evidence of the selected run above its log.
+
+**Screenshots.** The same steps can write PNG, JPEG, or WebP images to `/work/out/screenshots/` and refer to them in the evidence, for example `![Employee card](screenshots/employee-card.png)`. The factory keeps only the referenced images, uploads them when it writes the PR, and puts their addresses in the PR text. The agent gets no GitHub access, and the task branch gets no images. An image that is not available gets the mark `[Screenshot not available: <name>: <reason>]`. A problem with a screenshot does not stop the task. The limits are in the key `screenshots` of `factory.yaml`.
 
 ### prepare
 

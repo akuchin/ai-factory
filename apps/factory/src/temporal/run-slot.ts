@@ -90,7 +90,7 @@ export async function withRunnerSlot<T>(
         requiredType: run.agent.requiredRunnerType,
         only,
         signal: control.signal,
-        heartbeat: () => ctx.heartbeat({ runId: run.base.runId, line: control.line() }),
+        heartbeat: () => ctx.heartbeat(control.heartbeatDetails()),
         onWaiting: show,
       },
       fn,
@@ -177,6 +177,7 @@ export interface Reconnect {
   run: RunRecord;
   runner: Runner;
   workspace: Workspace;
+  pausedMs: number;
 }
 
 export async function findReconnect(
@@ -188,7 +189,7 @@ export async function findReconnect(
   const { store, pool } = deps;
   const earlier = await store.runs.previousOutcomes(taskId, step.name);
   if (!earlier.some((s) => s === 'running' || s === 'detached')) return null;
-  const details = ctx.info.heartbeatDetails as { runId?: unknown } | undefined;
+  const details = ctx.info.heartbeatDetails as { runId?: unknown; pausedMs?: unknown } | undefined;
   const fromHeartbeat = typeof details?.runId === 'string' ? await store.runs.getRun(details.runId) : null;
   const usable = (r: RunRecord | null): r is RunRecord =>
     !!r &&
@@ -208,7 +209,8 @@ export async function findReconnect(
       return null;
     }
     if (!(await store.runs.claimDetached(run.id))) return null;
-    return { run, runner, workspace: found.workspace };
+    const pausedMs = details?.runId === run.id && typeof details.pausedMs === 'number' ? details.pausedMs : 0;
+    return { run, runner, workspace: found.workspace, pausedMs };
   } catch (err) {
     log('run', `Cannot connect again to the run ${run.id}: ${errorMessage(err)}`);
     return null;

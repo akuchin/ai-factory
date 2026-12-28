@@ -4,11 +4,12 @@ import type { EnvironmentCheckReport } from '@ai-factory/shared';
 import { api, type EnvironmentBranch } from '../../api';
 import { useAsyncAction } from '../../composables/useAsyncAction';
 import { environmentButton } from '../../repositories';
+import { useChoice } from '../../composables/useChoice';
 
 const props = defineProps<{ repo: string; report: EnvironmentCheckReport | null; admin: boolean }>();
 
 const { busy, error, run } = useAsyncAction();
-const branch = ref<EnvironmentBranch>('default');
+const branch = useChoice<EnvironmentBranch>(['default', 'bootstrap'], 'default');
 const hasBootstrapPr = ref(false);
 const button = computed(() => environmentButton(props.report, props.admin));
 

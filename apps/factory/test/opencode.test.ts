@@ -23,7 +23,13 @@ const finish = (cost: number, reason = 'stop') =>
 
 class Probe extends OpenCodeAgent {
   constructor(env: NodeJS.ProcessEnv) {
-    super({ ...DEFAULTS.opencode, credentialEnv: ['KEY_A', 'KEY_B', 'KEY_C'] }, {} as never, () => 1, env);
+    super(
+      { ...DEFAULTS.opencode, credentialEnv: ['KEY_A', 'KEY_B', 'KEY_C'] },
+      {} as never,
+      () => 1,
+      () => true,
+      env,
+    );
   }
   cmd(model: string | null) {
     return this.command({} as AgentInput, model);

@@ -9,7 +9,7 @@ export interface EnvironmentCheckWorkflowInput {
 }
 
 const { runEnvironmentCheck } = proxyActivities<Activities>({
-  startToCloseTimeout: '3 hours',
+  startToCloseTimeout: '5 hours',
   heartbeatTimeout: HEARTBEAT_TIMEOUT,
   retry: { maximumAttempts: 1 },
 });

@@ -168,6 +168,7 @@ Copy `compose.yaml` and `compose.override.yaml` again when they change. Before a
 4. It tags the new image as `latest` and runs `docker compose up -d --no-deps --wait factory`. Then 3 probes, with 20 seconds between them, check that the container is healthy, did not restart, and that `/api/health` answers.
 5. If the start or a probe fails, it tags the old image as `latest` again and starts it.
 
+- After each deploy, also a failed one, it removes the old factory images. It keeps the running image, the image of the version before it, and each image with a tag or a container.
 - The local tag `latest` is always the deployed image. Thus a manual `docker compose up -d` does not start a failed image.
 - A failed digest goes to a list in `~/ai-factory/.autodeploy/state.json`. The script does not try it again. The next image, or `deploy --force`, removes the block.
 - A deploy changes only the services `factory` and `docs`. A change of `compose.yaml` stays manual.

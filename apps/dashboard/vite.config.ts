@@ -12,7 +12,12 @@ export default defineConfig({
       // The scan reads .ts files too: src/agent.ts has icon names.
       icon: { clientBundle: { scan: { globInclude: ['**/*.{vue,ts}'] } } },
       // Only the Nuxt UI components are global. The components of src/ stay explicit imports.
-      components: { dirs: [] },
+      components: {
+        dirs: [],
+        importPathTransform: (path) =>
+          path.replace(/^.*\/node_modules\/@nuxt\/ui\/dist\/runtime\//, '@nuxt/ui/runtime/'),
+      },
+      autoImport: false,
       // Tailwind generates the classes only for the Nuxt UI components that the dashboard uses.
       experimental: { componentDetection: true },
       ui: {

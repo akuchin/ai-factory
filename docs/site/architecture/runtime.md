@@ -15,6 +15,7 @@
 - Only the factory talks to GitHub and Jira. The agent container gets no GitHub token of a repository. The only exception is the Copilot token for Copilot CLI: a fine-grained personal access token with only the account permission "Copilot Requests".
 - The code goes into the container and out of it as a git bundle, through `docker cp`. The factory shares no folders with a container. So a local runner and a remote runner work the same.
 - Each run gets its own container. The agent is Claude Code, Copilot CLI, or OpenCode.
+- An environment can give the text of a Dockerfile in place of an image. The runner then builds the image on its host before the run.
 - The agent calls the API of its model provider: Anthropic for Claude Code, GitHub Copilot for Copilot CLI. OpenCode calls the provider of its model, for example Anthropic, OpenAI, Google, or OpenRouter.
 
 ## Runners

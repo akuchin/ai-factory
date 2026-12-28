@@ -2,13 +2,14 @@
 import { ref } from 'vue';
 import { api } from '../../api';
 import { useAsyncAction } from '../../composables/useAsyncAction';
+import { useChoice } from '../../composables/useChoice';
 
 const props = defineProps<{ all: string[]; selected?: string[] }>();
 const emit = defineEmits<{ close: [] }>();
 
 const { busy, error, run } = useAsyncAction();
 const chosen = ref<string[]>(props.selected ?? [...props.all]);
-const mode = ref<'written' | 'resolved'>('written');
+const mode = useChoice(['written', 'resolved'], 'written');
 const modes = [
   { label: 'As written', value: 'written' },
   { label: 'Resolved', value: 'resolved' },

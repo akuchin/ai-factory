@@ -6,6 +6,7 @@ import { errorMessage, log } from '../util';
 import type { PrTarget } from '../domain/pr';
 import { prTitle, type Task } from '../domain/task';
 import { baseOf, type Deps, forTask, leadRepoOf, repoOf, requireTask } from './deps';
+import { failedShotsNote, screenshotUploader } from './screenshots';
 import { commitsSpec, leadIsMain, leadSettings, taskUrl } from '../task-repo';
 import { UNKNOWN_AUTHOR } from './pr-review';
 import { publishStatus } from '../tracker/publish-status';
@@ -76,7 +77,7 @@ async function pushAndUpsert(
   taskId: number,
   t: PushTarget,
   branch: string,
-  o: { title: string; draft: boolean; body: (commits: { sha: string; subject: string }[]) => string },
+  o: { title: string; draft: boolean; body: (commits: { sha: string; subject: string }[]) => string | Promise<string> },
 ): Promise<{ number: number; url: string; created: boolean }> {
   const sha = await mirror.push(t.settings, branch, t.lease);
   await store.prs.setPushedSha(taskId, t.key, sha);
@@ -85,7 +86,7 @@ async function pushAndUpsert(
     base: t.defaultBranch,
     title: o.title,
     draft: o.draft,
-    body: o.body(t.commits),
+    body: await o.body(t.commits),
   });
 }
 
@@ -294,17 +295,31 @@ async function openChanged(
   targets: Prepared[],
   runs: TaskRun[],
   o: { draft: boolean; findings: Finding[] },
-): Promise<{ lead: OpenedPr | null; all: OpenedPr[] }> {
+): Promise<{ lead: OpenedPr | null; all: OpenedPr[]; failedShots: number }> {
   const changed = targets.filter((t) => t.commits.length);
   const main = changed.find((t) => t.key === null) ?? null;
   const leadTarget = main ?? changed[0];
-  if (!leadTarget) return { lead: null, all: [] };
+  if (!leadTarget) return { lead: null, all: [], failedShots: 0 };
   const facts = await bodyFacts(deps, task, runs, o.draft);
-  const open = async (t: Prepared, extra: Partial<Parameters<typeof prBody>[0]>): Promise<OpenedPr> => {
+  const uploader = screenshotUploader(deps, leadTarget.settings, task.branchPrefix);
+  const published = async () => {
+    const parts: { title: string; text: string }[] = [];
+    for (const e of prEvidence(runs)) {
+      const { text } = await uploader.publish({ taskId: task.id, runId: e.runId }, e.text);
+      parts.push({ title: e.title, text });
+    }
+    return parts;
+  };
+  const open = async (
+    t: Prepared,
+    extra: Partial<Parameters<typeof prBody>[0]>,
+    evidence?: () => Promise<{ title: string; text: string }[]>,
+  ): Promise<OpenedPr> => {
     const pr = await pushAndUpsert(deps, task.id, t, branch, {
       title: prTitle(task),
       draft: o.draft,
-      body: (commits) => prBody({ ...facts, findings: [], commits, ...extra }),
+      body: async (commits) =>
+        prBody({ ...facts, findings: [], commits, ...extra, ...(evidence ? { evidence: await evidence() } : {}) }),
     });
     if (t.key !== null) await deps.store.prs.setTaskRepoPr(task.id, t.key, pr.number, pr.url);
     return { repo: t.key ?? task.repo, ...pr };
@@ -314,13 +329,16 @@ async function openChanged(
   for (const t of changed) {
     if (t !== leadTarget) others.push(await open(t, { partOf, mainCloses: main !== null }));
   }
-  const lead = await open(leadTarget, {
-    ...(main ? {} : { partOf, closes: partOf }),
-    findings: o.findings,
-    evidence: prEvidence(runs),
-    related: others.map(({ repo, number, url }) => ({ repo, number, url })),
-  });
-  return { lead, all: main ? [lead, ...others] : [...others, lead] };
+  const lead = await open(
+    leadTarget,
+    {
+      ...(main ? {} : { partOf, closes: partOf }),
+      findings: o.findings,
+      related: others.map(({ repo, number, url }) => ({ repo, number, url })),
+    },
+    published,
+  );
+  return { lead, all: main ? [lead, ...others] : [...others, lead], failedShots: uploader.failed };
 }
 
 export async function openPullRequest(
@@ -372,7 +390,7 @@ export async function openPullRequest(
   }
 
   const runs = await store.runs.listRuns(task.id);
-  const { lead, all } = await openChanged(deps, task, branch, targets, runs, input);
+  const { lead, all, failedShots } = await openChanged(deps, task, branch, targets, runs, input);
   if (!lead) {
     const note = 'No PR: the task branches have no new commits.';
     log('pr', `task ${task.id}: ${note}`);
@@ -391,7 +409,7 @@ export async function openPullRequest(
   }
   const prs = all.map((x) => `${x.repo}#${x.number}`).join(', ');
   const open = input.draft ? blocking : 0;
-  const note = `${input.draft ? 'Draft PR' : 'PR'} ${prs}. Open findings: ${open}. Review notes: ${notes}.`;
+  const note = `${input.draft ? 'Draft PR' : 'PR'} ${prs}. Open findings: ${open}. Review notes: ${notes}.${failedShotsNote(failedShots)}`;
   log('pr', `task ${task.id}: ${note}`);
   return { note };
 }
