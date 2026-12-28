@@ -11,10 +11,12 @@ import {
   resolvePipeline,
 } from '@ai-factory/shared';
 import { NONE_USER } from '../../access/access';
+import { contentTypeOf, readScreenshot } from '../../files/screenshot-files';
 import { toTaskDto } from '../dto';
+import { withShownEvidence } from '../shown-evidence';
 import { epicDetail, storyDetail } from '../epic';
 import { badBody, ResolveProblemBody } from '../bodies';
-import { FinishedTasksQuery } from '../queries';
+import { FinishedTasksQuery, ScreenshotParams } from '../queries';
 import { repoLanguages } from '../../config';
 import { taskAttention } from '../../domain/attention';
 import { iso } from '../../util';
@@ -56,6 +58,22 @@ function registerReads(
     ]);
     return { tasks: tasks.map(toTaskDto), done, cancelled, total };
   });
+
+  app.get(
+    '/api/tasks/:id/screenshots/:file',
+    withTask('view', async (task, req, reply) => {
+      const params = ScreenshotParams.safeParse(req.params);
+      if (!params.success) return badBody(reply, params.error);
+      const { file } = params.data;
+      const bytes = await readScreenshot(holder.current().dataDir, task.id, file);
+      if (!bytes) return reply.code(404).send({ error: 'Screenshot not found.' });
+      return reply
+        .header('content-type', contentTypeOf(file))
+        .header('x-content-type-options', 'nosniff')
+        .header('cache-control', 'private')
+        .send(Buffer.from(bytes));
+    }),
+  );
 
   app.get(
     '/api/tasks/:id',
@@ -103,7 +121,7 @@ function registerReads(
       const base = {
         ...toTaskDto(task),
         withRepos,
-        runs,
+        runs: await withShownEvidence(holder.current().dataDir, task.id, runs),
         checkpointVersion,
         spec,
         specVersions,

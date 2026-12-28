@@ -43,7 +43,7 @@ flowchart LR
         tui["Temporal UI"]
         mcpsrv["mcp<br/>MCP server, 127.0.0.1:8090"]
         pg[("PostgreSQL")]
-        data[("factory-data volume<br/>mirrors, run logs")]
+        data[("factory-data volume<br/>mirrors, run logs, screenshots")]
     end
 
     subgraph runner["Runner host: local or ssh://"]
@@ -457,7 +457,7 @@ The stories:
 
 The final PR:
 
-- When all stories are merged or skipped, the factory syncs the epic branch with the default branch, then opens a PR from the epic branch to the default branch. Each `with` repository with new commits gets its own final PR. With no new commit in any repository, no final PR opens.
+- When all stories are merged or skipped, the factory syncs the epic branch with the default branch, then opens a PR from the epic branch to the default branch. Each `with` repository with new commits gets its own final PR. With no new commit in any repository, no final PR opens. The first of these PRs has the section "Evidence" with the evidence and the screenshots of the merged stories. The activity that writes a PR body uploads its screenshots to GitHub (`temporal/screenshots.ts`): as an attachment, or on the branch `<prefix>/assets` when GitHub refuses the attachment.
 - A "Request changes" review of the final PR starts a PR round of the epic. The factory syncs the epic branch and makes the story `fix-<round>` with the remarks as its text. After its merge, the factory updates the final PR, answers the reviews, and requests the review again.
 
 ### CI checks after a push
@@ -509,6 +509,7 @@ sequenceDiagram
     C-->>A: stream events to the run log
     R->>C: finish.sh: commit and make branch.bundle, code step only
     A->>R: copyOut /work/out
+    A->>A: check the screenshots of the evidence and keep them, code and QA steps
     A->>R: run the check of the project, code step only
     A->>R: remove workspace
     A->>P: release the slot
@@ -548,6 +549,7 @@ The files of a run:
 | `/work/out/problem.md` | The problem report when the code step returns "blocked". |
 | `/work/out/triage.json` | Triage step: the kind, the reason, and the reply of each remark. |
 | `/work/out/evidence.md` | Code and QA steps: the evidence of the checks. Optional. |
+| `/work/out/screenshots/` | Code and QA steps: the images that the evidence refers to. Optional. At the end of the run, the factory checks them and keeps them in `screenshots/<task>/<sha256>.<ext>` of the data volume. |
 | `/work/out/check.json` | The check script: optional findings. |
 | `/work/out/branch.bundle` | The new commits of the task branch. |
 | `/work/out/notes.md` | The new checkpoint. |
@@ -728,6 +730,11 @@ erDiagram
         text sub PK
     }
     tasks ||--o| task_notifications : has
+    screenshot_uploads {
+        text repo PK
+        text sha256 PK
+        text url
+    }
     tool_locks {
         int id PK
         text tool
@@ -735,7 +742,7 @@ erDiagram
     }
 ```
 
-`spec_translations`, `api_tokens`, and `tool_locks` have no foreign key. The translation cache and the tool locks are global, and a token belongs to a user (`provider_id`, `sub`), not to a task.
+`spec_translations`, `api_tokens`, `screenshot_uploads`, and `tool_locks` have no foreign key. The translation cache, the upload addresses, and the tool locks are global, and a token belongs to a user (`provider_id`, `sub`), not to a task.
 
 | Table | Content |
 |---|---|
@@ -753,6 +760,7 @@ erDiagram
 | `pr_rounds` | One row for each PR round: the route, the override of the reviewer, the triage run, the result of the sync before the triage, and `ci_failures`, the text of the failed CI checks that the agent gets (null: none). |
 | `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
 | `runners` | The runners and their last health check. |
+| `screenshot_uploads` | The GitHub address of each uploaded screenshot, for each repository and file hash. A retry or a later PR uses it again. |
 | `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |
 | `profiles` | The profile of a user (`provider_id`, `sub`): the name, the email address, and the copy of the roles from the last login. Each login updates the name and the roles. |
 | `profile_subscriptions` | The repositories that a user subscribed to. Deleted with the profile. |
@@ -762,7 +770,7 @@ erDiagram
 | `onboarding_runs` | The last onboarding run of each repository. See "Onboarding run". |
 | `task_notifications` | The last attention reason that the notifier handled for each task (`null`: none). Deleted with the task. |
 
-The `factory-data` volume contains the mirrors in `repos/` and the run logs in `runs/`.
+The `factory-data` volume contains the mirrors in `repos/`, the run logs in `runs/`, and the screenshots in `screenshots/`. The factory deletes the screenshots of a task `screenshots.keepDays` days after its end, or after the end of its epic.
 
 A run writes its log to a local file `runs/<task>/<run>.jsonl`. With `runLogs.store: azure-blob`, the factory uploads the file to the blob `<task>/<run>.jsonl` after `run.finished` and deletes the local file. When the upload fails, the file stays and the next start of the factory uploads it. The log route reads the local file, and else the blob.
 

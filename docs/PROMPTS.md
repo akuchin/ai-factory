@@ -105,6 +105,7 @@ To add a variable, add it to `PromptVars` and `toVars()`, then update this table
 | `round` | The fix round. 0 is the first code run. |
 | `isFixRound` | True if round is more than 0. |
 | `isQa` | True for the QA step. The review step and the QA step have the same contract file. |
+| `hasScreenshots` | Code step and QA step: screenshots are on (screenshots.maxCount is not 0). |
 | `hasCheck` | /work/in/check.sh is available: the check of the project. |
 | `hasComments` | Spec step: /work/in/comments.json is available: the open review comments. |
 | `hasPrReview` | /work/in/pr-review.json is available: the "Request changes" review of the PR. |

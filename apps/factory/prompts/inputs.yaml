@@ -7,6 +7,15 @@ files:
     the issue. Unpack an archive outside /work/repo. Look at a video as frames, if ffmpeg is available. Do not
     commit an attachment, unless the task asks for it. If a tool for a file is missing (for example, ffmpeg),
     do not guess the content, and tell in your report which file you did not read.
+    Mockups: if the task changes a user interface, open each image that is related to your work before you
+    start, also when the spec describes it. Tell in your report which images you opened and which you did not
+    open. The comparison with a mockup is not pixel-exact. A defect is: a missing or extra element, a wrong
+    order or group, a missing state, a wrong meaning of a color, or a broken layout. Not a defect: a small
+    difference in spacing, size, font, or shade, when the change uses the components and styles of the project.
+    Names, dates, and numbers in a mockup are examples. The text of the issue or the spec has priority over a
+    mockup: report a conflict. An exact value is necessary only if the text gives it. The number of a file can
+    change between runs: if a path in the spec does not agree with its description, use the description and
+    issue.md.
   spec.md:
     default: the approved spec.
     spec: the last spec version.

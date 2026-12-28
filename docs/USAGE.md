@@ -60,6 +60,18 @@ The agent opens a file with its own tools. The base image has `unzip`, `xz`, and
 
 If an agent or its model cannot read a file, the task continues with the text only.
 
+## Screenshots
+
+For a change of a user interface, the agents open the mockups of the issue and compare the result with them. The comparison is not pixel-exact: a missing element, a wrong order, a missing state, or a broken layout is a defect. A small difference in spacing or font is not.
+
+If a browser is available in the run (for example, with the image `ai-factory-web`), the code and QA steps add screenshots to their evidence.
+
+- **PR**: the section "Evidence" shows the images. The final PR of an epic has one part for each merged story with evidence. If the text is too long for GitHub, a story part has only its screenshots and a link to the task page.
+- **Task page**: the evidence of a run shows the images. After `screenshots.keepDays`, the page shows a mark in their place. The images in the PR stay.
+- A mark `[Screenshot not available: <name>: <reason>]` tells that an image is not available. After `upload failed` or `time limit`, the next write of the PR text tries again.
+
+An image on GitHub cannot be removed by the factory. Use only test data on the screens.
+
 ## Review a spec
 
 - The spec has a tab for each version and two views: **Document** (the rendered spec with its diagrams) and **Changes** (the line changes from the previous version). Outside the review, the task page shows only the first lines of the spec and a button that shows the full spec.

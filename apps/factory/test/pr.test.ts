@@ -63,6 +63,7 @@ describe('findings and rounds in the PR', () => {
 
 describe('evidence in the PR', () => {
   const run = (role: string, round: number, evidence: string | null, state = 'succeeded') => ({
+    id: `${role}-${round}`,
     role,
     round,
     state,
@@ -79,8 +80,8 @@ describe('evidence in the PR', () => {
       run('review', 1, 'not used'),
     ]);
     expect(e).toEqual([
-      { title: 'Developer, round 1', text: '| 1 | new |' },
-      { title: 'QA, round 1', text: 'qa new' },
+      { runId: 'code-1', title: 'Developer, round 1', text: '| 1 | new |' },
+      { runId: 'qa-1', title: 'QA, round 1', text: 'qa new' },
     ]);
     expect(prEvidence([run('code', 0, null)])).toEqual([]);
   });

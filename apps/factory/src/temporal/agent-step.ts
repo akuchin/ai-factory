@@ -25,7 +25,8 @@ import { openRun } from './open-run';
 import { attachIssueFiles } from './issue-attachments';
 import { executeInWorkspace, findReconnect, type Reconnect, type RunAttempt, withRunnerSlot } from './run-slot';
 import { classifyAbort, makeFinish, type RunControl } from './run-control';
-import { keepsWork, persistResult, readEvidence, type SavedResult, taskTips } from './step-result';
+import { keepEvidence } from './screenshots';
+import { keepsWork, persistResult, type SavedResult, taskTips } from './step-result';
 
 async function runInSlot(
   deps: Deps,
@@ -269,7 +270,7 @@ export async function runAgentStep(deps: Deps, input: StepInput): Promise<StepRe
       ...(result.neededRepos ? { neededRepos: result.neededRepos } : {}),
       findings: saved.findings,
       usage: result.usage,
-      evidence: readEvidence(deps, result, step.role),
+      evidence: await keepEvidence(deps, { taskId, result, role: step.role, emit: control.emit }),
     });
     const { usesRepository } = agent;
     const stepped = stepResult(step, result, saved, attempt.checkResult, usesRepository);

@@ -66,6 +66,7 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
       },
       prompts,
       () => 30,
+      () => true,
       env,
     );
     dir = mkdtempSync(join(tmpdir(), 'factory-copilot-test-'));

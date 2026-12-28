@@ -16,10 +16,15 @@ interface Part {
   reason?: unknown;
   cost?: unknown;
   tokens?: Tokens;
-  state?: { status?: unknown; input?: unknown; output?: unknown; error?: unknown };
+  state?: { status?: unknown; input?: unknown; output?: unknown; error?: unknown; attachments?: unknown };
 }
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+const imagesOf = (attachments: unknown): string[] =>
+  (Array.isArray(attachments) ? (attachments as { mime?: unknown }[]) : [])
+    .filter((a) => String(a?.mime).startsWith('image/'))
+    .map(() => '[image]');
 
 export class OpenCodeStreamParser implements AgentStream {
   private lastText = '';
@@ -69,12 +74,13 @@ export class OpenCodeStreamParser implements AgentStream {
         events.push({ type: 'tool.call', callId, name, input: describeToolInput(state.input) });
         if (state.status === 'completed' || state.status === 'error') {
           const raw = state.status === 'completed' ? state.output : state.error;
+          const text = typeof raw === 'string' ? raw : JSON.stringify(raw ?? '');
           events.push({
             type: 'tool.result',
             callId,
             name,
             ok: state.status === 'completed',
-            output: clip(typeof raw === 'string' ? raw : JSON.stringify(raw ?? ''), MAX_TOOL_OUTPUT),
+            output: clip([text, ...imagesOf(state.attachments)].filter(Boolean).join('\n'), MAX_TOOL_OUTPUT),
           });
         }
         break;

@@ -14,7 +14,8 @@ import {
   TASK_STATE_INFO,
 } from '@ai-factory/shared';
 import { agentFor } from '../config';
-import { closesLine, type PrIssue } from '../github/pr';
+import { type EpicPrStory, epicPrBody, GITHUB_BODY_MAX, type StoryEvidence, storyEvidence } from './epic-body';
+import { failedShotsNote, screenshotUploader } from './screenshots';
 import { branchOf, epicBranchFor } from '../domain/branches';
 import { prTitle, type Task } from '../domain/task';
 import { SIMULATED_SHA } from '../domain/simulation';
@@ -368,38 +369,6 @@ export async function cleanupEpic(allDeps: Deps, input: { taskId: number }): Pro
   }
 }
 
-interface EpicPrStory {
-  key: string;
-  title: string;
-  prUrl: string | null;
-  commitUrl: string | null;
-  taskUrl: string;
-  skipped: boolean;
-}
-
-export function epicPrBody(p: {
-  issue: PrIssue;
-  taskUrl: string;
-  planSummary: string | null;
-  stories: EpicPrStory[];
-}): string {
-  const where = (s: EpicPrStory) => {
-    if (s.skipped) return 'skipped';
-    if (s.prUrl) return s.prUrl;
-    return s.commitUrl ? `[commit](${s.commitUrl})` : 'not merged';
-  };
-  const rows = p.stories.map(
-    (s) => `| [\`${s.key}\`](${s.taskUrl}) | ${s.title.replace(/[\\|]/g, '\\$&')} | ${where(s)} |`,
-  );
-  return [
-    closesLine(p.issue),
-    `Epic page: ${p.taskUrl}`,
-    ...(p.planSummary ? [`## Plan\n\n${p.planSummary}`] : []),
-    `## Stories\n\nEach story had its own spec, review, and QA. Review this PR story by story: each story is one commit.\n\n| Story | Title | Change |\n| --- | --- | --- |\n${rows.join('\n')}`,
-    '---\nOpened by AI Factory.',
-  ].join('\n\n');
-}
-
 export async function openEpicPr(
   allDeps: Deps,
   input: { taskId: number; prRound: number },
@@ -408,7 +377,8 @@ export async function openEpicPr(
   const deps = forTask(allDeps, task);
   const { config, store, mirror, codeHost } = deps;
   const branch = epicBranchFor(task);
-  const stories: EpicPrStory[] = (await store.stories.listStories(task.id)).map((s) => ({
+  const storyTasks = await store.stories.listStories(task.id);
+  const stories: EpicPrStory[] = storyTasks.map((s) => ({
     key: s.storyKey,
     title: s.title,
     prUrl: s.prUrl,
@@ -430,12 +400,13 @@ export async function openEpicPr(
   }
   const { approvedSpec } = await store.tasks.getTaskExtra(task.id);
   const plan = approvedSpec ? await store.spec.getSpecVersion(task.id, approvedSpec.version) : null;
-  const body = epicPrBody({
+  const facts = {
     issue: task,
     taskUrl: taskUrl(config, task.id),
     planSummary: plan ? summarySection(plan.content) : null,
     stories,
-  });
+  };
+  let failedShots = 0;
   const opened: string[] = [];
   let main: { number: number; url: string; created: boolean } | null = null;
   for (const t of targets(deps, task)) {
@@ -445,15 +416,20 @@ export async function openEpicPr(
     await mirror.setBranch(t.settings.repo, branch, head);
     const commits = await mirror.log(t.settings.repo, originRef(targetBranch), branch);
     if (!commits.length) continue;
+    const prefix =
+      t.key === null ? '' : `Part of ${issueLabel(task)}. The PR of the main repository closes the issue.\n\n`;
+    let evidence: StoryEvidence[] = [];
+    if (!opened.length) {
+      const uploader = screenshotUploader(deps, t.settings, task.branchPrefix);
+      evidence = await storyEvidence(deps, storyTasks, uploader);
+      failedShots = uploader.failed;
+    }
     const pr = await codeHost.upsertPullRequest(t.settings, {
       head: branch,
       base: targetBranch,
       title: prTitle({ ...task, title: `Epic: ${task.title}` }),
       draft: false,
-      body:
-        t.key === null
-          ? body
-          : `Part of ${issueLabel(task)}. The PR of the main repository closes the issue.\n\n${body}`,
+      body: prefix + epicPrBody({ ...facts, evidence, maxLength: GITHUB_BODY_MAX - prefix.length }),
     });
     if (t.key === null) main = pr;
     else await store.prs.setTaskRepoPr(task.id, t.key, pr.number, pr.url);
@@ -487,7 +463,7 @@ export async function openEpicPr(
         : [],
     });
   }
-  return { note: `Final PR ${opened.join(', ')}.` };
+  return { note: `Final PR ${opened.join(', ')}.${failedShotsNote(failedShots)}` };
 }
 
 async function addFollowUpStory({ store }: Deps, task: Task, story: EpicStory): Promise<EpicStoryRef> {

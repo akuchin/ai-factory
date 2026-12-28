@@ -13,6 +13,7 @@ export const FinishedTasksQuery = z.object({
 });
 
 export const IdParams = z.object({ id: Id });
+export const ScreenshotParams = z.object({ file: z.string() });
 export const CommentParams = z.object({ commentId: Id.optional() });
 export const RunsParams = z.object({ runId: Id.optional() });
 export const RunsQuery = z.object({ after: Id.optional() });

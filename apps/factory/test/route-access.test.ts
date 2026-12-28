@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OAuth2Server } from 'oauth2-mock-server';
@@ -114,6 +114,7 @@ describe('route access', () => {
     app = await buildHttpApp({
       holder: new ConfigHolder({
         dashboardDir: '/no/such/dir',
+        dataDir: dir,
         publicUrl: PUBLIC,
         reports: { defaultFrom: '-30 days' },
         temporal: { uiUrl: 'http://t', namespace: 'default' },
@@ -278,6 +279,28 @@ describe('route access', () => {
     ['POST', '/epic/action', { action: 'retry_sync' }],
     ['POST', '/problem/resolve', { action: 'continue', instruction: 'x' }],
   ];
+
+  it('serves a screenshot only to a user who can view the task', async () => {
+    const file = `${'a'.repeat(64)}.png`;
+    for (const id of [1, 2]) {
+      mkdirSync(join(dir, 'screenshots', String(id)), { recursive: true });
+      writeFileSync(join(dir, 'screenshots', String(id), file), 'bytes');
+    }
+    const ok = await as('viewer', 'GET', `/api/tasks/1/screenshots/${file}`);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.headers).toMatchObject({
+      'content-type': 'image/png',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'private',
+    });
+    for (const url of [
+      `/api/tasks/2/screenshots/${file}`,
+      `/api/tasks/1/screenshots/${'b'.repeat(64)}.png`,
+      '/api/tasks/1/screenshots/..%2F2%2Fsecret.png',
+    ]) {
+      expect((await as('viewer', 'GET', url)).statusCode, url).toBe(404);
+    }
+  });
 
   it('T3: gives 404 for a hidden task, the same as for a missing task', async () => {
     for (const [method, path, body] of [...viewerRoutes, ...approverRoutes]) {

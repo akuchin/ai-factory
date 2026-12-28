@@ -1,5 +1,5 @@
 import { type EventBody, type Usage, ZERO_USAGE } from '@ai-factory/shared';
-import { clip, describeToolInput, MAX_TOOL_OUTPUT, roundUsd } from './text';
+import { clip, describeToolInput, MAX_TOOL_OUTPUT, roundUsd, isImageBlock, toolResultText } from './text';
 import type { AgentStream, AgentStreamResult } from './types';
 
 export const USD_PER_AI_CREDIT = 0.01;
@@ -60,15 +60,16 @@ export class CopilotStreamParser implements AgentStream {
       case 'tool.execution_complete': {
         const callId = typeof data.toolCallId === 'string' ? data.toolCallId : '';
         if (!callId) break;
-        const result = (data.result ?? {}) as { content?: unknown };
-        const content =
-          typeof result.content === 'string' ? result.content : JSON.stringify(data.error ?? result.content ?? '');
+        const result = (data.result ?? {}) as { content?: unknown; contents?: unknown };
+        const own = typeof result.content === 'string' || Array.isArray(result.content);
+        const content = toolResultText(own ? result.content : (data.error ?? result.content));
+        const images = Array.isArray(result.contents) ? result.contents.filter(isImageBlock).map(() => '[image]') : [];
         events.push({
           type: 'tool.result',
           callId,
           name: this.toolNames.get(callId) ?? 'tool',
           ok: data.success === true,
-          output: clip(content, MAX_TOOL_OUTPUT),
+          output: clip([content, ...images].filter(Boolean).join('\n'), MAX_TOOL_OUTPUT),
         });
         break;
       }

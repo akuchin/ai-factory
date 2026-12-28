@@ -37,6 +37,13 @@ describe('the text of an agent on the page', () => {
     ]);
   });
 
+  it('shows a mark in place of a screenshot that does not load', async () => {
+    const { wrapper } = await show(MarkdownBlock, { text: '![Card](/api/x.png)', markBrokenImages: true });
+    wrapper.find('img').element.dispatchEvent(new Event('error'));
+    expect(wrapper.find('img').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Card: cannot be loaded');
+  });
+
   it('puts no raw HTML in a block of the page', async () => {
     serve({});
     await show(MarkdownBlock, { text: 'Hello <img src=x onerror=alert(1)>', mermaid: false });

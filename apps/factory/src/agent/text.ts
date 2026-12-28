@@ -8,6 +8,23 @@ export function clip(text: string, max = MAX_TEXT): string {
   return text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters)` : text;
 }
 
+export const isImageBlock = (block: unknown): boolean =>
+  !!block && typeof block === 'object' && (block as { type?: unknown }).type === 'image';
+
+export function toolResultText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((c) => {
+        if (isImageBlock(c)) return '[image]';
+        return c && typeof c === 'object' && 'text' in c ? String((c as { text: unknown }).text) : '';
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+  return content == null ? '' : JSON.stringify(content);
+}
+
 export function describeToolInput(input: unknown): string {
   if (!input || typeof input !== 'object') return clip(String(input ?? ''), MAX_TOOL_INPUT);
   const o = input as Record<string, unknown>;
