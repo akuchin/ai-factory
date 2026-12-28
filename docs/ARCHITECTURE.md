@@ -499,6 +499,11 @@ sequenceDiagram
         A->>S: save the new tool locks
     end
     A->>R: start workspace with image, env, volumes, tools
+    opt a dockerfile, and the image is missing or too old
+        Note over A,R: the setup limit and the step limit stand still
+        R->>R: docker build, one for all runs that wait
+        Note over A,R: the limits continue
+    end
     R->>R: installer: tools into the tool cache, copy into the run volume
     A->>R: copyIn /work/in: prompt, bundle, notes
     R->>C: setup.sh: checkout /work/repo
@@ -559,19 +564,30 @@ Error handling:
 - An agent failure is a result, not an error. The workflow shows `failed` and waits for **Retry**.
 - An infrastructure error of a run (for example, the runner or Docker does not answer) ends the run as `failed` with the error type `InfrastructureError`. Temporal does not retry it. The workflow starts the activity again after 10 s and then after 60 s. After the third error, the task goes to `failed`. Each call of a step has its own count, also each of the parallel steps, and **Retry** makes a new call. This applies to the agent steps, the sync of a task branch or an epic branch, and both baseline checks. After the third error, the early baseline check ends with no effect on the task, and the gate runs its own check. **Stop** and **Cancel** end a pause at once.
 - Temporal retries the activity after a shutdown of the worker or a lost heartbeat. These attempts have their own limit (10, and 3 for the early baseline check) and do not count as infrastructure errors.
-- A setup of a workspace that does not end in the limit of the runner ends the run as `failed` with the error type `SetupLimit`. Temporal does not retry it. The workflow starts the activity of an agent step, a sync of a task branch, a sync of an epic branch, or the baseline check of the gate one more time. The early baseline check does not start again, and a task with no early check does not start its baseline check again. A second limit puts the task in `failed`. A removal of containers after this limit or after a failed start has a limit of 60 s.
-- The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check.
+- A setup of a workspace that does not end in the limit of the runner, or a build of an image that is above its limit, ends the run as `failed` with the error type `SetupLimit`. Temporal does not retry it. The workflow starts the activity of an agent step, a sync of a task branch, a sync of an epic branch, or the baseline check of the gate one more time. The early baseline check does not start again, and a task with no early check does not start its baseline check again. A second limit puts the task in `failed`. A removal of containers after this limit or after a failed start has a limit of 60 s.
+- The activity sends a heartbeat every 2 seconds until it returns, also while it saves the result. **Stop** gets to the run with the next heartbeat. The time limit of the step covers only the agent and the check, not a build of an image.
 - The git activities (`openPullRequest`, `startEpic`, `mergeStoryBranch`, `openEpicPr`, `commitSpec`) and the sync activities send a heartbeat the same way (`withHeartbeat`). The workflow runs the git activities with a limit of 15 minutes, so a slow push ends in one attempt, and a lost worker shows after 15 seconds.
 
 ### Docker in a run
 
 With `docker: true` in the environment template, the Docker runner makes a network for the run and starts a `docker:dind` sidecar container in it, with the network alias `docker`. The workspace joins the network and gets `DOCKER_HOST=tcp://docker:2375` and `TESTCONTAINERS_HOST_OVERRIDE=docker`. The removal of the run deletes the workspace, the sidecar with its volume, and the network. The cleanup at the start also finds a network with no container.
 
+### Image of an environment
+
+A template with `dockerfile` has no image name in `factory.yaml`. `workspace-spec.ts` makes the name `ai-factory-env-<template>:<hash of the text>` and puts the text and the limits of `imageBuild` in the workspace spec. Before the installer, the Docker runner (`runner/docker-image-build.ts`) inspects this name on its host:
+
+- A missing image is built. The Dockerfile goes to `docker build` through stdin, with no context, and with only the variables of the Docker client.
+- An image older than `maxAgeDays` (label `ai-factory.built-at`) is built again with no cache. If this fails, the run uses the old image, and the factory does not try again for 24 hours.
+- Runs that need the same name on the same host share one inspection and one build. The build stops only when no run waits for it.
+- After a build, the runner removes the older images of the template that no container and no starting run uses.
+
+The containers of a built image start with `--pull=never`. During a build, the setup timer and the step timer of the run stand still. The heartbeat keeps the paused time, so a reconnect does not count it. The limits of the Temporal activities keep space for the largest build limit.
+
 ### Tools of a run
 
 The workspace spec has the agent CLI and the tools of the environment (`workspace-spec.ts`). Only an agent with no `tools` (the simulated agent) in an environment with no `tools` has no installer. Before the workspace starts, the agent step activity reads the current lock of each pair (tool, version text) from the table `tool_locks`. For a pair with no lock, it runs `mise lock` for `linux-x64` and `linux-arm64` in a short container of `toolcache.image` on the runner of the run (`Runner.lockTools`), and inserts the result (the first writer wins; a lock never changes here). It makes the text of a `mise.lock` for exactly the tools of the run. Then the Docker runner:
 
-1. Reads `PATH` of the image of the workspace in a short container of this image.
+1. Reads `PATH` of the image of the workspace in a short container of this image. The pull policy of the runner applies, and a built image is never pulled.
 2. Makes the volume `<container>-tools` with the labels of the run.
 3. Runs the installer container `<container>-tools` of `toolcache.image` as root, with the tool cache volume on `/opt/mise` and the run volume on `/out`. The container gets `mise.toml` and the lock text in variables, writes them in the project folder `/tmp/factory-tools`, and sets `MISE_LOCKED=1`. With a `flock` on the cache, it runs `mise install`, copies the folder of each tool (and the links of mise to it) to the same path in `/out`, and prints the bin paths and the variables of the tools as JSON.
 4. Starts the workspace with the run volume on `/opt/mise`, so each path stays the same, and with `PATH` (the tool paths before the image path) and the tool variables.
@@ -639,7 +655,7 @@ The phases of a running report are `agent`, `commit`, `smoke`, and `pr`. The rou
 The environment check tests the environment of a repository with no agent and no task. An admin starts it on the "Repositories" page: `POST /api/repositories/:owner/:name/environment-check` with `{ "branch": "default" | "bootstrap" }`. `GET` on the same path gives the last report.
 
 - The route writes the report with the state `running` in `environment_checks` (one row for each repository) and starts the workflow `environmentCheckWorkflow` with the ID `environment-check/<owner>/<name>`. A second start while a run is running gives `409`. The workflow has no relation to the task workflow.
-- The activity `runEnvironmentCheck` (`temporal/environment-check.ts`) reads `.ai-factory/pipeline.yaml` from the branch, takes a runner slot with the labels of the repository, starts the workspace of the environment template, checks out the commit with `setup.sh`, runs the prepare script, and runs the check script (`runCheckDetailed()` of `temporal/check.ts`). It writes no run log file and no `runs` row. It keeps the output in memory for the report: a step has a status, an exit code, a time, a detail, and the last 50 lines when it failed.
+- The activity `runEnvironmentCheck` (`temporal/environment-check.ts`) reads `.ai-factory/pipeline.yaml` from the branch, takes a runner slot with the labels of the repository, starts the workspace of the environment template (with the build of its image, if necessary), checks out the commit with `setup.sh`, runs the prepare script, and runs the check script (`runCheckDetailed()` of `temporal/check.ts`). It writes no run log file and no `runs` row. It keeps the output in memory for the report: a step has a status, an exit code, a time, a detail, and the last 50 lines when it failed.
 - Each text of the report goes through the redactor before the database write. When the activity fails or the factory stops it, `failEnvironmentCheck` writes the state `error`.
 - A run on the default branch gives the prepare script the project secrets of the `code` step. A run on the bootstrap branch (`ai-factory/bootstrap`) gives no secrets.
 - A run on the default branch that reached the check writes one row in `baseline_checks` for the repository and the checked-out SHA: passed or failed, the findings, the log tail, and the times. A later run on the same SHA replaces the row.
@@ -796,7 +812,7 @@ The reconnect of a step:
 - The attempt reads the output file from line 1 into a new parser, so the usage, the model, and the result come back. The run log does not write the lines that it already has, but the cost counts them.
 - The Docker runner follows the output file with `tail -F`. After the agent process ends, it reads the file once more from the next line, so no last line is lost.
 - A run that connects again has no setup limit.
-- The time limit of the step counts from the start of the run. If the run is already above the limit, the reconnect stops it as `failed`.
+- The time limit of the step counts from the start of the run, without the time of a build of an image. If the run is already above the limit, the reconnect stops it as `failed`.
 - If the container or the agent process is missing, the attempt removes the container, sets the old run to `interrupted`, and starts a new run from the last checkpoint.
 - A restart during the check, or between the end of the agent and the save, runs the check again in the same workspace.
 - A worker shutdown ends only the docker client of the check. The check continues in the container until the new attempt stops it.

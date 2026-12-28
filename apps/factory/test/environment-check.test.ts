@@ -164,6 +164,20 @@ describe('environment check', () => {
     expect(t.baselines).toHaveLength(0);
   });
 
+  it('fails the workspace step with the output of a failed build, and lists no command of it', async () => {
+    const t = await setup();
+    t.env.pool.runners[0]!.start = async (_spec, emit) => {
+      emit('runner', { type: 'log', level: 'info', text: '[image] sh: 1: foo: not found' });
+      throw new Error('The build of the image of the environment "rust" failed: sh: 1: foo: not found');
+    };
+    const report = await t.run();
+    expect(report.state).toBe('failed');
+    const workspace = report.steps.find((s) => s.id === 'workspace');
+    expect(workspace).toMatchObject({ status: 'fail' });
+    expect(workspace?.detail).toContain('environment "rust" failed');
+    expect(report.notFound).toEqual([]);
+  });
+
   it('redacts secret values in the report', async () => {
     const t = await setup({ files: withScripts('make deps\n', 'sim-env:check-fail\n'), secret: 'ParserTest' });
     const report = await t.run();

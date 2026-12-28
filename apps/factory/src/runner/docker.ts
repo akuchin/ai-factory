@@ -6,6 +6,7 @@ import { loadScript } from '../scripts';
 import { AbortError, errorMessage } from '../util';
 import { DockerCli, type PullPolicy, stdoutText } from './docker-cli';
 import { DIND_ALIAS, startDind } from './docker-dind';
+import { ImageBuilds } from './docker-image-build';
 import { findRunContainer, listLabeledRuns, removeRun, runLabel } from './docker-objects';
 import { followStream } from './docker-stream';
 import { type InstalledTools, installTools, lockTools } from './docker-tools';
@@ -41,21 +42,24 @@ export interface DockerRunnerOptions {
   pull: PullPolicy;
   commandSeconds: number;
   setupSeconds: number;
+  builds?: ImageBuilds;
 }
 
 export class DockerRunner implements Runner {
   readonly type = 'docker';
   private readonly cli: DockerCli;
   private readonly pull: PullPolicy;
+  private readonly builds: ImageBuilds;
   readonly setupSeconds: number;
 
   constructor(
     readonly name: string,
     readonly host: string,
     readonly slots: number,
-    { env = process.env, pull, commandSeconds, setupSeconds }: DockerRunnerOptions,
+    { env = process.env, pull, commandSeconds, setupSeconds, builds = new ImageBuilds() }: DockerRunnerOptions,
   ) {
     this.pull = pull;
+    this.builds = builds;
     this.setupSeconds = setupSeconds;
     this.cli = new DockerCli(name, host, env, commandSeconds);
   }
@@ -84,15 +88,50 @@ export class DockerRunner implements Runner {
     signal?: AbortSignal,
     onSetup?: SetupProgress,
   ): Promise<Workspace> {
+    if (!spec.build) return this.startContainer(spec, this.pull, emit, signal, onSetup);
+    const release = this.builds.reserve(this.host, spec.image);
+    try {
+      const request = {
+        cli: this.cli,
+        host: this.host,
+        runner: this.name,
+        pull: this.pull,
+        image: spec.image,
+        build: spec.build,
+      };
+      await this.builds.ensure(request, { emit, onSetup }, signal);
+      return await this.startContainer(spec, 'never', emit, signal, onSetup);
+    } finally {
+      release();
+    }
+  }
+
+  private async startContainer(
+    spec: WorkspaceSpec,
+    imagePull: PullPolicy,
+    emit: Emit,
+    signal?: AbortSignal,
+    onSetup?: SetupProgress,
+  ): Promise<Workspace> {
     const name = `factory-${spec.taskId}-${spec.runId.slice(0, 8)}`;
     const labels = [...runLabel(spec.runId), '--label', `ai-factory.task=${spec.taskId}`];
-    const args = ['run', `--pull=${this.pull}`, '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
+    const args = ['run', `--pull=${imagePull}`, '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
     for (const v of spec.volumes ?? []) args.push('--volume', `${v.name}:${v.path}`);
     for (const key of Object.keys(spec.env)) args.push('--env', key);
     for (const [key, value] of Object.entries(spec.vars ?? {})) args.push('--env', `${key}=${value}`);
     if (spec.tools) {
       onSetup?.('tools_install');
-      const tools = await installTools(this.cli, this.pull, name, labels, spec.image, spec.tools, emit, signal);
+      const tools = await installTools(
+        this.cli,
+        this.pull,
+        name,
+        labels,
+        spec.image,
+        spec.tools,
+        emit,
+        signal,
+        imagePull,
+      );
       args.push('--volume', `${tools.volume}:${TOOLS_DIR}`);
       for (const [key, value] of Object.entries(tools.env)) args.push('--env', `${key}=${value}`);
     }

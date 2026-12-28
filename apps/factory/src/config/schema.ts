@@ -1,4 +1,4 @@
-import { isTranslationLang, MAX_SETUP_MINUTES, MODEL_TIERS } from '@ai-factory/shared';
+import { isTranslationLang, MAX_IMAGE_BUILD_MINUTES, MAX_SETUP_MINUTES, MODEL_TIERS } from '@ai-factory/shared';
 import { z } from 'zod';
 import { isReservedTopDir, SecretName } from '../names';
 import { PipelineLayer, PipelineLimits } from '../pipeline/schema';
@@ -351,7 +351,11 @@ export const FileSchema = z.object({
       z.string().regex(/^[a-z0-9-]+$/),
       z
         .object({
-          image: z.string().min(1),
+          image: z.string().min(1).optional().describe('The image of the agent container. Or "dockerfile".'),
+          dockerfile: z
+            .string()
+            .optional()
+            .describe('The text of a Dockerfile. The factory builds the image on the runner host. Or "image".'),
           volumes: z.array(
             z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') }),
           ),
@@ -379,6 +383,13 @@ export const FileSchema = z.object({
     })
     .strict()
     .describe('The tool cache of the runners: the agent CLI and the tools of the environments.'),
+  imageBuild: z
+    .object({
+      maxMinutes: z.number().positive().max(MAX_IMAGE_BUILD_MINUTES).describe('The time limit of one build.'),
+      maxAgeDays: z.number().int().min(1).describe('The age at which the factory builds an image again.'),
+    })
+    .strict()
+    .describe('The builds of the images of the environments that have a "dockerfile".'),
   mcpServers: z
     .record(McpServerName, McpServer)
     .describe('The MCP servers by name. A repository grants them in "mcp".'),

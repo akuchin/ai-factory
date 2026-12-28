@@ -97,6 +97,7 @@ describe('lockedToolsSpec', () => {
 
   it('gives two locks and two texts for two versions of one tool', async () => {
     const config = {
+      imageBuild: { maxMinutes: 30, maxAgeDays: 30 },
       toolcache: { image: 'base', volume: 'v' },
       environments: {
         a: { image: 'i', volumes: [], files: [], env: {}, docker: false, tools: { java: 'zulu-21' } },

@@ -16,10 +16,12 @@ export function dockerRunner({
   host = 'local',
   slots = 1,
   env,
+  builds,
   ...limits
 }: Place & Partial<DockerRunnerOptions> = {}): DockerRunner {
   return new DockerRunner(name, host, slots, {
     env,
+    builds,
     pull: limits.pull ?? (pull as DockerRunnerOptions['pull']),
     commandSeconds: limits.commandSeconds ?? commandSeconds,
     setupSeconds: limits.setupSeconds ?? setupSeconds,

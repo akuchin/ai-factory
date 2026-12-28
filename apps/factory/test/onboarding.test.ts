@@ -1,5 +1,5 @@
 import { simulatedRunner } from './helpers/runners';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
 import type { EnvironmentCheckReport, OnboardingReport } from '@ai-factory/shared';
@@ -178,6 +178,23 @@ describe('onboarding run', () => {
       ['.ai-factory/check.sh', true],
     ]);
     expect(t.host.branches.get('main')).toBe(t.host.tip);
+  });
+
+  it('does not count the build of the image against the limit of the agent run', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    cleanups.push(() => vi.useRealTimers());
+    const t = await setup();
+    const runner = t.deps.pool.runners[0]!;
+    const start = runner.start.bind(runner);
+    runner.start = async (spec, emit, signal, onSetup) => {
+      onSetup?.('image_build');
+      await vi.advanceTimersByTimeAsync(700_000);
+      onSetup?.('container');
+      return start(spec, emit, signal);
+    };
+    const { report, failure } = await t.run();
+    expect(failure).toBeNull();
+    expect(report.state).toBe('passed');
   });
 
   it('opens a draft PR when the round limit ends the run', async () => {

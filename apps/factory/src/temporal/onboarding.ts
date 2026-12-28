@@ -168,7 +168,7 @@ export async function runOnboardingAgent(
         labels: repo.runsOn,
         requiredType: agent.requiredRunnerType,
         signal: control.signal,
-        heartbeat: () => ctx.heartbeat({ runId, line: control.line() }),
+        heartbeat: () => ctx.heartbeat(control.heartbeatDetails()),
         onWaiting: () => undefined,
       },
       async (runner) => {
@@ -180,7 +180,7 @@ export async function runOnboardingAgent(
           `${config.publicUrl}/settings/tools`,
           control.signal,
         );
-        const workspace = await runner.start(spec, emit, control.signal);
+        const workspace = await runner.start(spec, emit, control.signal, control.setupPhase);
         try {
           return await agent.run(agentInput, { runner, workspace, emit, signal: control.signal });
         } finally {

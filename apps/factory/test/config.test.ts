@@ -1,3 +1,4 @@
+import { MAX_IMAGE_BUILD_MINUTES } from '@ai-factory/shared';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -478,6 +479,41 @@ repositories:
     tokenEnv: TWO_TOKEN
 `),
     ).toThrow(error);
+  });
+
+  describe('the image of an environment', () => {
+    const file = (name: string, body: string) => `${base}  ${name}: ${body}\n${oneRepo}`;
+
+    it.each([
+      ['both image and dockerfile', 'rust', '{ image: a, dockerfile: FROM a }', /"rust" must have exactly one of/],
+      ['no image and no dockerfile', 'rust', '{}', /"rust" must have exactly one of/],
+      ['an empty dockerfile', 'rust', '{ dockerfile: "  " }', /empty "dockerfile"/],
+      ['a name that ends with "-"', 'rust-', '{ dockerfile: FROM a }', /must not start or end with "-"/],
+    ])('refuses %s', (_name, template, body, error) => {
+      expect(() => load(file(template, body))).toThrow(error);
+      expect(errorKeys(file(template, body))).toContain(`environments.${template}`);
+    });
+
+    it('accepts a template with only a dockerfile', () => {
+      expect(load(file('rust', '{ dockerfile: FROM a }')).environments.rust?.dockerfile).toBe('FROM a');
+    });
+
+    it('refuses a dockerfile in the environment map of a repository', () => {
+      expect(() =>
+        load(`${base}  rust: { dockerfile: FROM a }
+repositories:
+  - repo: org/two
+    tokenEnv: TWO_TOKEN
+    environment: { name: rust, dockerfile: FROM b }
+`),
+      ).toThrow(/dockerfile/);
+    });
+
+    it('refuses a build limit above the largest one', () => {
+      expect(() => load(`${base}${oneRepo}imageBuild: { maxMinutes: ${MAX_IMAGE_BUILD_MINUTES + 1} }\n`)).toThrow(
+        /imageBuild\.maxMinutes/,
+      );
+    });
   });
 
   it.each(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'])(
