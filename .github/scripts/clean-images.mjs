@@ -3,10 +3,13 @@
 //   clean-images.mjs <image>=<number of the newest sha-* builds to keep> ...
 // It only prints the plan. With DELETE=true, it also deletes.
 import { appendFileSync } from 'node:fs';
+import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const BUILD_TAG = /^sha-[0-9a-f]{40}$/;
 const GRACE_MS = 24 * 60 * 60 * 1000;
+// GitHub refuses more than about 80 changes in a minute.
+const DELETE_PAUSE_MS = 1000;
 
 export async function plan(versions, keepBuilds, childrenOf, now = Date.now()) {
   const builds = versions
@@ -90,7 +93,10 @@ async function main(args) {
     summary.push(`- ${head}`);
     for (const v of remove) {
       console.log(`  ${doDelete ? 'delete' : 'would delete'} ${v.createdAt} ${v.digest} ${v.tags.join(' ') || '(no tag)'}`);
-      if (doDelete) await request(`${base}/${v.id}`, { method: 'DELETE', headers });
+      if (doDelete) {
+        await request(`${base}/${v.id}`, { method: 'DELETE', headers });
+        await setTimeout(DELETE_PAUSE_MS);
+      }
     }
   }
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary.join('\n')}\n`);
