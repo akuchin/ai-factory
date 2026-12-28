@@ -146,7 +146,7 @@ repositories:
 
 ## Update
 
-The workflow `App images` pushes the tag `latest` after each green CI run on `master` (see "Releases" in `docs/DECISIONS.md`). `autodeploy.py` deploys it (see "Automatic deploy"). A manual deploy with no script:
+The workflow `App images` pushes the tag `latest` after a green CI run on `master` if the images change (see "Releases" in `docs/DECISIONS.md`). `autodeploy.py` deploys it (see "Automatic deploy"). A manual deploy with no script:
 
 ```sh
 cd ~/ai-factory
