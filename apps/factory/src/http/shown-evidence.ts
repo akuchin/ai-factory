@@ -11,7 +11,7 @@ export async function withShownEvidence(dataDir: string, taskId: number, runs: R
         const kept = await hasScreenshot(dataDir, taskId, file);
         results.set(file, kept ? { url: `/api/tasks/${taskId}/screenshots/${file}` } : { reason: 'no longer stored' });
       }
-      return results.size ? { ...run, evidence: withResults(run.evidence, results) } : run;
+      return results.size ? { ...run, evidence: withResults(run.evidence, results, undefined, 'as Markdown') } : run;
     }),
   );
 }

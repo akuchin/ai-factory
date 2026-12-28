@@ -41,8 +41,31 @@ export function localPath(source: string): string | null {
 
 export const inScreenshots = (path: string | null) => path?.startsWith(STORED_PREFIX) ?? false;
 
-export function screenshotName(a: Pick<FoundAttachment, 'alt' | 'source'>, redact = (t: string) => t): string {
-  return escapeName(redact(a.alt || posix.basename(localPath(a.source) ?? a.source)));
+export function screenshotName(
+  a: Pick<FoundAttachment, 'alt' | 'source'>,
+  redact = (t: string) => t,
+  escapeChar?: (char: string) => string,
+): string {
+  return escapeName(redact(a.alt || posix.basename(localPath(a.source) ?? a.source)), escapeChar);
+}
+
+const entity = (char: string) => `&#${char.charCodeAt(0)};`;
+
+const isTag = (markdown: string, a: FoundAttachment) => markdown[a.start] === '<';
+
+export function writtenImage(markdown: string, a: FoundAttachment, source: string, redact = (t: string) => t): string {
+  if (!isTag(markdown, a)) return `![${a.altText}](${source})`;
+  const attribute = (value: string) => value.replace(/[&<>"]/g, entity);
+  return `<img src="${attribute(source)}" alt="${attribute(redact(a.alt))}">`;
+}
+
+export function writtenMark(
+  markdown: string,
+  a: FoundAttachment,
+  reason: ScreenshotReason,
+  redact?: (text: string) => string,
+): string {
+  return screenshotMark(screenshotName(a, redact, isTag(markdown, a) ? entity : undefined), reason);
 }
 
 const contains = (outer: FoundAttachment, inner: FoundAttachment) =>
@@ -108,6 +131,7 @@ export function withResults(
   markdown: string,
   results: Map<string, StoredResult>,
   redact?: (text: string) => string,
+  tags: 'keep' | 'as Markdown' = 'keep',
 ): string {
   const resultOf = (a: FoundAttachment) => results.get(storedFile(a.source) ?? '');
   const replaced = replaceImages(
@@ -116,7 +140,8 @@ export function withResults(
     (a) => {
       const r = resultOf(a);
       if (!r) return null;
-      return 'url' in r ? `![${a.altText}](${r.url})` : screenshotMark(screenshotName(a, redact), r.reason);
+      if (!('url' in r)) return writtenMark(markdown, a, r.reason, redact);
+      return tags === 'keep' ? writtenImage(markdown, a, r.url, redact) : `![${a.altText}](${r.url})`;
     },
     (a) => {
       const r = resultOf(a);

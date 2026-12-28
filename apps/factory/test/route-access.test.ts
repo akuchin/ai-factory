@@ -314,6 +314,15 @@ describe('route access', () => {
     );
   });
 
+  it('shows an <img> tag of the evidence as a Markdown image, because the page shows no HTML', async () => {
+    const file = `${'c'.repeat(64)}.png`;
+    mkdirSync(join(dir, 'screenshots', '1'), { recursive: true });
+    writeFileSync(join(dir, 'screenshots', '1', file), 'bytes');
+    const evidence = `<p><img src="screenshots/${file}" alt="A"></p>`;
+    const [run] = await withShownEvidence(dir, 1, [{ ...runRow(), evidence }]);
+    expect(run?.evidence).toBe(`<p>![A](/api/tasks/1/screenshots/${file})</p>`);
+  });
+
   it('T3: gives 404 for a hidden task, the same as for a missing task', async () => {
     for (const [method, path, body] of [...viewerRoutes, ...approverRoutes]) {
       const gone = await as('viewer', method, `${missing}${path}`, body);

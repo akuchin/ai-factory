@@ -12,7 +12,6 @@ import {
   replaceImages,
   SCREENSHOT_MARK,
   type ScreenshotReason,
-  screenshotMark,
   screenshotName,
   storedFile,
   storedFiles,
@@ -20,6 +19,8 @@ import {
   storedSource,
   withoutLocalDefinitions,
   withResults,
+  writtenImage,
+  writtenMark,
 } from '../attachments/screenshot-refs';
 import { RunEventLog, runLogPath } from '../events/log';
 import { imageExtension } from '../files/image-type';
@@ -79,11 +80,11 @@ export async function keepEvidence(
     const r = await keep(path);
     if ('file' in r) {
       byPath.set(path, r.file);
-      written.set(a, `![${a.altText}](${storedSource(r.file)})`);
+      written.set(a, writtenImage(text, a, storedSource(r.file), redact));
     } else {
-      const name = screenshotName(a, redact);
-      written.set(a, screenshotMark(name, r.reason));
-      o.emit('factory', { type: 'log', level: 'warn', text: `Screenshot not available: ${name}: ${r.reason}` });
+      written.set(a, writtenMark(text, a, r.reason, redact));
+      const warning = `Screenshot not available: ${screenshotName(a, redact)}: ${r.reason}`;
+      o.emit('factory', { type: 'log', level: 'warn', text: warning });
     }
   }
   const replaced = replaceImages(

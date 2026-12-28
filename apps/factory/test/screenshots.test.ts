@@ -70,7 +70,6 @@ describe('the screenshots at the end of a run', () => {
     '![Card](./screenshots/a.png)',
     '![Card](/work/out/screenshots/a.png)',
     '![Card](screenshots%2Fa.png)',
-    '<img src="screenshots/a.png" alt="Card">',
     '[![Card](screenshots/a.png)](screenshots/a.png)',
     '![Card][r]\n\n[r]: screenshots/a.png',
   ])('keeps the image of %s', async (evidence) => {
@@ -78,6 +77,29 @@ describe('the screenshots at the end of a run', () => {
     expect(r.text?.trim()).toBe(`![Card](screenshots/${FILE_A})`);
     expect(r.saved).toEqual([FILE_A]);
     expect(r.warnings).toEqual([]);
+  });
+
+  it.each([
+    ['', ''],
+    ['<p>', '</p>'],
+    ['<table><tr><td>', '</td></tr></table>'],
+    ['<details><summary>Screens</summary>\n', '\n</details>'],
+    ['Text <span>', '</span>'],
+  ])('keeps an <img> tag as a tag between %j and %j', async (before, after) => {
+    const r = await keep(`${before}<img src="screenshots/a.png" alt="Card">${after}`, { 'screenshots/a.png': A });
+    expect(r.text).toBe(`${before}<img src="screenshots/${FILE_A}" alt="Card">${after}`);
+    expect(r.saved).toEqual([FILE_A]);
+  });
+
+  it('keeps the alternative text of an <img> tag inside its attribute', async () => {
+    const r = await keep(`<p><img src="screenshots/a.png" alt='a"><b>'></p>`, { 'screenshots/a.png': A });
+    expect(r.text).toBe(`<p><img src="screenshots/${FILE_A}" alt="a&#34;&#62;&#60;b&#62;"></p>`);
+  });
+
+  it('writes the name of a failed <img> tag with no live HTML', async () => {
+    const r = await keep('<p><img src="screenshots/missing.png" alt="<b>Card</b>"></p>', {});
+    expect(r.text).toContain('not found');
+    expect(r.text).not.toContain('<b>');
   });
 
   it.each([
@@ -204,6 +226,14 @@ describe('the upload of screenshots', () => {
     const d = deps({ codeHost: { uploadAttachment: () => new Promise<string>(() => {}) } });
     const published = await screenshotUploader(d, repo('o/a'), 'factory', 20).publish(run, evidence);
     expect(published.text).toBe('[Screenshot not available: Card: time limit]');
+  });
+
+  it('gives an <img> tag in an HTML block the address of the upload', async () => {
+    const published = await screenshotUploader(deps({ codeHost: host().codeHost }), repo('o/a'), 'factory').publish(
+      run,
+      `<table><tr><td><img src="screenshots/${FILE_A}" alt="Card"></td></tr></table>`,
+    );
+    expect(published.text).toMatch(/^<table><tr><td><img src="https:[^"]+" alt="Card"><\/td><\/tr><\/table>$/);
   });
 
   it('marks an image whose file is gone', async () => {
