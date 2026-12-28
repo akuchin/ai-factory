@@ -13,6 +13,7 @@ export function useBoardFilters() {
   const search = computed(() => queryText('q'));
   const page = computed(() => parsePage(queryText('page')));
   const setPage = (p: number) => setQuery({ page: p === 1 ? null : String(p) });
+  const filtered = computed(() => tab.value !== 'all' || repo.value !== null || search.value.trim() !== '');
 
   const searchInput = ref(search.value);
   watch(search, (v) => (searchInput.value = v));
@@ -42,5 +43,10 @@ export function useBoardFilters() {
     set: (v: string | number) => setQuery({ tab: v === 'all' ? null : String(v), page: null }),
   });
 
-  return { tab, repo, search, page, setPage, searchInput, repoItems, repoModel, filterModel };
+  function clearFilters() {
+    searchInput.value = '';
+    setQuery({ tab: null, repo: null, q: null, page: null });
+  }
+
+  return { tab, repo, search, page, setPage, filtered, clearFilters, searchInput, repoItems, repoModel, filterModel };
 }

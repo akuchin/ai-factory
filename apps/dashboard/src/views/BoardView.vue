@@ -26,7 +26,7 @@ import EpicToggle from '../components/EpicToggle.vue';
 import EpicSummary from '../components/EpicSummary.vue';
 
 const filters = useBoardFilters();
-const { searchInput, repoItems, repoModel, filterModel } = filters;
+const { searchInput, repoItems, repoModel, filterModel, filtered, clearFilters } = filters;
 const { isOpen, toggleEpic } = useEpicOpen();
 const {
   finished,
@@ -187,13 +187,19 @@ async function act(t: TaskDto, action: 'stop' | 'retry') {
       :data="tableRowLinks"
       :columns="columns"
       :get-row-id="(r: TableLine) => String(r.t.id)"
-      empty="No tasks."
       :ui="{
         base: 'w-full min-w-[1000px]',
         th: 'px-3.5 py-2.5 text-xs text-muted whitespace-nowrap',
         td: 'px-3.5 py-2.5 align-middle text-default',
       }"
     >
+      <template #empty>
+        <div v-if="filtered" class="flex flex-col items-center gap-2">
+          <span>No tasks match the filters.</span>
+          <UButton size="xs" color="neutral" variant="outline" label="Clear filters" @click="clearFilters" />
+        </div>
+        <template v-else>No tasks.</template>
+      </template>
       <template
         #task-cell="{
           row: {
