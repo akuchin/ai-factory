@@ -13,8 +13,7 @@ export type SyncPlan = { base: string; tip: string } & (
 );
 
 export type RemoteMerges =
-  | { result: 'none' | 'moved' | 'merged' | 'foreign' }
-  | { result: 'conflict'; files: string[] };
+  { result: 'none' | 'moved' | 'merged' | 'foreign' } | { result: 'conflict'; files: string[] };
 
 export type MirrorRepo = RepoRef;
 

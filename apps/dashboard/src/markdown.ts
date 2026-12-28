@@ -21,7 +21,6 @@ export async function renderMermaid(source: string, dark: boolean): Promise<stri
     startOnLoad: false,
     securityLevel: 'strict',
     theme: dark ? 'dark' : 'default',
-    htmlLabels: false,
   });
   const { svg } = await mermaid.render(`mmd-${++counter}`, source);
   return svg;

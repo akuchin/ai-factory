@@ -297,9 +297,7 @@ async function withRunRetry<T>(w: Runtime, call: () => Promise<T>, setupRetry: b
 }
 
 type SettledSteps =
-  | { kind: 'results'; results: StepResult[] }
-  | { kind: 'stopped' }
-  | { kind: 'failed'; error: string };
+  { kind: 'results'; results: StepResult[] } | { kind: 'stopped' } | { kind: 'failed'; error: string };
 
 const isAccepted = (r: StepResult, steps: ResolvedStep[], first: ResolvedStep) =>
   r.outcome === 'succeeded' || (r.outcome === 'blocked' && steps.length === 1 && first.role === 'code');

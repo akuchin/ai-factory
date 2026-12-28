@@ -65,8 +65,7 @@ export function epicChip(s: { done: number; total: number; needYou: number }) {
 }
 
 export type BoardRow =
-  | { kind: 'task'; task: TaskDto }
-  | { kind: 'epic'; epic: TaskDto; stories: TaskDto[]; all: TaskDto[] };
+  { kind: 'task'; task: TaskDto } | { kind: 'epic'; epic: TaskDto; stories: TaskDto[]; all: TaskDto[] };
 
 export function groupRows(
   tasks: TaskDto[],

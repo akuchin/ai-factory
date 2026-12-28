@@ -21,8 +21,7 @@ import { executeInWorkspace, type RunAttempt, withRunnerSlot } from './run-slot'
 import { lockedWorkspaceSpec } from './workspace-spec';
 
 export type CheckOutcome =
-  | { ran: true; check: CheckResult; run?: CheckRun }
-  | { ran: false; cause: string; check: CheckResult };
+  { ran: true; check: CheckResult; run?: CheckRun } | { ran: false; cause: string; check: CheckResult };
 
 type CheckKind = Exclude<RunKind, 'agent'>;
 

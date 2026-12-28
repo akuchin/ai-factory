@@ -59,8 +59,6 @@ async function renderAll(dark: boolean) {
       dropShadow: 'none',
       ...(dark ? DARK : LIGHT),
     },
-    htmlLabels: false,
-    flowchart: { htmlLabels: false },
   });
   const sandbox = document.createElement('div');
   sandbox.className = 'mermaid-sandbox';
