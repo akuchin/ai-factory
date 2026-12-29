@@ -8,6 +8,8 @@ export function clip(text: string, max = MAX_TEXT): string {
   return text.length > max ? `${text.slice(0, max)}\n… (${text.length - max} more characters)` : text;
 }
 
+export const toolOutput = (text: string) => ({ output: clip(text, MAX_TOOL_OUTPUT), outputChars: text.length });
+
 export const isImageBlock = (block: unknown): boolean =>
   !!block && typeof block === 'object' && (block as { type?: unknown }).type === 'image';
 

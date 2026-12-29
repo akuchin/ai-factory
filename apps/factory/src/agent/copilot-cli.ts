@@ -19,23 +19,30 @@ export function aiCreditsFor(maxCostUsd: number): number {
 
 interface UsageFile {
   totalNanoAiu?: number;
-  modelMetrics?: Record<string, { usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number } }>;
+  modelMetrics?: Record<
+    string,
+    { usage?: { inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } }
+  >;
 }
 
 export function usageFromFile(file: UsageFile): Usage {
   let input = 0;
   let output = 0;
   let cacheRead = 0;
+  let cacheWrite: number | undefined;
   for (const m of Object.values(file.modelMetrics ?? {})) {
     input += m.usage?.inputTokens ?? 0;
     output += m.usage?.outputTokens ?? 0;
     cacheRead += m.usage?.cacheReadTokens ?? 0;
+    const write = m.usage?.cacheWriteTokens;
+    if (write !== undefined) cacheWrite = (cacheWrite ?? 0) + write;
   }
   return {
     ...ZERO_USAGE,
     inputTokens: Math.max(0, input - cacheRead),
     outputTokens: output,
     cacheReadTokens: cacheRead,
+    ...(cacheWrite === undefined ? {} : { cacheWriteTokens: cacheWrite }),
     costUsd: nanoAiuToUsd(file.totalNanoAiu ?? 0),
   };
 }

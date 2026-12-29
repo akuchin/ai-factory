@@ -20,6 +20,7 @@ const RUN_FILE = '00000000-0000-0000-0000-000000000001';
 const RUN_STORE = '00000000-0000-0000-0000-000000000002';
 const RUN_OTHER = '00000000-0000-0000-0000-000000000003';
 const RUN_FAILED = '00000000-0000-0000-0000-000000000004';
+const RUN_TOOLS = '00000000-0000-0000-0000-000000000005';
 
 const report = (over: Partial<EnvironmentCheckReport> = {}): EnvironmentCheckReport => ({
   repo: 'org/a',
@@ -67,6 +68,11 @@ describe('diagnostics routes', () => {
     dir = mkdtempSync(join(tmpdir(), 'diagnostics-'));
     const filePath = join(dir, 'run.jsonl');
     writeFileSync(filePath, `${jsonl(300)}\n`);
+    const toolsPath = join(dir, 'tools.jsonl');
+    writeFileSync(
+      toolsPath,
+      `${JSON.stringify({ seq: 1, type: 'tool.call', callId: 'c', name: 'Bash', input: `curl -H ${SECRET}` })}\n`,
+    );
     const tasks = [
       taskRow({ id: 1, repo: 'org/a', state: 'failed', step: 'code', error: `boom ${SECRET}`, workflowId: 'wf-1' }),
       taskRow({ id: 2, repo: 'org/b', state: 'failed', workflowId: 'wf-2' }),
@@ -76,6 +82,7 @@ describe('diagnostics routes', () => {
       { ...runRow({ id: RUN_FILE, taskId: 1 }), logPath: filePath },
       { ...runRow({ id: RUN_STORE, taskId: 1 }), logPath: join(dir, 'gone.jsonl') },
       { ...runRow({ id: RUN_OTHER, taskId: 2 }), logPath: filePath },
+      { ...runRow({ id: RUN_TOOLS, taskId: 1 }), logPath: toolsPath },
     ];
     const runLogs: RunLogStore = {
       upload: async () => {},
@@ -204,6 +211,18 @@ describe('diagnostics routes', () => {
     expect((await get('viewer', `/api/runs/${RUN_OTHER}/log`)).statusCode).toBe(404);
     expect((await get('nobody', `/api/runs/${RUN_FILE}/log`)).statusCode).toBe(404);
     expect((await get('viewer', '/api/runs/00000000-0000-0000-0000-0000000000ff/log')).statusCode).toBe(404);
+  });
+
+  it('gives the full log only for full=true, with the secrets hidden', async () => {
+    const log = async (q: string) => (await get('viewer', `/api/runs/${RUN_TOOLS}/log${q}`)).json();
+    const full = await log('?full=true');
+    expect(full).toMatchObject({ lines: ['tool Bash: curl -H ***'], omitted: 0 });
+    for (const q of ['', '?full=false']) {
+      const short = await log(q);
+      expect(short.lines).toEqual(['tool Bash']);
+      expect(short).not.toHaveProperty('omitted');
+    }
+    expect((await get('viewer', `/api/runs/${RUN_TOOLS}/log?full=1`)).statusCode).toBe(400);
   });
 
   it('R2: reads a log that is only in the run log store', async () => {
