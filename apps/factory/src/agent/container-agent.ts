@@ -299,7 +299,7 @@ export abstract class ContainerAgent implements Agent {
     const agentRun = await runner.follow(workspace, {
       fromLine: 1,
       signal,
-      room: session.ctx.room,
+      waitForLog: session.ctx.waitForLog,
       onStdout: (line, streamLine) => {
         for (const e of parser.push(line)) emit('agent', { ...e, streamLine });
       },

@@ -66,7 +66,7 @@ export class SimulatedRunner implements Runner {
   async exec(ws: Workspace, cmd: string[], opts: ExecOptions): Promise<{ exitCode: number }> {
     const { lines, pause, exitCode } = this.simulate(this.get(ws).files, cmd, opts.env);
     for (const line of lines) {
-      await opts.room?.();
+      await opts.waitForLog?.();
       await abortableSleep(pause, opts.signal);
       opts.onStdout?.(line);
     }
@@ -95,7 +95,7 @@ export class SimulatedRunner implements Runner {
       const lines = dec.decode(w.files.get(STREAM) ?? new Uint8Array()).split('\n');
       lines.pop();
       while (next <= lines.length) {
-        const wait = opts.room?.();
+        const wait = opts.waitForLog?.();
         if (wait) await wait;
         if (opts.signal.aborted) throw new AbortError();
         opts.onStdout(lines[next - 1] ?? '', next);

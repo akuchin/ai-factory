@@ -1,6 +1,8 @@
 import { memoryRunLogs } from './memory-run-logs';
 import { simulatedRunner } from './runners';
 import { FileObjectStore } from '../../src/storage/file-store';
+import type { ObjectStore } from '../../src/storage/object-store';
+import { RunLogArchive } from '../../src/events/run-log-archive';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -424,6 +426,7 @@ export interface ActivityEnvOptions {
   docker?: boolean;
   runner?: Runner;
   repoLabels?: string[];
+  logStore?: ObjectStore;
   runnerLabels?: string[];
   github?: Partial<Pick<GitHubClient, GitHubFake>>;
   withRepos?: string[];
@@ -596,6 +599,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     redactor: new Redactor([]),
     objects: new FileObjectStore(config.dataDir),
     translators: null,
+    ...(opts.logStore ? { archive: new RunLogArchive(mem.store, opts.logStore, new Redactor([]), []) } : {}),
   });
   const env = new MockActivityEnvironment();
   const heartbeating = new Set([

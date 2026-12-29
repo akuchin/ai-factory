@@ -1,4 +1,4 @@
-import type { Room } from '../runner/types';
+import type { WaitForLog } from '../runner/types';
 import { type Emit, type Finding, type PipelineCheck, scriptRef } from '@ai-factory/shared';
 import { type ScriptRun, scriptEnv } from '../agent/workspace';
 import { execWithTimeout } from '../runner/exec-with-timeout';
@@ -9,7 +9,7 @@ import { type CheckResult, dec, enc } from './deps';
 const CHECK_TAIL_LINES = 200;
 const RUN_CHECK_SCRIPT = loadScript('run-check.sh', { RUN_DIR });
 
-type CheckRunOptions = ScriptRun & { signal: AbortSignal; emit: Emit; room?: Room };
+type CheckRunOptions = ScriptRun & { signal: AbortSignal; emit: Emit; waitForLog?: WaitForLog };
 
 export function parseCheckFindings(raw: Uint8Array, emit: Emit): Finding[] {
   const findings: Finding[] = [];
@@ -62,7 +62,7 @@ export async function runCheckDetailed(
   const run: CheckRun = await execWithTimeout(runner, workspace, ['sh', '-c', RUN_CHECK_SCRIPT], {
     maxSeconds: check.maxSeconds,
     signal: o.signal,
-    room: o.room,
+    waitForLog: o.waitForLog,
     emit,
     prefix: 'check',
     tailLines: CHECK_TAIL_LINES,

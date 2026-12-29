@@ -12,7 +12,7 @@ interface ProcessOptions {
   onStdout?: (line: string) => void;
   onStderr?: (line: string) => void;
   stderrLimit?: number;
-  room?: () => Promise<void> | null;
+  pauseOutput?: () => Promise<void> | null;
 }
 
 export interface ProcessResult {
@@ -64,7 +64,7 @@ export function runProcess(command: string, args: string[], o: ProcessOptions = 
       child.stderr?.resume();
     };
     const holdBack = () => {
-      const wait = paused || aborted || timedOut ? null : o.room?.();
+      const wait = paused || aborted || timedOut ? null : o.pauseOutput?.();
       if (!wait) return;
       paused = true;
       child.stdout?.pause();

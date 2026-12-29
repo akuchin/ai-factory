@@ -16,7 +16,7 @@ export const RUN_LOG_LIMITS = {
 export interface RunLog {
   emit(source: EventSource, body: EmitBody): unknown;
   flush(): Promise<void>;
-  room(): Promise<void> | null;
+  waitForLog(): Promise<void> | null;
   onConflict?(listener: () => void): void;
 }
 
@@ -103,7 +103,7 @@ export class RunLogWriter implements RunLog {
   private conflict: RunLogConflictError | null = null;
   private dropTold = false;
   private waiters: Waiter[] = [];
-  private full: { wait: Promise<void>; release: () => void } | null = null;
+  private backlog: { wait: Promise<void>; release: () => void } | null = null;
   private conflictListener: () => void = () => undefined;
 
   constructor(
@@ -138,16 +138,16 @@ export class RunLogWriter implements RunLog {
     return done;
   }
 
-  room(): Promise<void> | null {
-    if (this.conflict || this.bytes < this.limits.stopBytes) return this.full?.wait ?? null;
-    if (!this.full) {
+  waitForLog(): Promise<void> | null {
+    if (this.conflict || this.bytes < this.limits.stopBytes) return this.backlog?.wait ?? null;
+    if (!this.backlog) {
       let release = () => {};
       const wait = new Promise<void>((resolve) => {
         release = resolve;
       });
-      this.full = { wait, release };
+      this.backlog = { wait, release };
     }
-    return this.full.wait;
+    return this.backlog.wait;
   }
 
   onConflict(listener: () => void): void {
@@ -204,9 +204,9 @@ export class RunLogWriter implements RunLog {
   private settle(): void {
     for (const w of this.waiters) if (w.seq <= this.committed) w.resolve();
     this.waiters = this.waiters.filter((w) => w.seq > this.committed);
-    if (this.full && this.bytes < this.limits.resumeBytes) {
-      this.full.release();
-      this.full = null;
+    if (this.backlog && this.bytes < this.limits.resumeBytes) {
+      this.backlog.release();
+      this.backlog = null;
     }
   }
 
@@ -237,8 +237,8 @@ export class RunLogWriter implements RunLog {
     this.queue.length = 0;
     this.bytes = 0;
     for (const w of this.waiters.splice(0)) w.reject(err);
-    this.full?.release();
-    this.full = null;
+    this.backlog?.release();
+    this.backlog = null;
     this.conflictListener();
   }
 }

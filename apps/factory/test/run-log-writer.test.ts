@@ -114,10 +114,10 @@ describe('RunLogWriter batches', () => {
   it('asks the reader to wait at the memory limit until the memory is below the low limit', async () => {
     const { writer, add, texts } = setup({ limits: { stopBytes: 300, resumeBytes: 200, batchBytes: 10_000 } });
     add('a');
-    expect(writer.room()).toBeNull();
+    expect(writer.waitForLog()).toBeNull();
     add('x'.repeat(400));
     let free = false;
-    void writer.room()?.then(() => (free = true));
+    void writer.waitForLog()?.then(() => (free = true));
     await vi.advanceTimersByTimeAsync(RUN_LOG_LIMITS.batchMs - 1);
     expect(free).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -143,7 +143,7 @@ describe('a process with a full log', () => {
     const run = runProcess(process.execPath, ['-e', script], {
       signal: abort.signal,
       onStdout: () => seen++,
-      room: () => (full ? wait : null),
+      pauseOutput: () => (full ? wait : null),
     });
     await vi.waitFor(() => expect(seen).toBeGreaterThan(0));
     const held = seen;

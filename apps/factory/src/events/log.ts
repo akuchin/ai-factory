@@ -48,7 +48,7 @@ export class RunEventLog {
     return Promise.resolve();
   }
 
-  room(): null {
+  waitForLog(): null {
     return null;
   }
 }

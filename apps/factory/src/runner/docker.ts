@@ -205,7 +205,7 @@ export class DockerRunner implements Runner {
         env: opts.env,
         signal: opts.signal,
         timeout: false,
-        room: opts.room,
+        pauseOutput: opts.waitForLog,
         onStdout: opts.onStdout ?? (() => undefined),
         onStderr: opts.onStderr ?? (() => undefined),
       });

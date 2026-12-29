@@ -15,6 +15,7 @@ import type { Deps } from './deps';
 import { type RunControl, startControl } from './run-control';
 import type { Reconnect } from './run-slot';
 import { taskIssue } from './story';
+import { withHeartbeat } from './with-heartbeat';
 
 const CONFLICT_TRIES = 3;
 
@@ -74,7 +75,10 @@ export async function openRun(
   const { store, redactor, archive } = deps;
   const { task, step, round, reconnect } = o;
   const taskId = task.id;
-  if (!reconnect) await closeInterruptedLogs(await store.runs.markInterrupted(taskId, step.name), deps);
+  if (!reconnect) {
+    const interrupted = await store.runs.markInterrupted(taskId, step.name);
+    await withHeartbeat(() => closeInterruptedLogs(interrupted, deps));
+  }
   const previousOutcomes = await store.runs.previousOutcomes(taskId, step.name);
   if (reconnect) previousOutcomes.pop();
   const issue = await taskIssue(deps, o.repo, task);
@@ -89,7 +93,7 @@ export async function openRun(
       events.emit(source, body);
     },
     flush: () => events.flush(),
-    room: () => events.room(),
+    waitForLog: () => events.waitForLog(),
     onConflict: (listener) => events.onConflict(listener),
   };
   const attempt = reconnect?.run.attempt ?? previousOutcomes.length + 1;
@@ -122,8 +126,8 @@ export async function openRun(
     control,
     startedAt,
     async close() {
-      control.dispose();
       await control.saveLog().catch((err) => log('run', `run ${runId}: ${errorMessage(err)}`));
+      control.dispose();
       if (!ended) return;
       void events.flush().then(
         () => archive?.start(taskId, runId),

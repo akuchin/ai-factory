@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ZERO_USAGE } from '@ai-factory/shared';
 import type { RunWithNoEnd } from '../src/db/run-logs';
 import type { Store } from '../src/db/store';
@@ -107,6 +107,42 @@ describe('RunLogArchive', () => {
     await archiveOf(logs, objects).upload(5, RUN);
     expect(typesOf(textOf(memory.objects.get(KEY)))).toEqual(['log', 'run.finished', 'log']);
     expect(logs.rows).toHaveLength(0);
+  });
+});
+
+describe('RunLogArchive.schedule', () => {
+  it('makes a pass at the start and each 5 minutes, ends a pass after 3 failed runs, and stops', async () => {
+    const logs = memoryRunLogs();
+    const runs = [1, 2, 3, 4, 5].map((n) => ({ runId: `run-${n}`, taskId: 5 }));
+    for (const { runId } of runs) {
+      const writer = new RunLogWriter(logs.repo, { taskId: 5, runId, redactor });
+      writer.emit('factory', { type: 'run.finished', outcome: 'succeeded', durationMs: 1, usage: ZERO_USAGE });
+      await writer.flush();
+    }
+    logs.repo.finishedRuns = async () => runs;
+    let puts = 0;
+    const objects: ObjectStore = {
+      ...memoryObjects('s3').store,
+      put: async () => {
+        puts++;
+        throw new Error('down');
+      },
+    };
+    vi.useFakeTimers();
+    try {
+      const stop = archiveOf(logs, objects).schedule();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(puts).toBe(3);
+      await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
+      expect(puts).toBe(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(puts).toBe(6);
+      stop();
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(puts).toBe(6);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

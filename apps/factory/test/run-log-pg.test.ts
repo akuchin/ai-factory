@@ -80,6 +80,14 @@ describe.skipIf(!db.available)('run_log_chunks', () => {
     expect(await db.store.runLogs.position(id)).toBeNull();
   });
 
+  it('gives only the running and the detached runs as active', async () => {
+    const states = ['running', 'detached', 'succeeded', 'failed', 'cancelled', 'interrupted'];
+    const ids = new Map<string, string>();
+    for (const state of states) ids.set(await newRun(state), state);
+    const active = (await db.store.runLogs.activeRuns()).flatMap((r) => ids.get(r.runId) ?? []);
+    expect(active.sort()).toEqual(['detached', 'running']);
+  });
+
   it('keeps the pool usable after the database closes an idle connection', async () => {
     const { Store } = await import('../src/db/store');
     const url = (db.store.pool as unknown as { options: { connectionString: string } }).options.connectionString;

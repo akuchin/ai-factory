@@ -13,7 +13,8 @@ import { RunnerPool } from '../src/runner/pool';
 import type { SimulatedRunner } from '../src/runner/simulated';
 import type { Workspace } from '../src/runner/types';
 import { expireDetachedRuns, markDetachedRuns, removeOrphanWorkspaces } from '../src/startup/cleanup';
-import { Redactor } from '../src/events/log';
+import { parseEvents, Redactor } from '../src/events/log';
+import { RunLogWriter } from '../src/events/run-log-writer';
 import type { Store } from '../src/db/store';
 import { activityEnv, ScriptedAgent } from './helpers/activities-env';
 
@@ -366,5 +367,21 @@ describe('cleanup at the start', () => {
     });
     expect(await runner.listOrphans(new Set())).toEqual([]);
     void kept;
+  });
+
+  it('ends the log of an expired run as interrupted and keeps its events', async () => {
+    const f = fakeStore([]);
+    const redactor = new Redactor([]);
+    const writer = new RunLogWriter(f.store.runLogs, { taskId: 1, runId: 'gone', redactor });
+    writer.emit('agent', { type: 'log', level: 'info', text: 'earlier work' });
+    await writer.flush();
+    f.state.expired = [{ id: 'gone', runner: null, taskId: 1 }];
+    await expireDetachedRuns({ store: f.store, pool: new RunnerPool([slowRunner()], {} as Store), redactor });
+    const chunks = await f.store.runLogs.read('gone', 1);
+    const events = parseEvents(chunks.flatMap((c) => c.events.split('\n')));
+    expect(events).toMatchObject([
+      { type: 'log', text: 'earlier work' },
+      { type: 'run.finished', outcome: 'interrupted' },
+    ]);
   });
 });

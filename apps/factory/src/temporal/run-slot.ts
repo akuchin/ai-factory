@@ -132,7 +132,7 @@ export async function executeInWorkspace(o: {
         workspace,
         emit,
         signal,
-        room: control.room,
+        waitForLog: control.waitForLog,
         saveLog: control.saveLog,
         onSetup: control.setupPhase,
         ...(o.reconnect ? { reconnect: true } : {}),
@@ -146,7 +146,7 @@ export async function executeInWorkspace(o: {
           withPaths: (agentInput.repository?.with ?? []).map((w) => w.path),
           signal,
           emit,
-          room: control.room,
+          waitForLog: control.waitForLog,
         });
         checkResult = { passed: detailed.passed, findings: detailed.findings };
         checkRun = detailed.run;

@@ -29,11 +29,11 @@ export class AgentRunSession {
   ) {}
 
   async exec(cmd: string[], env?: Record<string, string>): Promise<number> {
-    const { runner, workspace, signal, room } = this.ctx;
+    const { runner, workspace, signal, waitForLog } = this.ctx;
     const r = await runner.exec(workspace, cmd, {
       signal,
       env,
-      room,
+      waitForLog,
       onStdout: this.log.runnerLog('info'),
       onStderr: this.log.runnerLog('warn'),
     });

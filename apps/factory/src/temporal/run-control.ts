@@ -80,7 +80,7 @@ export interface RunControl {
   heartbeatDetails(): { runId: string; line: number; pausedMs: number };
   emit: Emit;
   saveLog(): Promise<void>;
-  room(): Promise<void> | null;
+  waitForLog(): Promise<void> | null;
   startTimeLimit(): void;
   startSetup(runnerName: string, limitSeconds: number): void;
   setupPhase: SetupProgress;
@@ -191,8 +191,8 @@ export function startControl(
   const endSetup = () => setupLimit.stop();
   return {
     saveLog,
-    room: () => {
-      const wait = abort.signal.aborted ? null : events.room();
+    waitForLog: () => {
+      const wait = abort.signal.aborted ? null : events.waitForLog();
       return wait && Promise.race([wait, aborted]);
     },
     startTimeLimit,
