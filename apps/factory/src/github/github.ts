@@ -1,5 +1,4 @@
 import { Octokit, type RestEndpointMethodTypes } from '@octokit/rest';
-import type { AuthorsMode } from '../config';
 import { ASSETS_SUFFIX, BOOTSTRAP_BRANCH, isTaskBranch } from '../domain/branches';
 import { SCREENSHOT_FILE } from '../files/screenshot-files';
 import { errorMessage, httpStatus } from '../util';
@@ -17,7 +16,7 @@ import type {
   PrReview,
   PullRequestEnd,
   ReviewThread,
-} from './code-host';
+} from '../code-host/code-host';
 import { fetchWithTimeout } from '../net/fetch';
 import type { CiAnnotation, CiJobStep, CiStatus } from '../domain/ci-failures';
 
@@ -53,14 +52,6 @@ const ALLOWED_WRITES = new Set([
 
 export function isGraphqlQuery(query: unknown): boolean {
   return typeof query === 'string' && /^\s*(query\b|\{)/.test(query.replace(/^\s*#.*$/gm, ''));
-}
-
-export const TRUSTED_ASSOCIATIONS: readonly string[] = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-
-export function trustedAuthor(authors: AuthorsMode, association: string, userType: string | undefined): boolean {
-  if (authors === 'any') return true;
-  // why: a GitHub App writes as a Bot only on a repository where an admin installed it, so a Bot is not a stranger.
-  return TRUSTED_ASSOCIATIONS.includes(association) || userType === 'Bot';
 }
 
 const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
@@ -610,6 +601,18 @@ export class GitHubCodeHost implements CodeHost {
     } catch (err) {
       if (httpStatus(err) !== 404 && httpStatus(err) !== 422) throw err;
     }
+  }
+
+  repositoryUrl(repo: string): string {
+    return `https://github.com/${repo}`;
+  }
+
+  commitUrl(repo: string, sha: string): string {
+    return `${this.repositoryUrl(repo)}/commit/${sha}`;
+  }
+
+  fileUrl(repo: string, branch: string, path: string): string {
+    return `${this.repositoryUrl(repo)}/blob/${branch}/${path}`;
   }
 
   missingEnv(auth: GitHubAuth): string | null {

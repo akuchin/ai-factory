@@ -2,7 +2,7 @@ import { proxyActivities } from '@temporalio/workflow';
 import type { TaskState } from '@ai-factory/shared';
 import type { Activities } from '../activities';
 import { HEARTBEAT_TIMEOUT } from '../heartbeat';
-import type { PrEvent } from '../signals';
+import type { PrEvent } from '../../domain/pr';
 
 export const WAITED_PR_EVENTS: Partial<Record<TaskState, PrEvent['kind'][]>> = {
   pr_ready: ['merged', 'closed', 'review'],

@@ -1,18 +1,18 @@
-import { type Client, WorkflowNotFoundError } from '@temporalio/client';
 import { TASK_STATE_INFO, type TaskState } from '@ai-factory/shared';
 import type { RepoConfig } from '../config';
 import type { ConfigHolder } from '../config-holder';
 import type { RepoSettings } from '../config/repo-settings';
 import type { Store } from '../db/store';
 import type { FollowedPr } from '../domain/task';
-import type { PrReview, PullRequestEnd } from '../github/code-host';
-import { TRUSTED_ASSOCIATIONS, trustedAuthor } from '../github/github';
-import type { OtherPr, PullRequestSource } from '../github/pr-source';
+import type { PrReview, PullRequestEnd } from '../code-host/code-host';
+import { TRUSTED_ASSOCIATIONS, trustedAuthor } from '../code-host/trusted-author';
+import type { OtherPr, PullRequestSource } from '../code-host/pull-request-source';
 import { ignoredChecks, leadSettings, prTargets } from '../task-repo';
-import { type PrEvent, prEventSignal, resolveConflictSignal } from '../temporal/signals';
+import type { PrEvent } from '../domain/pr';
 import { publishStatus } from '../tracker/publish-status';
 import type { Tracker } from '../tracker/tracker';
 import { errorMessage, log } from '../util';
+import type { WorkflowSignals } from './workflow-signals';
 
 type FoundPrEvent = { event: PrEvent; end?: { mergedAt: Date | null; closedAt: Date | null }; checksKey?: string };
 
@@ -30,6 +30,11 @@ const NO_WORKFLOW_STATE: Record<Exclude<PrEvent['kind'], 'review' | 'checks'>, [
   reopened: ['pr_ready', 'The PR is open again.'],
 };
 
+export interface PrFollowerStore {
+  prs: Pick<Store['prs'], 'listFollowedPrs' | 'setPrEnd' | 'setPrConflict'>;
+  tasks: Pick<Store['tasks'], 'getTask' | 'getTaskExtra' | 'setTaskState' | 'setStatusLabel'>;
+}
+
 export class PrFollower {
   private readonly noWorkflow = new Set<number>();
   private readonly untrusted = new Set<number>();
@@ -38,10 +43,10 @@ export class PrFollower {
 
   constructor(
     private readonly holder: ConfigHolder,
-    private readonly store: Store,
+    private readonly store: PrFollowerStore,
     private readonly tracker: Tracker,
     private readonly pullRequests: PullRequestSource,
-    private readonly temporal: Client,
+    private readonly signals: Pick<WorkflowSignals, 'prEvent' | 'resolveConflict'>,
   ) {}
 
   async follow(repo: RepoConfig): Promise<void> {
@@ -146,9 +151,8 @@ export class PrFollower {
     if (pr.prConflictBase !== null && this.conflictSignaled.has(pr.taskId)) return;
     this.conflictSignaled.add(pr.taskId);
     try {
-      await this.temporal.workflow.getHandle(pr.workflowId).signal(resolveConflictSignal, { source: 'poller' });
+      await this.signals.resolveConflict(pr.workflowId, { source: 'poller' });
     } catch (err) {
-      if (err instanceof WorkflowNotFoundError) return;
       log(
         'poller',
         `PR #${pr.prNumber ?? 'simulated'} of task ${pr.taskId}: cannot send the conflict signal: ${errorMessage(err)}`,
@@ -157,12 +161,8 @@ export class PrFollower {
   }
 
   private async deliver(pr: FollowedPr, event: PrEvent): Promise<void> {
-    try {
-      await this.temporal.workflow.getHandle(pr.workflowId).signal(prEventSignal, event);
-      return;
-    } catch (err) {
-      if (!(err instanceof WorkflowNotFoundError)) throw err;
-    }
+    const { sent } = await this.signals.prEvent(pr.workflowId, event);
+    if (sent) return;
     if (event.kind === 'checks') return;
     if (event.kind === 'review') {
       if (this.noWorkflow.has(pr.taskId)) return;

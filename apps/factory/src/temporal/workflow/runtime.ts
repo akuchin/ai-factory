@@ -21,7 +21,6 @@ import {
   type TaskState,
 } from '@ai-factory/shared';
 import {
-  type PrEvent,
   approveSpecSignal,
   cancelSignal,
   prEventSignal,
@@ -31,6 +30,7 @@ import {
   retrySignal,
   stopSignal,
 } from '../signals';
+import type { PrEvent } from '../../domain/pr';
 import { errorText } from '../error-text';
 import { INFRA_FAILURE, SETUP_LIMIT_FAILURE } from '../failures';
 import { HEARTBEAT_TIMEOUT } from '../heartbeat';

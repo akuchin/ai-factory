@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PrEvent } from '../src/domain/pr';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
 import { installTestRuntime } from './helpers/temporal-runtime';
@@ -14,7 +15,6 @@ import type { AnyStepInput } from './helpers/step-types';
 import {
   approveSpecSignal,
   cancelSignal,
-  type PrEvent,
   prEventSignal,
   requestChangesSignal,
   fixChecksSignal,

@@ -1,4 +1,4 @@
-import type { CodeHost, CommitFile } from '../../src/github/code-host';
+import type { CodeHost, CommitFile } from '../../src/code-host/code-host';
 import type { GitAuthor } from '../../src/domain/task';
 import type { RepoSettings } from '../../src/config/repo-settings';
 
@@ -33,6 +33,10 @@ export class MemoryCodeHost {
   constructor(write = true) {
     this.write = write;
     this.branches.set('main', this.tip);
+  }
+
+  repositoryUrl(repo: string): string {
+    return `https://code.test/${repo}`;
   }
 
   withWrite(write: boolean): CodeHost {

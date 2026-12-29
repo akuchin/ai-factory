@@ -2,13 +2,12 @@ import { type PrRouteOverride, resolvePipeline, routeOverride } from '@ai-factor
 import type { Task } from '../domain/task';
 import type { RepoSettings } from '../config/repo-settings';
 import type { PrRoundSync } from '../domain/pr';
-import type { OtherPr } from '../github/pr-source';
+import type { OtherPr } from '../code-host/pull-request-source';
 import { errorMessage, log } from '../util';
 import { type Deps, repoOf, requireTask } from './deps';
 import { ignoredChecks, prTargets } from '../task-repo';
 import type { SyncTaskResult } from './sync';
-
-export const UNKNOWN_AUTHOR = 'unknown';
+import { UNKNOWN_AUTHOR } from '../domain/pr';
 
 export function checkoutPath(
   main: ReturnType<typeof repoOf>,

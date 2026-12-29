@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isGraphqlQuery } from '../src/github/github';
-import type { ReviewThread } from '../src/github/code-host';
+import type { ReviewThread } from '../src/code-host/code-host';
 import { prRoundComment } from '../src/github/pr';
 import { roundFromThreads } from '../src/github/pr-source';
 

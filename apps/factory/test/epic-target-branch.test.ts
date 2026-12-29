@@ -100,7 +100,7 @@ describe('an epic with a target branch', () => {
       { id: 3, storyKey: 'skipped', prMergedAt: merged, storySkipped: true },
       { id: 4, storyKey: 'empty', prMergedAt: merged },
       { id: 5, storyKey: 'fix-1', prMergedAt: merged },
-    ].map((o) => taskRow({ kind: 'story', epicId: 1, ...o }));
+    ].map((o) => taskRow({ kind: 'story', epicId: 1, mergedSha: o.id === 2 ? 'c0ffee' : null, ...o }));
     Object.assign(s.e.store.stories, { listStories: async () => stories });
     Object.assign(s.e.store.runs, {
       listRuns: async (id: number) =>
@@ -115,6 +115,7 @@ describe('an epic with a target branch', () => {
       'proof of 5',
     ]);
     expect(second).not.toContain('## Evidence');
+    expect(first).toContain('[commit](https://code.test/test/demo/commit/c0ffee)');
   });
 
   it('the sync merges the target branch and the configured branch of a with repository', async () => {

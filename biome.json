@@ -61,6 +61,38 @@
                   {
                     "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
                     "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  },
+                  {
+                    "group": ["@temporalio/**"],
+                    "message": "Only temporal/, startup/, and main.ts import Temporal."
+                  },
+                  {
+                    "group": ["**/github/github", "**/github/pr-source", "**/github/tracker", "**/github/simulated-pr"],
+                    "message": "Only github/, main.ts, and startup/ import the GitHub implementations: use the interfaces of code-host/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/factory/src/*/simulated*.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@temporalio/**"],
+                    "message": "Only temporal/, startup/, and main.ts import Temporal."
+                  },
+                  {
+                    "group": ["**/github/github", "**/github/pr-source", "**/github/tracker", "**/github/simulated-pr"],
+                    "message": "Only github/, main.ts, and startup/ import the GitHub implementations: use the interfaces of code-host/."
                   }
                 ]
               }
@@ -96,6 +128,14 @@
                   {
                     "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
                     "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  },
+                  {
+                    "group": ["@temporalio/**"],
+                    "message": "Only temporal/, startup/, and main.ts import Temporal."
+                  },
+                  {
+                    "group": ["**/github/github", "**/github/pr-source", "**/github/tracker", "**/github/simulated-pr"],
+                    "message": "Only github/, main.ts, and startup/ import the GitHub implementations: use the interfaces of code-host/."
                   }
                 ]
               }
@@ -108,6 +148,7 @@
       "includes": [
         "apps/factory/src/agent/**",
         "apps/factory/src/azure/**",
+        "apps/factory/src/code-host/**",
         "apps/factory/src/config/**",
         "apps/factory/src/files/**",
         "apps/factory/src/git/**",
@@ -140,6 +181,14 @@
                   {
                     "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
                     "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  },
+                  {
+                    "group": ["@temporalio/**"],
+                    "message": "Only temporal/, startup/, and main.ts import Temporal."
+                  },
+                  {
+                    "group": ["**/github/github", "**/github/pr-source", "**/github/tracker", "**/github/simulated-pr"],
+                    "message": "Only github/, main.ts, and startup/ import the GitHub implementations: use the interfaces of code-host/."
                   }
                 ]
               }
@@ -164,6 +213,42 @@
                   {
                     "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
                     "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  },
+                  {
+                    "group": ["**/github/github", "**/github/pr-source", "**/github/tracker", "**/github/simulated-pr"],
+                    "message": "Only github/, main.ts, and startup/ import the GitHub implementations: use the interfaces of code-host/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/factory/src/http/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/temporal/**"],
+                    "message": "http/ imports nothing from temporal/."
+                  },
+                  {
+                    "group": ["@temporalio/**"],
+                    "message": "Only temporal/, startup/, and main.ts import Temporal."
+                  },
+                  {
+                    "group": ["**/github/github", "**/github/pr-source", "**/github/tracker", "**/github/simulated-pr"],
+                    "message": "Only github/, main.ts, and startup/ import the GitHub implementations: use the interfaces of code-host/."
+                  },
+                  {
+                    "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
+                    "message": "Only simulation code, main.ts, and startup/ import simulation code."
                   }
                 ]
               }
@@ -184,6 +269,18 @@
                   {
                     "group": ["**/http/**", "**/startup/**"],
                     "message": "poller/ imports nothing from http/ and startup/."
+                  },
+                  {
+                    "group": ["**/temporal/**"],
+                    "message": "poller/ imports nothing from temporal/."
+                  },
+                  {
+                    "group": ["@temporalio/**"],
+                    "message": "Only temporal/, startup/, and main.ts import Temporal."
+                  },
+                  {
+                    "group": ["**/github/github", "**/github/pr-source", "**/github/tracker", "**/github/simulated-pr"],
+                    "message": "Only github/, main.ts, and startup/ import the GitHub implementations: use the interfaces of code-host/."
                   },
                   {
                     "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
@@ -229,6 +326,14 @@
                   {
                     "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
                     "message": "Only simulation code, main.ts, and startup/ import simulation code."
+                  },
+                  {
+                    "group": ["@temporalio/**"],
+                    "message": "Only temporal/, startup/, and main.ts import Temporal."
+                  },
+                  {
+                    "group": ["**/github/github", "**/github/pr-source", "**/github/tracker", "**/github/simulated-pr"],
+                    "message": "Only github/, main.ts, and startup/ import the GitHub implementations: use the interfaces of code-host/."
                   }
                 ]
               }
@@ -248,12 +353,20 @@
                 "patterns": [
                   { "group": ["**/http/**"], "message": "commands/ imports nothing from http/." },
                   {
-                    "group": ["**/temporal/**", "!**/temporal/signals"],
-                    "message": "commands/ imports only temporal/signals from temporal/."
+                    "group": ["**/temporal/**"],
+                    "message": "commands/ imports nothing from temporal/."
                   },
                   {
-                    "group": ["fastify", "fastify/**", "@fastify/**", "@temporalio/client", "@temporalio/client/**"],
-                    "message": "commands/ imports no HTTP framework and no Temporal client."
+                    "group": ["fastify", "fastify/**", "@fastify/**"],
+                    "message": "commands/ imports no HTTP framework."
+                  },
+                  {
+                    "group": ["@temporalio/**"],
+                    "message": "Only temporal/, startup/, and main.ts import Temporal."
+                  },
+                  {
+                    "group": ["**/github/github", "**/github/pr-source", "**/github/tracker", "**/github/simulated-pr"],
+                    "message": "Only github/, main.ts, and startup/ import the GitHub implementations: use the interfaces of code-host/."
                   },
                   {
                     "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
@@ -276,7 +389,7 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["node:*", "**/db/**", "**/http/**", "**/github/**"],
+                    "group": ["node:*", "**/db/**", "**/http/**", "**/github/**", "**/code-host/**"],
                     "message": "A Temporal workflow must be deterministic: no Node module, database, HTTP, or GitHub code."
                   },
                   {

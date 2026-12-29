@@ -1,12 +1,12 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Client } from '@temporalio/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RepositoryBootstrap } from '../src/bootstrap/bootstrap';
 import { parseConfigText } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
-import type { CodeHost } from '../src/github/code-host';
+import type { CodeHost } from '../src/code-host/code-host';
 import { startedOnboarding } from '../src/domain/onboarding';
 import { buildHttpApp } from '../src/http/server';
 import { SettingsService } from '../src/settings/service';
@@ -74,7 +74,7 @@ describe('bootstrap routes', () => {
     return buildHttpApp({
       holder,
       store: asStore(fakeStore(store as never)),
-      temporal: {} as Client,
+      signals: fakeWorkflowSignals().signals,
       workflows,
       codeHost: host as unknown as CodeHost,
       recheckRepositories: async () => undefined,

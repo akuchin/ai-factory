@@ -1,7 +1,7 @@
 import type { AuthorsMode } from './config';
 import type { ConfigHolder } from './config-holder';
 import type { Store } from './db/store';
-import type { CodeHost } from './github/code-host';
+import type { CodeHost } from './code-host/code-host';
 import { startReloadTimer } from './reload-timer';
 import { checkRepository, type diagnoseRepository } from './repo-diagnosis';
 import type { Tracker } from './tracker/tracker';

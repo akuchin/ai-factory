@@ -1,4 +1,4 @@
-import type { GitHubAuth, InstallationRepositories } from './auth';
+import type { GitHubAuth, InstallationRepositories } from '../github/auth';
 import type { CiAnnotation, CiJobStep, CiStatus } from '../domain/ci-failures';
 import type { RepoRef, RepoSettings } from '../config/repo-settings';
 import type { GitAuthor } from '../domain/task';
@@ -106,6 +106,10 @@ export interface CodeHost {
   createLabel(r: RepoSettings, name: string): Promise<{ created: boolean }>;
   listInstallationRepositories(auth: Extract<GitHubAuth, { kind: 'app' }>): Promise<InstallationRepositories[]>;
   deleteBranch(r: RepoSettings, branch: string, branchPrefix: string): Promise<void>;
+
+  repositoryUrl(repo: string): string;
+  commitUrl(repo: string, sha: string): string;
+  fileUrl(repo: string, branch: string, path: string): string;
 
   missingEnv(auth: GitHubAuth): string | null;
   probeUser(r: RepoRef): Promise<Probe<{ login: string }>>;

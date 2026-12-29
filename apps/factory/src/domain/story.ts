@@ -69,3 +69,11 @@ export const emptyRoundNote = (empty: boolean) =>
 export function mergeBaseText(reason: string, keep: string): string {
   return `${reason} Merge the base branch first, as the conflict round rule tells. Keep the behavior of the spec and of ${keep}.`;
 }
+
+export function storyPrAction(end: { open: boolean; mergedAt: Date | null }): 'stop' | 'skip' | 'merge' {
+  if (end.mergedAt) return 'skip';
+  return end.open ? 'merge' : 'stop';
+}
+
+export const storiesToRemove = <T extends { storyKey: string }>(stored: T[], planKeys: string[]): T[] =>
+  stored.filter((s) => !isFollowUpStory(s.storyKey) && !planKeys.includes(s.storyKey));

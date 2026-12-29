@@ -177,6 +177,17 @@ describe('commitSpec and openPullRequest', () => {
     expect(git(env.origin, 'branch', '--list', 'factory/1').trim()).toBe('');
   });
 
+  it('links the committed spec with the address of the code host', async () => {
+    const { github, calls } = recordingGitHub();
+    const e = await withBranch({ github });
+    const approvedSpec = { version: 1, path: 'specs/1.md', by: 'person', userName: null };
+    Object.assign(e.store.tasks, {
+      getTaskExtra: async () => ({ specChanges: 0, withRepos: null, pipeline: gitPipeline(), approvedSpec }),
+    });
+    await e.activities.openPullRequest({ taskId: 1, draft: false, findings: [] });
+    expect(calls.upsertPullRequest[0]!.body).toContain('(https://code.test/test/demo/blob/factory/1/specs/1.md)');
+  });
+
   it('T6: pushes the branch, opens the PR, and publishes the status', async () => {
     const { github, calls } = recordingGitHub();
     const e = await withBranch({ github });

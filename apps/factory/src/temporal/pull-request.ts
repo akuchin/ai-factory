@@ -1,14 +1,14 @@
-import { type Finding, issueLabel, shortSha, TASK_STATE_INFO, TRIAGE_KINDS, type TriageKind } from '@ai-factory/shared';
+import { type Finding, issueLabel, TASK_STATE_INFO } from '@ai-factory/shared';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../config/repo-settings';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
 import { errorMessage, log } from '../util';
-import type { PrTarget } from '../domain/pr';
+import { conflictRoundComments, orderPullRequests, pushDecision } from '../domain/pr';
+import { prKey, prOfRemark, reviewAnswers } from '../domain/pr-answers';
 import { prTitle, type Task } from '../domain/task';
 import { baseOf, type Deps, forTask, leadRepoOf, repoOf, requireTask } from './deps';
 import { failedShotsNote, screenshotUploader } from './screenshots';
-import { commitsSpec, leadIsMain, leadSettings, taskUrl } from '../task-repo';
-import { UNKNOWN_AUTHOR } from './pr-review';
+import { commitsSpec, leadSettings, taskUrl } from '../task-repo';
 import { publishStatus } from '../tracker/publish-status';
 import { type SyncRepo, takeRemote } from './sync';
 
@@ -17,8 +17,7 @@ async function approvedSpecLink(deps: Deps, task: Task) {
   const { approvedSpec, pipeline } = await deps.store.tasks.getTaskExtra(taskId);
   if (!approvedSpec) return null;
   const committed = commitsSpec(task, pipeline);
-  const url =
-    committed && task.branch ? `https://github.com/${task.repo}/blob/${task.branch}/${approvedSpec.path}` : null;
+  const url = committed && task.branch ? deps.codeHost.fileUrl(task.repo, task.branch, approvedSpec.path) : null;
   return {
     version: approvedSpec.version,
     path: committed ? approvedSpec.path : null,
@@ -62,14 +61,10 @@ async function preparePush(
       : null;
   const commits = await mirror.log(settings.repo, originRef(defaultBranch), branch);
   const target = { settings, key, defaultBranch, commits };
-  if (overwrite) return { ...target, conflict: null };
-  if (pushed !== null && remote !== null && taken && (taken.result === 'foreign' || taken.result === 'conflict')) {
-    return {
-      ...target,
-      conflict: `${settings.repo}: ${branch} is at ${shortSha(remote)}, the last push of the factory is ${shortSha(pushed)}`,
-    };
-  }
-  return { ...target, lease: remote ?? '', conflict: null };
+  const push = { repo: settings.repo, branch, overwrite, pushed, remote, taken: taken?.result ?? null };
+  const decision = pushDecision(push);
+  if (decision.action === 'conflict') return { ...target, conflict: decision.conflict };
+  return { ...target, ...(decision.action === 'lease' ? { lease: decision.lease } : {}), conflict: null };
 }
 
 async function pushAndUpsert(
@@ -99,38 +94,27 @@ export async function answerReviews(
 ): Promise<void> {
   const { config, store, codeHost } = deps;
   const main = repoOf(config, task.repo);
-  const lead = { repo: leadRepo ?? leadRepoOf(config, task), number: pr };
-  const targets = new Map<string, { repo: RepoSettings; number: number }>([[prKey(lead), lead]]);
-  const targetOf = (t: PrTarget) => {
-    if (t.prRepo === null || t.prNumber === null) return lead;
-    const target = { repo: t.prRepo === lead.repo.repo ? lead.repo : leadSettings(main, t.prRepo), number: t.prNumber };
-    const key = prKey(target);
-    if (!targets.has(key)) targets.set(key, target);
-    return targets.get(key) ?? target;
-  };
-  const round = (await store.prs.listPrReviews(task.id)).filter((r) => r.prRound === p.prRound);
-  const reviewersByPr = new Map<string, string[]>();
-  for (const r of await store.prs.prRoundReviewers(task.id, p.prRound)) {
-    if (r.author === UNKNOWN_AUTHOR) continue;
-    const key = prKey(targetOf(r));
-    reviewersByPr.set(key, [...new Set([...(reviewersByPr.get(key) ?? []), r.author])]);
-  }
-  const reviewers = [...new Set([...reviewersByPr.values()].flat())];
+  const leadSettingsOfPr = leadRepo ?? leadRepoOf(config, task);
+  const lead = { repo: leadSettingsOfPr.repo, number: pr };
+  const settingsOf = (repo: string) => (repo === lead.repo ? leadSettingsOfPr : leadSettings(main, repo));
+  const { prs, reviewers, counts, answers } = reviewAnswers({
+    lead,
+    prRound: p.prRound,
+    reviews: await store.prs.listPrReviews(task.id),
+    reviewers: await store.prs.prRoundReviewers(task.id, p.prRound),
+  });
+  const targets = prs.map((t) => ({ ...t, settings: settingsOf(t.repo) }));
   const info = await store.prs.prRoundInfo(task.id, p.prRound);
-  const kinds = [...round, ...round.flatMap((r) => r.comments)].flatMap((x) => (x.kind ? [x.kind] : []));
-  const counts = Object.fromEntries(TRIAGE_KINDS.map((k) => [k, kinds.filter((x) => x === k).length])) as Record<
-    TriageKind,
-    number
-  >;
   const { approvedSpec } = info.route === 'spec' ? await store.tasks.getTaskExtra(task.id) : { approvedSpec: null };
   let replies = 0;
   for (const c of await store.prs.unpostedPrReplies(task.id, p.prRound)) {
     const text = c.reply?.trim()
       ? `AI Factory: ${c.reply.trim()}`
       : `AI Factory: the agents gave no reply to this thread. See the comment of PR round ${p.prRound}.`;
-    const target = targetOf(c);
+    const target = prOfRemark(lead, c);
+    const settings = settingsOf(target.repo);
     try {
-      await codeHost.replyToReviewComment(target.repo, target.number, c.id, text);
+      await codeHost.replyToReviewComment(settings, target.number, c.id, text);
       await store.prs.markPrReplied(task.id, p.prRound, c.id);
       replies++;
     } catch (err) {
@@ -144,30 +128,24 @@ export async function answerReviews(
     taskUrl: taskUrl(config, task.id),
     triage: info.route ? { route: info.route, override: info.override, counts } : null,
     specVersion: approvedSpec?.version ?? null,
-    answers: round.flatMap((r) =>
-      r.author !== UNKNOWN_AUTHOR && r.kind === 'no_change' && r.reply?.trim()
-        ? [{ question: r.body, answer: r.reply }]
-        : [],
-    ),
+    answers,
   });
-  for (const [key, target] of targets) {
-    if (target !== lead && !reviewersByPr.has(key)) continue;
+  for (const [index, target] of targets.entries()) {
+    const logins = target.reviewers;
+    if (index > 0 && !logins.length) continue;
     try {
-      await codeHost.commentOnPullRequest(target.repo, target.number, comment);
+      await codeHost.commentOnPullRequest(target.settings, target.number, comment);
     } catch (err) {
-      log('github', `task ${task.id}: cannot comment on PR ${key}: ${errorMessage(err)}`);
+      log('github', `task ${task.id}: cannot comment on PR ${prKey(target)}: ${errorMessage(err)}`);
     }
-    const logins = reviewersByPr.get(key) ?? [];
     if (!logins.length) continue;
     try {
-      await codeHost.requestReviewers(target.repo, target.number, logins);
+      await codeHost.requestReviewers(target.settings, target.number, logins);
     } catch (err) {
       log('github', `task ${task.id}: cannot request a review from ${logins.join(', ')}: ${errorMessage(err)}`);
     }
   }
 }
-
-const prKey = (t: { repo: RepoSettings; number: number }) => `${t.repo.repo}#${t.number}`;
 
 export async function prEnded(
   { config, store, codeHost }: Deps,
@@ -296,10 +274,9 @@ async function openChanged(
   runs: TaskRun[],
   o: { draft: boolean; findings: Finding[] },
 ): Promise<{ lead: OpenedPr | null; all: OpenedPr[]; failedShots: number }> {
-  const changed = targets.filter((t) => t.commits.length);
-  const main = changed.find((t) => t.key === null) ?? null;
-  const leadTarget = main ?? changed[0];
-  if (!leadTarget) return { lead: null, all: [], failedShots: 0 };
+  const order = orderPullRequests(targets);
+  if (!order) return { lead: null, all: [], failedShots: 0 };
+  const { lead: leadTarget, mainCloses } = order;
   const facts = await bodyFacts(deps, task, runs, o.draft);
   const uploader = screenshotUploader(deps, leadTarget.settings, task.branchPrefix);
   const published = async () => {
@@ -326,19 +303,17 @@ async function openChanged(
   };
   const partOf = issueLabel(task);
   const others: OpenedPr[] = [];
-  for (const t of changed) {
-    if (t !== leadTarget) others.push(await open(t, { partOf, mainCloses: main !== null }));
-  }
+  for (const t of order.others) others.push(await open(t, { partOf, mainCloses }));
   const lead = await open(
     leadTarget,
     {
-      ...(main ? {} : { partOf, closes: partOf }),
+      ...(mainCloses ? {} : { partOf, closes: partOf }),
       findings: o.findings,
       related: others.map(({ repo, number, url }) => ({ repo, number, url })),
     },
     published,
   );
-  return { lead, all: main ? [lead, ...others] : [...others, lead], failedShots: uploader.failed };
+  return { lead, all: mainCloses ? [lead, ...others] : [...others, lead], failedShots: uploader.failed };
 }
 
 export async function openPullRequest(
@@ -414,42 +389,28 @@ export async function openPullRequest(
   return { note };
 }
 
-function conflictRoundComment(r: SyncRepo): string {
-  const files = r.conflictFiles.length
-    ? `The factory resolved the conflicts in: ${r.conflictFiles.map((f) => `\`${f}\``).join(', ')}.`
-    : 'The merge had no conflicts.';
-  return (
-    `AI Factory merged \`${r.baseBranch}\` at ${shortSha(r.baseSha)} into the task branch to resolve the conflict ` +
-    `of this PR. ${files}`
-  );
-}
-
 export async function finishConflictRound(allDeps: Deps, input: { taskId: number; repos: SyncRepo[] }): Promise<void> {
   const task = await requireTask(allDeps.store, input.taskId);
   const deps = forTask(allDeps, task);
   const { config, store, codeHost } = deps;
   const main = repoOf(config, task.repo);
   const withRepos = await store.prs.listTaskRepos(task.id);
-  for (const r of input.repos) {
-    const body = conflictRoundComment(r);
-    const w = main.with.find((x) => x.repo === r.repo);
-    let settings: RepoSettings | null = null;
-    let pr: number | null = null;
-    if (r.repo === task.repo) {
-      settings = main;
-      pr = leadIsMain(task) ? task.prNumber : null;
-    } else if (w) {
-      settings = leadSettings(main, w.repo);
-      pr = withRepos.find((x) => x.repo === r.repo)?.prNumber ?? null;
-    }
-    if (!codeHost.write || !settings || pr === null) {
+  const comments = conflictRoundComments({
+    task,
+    withNames: main.with.map((w) => w.repo),
+    withPrs: withRepos,
+    synced: input.repos,
+  });
+  for (const { repo, pr, body } of comments) {
+    if (!codeHost.write || pr === null) {
       log('pr', `task ${task.id}: no PR comment (${pr === null ? 'no PR' : 'GitHub writes are off'}): ${body}`);
       continue;
     }
+    const settings = repo === task.repo ? main : leadSettings(main, repo);
     try {
       await codeHost.commentOnPullRequest(settings, pr, body);
     } catch (err) {
-      log('github', `task ${task.id}: cannot comment on PR ${r.repo}#${pr}: ${errorMessage(err)}`);
+      log('github', `task ${task.id}: cannot comment on PR ${repo}#${pr}: ${errorMessage(err)}`);
     }
   }
   await store.prs.setPrConflict(task.id, null);

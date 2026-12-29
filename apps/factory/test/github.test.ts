@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GitHubCodeHost } from '../src/github/github';
 import { githubIssueRef } from '../src/domain/task';
 import { fetchWithTimeout } from '../src/net/fetch';
 import { lastLabeledAt } from '../src/github/tracker';
@@ -383,5 +384,14 @@ describe('GitHubAccess clients', () => {
     expect(on).toBe('sent');
     const off = await send(access.withWrite(false).client(r), 'POST /repos/{owner}/{repo}/pulls');
     expect(off).toMatch(/writes are off/);
+  });
+});
+
+describe('GitHubCodeHost web links', () => {
+  it('gives the addresses of a repository, a commit, and a file on a branch with a slash', () => {
+    const host = new GitHubCodeHost({} as never);
+    expect(host.repositoryUrl('o/r')).toBe('https://github.com/o/r');
+    expect(host.commitUrl('o/r', 'abc')).toBe('https://github.com/o/r/commit/abc');
+    expect(host.fileUrl('o/r', 'factory/1', 'docs/a.md')).toBe('https://github.com/o/r/blob/factory/1/docs/a.md');
   });
 });

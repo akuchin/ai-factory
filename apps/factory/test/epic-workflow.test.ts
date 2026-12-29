@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { EpicActionMessage as EpicAction } from '../src/domain/signal-messages';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
 import { ApplicationFailure } from '@temporalio/common';
 import { Worker } from '@temporalio/worker';
@@ -11,7 +12,6 @@ import type { AnyStepInput } from './helpers/step-types';
 import {
   approveSpecSignal,
   cancelSignal,
-  type EpicActionMessage as EpicAction,
   epicActionSignal,
   prEventSignal,
   resolveConflictSignal,

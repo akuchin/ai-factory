@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import {
   existsSync,
   mkdirSync,
@@ -12,7 +13,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Client } from '@temporalio/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseConfigText } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
@@ -50,7 +50,7 @@ async function http(s: ReturnType<typeof setup>) {
   return buildHttpApp({
     holder: s.holder,
     store: asStore(fakeStore({})),
-    temporal: {} as unknown as Client,
+    signals: fakeWorkflowSignals().signals,
     workflows: fakeWorkflowStarter(),
     recheckRepositories: async () => undefined,
     settings: s.service,

@@ -1,10 +1,10 @@
-import { WorkflowNotFoundError } from '@temporalio/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ISSUE_BRANCH_REFUSAL, ISSUE_REFUSAL, ISSUE_TITLE_REFUSAL, IssueIntake } from '../src/commands/issue-intake';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import { githubIssueRef } from '../src/domain/task';
-import { cancelSignal } from '../src/temporal/signals';
+import type { SignalResult } from '../src/commands/workflow-signals';
+import { fakeWorkflowSignals, notSent } from './helpers/workflow-signals';
 import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const ref = (number: number) => githubIssueRef(number, 't', 'u');
@@ -21,7 +21,7 @@ const config = {
 
 function setup(
   opts: {
-    signal?: () => Promise<void>;
+    signal?: () => Promise<SignalResult>;
     jira?: boolean;
     noPr?: { id: number; key: string; workflowId: string; since: Date }[];
     movedOut?: boolean;
@@ -59,17 +59,7 @@ function setup(
     defaultBranchReader: vi.fn(async () => ({ branch: 'master', sha: 's', read: async () => null })),
     branchExists: vi.fn(async (_r: unknown, b: string) => (opts.existing ?? ['de-master', 'uk-master']).includes(b)),
   };
-  const signals: { workflowId: string; signal: string }[] = [];
-  const temporal = {
-    workflow: {
-      getHandle: (workflowId: string) => ({
-        signal: async (def: { name: string }) => {
-          if (opts.signal) await opts.signal();
-          signals.push({ workflowId, signal: def.name });
-        },
-      }),
-    },
-  };
+  const { signals, sent } = fakeWorkflowSignals(opts.signal);
   const workflows = fakeWorkflowStarter();
   const holder = new ConfigHolder({
     ...config,
@@ -86,13 +76,13 @@ function setup(
     tracker: github as never,
     codeHost: codeHost as never,
     workflows,
-    temporal,
+    signals,
   });
   const pollAll = async () => {
     const current = holder.current();
     for (const repo of current.repositories) await intake.poll(repo, current);
   };
-  return { pollAll, store, github, signals, holder, start: workflows.start };
+  return { pollAll, store, github, sent, holder, start: workflows.start };
 }
 
 const logged = (spy: { mock: { calls: unknown[][] } }, text: string) =>
@@ -154,30 +144,26 @@ describe('IssueIntake with Jira', () => {
 
   it('sends one cancel signal when a person moved the issue out before the PR', async () => {
     const noPr = [{ id: 8, key: 'PROJ-3', workflowId: 'task:jira:PROJ-3', since: new Date(0) }];
-    const { pollAll, signals } = setup({ jira: true, noPr, movedOut: true });
+    const { pollAll, sent } = setup({ jira: true, noPr, movedOut: true });
     await pollAll();
     await pollAll();
-    expect(signals).toEqual([{ workflowId: 'task:jira:PROJ-3', signal: cancelSignal.name, event: undefined }]);
+    expect(sent).toEqual([{ name: 'cancel', workflowId: 'task:jira:PROJ-3' }]);
   });
 
   it('sends no cancel signal for the factory account', async () => {
     const noPr = [{ id: 8, key: 'PROJ-3', workflowId: 'task:jira:PROJ-3', since: new Date(0) }];
-    const { pollAll, signals } = setup({ jira: true, noPr, movedOut: false });
+    const { pollAll, sent } = setup({ jira: true, noPr, movedOut: false });
     await pollAll();
-    expect(signals).toEqual([]);
+    expect(sent).toEqual([]);
   });
 
   it.each([
-    [
-      'no running workflow',
-      new WorkflowNotFoundError('gone', 'task:jira:PROJ-3', undefined),
-      'has no running workflow',
-    ],
-    ['another error', new Error('temporal down'), 'cannot check the move'],
-  ])('continues the poll when the cancel signal finds %s', async (_name, error, marker) => {
+    ['no running workflow', notSent, 'has no running workflow'],
+    ['another error', () => Promise.reject(new Error('temporal down')), 'cannot check the move'],
+  ])('continues the poll when the cancel signal finds %s', async (_name, signal, marker) => {
     const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const noPr = [{ id: 8, key: 'PROJ-3', workflowId: 'task:jira:PROJ-3', since: new Date(0) }];
-    const { pollAll, github } = setup({ jira: true, noPr, movedOut: true, signal: () => Promise.reject(error) });
+    const { pollAll, github } = setup({ jira: true, noPr, movedOut: true, signal });
     await expect(pollAll()).resolves.toBeUndefined();
     expect(logged(spy, marker)).toBe(true);
     expect(github.triggeredIssues).toHaveBeenCalledTimes(2);

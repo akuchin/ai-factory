@@ -1,12 +1,12 @@
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Client } from '@temporalio/client';
 import type { CandidateCheckDto, RepositoryImportDto, RepositoryPreviewDto } from '@ai-factory/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseConfigText } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
-import type { CodeHost } from '../src/github/code-host';
+import type { CodeHost } from '../src/code-host/code-host';
 import { buildHttpApp } from '../src/http/server';
 import { RepositoryEditor } from '../src/settings/repository-editor';
 import { SettingsService } from '../src/settings/service';
@@ -129,7 +129,7 @@ async function appFor(s: ReturnType<typeof setup>) {
   const http = await buildHttpApp({
     holder: s.holder,
     store: s.store,
-    temporal: {} as unknown as Client,
+    signals: fakeWorkflowSignals().signals,
     workflows: fakeWorkflowStarter(),
     recheckRepositories: async () => undefined,
     settings: s.settings,

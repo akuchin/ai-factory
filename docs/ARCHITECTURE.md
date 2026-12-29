@@ -91,6 +91,7 @@ flowchart TB
         http["HTTP server<br/>http/server.ts, http/routes/, Fastify"]
         cmd["Commands<br/>commands/"]
         starter["Workflow starter<br/>temporal/workflow-starter.ts"]
+        signals["Workflow signals<br/>temporal/workflow-signals.ts"]
         worker["Temporal worker"]
         wf["taskWorkflow<br/>temporal/workflow/task.ts"]
         adminwf["environmentCheckWorkflow,<br/>onboardingWorkflow<br/>temporal/workflow/"]
@@ -103,8 +104,8 @@ flowchart TB
         power["Power providers<br/>AzureVmProvider, AwsEc2Provider,<br/>runner/power.ts"]
         mirror["GitMirror<br/>git/mirror.ts"]
         tracker["Tracker<br/>RepoTracker (tracker/by-repo.ts):<br/>GitHubTracker, JiraTracker, SimulatedTracker"]
-        gh["CodeHost (GitHubCodeHost)<br/>github/code-host.ts, github/github.ts"]
-        prsrc["PullRequestSource<br/>github/pr-source.ts"]
+        gh["CodeHost (GitHubCodeHost)<br/>code-host/code-host.ts, github/github.ts"]
+        prsrc["PullRequestSource<br/>code-host/pull-request-source.ts, github/pr-source.ts"]
         boot["RepositoryBootstrap<br/>bootstrap/bootstrap.ts"]
         store["Store<br/>db/store.ts"]
         evlog["RunEventLog and Redactor<br/>events/log.ts"]
@@ -124,11 +125,11 @@ flowchart TB
     worker --> act
     wf -- "proxyActivities" --> act
     adminwf -- "proxyActivities" --> act
-    poller -- "signals" --> wf
     poller --> cmd
     http --> cmd
     cmd --> starter
-    cmd -- "signals" --> wf
+    cmd --> signals
+    signals -- "signals" --> wf
     starter -- "start workflow" --> wf
     starter -- "start workflow" --> adminwf
     cmd --> store
@@ -151,9 +152,8 @@ flowchart TB
     act --> evlog
     act --> secrets
     act --> translate
-    poller --> tracker
     poller --> store
-    poller --> prsrc
+    cmd --> prsrc
     http --> store
     http --> boot
     http --> checker
@@ -174,16 +174,17 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | Part | Job |
 |---|---|
 | `main.ts` | Reads `factory.yaml`, runs the database migrations, and starts the other parts in order. The start tries again only the connection to PostgreSQL. A migration error stops the start with the file name. The files in `startup/` do the steps: `runners.ts` (runners, power providers, VM state, `RunnerPool`), `cleanup.ts` (marks runs in progress as detached, removes orphan containers, and removes the containers that no step took after `reconnectSeconds`), `worker.ts` (Temporal connections and the worker), `listeners.ts` (config reload listeners the runner touch timer, and the timer of the disk cleaning), and `store.ts` (waits for PostgreSQL and applies the migrations), `docker-endpoint.ts` (stops the start when a `local` runner or a CLI translator has no Docker endpoint). `preflight.ts` is not part of the start: `check.ts` runs it as the preflight of a factory image. It loads the configuration, connects to PostgreSQL and Temporal, compares the applied migrations with the files of the image, runs the Docker endpoint check, and stops. |
-| `Poller` | Runs each `pollIntervalSeconds`. For each repository, it calls the issue intake (see "Commands") and saves the poll result: the error of the intake, or none. It then follows the PRs of the tasks in `pr_ready` and `pr_closed` (`PrFollower`): it sends `prEvent` (merge, close, reopen, new reviews of trusted authors) and `resolveConflict` for a PR with a conflict. |
+| `Poller` | Runs each `pollIntervalSeconds`. For each repository, it calls the issue intake (see "Commands") and saves the poll result: the error of the intake, or none. It then calls `PrFollower` (see "Commands") for the repository. |
 | `Tracker` | The source of the tasks. `RepoTracker` (`tracker/by-repo.ts`) sends each call to `JiraTracker` (`jira/tracker.ts`) for a repository with a `jira` block, else to `GitHubTracker`. It reads the issue as text, and gives the download links of its attachments (`attachmentLinks`). |
-| `CodeHost` | The PRs, the reviews, the branches, and the files on GitHub. |
+| `CodeHost` | `code-host/code-host.ts`, implemented by `GitHubCodeHost` (`github/github.ts`). The PRs, the reviews, the branches, and the files on GitHub, and the web links of a repository, a commit, and a file. The check of the trusted authors is in `code-host/trusted-author.ts`. |
 | `Notifier` | `notifications/notifier.ts`. Runs one time at the start and after each `tasks` change event of the `ChangeHub`, one check at a time (an event during a check causes one more check). For each task in an attention state, or with a recorded reason, it calls `taskAttention` and records the reason with `claimReason` (one atomic statement). When the record changes to a reason that needs a person (not `stopped`) and `notifications.email` is set, it sends one plain-text email to each subscriber of the repository who has an address and can still view it (`can()` with the copy of the roles). The first start only records. A `MailSender` (`SmtpMailSender`, `nodemailer`) sends the mail. A failed send goes to the log and is not repeated. The workflow does not send email. |
 | `RepoChecker` | `repo-checker.ts` has the timer, and `repo-diagnosis.ts` has the checks. Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A check also tests that each secret that the repository can use has its variable set or its file readable. It never reads the value. A call during a running check gets that check. |
 | HTTP server | `http/server.ts` sets up Fastify and the login hooks. `http/auth.ts` keeps the session and the API token login, and `http/login.ts` has the login routes of the OIDC providers. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. A route checks the access and the input, calls a command, and maps the result to an HTTP status. |
-| Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow as Temporal signals. The comment commands keep the rules of the spec comments and translate a comment. A failure has a kind (for example conflict, bad input, or forbidden), and the route maps it to an HTTP status. `IssueIntake` reads the triggered issues from GitHub or Jira through the tracker, and syncs the label presence of the tasks. It refuses an issue of an untrusted author, and an issue with no task tag for the commit message pattern (in the title on GitHub, in the key on Jira). It reads the target branch of a new issue (a label with the prefix, or the Jira branch field), checks it against `branches` and the repository, and refuses the start with one comment when it is not correct. It creates a task, saves `tasks.target_branch`, and starts one `taskWorkflow` for each new issue. It sends `cancel` when a person moves a Jira issue out of the trigger status before the task has a PR. The onboarding commands and the environment check commands check that a run can start, save its report, and start its workflow. `commands/repository-runs.ts` has the rule that one repository has no onboarding run and environment check at the same time. |
+| Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow as signals. `PrFollower` follows the PRs of the tasks: it sends the PR event (merge, close, reopen, new reviews of trusted authors, CI checks) and `resolveConflict` for a PR with a conflict. When no workflow runs, it sets the state of a merged, closed, or reopened PR. The comment commands keep the rules of the spec comments and translate a comment. A failure has a kind (for example conflict, bad input, or forbidden), and the route maps it to an HTTP status. `IssueIntake` reads the triggered issues from GitHub or Jira through the tracker, and syncs the label presence of the tasks. It refuses an issue of an untrusted author, and an issue with no task tag for the commit message pattern (in the title on GitHub, in the key on Jira). It reads the target branch of a new issue (a label with the prefix, or the Jira branch field), checks it against `branches` and the repository, and refuses the start with one comment when it is not correct. It creates a task, saves `tasks.target_branch`, and starts one `taskWorkflow` for each new issue. It sends `cancel` when a person moves a Jira issue out of the trigger status before the task has a PR. The onboarding commands and the environment check commands check that a run can start, save its report, and start its workflow. `commands/repository-runs.ts` has the rule that one repository has no onboarding run and environment check at the same time. |
 | Workflow starter | `temporal/workflow-starter.ts` implements the interface `WorkflowStarter` of `commands/`. It starts `taskWorkflow`, `onboardingWorkflow`, and `environmentCheckWorkflow`, and tells if the workflow already runs. |
+| Workflow signals | `temporal/workflow-signals.ts` implements the interface `WorkflowSignals` of `commands/`: one method for each signal that the factory sends from outside a workflow. It tells if the signal was sent or if no workflow runs. |
 | Queries | `queries/`. The read services of the reports, of the repositories, and of the spec translation. The start code gives them the environment, so no route reads `process.env`. |
-| `PullRequestSource` | `github/pr-source.ts`. Watches a PR, reads the reviews of a PR round, and reads the failed CI checks of its head commit (`ciFailures`; the pure builder is `domain/ci-failures.ts`). It has a GitHub source and a simulated source. A task with no PR number gets the simulated source. |
+| `PullRequestSource` | `code-host/pull-request-source.ts`, implemented in `github/`. Watches a PR, reads the reviews of a PR round, and reads the failed CI checks of its head commit (`ciFailures`; the pure builder is `domain/ci-failures.ts`). It has a GitHub source and a simulated source. A task with no PR number gets the simulated source. |
 | `taskWorkflow` | Decides the order of the steps. It has no files, no network, and no clock, because Temporal replays it after a restart. |
 | Activities | Do all work with the outside world: GitHub, Git, the runners, the database, and the files. |
 | Pipeline loader | Reads `.ai-factory/pipeline.yaml` from the default branch and validates it. See `docs/PIPELINE.md`. |
@@ -209,11 +210,14 @@ The dashboard (`apps/dashboard`) is a Vue application. The factory serves its bu
 
 `apps/factory/src/domain/` has the business types and rules with no I/O:
 
-- `task.ts`: `Task`, `TriggeredIssue`, `FollowedPr`, `workflowIdFor`, and the PR title.
-- `pr.ts`: the PR review, PR round, and triage types.
+- `task.ts`: `Task`, `TriggeredIssue`, `FollowedPr`, `workflowIdFor`, the PR title, and the place of the lead PR.
+- `pr.ts`: the PR review, PR round, and triage types, the PR event, and the decisions of a push, of the order of the PRs, and of the comments of a conflict round.
+- `pr-answers.ts`: the decisions of the answers to a PR review.
+- `signal-messages.ts`: the types of the signal messages.
+- `ci-failures.ts`: the summary of the CI checks and the context of the failed checks.
 - `issue.ts`: `IssueRef` and `IssueSnapshot`.
 - `branches.ts`: `branchFor`, `branchOf`, `epicBranchFor`, and `BOOTSTRAP_BRANCH`.
-- `story.ts`: the keys and the texts of the fix and sync stories.
+- `story.ts`: the keys and the texts of the fix and sync stories, the merge of a story PR, and the stories that a new plan removes.
 - `commit-message.ts`: the commit message pattern and the task prefix.
 - `onboarding.ts`: the report of a new onboarding run.
 - `environment-check.ts`: the report of a new environment check.
@@ -225,10 +229,12 @@ The dashboard (`apps/dashboard`) is a Vue application. The factory serves its bu
 
 - `domain/` imports only `@ai-factory/shared` and other files of `domain/`. It has no index file: each user imports the file that it needs.
 - Code outside `db/` imports `db/store` for `Store`. It imports `STOPPED_RUN_ERROR` and `NewRun` from `db/runs`, `CHANGES_CHANNEL` from `db/changes`, `StoredComment` from `db/comments`, and `FinishedFilter` from `db/tasks`. These are the only names that it takes from the repositories.
-- `commands/` imports nothing from `http/`, and only `temporal/signals` from `temporal/`. It does not import `fastify`, `@fastify/*`, or `@temporalio/client`. `temporal/` implements the interface `WorkflowStarter` of `commands/`. `reports/` imports nothing from `db/`. Only simulation code, `main.ts`, and `startup/` import the simulated agent, runner, and pull requests.
+- Only `temporal/`, `startup/`, and `main.ts` import `@temporalio/*`.
+- `commands/` imports nothing from `http/` and `temporal/`. It does not import `fastify` or `@fastify/*`. `temporal/` implements the interfaces `WorkflowStarter` and `WorkflowSignals` of `commands/`.
+- `code-host/` has the interfaces of the code host. Only `github/`, `main.ts`, and `startup/` import the implementations `github/github`, `github/pr-source`, `github/tracker`, and `github/simulated-pr`. `reports/` imports nothing from `db/`. Only simulation code, `main.ts`, and `startup/` import the simulated agent, runner, and pull requests.
 - The entry points `http/`, `temporal/`, `poller/`, and `startup/` are above the other folders. The other folders import nothing from them, except `commands/` (see above).
-- `agent/`, `azure/`, `config/`, `files/`, `git/`, `github/`, `jira/`, `net/`, `pipeline/`, and `prompts/` are the lowest folders. They import nothing from the entry points, `db/`, `commands/`, and `queries/`. The simulated PR source is the exception: it reads the store.
-- `temporal/` and `poller/` import nothing from `http/` and `startup/`. `temporal/` also imports nothing from `poller/`.
+- `agent/`, `azure/`, `code-host/`, `config/`, `files/`, `git/`, `github/`, `jira/`, `net/`, `pipeline/`, and `prompts/` are the lowest folders. They import nothing from the entry points, `db/`, `commands/`, and `queries/`. The simulated PR source is the exception: it reads the store.
+- `temporal/` and `poller/` import nothing from `http/` and `startup/`. `temporal/` also imports nothing from `poller/`. `http/` and `poller/` import nothing from `temporal/`.
 - `noRestrictedImports` in `biome.json` checks these import rules. `noImportCycles` refuses a cycle of imports, also a cycle of types only.
 
 ## Life of a task

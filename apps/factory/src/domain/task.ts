@@ -108,3 +108,6 @@ export interface FollowedPr {
   baseBranch: string | null;
   otherPrs: { repo: string; number: number }[];
 }
+
+export const leadIsMain = (task: Pick<Task, 'repo' | 'prRepo'>): boolean =>
+  task.prRepo === null || task.prRepo === task.repo;

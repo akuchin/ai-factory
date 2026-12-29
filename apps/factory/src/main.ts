@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import type { Client } from '@temporalio/client';
 import { SimulatedAgent } from './agent/simulated';
 import type { Agent } from './agent/types';
 import { type Config, configFilePath, loadConfig } from './config';
@@ -18,7 +17,7 @@ import { JiraClient } from './jira/client';
 import { JiraTracker } from './jira/tracker';
 import { RepoTracker } from './tracker/by-repo';
 import type { Tracker } from './tracker/tracker';
-import type { CodeHost } from './github/code-host';
+import type { CodeHost } from './code-host/code-host';
 import { SimulatedPullRequestSource } from './github/simulated-pr';
 import { AgentRegistry } from './agent/registry';
 import { localCliTools } from './translation/cli/tools';
@@ -32,6 +31,9 @@ import { PromptService } from './prompts/service';
 import { Poller } from './poller/poller';
 import { IssueIntake } from './commands/issue-intake';
 import type { WorkflowStarter } from './commands/workflow-starter';
+import { PrFollower } from './commands/pr-follower';
+import type { WorkflowSignals } from './commands/workflow-signals';
+import { createWorkflowSignals } from './temporal/workflow-signals';
 import { createWorkflowStarter } from './temporal/workflow-starter';
 import { startReloadTimer } from './reload-timer';
 import { RepoChecker } from './repo-checker';
@@ -88,7 +90,7 @@ function createAgents(config: Config, holder: ConfigHolder, prompts: PromptServi
 function startHttp(o: {
   holder: ConfigHolder;
   store: Store;
-  temporal: Client;
+  signals: WorkflowSignals;
   workflows: WorkflowStarter;
   translators: RepoTranslators | null;
   checker: RepoChecker;
@@ -100,13 +102,13 @@ function startHttp(o: {
   runLogs: RunLogStore;
   redactor: Redactor;
 }) {
-  const { holder, store, temporal, workflows, translators, checker, bootstrap, settings } = o;
+  const { holder, store, signals, workflows, translators, checker, bootstrap, settings } = o;
   return startHttpServer({
     holder,
     runLogs: o.runLogs,
     redactor: o.redactor,
     store,
-    temporal,
+    signals,
     workflows,
     translators,
     recheckRepositories: () => checker.checkAll(),
@@ -179,8 +181,10 @@ async function main() {
   });
 
   const workflows = createWorkflowStarter(temporal, () => holder.current().temporal.taskQueue);
-  const intake = new IssueIntake({ store, tracker, codeHost, workflows, temporal });
-  const poller = new Poller(holder, store, tracker, pullRequests, temporal, intake);
+  const signals = createWorkflowSignals(temporal);
+  const intake = new IssueIntake({ store, tracker, codeHost, workflows, signals });
+  const follower = new PrFollower(holder, store, tracker, pullRequests, signals);
+  const poller = new Poller(holder, store, intake, follower);
   const checker = new RepoChecker({ holder, store, tracker, codeHost, agentNames: () => Object.keys(agents) });
   const settings = new SettingsService({
     holder,
@@ -192,7 +196,7 @@ async function main() {
     settings,
     holder,
     store,
-    temporal,
+    signals,
     workflows,
     translators,
     checker,

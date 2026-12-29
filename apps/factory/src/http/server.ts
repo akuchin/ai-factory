@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
-import type { Client } from '@temporalio/client';
 import type { ApprovalUser, UiConfigDto } from '@ai-factory/shared';
 import { createCommentCommands } from '../commands/comment-commands';
 import { createTaskCommands } from '../commands/task-commands';
+import type { WorkflowSignals } from '../commands/workflow-signals';
 import { createEnvironmentCheckCommands } from '../commands/environment-check-commands';
 import { createOnboardingCommands } from '../commands/onboarding-commands';
 import type { WorkflowStarter } from '../commands/workflow-starter';
@@ -40,7 +40,7 @@ import { register as registerDiagnostics } from './routes/diagnostics';
 import { register as registerRunners } from './routes/runners';
 import { register as registerRuns } from './routes/runs';
 import { register as registerEnvironmentCheck } from './routes/environment-check';
-import type { CodeHost } from '../github/code-host';
+import type { CodeHost } from '../code-host/code-host';
 import { register as registerSpec } from './routes/spec';
 import { register as registerTasks } from './routes/tasks';
 import type { RepoTranslators } from '../translation/select';
@@ -51,7 +51,7 @@ export { ChangeHub } from '../events/change-hub';
 interface ServerDeps {
   holder: ConfigHolder;
   store: Store;
-  temporal: Client;
+  signals: WorkflowSignals;
   workflows: WorkflowStarter;
   translators?: RepoTranslators | null;
   recheckRepositories: () => Promise<void>;
@@ -66,7 +66,7 @@ interface ServerDeps {
 }
 
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
-  const { holder, store, temporal, workflows } = deps;
+  const { holder, store, signals, workflows } = deps;
   const startConfig = holder.current();
   const translators = deps.translators ?? null;
   const app = Fastify({ logger: false });
@@ -119,7 +119,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
 
   const ctx: RouteContext = {
     store,
-    commands: createTaskCommands({ store, temporal, holder }),
+    commands: createTaskCommands({ store, signals, holder }),
     comments: createCommentCommands({ store, holder, translators }),
     queries: {
       reports: createReportQueries({ store, holder }),

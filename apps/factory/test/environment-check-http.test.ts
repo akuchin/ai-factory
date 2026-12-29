@@ -1,12 +1,12 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Client } from '@temporalio/client';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { EnvironmentCheckReport } from '@ai-factory/shared';
 import { parseConfigText } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
-import type { CodeHost } from '../src/github/code-host';
+import type { CodeHost } from '../src/code-host/code-host';
 import { buildHttpApp } from '../src/http/server';
 import { SettingsService } from '../src/settings/service';
 import { asStore, fakeStore } from './helpers/typed-fakes';
@@ -53,7 +53,7 @@ describe('environment check routes', () => {
     return buildHttpApp({
       holder,
       store: asStore(store),
-      temporal: {} as Client,
+      signals: fakeWorkflowSignals().signals,
       workflows,
       codeHost: { branchExists: async () => true } as unknown as CodeHost,
       recheckRepositories: async () => undefined,

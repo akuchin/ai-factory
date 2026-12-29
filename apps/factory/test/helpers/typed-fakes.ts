@@ -10,7 +10,7 @@ import type {
 import type { StoredComment } from '../../src/db/comments';
 import type { Store } from '../../src/db/store';
 import type { Task } from '../../src/domain/task';
-import type { CodeHost } from '../../src/github/code-host';
+import type { CodeHost } from '../../src/code-host/code-host';
 import type { IssueSnapshot } from '../../src/domain/issue';
 import type { RepoSettings } from '../../src/config/repo-settings';
 import type { Tracker } from '../../src/tracker/tracker';
@@ -150,6 +150,9 @@ export function splitGitHub(github: GitHubClient): { tracker: Tracker; codeHost:
     ...github,
     withWrite: (write: boolean) => splitGitHub(github.withWrite(write)).codeHost,
     commentOnPullRequest: (r: RepoSettings, n: number, body: string) => github.comment(r, n, body),
+    repositoryUrl: (repo: string) => `https://code.test/${repo}`,
+    commitUrl: (repo: string, sha: string) => `https://code.test/${repo}/commit/${sha}`,
+    fileUrl: (repo: string, branch: string, path: string) => `https://code.test/${repo}/blob/${branch}/${path}`,
   } as unknown as CodeHost;
   return { tracker, codeHost };
 }

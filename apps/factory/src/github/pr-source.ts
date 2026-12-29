@@ -1,55 +1,27 @@
 import type { FollowedPr, Task } from '../domain/task';
 import type { AuthorsMode } from '../config';
 import type { NewPrRound } from '../domain/pr';
-import type { CodeHost, PrReview, PullRequestEnd, ReviewThread } from './code-host';
+import type { CodeHost, PrReview, ReviewThread } from '../code-host/code-host';
+import type { CiSettings, OtherPr, PrChecks, PullRequestSource } from '../code-host/pull-request-source';
 import {
   buildCiFailureContext,
   type CiCheckRun,
   type CiIgnore,
-  type CiLimits,
   type CiPrData,
-  type ChecksResult,
   type ChecksSummary,
   mergeSummaries,
   countsCheckRun,
   isFailedCheckRun,
   summarizeChecks,
 } from '../domain/ci-failures';
-import { trustedAuthor } from './github';
+import { trustedAuthor } from '../code-host/trusted-author';
 import type { RepoSettings } from '../config/repo-settings';
-
-export interface PullRequestSource {
-  watch(
-    repo: RepoSettings,
-    pr: FollowedPr,
-  ): Promise<{ end: PullRequestEnd; reviews: () => Promise<PrReview[]> } | null>;
-  reviews(repo: RepoSettings, number: number): Promise<PrReview[]>;
-  round(repo: RepoSettings, task: Task, reviewIds: number[], others?: OtherPr[]): Promise<NewPrRound>;
-  ciFailures(repo: RepoSettings, task: Task, others: OtherPr[], settings: CiSettings): Promise<string | null>;
-  checks(repo: RepoSettings, task: Task, others: OtherPr[], ignore: string[]): Promise<PrChecks>;
-}
-
-export interface PrChecks {
-  headSha: string;
-  result: ChecksResult;
-  names: string[];
-}
-
-export interface CiSettings {
-  limits: CiLimits;
-  ignore: string[];
-}
 
 const appIdOf = (repo: RepoSettings): number | null => {
   if (repo.auth.kind !== 'app') return null;
   const id = Number(process.env[repo.auth.appIdEnv]);
   return Number.isInteger(id) && id > 0 ? id : null;
 };
-
-export interface OtherPr {
-  repo: RepoSettings;
-  number: number;
-}
 
 const FACTORY_PREFIX = 'AI Factory:';
 
