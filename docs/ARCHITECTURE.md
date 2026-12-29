@@ -89,6 +89,8 @@ flowchart TB
         main["main.ts<br/>start and recovery"]
         poller["Poller<br/>poller/poller.ts"]
         http["HTTP server<br/>http/server.ts, http/routes/, Fastify"]
+        cmd["Commands<br/>commands/"]
+        starter["Workflow starter<br/>temporal/workflow-starter.ts"]
         worker["Temporal worker"]
         wf["taskWorkflow<br/>temporal/workflow/task.ts"]
         adminwf["environmentCheckWorkflow,<br/>onboardingWorkflow<br/>temporal/workflow/"]
@@ -122,9 +124,17 @@ flowchart TB
     worker --> act
     wf -- "proxyActivities" --> act
     adminwf -- "proxyActivities" --> act
-    poller -- "start workflow, signals" --> wf
-    http -- "signals" --> wf
-    http -- "start workflow" --> adminwf
+    poller -- "signals" --> wf
+    poller --> cmd
+    http --> cmd
+    cmd --> starter
+    cmd -- "signals" --> wf
+    starter -- "start workflow" --> wf
+    starter -- "start workflow" --> adminwf
+    cmd --> store
+    cmd --> tracker
+    cmd --> gh
+    cmd --> boot
     act --> pipe
     act --> mmd
     act --> agents
@@ -143,7 +153,6 @@ flowchart TB
     act --> translate
     poller --> tracker
     poller --> store
-    poller --> gh
     poller --> prsrc
     http --> store
     http --> boot
@@ -165,13 +174,14 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | Part | Job |
 |---|---|
 | `main.ts` | Reads `factory.yaml`, runs the database migrations, and starts the other parts in order. The start tries again only the connection to PostgreSQL. A migration error stops the start with the file name. The files in `startup/` do the steps: `runners.ts` (runners, power providers, VM state, `RunnerPool`), `cleanup.ts` (marks runs in progress as detached, removes orphan containers, and removes the containers that no step took after `reconnectSeconds`), `worker.ts` (Temporal connections and the worker), `listeners.ts` (config reload listeners the runner touch timer, and the timer of the disk cleaning), and `store.ts` (waits for PostgreSQL and applies the migrations), `docker-endpoint.ts` (stops the start when a `local` runner or a CLI translator has no Docker endpoint). `preflight.ts` is not part of the start: `check.ts` runs it as the preflight of a factory image. It loads the configuration, connects to PostgreSQL and Temporal, compares the applied migrations with the files of the image, runs the Docker endpoint check, and stops. |
-| `Poller` | Runs each `pollIntervalSeconds`. For each repository, it reads the triggered issues from GitHub or Jira through the tracker, and syncs the label presence of the tasks. It refuses an issue of an untrusted author, and an issue with no task tag for the commit message pattern (in the title on GitHub, in the key on Jira). It reads the target branch of a new issue (a label with the prefix, or the Jira branch field), checks it against `branches` and the repository, and refuses the start with one comment when it is not correct. It creates a task, saves `tasks.target_branch`, and starts one `taskWorkflow` for each new issue. It sends `cancel` when a person moves a Jira issue out of the trigger status before the task has a PR. It follows the PRs of the tasks in `pr_ready` and `pr_closed`: it sends `prEvent` (merge, close, reopen, new reviews of trusted authors) and `resolveConflict` for a PR with a conflict. |
+| `Poller` | Runs each `pollIntervalSeconds`. For each repository, it calls the issue intake (see "Commands") and saves the poll result: the error of the intake, or none. It then follows the PRs of the tasks in `pr_ready` and `pr_closed` (`PrFollower`): it sends `prEvent` (merge, close, reopen, new reviews of trusted authors) and `resolveConflict` for a PR with a conflict. |
 | `Tracker` | The source of the tasks. `RepoTracker` (`tracker/by-repo.ts`) sends each call to `JiraTracker` (`jira/tracker.ts`) for a repository with a `jira` block, else to `GitHubTracker`. It reads the issue as text, and gives the download links of its attachments (`attachmentLinks`). |
 | `CodeHost` | The PRs, the reviews, the branches, and the files on GitHub. |
 | `Notifier` | `notifications/notifier.ts`. Runs one time at the start and after each `tasks` change event of the `ChangeHub`, one check at a time (an event during a check causes one more check). For each task in an attention state, or with a recorded reason, it calls `taskAttention` and records the reason with `claimReason` (one atomic statement). When the record changes to a reason that needs a person (not `stopped`) and `notifications.email` is set, it sends one plain-text email to each subscriber of the repository who has an address and can still view it (`can()` with the copy of the roles). The first start only records. A `MailSender` (`SmtpMailSender`, `nodemailer`) sends the mail. A failed send goes to the log and is not repeated. The workflow does not send email. |
 | `RepoChecker` | `repo-checker.ts` has the timer, and `repo-diagnosis.ts` has the checks. Checks the repositories at the start and each `checkIntervalSeconds`, and for the "Recheck" button. A check also tests that each secret that the repository can use has its variable set or its file readable. It never reads the value. A call during a running check gets that check. |
-| HTTP server | `http/server.ts` sets up Fastify and the login hooks. `http/auth.ts` keeps the session and the API token login, and `http/login.ts` has the login routes of the OIDC providers. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. It sends the actions of a person to the workflow as Temporal signals through `TaskCommands` (`commands/task-commands.ts`). |
-| Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow. The comment commands keep the rules of the spec comments and translate a comment. A failure has a kind (for example conflict, bad input, or forbidden), and the route maps it to an HTTP status. |
+| HTTP server | `http/server.ts` sets up Fastify and the login hooks. `http/auth.ts` keeps the session and the API token login, and `http/login.ts` has the login routes of the OIDC providers. The routes are in `http/routes/`, one module for each resource. It serves the dashboard and the API. A route checks the access and the input, calls a command, and maps the result to an HTTP status. |
+| Commands | `commands/`. `TaskCommands` sends the actions of a person to the workflow as Temporal signals. The comment commands keep the rules of the spec comments and translate a comment. A failure has a kind (for example conflict, bad input, or forbidden), and the route maps it to an HTTP status. `IssueIntake` reads the triggered issues from GitHub or Jira through the tracker, and syncs the label presence of the tasks. It refuses an issue of an untrusted author, and an issue with no task tag for the commit message pattern (in the title on GitHub, in the key on Jira). It reads the target branch of a new issue (a label with the prefix, or the Jira branch field), checks it against `branches` and the repository, and refuses the start with one comment when it is not correct. It creates a task, saves `tasks.target_branch`, and starts one `taskWorkflow` for each new issue. It sends `cancel` when a person moves a Jira issue out of the trigger status before the task has a PR. The onboarding commands and the environment check commands check that a run can start, save its report, and start its workflow. `commands/repository-runs.ts` has the rule that one repository has no onboarding run and environment check at the same time. |
+| Workflow starter | `temporal/workflow-starter.ts` implements the interface `WorkflowStarter` of `commands/`. It starts `taskWorkflow`, `onboardingWorkflow`, and `environmentCheckWorkflow`, and tells if the workflow already runs. |
 | Queries | `queries/`. The read services of the reports, of the repositories, and of the spec translation. The start code gives them the environment, so no route reads `process.env`. |
 | `PullRequestSource` | `github/pr-source.ts`. Watches a PR, reads the reviews of a PR round, and reads the failed CI checks of its head commit (`ciFailures`; the pure builder is `domain/ci-failures.ts`). It has a GitHub source and a simulated source. A task with no PR number gets the simulated source. |
 | `taskWorkflow` | Decides the order of the steps. It has no files, no network, and no clock, because Temporal replays it after a restart. |
@@ -205,6 +215,8 @@ The dashboard (`apps/dashboard`) is a Vue application. The factory serves its bu
 - `branches.ts`: `branchFor`, `branchOf`, `epicBranchFor`, and `BOOTSTRAP_BRANCH`.
 - `story.ts`: the keys and the texts of the fix and sync stories.
 - `commit-message.ts`: the commit message pattern and the task prefix.
+- `onboarding.ts`: the report of a new onboarding run.
+- `environment-check.ts`: the report of a new environment check.
 - `spec-comments.ts`: the checks of a new spec comment and of the answers to the spec questions.
 - `attention.ts`: the attention of a task (see "Attention of a task").
 - `status-labels.ts`: the status labels and their colors.
@@ -213,7 +225,7 @@ The dashboard (`apps/dashboard`) is a Vue application. The factory serves its bu
 
 - `domain/` imports only `@ai-factory/shared` and other files of `domain/`. It has no index file: each user imports the file that it needs.
 - Code outside `db/` imports `db/store` for `Store`. It imports `STOPPED_RUN_ERROR` and `NewRun` from `db/runs`, `CHANGES_CHANNEL` from `db/changes`, `StoredComment` from `db/comments`, and `FinishedFilter` from `db/tasks`. These are the only names that it takes from the repositories.
-- `commands/` imports nothing from `http/`, and only `temporal/signals` from `temporal/`. `reports/` imports nothing from `db/`. Only simulation code, `main.ts`, and `startup/` import the simulated agent, runner, and pull requests.
+- `commands/` imports nothing from `http/`, and only `temporal/signals` from `temporal/`. It does not import `fastify`, `@fastify/*`, or `@temporalio/client`. `temporal/` implements the interface `WorkflowStarter` of `commands/`. `reports/` imports nothing from `db/`. Only simulation code, `main.ts`, and `startup/` import the simulated agent, runner, and pull requests.
 - The entry points `http/`, `temporal/`, `poller/`, and `startup/` are above the other folders. The other folders import nothing from them, except `commands/` (see above).
 - `agent/`, `azure/`, `config/`, `files/`, `git/`, `github/`, `jira/`, `net/`, `pipeline/`, and `prompts/` are the lowest folders. They import nothing from the entry points, `db/`, `commands/`, and `queries/`. The simulated PR source is the exception: it reads the store.
 - `temporal/` and `poller/` import nothing from `http/` and `startup/`. `temporal/` also imports nothing from `poller/`.
@@ -650,7 +662,7 @@ The bootstrap PR adds a start version of `.ai-factory/` to a repository that has
 
 ### Onboarding run
 
-With `mode: "agent"`, the same route starts `onboardingWorkflow` with the ID `onboarding/<owner>/<name>`. It is not a task: it has no row in `tasks` or `runs`. The table `onboarding_runs` has one row for each repository: the state (`running`, `passed`, `unresolved`, `error`), the report (`OnboardingReport`, part of `RepositoryDto`), and the last files of the agent (`files`, not part of any answer). The workflow history has only results, the commit SHA, and short reasons.
+With `mode: "agent"`, the same route calls the onboarding commands (`commands/onboarding-commands.ts`), which start `onboardingWorkflow` with the ID `onboarding/<owner>/<name>`. It is not a task: it has no row in `tasks` or `runs`. The table `onboarding_runs` has one row for each repository: the state (`running`, `passed`, `unresolved`, `error`), the report (`OnboardingReport`, part of `RepositoryDto`), and the last files of the agent (`files`, not part of any answer). The workflow history has only results, the commit SHA, and short reasons.
 
 | Activity (`temporal/onboarding.ts`) | Work |
 |---|---|
@@ -660,13 +672,13 @@ With `mode: "agent"`, the same route starts `onboardingWorkflow` with the ID `on
 | `openOnboardingPullRequest` | Makes the body (`bootstrap/pr-body.ts`) and opens a PR, or a draft PR when no round passed. With no commit in the run, there is no PR. |
 | `failOnboarding` | After a failed activity: the state `error`, also for a running environment check of this run. |
 
-The phases of a running report are `agent`, `commit`, `smoke`, and `pr`. The route, the template mode, and the environment check route of one repository run in one chain (`RepositoryBootstrap.serial`), so only one of them starts. The agent run has no reconnect: after a restart of the factory the run ends with `error`, and the orphan cleanup removes the container.
+The phases of a running report are `agent`, `commit`, `smoke`, and `pr`. The start of an onboarding run, the template mode, and the check and the save of the report of an environment check run in one chain for each repository (`RepositoryBootstrap.serial`), so only one of them starts. The agent run has no reconnect: after a restart of the factory the run ends with `error`, and the orphan cleanup removes the container.
 
 ### Environment check
 
 The environment check tests the environment of a repository with no agent and no task. An admin starts it on the "Repositories" page: `POST /api/repositories/:owner/:name/environment-check` with `{ "branch": "default" | "bootstrap" }`. `GET` on the same path gives the last report.
 
-- The route writes the report with the state `running` in `environment_checks` (one row for each repository) and starts the workflow `environmentCheckWorkflow` with the ID `environment-check/<owner>/<name>`. A second start while a run is running gives `409`. The workflow has no relation to the task workflow.
+- The environment check commands (`commands/environment-check-commands.ts`) write the report with the state `running` in `environment_checks` (one row for each repository) and start the workflow `environmentCheckWorkflow` with the ID `environment-check/<owner>/<name>`. A second start while a run is running gives `409`. The workflow has no relation to the task workflow.
 - The activity `runEnvironmentCheck` (`temporal/environment-check.ts`) reads `.ai-factory/pipeline.yaml` from the branch, takes a runner slot with the labels of the repository, starts the workspace of the environment template (with the build of its image, if necessary), checks out the commit with `setup.sh`, runs the prepare script, and runs the check script (`runCheckDetailed()` of `temporal/check.ts`). It writes no run log file and no `runs` row. It keeps the output in memory for the report: a step has a status, an exit code, a time, a detail, and the last 50 lines when it failed.
 - Each text of the report goes through the redactor before the database write. When the activity fails or the factory stops it, `failEnvironmentCheck` writes the state `error`.
 - A run on the default branch gives the prepare script the project secrets of the `code` step. A run on the bootstrap branch (`ai-factory/bootstrap`) gives no secrets.

@@ -12,6 +12,7 @@ import { RepositoryEditor } from '../src/settings/repository-editor';
 import { SettingsService } from '../src/settings/service';
 import type { Tracker } from '../src/tracker/tracker';
 import { asStore, fakeStore, taskRow } from './helpers/typed-fakes';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const SECRET = 'sentinel-secret-value';
 const ENV = {
@@ -129,6 +130,7 @@ async function appFor(s: ReturnType<typeof setup>) {
     holder: s.holder,
     store: s.store,
     temporal: {} as unknown as Client,
+    workflows: fakeWorkflowStarter(),
     recheckRepositories: async () => undefined,
     settings: s.settings,
     editor: s.editor,

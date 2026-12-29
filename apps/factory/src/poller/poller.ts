@@ -1,18 +1,16 @@
 import type { Client } from '@temporalio/client';
+import type { IssueIntake } from '../commands/issue-intake';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
-import type { CodeHost } from '../github/code-host';
 import type { PullRequestSource } from '../github/pr-source';
 import { startReloadTimer } from '../reload-timer';
 import type { Tracker } from '../tracker/tracker';
 import { errorMessage, log } from '../util';
-import { IssueIntake } from './issue-intake';
 import { PrFollower } from './pr-follower';
 
 export class Poller {
   private stopTimer: (() => void) | null = null;
   private running = false;
-  private readonly intake: IssueIntake;
   private readonly follower: PrFollower;
 
   constructor(
@@ -21,9 +19,8 @@ export class Poller {
     tracker: Tracker,
     pullRequests: PullRequestSource,
     temporal: Client,
-    codeHost: CodeHost,
+    private readonly intake: Pick<IssueIntake, 'poll'>,
   ) {
-    this.intake = new IssueIntake(store, tracker, temporal, codeHost);
     this.follower = new PrFollower(holder, store, tracker, pullRequests, temporal);
   }
 

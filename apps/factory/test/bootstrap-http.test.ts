@@ -7,10 +7,12 @@ import { RepositoryBootstrap } from '../src/bootstrap/bootstrap';
 import { parseConfigText } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import type { CodeHost } from '../src/github/code-host';
+import { startedOnboarding } from '../src/domain/onboarding';
 import { buildHttpApp } from '../src/http/server';
 import { SettingsService } from '../src/settings/service';
 import { MemoryCodeHost } from './helpers/memory-code-host';
 import { asStore, fakeStore } from './helpers/typed-fakes';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const TEXT = `
 publicUrl: http://localhost:8080
@@ -34,15 +36,15 @@ describe('bootstrap routes', () => {
     dir = mkdtempSync(join(tmpdir(), 'bootstrap-'));
     host = new MemoryCodeHost();
     calls.length = 0;
-    Object.assign(running, { onboarding: null, check: null });
-    started.length = 0;
+    running.onboarding = null;
+    workflows = fakeWorkflowStarter();
   });
   afterEach(() => {
     process.env = { ...saved };
   });
 
-  const running = { onboarding: null as string | null, check: null as string | null };
-  const started: string[] = [];
+  const running = { onboarding: null as string | null };
+  let workflows = fakeWorkflowStarter();
   const store = {
     onboarding: {
       getOnboarding: async () => (running.onboarding ? { report: { state: running.onboarding } } : null),
@@ -55,17 +57,7 @@ describe('bootstrap routes', () => {
         running.onboarding = report.state;
       },
     },
-    environmentChecks: {
-      getEnvironmentCheck: async () => (running.check ? { state: running.check } : null),
-      startEnvironmentCheck: async () => true,
-    },
-  };
-  const temporal = {
-    workflow: {
-      start: async (_workflow: unknown, o: { workflowId: string }) => {
-        started.push(o.workflowId);
-      },
-    },
+    environmentChecks: { getEnvironmentCheck: async () => null },
   };
 
   async function app() {
@@ -82,7 +74,8 @@ describe('bootstrap routes', () => {
     return buildHttpApp({
       holder,
       store: asStore(fakeStore(store as never)),
-      temporal: temporal as unknown as Client,
+      temporal: {} as Client,
+      workflows,
       codeHost: host as unknown as CodeHost,
       recheckRepositories: async () => undefined,
       settings: new SettingsService({ holder, path, env: process.env }),
@@ -96,30 +89,28 @@ describe('bootstrap routes', () => {
 
   const onboard = (http: Awaited<ReturnType<typeof app>>) => post(http, 'org/one', { mode: 'agent' });
 
-  it('starts an onboarding run', async () => {
+  it('answers 202 with the running report as the body', async () => {
     const r = await onboard(await app());
     expect(r.statusCode).toBe(202);
-    expect(r.json()).toMatchObject({ repo: 'org/one', state: 'running', round: 1 });
-    expect(started).toEqual(['onboarding/org/one']);
+    expect(r.json()).toEqual({
+      ...startedOnboarding('org/one', r.json().maxRounds),
+      startedAt: expect.any(String),
+    });
+    expect(workflows.start).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['GitHub writes are off', () => (host.write = false), 'github.write'],
-    ['the pipeline exists', () => host.defaultBranchFiles.set('.ai-factory/pipeline.yaml', 'x'), 'already exists'],
-    [
-      'a bootstrap PR is open',
-      () => host.prs.push({ number: 1, url: 'u', open: true, head: 'ai-factory/bootstrap' } as never),
-      'bootstrap PR is open',
-    ],
-    ['an onboarding run is running', () => (running.onboarding = 'running'), 'onboarding run'],
-    ['an environment check is running', () => (running.check = 'running'), 'environment check'],
-  ])('refuses the agent mode when %s', async (_name, arrange, reason) => {
-    const http = await app();
-    arrange();
-    const r = await onboard(http);
+  it('answers 409 with the text of a refusal', async () => {
+    running.onboarding = 'running';
+    const r = await onboard(await app());
     expect(r.statusCode).toBe(409);
-    expect(r.json().error).toContain(reason);
-    expect(started).toEqual([]);
+    expect(r.json()).toEqual({ error: 'An onboarding run of this repository is running.' });
+  });
+
+  it('answers 502 with the message for an unexpected error of the agent mode', async () => {
+    workflows.start.mockRejectedValue(new Error('temporal down'));
+    const r = await onboard(await app());
+    expect(r.statusCode).toBe(502);
+    expect(r.json()).toEqual({ error: 'temporal down' });
   });
 
   it('refuses the agent mode for a repository that is not saved or not known', async () => {
@@ -127,29 +118,19 @@ describe('bootstrap routes', () => {
     const item = { repo: 'org/two', tokenEnv: 'TWO_TOKEN' };
     expect((await post(http, 'org/two', { mode: 'agent', item })).statusCode).toBe(400);
     expect((await post(http, 'org/none', { mode: 'agent' })).statusCode).toBe(404);
-    expect(started).toEqual([]);
+    expect(workflows.start).not.toHaveBeenCalled();
   });
 
-  it('starts one run for two starts at the same time', async () => {
-    const http = await app();
-    const both = await Promise.all([onboard(http), onboard(http)]);
-    expect(both.map((r) => r.statusCode).sort()).toEqual([202, 409]);
-    expect(started).toHaveLength(1);
-  });
-
-  it('refuses the template mode and the environment check during a run', async () => {
+  it('refuses the template mode during a run', async () => {
     const http = await app();
     await onboard(http);
-    const template = await post(http, 'org/one');
-    const check = await http.inject({ method: 'POST', url: '/api/repositories/org/one/environment-check' });
-    for (const r of [template, check]) {
-      expect(r.statusCode).toBe(409);
-      expect(r.json().error).toContain('onboarding run');
-    }
+    const r = await post(http, 'org/one');
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toContain('onboarding run');
     expect(host.writeCalls).toBe(0);
   });
 
-  it('R8, R13: opens the PR of a saved repository, and 404 for an unknown one', async () => {
+  it('opens the PR of a saved repository, and 404 for an unknown one', async () => {
     const http = await app();
     const r = await post(http, 'org/one');
     expect(r.statusCode).toBe(200);
@@ -157,7 +138,7 @@ describe('bootstrap routes', () => {
     expect((await post(http, 'org/none')).statusCode).toBe(404);
   });
 
-  it('R16: GET gives the link or null and writes nothing', async () => {
+  it('GET gives the link or null and writes nothing', async () => {
     const http = await app();
     const url = '/api/repositories/org/one/bootstrap';
     expect((await http.inject({ url })).json()).toEqual({ pr: null });
@@ -168,7 +149,7 @@ describe('bootstrap routes', () => {
     expect((await http.inject({ url: '/api/repositories/org/none/bootstrap' })).statusCode).toBe(404);
   });
 
-  it('R9: a candidate item uses its own auth and does not change factory.yaml', async () => {
+  it('a candidate item uses its own auth and does not change factory.yaml', async () => {
     const http = await app();
     const r = await post(http, 'org/two', { item: { repo: 'org/two', tokenEnv: 'TWO_TOKEN' } });
     expect(r.statusCode).toBe(200);
@@ -176,7 +157,7 @@ describe('bootstrap routes', () => {
     expect(readFileSync(join(dir, 'factory.yaml'), 'utf8')).toBe(TEXT);
   });
 
-  it('R9: a wrong candidate gives 400', async () => {
+  it('a wrong candidate gives 400', async () => {
     const http = await app();
     const other = await post(http, 'org/two', { item: { repo: 'org/three', tokenEnv: 'TWO_TOKEN' } });
     expect(other.statusCode).toBe(400);
@@ -187,7 +168,7 @@ describe('bootstrap routes', () => {
     expect(host.writeCalls).toBe(0);
   });
 
-  it('R10, R12: 409 with the messages', async () => {
+  it('409 with the messages', async () => {
     const http = await app();
     host.write = false;
     const off = await post(http, 'org/one');
@@ -201,7 +182,7 @@ describe('bootstrap routes', () => {
     expect(host.writeCalls).toBe(0);
   });
 
-  it('R17: a GitHub error gives 502 with the message', async () => {
+  it('a GitHub error gives 502 with the message', async () => {
     const http = await app();
     host.resetBranch = async () => {
       throw new Error('Bad credentials');

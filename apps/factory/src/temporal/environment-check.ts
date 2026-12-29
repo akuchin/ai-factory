@@ -15,6 +15,7 @@ import type { Agent, AgentContext, RepositoryInput } from '../agent/types';
 import { copyInputs, copySecrets, runPrepareScript, scriptEnv, type ScriptRun, workspaceEnv } from '../agent/workspace';
 import type { RepoConfig } from '../config';
 import { BOOTSTRAP_BRANCH } from '../domain/branches';
+import { startedReport } from '../domain/environment-check';
 import { originRef } from '../git/mirror';
 import { PIPELINE_PATH } from '../pipeline/load';
 import { buildRepoPipeline } from '../pipeline/repo-pipeline';
@@ -45,23 +46,6 @@ const NOT_FOUND = /command not found|: not found$/;
 const stepTail = (lines: string[]) => lines.slice(-TAIL_LINES);
 
 const secondsSince = (t: number) => Math.round((Date.now() - t) / 1000);
-
-export function startedReport(repo: string, branch: EnvironmentCheckBranch, startedAt: string): EnvironmentCheckReport {
-  return {
-    repo,
-    branch,
-    sha: null,
-    state: 'running',
-    startedAt,
-    finishedAt: null,
-    runner: null,
-    image: null,
-    secrets: false,
-    steps: [],
-    notFound: [],
-    error: null,
-  };
-}
 
 type Redact = (text: string) => string;
 

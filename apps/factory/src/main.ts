@@ -30,6 +30,9 @@ import { RepositoryEditor } from './settings/repository-editor';
 import { SettingsService } from './settings/service';
 import { PromptService } from './prompts/service';
 import { Poller } from './poller/poller';
+import { IssueIntake } from './commands/issue-intake';
+import type { WorkflowStarter } from './commands/workflow-starter';
+import { createWorkflowStarter } from './temporal/workflow-starter';
 import { startReloadTimer } from './reload-timer';
 import { RepoChecker } from './repo-checker';
 import {
@@ -86,6 +89,7 @@ function startHttp(o: {
   holder: ConfigHolder;
   store: Store;
   temporal: Client;
+  workflows: WorkflowStarter;
   translators: RepoTranslators | null;
   checker: RepoChecker;
   tracker: Tracker;
@@ -96,13 +100,14 @@ function startHttp(o: {
   runLogs: RunLogStore;
   redactor: Redactor;
 }) {
-  const { holder, store, temporal, translators, checker, bootstrap, settings } = o;
+  const { holder, store, temporal, workflows, translators, checker, bootstrap, settings } = o;
   return startHttpServer({
     holder,
     runLogs: o.runLogs,
     redactor: o.redactor,
     store,
     temporal,
+    workflows,
     translators,
     recheckRepositories: () => checker.checkAll(),
     settings,
@@ -173,7 +178,9 @@ async function main() {
     translators,
   });
 
-  const poller = new Poller(holder, store, tracker, pullRequests, temporal, codeHost);
+  const workflows = createWorkflowStarter(temporal, () => holder.current().temporal.taskQueue);
+  const intake = new IssueIntake({ store, tracker, codeHost, workflows, temporal });
+  const poller = new Poller(holder, store, tracker, pullRequests, temporal, intake);
   const checker = new RepoChecker({ holder, store, tracker, codeHost, agentNames: () => Object.keys(agents) });
   const settings = new SettingsService({
     holder,
@@ -186,6 +193,7 @@ async function main() {
     holder,
     store,
     temporal,
+    workflows,
     translators,
     checker,
     tracker,

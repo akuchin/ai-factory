@@ -19,6 +19,7 @@ import { ConfigHolder } from '../src/config-holder';
 import { buildHttpApp } from '../src/http/server';
 import { SettingsService } from '../src/settings/service';
 import { asStore, fakeStore } from './helpers/typed-fakes';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const ENV = {
   FACTORY_DATABASE_URL: 'postgres://user:db-password-value@x/db',
@@ -50,6 +51,7 @@ async function http(s: ReturnType<typeof setup>) {
     holder: s.holder,
     store: asStore(fakeStore({})),
     temporal: {} as unknown as Client,
+    workflows: fakeWorkflowStarter(),
     recheckRepositories: async () => undefined,
     settings: s.service,
     changes: { subscribe: () => () => undefined },

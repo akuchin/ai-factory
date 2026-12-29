@@ -1,4 +1,3 @@
-import { type Client, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 import { findRepo } from '../../config/select';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { parseDocument } from 'yaml';
@@ -6,27 +5,19 @@ import { z } from 'zod';
 import { badBody } from '../bodies';
 import { BootstrapParams } from '../queries';
 import type { RepositoryBootstrap } from '../../bootstrap/bootstrap';
+import { EXISTS, type OnboardingCommands, WRITE_OFF } from '../../commands/onboarding-commands';
+import { ONBOARDING } from '../../commands/repository-runs';
 import { type Config, type RepoConfig, parseConfigText } from '../../config';
 import type { ConfigHolder } from '../../config-holder';
 import type { SettingsService } from '../../settings/service';
-import type { Store } from '../../db/store';
-import type { CodeHost } from '../../github/code-host';
-import { PIPELINE_PATH } from '../../pipeline/load';
-import { startedOnboarding } from '../../temporal/onboarding';
-import { onboardingWorkflow } from '../../temporal/workflows';
 import { errorMessage, log } from '../../util';
 import { adminGuard } from '../guards';
+import { sendResult } from './context';
 
 const Body = z
   .object({ item: z.unknown().optional(), mode: z.enum(['template', 'agent']).default('template') })
   .strict();
 
-const WRITE_OFF = 'GitHub writes are off (github.write: false). The factory cannot open the bootstrap PR.';
-const EXISTS = '.ai-factory/pipeline.yaml already exists on the default branch.';
-
-const ONBOARDING = 'An onboarding run of this repository is running.';
-const OPEN_PR = 'A bootstrap PR is open. Merge it or close it first.';
-const CHECK_RUNS = 'An environment check of this repository is running.';
 const SAVED_ONLY = 'The agent mode needs a saved repository. Save it first.';
 
 type Resolved = { ok: true; repo: RepoConfig; config: Config } | { ok: false; code: number; error: string };
@@ -47,17 +38,10 @@ export function register(
     holder: ConfigHolder;
     settings: SettingsService;
     bootstrap: RepositoryBootstrap;
-    store: {
-      onboarding: Pick<Store['onboarding'], 'getOnboarding' | 'startOnboarding' | 'saveOnboarding'>;
-      environmentChecks: Pick<Store['environmentChecks'], 'getEnvironmentCheck'>;
-    };
-    temporal: Client;
-    codeHost?: CodeHost;
+    onboarding: OnboardingCommands;
   },
 ): void {
-  const { holder, settings, bootstrap, store, temporal, codeHost } = deps;
-  const onboardingRuns = async (repo: string) =>
-    (await store.onboarding.getOnboarding(repo))?.report.state === 'running';
+  const { holder, settings, bootstrap, onboarding } = deps;
   const url = '/api/repositories/:owner/:name/bootstrap';
   const admin = adminGuard(holder, 'Only an admin can use the bootstrap.');
 
@@ -87,37 +71,6 @@ export function register(
     return reply.code(502).send({ error: message });
   };
 
-  const startAgent = async (repo: RepoConfig, config: Config, reply: FastifyReply) => {
-    const refuse = (error: string) => reply.code(409).send({ error });
-    if (!codeHost?.write) return refuse(WRITE_OFF);
-    if (await onboardingRuns(repo.repo)) return refuse(ONBOARDING);
-    if ((await store.environmentChecks.getEnvironmentCheck(repo.repo))?.state === 'running') return refuse(CHECK_RUNS);
-    const base = await codeHost.defaultBranchReader(repo);
-    if ((await base.read(PIPELINE_PATH)) !== null) return refuse(EXISTS);
-    if (await bootstrap.openPullRequestOf(repo)) return refuse(OPEN_PR);
-    const { model, maxRounds, maxMinutes, maxCostUsd } = config.onboarding;
-    const report = startedOnboarding(repo.repo, maxRounds);
-    if (!(await store.onboarding.startOnboarding(repo.repo, report))) return refuse(ONBOARDING);
-    try {
-      await temporal.workflow.start(onboardingWorkflow, {
-        taskQueue: config.temporal.taskQueue,
-        workflowId: `onboarding/${repo.repo}`,
-        args: [{ repo: repo.repo, maxRounds, limits: { model, maxCostUsd, maxSeconds: Math.round(maxMinutes * 60) } }],
-      });
-    } catch (err) {
-      const error = errorMessage(err);
-      await store.onboarding.saveOnboarding(repo.repo, {
-        ...report,
-        state: 'error',
-        error,
-        finishedAt: new Date().toISOString(),
-      });
-      if (err instanceof WorkflowExecutionAlreadyStartedError) return refuse(ONBOARDING);
-      throw err;
-    }
-    return reply.code(202).send(report);
-  };
-
   app.post(url, async (req, reply) => {
     if (!admin(req, reply)) return reply;
     const params = BootstrapParams.safeParse(req.params);
@@ -129,10 +82,12 @@ export function register(
     const found = await resolve(`${params.data.owner}/${params.data.name}`, item);
     if (!found.ok) return reply.code(found.code).send({ error: found.error });
     try {
-      if (mode === 'agent')
-        return await bootstrap.serial(found.repo.repo, () => startAgent(found.repo, found.config, reply));
+      if (mode === 'agent') {
+        const started = await onboarding.start(found.repo, found.config);
+        return started.ok ? reply.code(202).send(started.report) : sendResult(reply, started);
+      }
       const result = await bootstrap.openPullRequest(found.repo, found.repo.gitAuthor ?? found.config.gitAuthor, () =>
-        onboardingRuns(found.repo.repo),
+        onboarding.isRunning(found.repo.repo),
       );
       if (result.kind === 'onboarding') return reply.code(409).send({ error: ONBOARDING });
       if (result.kind === 'write_off') return reply.code(409).send({ error: WRITE_OFF });

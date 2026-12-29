@@ -19,6 +19,7 @@ import { ConfigHolder } from '../src/config-holder';
 import { buildHttpApp } from '../src/http/server';
 import { SettingsService } from '../src/settings/service';
 import { asStore, fakeStore } from './helpers/typed-fakes';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const failRename = vi.hoisted(() => ({ on: false }));
 vi.mock('node:fs/promises', async (orig) => {
@@ -345,6 +346,7 @@ describe('settings routes', () => {
       holder: s.holder,
       store: asStore(fakeStore({})),
       temporal: {} as unknown as Client,
+      workflows: fakeWorkflowStarter(),
       recheckRepositories: async () => undefined,
       settings: s.service,
       changes: { subscribe: () => () => undefined },

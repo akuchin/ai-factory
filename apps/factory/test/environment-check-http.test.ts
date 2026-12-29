@@ -2,8 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Client } from '@temporalio/client';
-import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { EnvironmentCheckReport } from '@ai-factory/shared';
 import { parseConfigText } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
@@ -11,6 +10,7 @@ import type { CodeHost } from '../src/github/code-host';
 import { buildHttpApp } from '../src/http/server';
 import { SettingsService } from '../src/settings/service';
 import { asStore, fakeStore } from './helpers/typed-fakes';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const TEXT = `
 publicUrl: http://localhost:8080
@@ -23,18 +23,13 @@ repositories:
 
 describe('environment check routes', () => {
   let started: EnvironmentCheckReport | null;
-  let bootstrapExists: boolean;
-  let alreadyRunning: boolean;
-  const start = vi.fn();
+  let workflows: ReturnType<typeof fakeWorkflowStarter>;
 
   beforeEach(() => {
     process.env.ONE_TOKEN = 'one';
     process.env.FACTORY_DATABASE_URL = 'postgres://u:p@x/db';
     started = null;
-    bootstrapExists = true;
-    alreadyRunning = false;
-    start.mockReset();
-    start.mockResolvedValue({});
+    workflows = fakeWorkflowStarter();
   });
 
   async function app() {
@@ -47,7 +42,6 @@ describe('environment check routes', () => {
     const store = fakeStore({
       environmentChecks: {
         startEnvironmentCheck: async (_repo: string, report: EnvironmentCheckReport) => {
-          if (alreadyRunning) return false;
           started = report;
           return true;
         },
@@ -59,8 +53,9 @@ describe('environment check routes', () => {
     return buildHttpApp({
       holder,
       store: asStore(store),
-      temporal: { workflow: { start } } as unknown as Client,
-      codeHost: { branchExists: async () => bootstrapExists } as unknown as CodeHost,
+      temporal: {} as Client,
+      workflows,
+      codeHost: { branchExists: async () => true } as unknown as CodeHost,
       recheckRepositories: async () => undefined,
       settings: new SettingsService({ holder, path, env: process.env }),
       changes: { subscribe: () => () => undefined },
@@ -70,45 +65,33 @@ describe('environment check routes', () => {
   const post = (http: Awaited<ReturnType<typeof app>>, name: string, payload?: object) =>
     http.inject({ method: 'POST', url: `/api/repositories/${name}/environment-check`, payload });
 
-  it('R1: starts a run and answers 202 with the running report', async () => {
+  it('answers 202 with the running report as the body', async () => {
     const http = await app();
-    const r = await post(http, 'org/one');
-    expect(r.statusCode).toBe(202);
-    expect(r.json()).toMatchObject({ repo: 'org/one', branch: 'default', state: 'running' });
-    expect(start).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        workflowId: 'environment-check/org/one',
-        args: [{ repo: 'org/one', branch: 'default' }],
-      }),
-    );
-  });
-
-  it('R1: 404 for an unknown repository, 409 while a run is running', async () => {
-    const http = await app();
-    expect((await post(http, 'org/none')).statusCode).toBe(404);
-    alreadyRunning = true;
-    const r = await post(http, 'org/one');
-    expect(r.statusCode).toBe(409);
-    expect(r.json().error).toBe('An environment check of this repository is running.');
-    alreadyRunning = false;
-    start.mockRejectedValue(
-      new WorkflowExecutionAlreadyStartedError('x', 'environment-check/org/one', 'environmentCheckWorkflow'),
-    );
-    expect((await post(http, 'org/one')).statusCode).toBe(409);
-  });
-
-  it('R2: 409 when the bootstrap branch does not exist', async () => {
-    const http = await app();
-    bootstrapExists = false;
     const r = await post(http, 'org/one', { branch: 'bootstrap' });
-    expect(r.statusCode).toBe(409);
-    expect(r.json().error).toBe('The bootstrap branch does not exist.');
-    bootstrapExists = true;
-    expect((await post(http, 'org/one', { branch: 'bootstrap' })).json()).toMatchObject({ branch: 'bootstrap' });
+    expect(r.statusCode).toBe(202);
+    expect(r.json()).toEqual(started);
+    expect(started).toMatchObject({ repo: 'org/one', branch: 'bootstrap', state: 'running' });
   });
 
-  it('R3: GET gives the last report or null, and 404 for an unknown repository', async () => {
+  it('answers 404 for an unknown repository', async () => {
+    expect((await post(await app(), 'org/none')).statusCode).toBe(404);
+  });
+
+  it('answers 409 with the text of a refusal', async () => {
+    workflows.start.mockResolvedValue({ started: false, error: 'x' });
+    const r = await post(await app(), 'org/one');
+    expect(r.statusCode).toBe(409);
+    expect(r.json()).toEqual({ error: 'An environment check of this repository is running.' });
+  });
+
+  it('answers 500 for an unexpected error', async () => {
+    workflows.start.mockRejectedValue(new Error('temporal down'));
+    const r = await post(await app(), 'org/one');
+    expect(r.statusCode).toBe(500);
+    expect(r.json()).toEqual({ error: 'Internal server error.' });
+  });
+
+  it('GET gives the last report or null, and 404 for an unknown repository', async () => {
     const http = await app();
     const url = '/api/repositories/org/one/environment-check';
     expect((await http.inject({ url })).json()).toBeNull();

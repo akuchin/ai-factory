@@ -59,7 +59,7 @@ export interface TaskCommandsDeps {
   holder: Pick<ConfigHolder, 'current'>;
 }
 
-const conflict = (error: string): CommandError => ({ ok: false, kind: 'conflict', error });
+export const conflict = (error: string): CommandError => ({ ok: false, kind: 'conflict', error });
 const badInput = (error: string): CommandError => ({ ok: false, kind: 'bad_input', error });
 
 const specReviewError = (task: Task): CommandError | null =>

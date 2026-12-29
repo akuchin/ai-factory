@@ -28,6 +28,7 @@ import {
 import { SimTranslator } from '../src/translation/sim';
 import type { Translator } from '../src/translation/types';
 import { defaultPipeline } from './helpers/defaults';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const until = async (done: () => boolean) => {
   while (!done()) await new Promise((r) => setImmediate(r));
@@ -172,6 +173,7 @@ function setup(
     } as unknown as Config),
     store: asStore(store),
     temporal: temporal as unknown as Client,
+    workflows: fakeWorkflowStarter(),
     translators: opts.translator ? { forRepo: () => opts.translator ?? null } : null,
     runLogs: opts.runLogs,
     recheckRepositories: async () => void rechecks++,
