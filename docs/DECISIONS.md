@@ -232,7 +232,7 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 
 ### Reload of factory.yaml
 
-- The factory applies a changed `factory.yaml` with no restart. The restart keys (the runners, the login, Temporal, `publicUrl`, the simulation) apply only after a restart.
+- The factory applies a changed `factory.yaml` with no restart. The restart keys (the runners, the login, Temporal, `publicUrl`, the simulation, the object store) apply only after a restart.
 - The factory reads the file at an interval, not with file system events. Reason: Kubernetes updates a mounted `ConfigMap` with a swap of a symbolic link, and the events are not reliable.
 - Docker Compose mounts the folder of `factory.yaml`, not the file. Reason: a file mount binds the inode, and a save makes a new inode.
 
@@ -297,7 +297,7 @@ The factory develops its own repository. It must not weaken its own gates.
 
 - The move uses a dump, not a copy of the volume files. Reason: the hosts can have different CPU architectures.
 - The volume with the run logs and the Git mirrors moves too. Reason: with `github.write: false`, the task branches are only in the mirrors.
-- The logs of finished runs can go to an Azure Blob container. The run writes a local file until it ends. Reason: the data volume can be lost, and the factory cannot make the run logs again.
+- The logs of finished runs and the screenshots can go to an object store (Azure or S3). A run writes its log to a local file until it ends. Reason: the data volume can be lost, and the factory cannot make this data again.
 - The export stops the factory and Temporal. Reason: two factories with the same data run the same tasks.
 
 ## Open questions

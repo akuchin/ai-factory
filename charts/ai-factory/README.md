@@ -59,7 +59,7 @@ The chart needs one release in one namespace: the services of PostgreSQL and Tem
 | `factory.config` | The text of `factory.yaml`. Or set `factory.existingConfigMap` (a ConfigMap with the key `factory.yaml`). |
 | `factory.existingSecret` | A `Secret` whose keys become environment variables. |
 | `factory.dockerHost` | `DOCKER_HOST`, for example `ssh://user@runner`. Empty: not set. |
-| `factory.persistence.size`, `.storageClass`, `.existingClaim` | The volume `/data`. The chart keeps it on `helm uninstall`. With `runLogs.store: azure-blob` in `factory.yaml`, a new release keeps the logs of finished runs. The volume keeps the mirrors and the logs of the runs in progress. |
+| `factory.persistence.size`, `.storageClass`, `.existingClaim` | The volume `/data`. The chart keeps it on `helm uninstall`. With `storage.type` `azure-blob` or `s3` in `factory.config`, the logs of finished runs and the screenshots are in the cloud store. The volume keeps the mirrors and the logs of the runs in progress. |
 | `factory.readOnlyRootFilesystem` | Default `true`. |
 | `factory.image.repository`, `.tag`, `.pullPolicy` | The factory image. An empty `tag` is the `appVersion` of the chart. |
 | `factory.imagePullSecrets`, `mcp.imagePullSecrets` | The registry logins for private images. |

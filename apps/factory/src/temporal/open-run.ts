@@ -7,7 +7,8 @@ import type { RepoConfig } from '../config';
 import { STOPPED_RUN_ERROR } from '../db/runs';
 import type { Task } from '../domain/task';
 import { endsFinished, lastStreamLine, type Redactor, RunEventLog, runLogPath } from '../events/log';
-import { archiveRunLog, type RunLogStore } from '../events/run-log-store';
+import { archiveRunLog } from '../events/run-log-store';
+import type { ObjectStore } from '../storage/object-store';
 import type { RunContext } from './agent-input';
 import type { Deps } from './deps';
 import { type RunControl, startControl } from './run-control';
@@ -17,7 +18,7 @@ import { taskIssue } from './story';
 export async function closeInterruptedLogs(
   paths: string[],
   redactor: Redactor,
-  runLogs: RunLogStore | undefined,
+  objects: ObjectStore | undefined,
 ): Promise<void> {
   for (const path of paths) {
     const taskId = Number(basename(dirname(path)));
@@ -29,7 +30,7 @@ export async function closeInterruptedLogs(
       usage: ZERO_USAGE,
       error: `${STOPPED_RUN_ERROR} Temporal starts the step again.`,
     });
-    await archiveRunLog(runLogs, { path, taskId, runId }, redactor);
+    await archiveRunLog(objects, { path, taskId, runId }, redactor);
   }
 }
 
@@ -56,10 +57,10 @@ export async function openRun(
     timeLimitAtSlot?: boolean;
   },
 ): Promise<OpenRun> {
-  const { config, store, redactor, runLogs } = deps;
+  const { config, store, redactor, objects } = deps;
   const { task, step, round, reconnect } = o;
   const taskId = task.id;
-  if (!reconnect) await closeInterruptedLogs(await store.runs.markInterrupted(taskId, step.name), redactor, runLogs);
+  if (!reconnect) await closeInterruptedLogs(await store.runs.markInterrupted(taskId, step.name), redactor, objects);
   const previousOutcomes = await store.runs.previousOutcomes(taskId, step.name);
   if (reconnect) previousOutcomes.pop();
   const issue = await taskIssue(deps, o.repo, task);
@@ -99,7 +100,7 @@ export async function openRun(
     startedAt,
     async close() {
       control.dispose();
-      if (endsFinished(logPath)) await archiveRunLog(runLogs, { path: logPath, taskId, runId }, redactor);
+      if (endsFinished(logPath)) await archiveRunLog(objects, { path: logPath, taskId, runId }, redactor);
     },
   };
 }

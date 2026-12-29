@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type PreflightDeps, preflight } from '../src/startup/preflight';
+import { memoryObjects } from './helpers/memory-objects';
 
 const yaml = `
 publicUrl: http://localhost:8080
@@ -101,6 +102,21 @@ describe('preflight', () => {
     });
     expect(result.ok).toBe(false);
     expect(called).toBe(false);
+  });
+
+  it.each([
+    ['passes', async () => null, true],
+    ['fails with a redacted line', async () => Promise.reject(new Error('denied for token-value-1234')), false],
+  ])('only reads a remote object store, and %s', async (_name, get, ok) => {
+    const written = async () => expect.unreachable('the preflight must not write');
+    const env = configEnv(`${yaml}storage: { type: s3, s3: { bucket: b, region: r } }\n`);
+    const result = await preflight(
+      { ...env, ONE_TOKEN: 'token-value-1234' },
+      { ...up, objects: async () => ({ ...memoryObjects().store, get, put: written, delete: written }) },
+    );
+    expect(result.ok).toBe(ok);
+    expect(result.lines.join('\n')).not.toContain('token-value-1234');
+    if (!ok) expect(result.lines.at(-1)).toContain('bucket b): read of a missing object: denied for ***');
   });
 
   it('fails when the migrations cannot be read', async () => {

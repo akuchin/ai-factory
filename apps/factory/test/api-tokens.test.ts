@@ -88,6 +88,7 @@ describe('API tokens over HTTP', () => {
   const config = (extra: object) =>
     ({
       dashboardDir: '/no/such/dir',
+      dataDir: '/no/such/dir',
       publicUrl: PUBLIC,
       reports: { defaultFrom: '-30 days' },
       temporal: { uiUrl: 'http://t', namespace: 'default' },

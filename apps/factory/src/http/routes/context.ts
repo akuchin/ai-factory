@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { RunLogStore } from '../../events/run-log-store';
+import type { ObjectStore } from '../../storage/object-store';
 import type { ApprovalUser } from '@ai-factory/shared';
 import type { ConfigHolder } from '../../config-holder';
 import type { CommentCommands } from '../../commands/comment-commands';
@@ -23,7 +23,7 @@ export interface RouteContext {
   comments: CommentCommands;
   queries: { reports: ReportQueries; repositories: RepositoryQueries; specTranslation: SpecTranslationQueries };
   holder: ConfigHolder;
-  runLogs: RunLogStore;
+  objects: ObjectStore;
   oidc: boolean;
   changes: ChangeSource;
   recheckRepositories: () => Promise<void>;

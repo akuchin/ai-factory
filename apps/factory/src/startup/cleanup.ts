@@ -1,8 +1,6 @@
 import type { Store } from '../db/store';
-import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { endsFinished, type Redactor } from '../events/log';
-import { archiveRunLog, type RunLogStore } from '../events/run-log-store';
+import type { Redactor } from '../events/log';
+import type { ObjectStore } from '../storage/object-store';
 import type { RunnerPool } from '../runner/pool';
 import type { Runner } from '../runner/types';
 import { closeInterruptedLogs } from '../temporal/activities';
@@ -38,7 +36,7 @@ export async function expireDetachedRuns(o: {
   store: { runs: Pick<Store['runs'], 'expireDetached'> };
   pool: RunnerPool;
   redactor: Redactor;
-  runLogs: RunLogStore;
+  objects: ObjectStore;
 }): Promise<void> {
   const expired = await o.store.runs.expireDetached();
   if (!expired.length) return;
@@ -55,7 +53,7 @@ export async function expireDetachedRuns(o: {
   await closeInterruptedLogs(
     expired.map((r) => r.logPath),
     o.redactor,
-    o.runLogs,
+    o.objects,
   );
 }
 
@@ -64,7 +62,7 @@ export function scheduleDetachedExpiry(
     store: { runs: Pick<Store['runs'], 'expireDetached'> };
     pool: RunnerPool;
     redactor: Redactor;
-    runLogs: RunLogStore;
+    objects: ObjectStore;
   },
   seconds: number,
 ): ReturnType<typeof setTimeout> {
@@ -73,28 +71,4 @@ export function scheduleDetachedExpiry(
   }, seconds * 1000);
   timer.unref();
   return timer;
-}
-
-export async function archiveFinishedLogs(o: {
-  dataDir: string;
-  runLogs: RunLogStore;
-  redactor: Redactor;
-}): Promise<void> {
-  const root = join(o.dataDir, 'runs');
-  if (!existsSync(root)) return;
-  for (const dir of readdirSync(root)) {
-    const taskId = Number(dir);
-    if (!Number.isInteger(taskId)) continue;
-    let files: string[];
-    try {
-      files = readdirSync(join(root, dir)).filter((f) => f.endsWith('.jsonl'));
-    } catch {
-      continue;
-    }
-    for (const f of files) {
-      const path = join(root, dir, f);
-      if (endsFinished(path))
-        await archiveRunLog(o.runLogs, { path, taskId, runId: f.slice(0, -'.jsonl'.length) }, o.redactor);
-    }
-  }
 }

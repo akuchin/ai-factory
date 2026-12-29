@@ -13,7 +13,8 @@ import type { SettingsService } from '../src/settings/service';
 import type { ChangeSource } from '../src/events/change-hub';
 import { buildHttpApp } from '../src/http/server';
 import { LogTail, Redactor, RunEventLog } from '../src/events/log';
-import type { RunLogStore } from '../src/events/run-log-store';
+import type { ObjectStore } from '../src/storage/object-store';
+import { memoryObjects } from './helpers/memory-objects';
 import { parseId, parseUuid } from '../src/http/params';
 import {
   asStore,
@@ -114,7 +115,7 @@ function setup(
     wait?: <T>(v: T) => Promise<T>;
     dashboardDir?: string;
     translator?: Translator | null;
-    runLogs?: RunLogStore;
+    objects?: ObjectStore;
     signal?: () => Promise<SignalResult>;
   } = {},
 ) {
@@ -131,6 +132,7 @@ function setup(
   const app = buildHttpApp({
     holder: new ConfigHolder({
       dashboardDir: opts.dashboardDir ?? '/no/such/dir',
+      dataDir: '/no/such/dir',
       publicUrl: 'http://factory.test',
       docsUrl: 'https://docs.test/',
       reports: { defaultFrom: '-30 days' },
@@ -171,7 +173,7 @@ function setup(
     signals: workflowSignals.signals,
     workflows: fakeWorkflowStarter(),
     translators: opts.translator ? { forRepo: () => opts.translator ?? null } : null,
-    runLogs: opts.runLogs,
+    objects: opts.objects,
     recheckRepositories: async () => void rechecks++,
     settings: {} as SettingsService,
     changes: opts.changes ?? { subscribe: () => () => undefined },
@@ -1020,10 +1022,16 @@ describe('run log stream from the run log store', () => {
           : { seq: i + 1, type: 'log', level: 'info', text: 'x' },
       ),
     ).join('\n');
-  const appWith = async (path: string, read: RunLogStore['read']) =>
+  const appWith = async (path: string, read: () => Promise<string | null>) =>
     setup({
       store: { runs: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: path }) } },
-      runLogs: { upload: async () => {}, read },
+      objects: {
+        ...memoryObjects().store,
+        get: async () => {
+          const text = await read();
+          return text === null ? null : Buffer.from(text);
+        },
+      },
     }).app;
 
   it('R13: reads the events after "after" from the store when there is no local file', async () => {
@@ -1033,11 +1041,14 @@ describe('run log stream from the run log store', () => {
     expect(r.body.trimEnd().endsWith('event: end\ndata: {}')).toBe(true);
   });
 
-  it('waits for the log file when there is no file and no log in the store', async () => {
+  it.each([
+    ['no log in the store', null, []],
+    ['a stored log with no run.finished', lines(2).split('\n')[0] as string, [1]],
+  ])('waits for the log file when there is no file and %s', async (_name, stored, before) => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const dir = mkdtempSync(join(tmpdir(), 'run-stream-wait-'));
     const path = join(dir, 'run.jsonl');
-    const a = await appWith(path, async () => null);
+    const a = await appWith(path, async () => stored);
     await a.listen({ port: 0, host: '127.0.0.1' });
     const port = (a.server.address() as { port: number }).port;
     let text = '';
@@ -1049,13 +1060,15 @@ describe('run log stream from the run log store', () => {
     req.end();
     try {
       await until(() => vi.getTimerCount() === 1 && text.includes('retry:'));
-      expect(ids(text)).toEqual([]);
-      new RunEventLog(path, 1, RUN, new Redactor([])).emit('agent', { type: 'log', level: 'info', text: 'late' });
+      expect(ids(text)).toEqual(before);
+      const log = new RunEventLog(path, 1, RUN, new Redactor([]));
+      if (before.length) log.emit('agent', { type: 'log', level: 'info', text: 'x' });
+      log.emit('agent', { type: 'log', level: 'info', text: 'late' });
       await until(() => {
         vi.advanceTimersToNextTimer();
         return text.includes('late');
       });
-      expect(ids(text)).toEqual([1]);
+      expect(ids(text)).toEqual(before.length ? [1, 2] : [1]);
       expect(text).not.toContain('event: end');
     } finally {
       req.destroy();

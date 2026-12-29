@@ -1,95 +1,60 @@
 import { readdirSync, rmSync, rmdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import type { Config } from '../config';
-import { azureCredential } from '../azure/credential';
+import { oldRunLogKey, runLogKey } from '../storage/keys';
+import type { ObjectStore } from '../storage/object-store';
 import { errorMessage } from '../util';
 import { type Redactor, RunEventLog } from './log';
 
-export interface RunLogStore {
-  upload(taskId: number, runId: string, localPath: string): Promise<void>;
-  read(taskId: number, runId: string): Promise<string | null>;
-}
-
-export const fileRunLogStore: RunLogStore = {
-  upload: async () => {},
-  read: async () => null,
-};
-
-interface BlobClientLike {
-  uploadFile(path: string, options: { blobHTTPHeaders: { blobContentType: string } }): Promise<unknown>;
-  downloadToBuffer(): Promise<Buffer>;
-}
-
-export function azureBlobRunLogStore(o: {
-  account: string;
-  container: string;
-  credential: unknown;
-  client?: (name: string) => Promise<BlobClientLike>;
-}): RunLogStore {
-  const blob =
-    o.client ??
-    (async (name: string) => {
-      const { BlobServiceClient } = await import('@azure/storage-blob');
-      const service = new BlobServiceClient(
-        `https://${o.account}.blob.core.windows.net`,
-        o.credential as ConstructorParameters<typeof BlobServiceClient>[1],
-      );
-      return service.getContainerClient(o.container).getBlockBlobClient(name);
-    });
-  const nameOf = (taskId: number, runId: string) => `${taskId}/${runId}.jsonl`;
-  return {
-    async upload(taskId, runId, localPath) {
-      const client = await blob(nameOf(taskId, runId));
-      await client.uploadFile(localPath, { blobHTTPHeaders: { blobContentType: 'application/x-ndjson' } });
-    },
-    async read(taskId, runId) {
-      const client = await blob(nameOf(taskId, runId));
-      try {
-        return (await client.downloadToBuffer()).toString('utf8');
-      } catch (err) {
-        if ((err as { statusCode?: number }).statusCode === 404) return null;
-        throw err;
-      }
-    },
-  };
-}
-
-export function makeRunLogStore(config: Pick<Config, 'runLogs'>, env: NodeJS.ProcessEnv): RunLogStore {
-  const { store, azureBlob } = config.runLogs;
-  if (store === 'file' || !azureBlob) return fileRunLogStore;
-  const credential = azureCredential(env, { user: 'The run log store azure-blob' });
-  return azureBlobRunLogStore({ ...azureBlob, credential });
+export async function readStoredLog(objects: ObjectStore, taskId: number, runId: string): Promise<string | null> {
+  try {
+    let bytes = await objects.get(runLogKey(taskId, runId));
+    if (bytes === null && objects.type !== 'file') bytes = await objects.get(oldRunLogKey(taskId, runId));
+    return bytes === null ? null : Buffer.from(bytes).toString('utf8');
+  } catch (err) {
+    // why: an SDK error can have statusCode 4xx, and the error handler of the dashboard sends such a message.
+    throw new Error(`Cannot read the object store: ${errorMessage(err)}`);
+  }
 }
 
 const RETRY_WAITS_MS = [1000, 4000];
 
-export async function archiveRunLog(
-  store: RunLogStore | undefined,
-  log: { path: string; taskId: number; runId: string },
-  redactor: Redactor,
-  waitsMs: number[] = RETRY_WAITS_MS,
-): Promise<void> {
-  if (!store || store === fileRunLogStore) return;
-  let error: unknown;
-  for (let attempt = 0; attempt <= waitsMs.length; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, waitsMs[attempt - 1]));
+export async function withRetries(work: () => Promise<void>, waitsMs: number[] = RETRY_WAITS_MS): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
     try {
-      await store.upload(log.taskId, log.runId, log.path);
-      rmSync(log.path, { force: true });
-      removeIfEmpty(dirname(log.path));
-      return;
+      return await work();
     } catch (err) {
-      error = err;
+      if (attempt >= waitsMs.length) throw err;
+      await new Promise((r) => setTimeout(r, waitsMs[attempt]));
     }
   }
-  new RunEventLog(log.path, log.taskId, log.runId, redactor).emit('factory', {
-    type: 'log',
-    level: 'warn',
-    text: `Cannot upload the run log to the run log store: ${errorMessage(error)}. The next start of the factory tries again.`,
-  });
 }
 
-function removeIfEmpty(dir: string): void {
+export async function archiveRunLog(
+  objects: ObjectStore | undefined,
+  log: { path: string; taskId: number; runId: string },
+  redactor: Redactor,
+  waitsMs?: number[],
+): Promise<boolean> {
+  if (!objects || objects.type === 'file') return true;
+  try {
+    await withRetries(async () => {
+      await objects.put(runLogKey(log.taskId, log.runId), await readFile(log.path), 'application/x-ndjson');
+    }, waitsMs);
+  } catch (err) {
+    new RunEventLog(log.path, log.taskId, log.runId, redactor).emit('factory', {
+      type: 'log',
+      level: 'warn',
+      text: `Cannot upload the run log to the object store: ${errorMessage(err)}. The next start of the factory tries again.`,
+    });
+    return false;
+  }
+  rmSync(log.path, { force: true });
+  removeIfEmpty(dirname(log.path));
+  return true;
+}
+
+export function removeIfEmpty(dir: string): void {
   try {
     if (readdirSync(dir).length === 0) rmdirSync(dir);
   } catch {}

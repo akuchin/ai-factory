@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OAuth2Server } from 'oauth2-mock-server';
 import { ZERO_USAGE, type EpicStory } from '@ai-factory/shared';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RepositoryBootstrap } from '../src/bootstrap/bootstrap';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
@@ -15,6 +15,8 @@ import type { RepositoryEditor } from '../src/settings/repository-editor';
 import type { SettingsService } from '../src/settings/service';
 import { buildHttpApp } from '../src/http/server';
 import { withShownEvidence } from '../src/http/shown-evidence';
+import { FileObjectStore } from '../src/storage/file-store';
+import { memoryObjects } from './helpers/memory-objects';
 import { login, provider, startServer } from './helpers/oidc';
 import { asStore, fakeStore, repositoryRow, runRow, specVersionRow, taskRow } from './helpers/typed-fakes';
 import { fakeWorkflowStarter } from './helpers/workflow-starter';
@@ -79,6 +81,7 @@ describe('route access', () => {
     ]),
   );
   let app: Awaited<ReturnType<typeof buildHttpApp>>;
+  let storeError: Error | null = null;
 
   const tasks: Task[] = [
     taskRow({ id: 1, repo: 'org/a', state: 'spec_review', workflowId: 'wf-1' }),
@@ -113,7 +116,15 @@ describe('route access', () => {
       usage: ZERO_USAGE,
     });
     const plan = { stories: [story('s1')] };
+    const files = new FileObjectStore(dir);
     app = await buildHttpApp({
+      objects: {
+        ...memoryObjects('file').store,
+        get: async (key) => {
+          if (storeError) throw storeError;
+          return files.get(key);
+        },
+      },
       holder: new ConfigHolder({
         dashboardDir: '/no/such/dir',
         dataDir: dir,
@@ -300,15 +311,64 @@ describe('route access', () => {
     }
   });
 
+  it('gives 500 with no reason of the store when the store cannot read a screenshot', async () => {
+    storeError = Object.assign(new Error('AuthorizationFailure in container x'), { statusCode: 403 });
+    try {
+      const r = await as('viewer', 'GET', `/api/tasks/1/screenshots/${'b'.repeat(64)}.png`);
+      expect(r.statusCode).toBe(500);
+      expect(r.body).not.toContain('AuthorizationFailure');
+    } finally {
+      storeError = null;
+    }
+  });
+
   it('shows the evidence with addresses of the factory, or a mark for a removed file', async () => {
     const [kept, gone] = [`${'c'.repeat(64)}.png`, `${'d'.repeat(64)}.png`];
     mkdirSync(join(dir, 'screenshots', '1'), { recursive: true });
     writeFileSync(join(dir, 'screenshots', '1', kept), 'bytes');
     const evidence = `![A](screenshots/${kept}) ![B](screenshots/${gone})`;
-    const [run] = await withShownEvidence(dir, 1, [{ ...runRow(), evidence }]);
+    const [run] = await withShownEvidence(new FileObjectStore(dir), 1, [{ ...runRow(), evidence }]);
     expect(run?.evidence).toBe(
       `![A](/api/tasks/1/screenshots/${kept}) [Screenshot not available: B: no longer stored]`,
     );
+  });
+
+  it('lists the store once for all runs, and never when no run has a screenshot', async () => {
+    const [a, b] = [`${'c'.repeat(64)}.png`, `${'d'.repeat(64)}.png`];
+    const memory = memoryObjects('s3', { [`screenshots/1/${a}`]: 'bytes' });
+    await withShownEvidence(memory.store, 1, [{ ...runRow(), evidence: 'No image.' }, { ...runRow() }]);
+    expect(memory.listed).toEqual([]);
+    const runs = await withShownEvidence(memory.store, 1, [
+      { ...runRow(), evidence: `![A](screenshots/${a})` },
+      { ...runRow(), evidence: `![B](screenshots/${b})` },
+    ]);
+    expect(memory.listed).toEqual(['screenshots/1/']);
+    expect(runs.map((r) => r.evidence)).toEqual([
+      `![A](/api/tasks/1/screenshots/${a})`,
+      '[Screenshot not available: B: no longer stored]',
+    ]);
+  });
+
+  it.each([
+    [
+      'fails',
+      () => {
+        throw new Error('access denied');
+      },
+    ],
+    ['does not end', () => ({ [Symbol.asyncIterator]: () => ({ next: () => new Promise<never>(() => {}) }) })],
+  ])('keeps the image addresses when the list of the store %s', async (_name, list) => {
+    vi.useFakeTimers();
+    try {
+      const file = `${'c'.repeat(64)}.png`;
+      const shown = withShownEvidence({ ...memoryObjects().store, list }, 1, [
+        { ...runRow(), evidence: `![A](screenshots/${file})` },
+      ]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect((await shown)[0]?.evidence).toBe(`![A](/api/tasks/1/screenshots/${file})`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows an <img> tag of the evidence as a Markdown image, because the page shows no HTML', async () => {
@@ -316,7 +376,7 @@ describe('route access', () => {
     mkdirSync(join(dir, 'screenshots', '1'), { recursive: true });
     writeFileSync(join(dir, 'screenshots', '1', file), 'bytes');
     const evidence = `<p><img src="screenshots/${file}" alt="A"></p>`;
-    const [run] = await withShownEvidence(dir, 1, [{ ...runRow(), evidence }]);
+    const [run] = await withShownEvidence(new FileObjectStore(dir), 1, [{ ...runRow(), evidence }]);
     expect(run?.evidence).toBe(`<p>![A](/api/tasks/1/screenshots/${file})</p>`);
   });
 

@@ -10,7 +10,7 @@ import type { Store } from '../db/store';
 import { mergePipeline, specPathFor } from '../pipeline/load';
 import type { Task } from '../domain/task';
 import type { Redactor } from '../events/log';
-import type { RunLogStore } from '../events/run-log-store';
+import type { ObjectStore } from '../storage/object-store';
 import type { GitMirror, MirrorRepo } from '../git/git-mirror';
 import type { CodeHost } from '../code-host/code-host';
 import type { PullRequestSource } from '../code-host/pull-request-source';
@@ -27,7 +27,7 @@ export interface Deps {
   pool: RunnerPool;
   agents: Record<string, Agent>;
   redactor: Redactor;
-  runLogs: RunLogStore;
+  objects: ObjectStore;
   translators: RepoTranslators | null;
 }
 

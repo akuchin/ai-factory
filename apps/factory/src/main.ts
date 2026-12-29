@@ -6,7 +6,8 @@ import { ConfigHolder } from './config-holder';
 import { repositoryRows, startListeners } from './startup/listeners';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
-import { makeRunLogStore, type RunLogStore } from './events/run-log-store';
+import { openObjectStore } from './storage/check';
+import type { ObjectStore } from './storage/object-store';
 import { LocalGitMirror } from './git/mirror';
 import { GitHubTokens } from './github/auth';
 import { GitHubPullRequestSource, selectPullRequestSource } from './github/pr-source';
@@ -37,16 +38,12 @@ import { createWorkflowSignals } from './temporal/workflow-signals';
 import { createWorkflowStarter } from './temporal/workflow-starter';
 import { startReloadTimer } from './reload-timer';
 import { RepoChecker } from './repo-checker';
-import {
-  archiveFinishedLogs,
-  markDetachedRuns,
-  removeOrphanWorkspaces,
-  scheduleDetachedExpiry,
-} from './startup/cleanup';
+import { markDetachedRuns, removeOrphanWorkspaces, scheduleDetachedExpiry } from './startup/cleanup';
 import { scheduleScreenshotCleanup } from './startup/screenshot-cleanup';
 import { dockerEndpointProblems } from './startup/docker-endpoint';
 import type { RunnerPool } from './runner/pool';
 import { startRunners } from './startup/runners';
+import { uploadLocalFiles } from './startup/upload-local';
 import { prepareStore } from './startup/store';
 import { connectTemporal, createWorker } from './startup/worker';
 import { errorMessage, log } from './util';
@@ -99,13 +96,13 @@ function startHttp(o: {
   bootstrap: RepositoryBootstrap;
   runner: RunnerPool;
   settings: SettingsService;
-  runLogs: RunLogStore;
+  objects: ObjectStore;
   redactor: Redactor;
 }) {
   const { holder, store, signals, workflows, translators, checker, bootstrap, settings } = o;
   return startHttpServer({
     holder,
-    runLogs: o.runLogs,
+    objects: o.objects,
     redactor: o.redactor,
     store,
     signals,
@@ -142,7 +139,12 @@ async function main() {
   const store = await connectStore(config);
 
   const redactor = new Redactor(config.secretEnvNames);
-  const runLogs = makeRunLogStore(config, process.env);
+  if (config.runLogs.store === 'azure-blob') log('main', '`runLogs` is an old setting. Use `storage` in factory.yaml.');
+  const objects = await openObjectStore(config, process.env, redactor).catch(async (err) => {
+    log('main', errorMessage(err));
+    await store.close();
+    process.exit(1);
+  });
   const access = new GitHubAccess(() => holder.current().github.write, tokens);
   const tracker = new RepoTracker(new GitHubTracker(access), new JiraTracker(new JiraClient(config.github.write)));
   const codeHost = new GitHubCodeHost(access);
@@ -159,12 +161,11 @@ async function main() {
 
   const detached = await markDetachedRuns({ store, pool });
   await removeOrphanWorkspaces(runners, stoppedAtStart, detached);
-  scheduleDetachedExpiry({ store, pool, redactor, runLogs }, config.reconnectSeconds);
-  void archiveFinishedLogs({ dataDir: config.dataDir, runLogs, redactor }).catch((err) =>
-    log('main', `Cannot upload the run logs that stayed: ${errorMessage(err)}`),
+  await uploadLocalFiles({ dataDir: config.dataDir, objects, redactor }).catch((err) =>
+    log('main', redactor.redact(`Cannot upload the local files: ${errorMessage(err)}`)),
   );
-
-  scheduleScreenshotCleanup(config.dataDir, store, () => holder.current().screenshots.keepDays);
+  scheduleDetachedExpiry({ store, pool, redactor, objects }, config.reconnectSeconds);
+  scheduleScreenshotCleanup(objects, store, () => holder.current().screenshots.keepDays);
 
   const { connection, temporal } = await connectTemporal(config);
   const worker = await createWorker(config, holder, {
@@ -176,7 +177,7 @@ async function main() {
     pool,
     agents,
     redactor,
-    runLogs,
+    objects,
     translators,
   });
 
@@ -204,7 +205,7 @@ async function main() {
     codeHost,
     bootstrap: new RepositoryBootstrap(codeHost),
     runner: pool,
-    runLogs,
+    objects,
     redactor,
   });
 

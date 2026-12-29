@@ -68,7 +68,7 @@ If a browser is available in the run (for example, with the image `ai-factory-we
 
 - **PR**: the section "Evidence" shows the images. The final PR of an epic has one part for each merged story with evidence. If the text is too long for GitHub, a story part has only its screenshots and a link to the task page.
 - **Task page**: the evidence of a run shows the images. After `screenshots.keepDays`, the page shows a mark in their place. The images in the PR stay.
-- A mark `[Screenshot not available: <name>: <reason>]` tells that an image is not available. After `upload failed` or `time limit`, the next write of the PR text tries again.
+- A mark `[Screenshot not available: <name>: <reason>]` tells that an image is not available. After `upload failed` or `time limit`, the next write of the PR text tries again. `upload failed` can come from GitHub or from the [object store](CONFIGURATION.md#object-store).
 
 An image on GitHub cannot be removed by the factory. Use only test data on the screens.
 

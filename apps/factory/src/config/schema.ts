@@ -178,6 +178,8 @@ export type PowerConfig = z.infer<typeof PowerSchema>;
 
 export const AWS_ENV = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'] as const;
 
+export const AZURE_STORAGE_KEY_ENV = 'FACTORY_AZURE_STORAGE_KEY';
+
 export const AZURE_ENV = [
   'AZURE_TENANT_ID',
   'AZURE_CLIENT_ID',
@@ -304,6 +306,47 @@ const RunLogsSchema = z
       });
   });
 
+function isPlainHttpUrl(value: string): boolean {
+  if (!URL.canParse(value) || /[?#]/.test(value)) return false;
+  const url = new URL(value);
+  return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password;
+}
+
+const StoreEndpoint = z
+  .string()
+  .refine(isPlainHttpUrl, 'use an http or https URL with no user, password, query, or fragment')
+  .optional();
+
+const StorageSchema = z
+  .object({
+    type: z.enum(['file', 'azure-blob', 's3']).describe('Where the logs and the screenshots are kept.'),
+    s3: z
+      .object({
+        bucket: z.string().trim().min(1),
+        region: z.string().trim().min(1),
+        prefix: z
+          .string()
+          .regex(/^(?!\/).*\/$/, 'must end with / and must not start with /')
+          .optional(),
+        endpoint: StoreEndpoint,
+        forcePathStyle: z.boolean().optional(),
+      })
+      .strict()
+      .optional()
+      .describe('The S3 bucket. Needed for the type s3.'),
+    azureBlob: z
+      .object({ account: z.string().trim().min(1), container: z.string().trim().min(1), endpoint: StoreEndpoint })
+      .strict()
+      .optional()
+      .describe('The Azure storage account and the container. Needed for the type azure-blob.'),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    const section = ({ file: null, s3: 's3', 'azure-blob': 'azureBlob' } as const)[v.type];
+    if (section && !v[section])
+      ctx.addIssue({ code: 'custom', path: [section], message: `The type ${v.type} needs the section ${section}.` });
+  });
+
 export const FileSchema = z.object({
   publicUrl: z.string().url().describe('The address that the browser uses.'),
   docsUrl: z
@@ -414,7 +457,8 @@ export const FileSchema = z.object({
   mcpServers: z
     .record(McpServerName, McpServer)
     .describe('The MCP servers by name. A repository grants them in "mcp".'),
-  runLogs: RunLogsSchema.describe('The store of the logs of finished runs.'),
+  storage: StorageSchema.describe('The object store of the logs of finished runs and the screenshots.'),
+  runLogs: RunLogsSchema.describe('The old setting of the store of the run logs. Use storage.'),
   simulation: z
     .object({ stepSeconds: z.number().min(1) })
     .strict()
@@ -593,6 +637,14 @@ export const ItemDefaults = z
   .strict();
 
 export type FileConfig = z.infer<typeof FileSchema>;
-export const RESTART_KEYS = ['runners', 'authProviders', 'temporal', 'publicUrl', 'simulation', 'runLogs'] as const;
+export const RESTART_KEYS = [
+  'runners',
+  'authProviders',
+  'temporal',
+  'publicUrl',
+  'simulation',
+  'runLogs',
+  'storage',
+] as const;
 
 export const SETTING_KEYS = Object.keys(FileSchema.shape) as (keyof FileConfig)[];

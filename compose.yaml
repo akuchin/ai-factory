@@ -113,7 +113,9 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      # Azure login for runners with power.provider: azure-vm.
+      # The account key of an Azure object store with its own endpoint (for example Azurite).
+      FACTORY_AZURE_STORAGE_KEY: ${FACTORY_AZURE_STORAGE_KEY:-}
+      # Azure login for runners with power.provider: azure-vm and for storage.type: azure-blob.
       AZURE_TENANT_ID: ${AZURE_TENANT_ID:-}
       AZURE_CLIENT_ID: ${AZURE_CLIENT_ID:-}
       AZURE_CLIENT_SECRET: ${AZURE_CLIENT_SECRET:-}
@@ -122,7 +124,7 @@ services:
       AZURE_FEDERATION_ISSUER: ${AZURE_FEDERATION_ISSUER:-}
       AZURE_FEDERATION_SUBJECT: ${AZURE_FEDERATION_SUBJECT:-}
       AZURE_FEDERATION_KEY_FILE: /azure/federation.key
-      # AWS login for runners with power.provider: aws-ec2.
+      # AWS login for runners with power.provider: aws-ec2 and for storage.type: s3.
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}

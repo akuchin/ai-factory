@@ -24,7 +24,8 @@ import {
 } from '../attachments/screenshot-refs';
 import { RunEventLog, runLogPath } from '../events/log';
 import { imageExtension } from '../files/image-type';
-import { contentTypeOf, extensionOf, readScreenshot, saveScreenshot } from '../files/screenshot-files';
+import { contentTypeOf, extensionOf, SCREENSHOT_FILE } from '../files/screenshot-files';
+import { screenshotKey } from '../storage/keys';
 import { errorMessage, httpStatus, log } from '../util';
 import { dec, type Deps } from './deps';
 
@@ -40,7 +41,7 @@ function cutEvidence(text: string): string {
 }
 
 export async function keepEvidence(
-  { config, redactor }: Deps,
+  { config, redactor, objects }: Deps,
   o: { taskId: number; result: AgentResult; role: PipelineStep['role']; emit: Emit },
 ): Promise<string | undefined> {
   const file = o.role === 'code' || o.role === 'qa' ? o.result.outputs['out/evidence.md'] : undefined;
@@ -65,7 +66,7 @@ export async function keepEvidence(
     if (kept.has(name)) return { file: name };
     if (kept.size >= maxCount) return { reason: 'too many screenshots' };
     try {
-      await saveScreenshot(config.dataDir, o.taskId, name, bytes);
+      await objects.put(screenshotKey(o.taskId, name), bytes, contentTypeOf(name));
     } catch (err) {
       log('screenshots', `task ${o.taskId}: cannot write a screenshot: ${errorMessage(err)}`);
       return { reason: 'cannot be saved' };
@@ -104,7 +105,7 @@ export async function keepEvidence(
 function appendRunWarning({ config, redactor }: Deps, taskId: number, runId: string, text: string): void {
   log('screenshots', `task ${taskId}: ${text}`);
   const path = runLogPath(config.dataDir, taskId, runId);
-  // why: the Azure log store removes the local file, and a new file would hide the stored log.
+  // why: a remote object store removes the local file, and a new file would hide the stored log.
   if (!existsSync(path)) return;
   new RunEventLog(path, taskId, runId, redactor).emit('factory', { type: 'log', level: 'warn', text });
 }
@@ -117,14 +118,15 @@ export interface PublishedEvidence {
 const abortable = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
   new Promise((resolve, reject) => {
     const stop = () => reject(signal.reason);
-    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
     work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
   });
 
 export const failedShotsNote = (failed: number) => (failed ? ` Screenshots not uploaded: ${failed}.` : '');
 
 export function screenshotUploader(deps: Deps, repo: RepoSettings, branchPrefix: string, limitMs = UPLOAD_LIMIT_MS) {
-  const { config, store, codeHost, redactor } = deps;
+  const { store, codeHost, redactor, objects } = deps;
   const signal = AbortSignal.timeout(limitMs);
   const results = new Map<string, StoredResult>();
   let useBranch = false;
@@ -153,10 +155,11 @@ export function screenshotUploader(deps: Deps, repo: RepoSettings, branchPrefix:
     const sha = file.slice(0, file.indexOf('.'));
     const saved = await store.screenshots.url(repo.repo, sha);
     if (saved) return { url: saved };
-    const bytes = await readScreenshot(config.dataDir, taskId, file);
-    if (!bytes) return { reason: 'no longer stored' };
-    if (signal.aborted) return { reason: 'time limit' };
+    if (!SCREENSHOT_FILE.test(file)) return { reason: 'no longer stored' };
     try {
+      const bytes = await abortable(objects.get(screenshotKey(taskId, file)), signal);
+      if (!bytes) return { reason: 'no longer stored' };
+      if (signal.aborted) return { reason: 'time limit' };
       const url = await abortable(send(file, bytes), signal);
       await store.screenshots.save(repo.repo, sha, url);
       return { url };

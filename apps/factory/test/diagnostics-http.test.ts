@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import { Redactor } from '../src/events/log';
-import type { RunLogStore } from '../src/events/run-log-store';
+import { memoryObjects } from './helpers/memory-objects';
 import { buildHttpApp } from '../src/http/server';
 import type { SettingsService } from '../src/settings/service';
 import { login, provider, startServer } from './helpers/oidc';
@@ -85,10 +85,7 @@ describe('diagnostics routes', () => {
       { ...runRow({ id: RUN_OTHER, taskId: 2 }), logPath: filePath },
       { ...runRow({ id: RUN_TOOLS, taskId: 1 }), logPath: toolsPath },
     ];
-    const runLogs: RunLogStore = {
-      upload: async () => {},
-      read: async (_t, runId) => (runId === RUN_STORE ? `${jsonl(3)}\n` : null),
-    };
+    const objects = memoryObjects('s3', { [`1/${RUN_STORE}.jsonl`]: `${jsonl(3)}\n` }).store;
     const store = {
       tasks: { getTask: async (id: number) => tasks.find((t) => t.id === id) ?? null },
       runs: {
@@ -168,7 +165,7 @@ describe('diagnostics routes', () => {
       workflows: fakeWorkflowStarter(),
       recheckRepositories: async () => undefined,
       settings: {} as SettingsService,
-      runLogs,
+      objects,
       redactor: new Redactor(['DIAG_SECRET'], { DIAG_SECRET: SECRET }),
       changes: { subscribe: () => () => undefined },
     });
@@ -303,7 +300,7 @@ describe('diagnostics rate limit', () => {
       workflows: fakeWorkflowStarter(),
       recheckRepositories: async () => undefined,
       settings: {} as SettingsService,
-      runLogs: { upload: async () => {}, read: async () => null },
+      objects: memoryObjects().store,
       redactor: new Redactor([]),
       changes: { subscribe: () => () => undefined },
     });

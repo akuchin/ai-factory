@@ -112,7 +112,7 @@ runLogs: { store: azure-blob, azureBlob: { account: a, container: c } }
 `,
     );
     expect(r.applied).toBe(true);
-    const keys = ['authProviders', 'publicUrl', 'runLogs', 'runners', 'simulation', 'temporal'] as const;
+    const keys = ['authProviders', 'publicUrl', 'runLogs', 'runners', 'simulation', 'storage', 'temporal'] as const;
     expect(r.changed.toSorted()).toEqual(keys);
     expect(r.restart.toSorted()).toEqual(keys);
     const cur = holder.current();

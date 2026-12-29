@@ -29,8 +29,8 @@ flowchart LR
     person["Person<br/>dashboard user"]
     github["GitHub<br/>issues, branches, PRs"]
     jira["Jira<br/>issues, statuses, comments"]
-    azure["Azure<br/>VM power, Blob Storage"]
-    aws["AWS<br/>EC2 power"]
+    azure["Azure<br/>VM power, object store"]
+    aws["AWS<br/>EC2 power, object store"]
     oidc["OIDC providers"]
     smtp["SMTP server"]
     models["Model providers<br/>Anthropic, OpenAI, Google,<br/>OpenRouter, GitHub Copilot"]
@@ -54,8 +54,8 @@ flowchart LR
     person -- "HTTP and SSE on 127.0.0.1:8080" --> factory
     factory -- "poll issues, push branch, open PR, labels" --> github
     factory -- "poll issues, statuses, comments" --> jira
-    factory -- "start and deallocate runner VMs, upload run logs" --> azure
-    factory -- "start and stop runner VMs" --> aws
+    factory -- "start and deallocate runner VMs, run logs and screenshots" --> azure
+    factory -- "start and stop runner VMs, run logs and screenshots" --> aws
     factory -- "login, code flow" --> oidc
     factory -- "notification email" --> smtp
     client -- "MCP over HTTP or stdio" --> mcpsrv
@@ -573,7 +573,7 @@ The files of a run:
 | `/work/out/problem.md` | The problem report when the code step returns "blocked". |
 | `/work/out/triage.json` | Triage step: the kind, the reason, and the reply of each remark. |
 | `/work/out/evidence.md` | Code and QA steps: the evidence of the checks. Optional. |
-| `/work/out/screenshots/` | Code and QA steps: the images that the evidence refers to. Optional. At the end of the run, the factory checks them and keeps them in `screenshots/<task>/<sha256>.<ext>` of the data volume. |
+| `/work/out/screenshots/` | Code and QA steps: the images that the evidence refers to. Optional. At the end of the run, the factory checks them and keeps them in the object store, with the key `screenshots/<task>/<sha256>.<ext>`. |
 | `/work/out/check.json` | The check script: optional findings. |
 | `/work/out/branch.bundle` | The new commits of the task branch. |
 | `/work/out/notes.md` | The new checkpoint. |
@@ -816,9 +816,11 @@ erDiagram
 | `onboarding_runs` | The last onboarding run of each repository. See "Onboarding run". |
 | `task_notifications` | The last attention reason that the notifier handled for each task (`null`: none). Deleted with the task. |
 
-The `factory-data` volume contains the mirrors in `repos/`, the run logs in `runs/`, and the screenshots in `screenshots/`. The factory deletes the screenshots of a task `screenshots.keepDays` days after its end, or after the end of its epic.
+The `factory-data` volume contains the mirrors in `repos/`, the logs of the runs in progress in `runs/`, and, with the `file` store, the logs of finished runs and the screenshots in `screenshots/`. The factory deletes the screenshots of a task `screenshots.keepDays` days after its end, or after the end of its epic.
 
-A run writes its log to a local file `runs/<task>/<run>.jsonl`. With `runLogs.store: azure-blob`, the factory uploads the file to the blob `<task>/<run>.jsonl` after `run.finished` and deletes the local file. When the upload fails, the file stays and the next start of the factory uploads it. The log route reads the local file, and else the blob.
+The object store (`storage/`) keeps the logs of finished runs (`runs/<task>/<run>.jsonl`) and the screenshots (`screenshots/<task>/<sha256>.<extension>`). It is the `factory-data` volume (`file`, the default), an Azure Blob container, or an S3 bucket. At its start, the factory tests the store: it writes, reads, lists, and deletes a small object.
+
+A run writes its log to a local file `runs/<task>/<run>.jsonl`. With a cloud store, the factory uploads the file after `run.finished` and deletes it. When the upload fails, the file stays and the next start of the factory uploads it. This start uploads the local logs and screenshots before the worker starts. The log routes read the local file, and else the store (the new key, then the old key `<task>/<run>.jsonl`).
 
 Data of the "Reports" page:
 
@@ -833,7 +835,7 @@ Data of the "Reports" page:
 - The agent process runs detached in its container and writes to files in `/work/run/`, so it continues when the factory stops.
 - At the start, the factory marks all runs with the state `running` as `detached`. Then it removes the orphan containers on each runner, but not the containers of detached runs.
 - Temporal sees the missing heartbeat after 15 seconds. It then starts the activity again. A restart does not use the 3 attempts of a step for infrastructure errors. The new attempt connects again to the detached run, reads the output file from line 1, and continues the run. If the container is missing, it starts a new run.
-- After `reconnectSeconds`, the factory removes the containers of the runs that no step took, and marks these runs `interrupted`.
+- After `reconnectSeconds`, the factory removes the containers of the runs that no step took, and marks these runs `interrupted`. This time starts after the upload of the local files to a cloud store.
 
 The reconnect of a step:
 

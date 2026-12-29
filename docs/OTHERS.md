@@ -28,7 +28,7 @@ CADDY_HTTPS_HOST=factory.example.com CADDY_HTTPS_TARGET=localhost:18080 pnpm cad
 
 ## Move the factory to another host
 
-The data is in two volumes: `postgres-data` (the databases `factory`, `temporal`, and `temporal_visibility`) and `factory-data` (the run logs and the Git mirrors with the task branches). With `runLogs.store: azure-blob`, the logs of finished runs are in Azure, so they need no copy. See [Run logs in Azure Blob Storage](CONFIGURATION.md#run-logs-in-azure-blob-storage).
+The data is in two volumes: `postgres-data` (the databases `factory`, `temporal`, and `temporal_visibility`) and `factory-data` (the run logs and the Git mirrors with the task branches). With `storage.type` `azure-blob` or `s3`, the logs of finished runs and the screenshots are in the cloud store, so they need no copy. The volume is still necessary for the Git mirrors. See [Object store](CONFIGURATION.md#object-store).
 
 1. On the old host, when no run is active:
 

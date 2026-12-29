@@ -4,6 +4,9 @@ import { type Config, loadConfig } from '../config';
 import { type MigrationStatus, migrationStatus } from '../db/migrations';
 import { Store } from '../db/store';
 import { GitHubTokens } from '../github/auth';
+import { Redactor } from '../events/log';
+import { readObjectStore } from '../storage/check';
+import type { makeObjectStore } from '../storage/make-store';
 import { errorMessage } from '../util';
 import { dockerEndpointProblems } from './docker-endpoint';
 
@@ -13,6 +16,7 @@ export type PreflightDeps = {
   postgres: (config: Config) => Promise<void>;
   temporal: (config: Config) => Promise<void>;
   migrations: (config: Config) => Promise<MigrationStatus>;
+  objects?: typeof makeObjectStore;
 };
 
 async function postgres(config: Config): Promise<void> {
@@ -91,6 +95,15 @@ export async function preflight(env: NodeJS.ProcessEnv, deps: PreflightDeps = li
     } catch (err) {
       ok = false;
       lines.push(`Migrations: ${errorMessage(err)}`);
+    }
+  }
+  if (config.storage.type !== 'file') {
+    try {
+      await readObjectStore(config, env, new Redactor(config.secretEnvNames, env), deps.objects);
+      lines.push('Object store: OK.');
+    } catch (err) {
+      ok = false;
+      lines.push(errorMessage(err));
     }
   }
   return { ok, lines };
