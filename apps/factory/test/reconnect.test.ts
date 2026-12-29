@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs';
+import { runLogPath } from '../src/events/log';
+import { memoryRunLogs } from './helpers/memory-run-logs';
 import { dockerRunner, simulatedRunner } from './helpers/runners';
-import { FileObjectStore } from '../src/storage/file-store';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -115,6 +117,35 @@ const shutdown = (env: MockActivityEnvironment) =>
 const detach = (run: Promise<unknown>) => expect(run).rejects.toMatchObject({ type: 'WorkerShutdown' });
 
 describe('reconnect of runAgentStep', () => {
+  it('leaves the run and its workspace to the writer of a different attempt after a log conflict', async () => {
+    const runner = slowRunner();
+    let t!: Env;
+    const agent = new ScriptedAgent(async (input, ctx) => {
+      const runId = input.runId;
+      t.runLogs.rows.push({
+        runId,
+        writer: 'other',
+        firstSeq: 1,
+        lastSeq: 9,
+        lastStreamLine: 0,
+        finished: false,
+        events: '',
+      });
+      await ctx.saveLog?.();
+      return {};
+    });
+    t = await activityEnv({ runner, agents: { scripted: agent } });
+    current = t;
+    const run = new MockActivityEnvironment().run(
+      t.activities.runAgentStep,
+      t.stepInput('code', { agent: 'scripted' }),
+    );
+    await expect(run).rejects.toMatchObject({ type: 'RunLogConflict', nonRetryable: false });
+    expect(t.runs[0]!.state).toBe('running');
+    expect((await runner.inspect(t.runs[0]!.id)).workspace).not.toBeNull();
+    expect(t.runLogs.rows).toHaveLength(1);
+  });
+
   it('T2: a shutdown in the middle of the output keeps the run, and the new attempt continues it with no gap', async () => {
     const runner = slowRunner();
     let first: MockActivityEnvironment | null = null;
@@ -131,8 +162,12 @@ describe('reconnect of runAgentStep', () => {
     expect((await runner.inspect(runId)).workspace).not.toBeNull();
 
     first = null;
+    const before = t.events(runId);
+    t.loseDisk();
     const r = await new MockActivityEnvironment().run(t.activities.runAgentStep, input);
     expect(r.outcome).toBe('succeeded');
+    expect(t.events(runId).slice(0, before.length)).toEqual(before);
+    expect(existsSync(runLogPath(t.config.dataDir, 1, runId))).toBe(false);
     expect(t.runs).toHaveLength(1);
     expect(t.runs[0]).toMatchObject({ id: runId, state: 'succeeded', usage: { costUsd: 4 } });
     const events = t.events(runId);
@@ -302,11 +337,12 @@ describe('reconnect of runAgentStep', () => {
 
 describe('cleanup at the start', () => {
   const fakeStore = (rows: { id: string; runner: string | null }[]) => {
-    const state = { detached: rows, expired: [] as { id: string; runner: string | null; logPath: string }[] };
+    const state = { detached: rows, expired: [] as { id: string; runner: string | null; taskId: number }[] };
     return {
       state,
       store: {
         runs: { markAllDetached: async () => state.detached, expireDetached: async () => state.expired },
+        runLogs: memoryRunLogs().repo,
       } as unknown as Store,
     };
   };
@@ -322,14 +358,11 @@ describe('cleanup at the start', () => {
     await removeOrphanWorkspaces([runner], () => false, ids);
     expect((await runner.listOrphans(new Set())).map((w) => w.runId)).toEqual(['kept']);
 
-    f.state.expired = [
-      { id: 'kept', runner: 'sim', logPath: join(mkdtempSync(join(tmpdir(), 'log-')), '1', 'kept.jsonl') },
-    ];
+    f.state.expired = [{ id: 'kept', runner: 'sim', taskId: 1 }];
     await expireDetachedRuns({
       store: f.store,
       pool,
       redactor: new Redactor([]),
-      objects: new FileObjectStore('/no/such/dir'),
     });
     expect(await runner.listOrphans(new Set())).toEqual([]);
     void kept;

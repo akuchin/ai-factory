@@ -12,6 +12,7 @@ interface ProcessOptions {
   onStdout?: (line: string) => void;
   onStderr?: (line: string) => void;
   stderrLimit?: number;
+  room?: () => Promise<void> | null;
 }
 
 export interface ProcessResult {
@@ -55,7 +56,23 @@ export function runProcess(command: string, args: string[], o: ProcessOptions = 
     let killTimer: NodeJS.Timeout | null = null;
     let closeTimer: NodeJS.Timeout | null = null;
     const exited = () => child.exitCode !== null || child.signalCode !== null;
+    let paused = false;
+    const resume = () => {
+      if (!paused) return;
+      paused = false;
+      child.stdout?.resume();
+      child.stderr?.resume();
+    };
+    const holdBack = () => {
+      const wait = paused || aborted || timedOut ? null : o.room?.();
+      if (!wait) return;
+      paused = true;
+      child.stdout?.pause();
+      child.stderr?.pause();
+      void wait.then(resume);
+    };
     const stop = () => {
+      resume();
       o.onStop?.();
       child.kill('SIGTERM');
       const grace = o.killGraceMs;
@@ -86,10 +103,12 @@ export function runProcess(command: string, args: string[], o: ProcessOptions = 
     child.stdout?.on('data', (c: Buffer) => {
       if (stdoutLines) stdoutLines.push(c);
       else out.push(c);
+      holdBack();
     });
     child.stderr?.on('data', (c: Buffer) => {
       if (o.stderrLimit === undefined || stderr.length < o.stderrLimit) stderr += c.toString('utf8');
       stderrLines?.push(c);
+      holdBack();
     });
     child.on('error', (err) => {
       cleanup();

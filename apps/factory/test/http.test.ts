@@ -12,7 +12,9 @@ import type { Task } from '../src/domain/task';
 import type { SettingsService } from '../src/settings/service';
 import type { ChangeSource } from '../src/events/change-hub';
 import { buildHttpApp } from '../src/http/server';
-import { LogTail, Redactor, RunEventLog } from '../src/events/log';
+import { Redactor } from '../src/events/log';
+import { RunLogWriter } from '../src/events/run-log-writer';
+import { memoryRunLogs } from './helpers/memory-run-logs';
 import type { ObjectStore } from '../src/storage/object-store';
 import { memoryObjects } from './helpers/memory-objects';
 import { parseId, parseUuid } from '../src/http/params';
@@ -876,15 +878,13 @@ describe('live log stream and a closed client', () => {
   const RUN = '00000000-0000-0000-0000-000000000001';
 
   beforeEach(() => void vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }));
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
+  afterEach(() => void vi.useRealTimers());
 
   async function open(read: () => Promise<[]>) {
-    const spy = vi.spyOn(LogTail.prototype, 'read').mockImplementation(read);
+    const spy = vi.fn(read);
+    const runLogs = { ...memoryRunLogs().repo, read: spy, status: async () => ({ chunks: true, final: false }) };
     const a = await setup({
-      store: { runs: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: '/no/such/log.jsonl' }) } },
+      store: { runs: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: null }) }, runLogs },
     }).app;
     let left = false;
     a.server.on('request', (r) => r.on('close', () => (left = true)));
@@ -929,43 +929,74 @@ describe('live log stream and a closed client', () => {
   });
 });
 
-describe('run log stream with a real log file', () => {
+describe('live log stream', () => {
   const RUN = '00000000-0000-0000-0000-000000000002';
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  let dir = '';
-  const open = async () => {
-    dir = mkdtempSync(join(tmpdir(), 'run-stream-'));
-    const path = join(dir, 'run.jsonl');
-    const log = new RunEventLog(path, 1, RUN, new Redactor([]));
-    const app = await setup({ store: { runs: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: path }) } } })
-      .app;
-    return { app, log };
-  };
-  const finish = (log: RunEventLog) =>
-    log.emit('agent', { type: 'run.finished', outcome: 'succeeded', durationMs: 1, usage: ZERO_USAGE });
-  const addTwo = (log: RunEventLog) => {
-    log.emit('agent', { type: 'log', level: 'info', text: 'one' });
-    log.emit('agent', { type: 'log', level: 'info', text: 'two' });
-  };
   const ids = (body: string) => [...body.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]));
 
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  async function open(get: () => Promise<string | null> = async () => null) {
+    let final = false;
+    const logs = memoryRunLogs(() => final);
+    const writer = new RunLogWriter(logs.repo, { taskId: 1, runId: RUN, redactor: new Redactor([]) });
+    const app = await setup({
+      store: { runs: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: null }) }, runLogs: logs.repo },
+      objects: {
+        ...memoryObjects().store,
+        get: async () => {
+          const text = await get();
+          return text === null ? null : Buffer.from(text);
+        },
+      },
+    }).app;
+    const add = async (text: string) => {
+      writer.emit('agent', { type: 'log', level: 'info', text });
+      await writer.flush();
+    };
+    const finish = async () => {
+      writer.emit('agent', { type: 'run.finished', outcome: 'succeeded', durationMs: 1, usage: ZERO_USAGE });
+      await writer.flush();
+    };
+    const toStore = async () => {
+      final = true;
+      await logs.repo.removeUpTo(RUN, (await logs.repo.position(RUN))?.lastSeq ?? 0);
+    };
+    return { app, logs, writer, add, finish, toStore };
+  }
 
-  it('R8: sends each event with its seq, then the end event', async () => {
-    const { app, log } = await open();
-    addTwo(log);
-    finish(log);
+  async function follow(app: Awaited<ReturnType<typeof open>>['app'], headers: Record<string, string> = {}) {
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const port = (app.server.address() as { port: number }).port;
+    const state = { text: '', ended: false };
+    const req = request({ host: '127.0.0.1', port, path: `/api/runs/${RUN}/events`, headers }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (c: string) => (state.text += c));
+      res.on('end', () => (state.ended = true));
+    });
+    req.on('error', () => undefined);
+    req.end();
+    const close = async () => {
+      req.destroy();
+      await app.close();
+    };
+    return { state, close };
+  }
+  const waitFor = (check: () => void) => vi.waitFor(check, { timeout: 8000, interval: 20 });
+
+  it('sends each event with its seq, then the end event', async () => {
+    const { app, add, finish } = await open();
+    await add('one');
+    await add('two');
+    await finish();
     const r = await app.inject({ method: 'GET', url: `/api/runs/${RUN}/events` });
-    expect(r.statusCode).toBe(200);
     expect(ids(r.body)).toEqual([1, 2, 3]);
     expect(r.body.indexOf('"text":"one"')).toBeLessThan(r.body.indexOf('"text":"two"'));
     expect(r.body.trimEnd().endsWith('event: end\ndata: {}')).toBe(true);
   });
 
-  it('R9: Last-Event-ID and ?after= skip the events that the client has, and the header wins', async () => {
-    const { app, log } = await open();
-    addTwo(log);
-    finish(log);
+  it('skips the events that the client has with Last-Event-ID and ?after=, and the header wins', async () => {
+    const { app, add, finish } = await open();
+    await add('one');
+    await add('two');
+    await finish();
     const url = `/api/runs/${RUN}/events`;
     const header = await app.inject({ method: 'GET', url, headers: { 'last-event-id': '2' } });
     expect(ids(header.body)).toEqual([3]);
@@ -975,138 +1006,54 @@ describe('run log stream with a real log file', () => {
     expect(ids(both.body)).toEqual([3]);
   });
 
-  it('R10: sends an event that is added after the connect, then ends after run.finished', async () => {
-    const { app, log } = await open();
-    log.emit('agent', { type: 'log', level: 'info', text: 'before' });
-    await app.listen({ port: 0, host: '127.0.0.1' });
-    const port = (app.server.address() as { port: number }).port;
-    let text = '';
-    let ended = false;
-    const req = request({ host: '127.0.0.1', port, path: `/api/runs/${RUN}/events` }, (res) => {
-      res.setEncoding('utf8');
-      res.on('data', (c: string) => (text += c));
-      res.on('end', () => (ended = true));
-    });
-    req.on('error', () => undefined);
-    req.end();
-    const until = async (done: () => boolean) => {
-      for (let i = 0; i < 100 && !done(); i++) await sleep(50);
-      expect(done()).toBe(true);
-    };
+  it('sends an event only after its chunk is stored, then ends after run.finished', async () => {
+    const { app, writer, add, finish } = await open();
+    await add('before');
+    const { state, close } = await follow(app);
     try {
-      await until(() => text.includes('"text":"before"'));
-      expect(text).not.toContain('"text":"after"');
-      log.emit('agent', { type: 'log', level: 'info', text: 'after' });
-      await until(() => text.includes('"text":"after"'));
-      expect(ended).toBe(false);
-      finish(log);
-      await until(() => ended);
-      expect(ids(text)).toEqual([1, 2, 3]);
-      expect(text).toContain('event: end');
+      await waitFor(() => expect(state.text).toContain('"text":"before"'));
+      writer.emit('agent', { type: 'log', level: 'info', text: 'waits' });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(state.text).not.toContain('"text":"waits"');
+      await waitFor(() => expect(state.text).toContain('"text":"waits"'));
+      expect(state.ended).toBe(false);
+      await finish();
+      await waitFor(() => expect(state.ended).toBe(true));
+      expect(ids(state.text)).toEqual([1, 2, 3]);
     } finally {
-      req.destroy();
-      await app.close();
-    }
-  });
-});
-
-describe('run log stream from the run log store', () => {
-  const RUN = '00000000-0000-0000-0000-000000000003';
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const ids = (body: string) => [...body.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1]));
-  const lines = (n: number) =>
-    Array.from({ length: n }, (_, i) =>
-      JSON.stringify(
-        i === n - 1
-          ? { seq: i + 1, type: 'run.finished', outcome: 'succeeded' }
-          : { seq: i + 1, type: 'log', level: 'info', text: 'x' },
-      ),
-    ).join('\n');
-  const appWith = async (path: string, read: () => Promise<string | null>) =>
-    setup({
-      store: { runs: { getRun: async () => ({ ...runRow({ id: RUN }), logPath: path }) } },
-      objects: {
-        ...memoryObjects().store,
-        get: async () => {
-          const text = await read();
-          return text === null ? null : Buffer.from(text);
-        },
-      },
-    }).app;
-
-  it('R13: reads the events after "after" from the store when there is no local file', async () => {
-    const a = await appWith('/no/such/log.jsonl', async () => lines(4));
-    const r = await a.inject({ method: 'GET', url: `/api/runs/${RUN}/events?after=1` });
-    expect(ids(r.body)).toEqual([2, 3, 4]);
-    expect(r.body.trimEnd().endsWith('event: end\ndata: {}')).toBe(true);
-  });
-
-  it.each([
-    ['no log in the store', null, []],
-    ['a stored log with no run.finished', lines(2).split('\n')[0] as string, [1]],
-  ])('waits for the log file when there is no file and %s', async (_name, stored, before) => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const dir = mkdtempSync(join(tmpdir(), 'run-stream-wait-'));
-    const path = join(dir, 'run.jsonl');
-    const a = await appWith(path, async () => stored);
-    await a.listen({ port: 0, host: '127.0.0.1' });
-    const port = (a.server.address() as { port: number }).port;
-    let text = '';
-    const req = request({ host: '127.0.0.1', port, path: `/api/runs/${RUN}/events` }, (res) => {
-      res.setEncoding('utf8');
-      res.on('data', (c: string) => (text += c));
-    });
-    req.on('error', () => undefined);
-    req.end();
-    try {
-      await until(() => vi.getTimerCount() === 1 && text.includes('retry:'));
-      expect(ids(text)).toEqual(before);
-      const log = new RunEventLog(path, 1, RUN, new Redactor([]));
-      if (before.length) log.emit('agent', { type: 'log', level: 'info', text: 'x' });
-      log.emit('agent', { type: 'log', level: 'info', text: 'late' });
-      await until(() => {
-        vi.advanceTimersToNextTimer();
-        return text.includes('late');
-      });
-      expect(ids(text)).toEqual(before.length ? [1, 2] : [1]);
-      expect(text).not.toContain('event: end');
-    } finally {
-      req.destroy();
-      await a.close();
-      vi.useRealTimers();
-      rmSync(dir, { recursive: true, force: true });
+      await close();
     }
   });
 
-  it('R14: reads the rest from the store when the file is deleted during the stream', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'run-stream-store-'));
-    const path = join(dir, 'run.jsonl');
-    const log = new RunEventLog(path, 1, RUN, new Redactor([]));
-    log.emit('agent', { type: 'log', level: 'info', text: 'x' });
-    log.emit('agent', { type: 'log', level: 'info', text: 'x' });
-    const a = await appWith(path, async () => lines(4));
-    await a.listen({ port: 0, host: '127.0.0.1' });
-    const port = (a.server.address() as { port: number }).port;
-    let text = '';
-    let ended = false;
-    const req = request({ host: '127.0.0.1', port, path: `/api/runs/${RUN}/events` }, (res) => {
-      res.setEncoding('utf8');
-      res.on('data', (c: string) => (text += c));
-      res.on('end', () => (ended = true));
+  it('gives each event one time when the log moves to the store, also after a store error', async () => {
+    let tries = 0;
+    let stored = '';
+    const { app, logs, add, toStore } = await open(async () => {
+      if (++tries === 1) throw new Error('the store is down');
+      return stored;
     });
-    req.on('error', () => undefined);
-    req.end();
+    await add('one');
+    const { state, close } = await follow(app);
     try {
-      for (let i = 0; i < 100 && ids(text).length < 2; i++) await sleep(50);
-      rmSync(path);
-      for (let i = 0; i < 100 && !ended; i++) await sleep(50);
-      expect(ids(text)).toEqual([1, 2, 3, 4]);
-      expect(text).toContain('event: end');
+      await waitFor(() => expect(ids(state.text)).toEqual([1]));
+      stored = `${logs.text(RUN)}${JSON.stringify({ seq: 2, type: 'log', level: 'info', text: 'two' })}\n`;
+      await toStore();
+      await waitFor(() => expect(tries).toBe(1));
+      expect(state.ended).toBe(false);
+      await waitFor(() => expect(state.ended).toBe(true));
+      expect(ids(state.text)).toEqual([1, 2]);
     } finally {
-      req.destroy();
-      await a.close();
-      rmSync(dir, { recursive: true, force: true });
+      await close();
     }
+  }, 15_000);
+
+  it('continues from Last-Event-ID with the stored log', async () => {
+    const lines = [1, 2, 3].map((seq) => JSON.stringify({ seq, type: 'log', level: 'info', text: 'x' })).join('\n');
+    const { app, toStore } = await open(async () => lines);
+    await toStore();
+    const r = await app.inject({ url: `/api/runs/${RUN}/events`, headers: { 'last-event-id': '1' } });
+    expect(ids(r.body)).toEqual([2, 3]);
+    expect(r.body).toContain('event: end');
   });
 });
 

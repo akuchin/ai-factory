@@ -636,7 +636,7 @@ The factory keeps the task branches, the logs of finished runs, and the screensh
 | `azure-blob` | An Azure Blob container. |
 | `s3` | An S3 bucket, or a bucket of an S3-compatible server. |
 
-A run writes its log to the data volume until it ends. Then, with `azure-blob` or `s3`, the factory uploads the log and deletes the local file. When an upload fails 3 times, the local file stays, the log gets a warning, and the next start of the factory tries again.
+While a run is active, its log is in the database. After the end of the run, the factory puts the log as one file in the object store and deletes it from the database. A run does not wait for this upload. When an upload fails 3 times, the log stays in the database, the log of the factory tells the reason, and the factory tries again each 5 minutes and at each start.
 
 After each change of a task branch, the factory puts the new commits as one file (`branches/<owner>/<name>/<branch>/<commit>.bundle`) in the store and writes the commit in the database. The Git mirrors in the data volume are a cache: the factory makes them again from the store and GitHub.
 
@@ -692,7 +692,7 @@ storage:
 
 #### First start with a cloud store
 
-The first start uploads the task branches, the finished logs, and the screenshots of the data volume, and deletes a local file only after its upload. The dashboard answers after this step, thus this start can take longer. In Kubernetes, the startup probe can start the pod again, and the upload continues.
+The first start uploads the task branches, the finished logs, and the screenshots of the data volume, and deletes a local file only after its upload. A finished log whose upload failed stays readable in the dashboard. The dashboard answers after this step, thus this start can take longer. In Kubernetes, the startup probe can start the pod again, and the upload continues.
 
 #### Task branches of an earlier version or of another store
 

@@ -1,8 +1,9 @@
 import type { Store } from '../db/store';
 import type { Redactor } from '../events/log';
-import type { ObjectStore } from '../storage/object-store';
 import type { RunnerPool } from '../runner/pool';
 import type { Runner } from '../runner/types';
+import type { RunLogArchive } from '../events/run-log-archive';
+import { RunLogWriter } from '../events/run-log-writer';
 import { closeInterruptedLogs } from '../temporal/activities';
 import { errorMessage, log } from '../util';
 
@@ -33,10 +34,10 @@ export async function removeOrphanWorkspaces(
 }
 
 export async function expireDetachedRuns(o: {
-  store: { runs: Pick<Store['runs'], 'expireDetached'> };
+  store: { runs: Pick<Store['runs'], 'expireDetached'>; runLogs: Store['runLogs'] };
   pool: RunnerPool;
   redactor: Redactor;
-  objects: ObjectStore;
+  archive?: RunLogArchive;
 }): Promise<void> {
   const expired = await o.store.runs.expireDetached();
   if (!expired.length) return;
@@ -51,18 +52,17 @@ export async function expireDetachedRuns(o: {
     }
   }
   await closeInterruptedLogs(
-    expired.map((r) => r.logPath),
-    o.redactor,
-    o.objects,
+    expired.map((r) => ({ runId: r.id, taskId: r.taskId })),
+    o,
   );
 }
 
 export function scheduleDetachedExpiry(
   o: {
-    store: { runs: Pick<Store['runs'], 'expireDetached'> };
+    store: { runs: Pick<Store['runs'], 'expireDetached'>; runLogs: Store['runLogs'] };
     pool: RunnerPool;
     redactor: Redactor;
-    objects: ObjectStore;
+    archive?: RunLogArchive;
   },
   seconds: number,
 ): ReturnType<typeof setTimeout> {
@@ -71,4 +71,20 @@ export function scheduleDetachedExpiry(
   }, seconds * 1000);
   timer.unref();
   return timer;
+}
+
+export async function closeLogsWithNoEnd(o: { store: Pick<Store, 'runLogs'>; redactor: Redactor }): Promise<void> {
+  for (const run of await o.store.runLogs.runsWithNoEnd()) {
+    const position = await o.store.runLogs.position(run.runId);
+    if (!position) continue;
+    const writer = new RunLogWriter(o.store.runLogs, { ...run, redactor: o.redactor, seq: position.lastSeq });
+    writer.emit('factory', {
+      type: 'run.finished',
+      outcome: run.state,
+      durationMs: run.durationMs,
+      usage: run.usage,
+      error: run.error ?? undefined,
+    });
+    await writer.flush();
+  }
 }

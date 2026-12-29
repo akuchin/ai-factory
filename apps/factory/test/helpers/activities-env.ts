@@ -1,3 +1,4 @@
+import { memoryRunLogs } from './memory-run-logs';
 import { simulatedRunner } from './runners';
 import { FileObjectStore } from '../../src/storage/file-store';
 import { execFileSync } from 'node:child_process';
@@ -27,7 +28,7 @@ import type { IssueSnapshot } from '../../src/domain/issue';
 import type { PrRoundSync, PrTarget, TriageResult } from '../../src/domain/pr';
 import type { Agent, AgentContext, AgentInput, AgentResult } from '../../src/agent/types';
 import { loadConfig } from '../../src/config';
-import { Redactor, runLogPath } from '../../src/events/log';
+import { Redactor } from '../../src/events/log';
 import { GitHubPullRequestSource, selectPullRequestSource } from '../../src/github/pr-source';
 import { SimulatedPullRequestSource } from '../../src/github/simulated-pr';
 import { type DurableBranches, LocalGitMirror } from '../../src/git/mirror';
@@ -198,6 +199,7 @@ function memoryStore(
   const task = taskRow({ id: 1, repo: REPO, issueNumber: issue.number, title: issue.title });
   const runs: RecordedRun[] = [];
   const waitingFor: (string | null)[] = [];
+  const runLogs = memoryRunLogs((id) => !['running', 'detached'].includes(runs.find((r) => r.id === id)?.state ?? ''));
   const specs: {
     version: number;
     content: string;
@@ -325,10 +327,10 @@ function memoryStore(
     },
     runs: {
       listRuns: async () => [],
-      markInterrupted: async (_id, step) => {
-        for (const r of runs)
-          if (r.step === step && (r.state === 'running' || r.state === 'detached')) r.state = 'interrupted';
-        return [];
+      markInterrupted: async (taskId, step) => {
+        const open = runs.filter((r) => r.step === step && (r.state === 'running' || r.state === 'detached'));
+        for (const r of open) r.state = 'interrupted';
+        return open.map((r) => ({ runId: r.id, taskId }));
       },
       detachRun: async (id) => {
         const r = runs.find((x) => x.id === id);
@@ -347,7 +349,7 @@ function memoryStore(
       },
       getRun: async (id) => {
         const r = runs.find((x) => x.id === id);
-        return r ? { ...runDto(r), logPath: '' } : null;
+        return r ? { ...runDto(r), logPath: null } : null;
       },
       hasSpecRunner: async () => runs.some((r) => r.role === 'spec' && !!r.runner),
       previousOutcomes: async (_id, step) => runs.filter((r) => r.step === step).map((r) => r.state as RunState),
@@ -385,11 +387,12 @@ function memoryStore(
     },
     runners: { setRunnerBusy: async () => undefined },
   });
-  const store = asStore(impl);
+  const store = asStore({ ...impl, runLogs: runLogs.repo });
   return {
     store,
     task,
     runs,
+    runLogs,
     waitingFor,
     specs,
     comments,
@@ -626,7 +629,8 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   env.on('heartbeat', () => heartbeats.push(Date.now()));
   const run = (input: StepInput): Promise<AnyStepResult> => env.run(activities.runAgentStep, input);
   const events = (runId: string): { type: string; [k: string]: unknown }[] =>
-    readFileSync(runLogPath(config.dataDir, 1, runId), 'utf8')
+    mem.runLogs
+      .text(runId)
       .trimEnd()
       .split('\n')
       .map((l) => JSON.parse(l));

@@ -6,6 +6,8 @@ import { ConfigHolder } from './config-holder';
 import { repositoryRows, startListeners } from './startup/listeners';
 import { Store } from './db/store';
 import { Redactor } from './events/log';
+import { RunLogArchive } from './events/run-log-archive';
+import { importRunLogs } from './startup/import-run-logs';
 import { openObjectStore } from './storage/check';
 import type { ObjectStore } from './storage/object-store';
 import { LocalGitMirror } from './git/mirror';
@@ -38,7 +40,12 @@ import { createWorkflowSignals } from './temporal/workflow-signals';
 import { createWorkflowStarter } from './temporal/workflow-starter';
 import { startReloadTimer } from './reload-timer';
 import { RepoChecker } from './repo-checker';
-import { markDetachedRuns, removeOrphanWorkspaces, scheduleDetachedExpiry } from './startup/cleanup';
+import {
+  closeLogsWithNoEnd,
+  markDetachedRuns,
+  removeOrphanWorkspaces,
+  scheduleDetachedExpiry,
+} from './startup/cleanup';
 import { scheduleScreenshotCleanup } from './startup/screenshot-cleanup';
 import { dockerEndpointProblems } from './startup/docker-endpoint';
 import type { RunnerPool } from './runner/pool';
@@ -168,12 +175,20 @@ async function main() {
   const translators = liveTranslators(holder, localCliTools(holder, store));
   const agents = createAgents(config, holder, prompts);
 
+  await importRunLogs({ dataDir: config.dataDir, store, redactor }).catch(async (err) => {
+    log('main', redactor.redact(`Cannot move the run logs to the database: ${errorMessage(err)}`));
+    await store.close();
+    process.exit(1);
+  });
   const detached = await markDetachedRuns({ store, pool });
   await removeOrphanWorkspaces(runners, stoppedAtStart, detached);
   await uploadLocalFiles({ dataDir: config.dataDir, objects, redactor }).catch((err) =>
     log('main', redactor.redact(`Cannot upload the local files: ${errorMessage(err)}`)),
   );
-  scheduleDetachedExpiry({ store, pool, redactor, objects }, config.reconnectSeconds);
+  await closeLogsWithNoEnd({ store, redactor });
+  const archive = new RunLogArchive(store, objects, redactor);
+  const stopUploads = archive.schedule();
+  scheduleDetachedExpiry({ store, pool, redactor, archive }, config.reconnectSeconds);
   scheduleScreenshotCleanup(objects, store, () => holder.current().screenshots.keepDays);
 
   const { connection, temporal } = await connectTemporal(config);
@@ -187,6 +202,7 @@ async function main() {
     agents,
     redactor,
     objects,
+    archive,
     translators,
   });
 
@@ -234,6 +250,7 @@ async function main() {
   await worker.run();
 
   log('main', 'Stopping.');
+  stopUploads();
   stopListeners();
   stopWatch();
   await notifier.stop();

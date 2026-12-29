@@ -63,7 +63,7 @@ It gives each check with its status and detail. It gives each step of the last e
 | `grep` | Plain text, not case-sensitive. Only the lines with this text count. |
 | `full` | `true` gives the [full log](#short-and-full-log). Default `false`. |
 
-The tool reads the log from the run log file, or from the object store when the file is not there.
+The tool reads the log of an active run from the database, and the log of a finished run from the object store.
 
 ### Short and full log
 

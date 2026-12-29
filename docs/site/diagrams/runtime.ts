@@ -9,7 +9,13 @@ export const runtime: Diagram = {
     temporal: { row: 1, col: 0, kind: 'factory', title: 'Temporal server', lines: ['workflow history,', 'task queue'] },
     factory: { row: 1, col: 1, kind: 'factory', title: 'Factory', lines: ['Node.js: dashboard,', 'Temporal worker'] },
     mirrors: { row: 1, col: 2, kind: 'factory', title: 'Git mirrors', lines: ['cache, bare repos'] },
-    postgres: { row: 2, col: 0, kind: 'factory', title: 'PostgreSQL', lines: ['factory and Temporal data'] },
+    postgres: {
+      row: 2,
+      col: 0,
+      kind: 'factory',
+      title: 'PostgreSQL',
+      lines: ['factory, Temporal data,', 'logs of active runs'],
+    },
     runner: {
       row: 2,
       col: 1,

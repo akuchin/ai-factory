@@ -1,36 +1,50 @@
 import { randomUUID } from 'node:crypto';
-import { basename, dirname } from 'node:path';
 import type { Context } from '@temporalio/activity';
 import { type ResolvedStep, type RunKind, ZERO_USAGE } from '@ai-factory/shared';
 import type { Agent } from '../agent/types';
 import type { RepoConfig } from '../config';
 import { STOPPED_RUN_ERROR } from '../db/runs';
 import type { Task } from '../domain/task';
-import { endsFinished, lastStreamLine, type Redactor, RunEventLog, runLogPath } from '../events/log';
-import { archiveRunLog } from '../events/run-log-store';
-import type { ObjectStore } from '../storage/object-store';
+import { RunLogConflictError } from '../db/run-logs';
+import type { Redactor } from '../events/log';
+import type { RunLogArchive } from '../events/run-log-archive';
+import { type RunLog, RunLogWriter } from '../events/run-log-writer';
+import { errorMessage, log } from '../util';
 import type { RunContext } from './agent-input';
 import type { Deps } from './deps';
 import { type RunControl, startControl } from './run-control';
 import type { Reconnect } from './run-slot';
 import { taskIssue } from './story';
 
+const CONFLICT_TRIES = 3;
+
 export async function closeInterruptedLogs(
-  paths: string[],
-  redactor: Redactor,
-  objects: ObjectStore | undefined,
+  runs: { runId: string; taskId: number }[],
+  o: { store: Pick<Deps['store'], 'runLogs'>; redactor: Redactor; archive?: RunLogArchive },
 ): Promise<void> {
-  for (const path of paths) {
-    const taskId = Number(basename(dirname(path)));
-    const runId = basename(path, '.jsonl');
-    new RunEventLog(path, taskId, runId, redactor).emit('factory', {
-      type: 'run.finished',
-      outcome: 'interrupted',
-      durationMs: 0,
-      usage: ZERO_USAGE,
-      error: `${STOPPED_RUN_ERROR} Temporal starts the step again.`,
-    });
-    await archiveRunLog(objects, { path, taskId, runId }, redactor);
+  for (const run of runs) {
+    for (let tried = 0; tried < CONFLICT_TRIES; tried++) {
+      const position = await o.store.runLogs.position(run.runId);
+      if (tried > 0 && !position) break;
+      if (!position?.finished) {
+        const writer = new RunLogWriter(o.store.runLogs, { ...run, redactor: o.redactor, seq: position?.lastSeq });
+        writer.emit('factory', {
+          type: 'run.finished',
+          outcome: 'interrupted',
+          durationMs: 0,
+          usage: ZERO_USAGE,
+          error: `${STOPPED_RUN_ERROR} Temporal starts the step again.`,
+        });
+        try {
+          await writer.flush();
+        } catch (err) {
+          if (err instanceof RunLogConflictError) continue;
+          throw err;
+        }
+      }
+      o.archive?.start(run.taskId, run.runId);
+      break;
+    }
   }
 }
 
@@ -57,17 +71,27 @@ export async function openRun(
     timeLimitAtSlot?: boolean;
   },
 ): Promise<OpenRun> {
-  const { config, store, redactor, objects } = deps;
+  const { store, redactor, archive } = deps;
   const { task, step, round, reconnect } = o;
   const taskId = task.id;
-  if (!reconnect) await closeInterruptedLogs(await store.runs.markInterrupted(taskId, step.name), redactor, objects);
+  if (!reconnect) await closeInterruptedLogs(await store.runs.markInterrupted(taskId, step.name), deps);
   const previousOutcomes = await store.runs.previousOutcomes(taskId, step.name);
   if (reconnect) previousOutcomes.pop();
   const issue = await taskIssue(deps, o.repo, task);
 
   const runId = reconnect?.run.id ?? randomUUID();
-  const logPath = runLogPath(config.dataDir, taskId, runId);
-  const events = new RunEventLog(logPath, taskId, runId, redactor);
+  const position = reconnect ? await store.runLogs.position(runId) : null;
+  const events = new RunLogWriter(store.runLogs, { taskId, runId, redactor, seq: position?.lastSeq });
+  let ended = position?.finished ?? false;
+  const runLog: RunLog = {
+    emit: (source, body) => {
+      ended ||= body.type === 'run.finished';
+      events.emit(source, body);
+    },
+    flush: () => events.flush(),
+    room: () => events.room(),
+    onConflict: (listener) => events.onConflict(listener),
+  };
   const attempt = reconnect?.run.attempt ?? previousOutcomes.length + 1;
   if (!reconnect)
     await store.runs.startRun({
@@ -83,15 +107,14 @@ export async function openRun(
       modelTier: step.model,
       model: o.model,
       issueSnapshot: issue,
-      logPath,
     });
   const startedAt = reconnect ? Date.parse(reconnect.run.startedAt) : Date.now();
   const control = startControl(
     ctx,
     step,
-    events,
+    runLog,
     runId,
-    reconnect ? { startedAt, loggedLine: lastStreamLine(logPath), pausedMs: reconnect.pausedMs } : undefined,
+    reconnect ? { startedAt, loggedLine: position?.lastStreamLine ?? 0, pausedMs: reconnect.pausedMs } : undefined,
     o.timeLimitAtSlot,
   );
   return {
@@ -100,7 +123,12 @@ export async function openRun(
     startedAt,
     async close() {
       control.dispose();
-      if (endsFinished(logPath)) await archiveRunLog(objects, { path: logPath, taskId, runId }, redactor);
+      await control.saveLog().catch((err) => log('run', `run ${runId}: ${errorMessage(err)}`));
+      if (!ended) return;
+      void events.flush().then(
+        () => archive?.start(taskId, runId),
+        () => undefined,
+      );
     },
   };
 }

@@ -53,6 +53,7 @@ export interface ExecOptions {
   onStdout?: (line: string) => void;
   onStderr?: (line: string) => void;
   signal: AbortSignal;
+  room?: Room;
 }
 
 export interface DetachedOptions {
@@ -64,6 +65,7 @@ export interface FollowOptions {
   fromLine: number;
   onStdout: (line: string, lineNumber: number) => void;
   signal: AbortSignal;
+  room?: Room;
 }
 
 export interface WorkspaceState {
@@ -75,6 +77,8 @@ export interface WorkspaceState {
 export const RUN_DIR = '/work/run';
 
 export const SHUTDOWN_ABORT = 'shutdown';
+export const LOG_CONFLICT_ABORT = 'log_conflict';
+export type Room = () => Promise<void> | null;
 
 export interface RunnerHealth {
   ok: boolean;

@@ -132,6 +132,8 @@ export async function executeInWorkspace(o: {
         workspace,
         emit,
         signal,
+        room: control.room,
+        saveLog: control.saveLog,
         onSetup: control.setupPhase,
         ...(o.reconnect ? { reconnect: true } : {}),
       });
@@ -144,6 +146,7 @@ export async function executeInWorkspace(o: {
           withPaths: (agentInput.repository?.with ?? []).map((w) => w.path),
           signal,
           emit,
+          room: control.room,
         });
         checkResult = { passed: detailed.passed, findings: detailed.findings };
         checkRun = detailed.run;
@@ -155,7 +158,7 @@ export async function executeInWorkspace(o: {
         });
       }
     } finally {
-      if (o.keepOnShutdown && control.reason() === 'shutdown') {
+      if (o.keepOnShutdown && (control.reason() === 'shutdown' || control.reason() === 'log_conflict')) {
         emit('runner', { type: 'log', level: 'info', text: `Kept workspace ${workspace.id} for the reconnect.` });
       } else {
         const limit = control.reason() === 'setup_limit' ? removeLimit() : undefined;

@@ -338,6 +338,7 @@ describe('the attachments of the issue', () => {
     const stop = async () => {
       throw new Error('stop');
     };
+    const order: string[] = [];
     const runner = {
       name: 'fake',
       type: 'docker',
@@ -347,7 +348,7 @@ describe('the attachments of the issue', () => {
         Object.assign(copied, files);
       },
       exec: async () => ({ exitCode: 0 }),
-      execDetached: async () => {},
+      execDetached: async () => void order.push('start'),
       follow: stop,
       copyOut: async () => ({}),
     };
@@ -369,8 +370,10 @@ describe('the attachments of the issue', () => {
       workspace: { id: 'w', runner: 'fake', runId: 'r' },
       emit: () => {},
       signal: new AbortController().signal,
+      saveLog: async () => void order.push('log saved'),
     } as unknown as AgentContext;
     await expect(agent.run(input, ctx)).rejects.toThrow('stop');
+    expect(order).toEqual(['log saved', 'start']);
     expect(copied['in/attachments/1.pdf']).toEqual(content);
     expect(input.issueAttachments?.files).toEqual([]);
   });

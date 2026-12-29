@@ -40,6 +40,7 @@ interface DockerCall {
   timeout?: boolean;
   onStdout?: (line: string) => void;
   onStderr?: (line: string) => void;
+  room?: () => Promise<void> | null;
 }
 
 interface DockerResult {
@@ -77,6 +78,7 @@ export class DockerCli {
       timeoutMs: opts.timeout === false ? undefined : this.commandSeconds * 1000,
       onStdout: opts.onStdout,
       onStderr: opts.onStderr,
+      room: opts.room,
       stderrLimit: STDERR_LIMIT,
     })
       .then((r) => {

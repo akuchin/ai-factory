@@ -1,13 +1,11 @@
 import { findRepo } from '../../config/select';
-import { readStoredLog } from '../../events/run-log-store';
-import { existsSync } from 'node:fs';
+import { readRunLog } from '../../events/run-log-store';
 import rateLimit from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   type BaselineDto,
   type RepoChecksDto,
-  type RunEvent,
   type RunLogDto,
   type TaskFailureDto,
   isRunOfTask,
@@ -16,7 +14,7 @@ import {
   taskStatus,
 } from '@ai-factory/shared';
 import { taskAttention } from '../../domain/attention';
-import { LogTail, parseEvents, type Redactor } from '../../events/log';
+import { parseEvents, type Redactor } from '../../events/log';
 import { can } from '../../access/access';
 import { requestUser } from '../auth';
 import { badBody } from '../bodies';
@@ -95,12 +93,8 @@ function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
     if (!query.success) return badBody(reply, query.error);
     const run = await viewableRun(ctx, params.data.runId, req, reply);
     if (!run) return reply;
-    let events: RunEvent[] = [];
-    if (existsSync(run.logPath)) events = await new LogTail(run.logPath).read();
-    else {
-      const text = await readStoredLog(objects, run.taskId, run.id);
-      if (text !== null) events = parseEvents(text.split('\n'));
-    }
+    const text = await readRunLog(store, objects, run);
+    const events = text === null ? [] : parseEvents(text.split('\n'));
     const body: RunLogDto = {
       runId: run.id,
       taskId: run.taskId,
