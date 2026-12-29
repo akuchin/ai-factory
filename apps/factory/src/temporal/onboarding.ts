@@ -57,6 +57,9 @@ const addUsage = (a: Usage, b: Usage): Usage => ({
   outputTokens: a.outputTokens + b.outputTokens,
   cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
   costUsd: a.costUsd + b.costUsd,
+  ...(a.cacheWriteTokens === undefined && b.cacheWriteTokens === undefined
+    ? {}
+    : { cacheWriteTokens: (a.cacheWriteTokens ?? 0) + (b.cacheWriteTokens ?? 0) }),
 });
 
 export async function runOnboardingAgent(

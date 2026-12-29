@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, shallowRef, triggerRef, watch } from 'vue';
 import type { RunEvent, Usage } from '@ai-factory/shared';
-import { cost, duration, time, tokens } from '../format';
-import { appendEvent } from '../log';
+import { time } from '../format';
+import { appendEvent, eventText } from '../log';
 import { checkSession } from '../api';
 
 const props = defineProps<{ runId: string }>();
@@ -81,41 +81,6 @@ function onScroll() {
   if (el) follow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
 }
 
-function text(e: RunEvent): string {
-  switch (e.type) {
-    case 'run.started':
-      return `Run started: step ${e.step} (${e.role}), agent ${e.agent}${
-        e.modelTier ? `, model ${e.model ?? 'default'} (${e.modelTier})` : ''
-      }, runner ${e.runner}, round ${e.round}, attempt ${e.attempt}`;
-    case 'log':
-      return e.text;
-    case 'message':
-      return e.text;
-    case 'tool.call':
-      return `${e.name}  ${e.input}`;
-    case 'tool.result':
-      return `${e.ok ? '✓' : '✗'} ${e.name}: ${e.output}`;
-    case 'usage':
-      return (
-        `tokens in ${tokens(e.usage.inputTokens)} · out ${tokens(e.usage.outputTokens)} · ` +
-        `cache ${tokens(e.usage.cacheReadTokens)} · ${cost(e.usage.costUsd)}`
-      );
-    case 'artifact':
-      return `artifact ${e.name} (${e.bytes} bytes)`;
-    case 'finding':
-      return (
-        `[${e.finding.severity}] ${e.finding.title}` +
-        (e.finding.file ? ` — ${e.finding.file}:${e.finding.line ?? ''}` : '') +
-        (e.finding.detail ? `\n${e.finding.detail}` : '')
-      );
-    case 'run.finished':
-      return (
-        `Run finished: ${e.outcome} in ${duration(e.durationMs)} · ${cost(e.usage.costUsd)}` +
-        (e.error ? ` — ${e.error}` : '')
-      );
-  }
-}
-
 function kind(e: RunEvent): string {
   if (e.type === 'log') return `log-${e.level}`;
   if (e.type === 'message') return `message ${e.role}`;
@@ -170,7 +135,7 @@ function kind(e: RunEvent): string {
         <span class="ts">{{ time(e.ts) }}</span>
         <span class="src">{{ e.source }}</span>
         <span class="type">{{ e.type }}</span>
-        <span class="text">{{ text(e) }}</span>
+        <span class="text">{{ eventText(e) }}</span>
       </div>
     </div>
   </div>

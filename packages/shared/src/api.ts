@@ -562,6 +562,7 @@ export interface RunLogDto {
   role: StepRole;
   finished: boolean;
   lines: string[];
+  omitted?: number;
 }
 
 export interface BaselineDto {

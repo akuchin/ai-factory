@@ -1,3 +1,4 @@
+import { MAX_FULL_LOG_CHARS } from '@ai-factory/shared';
 import type { AttentionDto, Finding, TaskDto, UiConfigDto } from '@ai-factory/shared';
 import { ATTENTION_TITLES, taskStatus } from '@ai-factory/shared';
 import { z } from 'zod';
@@ -85,4 +86,14 @@ export function findingLine(f: Pick<Finding, 'severity' | 'title' | 'detail' | '
   const place = f.file ? ` (${f.file}${f.line ? `:${f.line}` : ''})` : '';
   const detail = f.detail ? `: ${oneLine(f.detail, 300)}` : '';
   return `[${f.severity}] ${f.title}${place}${detail}`;
+}
+
+export const FULL_LOG = z
+  .boolean()
+  .default(false)
+  .describe('Show tool inputs and outputs. Use it to see what the agent did, with grep or a small tail.');
+
+export function omittedNote(omitted: number | undefined): string {
+  if (!omitted) return '';
+  return ` The ${omitted} oldest event(s) are left out (limit ${MAX_FULL_LOG_CHARS} characters). Use grep to find them.`;
 }

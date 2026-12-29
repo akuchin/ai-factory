@@ -1,5 +1,5 @@
 import { type EventBody, type Usage, ZERO_USAGE } from '@ai-factory/shared';
-import { clip, describeToolInput, MAX_TOOL_OUTPUT, roundUsd, isImageBlock, toolResultText } from './text';
+import { clip, describeToolInput, roundUsd, isImageBlock, toolOutput, toolResultText } from './text';
 import type { AgentStream, AgentStreamResult } from './types';
 
 export const USD_PER_AI_CREDIT = 0.01;
@@ -69,7 +69,7 @@ export class CopilotStreamParser implements AgentStream {
           callId,
           name: this.toolNames.get(callId) ?? 'tool',
           ok: data.success === true,
-          output: clip([content, ...images].filter(Boolean).join('\n'), MAX_TOOL_OUTPUT),
+          ...toolOutput([content, ...images].filter(Boolean).join('\n')),
         });
         break;
       }

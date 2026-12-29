@@ -6,6 +6,7 @@ export interface Usage {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  cacheWriteTokens?: number;
   costUsd: number;
 }
 
@@ -39,9 +40,17 @@ export type EventBody =
       model?: string | null;
     }
   | { type: 'log'; level: 'debug' | 'info' | 'warn' | 'error'; text: string }
-  | { type: 'message'; role: 'assistant' | 'user' | 'system'; text: string }
-  | { type: 'tool.call'; callId: string; name: string; input: string }
-  | { type: 'tool.result'; callId: string; name: string; ok: boolean; output: string }
+  | { type: 'message'; role: 'assistant' | 'user' | 'system'; text: string; parentCallId?: string }
+  | { type: 'tool.call'; callId: string; name: string; input: string; parentCallId?: string }
+  | {
+      type: 'tool.result';
+      callId: string;
+      name: string;
+      ok: boolean;
+      output: string;
+      outputChars?: number;
+      parentCallId?: string;
+    }
   | { type: 'usage'; usage: Usage }
   | { type: 'artifact'; name: string; bytes: number }
   | { type: 'finding'; finding: Finding }

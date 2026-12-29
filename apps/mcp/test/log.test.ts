@@ -1,3 +1,4 @@
+import { MAX_FULL_LOG_CHARS, ZERO_USAGE } from '@ai-factory/shared';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FactoryClient } from '../src/client';
@@ -29,7 +30,7 @@ beforeAll(async () => {
       { type: 'tool.call', name: 'Bash', input: '{}' },
       { type: 'tool.result', name: 'Bash', ok: true, output: 'first\nsecond' },
       { type: 'finding', finding: { severity: 'major', title: 'Odd' } },
-      { type: 'run.finished', outcome: 'failed', error: 'boom' },
+      { type: 'run.finished', outcome: 'failed', error: 'boom', usage: ZERO_USAGE },
     ]),
   };
   fake.data.events['live-run'] = {
@@ -59,6 +60,22 @@ describe('run log', () => {
       'run finished: failed: boom',
     ]);
     expect(logOf(r).finished).toBe(true);
+  });
+
+  it('gives the full log when asked', async () => {
+    const r = await call(client, 'factory_task', { ref: '1', log: { run: 'done-run', full: true, grep: 'SECOND' } });
+    expect(logOf(r)).toMatchObject({ lines: ['result Bash: first\nsecond'], omitted: 0 });
+    const short = await call(client, 'factory_task', { ref: '1', log: { run: 'done-run', grep: 'second' } });
+    expect(logOf(short).lines).toEqual([]);
+    expect(logOf(short)).not.toHaveProperty('omitted');
+  });
+
+  it('tells how many of the oldest events the limit left out', async () => {
+    const big = { type: 'log', level: 'info', text: 'x'.repeat(MAX_FULL_LOG_CHARS) };
+    fake.data.events['other-run'] = { text: eventStream([big, big]) };
+    const r = await call(client, 'factory_task', { ref: '2', log: { full: true } });
+    expect(logOf(r).omitted).toBe(1);
+    expect(r.text).toContain('The 1 oldest event(s) are left out');
   });
 
   it('gives the last lines with tail', async () => {

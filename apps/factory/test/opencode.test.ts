@@ -111,6 +111,20 @@ describe('OpenCodeStreamParser', () => {
     expect(events[1]).toMatchObject({ type: 'tool.result', callId: 'c1', ok: false, output: 'boom' });
   });
 
+  it('counts the cache write in the input, and gives the full size of an output', () => {
+    const parser = new OpenCodeStreamParser();
+    const events = [
+      {
+        type: 'tool_use',
+        part: { callID: 'c1', tool: 'bash', state: { status: 'completed', output: 'x'.repeat(5000) } },
+      },
+      { type: 'step_finish', part: { tokens: { input: 10, output: 1, cache: { read: 3, write: 7 } } } },
+      { type: 'step_finish', part: { tokens: { input: 1, output: 1, cache: { write: 2 } } } },
+    ].flatMap((l) => parser.push(JSON.stringify(l)));
+    expect(events[1]).toMatchObject({ type: 'tool.result', outputChars: 5000 });
+    expect(parser.usage()).toMatchObject({ inputTokens: 20, cacheWriteTokens: 9 });
+  });
+
   it('keeps an error after a later step_finish', () => {
     const error = JSON.stringify({ type: 'error', error: { name: 'APIError', data: { message: 'bad key' } } });
     const { parser, events } = parse([error, finish(0)]);

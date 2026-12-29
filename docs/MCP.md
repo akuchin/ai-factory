@@ -34,7 +34,7 @@ Ask the agent, for example, "why did PROJ-123 fail?".
 |---|---|
 | `ref` | The task: a task id, a dashboard URL (`<host>/tasks/<id>`), `owner/repo#42`, a GitHub PR URL, or an issue key such as `PROJ-123`. |
 | `include` | The parts: `summary` (default), `spec`, `plan`, `findings`, `runs`, `questions`, `stories`. |
-| `log` | Reads the log of one run: `run` (the run id, default the newest run), `tail` (the last lines, 1 to 500, default 100), and `grep` (plain text, not case-sensitive). |
+| `log` | Reads the log of one run: `run` (the run id, default the newest run), `tail` (the last lines, 1 to 500, default 100), `grep` (plain text, not case-sensitive), and `full` (the [full log](#short-and-full-log), default `false`). |
 
 The summary tells why a person must act and gives the last error.
 
@@ -61,8 +61,25 @@ It gives each check with its status and detail. It gives each step of the last e
 | `run` | The run id. Default: the newest run of the task. |
 | `tail` | The last lines, 1 to 500. Default 100. |
 | `grep` | Plain text, not case-sensitive. Only the lines with this text count. |
+| `full` | `true` gives the [full log](#short-and-full-log). Default `false`. |
 
 The tool reads the log from the run log file, or from the run log store when the file is not there.
+
+### Short and full log
+
+The short log is the default. It is a quick view of the run and costs few tokens. It gives one line for each event: a tool call shows only the name of the tool, a tool result shows only the first line of the output, and a line has a limit of 500 characters.
+
+Use `full` to see what the agent did, together with `grep` or a small `tail`. In the full log:
+
+- One event is one element of `lines`. A text keeps its new lines and has no limit of 500 characters.
+- A tool call shows the name and the input, for example `tool Bash: pnpm test`.
+- A tool result shows the full size of the output and all the stored output, for example `result Read (48210 chars): ...`. The factory stores at most 2000 characters of an output and 1000 characters of an input.
+- A line of a subagent starts with `[subagent]`. Only Claude Code gives this data.
+- The line `run finished` shows the tokens of the run: input, cache write, cache read, and output. The input includes the cache write. A cache write that the agent does not give is not shown.
+
+`grep` and `tail` apply to the full text. The answer has a limit of 100000 characters. Over it, the oldest events are left out, and `omitted` tells how many. The newest event is always there.
+
+A run from before this log form shows its inputs and outputs, but no size, no subagent mark, and no cache write. A factory that is older than the MCP server gives only the short log, and `factory_run_log` tells this.
 
 ### `factory_task_failure`
 

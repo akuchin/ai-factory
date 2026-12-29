@@ -197,6 +197,23 @@ describe('onboarding run', () => {
     expect(report.state).toBe('passed');
   });
 
+  it.each([
+    ['both rounds give it', [5, 7], 12],
+    ['only the first round gives it', [5, undefined], 5],
+    ['only the second round gives it', [undefined, 7], 7],
+    ['no round gives it', [undefined, undefined], undefined],
+  ])('keeps the cache write in the usage of the report when %s', async (_name, writes, total) => {
+    const t = await setup({
+      tamper: (result, run) => ({
+        ...result,
+        usage: { ...result.usage, cacheWriteTokens: writes[run - 1] },
+      }),
+    });
+    const { report } = await t.run();
+    expect(report.rounds).toHaveLength(2);
+    expect(report.usage.cacheWriteTokens).toBe(total);
+  });
+
   it('opens a draft PR when the round limit ends the run', async () => {
     const t = await setup();
     const { report } = await t.run(1);

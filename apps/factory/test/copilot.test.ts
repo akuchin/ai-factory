@@ -77,6 +77,7 @@ describe('CopilotStreamParser', () => {
       name: 'bash',
       ok: false,
       output: 'exit code 1',
+      outputChars: 11,
     });
     expect(events.at(-1)).toEqual({ type: 'log', level: 'info', text: 'Error: something' });
     expect(parser.result).toBeNull();
@@ -84,6 +85,33 @@ describe('CopilotStreamParser', () => {
 });
 
 describe('Copilot CLI cost and usage', () => {
+  it('sums the cache write of the models that give it, with no change of the input', () => {
+    const usage = usageFromFile({
+      modelMetrics: {
+        a: { usage: { inputTokens: 100, cacheReadTokens: 40, cacheWriteTokens: 7 } },
+        b: { usage: { inputTokens: 10 } },
+      },
+    });
+    expect(usage).toMatchObject({ inputTokens: 70, cacheWriteTokens: 7 });
+    expect(usageFromFile({ modelMetrics: { a: { usage: { cacheWriteTokens: 0 } } } })).toHaveProperty(
+      'cacheWriteTokens',
+      0,
+    );
+    expect(usageFromFile({ modelMetrics: { b: { usage: { inputTokens: 10 } } } })).not.toHaveProperty(
+      'cacheWriteTokens',
+    );
+  });
+
+  it('gives the full size of an output that it cuts', () => {
+    const { events } = parse([
+      JSON.stringify({
+        type: 'tool.execution_complete',
+        data: { toolCallId: 't1', success: true, result: { content: 'x'.repeat(5000) } },
+      }),
+    ]);
+    expect(events[0]).toMatchObject({ type: 'tool.result', outputChars: 5000 });
+  });
+
   it('gives the AI credit limit of a step, with the minimum of Copilot CLI', () => {
     expect(aiCreditsFor(2)).toBe(200);
     expect(aiCreditsFor(0.555)).toBe(56);
