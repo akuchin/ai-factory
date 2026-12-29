@@ -194,6 +194,22 @@ describe('the writes of a run', () => {
     t.c.dispose();
   });
 
+  it('are stored before the run is detached', async () => {
+    const t = control();
+    t.c.emit('factory', { type: 'log', level: 'info', text: 'last words' });
+    t.c.stop('shutdown');
+    let atDetach = '';
+    const verdict = expect(
+      classifyAbort(step, t.c, new Error('aborted'), null, t.finish, async () => {
+        atDetach = t.logs.text(RUN);
+      }),
+    ).rejects.toMatchObject({ type: 'WorkerShutdown' });
+    await vi.advanceTimersByTimeAsync(10);
+    await verdict;
+    expect(atDetach).toContain('last words');
+    t.c.dispose();
+  });
+
   it('wait with no limit with no abort, and 5 seconds in total after one', async () => {
     const t = control(() => new Promise<void>(() => {}));
     t.c.emit('factory', { type: 'log', level: 'info', text: 'a' });
