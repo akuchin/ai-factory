@@ -7,20 +7,20 @@ import {
   type OnboardingReport,
   type Usage,
   resolvePipeline,
-  ZERO_USAGE,
 } from '@ai-factory/shared';
 import type { AgentInput, AgentResult, OnboardingInput } from '../agent/types';
 import { commitBootstrapFiles, openBootstrapPr } from '../bootstrap/bootstrap';
 import { onboardingPrBody } from '../bootstrap/pr-body';
 import { readProposal } from '../bootstrap/proposal';
 import type { Config } from '../config';
+import { startedReport } from '../domain/environment-check';
 import { EMPTY_WORK, type OnboardingWork } from '../db/onboarding';
 import { RunEventLog } from '../events/log';
 import { PIPELINE_PATH } from '../pipeline/load';
 import { buildRepoPipeline } from '../pipeline/repo-pipeline';
 import { errorMessage, log } from '../util';
 import { type Deps, repoOf } from './deps';
-import { checkoutRepository, failEnvironmentCheck, runEnvironmentCheck, startedReport } from './environment-check';
+import { checkoutRepository, failEnvironmentCheck, runEnvironmentCheck } from './environment-check';
 import { decideAbort, startControl } from './run-control';
 import { withSlot } from './run-slot';
 import { lockedToolsSpec } from '../runner/locked-tools';
@@ -40,25 +40,6 @@ const LOCAL_BRANCH = 'ai-factory/onboarding';
 const SHELL_TOOL = /^(bash|shell)$/i;
 const MAX_COMMANDS = 200;
 const EXISTS = `${PIPELINE_PATH} already exists on the default branch.`;
-
-export function startedOnboarding(repo: string, maxRounds: number): OnboardingReport {
-  return {
-    repo,
-    state: 'running',
-    phase: 'agent',
-    round: 1,
-    maxRounds,
-    startedAt: new Date().toISOString(),
-    finishedAt: null,
-    rounds: [],
-    problems: [],
-    decisions: [],
-    commands: [],
-    usage: { ...ZERO_USAGE },
-    pr: null,
-    error: null,
-  };
-}
 
 async function load(deps: Deps, repo: string): Promise<{ report: OnboardingReport; work: OnboardingWork }> {
   const row = await deps.store.onboarding.getOnboarding(repo);

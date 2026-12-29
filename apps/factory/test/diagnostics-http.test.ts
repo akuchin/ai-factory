@@ -13,6 +13,7 @@ import { buildHttpApp } from '../src/http/server';
 import type { SettingsService } from '../src/settings/service';
 import { login, provider, startServer } from './helpers/oidc';
 import { asStore, repositoryRow, runRow, specVersionRow, taskRow } from './helpers/typed-fakes';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const PUBLIC = 'http://factory.test';
 const SECRET = 'sk-very-secret-value';
@@ -157,6 +158,7 @@ describe('diagnostics routes', () => {
       } as unknown as Config),
       store: asStore(store as never),
       temporal: {} as unknown as Client,
+      workflows: fakeWorkflowStarter(),
       recheckRepositories: async () => undefined,
       settings: {} as SettingsService,
       runLogs,
@@ -279,6 +281,7 @@ describe('diagnostics rate limit', () => {
       } as unknown as Config),
       store: asStore(store as never),
       temporal: {} as unknown as Client,
+      workflows: fakeWorkflowStarter(),
       recheckRepositories: async () => undefined,
       settings: {} as SettingsService,
       runLogs: { upload: async () => {}, read: async () => null },

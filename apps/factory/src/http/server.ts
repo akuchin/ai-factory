@@ -5,7 +5,10 @@ import type { Client } from '@temporalio/client';
 import type { ApprovalUser, UiConfigDto } from '@ai-factory/shared';
 import { createCommentCommands } from '../commands/comment-commands';
 import { createTaskCommands } from '../commands/task-commands';
-import type { RepositoryBootstrap } from '../bootstrap/bootstrap';
+import { createEnvironmentCheckCommands } from '../commands/environment-check-commands';
+import { createOnboardingCommands } from '../commands/onboarding-commands';
+import type { WorkflowStarter } from '../commands/workflow-starter';
+import { RepositoryBootstrap } from '../bootstrap/bootstrap';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import { createReportQueries } from '../queries/reports';
@@ -49,6 +52,7 @@ interface ServerDeps {
   holder: ConfigHolder;
   store: Store;
   temporal: Client;
+  workflows: WorkflowStarter;
   translators?: RepoTranslators | null;
   recheckRepositories: () => Promise<void>;
   settings: SettingsService;
@@ -62,7 +66,7 @@ interface ServerDeps {
 }
 
 export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource }) {
-  const { holder, store, temporal } = deps;
+  const { holder, store, temporal, workflows } = deps;
   const startConfig = holder.current();
   const translators = deps.translators ?? null;
   const app = Fastify({ logger: false });
@@ -151,12 +155,17 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       holder,
       settings: deps.settings,
       bootstrap: deps.bootstrap,
-      store,
-      temporal,
-      codeHost: deps.codeHost,
+      onboarding: createOnboardingCommands({ store, workflows, codeHost: deps.codeHost, bootstrap: deps.bootstrap }),
     });
-  if (deps.codeHost)
-    registerEnvironmentCheck(app, { holder, store, temporal, codeHost: deps.codeHost, bootstrap: deps.bootstrap });
+  if (deps.codeHost) {
+    const environmentChecks = createEnvironmentCheckCommands({
+      store,
+      workflows,
+      codeHost: deps.codeHost,
+      bootstrap: deps.bootstrap ?? new RepositoryBootstrap(deps.codeHost),
+    });
+    registerEnvironmentCheck(app, { holder, store, environmentChecks });
+  }
 
   if (existsSync(startConfig.dashboardDir)) {
     await app.register(fastifyStatic, { root: startConfig.dashboardDir, wildcard: false });

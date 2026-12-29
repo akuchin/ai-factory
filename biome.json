@@ -252,6 +252,10 @@
                     "message": "commands/ imports only temporal/signals from temporal/."
                   },
                   {
+                    "group": ["fastify", "fastify/**", "@fastify/**", "@temporalio/client", "@temporalio/client/**"],
+                    "message": "commands/ imports no HTTP framework and no Temporal client."
+                  },
+                  {
                     "group": ["**/agent/simulated*", "**/github/simulated*", "**/runner/simulated*", "./simulated*"],
                     "message": "Only simulation code, main.ts, and startup/ import simulation code."
                   }

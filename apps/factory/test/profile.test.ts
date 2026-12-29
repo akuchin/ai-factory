@@ -9,6 +9,7 @@ import type { SettingsService } from '../src/settings/service';
 import { login, provider, startServer } from './helpers/oidc';
 import { NO_POSTGRES, usePostgres } from './helpers/postgres';
 import { MemoryApiTokens, asStore, fakeStore } from './helpers/typed-fakes';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const db = usePostgres();
 const PUBLIC = 'http://factory.test';
@@ -52,6 +53,7 @@ describe.skipIf(!db.available)(db.available ? 'Profile routes' : NO_POSTGRES, ()
         ...fakeStore({}),
       }),
       temporal: {} as Client,
+      workflows: fakeWorkflowStarter(),
       recheckRepositories: async () => undefined,
       settings: {} as SettingsService,
       changes: { subscribe: () => () => undefined },

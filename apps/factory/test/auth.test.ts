@@ -15,6 +15,7 @@ import { buildHttpApp } from '../src/http/server';
 import type { StoredComment } from '../src/db/comments';
 import { cookieOf, login, provide, provider, startLogin, startServer } from './helpers/oidc';
 import { asStore, commentRow, fakeStore, specVersionRow, taskRow } from './helpers/typed-fakes';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const KEY = 'ab'.repeat(32);
 const PUBLIC = 'http://factory.test';
@@ -42,6 +43,7 @@ const build = (over: Partial<Config>, holder = new ConfigHolder(config(over))) =
     holder,
     store: asStore(fakeStore({ tasks: { taskRepos: async () => [], listLiveTasks: async () => [] } })),
     temporal: {} as unknown as Client,
+    workflows: fakeWorkflowStarter(),
     recheckRepositories: async () => undefined,
     settings: {} as SettingsService,
     changes: { subscribe: () => () => undefined },
@@ -425,6 +427,7 @@ describe('auth', () => {
         ),
         store: asStore(store),
         temporal: temporal as unknown as Client,
+        workflows: fakeWorkflowStarter(),
         recheckRepositories: async () => undefined,
         settings: {} as SettingsService,
         changes: { subscribe: () => () => undefined },

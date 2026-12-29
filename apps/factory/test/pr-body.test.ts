@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_BODY, onboardingPrBody } from '../src/bootstrap/pr-body';
-import { startedOnboarding } from '../src/temporal/onboarding';
+import { startedOnboarding } from '../src/domain/onboarding';
 
 const redact = (text: string) => text.split('s3cret-value').join('***');
 const long = `${'x'.repeat(100_000)}\nthe last line @octocat s3cret-value`;

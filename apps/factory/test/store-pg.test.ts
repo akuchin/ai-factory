@@ -1,4 +1,4 @@
-import { startedOnboarding } from '../src/temporal/onboarding';
+import { startedOnboarding } from '../src/domain/onboarding';
 import type { NewApiToken } from '../src/db/api-tokens';
 import { STOPPED_RUN_ERROR } from '../src/db/runs';
 import { randomUUID } from 'node:crypto';

@@ -10,7 +10,7 @@ import { Redactor } from '../src/events/log';
 import { defaultResponder } from '../src/runner/simulated-responder';
 import { createActivities } from '../src/temporal/activities';
 import type { Deps } from '../src/temporal/deps';
-import { startedOnboarding } from '../src/temporal/onboarding';
+import { startedOnboarding } from '../src/domain/onboarding';
 import { onboardingWorkflow } from '../src/temporal/workflows';
 import { activityEnv } from './helpers/activities-env';
 import { MemoryCodeHost } from './helpers/memory-code-host';

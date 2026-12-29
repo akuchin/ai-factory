@@ -17,6 +17,7 @@ import { buildHttpApp } from '../src/http/server';
 import { withShownEvidence } from '../src/http/shown-evidence';
 import { login, provider, startServer } from './helpers/oidc';
 import { asStore, fakeStore, repositoryRow, runRow, specVersionRow, taskRow } from './helpers/typed-fakes';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const PUBLIC = 'http://factory.test';
 const RUN = '00000000-0000-0000-0000-000000000002';
@@ -188,6 +189,7 @@ describe('route access', () => {
           },
         }),
       ),
+      workflows: fakeWorkflowStarter(),
       temporal: {
         workflow: {
           getHandle: () => ({ signal: async (s: { name: string }) => void signals.push(s.name) }),

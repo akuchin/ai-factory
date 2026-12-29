@@ -11,6 +11,7 @@ import { buildHttpApp } from '../src/http/server';
 import type { SettingsService } from '../src/settings/service';
 import { login, provider, startServer } from './helpers/oidc';
 import { MemoryApiTokens, asStore, fakeStore, repositoryRow, taskRow } from './helpers/typed-fakes';
+import { fakeWorkflowStarter } from './helpers/workflow-starter';
 
 const PUBLIC = 'http://factory.test';
 const KEY = 'ab'.repeat(32);
@@ -120,6 +121,7 @@ describe('API tokens over HTTP', () => {
       }),
     }),
     temporal: {} as Client,
+    workflows: fakeWorkflowStarter(),
     recheckRepositories: async () => undefined,
     settings: {} as SettingsService,
     changes: { subscribe: () => () => undefined },
