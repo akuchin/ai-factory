@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { oldRunLogKey, runLogKey } from '../storage/keys';
 import type { ObjectStore } from '../storage/object-store';
-import { errorMessage } from '../util';
+import { errorMessage, withRetries } from '../util';
 import { type Redactor, RunEventLog } from './log';
 
 export async function readStoredLog(objects: ObjectStore, taskId: number, runId: string): Promise<string | null> {
@@ -14,19 +14,6 @@ export async function readStoredLog(objects: ObjectStore, taskId: number, runId:
   } catch (err) {
     // why: an SDK error can have statusCode 4xx, and the error handler of the dashboard sends such a message.
     throw new Error(`Cannot read the object store: ${errorMessage(err)}`);
-  }
-}
-
-const RETRY_WAITS_MS = [1000, 4000];
-
-export async function withRetries(work: () => Promise<void>, waitsMs: number[] = RETRY_WAITS_MS): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await work();
-    } catch (err) {
-      if (attempt >= waitsMs.length) throw err;
-      await new Promise((r) => setTimeout(r, waitsMs[attempt]));
-    }
   }
 }
 

@@ -45,6 +45,7 @@ import type { RunnerPool } from './runner/pool';
 import { startRunners } from './startup/runners';
 import { uploadLocalFiles } from './startup/upload-local';
 import { prepareStore } from './startup/store';
+import { saveBranches } from './startup/save-branches';
 import { connectTemporal, createWorker } from './startup/worker';
 import { errorMessage, log } from './util';
 
@@ -153,7 +154,15 @@ async function main() {
     new SimulatedPullRequestSource(store),
     new GitHubPullRequestSource(codeHost),
   );
-  const mirror = new LocalGitMirror(config.dataDir, process.env, undefined, tokens);
+  const mirror = new LocalGitMirror(config.dataDir, process.env, undefined, tokens, {
+    records: store.savedBranches,
+    objects,
+  });
+  await saveBranches({ dataDir: config.dataDir, mirror, branches: store.savedBranches, objects }).catch(async (err) => {
+    log('main', redactor.redact(`Cannot save the task branches: ${errorMessage(err)}`));
+    await store.close();
+    process.exit(1);
+  });
   const { runners, pool, stoppedAtStart } = await startRunners({ config, holder, store });
   const prompts = await PromptService.create();
   const translators = liveTranslators(holder, localCliTools(holder, store));

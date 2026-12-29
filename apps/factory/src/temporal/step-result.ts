@@ -20,7 +20,7 @@ import { matchesPattern } from '../domain/commit-message';
 import { branchOf } from '../domain/branches';
 import type { TriageResult } from '../domain/pr';
 import type { Task } from '../domain/task';
-import { originRef, tipIfMirrored } from '../git/mirror';
+import { originRef } from '../git/mirror';
 import type { MirrorRepo } from '../git/git-mirror';
 import { checkMermaid } from '../pipeline/mermaid';
 import { errorMessage } from '../util';
@@ -193,7 +193,7 @@ export async function taskTips({ mirror }: Deps, task: Task, repo: RepoConfig): 
   const branch = branchOf(task);
   const tips: Record<string, string> = {};
   for (const m of [repo, ...repo.with]) {
-    const tip = await tipIfMirrored(mirror, m.repo, branch);
+    const tip = await mirror.tip(m, branch);
     if (tip) tips[m.repo] = tip;
   }
   return tips;
@@ -215,7 +215,7 @@ async function importBranches(
   let badCommits: { sha: string; subject: string }[] = [];
   for (const x of targets) {
     if (!x.bundle) continue;
-    const head = await mirror.importBranch(x.m.repo, x.bundle, branch);
+    const head = await mirror.importBranch(x.m, x.bundle, branch);
     if (x.main) await store.prs.setTaskBranch(task.id, branch, head);
     else await store.prs.setTaskRepoBranch(task.id, x.m.repo, branch, head);
     emit('factory', {
@@ -224,11 +224,11 @@ async function importBranches(
       text: `Took the commits of the agent: ${branch} of ${x.m.repo} is at ${shortSha(head)}.`,
     });
     const { baseBranch } = await baseOf(mirror, x.m, task);
-    const changed = await mirror.changedFiles(x.m.repo, originRef(baseBranch), branch);
+    const changed = await mirror.changedFiles(x.m, originRef(baseBranch), branch);
     bad.push(...changed.filter((f) => PROTECTED_DIRS.some((p) => f.startsWith(p))).map((f) => `${x.prefix}${f}`));
     if (x.main && task.commitMessage) {
       const { pattern } = task.commitMessage;
-      const commits = await mirror.log(x.m.repo, originRef(baseBranch), branch);
+      const commits = await mirror.log(x.m, originRef(baseBranch), branch);
       badCommits = commits.filter((c) => !matchesPattern(c.subject, pattern));
     }
   }

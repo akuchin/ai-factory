@@ -43,7 +43,7 @@ flowchart LR
         tui["Temporal UI"]
         mcpsrv["mcp<br/>MCP server, 127.0.0.1:8090"]
         pg[("PostgreSQL")]
-        data[("factory-data volume<br/>mirrors, run logs, screenshots")]
+        data[("factory-data volume<br/>mirrors (cache), run logs,<br/>file store")]
     end
 
     subgraph runner["Runner host: local or ssh://"]
@@ -54,8 +54,8 @@ flowchart LR
     person -- "HTTP and SSE on 127.0.0.1:8080" --> factory
     factory -- "poll issues, push branch, open PR, labels" --> github
     factory -- "poll issues, statuses, comments" --> jira
-    factory -- "start and deallocate runner VMs, run logs and screenshots" --> azure
-    factory -- "start and stop runner VMs, run logs and screenshots" --> aws
+    factory -- "start and deallocate runner VMs, branches, run logs, screenshots" --> azure
+    factory -- "start and stop runner VMs, branches, run logs, screenshots" --> aws
     factory -- "login, code flow" --> oidc
     factory -- "notification email" --> smtp
     client -- "MCP over HTTP or stdio" --> mcpsrv
@@ -192,7 +192,7 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | `Runner` | Starts, uses, and removes workspaces. |
 | `RunnerPool` | Gives each run a free slot on a runner. The slot count stays in memory. |
 | `DiskGuard` | Checks the free disk space of a runner host before a run, and removes old images and caches (`runner/disk-guard.ts`, `runner/docker-disk.ts`). The `RunnerPool` calls it. |
-| `GitMirror` | Keeps the mirrors. It fetches, makes bundles, imports bundles, and pushes. |
+| `GitMirror` | Keeps the mirrors. It fetches, makes bundles, imports bundles, and pushes. It saves each change of a task branch in the object store and the database, and restores the local branch before each use. |
 | `Store` | It makes the repositories and `Changes` on one connection pool, and keeps them (`db/store.ts`). The callers use a repository directly, for example `store.tasks`. It opens and closes the pool. |
 | Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `reports.ts`, `api-tokens.ts`, `profiles.ts`, `task-notifications.ts`. Each has its SQL and its row mappers. `cost.ts` has the SQL of the total cost of a task with its stories. |
 | `Changes` | `db/changes.ts`. The only code that calls `pg_notify`. It owns `CHANGES_CHANNEL`. |
@@ -632,7 +632,9 @@ The factory keeps the GitHub token. The container works only with bundles.
 flowchart LR
     gh["GitHub repository"]
     subgraph f["factory"]
-        mir[("Mirror<br/>data/repos/owner__name.git")]
+        mir[("Mirror (cache)<br/>data/repos/owner__name.git")]
+        rec[("saved_branches<br/>commit of each branch")]
+        obj[("Object store<br/>branches/.../sha.bundle")]
     end
     subgraph c["Agent container"]
         inb["/work/in/repo.bundle"]
@@ -646,13 +648,20 @@ flowchart LR
     repo -- "4. agent commits" --> outb
     outb -- "5. copyOut, import" --> mir
     mir -- "6. push and open PR<br/>only if github.write is true" --> gh
+    mir -- "save after each change:<br/>bundle, then record" --> obj
+    mir -- "save" --> rec
+    obj -- "restore before use" --> mir
+    rec -- "restore before use" --> mir
 ```
 
 - A task has an optional target branch (`tasks.target_branch`). `baseOf()` gives it for the main repository of a task that is not a story: the task branch starts from it, the sync merges it, and the PR goes to it. With no value, the default branch is the base.
 - The task branch is `<branchPrefix>/<key>` (`factory/<key>` by default). The key is the GitHub issue number or the Jira key. The branch exists in the mirror before the first push. The next runs of the task get it in the bundle.
 - With `history: shallow`, the container gets a shallow bare repository in a tar file in place of the bundle.
 - If the agent leaves changes that it did not commit, the finish script commits them.
-- With `github.write: false`, the branch stays in the mirror. The factory does not change GitHub.
+- With `github.write: false`, the branch stays in the object store and the mirror. The factory does not change GitHub.
+- After each change of a task branch, the mirror puts a bundle of the commits that GitHub does not have in the object store (`branches/<owner>/<name>/<branch>/<sha>.bundle`), writes `saved_branches`, and deletes the previous bundle. A branch with no own commits has a record and no bundle.
+- Before each use of a task branch, the saved commit wins over the local branch. The mirror gets the missing commits from the bundle and from GitHub. With no record and no `head_sha`, there is no task branch.
+- A branch that cannot be restored gives the permanent failure `BranchRestoreFailure`: the task goes to `failed`, and **Retry** tries again. An error of the store or of GitHub is repeated.
 - A change in `.ai-factory/` or `.github/workflows/` is a blocking finding.
 - The factory removes `Co-authored-by` lines from the commits of the agent.
 
@@ -781,6 +790,12 @@ erDiagram
         text sha256 PK
         text url
     }
+    saved_branches {
+        text repo PK
+        text branch PK
+        text sha
+        text bundle_sha256
+    }
     tool_locks {
         int id PK
         text tool
@@ -788,7 +803,7 @@ erDiagram
     }
 ```
 
-`spec_translations`, `api_tokens`, `screenshot_uploads`, and `tool_locks` have no foreign key. The translation cache, the upload addresses, and the tool locks are global, and a token belongs to a user (`provider_id`, `sub`), not to a task.
+`spec_translations`, `api_tokens`, `screenshot_uploads`, `tool_locks`, and `saved_branches` have no foreign key. A saved branch belongs to a repository and a branch name. The translation cache, the upload addresses, and the tool locks are global, and a token belongs to a user (`provider_id`, `sub`), not to a task.
 
 | Table | Content |
 |---|---|
@@ -806,6 +821,7 @@ erDiagram
 | `pr_rounds` | One row for each PR round: the route, the override of the reviewer, the triage run, the result of the sync before the triage, and `ci_failures`, the text of the failed CI checks that the agent gets (null: none). |
 | `task_state_log` | Each change of the task state, with the step and the time. The "Reports" page uses it. |
 | `runners` | The runners, their last health check, and the free disk space of their hosts. |
+| `saved_branches` | The saved commit of each task branch and the checksum of its bundle. See "Git data flow". |
 | `screenshot_uploads` | The GitHub address of each uploaded screenshot, for each repository and file hash. A retry or a later PR uses it again. |
 | `api_tokens` | The API tokens: the hash of the value, the owner, the repositories, the roles, and the expiry. See "Login and access". |
 | `profiles` | The profile of a user (`provider_id`, `sub`): the name, the email address, and the copy of the roles from the last login. Each login updates the name and the roles. |
@@ -816,9 +832,9 @@ erDiagram
 | `onboarding_runs` | The last onboarding run of each repository. See "Onboarding run". |
 | `task_notifications` | The last attention reason that the notifier handled for each task (`null`: none). Deleted with the task. |
 
-The `factory-data` volume contains the mirrors in `repos/`, the logs of the runs in progress in `runs/`, and, with the `file` store, the logs of finished runs and the screenshots in `screenshots/`. The factory deletes the screenshots of a task `screenshots.keepDays` days after its end, or after the end of its epic.
+The `factory-data` volume contains the mirrors in `repos/`, the logs of the runs in progress in `runs/`, and, with the `file` store, the task branches in `branches/`, the logs of finished runs, and the screenshots in `screenshots/`. The factory deletes the screenshots of a task `screenshots.keepDays` days after its end, or after the end of its epic.
 
-The object store (`storage/`) keeps the logs of finished runs (`runs/<task>/<run>.jsonl`) and the screenshots (`screenshots/<task>/<sha256>.<extension>`). It is the `factory-data` volume (`file`, the default), an Azure Blob container, or an S3 bucket. At its start, the factory tests the store: it writes, reads, lists, and deletes a small object.
+The object store (`storage/`) keeps the task branches (`branches/`), the logs of finished runs (`runs/<task>/<run>.jsonl`), and the screenshots (`screenshots/<task>/<sha256>.<extension>`). It is the `factory-data` volume (`file`, the default), an Azure Blob container, or an S3 bucket. At its start, the factory tests the store: it writes, reads, lists, and deletes a small object.
 
 A run writes its log to a local file `runs/<task>/<run>.jsonl`. With a cloud store, the factory uploads the file after `run.finished` and deletes it. When the upload fails, the file stays and the next start of the factory uploads it. This start uploads the local logs and screenshots before the worker starts. The log routes read the local file, and else the store (the new key, then the old key `<task>/<run>.jsonl`).
 
@@ -832,6 +848,7 @@ Data of the "Reports" page:
 ## Recovery after a restart
 
 - Temporal keeps the history of each workflow. After a restart, the workflow continues from the last completed activity.
+- Before the worker starts, the factory uploads the saved bundles of the data folder to a cloud store, and saves each task branch of the mirrors that has no record. A store error stops the start. The loss of the data folder loses no saved branch.
 - The agent process runs detached in its container and writes to files in `/work/run/`, so it continues when the factory stops.
 - At the start, the factory marks all runs with the state `running` as `detached`. Then it removes the orphan containers on each runner, but not the containers of detached runs.
 - Temporal sees the missing heartbeat after 15 seconds. It then starts the activity again. A restart does not use the 3 attempts of a step for infrastructure errors. The new attempt connects again to the detached run, reads the output file from line 1, and continues the run. If the container is missing, it starts a new run.

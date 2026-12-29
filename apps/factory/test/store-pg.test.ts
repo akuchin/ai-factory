@@ -1685,3 +1685,15 @@ describe('migrationStatus without the table', () => {
     expect(queries.every((q) => q.trim().startsWith('select'))).toBe(true);
   });
 });
+
+describe.skipIf(!db.available)('the saved branches on PostgreSQL', () => {
+  it('replaces the record of a branch and finds the head of its task', async () => {
+    const t = await newTask();
+    const branches = db.store.savedBranches;
+    await db.store.prs.setTaskBranch(t.id, 'factory/saved', 'abc');
+    await branches.set(REPO, 'factory/saved', { sha: 'one', bundleSha256: 'sum' });
+    await branches.set(REPO, 'factory/saved', { sha: 'two', bundleSha256: null });
+    expect(await branches.get(REPO, 'factory/saved')).toEqual({ sha: 'two', bundleSha256: null });
+    expect(await branches.headSha(REPO, 'factory/saved')).toBe('abc');
+  });
+});

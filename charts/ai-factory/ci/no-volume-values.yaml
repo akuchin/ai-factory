@@ -1,0 +1,13 @@
+factory:
+  persistence:
+    enabled: false
+  config: |
+    publicUrl: http://localhost:8080
+    gitAuthor: { name: Factory, email: factory@example.com }
+    storage:
+      type: s3
+      s3: { bucket: example-factory, region: eu-central-1 }
+    repositories:
+      - repo: org/one
+        tokenEnv: ONE_TOKEN
+        runsOn: [sim-1]

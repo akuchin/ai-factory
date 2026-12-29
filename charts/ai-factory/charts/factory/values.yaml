@@ -35,6 +35,9 @@ secrets:
 dockerHost: ""
 
 persistence:
+  # false: no volume, the data folder is an emptyDir. Permitted only with storage.type azure-blob or s3 in factory.yaml.
+  # Set it after one start with the volume and the cloud store.
+  enabled: true
   size: 5Gi
   storageClass: ""
   existingClaim: ""

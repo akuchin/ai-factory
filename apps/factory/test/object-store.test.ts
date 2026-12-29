@@ -8,6 +8,7 @@ import { FileObjectStore } from '../src/storage/file-store';
 import type { ObjectStore } from '../src/storage/object-store';
 import { S3ObjectStore } from '../src/storage/s3-store';
 import { AZURITE_IMAGE, dockerForStores, SEAWEEDFS_IMAGE } from './helpers/object-servers';
+import { branchSurvivesLossOfTheDisk } from './helpers/durable';
 
 const docker = dockerForStores();
 
@@ -148,6 +149,11 @@ describe.skipIf(!docker)('the Azure store with Azurite', () => {
   afterAll(() => stop());
 
   contract('azure', () => ({ store: open(), denied: () => open('d3Jvbmc=').get('x') }));
+  it('keeps a task branch over a loss of the disk', async () => {
+    const r = await branchSurvivesLossOfTheDisk(open());
+    expect(r.restored).toBe(r.expected);
+    expect(r.files).toEqual(['README.md', 'a.txt', 'b.txt']);
+  });
 
   it('throws for a missing container', async () => {
     const store = open(accountKey, 'none');
@@ -199,6 +205,11 @@ describe.skipIf(!docker)('the S3 store with SeaweedFS', () => {
   afterAll(() => stop());
 
   contract('s3', () => ({ store: open(), denied: () => open({ secretAccessKey: 'wrong' }).get('x') }));
+  it('keeps a task branch over a loss of the disk', async () => {
+    const r = await branchSurvivesLossOfTheDisk(open());
+    expect(r.restored).toBe(r.expected);
+    expect(r.files).toEqual(['README.md', 'a.txt', 'b.txt']);
+  });
 
   it('throws for a missing bucket', async () => {
     const store = open({ bucket: 'none' });

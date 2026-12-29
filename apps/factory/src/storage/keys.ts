@@ -15,3 +15,6 @@ export function screenshotTaskId(key: string): number | null {
   if (`${root}/` !== SCREENSHOTS_PREFIX || rest.length || !/^[1-9]\d*$/.test(id ?? '')) return null;
   return SCREENSHOT_FILE.test(file ?? '') ? Number(id) : null;
 }
+
+export const branchBundleKey = (repo: string, branch: string, sha: string) =>
+  `branches/${repo}/${branch}/${sha}.bundle`;

@@ -8,7 +8,7 @@ export const runtime: Diagram = {
     jira: { row: 0, col: 2, kind: 'github', title: 'Jira', lines: ['optional tracker'] },
     temporal: { row: 1, col: 0, kind: 'factory', title: 'Temporal server', lines: ['workflow history,', 'task queue'] },
     factory: { row: 1, col: 1, kind: 'factory', title: 'Factory', lines: ['Node.js: dashboard,', 'Temporal worker'] },
-    mirrors: { row: 1, col: 2, kind: 'factory', title: 'Git mirrors', lines: ['bare repos'] },
+    mirrors: { row: 1, col: 2, kind: 'factory', title: 'Git mirrors', lines: ['cache, bare repos'] },
     postgres: { row: 2, col: 0, kind: 'factory', title: 'PostgreSQL', lines: ['factory and Temporal data'] },
     runner: {
       row: 2,
@@ -24,7 +24,7 @@ export const runtime: Diagram = {
       col: 3,
       kind: 'factory',
       title: 'Object store',
-      lines: ['volume, Azure, or S3:', 'logs, screenshots'],
+      lines: ['volume, Azure, or S3:', 'branches, logs, images'],
     },
     model: { row: 3, col: 0, kind: 'github', title: 'Model API', lines: ['Anthropic, Copilot,', 'OpenAI, ...'] },
     container: {

@@ -16,6 +16,7 @@ import { ApiTokenRepository } from './api-tokens';
 import { ProfileRepository } from './profiles';
 import { TaskNotificationRepository } from './task-notifications';
 import { ToolLockRepository } from './tool-locks';
+import { SavedBranchRepository } from './saved-branches';
 
 export class Store {
   readonly changes: Changes;
@@ -35,6 +36,7 @@ export class Store {
   readonly profiles: ProfileRepository;
   readonly taskNotifications: TaskNotificationRepository;
   readonly toolLocks: ToolLockRepository;
+  readonly savedBranches: SavedBranchRepository;
 
   constructor(readonly pool: pg.Pool) {
     this.changes = new Changes(pool);
@@ -54,6 +56,7 @@ export class Store {
     this.profiles = new ProfileRepository(pool);
     this.taskNotifications = new TaskNotificationRepository(pool);
     this.toolLocks = new ToolLockRepository(pool);
+    this.savedBranches = new SavedBranchRepository(pool);
   }
 
   static connect(url: string): Store {

@@ -619,7 +619,7 @@ repositories:
 | `reports.defaultFrom` | The start of the period of the Reports page when the URL has none. The default is `-30 days`. See [Reports page](USAGE.md#reports-page) in USAGE.md. |
 | `settingsHistory` | The number of old versions of `factory.yaml` that a save keeps in `history/`. The default is 20. |
 | `simulation.stepSeconds` | The average time of one step of the simulated agent, in seconds. The default is 12. A change needs a restart. See [SIMULATION.md](SIMULATION.md). |
-| `storage` | The object store of the logs of finished runs and the screenshots: `type` `file` (the default), `azure-blob`, or `s3`. A change needs a restart. See [Object store](#object-store). |
+| `storage` | The object store of the task branches, the logs of finished runs, and the screenshots: `type` `file` (the default), `azure-blob`, or `s3`. A change needs a restart. See [Object store](#object-store). |
 | `runLogs` | The old setting of the store of the run logs. See [Change from `runLogs`](#change-from-runlogs). |
 | `temporal` | The connection to Temporal: `namespace` (default `default`), `taskQueue` (default `factory`), and `uiUrl`, the address of the Temporal UI for the links of the dashboard (default `http://localhost:8233`). A change needs a restart. |
 | `pipelineLimits`, `repositories[].pipelineLimits` | The highest values of the pipeline of each repository, and of one repository. See [Limits of factory.yaml](PIPELINE.md#limits-of-factoryyaml). |
@@ -628,15 +628,17 @@ Caution: do not write token values or App keys in `factory.yaml` or `compose.yam
 
 ### Object store
 
-The factory keeps the logs of finished runs and the screenshots in the object store. By default, the object store is the data volume. When the volume is lost, this data is lost. With an Azure Blob container or an S3 bucket, it stays. A change of `storage` needs a restart.
+The factory keeps the task branches, the logs of finished runs, and the screenshots in the object store. By default, the object store is the data volume. When the volume is lost, this data is lost. With an Azure Blob container or an S3 bucket, it stays. A change of `storage` needs a restart.
 
 | `storage.type` | Place |
 |---|---|
-| `file` | The data volume (the default): `runs/` and `screenshots/`. |
+| `file` | The data volume (the default): `branches/`, `runs/`, and `screenshots/`. |
 | `azure-blob` | An Azure Blob container. |
 | `s3` | An S3 bucket, or a bucket of an S3-compatible server. |
 
 A run writes its log to the data volume until it ends. Then, with `azure-blob` or `s3`, the factory uploads the log and deletes the local file. When an upload fails 3 times, the local file stays, the log gets a warning, and the next start of the factory tries again.
+
+After each change of a task branch, the factory puts the new commits as one file (`branches/<owner>/<name>/<branch>/<commit>.bundle`) in the store and writes the commit in the database. The Git mirrors in the data volume are a cache: the factory makes them again from the store and GitHub.
 
 At each start, the factory writes, reads, lists, and deletes a small test object under `startup-check/`. When this fails, the factory does not start, and its log tells the reason.
 
@@ -686,16 +688,22 @@ storage:
 
 `runLogs.store: azure-blob` is the old setting. It continues to work: it means `storage.type: azure-blob` with the same account and container. To change it, replace `runLogs` with `storage`, with the same `account` and `container`. `runLogs.store: azure-blob` together with `storage` is an error.
 
-**If you used `runLogs`, change your lifecycle rule.** A rule for all blobs of the container must apply only to `runs/`: the next version also keeps the task branches in the container, and such a rule would delete them.
+**If you used `runLogs`, change your lifecycle rule.** A rule for all blobs of the container must apply only to `runs/`: the container also has the task branches, and such a rule deletes them.
 
 #### First start with a cloud store
 
-The first start uploads the finished logs and the screenshots of the data volume, and deletes a local file only after its upload. The dashboard answers after this step, thus this start can take longer. In Kubernetes, the startup probe can start the pod again, and the upload continues.
+The first start uploads the task branches, the finished logs, and the screenshots of the data volume, and deletes a local file only after its upload. The dashboard answers after this step, thus this start can take longer. In Kubernetes, the startup probe can start the pod again, and the upload continues.
+
+#### Task branches of an earlier version or of another store
+
+- At its start, the factory saves each task branch of the Git mirrors that has no saved copy, of all tasks that can continue. When the store does not accept a file, the factory does not start. When a branch is not in the mirror, the log names the task, and the start continues.
+- A change from `file` to a cloud store moves the saved branches at the next start. Keep the data volume until this start.
+- A move from one cloud store to another, or from a cloud store to `file`, is a copy of the files that a person makes. Keep the same keys.
 
 #### Old data and lifecycle rules
 
 - The factory deletes the screenshots as `screenshots.keepDays` tells. It never deletes a run log. For the logs, use a lifecycle rule of the storage account or of the bucket, for example: move to the cool tier after 30 days and delete after 365 days.
-- Apply the rule only to `runs/`: in Azure, the prefix `<container>/runs/`; in S3, the prefix `<prefix>runs/`. Do not use a rule for the full container or bucket.
+- Apply the rule only to `runs/`: in Azure, the prefix `<container>/runs/`; in S3, the prefix `<prefix>runs/`. Do not use a rule for the full container or bucket: it deletes the branches of open tasks.
 - The logs from before `storage` have no `runs/` prefix, thus this rule does not apply to them. Their names start with a digit: a second rule with the prefixes `<container>/1` to `<container>/9` applies only to them.
 
 #### Move to a different store

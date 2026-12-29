@@ -2,11 +2,11 @@ import { readdirSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { endsFinished, type Redactor } from '../events/log';
-import { archiveRunLog, removeIfEmpty, withRetries } from '../events/run-log-store';
+import { archiveRunLog, removeIfEmpty } from '../events/run-log-store';
 import { contentTypeOf, SCREENSHOT_FILE, screenshotRoot } from '../files/screenshot-files';
 import { screenshotKey } from '../storage/keys';
 import type { ObjectStore } from '../storage/object-store';
-import { errorMessage, log } from '../util';
+import { errorMessage, log, withRetries } from '../util';
 
 const AT_A_TIME = 8;
 const FAILED_LIMIT = 3;

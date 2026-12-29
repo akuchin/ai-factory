@@ -53,3 +53,16 @@ export async function retry<T>(what: string, fn: () => Promise<T>, attempts = 60
     }
   }
 }
+
+const RETRY_WAITS_MS = [1000, 4000];
+
+export async function withRetries(work: () => Promise<void>, waitsMs: number[] = RETRY_WAITS_MS): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await work();
+    } catch (err) {
+      if (attempt >= waitsMs.length) throw err;
+      await new Promise((r) => setTimeout(r, waitsMs[attempt]));
+    }
+  }
+}

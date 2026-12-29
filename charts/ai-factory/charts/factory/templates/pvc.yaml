@@ -1,4 +1,11 @@
-{{- if not .Values.persistence.existingClaim }}
+{{- if include "factory.noVolume" . }}
+{{- if .Values.config }}
+{{- $storage := (fromYaml .Values.config).storage | default dict }}
+{{- if not (has $storage.type (list "azure-blob" "s3")) }}
+{{- fail "factory.persistence.enabled: false needs a cloud store. Set storage in factory.config, with type azure-blob or s3." }}
+{{- end }}
+{{- end }}
+{{- else if not .Values.persistence.existingClaim }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

@@ -147,7 +147,7 @@ async function applyAction(st: EpicState, a: EpicActionMessage | null): Promise<
     blocked.delete('sync');
     st.syncStories++;
     const ref = await guarded(w, 'sync', () =>
-      act.createSyncStory({
+      gitAct.createSyncStory({
         taskId,
         n: st.syncStories,
         problem: st.syncProblem,
@@ -292,7 +292,7 @@ async function finalSync(st: EpicState): Promise<void> {
     if (action === 'retry_sync') continue;
     st.syncStories++;
     const ref = await guarded(w, 'sync', () =>
-      act.createSyncStory({
+      gitAct.createSyncStory({
         taskId: st.taskId,
         n: st.syncStories,
         problem: st.syncProblem,
@@ -342,7 +342,7 @@ async function runFinalPr(st: EpicState): Promise<EpicWorkflowResult> {
     const sync = await runEpicSync(st);
     const problem = SYNC_PROBLEMS.includes(sync.result) ? syncProblemText(sync) : null;
     const fix = await guarded(w, 'pr', () =>
-      act.createFixStory({ taskId, prRound, conflict: problem, ...(ci ? { ci } : {}) }),
+      gitAct.createFixStory({ taskId, prRound, conflict: problem, ...(ci ? { ci } : {}) }),
     );
     st.refs.set(fix.key, fix);
     const what = ci ? 'the CI checks' : 'the review';

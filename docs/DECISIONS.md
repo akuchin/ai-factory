@@ -101,7 +101,7 @@ A workflow that started on old code must replay on new code. Each change of the 
 
 ### Task branch
 
-- The factory owns the task branch. Its Git mirror is the source of the branch. A push of a person to the task branch puts the task in `failed`. Reason: the factory must not remove the commits of a person.
+- The factory owns the task branch. The object store and the database have the durable copy of the branch, and the Git mirror is a cache. An unfinished branch does not go to GitHub before the PR, so `github.write: false` stays true and no person sees unfinished work. A push of a person to the task branch puts the task in `failed`. Reason: the factory must not remove the commits of a person.
 - Before each push, the factory merges the base branch into the task branch. Only a conflict starts an agent run.
 
 ### GitHub writes
@@ -296,8 +296,8 @@ The factory develops its own repository. It must not weaken its own gates.
 ### Move of the data to another host
 
 - The move uses a dump, not a copy of the volume files. Reason: the hosts can have different CPU architectures.
-- The volume with the run logs and the Git mirrors moves too. Reason: with `github.write: false`, the task branches are only in the mirrors.
-- The logs of finished runs and the screenshots can go to an object store (Azure or S3). A run writes its log to a local file until it ends. Reason: the data volume can be lost, and the factory cannot make this data again.
+- The volume with the run logs and the Git mirrors moves too. Reason: with the `file` store, it has the durable copy of the task branches.
+- The task branches, the logs of finished runs, and the screenshots can go to an object store (Azure or S3). A run writes its log to a local file until it ends. Reason: the data volume can be lost, and the factory cannot make this data again.
 - The export stops the factory and Temporal. Reason: two factories with the same data run the same tasks.
 
 ## Open questions

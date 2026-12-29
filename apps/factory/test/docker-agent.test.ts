@@ -97,20 +97,20 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     const withCheckouts = [];
     if (opts.withTools) {
       const f = await mirror.fetch(toolsSettings);
-      const tip = await mirror.tip(toolsSettings.repo, branch);
+      const tip = await mirror.tip(toolsSettings, branch);
       const refs = [`refs/remotes/origin/${f.defaultBranch}`, ...(tip ? [`refs/heads/${branch}`] : [])];
       withCheckouts.push({
         repo: toolsSettings.repo,
         path: 'tools',
-        bundle: await mirror.bundle(toolsSettings.repo, refs),
+        bundle: await mirror.bundle(toolsSettings, refs),
         ...f,
         branchTip: tip,
       });
     }
-    const branchTip = await mirror.tip(repoSettings.repo, branch);
+    const branchTip = await mirror.tip(repoSettings, branch);
     const refs = [`refs/remotes/origin/${defaultBranch}`, ...(branchTip ? [`refs/heads/${branch}`] : [])];
     const repository: RepositoryInput = {
-      bundle: await mirror.bundle(repoSettings.repo, refs),
+      bundle: await mirror.bundle(repoSettings, refs),
       defaultBranch,
       baseSha,
       branch,
@@ -157,8 +157,8 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(new TextDecoder().decode(result.outputs['out/args.txt']!)).toContain(`--model ${MODEL}`);
     expect(events.some((e) => e.type === 'tool.call' && e.name === 'Bash')).toBe(true);
 
-    const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
-    const commits = await mirror.log(repoSettings.repo, 'refs/remotes/origin/main', branch);
+    const head = await mirror.importBranch(repoSettings, result.branchBundle!, branch);
+    const commits = await mirror.log(repoSettings, 'refs/remotes/origin/main', branch);
     expect(commits.map((c) => c.subject)).toEqual(['Add hello.txt', 'Add the changes that the agent did not commit']);
     expect(commits.at(-1)!.sha).toBe(head);
     const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/main..${head}`], {
@@ -191,7 +191,7 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(result.outcome).toBe('succeeded');
     expect(events.some((e) => e.type === 'log' && e.text.includes('Repository ready in /work/repo/tools'))).toBe(true);
 
-    const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
+    const head = await mirror.importBranch(repoSettings, result.branchBundle!, branch);
     const mainFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/main...${head}`], {
       cwd: mirror.path(repoSettings.repo),
     })
@@ -202,8 +202,8 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
 
     const toolsBundle = result.withBundles?.['owner/tools'];
     expect(toolsBundle).toBeDefined();
-    const toolsHead = await mirror.importBranch(toolsSettings.repo, toolsBundle!, branch);
-    const commits = await mirror.log(toolsSettings.repo, 'refs/remotes/origin/trunk', branch);
+    const toolsHead = await mirror.importBranch(toolsSettings, toolsBundle!, branch);
+    const commits = await mirror.log(toolsSettings, 'refs/remotes/origin/trunk', branch);
     expect(commits.map((c) => c.subject)).toEqual(['Add tool.txt', 'Add the changes that the agent did not commit']);
     expect(commits.at(-1)!.sha).toBe(toolsHead);
     const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/trunk..${toolsHead}`], {
@@ -225,12 +225,12 @@ describe.skipIf(!dockerReady())('ClaudeCodeAgent in a Docker container', () => {
     expect(new TextDecoder().decode(result.outputs['out/prepared.txt']!)).toBe(`code ${branch}\n`);
     expect(events.some((e) => e.type === 'log' && e.text === '[prepare] prepared')).toBe(true);
 
-    const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
+    const head = await mirror.importBranch(repoSettings, result.branchBundle!, branch);
     const mainFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/main...${head}`], {
       cwd: mirror.path(repoSettings.repo),
     }).toString();
     expect(mainFiles).not.toContain('deps/');
-    const toolsHead = await mirror.importBranch(toolsSettings.repo, result.withBundles!['owner/tools']!, branch);
+    const toolsHead = await mirror.importBranch(toolsSettings, result.withBundles!['owner/tools']!, branch);
     const toolsFiles = execFileSync('git', ['diff', '--name-only', `refs/remotes/origin/trunk...${toolsHead}`], {
       cwd: mirror.path(toolsSettings.repo),
     }).toString();

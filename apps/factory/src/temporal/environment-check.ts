@@ -125,14 +125,14 @@ export async function checkoutRepository(
     defaultBranch = BOOTSTRAP_BRANCH;
     baseSha = sha;
   }
-  const bundle = await mirror.bundle(repo.repo, [originRef(defaultBranch)]);
+  const bundle = await mirror.bundle(repo, [originRef(defaultBranch)]);
   const withs: RepositoryInput['with'] = [];
   for (const w of repo.with) {
     const m = await mirror.fetch({ repo: w.repo, auth: w.auth });
     withs.push({
       repo: w.repo,
       path: w.path,
-      bundle: await mirror.bundle(w.repo, [originRef(m.defaultBranch)]),
+      bundle: await mirror.bundle(w, [originRef(m.defaultBranch)]),
       defaultBranch: m.defaultBranch,
       baseSha: m.baseSha,
       branchTip: null,

@@ -143,7 +143,7 @@ export async function commitSpec(
   const branch = task.kind === 'epic' ? epicBranchFor(task) : branchOf(task);
   const what = task.kind === 'epic' ? 'plan' : 'spec';
   const sha = commitsSpec(task, pipeline)
-    ? await mirror.commitFile(repo.repo, {
+    ? await mirror.commitFile(repo, {
         branch,
         baseRef: originRef(baseBranch),
         path,
@@ -154,7 +154,7 @@ export async function commitSpec(
         ),
         author: taskSettings(deps, task).gitAuthor,
       })
-    : await mirror.createBranch(repo.repo, branch, originRef(baseBranch));
+    : await mirror.createBranch(repo, branch, originRef(baseBranch));
   await store.prs.setTaskBranch(task.id, branch, sha);
   await store.spec.setApprovedSpec(task.id, input.version, path, sha, by, user);
   log('spec', `task ${task.id}: spec v${input.version} approved on ${branch}, ${path} (${shortSha(sha)}).`);

@@ -224,4 +224,4 @@ When a preflight fails because of `config/factory.yaml` or the variables of the 
 - `pnpm run up` on a Mac builds the image from the source and gives it the same name. Do not push this image: the server is x86_64.
 - cloud-init runs only at the first boot. A change of `cloud-init.yaml` has no effect on a server that exists.
 - The Docker socket mount in `compose.yaml` is necessary only for a runner with `host: local`. Do not add such a runner on this host: it has no space for the agent containers.
-- The volume `factory-data` keeps the run logs and the Git mirrors. Check the free space with `df -h /` and `docker system df`.
+- The volume `factory-data` keeps the run logs, the Git mirrors, and, with the `file` store, the task branches. Check the free space with `df -h /` and `docker system df`.
