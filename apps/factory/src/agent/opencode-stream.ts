@@ -1,12 +1,12 @@
 import { type EventBody, type Usage, ZERO_USAGE } from '@ai-factory/shared';
-import { clip, describeToolInput, MAX_TOOL_OUTPUT, roundUsd } from './text';
+import { clip, describeToolInput, roundUsd, toolOutput } from './text';
 import type { AgentStream, AgentStreamResult } from './types';
 
 interface Tokens {
   input?: number;
   output?: number;
   reasoning?: number;
-  cache?: { read?: number };
+  cache?: { read?: number; write?: number };
 }
 
 interface Part {
@@ -33,6 +33,7 @@ export class OpenCodeStreamParser implements AgentStream {
   private input = 0;
   private output = 0;
   private cacheRead = 0;
+  private cacheWrite: number | null = null;
   result: AgentStreamResult | null = null;
   model: string | null = null;
 
@@ -42,6 +43,7 @@ export class OpenCodeStreamParser implements AgentStream {
       inputTokens: this.input,
       outputTokens: this.output,
       cacheReadTokens: this.cacheRead,
+      ...(this.cacheWrite === null ? {} : { cacheWriteTokens: this.cacheWrite }),
       costUsd: roundUsd(this.cost),
     };
   }
@@ -80,14 +82,16 @@ export class OpenCodeStreamParser implements AgentStream {
             callId,
             name,
             ok: state.status === 'completed',
-            output: clip([text, ...imagesOf(state.attachments)].filter(Boolean).join('\n'), MAX_TOOL_OUTPUT),
+            ...toolOutput([text, ...imagesOf(state.attachments)].filter(Boolean).join('\n')),
           });
         }
         break;
       }
       case 'step_finish': {
         this.cost += num(part.cost);
-        this.input += num(part.tokens?.input);
+        const write = part.tokens?.cache?.write;
+        if (typeof write === 'number') this.cacheWrite = (this.cacheWrite ?? 0) + num(write);
+        this.input += num(part.tokens?.input) + num(write);
         this.output += num(part.tokens?.output) + num(part.tokens?.reasoning);
         this.cacheRead += num(part.tokens?.cache?.read);
         if (this.error === null) {

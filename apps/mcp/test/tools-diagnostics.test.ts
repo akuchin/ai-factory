@@ -100,6 +100,26 @@ describe('factory_run_log', () => {
     expect(fake.requests.map((x) => x.path)).toContain('/api/runs/new/log?tail=5&grep=a');
   });
 
+  it('asks for the full log only when told, and tells how many events are left out', async () => {
+    const before = fake.data.runLogs.new as object;
+    fake.data.runLogs.new = { ...before, omitted: 3 };
+    fake.requests.length = 0;
+    await call(client, 'factory_run_log', { ref: '1', full: false });
+    const r = await call(client, 'factory_run_log', { ref: '1', full: true });
+    fake.data.runLogs.new = before;
+    const paths = fake.requests.map((x) => x.path).filter((p) => p.includes('/log?'));
+    expect(paths).toEqual(['/api/runs/new/log?tail=100', '/api/runs/new/log?tail=100&full=true']);
+    expect(r.structuredContent?.omitted).toBe(3);
+    expect(r.text).toContain('The 3 oldest event(s) are left out');
+    expect(r.text).not.toContain('older');
+  });
+
+  it('tells that an older factory gives only the short log', async () => {
+    const r = await call(client, 'factory_run_log', { ref: '1', full: true });
+    expect(r.structuredContent?.lines).toEqual(['[info] a', '[info] b']);
+    expect(r.text).toContain('This factory is older and gives only the short log.');
+  });
+
   it('reads a given run and gives a tool error for an unknown run', async () => {
     expect((await call(client, 'factory_run_log', { ref: '1', run: 'new' })).structuredContent?.runId).toBe('new');
     expect((await call(client, 'factory_run_log', { ref: '1', run: 'zzz' })).isError).toBe(true);

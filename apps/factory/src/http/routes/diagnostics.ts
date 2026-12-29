@@ -11,7 +11,7 @@ import {
   type TaskFailureDto,
   isRunOfTask,
   newestRound,
-  selectLines,
+  selectLog,
   taskStatus,
 } from '@ai-factory/shared';
 import { taskAttention } from '../../domain/attention';
@@ -28,6 +28,10 @@ import type { RouteContext } from './context';
 const LogQuery = z.object({
   tail: z.coerce.number().int().min(1).max(500).default(100),
   grep: z.string().max(200).optional(),
+  full: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 const LIMIT_PER_WINDOW = 60;
@@ -101,7 +105,7 @@ function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
       taskId: run.taskId,
       role: run.role,
       finished: events.some((e) => e.type === 'run.finished'),
-      lines: selectLines(events, query.data),
+      ...selectLog(events, query.data),
     };
     return redactDeep(body, redactor);
   });
