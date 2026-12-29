@@ -1,15 +1,15 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OAuth2Server } from 'oauth2-mock-server';
 import { ZERO_USAGE, type EpicStory } from '@ai-factory/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Client } from '@temporalio/client';
 import type { RepositoryBootstrap } from '../src/bootstrap/bootstrap';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import type { Task } from '../src/domain/task';
-import type { CodeHost } from '../src/github/code-host';
+import type { CodeHost } from '../src/code-host/code-host';
 import { Redactor, RunEventLog } from '../src/events/log';
 import type { RepositoryEditor } from '../src/settings/repository-editor';
 import type { SettingsService } from '../src/settings/service';
@@ -36,7 +36,7 @@ describe('route access', () => {
   let dir = '';
   let roles: string[] = [];
   const sessions = {} as Record<UserName | 'none', string>;
-  const signals: string[] = [];
+  const workflowSignals = fakeWorkflowSignals();
   const flowRepos: (string[] | null)[] = [];
   let rechecks = 0;
   const settingsCalls: string[] = [];
@@ -190,12 +190,7 @@ describe('route access', () => {
         }),
       ),
       workflows: fakeWorkflowStarter(),
-      temporal: {
-        workflow: {
-          getHandle: () => ({ signal: async (s: { name: string }) => void signals.push(s.name) }),
-          start: async () => undefined,
-        },
-      } as unknown as Client,
+      signals: workflowSignals.signals,
       recheckRepositories: async () => void rechecks++,
       settings: settingsStub as unknown as SettingsService,
       editor: editorStub as unknown as RepositoryEditor,
@@ -335,11 +330,11 @@ describe('route access', () => {
   });
 
   it('T4: gives 403 to a viewer on an approver route and sends no signal', async () => {
-    signals.length = 0;
+    workflowSignals.sent.length = 0;
     for (const [method, path, body] of approverRoutes) {
       expect((await as('viewer', method, `/api/tasks/1${path}`, body)).statusCode, `${method} ${path}`).toBe(403);
     }
-    expect(signals).toEqual([]);
+    expect(workflowSignals.sent).toEqual([]);
     for (const [method, path, body] of approverRoutes) {
       const r = await as('approver', method, `/api/tasks/1${path}`, body);
       expect([403, 404], `${method} ${path}`).not.toContain(r.statusCode);

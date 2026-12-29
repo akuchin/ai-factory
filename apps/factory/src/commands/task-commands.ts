@@ -1,4 +1,3 @@
-import type { SignalDefinition } from '@temporalio/workflow';
 import {
   type AnswerQuestionsRequest,
   type ApprovalUser,
@@ -12,18 +11,8 @@ import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
 import type { Task } from '../domain/task';
 import { checkAnswers } from '../domain/spec-comments';
-import {
-  approveSpecSignal,
-  cancelSignal,
-  type EpicActionMessage,
-  epicActionSignal,
-  requestChangesSignal,
-  fixChecksSignal,
-  resolveConflictSignal,
-  resolveProblemSignal,
-  retrySignal,
-  stopSignal,
-} from '../temporal/signals';
+import type { EpicActionMessage } from '../domain/signal-messages';
+import type { SignalResult, WorkflowSignals } from './workflow-signals';
 
 export type CommandError = {
   ok: false;
@@ -31,13 +20,6 @@ export type CommandError = {
   error: string;
 };
 export type CommandResult<T = object> = ({ ok: true } & T) | CommandError;
-
-export interface SignalClient {
-  workflow: {
-    // biome-ignore lint/suspicious/noExplicitAny: the signal types differ, and the client type of Temporal needs this.
-    getHandle(workflowId: string): { signal(def: SignalDefinition<any>, ...args: any[]): Promise<void> };
-  };
-}
 
 type EpicActionInput = {
   action: EpicAction;
@@ -55,7 +37,7 @@ export interface TaskCommandsDeps {
     comments: Pick<Store['comments'], 'addComment' | 'openComments'>;
     tasks: Pick<Store['tasks'], 'getTaskExtra'>;
   };
-  temporal: SignalClient;
+  signals: WorkflowSignals;
   holder: Pick<ConfigHolder, 'current'>;
 }
 
@@ -88,16 +70,18 @@ const precheck = (action: PrecheckAction, task: Task): CommandError | null => {
   }
 };
 
-const signalOf = (temporal: SignalClient) => (task: Task) => temporal.workflow.getHandle(task.workflowId);
+const delivered = async (signal: Promise<SignalResult>): Promise<void> => {
+  const result = await signal;
+  if (!result.sent) throw new Error(result.error);
+};
 
-function runControlCommands(temporal: SignalClient) {
-  const signal = signalOf(temporal);
+function runControlCommands(signals: WorkflowSignals) {
   return {
     async stop(task: Task): Promise<CommandResult> {
       if (!STOPPABLE_STATES.includes(task.state)) {
         return conflict(`A task in the state "${task.state}" cannot stop.`);
       }
-      await signal(task).signal(stopSignal);
+      await delivered(signals.stop(task.workflowId));
       return { ok: true };
     },
 
@@ -105,7 +89,7 @@ function runControlCommands(temporal: SignalClient) {
       if (!RETRYABLE_STATES.includes(task.state)) {
         return conflict(`A task in the state "${task.state}" cannot retry.`);
       }
-      await signal(task).signal(retrySignal);
+      await delivered(signals.retry(task.workflowId));
       return { ok: true };
     },
 
@@ -114,7 +98,7 @@ function runControlCommands(temporal: SignalClient) {
         return conflict('Only a usual task or an epic has a conflict round.');
       if (task.state !== 'pr_ready') return conflict(`A task in the state "${task.state}" has no conflict round.`);
       if (task.prConflictBase === null) return conflict('The PR has no conflict with the base branch.');
-      await signal(task).signal(resolveConflictSignal, { source: 'person' });
+      await delivered(signals.resolveConflict(task.workflowId, { source: 'person' }));
       return { ok: true };
     },
 
@@ -123,7 +107,7 @@ function runControlCommands(temporal: SignalClient) {
       if (task.state !== 'pr_ready')
         return conflict(`A task in the state "${task.state}" has no failed CI checks to fix.`);
       if (task.prChecksFailed === null) return conflict('The PR has no failed CI check.');
-      await signal(task).signal(fixChecksSignal);
+      await delivered(signals.fixChecks(task.workflowId));
       return { ok: true };
     },
 
@@ -131,14 +115,13 @@ function runControlCommands(temporal: SignalClient) {
       if (!CANCELLABLE_STATES.includes(task.state)) {
         return conflict(`A task in the state "${task.state}" cannot be cancelled.`);
       }
-      await signal(task).signal(cancelSignal);
+      await delivered(signals.cancel(task.workflowId));
       return { ok: true };
     },
   };
 }
 
-function specCommands({ store, temporal, holder }: TaskCommandsDeps) {
-  const signal = signalOf(temporal);
+function specCommands({ store, signals, holder }: TaskCommandsDeps) {
   const withPathsError = (task: Task, paths: string[]): CommandError | null => {
     const known = (findRepo(holder.current(), task.repo)?.with ?? []).map((w) => w.path);
     const unknown = paths.filter((p) => !known.includes(p));
@@ -159,11 +142,13 @@ function specCommands({ store, temporal, holder }: TaskCommandsDeps) {
       if (!latest || latest.version !== input.version) {
         return conflict(`Only the last version (v${latest?.version ?? 0}) can be approved. Reload the page.`);
       }
-      await signal(task).signal(approveSpecSignal, {
-        version: input.version,
-        ...approval,
-        ...(input.repos ? { repos: input.repos } : {}),
-      });
+      await delivered(
+        signals.approveSpec(task.workflowId, {
+          version: input.version,
+          ...approval,
+          ...(input.repos ? { repos: input.repos } : {}),
+        }),
+      );
       return { ok: true };
     },
 
@@ -185,12 +170,11 @@ function specCommands({ store, temporal, holder }: TaskCommandsDeps) {
       if (!checked.ok) return checked;
       await store.spec.saveAnswers(task.id, spec.version, checked.answers);
       for (const c of checked.comments) await store.comments.addComment({ taskId: task.id, ...c, ...author });
-      const handle = signal(task);
       if (checked.allRecommended && (await store.comments.openComments(task.id)).length === 0) {
-        await handle.signal(approveSpecSignal, { version: spec.version, ...approval });
+        await delivered(signals.approveSpec(task.workflowId, { version: spec.version, ...approval }));
         return { ok: true, approved: true };
       }
-      await handle.signal(requestChangesSignal);
+      await delivered(signals.requestChanges(task.workflowId));
       return { ok: true, approved: false };
     },
 
@@ -198,14 +182,13 @@ function specCommands({ store, temporal, holder }: TaskCommandsDeps) {
       const wrong = specReviewError(task);
       if (wrong) return wrong;
       if ((await store.comments.openComments(task.id)).length === 0) return conflict('Add one or more comments first.');
-      await signal(task).signal(requestChangesSignal);
+      await delivered(signals.requestChanges(task.workflowId));
       return { ok: true };
     },
   };
 }
 
-function epicCommands({ store, temporal }: TaskCommandsDeps) {
-  const signal = signalOf(temporal);
+function epicCommands({ store, signals }: TaskCommandsDeps) {
   return {
     async epicAction(task: Task, a: EpicActionInput): Promise<CommandResult> {
       const wrong = epicError(task);
@@ -215,7 +198,7 @@ function epicCommands({ store, temporal }: TaskCommandsDeps) {
       if (a.action === 'skip' || a.action === 'restart') message = { action: a.action, key: a.key ?? '' };
       else if (a.action === 'replan') message = { action: a.action, instruction: (a.instruction ?? '').trim() };
       else message = { action: a.action };
-      await signal(task).signal(epicActionSignal, message);
+      await delivered(signals.epicAction(task.workflowId, message));
       return { ok: true };
     },
 
@@ -229,17 +212,19 @@ function epicCommands({ store, temporal }: TaskCommandsDeps) {
       if (action === 'change_spec' && pipeline && specChanges >= pipeline.maxSpecChanges) {
         return conflict(`The spec changed ${specChanges} times. The limit is ${pipeline.maxSpecChanges}.`);
       }
-      await signal(task).signal(resolveProblemSignal, {
-        action,
-        instruction: action === 'continue' ? instruction : null,
-      });
+      await delivered(
+        signals.resolveProblem(task.workflowId, {
+          action,
+          instruction: action === 'continue' ? instruction : null,
+        }),
+      );
       return { ok: true };
     },
   };
 }
 
 export function createTaskCommands(deps: TaskCommandsDeps) {
-  return { precheck, ...runControlCommands(deps.temporal), ...specCommands(deps), ...epicCommands(deps) };
+  return { precheck, ...runControlCommands(deps.signals), ...specCommands(deps), ...epicCommands(deps) };
 }
 
 export type TaskCommands = ReturnType<typeof createTaskCommands>;

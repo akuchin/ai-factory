@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import type { SignalResult } from '../src/commands/workflow-signals';
+import { fakeWorkflowSignals, notSent } from './helpers/workflow-signals';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
 import { type StreamMessage, type TaskState, ZERO_USAGE } from '@ai-factory/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import type { Task } from '../src/domain/task';
@@ -114,23 +115,18 @@ function setup(
     dashboardDir?: string;
     translator?: Translator | null;
     runLogs?: RunLogStore;
+    signal?: () => Promise<SignalResult>;
   } = {},
 ) {
   const calls: string[] = [];
-  const signals: { name: string; arg: unknown }[] = [];
+  const workflowSignals = fakeWorkflowSignals(opts.signal);
+  const signals = workflowSignals.sent;
   const task =
     opts.task === null
       ? null
       : taskRow({ id: 1, state: 'spec_review', workflowId: 'wf-1', repo: 'a/b', issueNumber: 3, ...opts.task });
   const wait = opts.wait ?? (async <T>(v: T) => v);
   const store: StoreFake = mergeFakes(defaultStore(task, wait, calls), opts.store);
-  const temporal = {
-    workflow: {
-      getHandle: () => ({
-        signal: async (name: { name: string }, arg: unknown) => void signals.push({ name: name.name, arg }),
-      }),
-    },
-  };
   let rechecks = 0;
   const app = buildHttpApp({
     holder: new ConfigHolder({
@@ -172,7 +168,7 @@ function setup(
       ],
     } as unknown as Config),
     store: asStore(store),
-    temporal: temporal as unknown as Client,
+    signals: workflowSignals.signals,
     workflows: fakeWorkflowStarter(),
     translators: opts.translator ? { forRepo: () => opts.translator ?? null } : null,
     runLogs: opts.runLogs,
@@ -480,7 +476,7 @@ describe('task routes', () => {
     expect(bad.json().error).toContain('The correct paths: api');
     expect(signals).toEqual([]);
     expect((await post(a, '/api/tasks/1/spec/approve', { version: 2, repos: ['api'] })).statusCode).toBe(200);
-    expect(signals).toEqual([{ name: 'approveSpec', arg: { version: 2, repos: ['api'] } }]);
+    expect(signals).toEqual([{ name: 'approveSpec', workflowId: 'wf-1', arg: { version: 2, repos: ['api'] } }]);
   });
 
   it('checks the version to approve (R7)', async () => {
@@ -490,7 +486,7 @@ describe('task routes', () => {
     expect((await post(a, '/api/tasks/1/spec/approve', { version: 'abc' })).statusCode).toBe(400);
     expect((await post(a, '/api/tasks/1/spec/approve', { version: 1 })).statusCode).toBe(409);
     expect((await post(a, '/api/tasks/1/spec/approve', { version: 2 })).statusCode).toBe(200);
-    expect(signals).toEqual([{ name: 'approveSpec', arg: { version: 2 } }]);
+    expect(signals).toEqual([{ name: 'approveSpec', workflowId: 'wf-1', arg: { version: 2 } }]);
   });
 
   it('checks the problem decision (R8)', async () => {
@@ -505,6 +501,13 @@ describe('task routes', () => {
     expect((await post(a, url, { action: 'continue', instruction: ' go on ' })).statusCode).toBe(200);
     expect(signals).toHaveLength(1);
     expect(signals[0]!.arg).toEqual({ action: 'continue', instruction: 'go on' });
+  });
+
+  it('answers a command to a task with no running workflow with 500 and the general error', async () => {
+    const { app } = setup({ task: { id: 1, state: 'needs_spec_change', workflowId: 'wf-1' }, signal: notSent });
+    const r = await post(await app, '/api/tasks/1/problem/resolve', { action: 'continue', instruction: 'go on' });
+    expect(r.statusCode).toBe(500);
+    expect(r.json()).toEqual({ error: 'Internal server error.' });
   });
 
   it('gives 409 for a wrong state before it checks the body (R9)', async () => {
@@ -788,7 +791,7 @@ describe('resolve conflicts', () => {
     const marked = setup({ task: { ...taskIn('pr_ready'), prConflictBase: 'main' } });
     const r = await post(await marked.app, '/api/tasks/1/resolve-conflicts');
     expect(r.statusCode).toBe(200);
-    expect(marked.signals).toEqual([{ name: 'resolveConflict', arg: { source: 'person' } }]);
+    expect(marked.signals).toEqual([{ name: 'resolveConflict', workflowId: 'wf-1', arg: { source: 'person' } }]);
 
     const clean = setup({ task: { ...taskIn('pr_ready'), prConflictBase: null } });
     const bad = await post(await clean.app, '/api/tasks/1/resolve-conflicts');

@@ -1,23 +1,22 @@
 import type { TaskState } from '@ai-factory/shared';
 import { describe, expect, it } from 'vitest';
-import { createTaskCommands, type SignalClient, type TaskCommandsDeps } from '../src/commands/task-commands';
+import { createTaskCommands, type TaskCommandsDeps } from '../src/commands/task-commands';
+import type { SignalResult } from '../src/commands/workflow-signals';
+import { fakeWorkflowSignals, notSent } from './helpers/workflow-signals';
 import { defaultPipeline } from './helpers/defaults';
 import { specVersionRow, taskRow } from './helpers/typed-fakes';
 
-type Sent = { name: string; arg?: unknown };
-
-function setup(o: { latest?: number; questions?: boolean; comments?: number; specChanges?: number } = {}) {
-  const sent: Sent[] = [];
+function setup(
+  o: {
+    latest?: number;
+    questions?: boolean;
+    comments?: number;
+    specChanges?: number;
+    signal?: () => Promise<SignalResult>;
+  } = {},
+) {
+  const { signals, sent } = fakeWorkflowSignals(o.signal);
   const saved: unknown[] = [];
-  const temporal: SignalClient = {
-    workflow: {
-      getHandle: () => ({
-        signal: async (def, arg) => {
-          sent.push({ name: def.name, arg });
-        },
-      }),
-    },
-  };
   const spec = specVersionRow({
     version: o.latest ?? 2,
     questions: o.questions ? [{ id: 'q1', text: 'Q?', options: ['a', 'b'], recommended: 0 }] : [],
@@ -42,7 +41,7 @@ function setup(o: { latest?: number; questions?: boolean; comments?: number; spe
     },
   };
   const holder = { current: () => ({ repositories: [] }) as never };
-  const commands = createTaskCommands({ store: store as never as TaskCommandsDeps['store'], temporal, holder });
+  const commands = createTaskCommands({ store: store as never as TaskCommandsDeps['store'], signals, holder });
   return { commands, sent, saved };
 }
 
@@ -62,7 +61,7 @@ describe('resolveConflicts', () => {
     });
     expect(s.sent).toEqual([]);
     expect(await s.commands.resolveConflicts(t('pr_ready', ok))).toEqual({ ok: true });
-    expect(s.sent).toEqual([{ name: 'resolveConflict', arg: { source: 'person' } }]);
+    expect(s.sent).toEqual([{ name: 'resolveConflict', workflowId: expect.any(String), arg: { source: 'person' } }]);
     expect(await s.commands.resolveConflicts(t('pr_ready', { ...ok, kind: 'epic' }))).toEqual({ ok: true });
   });
 });
@@ -107,7 +106,7 @@ describe('approveSpec', () => {
     const s = setup();
     const user = { providerId: 'p', sub: 's', name: 'N' } as never;
     expect(await s.commands.approveSpec(t('spec_review'), { version: 2 }, { user })).toEqual({ ok: true });
-    expect(s.sent).toEqual([{ name: 'approveSpec', arg: { version: 2, user } }]);
+    expect(s.sent).toEqual([{ name: 'approveSpec', workflowId: expect.any(String), arg: { version: 2, user } }]);
   });
 
   it('returns conflict for another version and for a wrong state', async () => {
@@ -133,7 +132,7 @@ describe('answerQuestions', () => {
       approved: true,
     });
     expect(s.saved.length).toBe(1);
-    expect(s.sent).toEqual([{ name: 'approveSpec', arg: { version: 2 } }]);
+    expect(s.sent).toEqual([{ name: 'approveSpec', workflowId: expect.any(String), arg: { version: 2 } }]);
   });
 
   it('requests changes for another answer, and for an open comment', async () => {
@@ -175,7 +174,7 @@ describe('requestChanges', () => {
   it('sends the signal with an open comment', async () => {
     const s = setup({ comments: 1 });
     expect(await s.commands.requestChanges(t('spec_review'))).toEqual({ ok: true });
-    expect(s.sent).toEqual([{ name: 'requestChanges', arg: undefined }]);
+    expect(s.sent).toEqual([{ name: 'requestChanges', workflowId: expect.any(String), arg: undefined }]);
   });
 
   it('returns conflict with no comment and in a wrong state', async () => {
@@ -194,8 +193,8 @@ describe('epicAction', () => {
     await s.commands.epicAction(epic('epic_blocked'), { action: 'skip', key: 'a' });
     await s.commands.epicAction(epic('stories_running'), { action: 'replan', instruction: ' go ' });
     expect(s.sent).toEqual([
-      { name: 'epicAction', arg: { action: 'skip', key: 'a' } },
-      { name: 'epicAction', arg: { action: 'replan', instruction: 'go' } },
+      { name: 'epicAction', workflowId: expect.any(String), arg: { action: 'skip', key: 'a' } },
+      { name: 'epicAction', workflowId: expect.any(String), arg: { action: 'replan', instruction: 'go' } },
     ]);
   });
 
@@ -223,7 +222,9 @@ describe('resolveProblem', () => {
   it('sends continue with a trimmed instruction', async () => {
     const s = setup();
     await s.commands.resolveProblem(t('needs_spec_change'), { action: 'continue', instruction: ' go on ' });
-    expect(s.sent).toEqual([{ name: 'resolveProblem', arg: { action: 'continue', instruction: 'go on' } }]);
+    expect(s.sent).toEqual([
+      { name: 'resolveProblem', workflowId: expect.any(String), arg: { action: 'continue', instruction: 'go on' } },
+    ]);
   });
 
   it('returns bad_input for continue with no instruction', async () => {
@@ -259,5 +260,28 @@ describe('precheck', () => {
     expect(commands.precheck('resolveProblem', t('coding'))).toMatchObject({ kind: 'conflict' });
     expect(commands.precheck('epicAction', t('epic_blocked'))).toMatchObject({ error: 'The task is not an epic.' });
     expect(commands.precheck('epicAction', t('stories_running', { kind: 'epic' }))).toBeNull();
+  });
+});
+
+describe('a command to a task with no running workflow', () => {
+  const user = { author: 'Lena' };
+  const answers = { version: 2, answers: [{ questionId: 'q1', choice: 0 }] };
+  type Commands = ReturnType<typeof setup>['commands'];
+  const pr = { prConflictBase: 'main', prChecksFailed: ['build'] };
+
+  it.each<[string, (c: Commands) => Promise<unknown>]>([
+    ['stop', (c) => c.stop(t('coding'))],
+    ['retry', (c) => c.retry(t('failed'))],
+    ['cancel', (c) => c.cancel(t('queued'))],
+    ['resolveConflicts', (c) => c.resolveConflicts(t('pr_ready', pr))],
+    ['fixChecks', (c) => c.fixChecks(t('pr_ready', pr))],
+    ['approveSpec', (c) => c.approveSpec(t('spec_review'), { version: 2 }, {})],
+    ['answerQuestions', (c) => c.answerQuestions(t('spec_review'), answers, user, {})],
+    ['requestChanges', (c) => c.requestChanges(t('spec_review'))],
+    ['epicAction', (c) => c.epicAction(t('epic_blocked', { kind: 'epic' }), { action: 'retry' as never })],
+    ['resolveProblem', (c) => c.resolveProblem(t('needs_spec_change'), { action: 'change_spec' })],
+  ])('%s rejects with the error of the signal', async (_name, command) => {
+    const { commands } = setup({ signal: notSent, comments: 1, questions: true });
+    await expect(command(commands)).rejects.toThrow('workflow not found');
   });
 });

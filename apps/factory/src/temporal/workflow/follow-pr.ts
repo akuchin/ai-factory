@@ -1,6 +1,6 @@
 import { patched } from '@temporalio/workflow';
 import type { Finding, PrRoute, PrRouteOverride, ResolvedPipeline } from '@ai-factory/shared';
-import type { PrEvent } from '../signals';
+import type { PrEvent } from '../../domain/pr';
 import type { SyncRepo } from '../sync';
 import { act, gitAct, PR_CHECKS_PATCH, TRIAGE_PATCH } from './options';
 import { failUntilRetry, guarded, type Runtime, runTriage, setState, takePrEvent, waitFor, waitRetry } from './runtime';

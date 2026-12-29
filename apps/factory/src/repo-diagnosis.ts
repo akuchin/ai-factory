@@ -3,7 +3,7 @@ import { type Config, pipelineLayers } from './config';
 import type { RepoRef, RepoSettings } from './config/repo-settings';
 import { envNotSetMessage } from './env';
 import type { GitHubAuth } from './github/auth';
-import type { CiPermission, CodeHost } from './github/code-host';
+import type { CiPermission, CodeHost } from './code-host/code-host';
 import type { Probe } from './net/probe';
 import { mergePipeline } from './pipeline/load';
 import { buildRepoPipeline } from './pipeline/repo-pipeline';

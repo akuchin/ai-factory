@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
+import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import type { OAuth2Server } from 'oauth2-mock-server';
-import type { Client } from '@temporalio/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ApiTokenRepository } from '../src/db/api-tokens';
 import type { Config } from '../src/config';
@@ -120,7 +120,7 @@ describe('API tokens over HTTP', () => {
         comments: { listComments: async () => [] },
       }),
     }),
-    temporal: {} as Client,
+    signals: fakeWorkflowSignals().signals,
     workflows: fakeWorkflowStarter(),
     recheckRepositories: async () => undefined,
     settings: {} as SettingsService,

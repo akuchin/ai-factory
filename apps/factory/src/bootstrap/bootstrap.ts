@@ -1,5 +1,5 @@
 import { BOOTSTRAP_BRANCH } from '../domain/branches';
-import type { CodeHost, CommitFile } from '../github/code-host';
+import type { CodeHost, CommitFile } from '../code-host/code-host';
 import type { GitAuthor } from '../domain/task';
 import type { RepoSettings } from '../config/repo-settings';
 import { readTemplate } from '../templates';

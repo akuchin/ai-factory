@@ -1,11 +1,11 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { FastifyRequest } from 'fastify';
 import type { OAuth2Server } from 'oauth2-mock-server';
 import { afterEach, beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
-import type { Client } from '@temporalio/client';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
 import { NONE_USER } from '../src/access/access';
@@ -42,7 +42,7 @@ const build = (over: Partial<Config>, holder = new ConfigHolder(config(over))) =
   buildHttpApp({
     holder,
     store: asStore(fakeStore({ tasks: { taskRepos: async () => [], listLiveTasks: async () => [] } })),
-    temporal: {} as unknown as Client,
+    signals: fakeWorkflowSignals().signals,
     workflows: fakeWorkflowStarter(),
     recheckRepositories: async () => undefined,
     settings: {} as SettingsService,
@@ -370,13 +370,13 @@ describe('auth', () => {
 
   describe('the user in the approval and in the comments', () => {
     const comments: StoredComment[] = [];
-    const signals: unknown[] = [];
+    const workflowSignals = fakeWorkflowSignals();
     let nextId = 1;
 
     async function auditApp() {
       comments.length = 0;
       nextId = 1;
-      signals.length = 0;
+      workflowSignals.sent.length = 0;
       const store = fakeStore({
         tasks: {
           getTask: async () => taskRow({ id: 1, state: 'spec_review', workflowId: 'wf', repo: 'a/one' }),
@@ -414,9 +414,6 @@ describe('auth', () => {
         runs: { listRuns: async () => [], checkpointVersion: async () => 0 },
         stories: { stateLog: async () => new Map() },
       });
-      const temporal = {
-        workflow: { getHandle: () => ({ signal: async (_n: unknown, arg: unknown) => void signals.push(arg) }) },
-      };
       const app = await buildHttpApp({
         holder: new ConfigHolder(
           config({
@@ -426,7 +423,7 @@ describe('auth', () => {
           }),
         ),
         store: asStore(store),
-        temporal: temporal as unknown as Client,
+        signals: workflowSignals.signals,
         workflows: fakeWorkflowStarter(),
         recheckRepositories: async () => undefined,
         settings: {} as SettingsService,
@@ -480,7 +477,9 @@ describe('auth', () => {
       expect((await send(app, bob, 'DELETE', '/api/tasks/1/comments/9')).statusCode).toBe(409);
 
       await send(app, lead, 'POST', '/api/tasks/1/spec/approve', { version: 1 });
-      expect(signals).toEqual([{ version: 1, user: { providerId: 'kc', sub: 'u3', name: 'Lena' } }]);
+      expect(workflowSignals.sent.map((s) => s.arg)).toEqual([
+        { version: 1, user: { providerId: 'kc', sub: 'u3', name: 'Lena' } },
+      ]);
     });
 
     it('lets only an approver remove a comment with no identity (R11)', async () => {

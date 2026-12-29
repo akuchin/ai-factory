@@ -2,7 +2,7 @@ import { type Pipeline, type PipelineCheck, resolvePipeline } from '@ai-factory/
 import type { Config, RepoConfig } from './config';
 import type { RepoRef, RepoSettings } from './config/repo-settings';
 import type { Task } from './domain/task';
-import type { OtherPr } from './github/pr-source';
+import type { OtherPr } from './code-host/pull-request-source';
 
 export const taskUrl = (config: Config, taskId: number) => `${config.publicUrl.replace(/\/$/, '')}/tasks/${taskId}`;
 
@@ -14,9 +14,6 @@ export function leadSettings(main: RepoConfig, prRepo: string | null): RepoSetti
   const w = main.with.find((x) => x.repo === prRepo);
   return { repo: prRepo, auth: w?.auth ?? main.auth, label: main.label, authors: main.authors, branch: w?.branch };
 }
-
-export const leadIsMain = (task: Pick<Task, 'repo' | 'prRepo'>): boolean =>
-  task.prRepo === null || task.prRepo === task.repo;
 
 export function commitsSpec(task: Pick<Task, 'kind'>, pipeline: Pipeline | null): boolean {
   if (!pipeline) return true;

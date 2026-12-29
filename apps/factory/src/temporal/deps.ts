@@ -12,8 +12,8 @@ import type { Task } from '../domain/task';
 import type { Redactor } from '../events/log';
 import type { RunLogStore } from '../events/run-log-store';
 import type { GitMirror, MirrorRepo } from '../git/git-mirror';
-import type { CodeHost } from '../github/code-host';
-import type { PullRequestSource } from '../github/pr-source';
+import type { CodeHost } from '../code-host/code-host';
+import type { PullRequestSource } from '../code-host/pull-request-source';
 import type { RunnerPool } from '../runner/pool';
 import type { RepoTranslators } from '../translation/select';
 

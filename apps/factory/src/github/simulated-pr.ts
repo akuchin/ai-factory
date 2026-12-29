@@ -1,10 +1,10 @@
 import type { NewPrRound } from '../domain/pr';
 import type { FollowedPr, Task } from '../domain/task';
 import type { Store } from '../db/store';
-import type { PrReview } from './code-host';
+import type { PrReview } from '../code-host/code-host';
 import type { RepoSettings } from '../config/repo-settings';
-import { TRUSTED_ASSOCIATIONS } from './github';
-import type { CiSettings, OtherPr, PrChecks, PullRequestSource } from './pr-source';
+import { TRUSTED_ASSOCIATIONS } from '../code-host/trusted-author';
+import type { CiSettings, OtherPr, PrChecks, PullRequestSource } from '../code-host/pull-request-source';
 import { buildCiFailureContext, type CiCheckRun, summarizeChecks } from '../domain/ci-failures';
 import { parseSimScript, simOutcome } from '../agent/sim-script';
 

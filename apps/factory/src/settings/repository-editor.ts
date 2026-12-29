@@ -9,7 +9,7 @@ import type {
 import { agentNamesOf, type Config, parseConfigText, type RepoConfig } from '../config';
 import type { ConfigHolder } from '../config-holder';
 import type { Store } from '../db/store';
-import type { CodeHost } from '../github/code-host';
+import type { CodeHost } from '../code-host/code-host';
 import { checkRepository } from '../repo-diagnosis';
 import { runnerMatches } from '../runner/labels';
 import type { Tracker } from '../tracker/tracker';

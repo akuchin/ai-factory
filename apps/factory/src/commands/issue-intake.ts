@@ -1,16 +1,14 @@
-import { WorkflowNotFoundError } from '@temporalio/common';
 import { branchLabelPrefix, type Config, type RepoConfig } from '../config';
 import type { Store } from '../db/store';
 import { branchPatternMatches } from '../domain/branches';
 import { type CommitMessage, taskPrefix } from '../domain/commit-message';
 import { workflowIdFor } from '../domain/task';
-import type { CodeHost } from '../github/code-host';
-import { TRUSTED_ASSOCIATIONS } from '../github/github';
+import type { CodeHost } from '../code-host/code-host';
+import { TRUSTED_ASSOCIATIONS } from '../code-host/trusted-author';
 import { taskUrl } from '../task-repo';
-import { cancelSignal } from '../temporal/signals';
 import type { Tracker } from '../tracker/tracker';
 import { errorMessage, log } from '../util';
-import type { SignalClient } from './task-commands';
+import type { WorkflowSignals } from './workflow-signals';
 import type { WorkflowStarter } from './workflow-starter';
 
 export const ISSUE_REFUSAL = 'AI Factory: the factory does not take this issue.';
@@ -77,7 +75,7 @@ export interface IssueIntakeDeps {
   tracker: Tracker;
   codeHost: Pick<CodeHost, 'defaultBranchReader' | 'branchExists'>;
   workflows: Pick<WorkflowStarter, 'startTask'>;
-  temporal: SignalClient;
+  signals: Pick<WorkflowSignals, 'cancel'>;
 }
 
 export class IssueIntake {
@@ -153,20 +151,15 @@ export class IssueIntake {
       try {
         if (!(await this.deps.tracker.movedOutByPerson(repo, task.key, task.since))) continue;
         this.cancelSignaled.add(task.id);
-        await this.deps.temporal.workflow.getHandle(task.workflowId).signal(cancelSignal);
+        const { sent } = await this.deps.signals.cancel(task.workflowId);
         log(
           'poller',
-          `${repo.repo}#${task.key}: a person moved the issue out of the start status. Task ${task.id} is cancelled.`,
+          sent
+            ? `${repo.repo}#${task.key}: a person moved the issue out of the start status. Task ${task.id} is cancelled.`
+            : `Task ${task.id} has no running workflow. The move of ${repo.repo}#${task.key} cancels nothing.`,
         );
       } catch (err) {
-        if (err instanceof WorkflowNotFoundError) {
-          log(
-            'poller',
-            `Task ${task.id} has no running workflow. The move of ${repo.repo}#${task.key} cancels nothing.`,
-          );
-        } else {
-          log('poller', `${repo.repo}#${task.key}: cannot check the move of the issue: ${errorMessage(err)}`);
-        }
+        log('poller', `${repo.repo}#${task.key}: cannot check the move of the issue: ${errorMessage(err)}`);
       }
     }
   }

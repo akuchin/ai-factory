@@ -219,6 +219,7 @@ describe('onboarding run', () => {
     const { report } = await t.run(1);
     expect(report).toMatchObject({ state: 'unresolved', pr: { draft: true } });
     expect(t.inputs).toHaveLength(1);
+    expect(t.inputs[0]!.issue.url).toMatch(/^https:\/\/code\.test\//);
     expect(t.host.prs[0]).toMatchObject({ draft: true });
     expect(t.host.prs[0]!.body).toMatch(/^\*\*The smoke run did not pass\.\*\*/);
   });

@@ -1,9 +1,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OAuth2Server } from 'oauth2-mock-server';
 import type { EnvironmentCheckReport } from '@ai-factory/shared';
-import type { Client } from '@temporalio/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Config } from '../src/config';
 import { ConfigHolder } from '../src/config-holder';
@@ -164,7 +164,7 @@ describe('diagnostics routes', () => {
         sessionKey: 'ab'.repeat(32),
       } as unknown as Config),
       store: asStore(store as never),
-      temporal: {} as unknown as Client,
+      signals: fakeWorkflowSignals().signals,
       workflows: fakeWorkflowStarter(),
       recheckRepositories: async () => undefined,
       settings: {} as SettingsService,
@@ -299,7 +299,7 @@ describe('diagnostics rate limit', () => {
         sessionKey: 'ab'.repeat(32),
       } as unknown as Config),
       store: asStore(store as never),
-      temporal: {} as unknown as Client,
+      signals: fakeWorkflowSignals().signals,
       workflows: fakeWorkflowStarter(),
       recheckRepositories: async () => undefined,
       settings: {} as SettingsService,

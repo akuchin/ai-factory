@@ -3,7 +3,7 @@ import type { RepositoryBootstrap } from '../bootstrap/bootstrap';
 import type { Config, RepoConfig } from '../config';
 import type { Store } from '../db/store';
 import { startedOnboarding } from '../domain/onboarding';
-import type { CodeHost } from '../github/code-host';
+import type { CodeHost } from '../code-host/code-host';
 import { PIPELINE_PATH } from '../pipeline/load';
 import { errorMessage } from '../util';
 import { CHECK_RUNS, environmentCheckRuns, ONBOARDING, onboardingRuns } from './repository-runs';

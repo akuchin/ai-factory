@@ -126,7 +126,7 @@ export async function runOnboardingAgent(
         number: 0,
         title: 'Onboarding',
         body: '',
-        url: `https://github.com/${input.repo}`,
+        url: deps.codeHost.repositoryUrl(input.repo),
         comments: [],
         readAt: report.startedAt,
       },

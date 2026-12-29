@@ -19,13 +19,22 @@ import { failedShotsNote, screenshotUploader } from './screenshots';
 import { branchOf, epicBranchFor } from '../domain/branches';
 import { prTitle, type Task } from '../domain/task';
 import { SIMULATED_SHA } from '../domain/simulation';
-import { ciFixStory, fixStory, fixStoryKey, isFollowUpStory, mergeDefaultText, syncStory } from '../domain/story';
+import {
+  ciFixStory,
+  fixStory,
+  fixStoryKey,
+  mergeDefaultText,
+  syncStory,
+  storiesToRemove,
+  storyPrAction,
+} from '../domain/story';
 import type { GitMirror } from '../git/git-mirror';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../config/repo-settings';
 import { errorMessage, log } from '../util';
 import { baseOf, type Deps, forTask, repoOf, requireTask, taskSettings, taskSpecPath } from './deps';
-import { commitsSpec, leadIsMain, leadSettings, targetBranchOf, taskUrl } from '../task-repo';
+import { leadIsMain } from '../domain/task';
+import { commitsSpec, leadSettings, targetBranchOf, taskUrl } from '../task-repo';
 import { answerReviews, hasPr, prEnded } from './pull-request';
 import { publishStatus } from '../tracker/publish-status';
 import { summarySection } from './story';
@@ -127,9 +136,9 @@ export async function startEpic(
     baseBranch: branch,
     workflowId: (key) => storyWorkflowId(task.workflowId, key),
   });
-  for (const old of await store.stories.listStories(task.id)) {
-    if (isFollowUpStory(old.storyKey)) continue;
-    if (!plan.stories.some((s) => s.key === old.storyKey)) await store.stories.removeStory(old.id);
+  const planKeys = plan.stories.map((s) => s.key);
+  for (const old of storiesToRemove(await store.stories.listStories(task.id), planKeys)) {
+    await store.stories.removeStory(old.id);
   }
   log('epic', `task ${task.id}: plan v${input.version} with ${plan.stories.length} stories on ${branch}.`);
   return { plan, stories };
@@ -254,27 +263,26 @@ export async function mergeStory(allDeps: Deps, input: { taskId: number }): Prom
   if (!codeHost.write || !prs.length) {
     return markMerged(deps, task, 'Simulated merge into the epic branch.');
   }
-  const ends = new Map<string, Awaited<ReturnType<typeof codeHost.pullRequestEnd>>>();
+  const unmerged: typeof prs = [];
   for (const pr of prs) {
-    const end = await codeHost.pullRequestEnd(pr.settings, pr.number);
-    if (!end.mergedAt && !end.open)
+    const action = storyPrAction(await codeHost.pullRequestEnd(pr.settings, pr.number));
+    if (action === 'stop')
       return {
         merged: false,
         conflict: `${pr.settings.repo}#${pr.number} is closed.`,
       };
-    ends.set(pr.settings.repo, end);
+    if (action === 'merge') unmerged.push(pr);
   }
   if (
     await epicMoved(
       deps,
       task,
-      prs.filter((pr) => !ends.get(pr.settings.repo)?.mergedAt).map((pr) => ({ settings: pr.settings })),
+      unmerged.map((pr) => ({ settings: pr.settings })),
     )
   ) {
     return { merged: false, moved: true };
   }
-  for (const pr of prs) {
-    if (ends.get(pr.settings.repo)?.mergedAt) continue;
+  for (const pr of unmerged) {
     const r = await codeHost.mergePullRequest(pr.settings, pr.number, {
       method: (await keepsTargetBranch(deps, task, pr.settings)) ? 'merge' : 'squash',
       title: withPrefix(`${task.title} (#${pr.number})`, task.commitMessage),
@@ -380,7 +388,7 @@ export async function openEpicPr(
     key: s.storyKey,
     title: s.title,
     prUrl: s.prUrl,
-    commitUrl: s.mergedSha ? `https://github.com/${task.repo}/commit/${s.mergedSha}` : null,
+    commitUrl: s.mergedSha ? deps.codeHost.commitUrl(task.repo, s.mergedSha) : null,
     taskUrl: taskUrl(config, s.id),
     skipped: s.storySkipped,
   }));

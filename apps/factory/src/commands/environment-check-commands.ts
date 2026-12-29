@@ -4,7 +4,7 @@ import type { RepoConfig } from '../config';
 import type { Store } from '../db/store';
 import { BOOTSTRAP_BRANCH } from '../domain/branches';
 import { startedReport } from '../domain/environment-check';
-import type { CodeHost } from '../github/code-host';
+import type { CodeHost } from '../code-host/code-host';
 import { errorMessage } from '../util';
 import { CHECK_RUNS, ONBOARDING, onboardingRuns } from './repository-runs';
 import { type CommandResult, conflict } from './task-commands';

@@ -13,7 +13,8 @@ import {
   type ResolvedPipeline,
   type SpecApprovalKind,
 } from '@ai-factory/shared';
-import { type EpicActionMessage, cancelSignal, epicActionSignal } from '../signals';
+import { cancelSignal, epicActionSignal } from '../signals';
+import type { EpicActionMessage } from '../../domain/signal-messages';
 import { errorText } from '../error-text';
 import type { SpecRun } from '../step-roles';
 import { followPr, nextPrRound, startCiRound } from './follow-pr';

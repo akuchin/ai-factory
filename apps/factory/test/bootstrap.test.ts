@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RepositoryBootstrap } from '../src/bootstrap/bootstrap';
 import { BOOTSTRAP_TEMPLATES_DIR } from '../src/bootstrap/templates';
-import type { CodeHost } from '../src/github/code-host';
+import type { CodeHost } from '../src/code-host/code-host';
 import type { RepoSettings } from '../src/config/repo-settings';
 import { MemoryCodeHost } from './helpers/memory-code-host';
 

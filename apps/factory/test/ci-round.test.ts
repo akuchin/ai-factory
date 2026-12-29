@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config';
-import type { CiSettings } from '../src/github/pr-source';
+import type { CiSettings } from '../src/code-host/pull-request-source';
 import { simulatedPrRound, SimulatedPullRequestSource } from '../src/github/simulated-pr';
 import { parseSimScript } from '../src/agent/sim-script';
 import { mergePipeline } from '../src/pipeline/load';

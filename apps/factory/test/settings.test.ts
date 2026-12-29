@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import {
   chmodSync,
   existsSync,
@@ -11,7 +12,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Client } from '@temporalio/client';
 import type { SettingsCheckDto, SettingsReloadDto } from '@ai-factory/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseConfigText } from '../src/config';
@@ -345,7 +345,7 @@ describe('settings routes', () => {
     const http = await buildHttpApp({
       holder: s.holder,
       store: asStore(fakeStore({})),
-      temporal: {} as unknown as Client,
+      signals: fakeWorkflowSignals().signals,
       workflows: fakeWorkflowStarter(),
       recheckRepositories: async () => undefined,
       settings: s.service,
