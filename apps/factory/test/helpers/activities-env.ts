@@ -1,5 +1,5 @@
 import { simulatedRunner } from './runners';
-import { fileRunLogStore } from '../../src/events/run-log-store';
+import { FileObjectStore } from '../../src/storage/file-store';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,7 +30,7 @@ import { loadConfig } from '../../src/config';
 import { Redactor, runLogPath } from '../../src/events/log';
 import { GitHubPullRequestSource, selectPullRequestSource } from '../../src/github/pr-source';
 import { SimulatedPullRequestSource } from '../../src/github/simulated-pr';
-import { LocalGitMirror } from '../../src/git/mirror';
+import { type DurableBranches, LocalGitMirror } from '../../src/git/mirror';
 import { RunnerPool } from '../../src/runner/pool';
 import type { SimulatedRunner } from '../../src/runner/simulated';
 import type { Runner } from '../../src/runner/types';
@@ -117,13 +117,18 @@ export class GitEditAgent implements Agent {
         execFileSync('git', args, { cwd: join(dir, 'repo'), stdio: ['ignore', 'pipe', 'pipe'] });
       writeFileSync(join(dir, 'in.bundle'), r.bundle);
       execFileSync('git', ['init', '-q', join(dir, 'repo')]);
+      const tipped = git('bundle', 'list-heads', join(dir, 'in.bundle'))
+        .toString()
+        .includes(` refs/heads/${r.branch}\n`);
       git(
         'fetch',
         '-q',
         join(dir, 'in.bundle'),
         `+refs/remotes/origin/${r.defaultBranch}:refs/remotes/origin/${r.defaultBranch}`,
+        ...(tipped ? [`+refs/heads/${r.branch}:refs/remotes/origin/factory-tip`] : []),
       );
-      git('checkout', '-q', '-B', r.branch, `refs/remotes/origin/${r.defaultBranch}`);
+      const start = tipped ? 'refs/remotes/origin/factory-tip' : `refs/remotes/origin/${r.defaultBranch}`;
+      git('checkout', '-q', '-B', r.branch, start);
       for (const [path, content] of Object.entries(this.files)) {
         mkdirSync(dirname(join(dir, 'repo', path)), { recursive: true });
         writeFileSync(join(dir, 'repo', path), content);
@@ -140,7 +145,7 @@ export class GitEditAgent implements Agent {
         '-m',
         'Test change',
       );
-      git('bundle', 'create', '-q', join(dir, 'out.bundle'), `refs/heads/${r.branch}`);
+      git('bundle', 'create', '-q', join(dir, 'out.bundle'), `refs/heads/${r.branch}`, `^${start}`);
       return {
         outcome: 'succeeded',
         summary: `Changed ${Object.keys(this.files).join(', ')}.`,
@@ -409,6 +414,7 @@ function memoryStore(
 }
 
 export interface ActivityEnvOptions {
+  durable?: (mem: ReturnType<typeof memoryStore>) => DurableBranches;
   issueBody?: string;
   attachmentLinks?: Tracker['attachmentLinks'];
   agents?: Record<string, Agent>;
@@ -562,7 +568,13 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const github = asGitHub({ ...baseGitHub, ...opts.github });
   const mem = memoryStore(issue, { pipeline: opts.pipeline ?? null, approvedSpec: null });
   const agents: Record<string, Agent> = { simulated: new SimulatedAgent(0), ...opts.agents };
-  const mirror = new LocalGitMirror(config.dataDir, processEnv, (repo) => origins.get(repo) ?? origin);
+  const mirror = new LocalGitMirror(
+    config.dataDir,
+    processEnv,
+    (repo) => origins.get(repo) ?? origin,
+    undefined,
+    opts.durable?.(mem),
+  );
   const pool = new RunnerPool([runner], mem.store, { labels: new Map([[runner.name, opts.runnerLabels ?? []]]) });
   const bare = createActivities({
     config,
@@ -579,7 +591,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     pool,
     agents,
     redactor: new Redactor([]),
-    runLogs: fileRunLogStore,
+    objects: new FileObjectStore(config.dataDir),
     translators: null,
   });
   const env = new MockActivityEnvironment();
@@ -595,7 +607,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
   const activities = Object.fromEntries(
     Object.entries(bare).map(([name, activity]) => [
       name,
-      heartbeating.has(name)
+      heartbeating.has(name) || ['mergeStory', 'createFixStory', 'createSyncStory'].includes(name)
         ? (input: unknown) => env.run(activity as (input: unknown) => Promise<unknown>, input)
         : activity,
     ]),
@@ -635,6 +647,7 @@ export async function activityEnv(opts: ActivityEnvOptions = {}) {
     stepInput,
     events,
     issue,
+    loseDisk: () => rmSync(config.dataDir, { recursive: true, force: true }),
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
 }

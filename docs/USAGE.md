@@ -68,7 +68,7 @@ If a browser is available in the run (for example, with the image `ai-factory-we
 
 - **PR**: the section "Evidence" shows the images. The final PR of an epic has one part for each merged story with evidence. If the text is too long for GitHub, a story part has only its screenshots and a link to the task page.
 - **Task page**: the evidence of a run shows the images. After `screenshots.keepDays`, the page shows a mark in their place. The images in the PR stay.
-- A mark `[Screenshot not available: <name>: <reason>]` tells that an image is not available. After `upload failed` or `time limit`, the next write of the PR text tries again.
+- A mark `[Screenshot not available: <name>: <reason>]` tells that an image is not available. After `upload failed` or `time limit`, the next write of the PR text tries again. `upload failed` can come from GitHub or from the [object store](CONFIGURATION.md#object-store).
 
 An image on GitHub cannot be removed by the factory. Use only test data on the screens.
 
@@ -142,9 +142,11 @@ With `prChecks` not `off`, a task shows "PR checks" after each push and waits fo
 
 ## The task branch
 
-The agent container gets no GitHub token of a repository. Only a Copilot CLI agent gets its Copilot token, which has only the permission "Copilot Requests" (see [SECURITY.md](../SECURITY.md)). The factory keeps a Git mirror of each repository in its data volume. It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the task branch `<branchPrefix>/<issue>` (`factory/<issue>` by default) itself.
+The agent container gets no GitHub token of a repository. Only a Copilot CLI agent gets its Copilot token, which has only the permission "Copilot Requests" (see [SECURITY.md](../SECURITY.md)). The factory keeps a Git mirror of each repository in its data volume. The mirror is a cache: the factory keeps a copy of each task branch in the [object store](CONFIGURATION.md#object-store). It gives the container a `git bundle` and takes the new commits back as a bundle. Then the factory pushes the task branch `<branchPrefix>/<issue>` (`factory/<issue>` by default) itself.
 
 Do not push to the task branch. The factory owns it. If you push to it, the factory does not push, and the task goes to `failed`. **Retry** overwrites the branch and removes your commits. **Cancel** keeps them. The merge commits of **Update branch** on GitHub are an exception: the factory keeps them. To ask for a change, write a comment in the dashboard or a comment on the PR.
+
+When the factory cannot restore a task branch (for example, its bundle is not in the object store), the task fails. The error names the repository, the branch, and the commit. The factory does not start again from the base branch. Put the bundle back in the store and click **Retry**, or cancel the task and make a new issue.
 
 ## The target branch
 

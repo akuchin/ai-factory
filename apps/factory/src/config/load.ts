@@ -139,6 +139,18 @@ function renamedKeyErrors(user: Record<string, unknown>): ConfigError[] {
   return [{ key: 'issueImages', message }];
 }
 
+function storageErrors(user: Record<string, unknown>): ConfigError[] {
+  if (asMap(user.runLogs)?.store !== 'azure-blob' || !('storage' in user)) return [];
+  const message =
+    'Do not set `storage` together with `runLogs.store: azure-blob`: delete `runLogs`, and use `storage`.';
+  return [{ key: 'storage', message }];
+}
+
+function withOldRunLogs(data: FileConfig): FileConfig {
+  const { store, azureBlob } = data.runLogs;
+  return store === 'azure-blob' && azureBlob ? { ...data, storage: { type: 'azure-blob', azureBlob } } : data;
+}
+
 function parseLayers(text: string): { data: FileConfig } | { errors: ConfigError[] } {
   let user: unknown;
   try {
@@ -148,7 +160,7 @@ function parseLayers(text: string): { data: FileConfig } | { errors: ConfigError
   }
   const map = asMap(user);
   if (!map) return { errors: [{ key: '', message: 'the file must be a map of settings.' }] };
-  const renamed = renamedKeyErrors(map);
+  const renamed = [...renamedKeyErrors(map), ...storageErrors(map)];
   if (renamed.length > 0) return { errors: renamed };
   const layered = withItemDefaults(mergeLayers(readYaml(DEFAULTS_PATH), user));
   if ('errors' in layered) return { errors: layered.errors };
@@ -158,7 +170,7 @@ function parseLayers(text: string): { data: FileConfig } | { errors: ConfigError
   if (!parsed.success) {
     return { errors: parsed.error.issues.map((i) => ({ key: issueKey(i.path), message: i.message })) };
   }
-  return { data: parsed.data };
+  return { data: withOldRunLogs(parsed.data) };
 }
 
 export function resolvedRepositoryItems(text: string): unknown[] {

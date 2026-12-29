@@ -61,6 +61,40 @@ describe('loadConfig', () => {
     });
   });
 
+  const oldStore = 'runLogs: { store: azure-blob, azureBlob: { account: a, container: c } }\n';
+
+  it('reads the old runLogs as the object store, and hides the Azure secrets', () => {
+    const config = load(`${base}${oldStore}${oneRepo}`);
+    expect(config.storage).toEqual({ type: 'azure-blob', azureBlob: { account: 'a', container: 'c' } });
+    expect(config.secretEnvNames).toEqual(expect.arrayContaining(['AZURE_CLIENT_SECRET', 'FACTORY_AZURE_STORAGE_KEY']));
+  });
+
+  it.each(['storage: { type: file }', 'storage: {}'])('rejects the old runLogs together with "%s"', (storage) => {
+    expect(() => load(`${base}${oldStore}${storage}\n${oneRepo}`)).toThrow(/storage.*runLogs/);
+  });
+
+  it('accepts runLogs.store file together with storage, and hides the AWS secrets for s3', () => {
+    const text = 'runLogs: { store: file }\nstorage: { type: s3, s3: { bucket: b, region: r, prefix: p/ } }\n';
+    const config = load(`${base}${text}${oneRepo}`);
+    expect(config.storage.type).toBe('s3');
+    expect(config.secretEnvNames).toContain('AWS_SECRET_ACCESS_KEY');
+  });
+
+  it.each([
+    ['{ type: s3 }', 'storage.s3'],
+    ['{ type: azure-blob }', 'storage.azureBlob'],
+    ['{ type: s3, s3: { bucket: b, region: r, prefix: /p/ } }', 'storage.s3.prefix'],
+    ['{ type: s3, s3: { bucket: b, region: r, prefix: p } }', 'storage.s3.prefix'],
+    ['{ type: s3, s3: { bucket: b, region: r, endpoint: "http://u:pw@h" } }', 'storage.s3.endpoint'],
+    ['{ type: s3, s3: { bucket: b, region: r, endpoint: "ftp://h" } }', 'storage.s3.endpoint'],
+    [
+      '{ type: azure-blob, azureBlob: { account: a, container: c, endpoint: "https://h?sig=1" } }',
+      'storage.azureBlob.endpoint',
+    ],
+  ])('rejects the storage %s', (storage, key) => {
+    expect(errorKeys(`${base}storage: ${storage}\n${oneRepo}`)).toEqual([key]);
+  });
+
   it('accepts the name of a configured agent only', () => {
     const runner = 'runners:\n  - { name: d, type: docker }\n';
     expect(load(`${base.replace('agent: simulated', 'agent: claude-code')}${runner}${oneRepo}`).agent).toBe(

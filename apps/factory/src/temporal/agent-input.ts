@@ -15,7 +15,7 @@ import { compilePattern } from '../domain/commit-message';
 import { branchOf } from '../domain/branches';
 import { type PrReviewInput, type PrTestCase, prTestCases } from '../domain/pr';
 import { commitPrefix, type Task } from '../domain/task';
-import { originRef, tipIfMirrored } from '../git/mirror';
+import { originRef } from '../git/mirror';
 import type { MirrorRepo } from '../git/git-mirror';
 import { type StepMcp, describeMcp, NO_MCP, resolveStepMcp } from '../mcp';
 import { describeSecrets, NO_SECRETS, resolveStepSecrets, secretValues } from '../secrets';
@@ -111,7 +111,7 @@ export async function prepareRepository(
   const bundleFor = async (m: MirrorRepo) => {
     const base = bases?.[m.repo] ?? (await baseOf(mirror, m, task));
     const { baseBranch: defaultBranch, baseSha } = base;
-    const tip = await mirror.tip(m.repo, branch);
+    const tip = await mirror.tip(m, branch);
     const mainBranch = defaultBranch !== base.defaultBranch ? base.defaultBranch : null;
     const refs = [
       originRef(defaultBranch),
@@ -119,9 +119,9 @@ export async function prepareRepository(
       ...(tip ? [`refs/heads/${branch}`] : []),
     ];
     if (!shallow) {
-      return { defaultBranch, baseSha, tip, bundle: await mirror.bundle(m.repo, refs), mainBranch };
+      return { defaultBranch, baseSha, tip, bundle: await mirror.bundle(m, refs), mainBranch };
     }
-    const r = await mirror.shallowRepository(m.repo, refs, specBaseSha ? [specBaseSha] : []);
+    const r = await mirror.shallowRepository(m, refs, specBaseSha ? [specBaseSha] : []);
     if (r.kind === 'full') {
       emit('factory', { type: 'log', level: 'info', text: `${m.repo}: Full history: ${r.reason}.` });
       return { defaultBranch, baseSha, tip, bundle: r.bundle, mainBranch };
@@ -133,7 +133,7 @@ export async function prepareRepository(
   const withCheckouts: WithCheckoutInput[] = [];
   const missingWith: NonNullable<RepositoryInput['missingWith']> = [];
   for (const w of repo.with) {
-    if (selected && !w.always && !selected.includes(w.path) && !(await tipIfMirrored(mirror, w.repo, branch))) {
+    if (selected && !w.always && !selected.includes(w.path) && !(await mirror.tip(w, branch))) {
       emit('factory', {
         type: 'log',
         level: 'info',

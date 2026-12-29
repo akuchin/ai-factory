@@ -11,7 +11,8 @@ import {
   resolvePipeline,
 } from '@ai-factory/shared';
 import { NONE_USER } from '../../access/access';
-import { contentTypeOf, readScreenshot } from '../../files/screenshot-files';
+import { contentTypeOf, SCREENSHOT_FILE } from '../../files/screenshot-files';
+import { screenshotKey } from '../../storage/keys';
 import { toTaskDto } from '../dto';
 import { withShownEvidence } from '../shown-evidence';
 import { epicDetail, storyDetail } from '../epic';
@@ -19,13 +20,13 @@ import { badBody, ResolveProblemBody } from '../bodies';
 import { FinishedTasksQuery, ScreenshotParams } from '../queries';
 import { repoLanguages } from '../../config';
 import { taskAttention } from '../../domain/attention';
-import { iso } from '../../util';
+import { errorMessage, iso, log } from '../../util';
 import { requestUser } from '../auth';
 import { type RouteContext, sendResult } from './context';
 
 export function register(
   app: FastifyInstance,
-  ctx: Pick<RouteContext, 'store' | 'commands' | 'holder' | 'oidc' | 'withTask' | 'sameUser' | 'visible'>,
+  ctx: Pick<RouteContext, 'store' | 'commands' | 'holder' | 'oidc' | 'withTask' | 'sameUser' | 'visible' | 'objects'>,
 ): void {
   registerReads(app, ctx);
   registerActions(app, ctx);
@@ -33,7 +34,7 @@ export function register(
 
 function registerReads(
   app: FastifyInstance,
-  ctx: Pick<RouteContext, 'store' | 'holder' | 'oidc' | 'withTask' | 'sameUser' | 'visible'>,
+  ctx: Pick<RouteContext, 'store' | 'holder' | 'oidc' | 'withTask' | 'sameUser' | 'visible' | 'objects'>,
 ): void {
   const { store, holder, oidc, withTask, sameUser, visible } = ctx;
 
@@ -65,7 +66,13 @@ function registerReads(
       const params = ScreenshotParams.safeParse(req.params);
       if (!params.success) return badBody(reply, params.error);
       const { file } = params.data;
-      const bytes = await readScreenshot(holder.current().dataDir, task.id, file);
+      let bytes: Uint8Array | null;
+      try {
+        bytes = SCREENSHOT_FILE.test(file) ? await ctx.objects.get(screenshotKey(task.id, file)) : null;
+      } catch (err) {
+        log('http', `task ${task.id}: cannot read a screenshot: ${errorMessage(err)}`);
+        return reply.code(500).send({ error: 'Cannot read the screenshot.' });
+      }
       if (!bytes) return reply.code(404).send({ error: 'Screenshot not found.' });
       return reply
         .header('content-type', contentTypeOf(file))
@@ -91,7 +98,7 @@ function registerReads(
         prRounds,
         epic,
         story,
-        log,
+        stateLog,
       ] = await Promise.all([
         store.prs.listTaskRepos(task.id),
         store.runs.listRuns(task.id),
@@ -121,7 +128,7 @@ function registerReads(
       const base = {
         ...toTaskDto(task),
         withRepos,
-        runs: await withShownEvidence(holder.current().dataDir, task.id, runs),
+        runs: await withShownEvidence(ctx.objects, task.id, runs),
         checkpointVersion,
         spec,
         specVersions,
@@ -136,7 +143,7 @@ function registerReads(
         prRounds,
         epic,
         story,
-        history: log.get(task.id) ?? [],
+        history: stateLog.get(task.id) ?? [],
       };
       const detail: TaskDetailDto = { ...base, attention: taskAttention(base) };
       return detail;

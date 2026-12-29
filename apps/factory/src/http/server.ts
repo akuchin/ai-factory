@@ -21,7 +21,8 @@ import type { SettingsService } from '../settings/service';
 import { requestUser, setupAuth } from './auth';
 import { register as registerSettingsRepositories } from './routes/settings-repositories';
 import { Redactor } from '../events/log';
-import { fileRunLogStore, type RunLogStore } from '../events/run-log-store';
+import { FileObjectStore } from '../storage/file-store';
+import type { ObjectStore } from '../storage/object-store';
 import type { Runner } from '../runner/types';
 import { register as registerSettings } from './routes/settings';
 import { register as registerToolLocks } from './routes/tool-locks';
@@ -61,7 +62,7 @@ interface ServerDeps {
   codeHost?: CodeHost;
   env?: NodeJS.ProcessEnv;
   runner?: Pick<Runner, 'lockTools'>;
-  runLogs?: RunLogStore;
+  objects?: ObjectStore;
   redactor?: Redactor;
 }
 
@@ -127,7 +128,7 @@ export async function buildHttpApp(deps: ServerDeps & { changes: ChangeSource })
       specTranslation: createSpecTranslationQueries({ store, holder, translators }),
     },
     holder,
-    runLogs: deps.runLogs ?? fileRunLogStore,
+    objects: deps.objects ?? new FileObjectStore(deps.holder.current().dataDir),
     oidc,
     changes: deps.changes,
     recheckRepositories: deps.recheckRepositories,

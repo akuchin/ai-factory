@@ -1,4 +1,5 @@
 import { type Finding, issueLabel, TASK_STATE_INFO } from '@ai-factory/shared';
+import { BranchRestoreError } from '../git/branch-records';
 import { originRef } from '../git/mirror';
 import type { RepoSettings } from '../config/repo-settings';
 import { prBody, prEvidence, prRoundComment, specAnswers } from '../github/pr';
@@ -53,13 +54,17 @@ async function preparePush(
     ? { baseBranch: synced.baseBranch, baseSha: synced.baseSha, defaultBranch: synced.baseBranch }
     : await baseOf(mirror, settings, task);
   const defaultBranch = base.baseBranch;
+  if (synced) {
+    const [gone] = await mirror.fetchCommits(settings, [synced.baseSha]);
+    if (gone) throw new BranchRestoreError(settings.repo, branch, gone, 'GitHub does not have this base commit');
+  }
   const pushed = overwrite ? null : await store.prs.pushedSha(taskId, key);
   const remote = overwrite ? null : await mirror.fetchBranch(settings, branch);
   const taken =
     pushed !== null && remote !== null && remote !== pushed
-      ? await takeRemote(deps, task, { settings, key, base }, branch)
+      ? await takeRemote(deps, task, { settings, key, base }, branch, synced?.baseSha)
       : null;
-  const commits = await mirror.log(settings.repo, originRef(defaultBranch), branch);
+  const commits = await mirror.log(settings, synced ? synced.baseSha : originRef(defaultBranch), branch);
   const target = { settings, key, defaultBranch, commits };
   const push = { repo: settings.repo, branch, overwrite, pushed, remote, taken: taken?.result ?? null };
   const decision = pushDecision(push);

@@ -1,5 +1,6 @@
 import type { Context } from '@temporalio/activity';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
+import { branchFailure } from './branch-failure';
 import {
   type Emit,
   type Finding,
@@ -247,7 +248,8 @@ export function makeFinish(
   };
 }
 
-function infraFailure(thrown: unknown): ApplicationFailure {
+function infraFailure(error: unknown): ApplicationFailure {
+  const thrown = branchFailure(error);
   if (thrown instanceof ApplicationFailure && thrown.nonRetryable) return thrown;
   return ApplicationFailure.create({
     message: errorMessage(thrown),

@@ -619,28 +619,96 @@ repositories:
 | `reports.defaultFrom` | The start of the period of the Reports page when the URL has none. The default is `-30 days`. See [Reports page](USAGE.md#reports-page) in USAGE.md. |
 | `settingsHistory` | The number of old versions of `factory.yaml` that a save keeps in `history/`. The default is 20. |
 | `simulation.stepSeconds` | The average time of one step of the simulated agent, in seconds. The default is 12. A change needs a restart. See [SIMULATION.md](SIMULATION.md). |
+| `storage` | The object store of the task branches, the logs of finished runs, and the screenshots: `type` `file` (the default), `azure-blob`, or `s3`. A change needs a restart. See [Object store](#object-store). |
+| `runLogs` | The old setting of the store of the run logs. See [Change from `runLogs`](#change-from-runlogs). |
 | `temporal` | The connection to Temporal: `namespace` (default `default`), `taskQueue` (default `factory`), and `uiUrl`, the address of the Temporal UI for the links of the dashboard (default `http://localhost:8233`). A change needs a restart. |
 | `pipelineLimits`, `repositories[].pipelineLimits` | The highest values of the pipeline of each repository, and of one repository. See [Limits of factory.yaml](PIPELINE.md#limits-of-factoryyaml). |
 
 Caution: do not write token values or App keys in `factory.yaml` or `compose.yaml`. These files contain only the names of the variables.
 
-### Run logs in Azure Blob Storage
+### Object store
 
-By default, the factory keeps the log of each run as a file on the data volume. When the volume is lost, the logs are lost. With `runLogs.store: azure-blob`, the factory uploads the log to an Azure Blob container when the run ends, and deletes the local file. The dashboard shows the logs of finished runs from Azure. A change of `runLogs` needs a restart.
+The factory keeps the task branches, the logs of finished runs, and the screenshots in the object store. By default, the object store is the data volume. When the volume is lost, this data is lost. With an Azure Blob container or an S3 bucket, it stays. A change of `storage` needs a restart.
+
+| `storage.type` | Place |
+|---|---|
+| `file` | The data volume (the default): `branches/`, `runs/`, and `screenshots/`. |
+| `azure-blob` | An Azure Blob container. |
+| `s3` | An S3 bucket, or a bucket of an S3-compatible server. |
+
+A run writes its log to the data volume until it ends. Then, with `azure-blob` or `s3`, the factory uploads the log and deletes the local file. When an upload fails 3 times, the local file stays, the log gets a warning, and the next start of the factory tries again.
+
+After each change of a task branch, the factory puts the new commits as one file (`branches/<owner>/<name>/<branch>/<commit>.bundle`) in the store and writes the commit in the database. The Git mirrors in the data volume are a cache: the factory makes them again from the store and GitHub.
+
+At each start, the factory writes, reads, lists, and deletes a small test object under `startup-check/`. When this fails, the factory does not start, and its log tells the reason.
+
+#### Azure Blob
 
 ```yaml
 # factory.yaml
-runLogs:
-  store: azure-blob        # file (default) or azure-blob
+storage:
+  type: azure-blob
   azureBlob:
-    account: examplelogs   # the storage account
-    container: run-logs
+    account: examplefactory   # the storage account
+    container: factory        # the factory does not make it
 ```
 
-- The factory logs in with `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_CLIENT_SECRET` (or the `AZURE_FEDERATION_*` variables), as for the [Azure VM runners](#runners-on-demand). It does not need `AZURE_SUBSCRIPTION_ID`. The factory does not start when a variable is missing.
-- Give the identity the role "Storage Blob Data Contributor" on the container.
-- When an upload fails 3 times, the local file stays, the log gets a warning, and the next start of the factory tries again. The first start with `azure-blob` also uploads the logs of the old runs.
-- The factory never deletes blobs. Use a lifecycle rule of the storage account, for example: move to the cool tier after 30 days and delete after 365 days.
+- The factory logs in with `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_CLIENT_SECRET` (or the `AZURE_FEDERATION_*` variables), as for the [Azure VM runners](#runners-on-demand). It does not need `AZURE_SUBSCRIPTION_ID`.
+- Give the identity the role "Storage Blob Data Contributor" on the container only.
+- For Azurite, set `endpoint` (for example `http://localhost:10000/examplefactory`) and the variable `FACTORY_AZURE_STORAGE_KEY` with the account key. The factory uses the key only when `endpoint` is set. Do not write the key in `factory.yaml`.
+
+#### S3
+
+```yaml
+# factory.yaml
+storage:
+  type: s3
+  s3:
+    bucket: example-factory   # the factory does not make it
+    region: eu-central-1
+    prefix: factory/          # optional, it ends with /
+```
+
+For an S3-compatible server, also set `endpoint` and, if the server needs it, `forcePathStyle`:
+
+```yaml
+storage:
+  type: s3
+  s3:
+    bucket: example-factory
+    region: us-east-1
+    endpoint: http://localhost:8333
+    forcePathStyle: true
+```
+
+- The factory uses the default login chain of the AWS SDK: the `AWS_*` variables, or the role of the host.
+- Give the identity `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on `<bucket>/<prefix>*`, and `s3:ListBucket` on the bucket with no condition on the prefix. Without `s3:ListBucket`, S3 gives "access denied" for a missing object, and the factory does not start.
+
+#### Change from `runLogs`
+
+`runLogs.store: azure-blob` is the old setting. It continues to work: it means `storage.type: azure-blob` with the same account and container. To change it, replace `runLogs` with `storage`, with the same `account` and `container`. `runLogs.store: azure-blob` together with `storage` is an error.
+
+**If you used `runLogs`, change your lifecycle rule.** A rule for all blobs of the container must apply only to `runs/`: the container also has the task branches, and such a rule deletes them.
+
+#### First start with a cloud store
+
+The first start uploads the task branches, the finished logs, and the screenshots of the data volume, and deletes a local file only after its upload. The dashboard answers after this step, thus this start can take longer. In Kubernetes, the startup probe can start the pod again, and the upload continues.
+
+#### Task branches of an earlier version or of another store
+
+- At its start, the factory saves each task branch of the Git mirrors that has no saved copy, of all tasks that can continue. When the store does not accept a file, the factory does not start. When a branch is not in the mirror, the log names the task, and the start continues.
+- A change from `file` to a cloud store moves the saved branches at the next start. Keep the data volume until this start.
+- A move from one cloud store to another, or from a cloud store to `file`, is a copy of the files that a person makes. Keep the same keys.
+
+#### Old data and lifecycle rules
+
+- The factory deletes the screenshots as `screenshots.keepDays` tells. It never deletes a run log. For the logs, use a lifecycle rule of the storage account or of the bucket, for example: move to the cool tier after 30 days and delete after 365 days.
+- Apply the rule only to `runs/`: in Azure, the prefix `<container>/runs/`; in S3, the prefix `<prefix>runs/`. Do not use a rule for the full container or bucket: it deletes the branches of open tasks.
+- The logs from before `storage` have no `runs/` prefix, thus this rule does not apply to them. Their names start with a digit: a second rule with the prefixes `<container>/1` to `<container>/9` applies only to them.
+
+#### Move to a different store
+
+A move from one cloud store to a different one is a copy with the tools of the cloud: the keys are the same. Before a move from an old `runLogs` container to `type: file`, put the old logs (`<task>/<run>.jsonl`) in `runs/`.
 
 ### Runner labels
 

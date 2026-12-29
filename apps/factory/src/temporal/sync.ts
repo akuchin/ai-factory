@@ -62,12 +62,20 @@ export interface SyncTarget {
   base: BaseInfo;
 }
 
-export async function takeRemote(deps: Deps, task: Task, t: SyncTarget, branch: string): Promise<RemoteMerges> {
-  return deps.mirror.takeRemoteMerges(t.settings.repo, {
+export async function takeRemote(
+  deps: Deps,
+  task: Task,
+  t: SyncTarget,
+  branch: string,
+  baseRef = originRef(t.base.baseBranch),
+): Promise<RemoteMerges> {
+  const pushed = await deps.store.prs.pushedSha(task.id, t.key);
+  if (pushed) await deps.mirror.fetchCommits(t.settings, [pushed]);
+  return deps.mirror.takeRemoteMerges(t.settings, {
     branch,
     remoteRef: originRef(branch),
-    pushed: await deps.store.prs.pushedSha(task.id, t.key),
-    baseRef: originRef(t.base.baseBranch),
+    pushed,
+    baseRef,
     message: withPrefix(`Merge ${branch} into ${branch}`, task.commitMessage),
     author: taskSettings(deps, task).gitAuthor,
   });
@@ -104,7 +112,7 @@ export async function syncWithBase(deps: Deps, task: Task, input: SyncCore): Pro
   const plans = await Promise.all(
     targets.map(async (t) => ({
       t,
-      r: await mirror.planSync(t.settings.repo, {
+      r: await mirror.planSync(t.settings, {
         baseRef: baseRef(t),
         branch,
         message: mergeMessage(t),
@@ -137,7 +145,7 @@ export async function syncWithBase(deps: Deps, task: Task, input: SyncCore): Pro
 
   const merged = plans.flatMap(({ t, r }) => (r.result === 'merged' ? [{ t, r }] : []));
   for (const { t, r } of merged) {
-    await mirror.moveBranch(t.settings.repo, branch, r.sha, r.tip);
+    await mirror.moveBranch(t.settings, branch, r.sha, r.tip);
     tips[t.settings.repo] = r.sha;
   }
   const unchecked = plans.some(({ r }) => r.result === 'unchecked');

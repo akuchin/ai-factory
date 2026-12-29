@@ -349,8 +349,13 @@ runners:
   - name: sim-1
     type: simulated
 
-# Where the logs of finished runs are kept. file: the data volume.
-# azure-blob: an Azure Blob container; add azureBlob: { account: <storage account>, container: <container> }.
+# Where the logs of finished runs and the screenshots are kept. file: the data volume.
+# azure-blob: add azureBlob: { account: <storage account>, container: <container> }.
+# s3: add s3: { bucket: <bucket>, region: <region> }.
+storage:
+  type: file
+
+# The old setting of the store of the run logs. Use storage.
 runLogs:
   store: file
 

@@ -59,7 +59,8 @@ The chart needs one release in one namespace: the services of PostgreSQL and Tem
 | `factory.config` | The text of `factory.yaml`. Or set `factory.existingConfigMap` (a ConfigMap with the key `factory.yaml`). |
 | `factory.existingSecret` | A `Secret` whose keys become environment variables. |
 | `factory.dockerHost` | `DOCKER_HOST`, for example `ssh://user@runner`. Empty: not set. |
-| `factory.persistence.size`, `.storageClass`, `.existingClaim` | The volume `/data`. The chart keeps it on `helm uninstall`. With `runLogs.store: azure-blob` in `factory.yaml`, a new release keeps the logs of finished runs. The volume keeps the mirrors and the logs of the runs in progress. |
+| `factory.persistence.size`, `.storageClass`, `.existingClaim` | The volume `/data`. The chart keeps it on `helm uninstall`. With `storage.type` `azure-blob` or `s3` in `factory.config`, the task branches, the logs of finished runs, and the screenshots are in the cloud store. The volume keeps the mirrors and the logs of the runs in progress. |
+| `factory.persistence.enabled` | Default `true`. With `false`, there is no volume claim: `/data` is an `emptyDir`, and `existingClaim` is not used. See "Run with no volume". |
 | `factory.readOnlyRootFilesystem` | Default `true`. |
 | `factory.image.repository`, `.tag`, `.pullPolicy` | The factory image. An empty `tag` is the `appVersion` of the chart. |
 | `factory.imagePullSecrets`, `mcp.imagePullSecrets` | The registry logins for private images. |
@@ -127,3 +128,13 @@ The databases `temporal` and `temporal_visibility` must exist.
 `ingress.enabled: true` gives the dashboard to everyone who reaches the host. Set `authProviders` in `factory.config` first: with no `authProviders` and a `publicUrl` that is not a loopback address, the factory does not start.
 The host of `publicUrl` in `factory.config` must be the first host of `ingress.hosts`. Else the render fails.
 `mcp.ingress` has the same keys. The MCP server needs an `Authorization` header of the API token, and a reverse proxy should give TLS.
+
+## Run with no volume
+
+With a cloud store, the factory needs no persistent volume.
+
+1. Set `storage` with type `azure-blob` or `s3` in `factory.config`, and start one time with the volume. This start uploads the task branches, the logs, and the screenshots.
+2. Set `factory.persistence.enabled: false` and upgrade. The chart fails when `storage` is not a cloud store. With `factory.existingConfigMap`, the chart cannot read the store: make sure that it is a cloud store.
+3. The chart keeps the old PVC. Delete it by hand.
+
+The mirrors then use the disk of the node, and the factory makes them again after each start of the pod. The logs of the runs in progress are lost with the pod. Do not go back to an older version while tasks are open.

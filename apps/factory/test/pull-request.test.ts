@@ -7,6 +7,7 @@ import { specPathFor } from '../src/pipeline/load';
 import { activityEnv, GitEditAgent, recordingGitHub } from './helpers/activities-env';
 import { defaultPipeline } from './helpers/defaults';
 
+const at = (repo: string) => ({ repo, auth: { kind: 'token' as const, tokenEnv: 'X' } });
 type Env = Awaited<ReturnType<typeof activityEnv>>;
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
 
@@ -103,7 +104,7 @@ describe('commitSpec and openPullRequest', () => {
     it('S2: a second approval gives the tip of the story branch and does not move it', async () => {
       const { e } = await storyEnv(false);
       await e.activities.commitSpec({ taskId: 1, version: 1 });
-      const code = await e.mirror.commitFile('test/demo', {
+      const code = await e.mirror.commitFile(at('test/demo'), {
         branch: e.task.branch!,
         baseRef: 'refs/remotes/origin/main',
         path: 'code.txt',
@@ -283,7 +284,7 @@ describe('PRs in more than one repository', () => {
   const withBranch = async (e: Env, repo: string, changed: boolean) => {
     await e.mirror.fetch(settings(repo));
     const head = changed
-      ? await e.mirror.commitFile(repo, {
+      ? await e.mirror.commitFile(at(repo), {
           branch: 'factory/1',
           baseRef: BASE,
           path: 'extra.txt',
@@ -378,7 +379,7 @@ describe('a lead PR in a with repository', () => {
 
   const changed = async (e: Env, repo: string) => {
     await e.mirror.fetch(settings(repo));
-    const head = await e.mirror.commitFile(repo, {
+    const head = await e.mirror.commitFile(at(repo), {
       branch: 'factory/1',
       baseRef: BASE,
       path: 'extra.txt',
@@ -898,7 +899,7 @@ describe('a usual task with a with repository branch', () => {
   const changeWith = async (e: Env, baseRef: string) => {
     await e.mirror.fetch(settings);
     await e.mirror.fetchBranch(settings, 'develop');
-    const head = await e.mirror.commitFile('test/extra', {
+    const head = await e.mirror.commitFile(at('test/extra'), {
       branch: 'factory/1',
       baseRef,
       path: 'extra.txt',

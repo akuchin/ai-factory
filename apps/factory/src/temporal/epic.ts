@@ -65,7 +65,10 @@ const epicBaseOf = (mirror: GitMirror, settings: RepoSettings, task: Pick<Task, 
   baseOf(mirror, settings, { repo: task.repo, targetBranch: task.targetBranch, baseBranch: null });
 
 async function keptBranchOf(mirror: GitMirror, settings: RepoSettings, task: Pick<Task, 'repo' | 'targetBranch'>) {
-  return targetBranchOf(settings, task) ?? (await mirror.fetch(settings)).defaultBranch;
+  const target = targetBranchOf(settings, task);
+  if (!target) return (await mirror.fetch(settings)).defaultBranch;
+  await mirror.fetchBranch(settings, target);
+  return target;
 }
 
 export async function startEpic(
@@ -103,12 +106,12 @@ export async function startEpic(
     for (const t of targets(deps, task)) {
       const { baseBranch: defaultBranch } = await epicBaseOf(mirror, t.settings, task);
       const remote = await mirror.fetchBranch(t.settings, branch);
-      if (remote) await mirror.setBranch(t.settings.repo, branch, remote);
-      else await mirror.createBranch(t.settings.repo, branch, originRef(defaultBranch));
-      let head = remote ?? (await mirror.tip(t.settings.repo, branch)) ?? '';
+      if (remote) await mirror.setBranch(t.settings, branch, remote);
+      else await mirror.createBranch(t.settings, branch, originRef(defaultBranch));
+      let head = remote ?? (await mirror.tip(t.settings, branch)) ?? '';
       if (t.key === null) {
         if (commitsSpec(task, pipeline))
-          head = await mirror.commitFile(repo.repo, {
+          head = await mirror.commitFile(repo, {
             branch,
             baseRef: originRef(defaultBranch),
             path,
@@ -177,7 +180,7 @@ export async function syncEpic(allDeps: Deps, input: EpicSyncInput): Promise<Epi
     const base = await epicBaseOf(mirror, t.settings, task);
     const remote = await mirror.fetchBranch(t.settings, branch);
     if (!remote) continue;
-    await mirror.setBranch(t.settings.repo, branch, remote);
+    await mirror.setBranch(t.settings, branch, remote);
     remotes[t.settings.repo] = remote;
     syncTargets.push({
       settings: { repo: t.settings.repo, auth: t.settings.auth },
@@ -237,8 +240,8 @@ async function epicMoved(deps: Deps, task: Task, parts: { settings: RepoSettings
   if (!task.baseBranch) return false;
   for (const p of parts) {
     const base = await mirror.fetchBranch(p.settings, task.baseBranch);
-    if (!base || !(await mirror.tip(p.settings.repo, branchOf(task)))) continue;
-    if (!(await mirror.contains(p.settings.repo, originRef(task.baseBranch), branchOf(task)))) return true;
+    if (!base || !(await mirror.tip(p.settings, branchOf(task)))) continue;
+    if (!(await mirror.contains(p.settings, originRef(task.baseBranch), branchOf(task)))) return true;
   }
   return false;
 }
@@ -300,8 +303,8 @@ async function keepsTargetBranch(deps: Deps, task: Task, settings: RepoSettings)
   const { mirror } = deps;
   const keepBranch = await keptBranchOf(mirror, settings, task);
   if (!(await mirror.fetchBranch(settings, task.baseBranch))) return false;
-  if (!(await mirror.tip(settings.repo, branchOf(task)))) return false;
-  const kept = await mirror.keptParent(settings.repo, {
+  if (!(await mirror.tip(settings, branchOf(task)))) return false;
+  const kept = await mirror.keptParent(settings, {
     baseRef: originRef(task.baseBranch),
     branch: branchOf(task),
     keepRef: originRef(keepBranch),
@@ -325,8 +328,8 @@ export async function mergeStoryBranch(allDeps: Deps, input: { taskId: number })
     const keepBranch = await keptBranchOf(mirror, t.settings, task);
     const base = await mirror.fetchBranch(t.settings, task.baseBranch);
     if (!base) return { merged: false, conflict: `${t.settings.repo}: the branch ${task.baseBranch} does not exist.` };
-    if (!(await mirror.tip(t.settings.repo, branch))) continue;
-    const r = await mirror.squashCommit(t.settings.repo, {
+    if (!(await mirror.tip(t.settings, branch))) continue;
+    const r = await mirror.squashCommit(t.settings, {
       baseRef: originRef(task.baseBranch),
       branch,
       keepRef: originRef(keepBranch),
@@ -419,8 +422,8 @@ export async function openEpicPr(
     const { baseBranch: targetBranch } = await epicBaseOf(mirror, t.settings, task);
     const head = await mirror.fetchBranch(t.settings, branch);
     if (!head) continue;
-    await mirror.setBranch(t.settings.repo, branch, head);
-    const commits = await mirror.log(t.settings.repo, originRef(targetBranch), branch);
+    await mirror.setBranch(t.settings, branch, head);
+    const commits = await mirror.log(t.settings, originRef(targetBranch), branch);
     if (!commits.length) continue;
     const prefix =
       t.key === null ? '' : `Part of ${issueLabel(task)}. The PR of the main repository closes the issue.\n\n`;

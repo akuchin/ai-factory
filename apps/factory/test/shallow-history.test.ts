@@ -15,6 +15,7 @@ vi.mock('../src/files/tar', async (original) => {
   return { ...real, packTar: vi.fn(real.packTar) };
 });
 
+const at = (repo: string) => ({ repo, auth: { kind: 'token' as const, tokenEnv: 'X' } });
 const scripts = fileURLToPath(new URL('../scripts/', import.meta.url));
 const REPO = 'o/r';
 
@@ -92,7 +93,7 @@ describe('shallowRepository', () => {
     git(w.work, 'checkout', '-q', '-b', 'factory/1', fork);
     w.commits(2, 'c');
     w.push('factory/1', BRANCH);
-    const r = await w.mirror.shallowRepository(REPO, [MAIN, BRANCH]);
+    const r = await w.mirror.shallowRepository(at(REPO), [MAIN, BRANCH]);
     if (r.kind !== 'shallow') throw new Error(`not shallow: ${r.reason}`);
     expect(r.root).toBe(fork);
     const dir = w.unpack(r.tar);
@@ -116,7 +117,7 @@ describe('shallowRepository', () => {
     git(w.work, 'checkout', '-q', '-b', 'factory/1', fork);
     w.commit('t');
     w.push('factory/1', BRANCH);
-    const r = await w.mirror.shallowRepository(REPO, [MAIN, BRANCH]);
+    const r = await w.mirror.shallowRepository(at(REPO), [MAIN, BRANCH]);
     if (r.kind !== 'shallow') throw new Error(`not shallow: ${r.reason}`);
     const dir = w.unpack(r.tar);
     for (const ref of [MAIN, BRANCH]) expect(git(dir, 'merge-base', '--is-ancestor', r.root, ref)).toBe('');
@@ -138,7 +139,7 @@ describe('shallowRepository', () => {
     w.commits(3, 'z');
     w.push('main', 'refs/remotes/origin/main');
     const refs = ['refs/remotes/origin/epic', 'refs/remotes/origin/main', BRANCH];
-    const r = await w.mirror.shallowRepository(REPO, refs);
+    const r = await w.mirror.shallowRepository(at(REPO), refs);
     if (r.kind !== 'shallow') throw new Error(`not shallow: ${r.reason}`);
     expect(r.root).toBe(git(w.bare, 'merge-base', '--octopus', ...refs));
     const dir = w.unpack(r.tar);
@@ -153,7 +154,7 @@ describe('shallowRepository', () => {
     w.push('main', BRANCH);
     const trace = join(w.data, 'trace');
     const mirror = new LocalGitMirror(w.data, { ...process.env, GIT_TRACE: trace });
-    const r = await mirror.shallowRepository(REPO, [MAIN, BRANCH]);
+    const r = await mirror.shallowRepository(at(REPO), [MAIN, BRANCH]);
     expect(r.kind).toBe('shallow');
     const commands = readFileSync(trace, 'utf8');
     expect(commands).toContain('--depth');
@@ -166,16 +167,16 @@ describe('shallowRepository', () => {
     const fork = w.commit('fork');
     w.commits(2, 'c');
     w.push('main', MAIN);
-    const only = await w.mirror.shallowRepository(REPO, [MAIN], ['f'.repeat(40)]);
+    const only = await w.mirror.shallowRepository(at(REPO), [MAIN], ['f'.repeat(40)]);
     if (only.kind !== 'shallow') throw new Error(`not shallow: ${only.reason}`);
     expect(only.root).toBe(git(w.bare, 'rev-parse', MAIN));
     git(w.work, 'checkout', '-q', '-b', 'factory/1', fork);
     w.commit('t');
     w.push('factory/1', BRANCH);
-    const older = await w.mirror.shallowRepository(REPO, [MAIN, BRANCH], [early[2] ?? '']);
+    const older = await w.mirror.shallowRepository(at(REPO), [MAIN, BRANCH], [early[2] ?? '']);
     if (older.kind !== 'shallow') throw new Error(`not shallow: ${older.reason}`);
     expect(older.root).toBe(early[2]);
-    const ignored = await w.mirror.shallowRepository(REPO, [MAIN, BRANCH], ['f'.repeat(40)]);
+    const ignored = await w.mirror.shallowRepository(at(REPO), [MAIN, BRANCH], ['f'.repeat(40)]);
     if (ignored.kind !== 'shallow') throw new Error(`not shallow: ${ignored.reason}`);
     expect(ignored.root).toBe(fork);
   });
@@ -186,7 +187,7 @@ describe('shallowRepository', () => {
     git(w.work, 'checkout', '-q', '--orphan', 'other');
     w.commit('o');
     w.push('other', BRANCH);
-    const r = await w.mirror.shallowRepository(REPO, [MAIN, BRANCH]);
+    const r = await w.mirror.shallowRepository(at(REPO), [MAIN, BRANCH]);
     expect(r).toMatchObject({ kind: 'full', reason: 'no common commit of the refs' });
     expect(w.leftovers()).toEqual([]);
   });
@@ -197,7 +198,7 @@ describe('shallowRepository', () => {
     git(w.work, 'checkout', '-q', '-b', 'factory/1', first);
     w.commits(3, 'b');
     w.push('factory/1', BRANCH);
-    const r = await w.mirror.shallowRepository(REPO, [MAIN, BRANCH]);
+    const r = await w.mirror.shallowRepository(at(REPO), [MAIN, BRANCH]);
     expect(r).toMatchObject({ kind: 'full', reason: 'the short history is not smaller' });
   });
 
@@ -208,7 +209,7 @@ describe('shallowRepository', () => {
     vi.mocked(mocked).mockImplementationOnce(() => {
       throw new Error('pack failed');
     });
-    await expect(w.mirror.shallowRepository(REPO, [MAIN])).rejects.toThrow('pack failed');
+    await expect(w.mirror.shallowRepository(at(REPO), [MAIN])).rejects.toThrow('pack failed');
     expect(w.leftovers()).toEqual([]);
   });
 });
@@ -230,7 +231,7 @@ describe('setup.sh and finish.sh with a shallow input', () => {
     }
     git(w.work, 'checkout', '-q', 'main');
     const refs = withBranch ? [MAIN, BRANCH] : [MAIN];
-    const r = await w.mirror.shallowRepository(REPO, refs);
+    const r = await w.mirror.shallowRepository(at(REPO), refs);
     if (r.kind !== 'shallow') throw new Error(`not shallow: ${r.reason}`);
     const root = mkdtempSync(join(tmpdir(), 'shallow-run-'));
     mkdirSync(join(root, 'work/in/with'), { recursive: true });
@@ -283,7 +284,7 @@ describe('setup.sh and finish.sh with a shallow input', () => {
     git(repo, 'commit', '-q', '-m', 'new');
     run(root, 'sh', [join(root, 'work/in/finish.sh')], env);
     const bundle = new Uint8Array(readFileSync(join(root, 'work/out/branch.bundle')));
-    const head = await w.mirror.importBranch(REPO, bundle, 'factory/1');
+    const head = await w.mirror.importBranch(at(REPO), bundle, 'factory/1');
     expect(head).toBe(git(repo, 'rev-parse', 'HEAD'));
   });
 
@@ -296,14 +297,14 @@ describe('setup.sh and finish.sh with a shallow input', () => {
     git(repo, 'commit', '-q', '-m', 'new');
     run(root, 'sh', [join(root, 'work/in/finish.sh')], env);
     const bundle = new Uint8Array(readFileSync(join(root, 'work/out/branch.bundle')));
-    expect(await w.mirror.importBranch(REPO, bundle, 'factory/1')).toBe(git(repo, 'rev-parse', 'HEAD'));
+    expect(await w.mirror.importBranch(at(REPO), bundle, 'factory/1')).toBe(git(repo, 'rev-parse', 'HEAD'));
   });
 
   it('still takes a bundle input as before', async () => {
     const w = new World();
     w.commits(3, 'a');
     w.push('main', MAIN);
-    const bundle = await w.mirror.bundle(REPO, [MAIN]);
+    const bundle = await w.mirror.bundle(at(REPO), [MAIN]);
     const root = mkdtempSync(join(tmpdir(), 'bundle-run-'));
     mkdirSync(join(root, 'work/in'), { recursive: true });
     mkdirSync(join(root, 'work/out'));

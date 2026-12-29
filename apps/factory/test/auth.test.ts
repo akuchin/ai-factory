@@ -24,6 +24,7 @@ type App = Awaited<ReturnType<typeof buildHttpApp>>;
 function config(over: Partial<Config>): Config {
   return {
     dashboardDir: '/no/such/dir',
+    dataDir: '/no/such/dir',
     publicUrl: PUBLIC,
     temporal: { uiUrl: 'http://t', namespace: 'default' },
     translation: { languages: [] },

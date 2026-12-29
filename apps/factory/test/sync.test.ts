@@ -11,6 +11,7 @@ import type { SyncTaskResult } from '../src/temporal/sync';
 import { activityEnv, recordingGitHub } from './helpers/activities-env';
 import { defaultPipeline } from './helpers/defaults';
 
+const at = (repo: string) => ({ repo, auth: { kind: 'token' as const, tokenEnv: 'X' } });
 type Env = Awaited<ReturnType<typeof activityEnv>>;
 const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
 const author = { name: 'Test', email: 'test@example.com' };
@@ -83,7 +84,7 @@ describe('syncTaskBranch', () => {
 
   async function taskCommit(e: Env, repo: string, path: string, content: string) {
     await e.mirror.fetch({ repo, auth: { kind: 'token', tokenEnv: 'TEST_GITHUB_TOKEN' } });
-    return e.mirror.commitFile(repo, {
+    return e.mirror.commitFile(at(repo), {
       branch: 'factory/1',
       baseRef: 'refs/remotes/origin/main',
       path,
@@ -118,7 +119,7 @@ describe('syncTaskBranch', () => {
     const settings = { repo: 'test/extra', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
     await e.mirror.fetch(settings);
     await e.mirror.fetchBranch(settings, 'develop');
-    const tip = await e.mirror.commitFile('test/extra', {
+    const tip = await e.mirror.commitFile(at('test/extra'), {
       branch: 'factory/1',
       baseRef: 'refs/remotes/origin/develop',
       path: 'task.txt',
@@ -422,19 +423,19 @@ describe('syncEpic and the merge of a story', () => {
       { repo: 'test/demo', auth: { kind: 'token', tokenEnv: 'TEST_GITHUB_TOKEN' } },
       'factory/1',
     );
-    await e.mirror.setBranch('test/demo', 'factory/1', storyTip);
+    await e.mirror.setBranch(at('test/demo'), 'factory/1', storyTip);
     const other = commit(e.origin, EPIC, 'other.txt', 'o');
     const moved = await e.env.run(e.activities.mergeStoryBranch, { taskId: 1 });
     expect(moved).toEqual({ merged: false, moved: true });
     expect(originTip(e, 'test/demo', EPIC)).toBe(other);
 
-    await e.mirror.setBranch('test/demo', 'factory/1', other);
+    await e.mirror.setBranch(at('test/demo'), 'factory/1', other);
     const next = commit(e.origin, 'factory/2', 'story.txt', 's', EPIC);
     await e.mirror.fetchBranch(
       { repo: 'test/demo', auth: { kind: 'token', tokenEnv: 'TEST_GITHUB_TOKEN' } },
       'factory/2',
     );
-    await e.mirror.setBranch('test/demo', 'factory/1', next);
+    await e.mirror.setBranch(at('test/demo'), 'factory/1', next);
     const merged = await e.env.run(e.activities.mergeStoryBranch, { taskId: 1 });
     expect(merged).toMatchObject({ merged: true });
     const pushed = originTip(e, 'test/demo', EPIC);
@@ -451,10 +452,10 @@ describe('syncEpic and the merge of a story', () => {
     const auth = { repo: 'test/demo', auth: { kind: 'token' as const, tokenEnv: 'TEST_GITHUB_TOKEN' } };
     await e.mirror.fetch(auth);
     await e.mirror.fetchBranch(auth, 'factory/1');
-    await e.mirror.setBranch('test/demo', 'factory/1', storyTip);
+    await e.mirror.setBranch(at('test/demo'), 'factory/1', storyTip);
     const otherStory = commit(e.origin, 'factory/2', 'other.txt', 'o', EPIC);
     await e.mirror.fetchBranch(auth, 'factory/2');
-    const otherStoryMoves = () => e.mirror.setBranch('test/demo', EPIC, otherStory);
+    const otherStoryMoves = () => e.mirror.setBranch(at('test/demo'), EPIC, otherStory);
     const push = e.mirror.push.bind(e.mirror);
     const pushCommit = e.mirror.pushCommit.bind(e.mirror);
     vi.spyOn(e.mirror, 'push').mockImplementation(async (r, branch, lease) => {
@@ -470,6 +471,6 @@ describe('syncEpic and the merge of a story', () => {
     const pushed = originTip(e, 'test/demo', EPIC);
     expect(pushed).not.toBe(otherStory);
     expect(git(e.origin, 'rev-parse', `${pushed}^{tree}`)).toBe(git(e.origin, 'rev-parse', `${storyTip}^{tree}`));
-    expect(await e.mirror.tip('test/demo', EPIC)).toBe(pushed);
+    expect(await e.mirror.tip(at('test/demo'), EPIC)).toBe(pushed);
   });
 });

@@ -1,4 +1,5 @@
 import { runAgentStep } from './agent-step';
+import { withBranchFailures } from './branch-failure';
 import type { Deps } from './deps';
 import type { StepInput } from './step-types';
 import { syncTaskBranch } from './sync';
@@ -46,7 +47,7 @@ export { decideAbort } from './run-control';
 
 // why: "deps.config" is a getter. A spread of "deps" reads it one time and keeps the config of the worker start.
 export function createActivities(deps: Deps) {
-  return {
+  return withBranchFailures({
     recordState: (input: Parameters<typeof recordState>[1]) => recordState(deps, input),
     loadPipeline: (input: { taskId: number }) => loadPipeline(deps, input),
     refreshScripts: (input: { taskId: number; when?: 'retry' | 'round' }) => refreshScripts(deps, input),
@@ -70,14 +71,15 @@ export function createActivities(deps: Deps) {
     runBaselineCheck: (input: Parameters<typeof runBaselineCheck>[1]) =>
       withHeartbeat(() => runBaselineCheck(deps, input)),
     syncEpic: (input: Parameters<typeof syncEpic>[1]) => withHeartbeat(() => syncEpic(deps, input)),
-    mergeStory: (input: Parameters<typeof mergeStory>[1]) => mergeStory(deps, input),
+    mergeStory: (input: Parameters<typeof mergeStory>[1]) => withHeartbeat(() => mergeStory(deps, input)),
     mergeStoryBranch: (input: Parameters<typeof mergeStoryBranch>[1]) =>
       withHeartbeat(() => mergeStoryBranch(deps, input)),
     cleanupEpic: (input: Parameters<typeof cleanupEpic>[1]) => cleanupEpic(deps, input),
     makeEpic: (input: { taskId: number }) => deps.store.stories.makeEpic(input.taskId),
     openEpicPr: (input: Parameters<typeof openEpicPr>[1]) => withHeartbeat(() => openEpicPr(deps, input)),
-    createFixStory: (input: Parameters<typeof createFixStory>[1]) => createFixStory(deps, input),
-    createSyncStory: (input: Parameters<typeof createSyncStory>[1]) => createSyncStory(deps, input),
+    createFixStory: (input: Parameters<typeof createFixStory>[1]) => withHeartbeat(() => createFixStory(deps, input)),
+    createSyncStory: (input: Parameters<typeof createSyncStory>[1]) =>
+      withHeartbeat(() => createSyncStory(deps, input)),
     skipStory: (input: Parameters<typeof skipStory>[1]) => skipStory(deps, input),
     runEnvironmentCheck: async (input: { repo: string; branch: EnvironmentCheckBranch }): Promise<void> => {
       const context = Context.current();
@@ -106,7 +108,7 @@ export function createActivities(deps: Deps) {
       openOnboardingPullRequest(deps, input),
     failOnboarding: (input: { repo: string; error: string }) => failOnboarding(deps, input),
     failEnvironmentCheck: (input: { repo: string; error: string }) => failEnvironmentCheck(deps, input),
-  };
+  });
 }
 
 export type Activities = ReturnType<typeof createActivities>;

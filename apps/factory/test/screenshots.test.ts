@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentResult } from '../src/agent/types';
 import type { RepoSettings } from '../src/config/repo-settings';
 import { Redactor, runLogPath } from '../src/events/log';
-import { saveScreenshot, screenshotPath } from '../src/files/screenshot-files';
+import { FileObjectStore } from '../src/storage/file-store';
+import { screenshotKey } from '../src/storage/keys';
+import { memoryObjects } from './helpers/memory-objects';
 import { removeOldScreenshots } from '../src/startup/screenshot-cleanup';
 import type { Deps } from '../src/temporal/deps';
 import { epicPrBody, type EpicPrStory } from '../src/temporal/epic-body';
@@ -45,6 +47,7 @@ function deps(o: { maxCount?: number; maxFileMb?: number; codeHost?: object } = 
     config: { dataDir: dir, screenshots: { maxCount: o.maxCount ?? 2, maxFileMb: o.maxFileMb ?? 1 } },
     redactor: new Redactor(['TOKEN'], { TOKEN: 'very-secret-token' }),
     store: { screenshots: uploads() },
+    objects: new FileObjectStore(dir),
     codeHost: o.codeHost,
   } as unknown as Deps;
 }
@@ -236,8 +239,25 @@ describe('the upload of screenshots', () => {
     expect(published.text).toMatch(/^<table><tr><td><img src="https:[^"]+" alt="Card"><\/td><\/tr><\/table>$/);
   });
 
+  it('says "upload failed", not "no longer stored", when the store cannot be read', async () => {
+    const h = host();
+    const failing = {
+      ...memoryObjects().store,
+      get: async () => {
+        throw new Error('access denied');
+      },
+    };
+    const uploader = screenshotUploader(
+      { ...deps({ codeHost: h.codeHost }), objects: failing },
+      repo('o/a'),
+      'factory',
+    );
+    expect((await uploader.publish(run, evidence)).text).toBe('[Screenshot not available: Card: upload failed]');
+    expect(h.sent).toEqual([]);
+  });
+
   it('marks an image whose file is gone', async () => {
-    rmSync(screenshotPath(dir, 1, FILE_A));
+    rmSync(join(dir, screenshotKey(1, FILE_A)));
     const h = host();
     const published = await screenshotUploader(deps({ codeHost: h.codeHost }), repo('o/a'), 'factory').publish(
       run,
@@ -275,7 +295,7 @@ describe('the screenshots in the PR of a task', () => {
         },
       } as never,
     });
-    const file = screenshotPath(env.config.dataDir, 1, FILE_A);
+    const file = join(env.config.dataDir, screenshotKey(1, FILE_A));
     const evidence = `![Card](screenshots/${FILE_A})`;
     Object.assign(env.store, { screenshots: uploads() });
     Object.assign(env.store.runs, {
@@ -365,10 +385,11 @@ describe('the evidence in the final PR of an epic', () => {
 
 describe('the removal of old screenshots', () => {
   it('removes only the folders of the expired tasks', async () => {
-    for (const id of [1, 2]) await saveScreenshot(dir, id, FILE_A, A);
+    const objects = new FileObjectStore(dir);
+    for (const id of [1, 2]) await objects.put(screenshotKey(id, FILE_A), A);
     let asked: Date | undefined;
     await removeOldScreenshots({
-      dataDir: dir,
+      objects,
       keepDays: 30,
       now: new Date('2026-03-31T00:00:00Z'),
       store: {

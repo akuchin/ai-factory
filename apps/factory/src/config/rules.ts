@@ -6,6 +6,7 @@ import {
   AGENT_SECTIONS,
   AWS_ENV,
   AZURE_ENV,
+  AZURE_STORAGE_KEY_ENV,
   type FileConfig,
   SECRET_REF,
   SECTION_TYPES,
@@ -322,8 +323,11 @@ export function secretEnvNames(data: FileConfig, repositories: RepoConfig[], ses
       ...smtpEnvNames(data),
       ...(sessionKey === null ? [] : ['FACTORY_SESSION_KEY']),
       ...Object.values(data.secrets).flatMap((s) => ('env' in s ? [s.env] : [])),
-      ...(data.runners.some((r) => r.power?.provider === 'azure-vm') ? AZURE_ENV : []),
-      ...(data.runners.some((r) => r.power?.provider === 'aws-ec2') ? AWS_ENV : []),
+      AZURE_STORAGE_KEY_ENV,
+      ...(data.storage.type === 'azure-blob' || data.runners.some((r) => r.power?.provider === 'azure-vm')
+        ? AZURE_ENV
+        : []),
+      ...(data.storage.type === 's3' || data.runners.some((r) => r.power?.provider === 'aws-ec2') ? AWS_ENV : []),
     ]),
   ];
 }

@@ -130,8 +130,12 @@ spec:
           configMap:
             name: {{ default (printf "%s-config" (include "factory.name" .)) .Values.existingConfigMap }}
         - name: data
+          {{- if include "factory.noVolume" . }}
+          emptyDir: {}
+          {{- else }}
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-data" (include "factory.name" .)) .Values.persistence.existingClaim }}
+          {{- end }}
         - name: tmp
           emptyDir: {}
         - name: ssh-config

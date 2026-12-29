@@ -5,15 +5,16 @@ import { badBody } from '../bodies';
 import { RunsParams, RunsQuery } from '../queries';
 import { sse } from '../sse';
 import { LogTail, parseEvents } from '../../events/log';
+import { readStoredLog } from '../../events/run-log-store';
 import { errorMessage, log } from '../../util';
 import { viewableRun } from '../viewable-run';
 import type { RouteContext } from './context';
 
 export function register(
   app: FastifyInstance,
-  ctx: Pick<RouteContext, 'store' | 'holder' | 'changes' | 'runLogs'>,
+  ctx: Pick<RouteContext, 'store' | 'holder' | 'changes' | 'objects'>,
 ): void {
-  const { changes, runLogs } = ctx;
+  const { changes, objects } = ctx;
 
   app.get('/api/runs/:runId/events', async (req, reply) => {
     const params = RunsParams.safeParse(req.params);
@@ -40,10 +41,11 @@ export function register(
       }
     };
     const fromStore = async () => {
-      const text = await runLogs.read(run.taskId, run.id);
+      const text = await readStoredLog(objects, run.taskId, run.id);
       if (text === null) return false;
-      send(parseEvents(text.split('\n')));
-      return true;
+      const events = parseEvents(text.split('\n'));
+      send(events);
+      return events.some((e) => e.type === 'run.finished');
     };
     const pump = async () => {
       const events = await tail.read();
@@ -56,10 +58,11 @@ export function register(
         finished = true;
       } else if (!askedStore) {
         askedStore = true;
-        finished = await fromStore().catch((err) => {
-          log('http', `cannot read the run log store: ${errorMessage(err)}`);
+        const stored = await fromStore().catch((err) => {
+          log('http', `cannot read the object store: ${errorMessage(err)}`);
           return false;
         });
+        finished ||= stored;
       }
     };
     await pump();

@@ -1,5 +1,9 @@
 {{- define "factory.name" -}}{{ .Release.Name }}-factory{{- end -}}
 
+{{- define "factory.noVolume" -}}
+{{- if eq (toString .Values.persistence.enabled) "false" }}true{{ end -}}
+{{- end -}}
+
 {{- define "factory.image" -}}
 {{ .Values.image.repository }}:{{ default .Chart.AppVersion .Values.image.tag }}
 {{- end -}}

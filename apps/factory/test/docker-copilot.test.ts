@@ -87,7 +87,7 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
       step,
       issue: { number: 21, url: 'https://example.com/21' },
       repository: {
-        bundle: await mirror.bundle(repoSettings.repo, [`refs/remotes/origin/${defaultBranch}`]),
+        bundle: await mirror.bundle(repoSettings, [`refs/remotes/origin/${defaultBranch}`]),
         defaultBranch,
         baseSha,
         branch,
@@ -128,7 +128,7 @@ describe.skipIf(!dockerReady())('CopilotCliAgent in a Docker container', () => {
       }),
     );
 
-    const head = await mirror.importBranch(repoSettings.repo, result.branchBundle!, branch);
+    const head = await mirror.importBranch(repoSettings, result.branchBundle!, branch);
     const messages = execFileSync('git', ['log', '--format=%B', `refs/remotes/origin/main..${head}`], {
       cwd: mirror.path(repoSettings.repo),
     }).toString();

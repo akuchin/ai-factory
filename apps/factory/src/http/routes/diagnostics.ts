@@ -1,4 +1,5 @@
 import { findRepo } from '../../config/select';
+import { readStoredLog } from '../../events/run-log-store';
 import { existsSync } from 'node:fs';
 import rateLimit from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -38,7 +39,7 @@ const LIMIT_PER_WINDOW = 60;
 const LIMIT_WINDOW_MS = 60_000;
 const LIMIT_MESSAGE = 'Too many requests. Wait and try again.';
 
-type DiagnosticsContext = Pick<RouteContext, 'store' | 'holder' | 'runLogs' | 'withTask'> & { redactor: Redactor };
+type DiagnosticsContext = Pick<RouteContext, 'store' | 'holder' | 'objects' | 'withTask'> & { redactor: Redactor };
 
 function limitKey(req: FastifyRequest): string {
   try {
@@ -65,7 +66,7 @@ export async function register(app: FastifyInstance, ctx: DiagnosticsContext): P
 }
 
 function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
-  const { store, holder, runLogs, withTask, redactor } = ctx;
+  const { store, holder, objects, withTask, redactor } = ctx;
 
   app.get('/api/repositories/:owner/:name/checks', async (req, reply) => {
     const params = BootstrapParams.safeParse(req.params);
@@ -97,7 +98,7 @@ function routes(app: FastifyInstance, ctx: DiagnosticsContext): void {
     let events: RunEvent[] = [];
     if (existsSync(run.logPath)) events = await new LogTail(run.logPath).read();
     else {
-      const text = await runLogs.read(run.taskId, run.id);
+      const text = await readStoredLog(objects, run.taskId, run.id);
       if (text !== null) events = parseEvents(text.split('\n'));
     }
     const body: RunLogDto = {
