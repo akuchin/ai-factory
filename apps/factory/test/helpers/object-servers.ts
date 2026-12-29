@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 
 export const AZURITE_IMAGE = 'mcr.microsoft.com/azure-storage/azurite:3.35.0';
-export const SEAWEEDFS_IMAGE = 'chrislusf/seaweedfs:3.97';
+export const SEAWEEDFS_IMAGE = 'chrislusf/seaweedfs:4.59';
 
 export function dockerForStores(): boolean {
   try {
