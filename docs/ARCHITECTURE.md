@@ -108,6 +108,7 @@ flowchart TB
         prsrc["PullRequestSource<br/>code-host/pull-request-source.ts, github/pr-source.ts"]
         boot["RepositoryBootstrap<br/>bootstrap/bootstrap.ts"]
         store["Store<br/>db/store.ts"]
+        runlog["RunLogWriter, RunLogArchive<br/>events/run-log-writer.ts, run-log-archive.ts"]
         evlog["RunEventLog and Redactor<br/>events/log.ts"]
         secrets["Secrets<br/>secrets.ts"]
         holder["ConfigHolder<br/>config-holder.ts"]
@@ -149,7 +150,11 @@ flowchart TB
     act --> prsrc
     prsrc --> gh
     act --> store
-    act --> evlog
+    act --> runlog
+    act -- "onboarding runs" --> evlog
+    main --> runlog
+    runlog --> store
+    runlog --> evlog
     act --> secrets
     act --> translate
     poller --> store
@@ -194,10 +199,12 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | `DiskGuard` | Checks the free disk space of a runner host before a run, and removes old images and caches (`runner/disk-guard.ts`, `runner/docker-disk.ts`). The `RunnerPool` calls it. |
 | `GitMirror` | Keeps the mirrors. It fetches, makes bundles, imports bundles, and pushes. It saves each change of a task branch in the object store and the database, and restores the local branch before each use. |
 | `Store` | It makes the repositories and `Changes` on one connection pool, and keeps them (`db/store.ts`). The callers use a repository directly, for example `store.tasks`. It opens and closes the pool. |
-| Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `reports.ts`, `api-tokens.ts`, `profiles.ts`, `task-notifications.ts`. Each has its SQL and its row mappers. `cost.ts` has the SQL of the total cost of a task with its stories. |
+| Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `run-logs.ts` (`RunLogRepository`, the chunks of the run logs), `reports.ts`, `api-tokens.ts`, `profiles.ts`, `task-notifications.ts`. Each has its SQL and its row mappers. `cost.ts` has the SQL of the total cost of a task with its stories. |
 | `Changes` | `db/changes.ts`. The only code that calls `pg_notify`. It owns `CHANGES_CHANNEL`. |
 | `db/sql.ts` | The `transaction` helper, `firstRow`, and the `bigint` parser. |
-| `RunEventLog` | Writes the events of a run to a JSON Lines file. `Redactor` replaces the secret values with `***`. |
+| `RunLogWriter` | `events/run-log-writer.ts`. Writes the events of a run of the table `runs` (agent, baseline, and sync runs) to the database in chunks, through `RunLogRepository`. It uses `Redactor`. |
+| `RunLogArchive` | `events/run-log-archive.ts`. After `run.finished`, uploads the log of the run as one file to the object store, then deletes the chunks. |
+| `RunEventLog` | `events/log.ts`. Writes the events of an onboarding run to a local JSON Lines file. `Redactor`, in the same file, replaces the secret values with `***`. |
 | `ConfigHolder` | `config-holder.ts`. Keeps the current configuration and the reload listeners. See "Reload of factory.yaml". |
 | `SettingsService` | `settings/service.ts`. Checks, saves, and applies a text of `factory.yaml` for the settings routes and the watch. |
 | Translation | `translation/`. `liveTranslator` selects the translator of the agent (a CLI translator in `translation/cli/`) or the simulated one. `translation/service.ts` translates the blocks of a spec version and keeps the cache. |
