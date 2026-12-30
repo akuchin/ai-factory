@@ -40,3 +40,19 @@ output "factory_runners_yaml" {
     }
   ])
 }
+
+output "factory_object_store_policy_arn" {
+  value = one(aws_iam_policy.object_store[*].arn)
+}
+
+output "factory_storage_yaml" {
+  value = var.create_object_store ? yamlencode({
+    storage = {
+      type = "s3"
+      s3 = {
+        bucket = aws_s3_bucket.object_store[0].bucket
+        region = var.region
+      }
+    }
+  }) : null
+}

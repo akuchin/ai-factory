@@ -1,6 +1,6 @@
-# Azure runner VMs
+# Azure infrastructure
 
-This folder makes all Azure resources for the on-demand runners of AI Factory: a network, one VM for each key of `runners`, the disks, a narrow access role, and the login of the factory: a managed identity with a federated credential. The VM, its network interface, public IP, data disk, and daily shutdown come from the Azure Verified Module [`Azure/avm-res-compute-virtualmachine/azurerm`](https://registry.terraform.io/modules/Azure/avm-res-compute-virtualmachine/azurerm/0.21.0).
+This folder makes all Azure resources of AI Factory: a network, one VM for each key of `runners`, the disks, a narrow access role, the login of the factory (a managed identity with a federated credential), and, if you want it, the Blob container of the object store. The VM, its network interface, public IP, data disk, and daily shutdown come from the Azure Verified Module [`Azure/avm-res-compute-virtualmachine/azurerm`](https://registry.terraform.io/modules/Azure/avm-res-compute-virtualmachine/azurerm/0.21.0).
 
 ## Requirements
 
@@ -17,9 +17,10 @@ terraform init
 terraform apply
 terraform output
 terraform output -raw factory_runners_yaml
+terraform output -raw factory_storage_yaml     # only with create_object_store = true
 ```
 
-Copy the `AZURE_*` outputs into the factory environment. Copy the YAML text into the `runners` list of `factory.yaml`.
+Copy the `AZURE_*` outputs into the factory environment. Copy the first YAML text into the `runners` list of `factory.yaml`, and the second one into the file as the key `storage`. A new role assignment can take some minutes. Until then, the factory does not start with this store, and its log tells the reason.
 
 Add the host key of each VM to the `known_hosts` file of the factory (a host with a public IP, or the Tailscale name):
 
@@ -27,13 +28,25 @@ Add the host key of each VM to the `known_hosts` file of the factory (a host wit
 ssh-keyscan -H <public-ip> >> known_hosts
 ```
 
+## Runners and object store
+
+- `runners` has one key for each VM. To add a VM, add a key and run `terraform apply`. To remove a VM, remove its key: this also deletes its data disk.
+- `create_object_store = true` makes one [object store](../../../docs/CONFIGURATION.md#object-store) for the factory. All runners use the same one, and a change of `runners` does not change it. The default is `false`.
+- For the object store only, set `runners = {}`.
+
+The object store has its own resource group (`ai-factory-storage`). The container has the run logs (`runs/`), the task branches (`branches/`), and the screenshots (`screenshots/`). The lifecycle rule applies only to `runs/`: a log moves to the cool tier after `log_cool_after_days` (30) and is deleted after `log_delete_after_days` (365).
+
+Do not add a rule for the full container: it deletes the branches of open tasks. A storage account has only one lifecycle policy: make other rules here, not in the portal.
+
+The account has no login with an account key and no public access. To see the files in Azure Storage Explorer, sign in with Entra ID. Your user needs the role "Storage Blob Data Reader" on the container. The account has no soft delete: you cannot restore a deleted file.
+
 ## Login of the factory
 
 The factory runs outside Azure. In a company tenant, a user often cannot make a service principal with a secret. So the factory logs in as the managed identity `ai-factory-factory`:
 
 1. The factory signs a JWT (RS256, 5 minutes) with `~/.ai-factory/azure/federation.key`. The issuer is `AZURE_FEDERATION_ISSUER` and the subject is `ai-factory`.
 2. Entra ID reads `/.well-known/openid-configuration` and `/.well-known/jwks.json` from the static website of the storage account `aifoidc...`, and checks the signature.
-3. The federated credential of the identity trusts this issuer and subject. Entra ID gives an access token of the identity. The identity has only the role `runner-power` on the resource group.
+3. The federated credential of the identity trusts this issuer and subject. Entra ID gives an access token of the identity. The identity has only the role `runner-power` on the resource group of the VMs and, with an object store, the role "Storage Blob Data Contributor" on its container.
 
 The private key never leaves the host. To change the key, remove the two files, run `./federation-key.sh` again, and run `terraform apply`. A new issuer or JWKS can take a few minutes before Entra ID accepts it (`AADSTS50166`).
 
@@ -49,6 +62,7 @@ The private key never leaves the host. To change the key, remove the two files, 
 - The module telemetry is off (`enable_telemetry = false`), and so is encryption at host: it needs the `EncryptionAtHost` feature on the subscription.
 - A bigger `data_disk_gb` grows the disk in place, but not the file system. Run `sudo resize2fs /dev/disk/azure/scsi1/lun0` on the VM after `apply`. A smaller value is not possible.
 - `terraform destroy` deletes the data disks and all images and caches on them.
+- With an object store, `terraform destroy` and `create_object_store = false` stop with an error: the storage account and the container have `prevent_destroy`. To delete all VMs and keep the store, set `runners = {}` and run `terraform apply`. To delete the store, remove `prevent_destroy` first.
 
 ## Tests
 

@@ -57,3 +57,15 @@ output "factory_runners_yaml" {
     }
   ])
 }
+
+output "factory_storage_yaml" {
+  value = var.create_object_store ? yamlencode({
+    storage = {
+      type = "azure-blob"
+      azureBlob = {
+        account   = azurerm_storage_account.object_store[0].name
+        container = azurerm_storage_container.object_store[0].name
+      }
+    }
+  }) : null
+}

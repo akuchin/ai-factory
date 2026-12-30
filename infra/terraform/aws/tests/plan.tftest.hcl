@@ -33,6 +33,7 @@ mock_provider "aws" {
 
 # terraform test also reads terraform.tfvars. These values make the tests independent of it.
 variables {
+  create_object_store    = false
   region                 = "eu-central-1"
   availability_zone      = "eu-central-1a"
   auto_shutdown_time     = "2305"

@@ -95,3 +95,55 @@ variable "runners" {
     error_message = "data_disk_gb must be 32 or more."
   }
 }
+
+variable "create_object_store" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Make the object store of the factory. All runners use the same one."
+}
+
+variable "object_store_resource_group_name" {
+  type        = string
+  default     = "ai-factory-storage"
+  description = "Resource group of the object store. It is not the group of the VMs: the role runner-power applies to that full group."
+}
+
+variable "storage_account_name" {
+  type        = string
+  default     = null
+  description = "Global name of the storage account, or null for a name from the subscription ID."
+
+  validation {
+    condition     = var.storage_account_name == null || can(regex("^[a-z0-9]{3,24}$", var.storage_account_name))
+    error_message = "storage_account_name must be null or 3 to 24 lower-case letters and digits."
+  }
+}
+
+variable "container_name" {
+  type    = string
+  default = "factory"
+}
+
+variable "replication_type" {
+  type        = string
+  default     = "ZRS"
+  description = "Replication of the storage account. ZRS keeps the data when one zone is lost."
+}
+
+variable "log_cool_after_days" {
+  type        = number
+  default     = 30
+  description = "Days until a run log moves to the cool tier."
+}
+
+variable "log_delete_after_days" {
+  type        = number
+  default     = 365
+  description = "Days until Azure deletes a run log."
+
+  validation {
+    condition     = var.log_delete_after_days > var.log_cool_after_days
+    error_message = "log_delete_after_days must be more than log_cool_after_days."
+  }
+}

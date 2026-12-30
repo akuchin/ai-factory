@@ -96,3 +96,43 @@ variable "runners" {
     error_message = "data_disk_gb must be 32 or more."
   }
 }
+
+variable "create_object_store" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Make the object store of the factory. All runners use the same one."
+}
+
+variable "bucket_name" {
+  type        = string
+  default     = null
+  description = "Global name of the bucket, or null for a name from the account ID."
+
+  validation {
+    condition     = var.bucket_name == null || can(regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", var.bucket_name))
+    error_message = "bucket_name must be null or 3 to 63 lower-case letters, digits, and -, with no - at the start or the end."
+  }
+}
+
+variable "log_cool_after_days" {
+  type        = number
+  default     = 30
+  description = "Days until a run log moves to the class Standard-IA."
+
+  validation {
+    condition     = var.log_cool_after_days >= 30
+    error_message = "log_cool_after_days must be 30 or more: S3 does not move an object to Standard-IA before."
+  }
+}
+
+variable "log_delete_after_days" {
+  type        = number
+  default     = 365
+  description = "Days until S3 deletes a run log."
+
+  validation {
+    condition     = var.log_delete_after_days > var.log_cool_after_days
+    error_message = "log_delete_after_days must be more than log_cool_after_days."
+  }
+}

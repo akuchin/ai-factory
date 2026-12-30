@@ -48,6 +48,10 @@ mock_provider "azurerm" {
   }
 }
 
+mock_provider "azurerm" {
+  alias = "object_store"
+}
+
 mock_provider "azapi" {}
 mock_provider "modtm" {}
 mock_provider "random" {}
@@ -55,6 +59,7 @@ mock_provider "tls" {}
 
 # terraform test also reads terraform.tfvars. These values make the tests independent of it.
 variables {
+  create_object_store    = false
   auto_shutdown_time     = "2300"
   auto_shutdown_timezone = "UTC"
   ssh_allowed_cidrs      = []

@@ -1,6 +1,6 @@
 # Factory host on Hetzner Cloud
 
-`cloud-init.yaml` prepares an Ubuntu 24.04 server on Hetzner Cloud for the factory: PostgreSQL, Temporal, the Temporal UI, and the factory in Docker Compose. The agents do not run on this host. They run on the runner VMs (see `infra/terraform/azure-runners` and `infra/terraform/aws-runners`).
+`cloud-init.yaml` prepares an Ubuntu 24.04 server on Hetzner Cloud for the factory: PostgreSQL, Temporal, the Temporal UI, and the factory in Docker Compose. The agents do not run on this host. They run on the runner VMs (see `infra/terraform/azure` and `infra/terraform/aws`).
 
 The file makes:
 
@@ -89,7 +89,7 @@ Use the Hetzner Firewall, not `ufw`. Docker writes its own iptables rules, and `
    On the server, set the permissions 600 on each file in `~/.ai-factory`.
 
 5. Write the variables in `~/ai-factory/.env` with the permissions 600. Docker Compose reads this file. Write the same names as in `mise.local.toml`, for example `POSTGRES_PASSWORD`, `FACTORY_SESSION_KEY`, `FACTORY_APP_ID`, `FACTORY_APP_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, and the `AZURE_*` variables. A multi-line PEM key must be in base64. `FACTORY_IMAGE` selects another tag, for example `ghcr.io/akuchin/ai-factory/factory:sha-<commit>`.
-6. Add the IPv4 address of the server to `ssh_allowed_cidrs` in `infra/terraform/azure-runners/terraform.tfvars`, and run `terraform apply`.
+6. Add the IPv4 address of the server to `ssh_allowed_cidrs` in `infra/terraform/azure/terraform.tfvars`, and run `terraform apply`.
 7. Move the data (see "Move of the data to another host" in `docs/DECISIONS.md`). On your machine:
 
    ```sh

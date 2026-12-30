@@ -655,6 +655,7 @@ storage:
 
 - The factory logs in with `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, and `AZURE_CLIENT_SECRET` (or the `AZURE_FEDERATION_*` variables), as for the [Azure VM runners](#runners-on-demand). It does not need `AZURE_SUBSCRIPTION_ID`.
 - Give the identity the role "Storage Blob Data Contributor" on the container only.
+- [infra/terraform/azure](../infra/terraform/azure/README.md) with `create_object_store = true` makes the account, the container, this role, and a lifecycle rule for the run logs only.
 - For Azurite, set `endpoint` (for example `http://localhost:10000/examplefactory`) and the variable `FACTORY_AZURE_STORAGE_KEY` with the account key. The factory uses the key only when `endpoint` is set. Do not write the key in `factory.yaml`.
 
 #### S3
@@ -683,6 +684,7 @@ storage:
 
 - The factory uses the default login chain of the AWS SDK: the `AWS_*` variables, or the role of the host.
 - Give the identity `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on `<bucket>/<prefix>*`, and `s3:ListBucket` on the bucket with no condition on the prefix. Without `s3:ListBucket`, S3 gives "access denied" for a missing object, and the factory does not start.
+- [infra/terraform/aws](../infra/terraform/aws/README.md) with `create_object_store = true` makes the bucket, this access, and a lifecycle rule that deletes only old run logs.
 
 #### Change from `runLogs`
 
@@ -799,9 +801,9 @@ Steps for Azure (for AWS, see [Runners on AWS](#runners-on-aws)):
    mkdir -p ~/.ai-factory/ssh && chmod 700 ~/.ai-factory/ssh
    ssh-keygen -t ed25519 -f ~/.ai-factory/ssh/id_ed25519 -N ""
    chmod 600 ~/.ai-factory/ssh/id_ed25519
-   infra/terraform/azure-runners/federation-key.sh   # ~/.ai-factory/azure/federation.key and federation-jwks.json
+   infra/terraform/azure/federation-key.sh   # ~/.ai-factory/azure/federation.key and federation-jwks.json
    ```
-2. Make the VMs with Terraform. Use `~/.ai-factory/ssh/id_ed25519.pub` as `ssh_public_key`. See [infra/terraform/azure-runners/README.md](../infra/terraform/azure-runners/README.md).
+2. Make the VMs with Terraform. Use `~/.ai-factory/ssh/id_ed25519.pub` as `ssh_public_key`. See [infra/terraform/azure/README.md](../infra/terraform/azure/README.md).
 3. Copy the runner entries from `terraform output` to `factory.yaml`.
 4. Put the Azure variables from `terraform output` in `mise.local.toml`: `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_CLIENT_ID`, `AZURE_FEDERATION_ISSUER`, and `AZURE_FEDERATION_SUBJECT`. Do not write them in `factory.yaml` or `compose.yaml`. The factory logs in as a managed identity: it signs a short JWT with `federation.key`, and Entra ID trusts it through a federated credential. No secret expires. With a service principal, set `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` instead: the secret has priority.
 5. Add the host key of each VM. The VM must run for this command.
@@ -819,7 +821,7 @@ Steps for Azure (for AWS, see [Runners on AWS](#runners-on-aws)):
 #### Runners on AWS
 
 1. Make the SSH folder and the key, as in step 1 for Azure. AWS needs no `federation-key.sh`.
-2. Make the VMs with Terraform. Use `~/.ai-factory/ssh/id_ed25519.pub` as `ssh_public_key`. See [infra/terraform/aws-runners/README.md](../infra/terraform/aws-runners/README.md).
+2. Make the VMs with Terraform. Use `~/.ai-factory/ssh/id_ed25519.pub` as `ssh_public_key`. See [infra/terraform/aws/README.md](../infra/terraform/aws/README.md).
 3. Copy the runner entries from `terraform output -raw factory_runners_yaml` to `factory.yaml`.
 4. Make an access key for the IAM user of Terraform. Put `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the same local file as in step 4 for Azure. Do not write them in `factory.yaml` or `compose.yaml`. For a temporary login, also set `AWS_SESSION_TOKEN`: the factory cannot start or stop the VMs after it expires. With no variables, the factory uses the default login chain of the AWS SDK, for example the role of its own EC2 instance.
 5. Do steps 5 to 7 for Azure: the host key, the restart (`pnpm run up`), and the test.
