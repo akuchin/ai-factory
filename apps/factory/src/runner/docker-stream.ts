@@ -19,6 +19,7 @@ async function tailLines(
   await cli.call(['exec', ws.id, 'sh', '-c', script, 'sh', String(from)], {
     signal: o.signal,
     timeout: false,
+    pauseOutput: o.waitForLog,
     onStdout: (line) => o.onStdout(line, next++),
     onStderr: () => undefined,
   });

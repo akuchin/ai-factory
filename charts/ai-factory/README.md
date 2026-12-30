@@ -131,7 +131,7 @@ The host of `publicUrl` in `factory.config` must be the first host of `ingress.h
 
 ## Run with no volume
 
-With a cloud store, the factory needs no persistent volume.
+With a cloud store, the factory needs no persistent volume. The logs of active runs are in PostgreSQL, so they are not lost with the pod.
 
 1. Set `storage` with type `azure-blob` or `s3` in `factory.config`, and start one time with the volume. This start uploads the task branches, the logs, and the screenshots.
 2. Set `factory.persistence.enabled: false` and upgrade. The chart fails when `storage` is not a cloud store. With `factory.existingConfigMap`, the chart cannot read the store: make sure that it is a cloud store.

@@ -11,17 +11,50 @@ import {
 } from '@ai-factory/shared';
 import type { AgentResult } from '../agent/types';
 import { BuildTimeLimitError } from '../runner/docker-image-build';
-import { type SetupPhase, type SetupProgress, SHUTDOWN_ABORT } from '../runner/types';
+import { LOG_CONFLICT_ABORT, type SetupPhase, type SetupProgress, SHUTDOWN_ABORT } from '../runner/types';
 import { STOPPED_RUN_ERROR } from '../db/runs';
 import type { Store } from '../db/store';
-import type { RunEventLog } from '../events/log';
+import { RunLogConflictError } from '../db/run-logs';
+import type { RunLog } from '../events/run-log-writer';
 import { SecretError } from '../secrets';
-import { errorMessage } from '../util';
+import { errorMessage, log } from '../util';
 import { INFRA_FAILURE, SETUP_LIMIT_FAILURE } from './failures';
 import type { StepResult } from './step-types';
 import { HEARTBEAT_INTERVAL_MS } from './heartbeat';
 
-type AbortReason = 'stop' | typeof SHUTDOWN_ABORT | 'time_limit' | 'cost_limit' | 'setup_limit';
+type AbortReason =
+  'stop' | typeof SHUTDOWN_ABORT | 'time_limit' | 'cost_limit' | 'setup_limit' | typeof LOG_CONFLICT_ABORT;
+
+const FLUSH_AFTER_ABORT_MS = 5000;
+const LOG_CONFLICT_FAILURE = 'RunLogConflict';
+
+const logConflict = () =>
+  ApplicationFailure.retryable('A different attempt writes the log of the run.', LOG_CONFLICT_FAILURE);
+
+function limitAfterAbort(signal: AbortSignal, totalMs: number) {
+  let leftMs = totalMs;
+  return async (work: Promise<void>): Promise<void> => {
+    let timer: NodeJS.Timeout | undefined;
+    let since: number | null = null;
+    let arm = () => {};
+    const limit = new Promise<never>((_, reject) => {
+      arm = () => {
+        since = Date.now();
+        const late = new Error(`The database did not take the log in ${totalMs / 1000} s.`);
+        timer = setTimeout(() => reject(late), leftMs);
+      };
+    });
+    if (signal.aborted) arm();
+    else signal.addEventListener('abort', arm, { once: true });
+    try {
+      await Promise.race([work, limit]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', arm);
+      if (since !== null) leftMs = Math.max(0, leftMs - (Date.now() - since));
+    }
+  };
+}
 
 const PHASE_TEXT: Record<SetupPhase, string> = {
   tools_lock: 'the lock of the tools',
@@ -46,6 +79,8 @@ export interface RunControl {
   line(): number;
   heartbeatDetails(): { runId: string; line: number; pausedMs: number };
   emit: Emit;
+  saveLog(): Promise<void>;
+  waitForLog(): Promise<void> | null;
   startTimeLimit(): void;
   startSetup(runnerName: string, limitSeconds: number): void;
   setupPhase: SetupProgress;
@@ -98,7 +133,7 @@ function countdown() {
 export function startControl(
   ctx: Context,
   step: Pick<PipelineStep, 'maxSeconds' | 'maxCostUsd'>,
-  events: RunEventLog,
+  events: RunLog,
   runId: string,
   resume?: ResumeOptions,
   timeLimitAtSlot = false,
@@ -116,6 +151,20 @@ export function startControl(
   ctx.cancellationSignal.addEventListener('abort', () =>
     stop(ctx.cancellationDetails?.cancelRequested ? 'stop' : SHUTDOWN_ABORT),
   );
+  events.onConflict?.(() => stop(LOG_CONFLICT_ABORT));
+  const aborted = new Promise<void>((resolve) => abort.signal.addEventListener('abort', () => resolve()));
+  const limited = limitAfterAbort(ctx.cancellationSignal, FLUSH_AFTER_ABORT_MS);
+  const saveLog = async () => {
+    try {
+      await limited(events.flush());
+    } catch (err) {
+      if (err instanceof RunLogConflictError) {
+        stop(LOG_CONFLICT_ABORT);
+        throw logConflict();
+      }
+      log('run', `run ${runId}: cannot save the log: ${errorMessage(err)}`);
+    }
+  };
   let pausedBefore = resume?.pausedMs ?? 0;
   let pausedAt: number | null = null;
   const pausedMs = () => pausedBefore + (pausedAt === null ? 0 : Date.now() - pausedAt);
@@ -141,6 +190,11 @@ export function startControl(
   };
   const endSetup = () => setupLimit.stop();
   return {
+    saveLog,
+    waitForLog: () => {
+      const wait = abort.signal.aborted ? null : events.waitForLog();
+      return wait && Promise.race([wait, aborted]);
+    },
     startTimeLimit,
     startSetup: (runnerName, limitSeconds) =>
       setupLimit.start(limitSeconds * 1000, () => {
@@ -184,6 +238,7 @@ export function startControl(
 
 type AbortDecision =
   | { kind: 'cancel' }
+  | { kind: 'log_conflict' }
   | { kind: 'shutdown' }
   | { kind: 'limit'; error: string }
   | { kind: 'setup'; error: string }
@@ -198,6 +253,7 @@ export function decideAbort(
   step: Pick<PipelineStep, 'maxSeconds' | 'maxCostUsd'>,
   setupError: string | null = null,
 ): AbortDecision {
+  if (reason === LOG_CONFLICT_ABORT) return { kind: 'log_conflict' };
   if (reason === 'stop') return { kind: 'cancel' };
   if (reason === 'shutdown') return { kind: 'shutdown' };
   if (reason === 'setup_limit' && setupError) return { kind: 'setup', error: setupError };
@@ -233,6 +289,7 @@ export function makeFinish(
 ): FinishRun {
   return async (state, outcome, r) => {
     const usage = r.usage ?? control.usage();
+    await control.saveLog();
     await store.runs.finishRun(runId, {
       state,
       summary: r.summary,
@@ -245,6 +302,7 @@ export function makeFinish(
       model,
     });
     control.emit('factory', { type: 'run.finished', outcome, durationMs, usage, error: r.error });
+    await control.saveLog().catch((err) => log('run', `run ${runId}: ${errorMessage(err)}`));
   };
 }
 
@@ -272,12 +330,16 @@ export async function classifyAbort(
     done: { step: step.name, outcome: 'failed', summary: error, findings: [], error },
   });
   switch (d.kind) {
+    case 'log_conflict':
+      throw logConflict();
     case 'cancel':
       await finish('cancelled', 'cancelled', { error: 'Stopped by a person.' });
       throw new CancelledFailure('Stopped by a person.');
     case 'shutdown':
-      if (detach) await detach();
-      else await finish('interrupted', 'interrupted', { error: STOPPED_RUN_ERROR });
+      if (detach) {
+        await control.saveLog();
+        await detach();
+      } else await finish('interrupted', 'interrupted', { error: STOPPED_RUN_ERROR });
       throw ApplicationFailure.retryable('The worker stopped during the run.', 'WorkerShutdown');
     case 'limit':
     case 'secret':

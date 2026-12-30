@@ -2,9 +2,9 @@ import { readdirSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { endsFinished, type Redactor } from '../events/log';
-import { archiveRunLog, removeIfEmpty } from '../events/run-log-store';
+import { removeIfEmpty } from '../events/run-log-store';
 import { contentTypeOf, SCREENSHOT_FILE, screenshotRoot } from '../files/screenshot-files';
-import { screenshotKey } from '../storage/keys';
+import { runLogKey, screenshotKey } from '../storage/keys';
 import type { ObjectStore } from '../storage/object-store';
 import { errorMessage, log, withRetries } from '../util';
 
@@ -40,24 +40,25 @@ export async function uploadLocalFiles(o: {
 }): Promise<void> {
   const { objects, redactor, waitsMs } = o;
   if (objects.type === 'file') return;
+  const move = async (path: string, key: string, contentType: string) => {
+    await withRetries(async () => {
+      await objects.put(key, await readFile(path), contentType);
+    }, waitsMs);
+    rmSync(path, { force: true });
+    removeIfEmpty(dirname(path));
+    return true;
+  };
   const logs: LocalFile[] = taskFiles(join(o.dataDir, 'runs'))
     .filter((f) => f.name.endsWith('.jsonl') && endsFinished(f.path))
     .map(({ path, taskId, name }) => ({
       path,
-      upload: () => archiveRunLog(objects, { path, taskId, runId: name.slice(0, -'.jsonl'.length) }, redactor, waitsMs),
+      upload: () => move(path, runLogKey(taskId, name.slice(0, -'.jsonl'.length)), 'application/x-ndjson'),
     }));
   const screenshots: LocalFile[] = taskFiles(screenshotRoot(o.dataDir))
     .filter((f) => SCREENSHOT_FILE.test(f.name))
     .map(({ path, taskId, name }) => ({
       path,
-      upload: async () => {
-        await withRetries(async () => {
-          await objects.put(screenshotKey(taskId, name), await readFile(path), contentTypeOf(name));
-        }, waitsMs);
-        rmSync(path, { force: true });
-        removeIfEmpty(dirname(path));
-        return true;
-      },
+      upload: () => move(path, screenshotKey(taskId, name), contentTypeOf(name)),
     }));
   const files = [...logs, ...screenshots];
   if (!files.length) return;

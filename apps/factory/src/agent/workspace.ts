@@ -56,13 +56,14 @@ export async function copySecrets(
 }
 
 export async function runPrepareScript(
-  { runner, workspace, emit, signal }: AgentContext,
+  { runner, workspace, emit, signal, waitForLog }: AgentContext,
   prepare: Pick<PipelineCheck, 'source' | 'sha' | 'maxSeconds'>,
   env: Record<string, string>,
 ) {
   const run = await execWithTimeout(runner, workspace, ['sh', '/work/in/prepare-run.sh'], {
     maxSeconds: prepare.maxSeconds,
     signal,
+    waitForLog,
     emit,
     prefix: 'prepare',
     tailLines: 50,

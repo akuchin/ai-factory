@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import type { Emit, PipelineStep } from '@ai-factory/shared';
 import type { FoundAttachment } from '../attachments/issue-attachments';
 import type { AgentResult } from '../agent/types';
@@ -22,7 +21,7 @@ import {
   writtenImage,
   writtenMark,
 } from '../attachments/screenshot-refs';
-import { RunEventLog, runLogPath } from '../events/log';
+import { RunLogWriter } from '../events/run-log-writer';
 import { imageExtension } from '../files/image-type';
 import { contentTypeOf, extensionOf, SCREENSHOT_FILE } from '../files/screenshot-files';
 import { screenshotKey } from '../storage/keys';
@@ -31,6 +30,7 @@ import { dec, type Deps } from './deps';
 
 const EVIDENCE_MAX = 20_000;
 const UPLOAD_LIMIT_MS = 5 * 60_000;
+const WARNING_LIMIT_MS = 5000;
 
 function cutEvidence(text: string): string {
   if (text.length <= EVIDENCE_MAX) return text;
@@ -102,19 +102,6 @@ export async function keepEvidence(
   return withoutLocalDefinitions(replaced);
 }
 
-function appendRunWarning({ config, redactor }: Deps, taskId: number, runId: string, text: string): void {
-  log('screenshots', `task ${taskId}: ${text}`);
-  const path = runLogPath(config.dataDir, taskId, runId);
-  // why: a remote object store removes the local file, and a new file would hide the stored log.
-  if (!existsSync(path)) return;
-  new RunEventLog(path, taskId, runId, redactor).emit('factory', { type: 'log', level: 'warn', text });
-}
-
-export interface PublishedEvidence {
-  text: string;
-  shots: string[];
-}
-
 const abortable = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
   new Promise((resolve, reject) => {
     const stop = () => reject(signal.reason);
@@ -122,6 +109,30 @@ const abortable = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
     else signal.addEventListener('abort', stop, { once: true });
     work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
   });
+
+async function appendRunWarning({ store, redactor }: Deps, taskId: number, runId: string, text: string) {
+  log('screenshots', `task ${taskId}: ${text}`);
+  let writer: RunLogWriter | undefined;
+  const append = async () => {
+    const position = await store.runLogs.position(runId);
+    if (!position) return;
+    writer = new RunLogWriter(store.runLogs, { taskId, runId, redactor, seq: position.lastSeq });
+    writer.emit('factory', { type: 'log', level: 'warn', text });
+    await writer.flush();
+  };
+  try {
+    await abortable(append(), AbortSignal.timeout(WARNING_LIMIT_MS));
+  } catch (err) {
+    log('screenshots', `task ${taskId}: cannot add the warning to the run log: ${errorMessage(err)}`);
+  } finally {
+    writer?.abandon();
+  }
+}
+
+export interface PublishedEvidence {
+  text: string;
+  shots: string[];
+}
 
 export const failedShotsNote = (failed: number) => (failed ? ` Screenshots not uploaded: ${failed}.` : '');
 
@@ -185,7 +196,7 @@ export function screenshotUploader(deps: Deps, repo: RepoSettings, branchPrefix:
         failed++;
         const first = found.find((x) => storedFile(x.source) === file);
         const name = first ? screenshotName(first, redact) : file;
-        appendRunWarning(deps, run.taskId, run.runId, `Screenshot not available: ${name}: ${r.reason}`);
+        await appendRunWarning(deps, run.taskId, run.runId, `Screenshot not available: ${name}: ${r.reason}`);
       }
       const published = withResults(text, results, redact);
       const urls = new Set([...results.values()].flatMap((r) => ('url' in r ? [r.url] : [])));

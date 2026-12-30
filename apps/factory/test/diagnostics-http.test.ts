@@ -1,3 +1,4 @@
+import { memoryRunLogs } from './helpers/memory-run-logs';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import { tmpdir } from 'node:os';
@@ -87,6 +88,7 @@ describe('diagnostics routes', () => {
     ];
     const objects = memoryObjects('s3', { [`1/${RUN_STORE}.jsonl`]: `${jsonl(3)}\n` }).store;
     const store = {
+      runLogs: memoryRunLogs().repo,
       tasks: { getTask: async (id: number) => tasks.find((t) => t.id === id) ?? null },
       runs: {
         getRun: async (id: string) => runs.find((r) => r.id === id) ?? null,

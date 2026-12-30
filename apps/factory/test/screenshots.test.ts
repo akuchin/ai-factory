@@ -1,3 +1,4 @@
+import { memoryRunLogs } from './helpers/memory-run-logs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentResult } from '../src/agent/types';
 import type { RepoSettings } from '../src/config/repo-settings';
 import { Redactor, runLogPath } from '../src/events/log';
+import { RunLogWriter } from '../src/events/run-log-writer';
 import { FileObjectStore } from '../src/storage/file-store';
 import { screenshotKey } from '../src/storage/keys';
 import { memoryObjects } from './helpers/memory-objects';
@@ -46,7 +48,7 @@ function deps(o: { maxCount?: number; maxFileMb?: number; codeHost?: object } = 
   return {
     config: { dataDir: dir, screenshots: { maxCount: o.maxCount ?? 2, maxFileMb: o.maxFileMb ?? 1 } },
     redactor: new Redactor(['TOKEN'], { TOKEN: 'very-secret-token' }),
-    store: { screenshots: uploads() },
+    store: { screenshots: uploads(), runLogs: memoryRunLogs().repo },
     objects: new FileObjectStore(dir),
     codeHost: o.codeHost,
   } as unknown as Deps;
@@ -220,9 +222,20 @@ describe('the upload of screenshots', () => {
     expect(first.failed).toBe(1);
     expect(h.sent).toEqual([]);
     expect(existsSync(runLogPath(dir, 1, 'run-1'))).toBe(false);
+    expect(await d.store.runLogs.position('run-1')).toBeNull();
     fail = null;
     const next = await screenshotUploader(d, repo('o/a'), 'factory').publish(run, evidence);
     expect(next.text).toContain('user-attachments/assets/1');
+  });
+
+  it('adds the warning to a log that is still in the database', async () => {
+    const d = deps({ codeHost: host(() => 500).codeHost });
+    const writer = new RunLogWriter(d.store.runLogs, { ...run, redactor: new Redactor([]) });
+    writer.emit('factory', { type: 'log', level: 'info', text: 'before' });
+    await writer.flush();
+    await screenshotUploader(d, repo('o/a'), 'factory').publish(run, evidence);
+    const stored = await d.store.runLogs.read(run.runId, 1);
+    expect(stored.map((c) => c.events).join('')).toContain('Screenshot not available: Card: upload failed');
   });
 
   it('stops at the time limit', async () => {

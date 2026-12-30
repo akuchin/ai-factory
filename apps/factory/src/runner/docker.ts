@@ -23,6 +23,7 @@ import {
   type Runner,
   type RunnerHealth,
   type SetupProgress,
+  LOG_CONFLICT_ABORT,
   SHUTDOWN_ABORT,
   TOOLS_DIR,
   type ToolLock,
@@ -195,7 +196,7 @@ export class DockerRunner implements Runner {
     for (const key of Object.keys(opts.env ?? {})) args.push('--env', key);
     args.push(ws.id, ...cmd);
     const onAbort = () => {
-      if (opts.signal.reason === SHUTDOWN_ABORT) return;
+      if (opts.signal.reason === SHUTDOWN_ABORT || opts.signal.reason === LOG_CONFLICT_ABORT) return;
       void this.cli.call(['kill', ws.id]).catch(() => undefined);
     };
     opts.signal.addEventListener('abort', onAbort, { once: true });
@@ -204,6 +205,7 @@ export class DockerRunner implements Runner {
         env: opts.env,
         signal: opts.signal,
         timeout: false,
+        pauseOutput: opts.waitForLog,
         onStdout: opts.onStdout ?? (() => undefined),
         onStderr: opts.onStderr ?? (() => undefined),
       });

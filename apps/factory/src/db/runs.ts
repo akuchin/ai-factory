@@ -19,10 +19,9 @@ export interface NewRun {
   modelTier: string;
   model: string | null;
   issueSnapshot: unknown;
-  logPath: string;
 }
 
-interface RunRow {
+export interface RunRow {
   id: string;
   task_id: number;
   step: string;
@@ -42,7 +41,7 @@ interface RunRow {
   findings: Finding[];
   evidence: string | null;
   needed_repos: string[] | null;
-  log_path: string;
+  log_path: string | null;
   cost_usd: number;
   input_tokens: number;
   output_tokens: number;
@@ -51,7 +50,7 @@ interface RunRow {
   finished_at: Date | null;
 }
 
-function toRun(r: RunRow): RunDto {
+export function toRun(r: RunRow): RunDto {
   return {
     id: r.id,
     taskId: r.task_id,
@@ -89,14 +88,14 @@ export class RunRepository {
     private readonly changes: Changes,
   ) {}
 
-  async markInterrupted(taskId: number, step: string): Promise<string[]> {
-    const { rows } = await this.pool.query<{ log_path: string }>(
+  async markInterrupted(taskId: number, step: string): Promise<{ runId: string; taskId: number }[]> {
+    const { rows } = await this.pool.query<{ id: string }>(
       `update runs set state = 'interrupted', finished_at = now(), error = $3
-       where task_id = $1 and step = $2 and state in ('running', 'detached') returning id, log_path`,
+       where task_id = $1 and step = $2 and state in ('running', 'detached') returning id`,
       [taskId, step, STOPPED_RUN_ERROR],
     );
     if (rows.length) await this.changes.notify('tasks');
-    return rows.map((r) => r.log_path);
+    return rows.map((r) => ({ runId: r.id, taskId }));
   }
 
   async markAllDetached(): Promise<{ id: string; runner: string | null }[]> {
@@ -131,14 +130,14 @@ export class RunRepository {
     return rows[0] ? toRun(rows[0]) : null;
   }
 
-  async expireDetached(): Promise<{ id: string; runner: string | null; logPath: string }[]> {
-    const { rows } = await this.pool.query<{ id: string; runner: string | null; log_path: string }>(
+  async expireDetached(): Promise<{ id: string; runner: string | null; taskId: number }[]> {
+    const { rows } = await this.pool.query<{ id: string; runner: string | null; task_id: number }>(
       `update runs set state = 'interrupted', finished_at = now(), error = $1
-       where state = 'detached' returning id, runner, log_path`,
+       where state = 'detached' returning id, runner, task_id`,
       [STOPPED_RUN_ERROR],
     );
     if (rows.length) await this.changes.notify('tasks');
-    return rows.map((r) => ({ id: r.id, runner: r.runner, logPath: r.log_path }));
+    return rows.map((r) => ({ id: r.id, runner: r.runner, taskId: r.task_id }));
   }
 
   async hasSpecRunner(taskId: number): Promise<boolean> {
@@ -160,9 +159,9 @@ export class RunRepository {
   async startRun(r: NewRun): Promise<void> {
     await this.pool.query(
       `insert into runs (
-         id, task_id, step, role, round, attempt, agent, model_tier, model, state, issue_snapshot, log_path, pr_round, kind
+         id, task_id, step, role, round, attempt, agent, model_tier, model, state, issue_snapshot, pr_round, kind
        )
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running', $10, $11, $12, $13)`,
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running', $10, $11, $12)`,
       [
         r.id,
         r.taskId,
@@ -174,7 +173,6 @@ export class RunRepository {
         r.modelTier,
         r.model,
         JSON.stringify(r.issueSnapshot),
-        r.logPath,
         r.prRound,
         r.kind,
       ],
@@ -244,7 +242,7 @@ export class RunRepository {
     return rows.map(toRun);
   }
 
-  async getRun(runId: string): Promise<(RunDto & { logPath: string }) | null> {
+  async getRun(runId: string): Promise<(RunDto & { logPath: string | null }) | null> {
     const { rows } = await this.pool.query<RunRow>('select * from runs where id = $1', [runId]);
     return rows[0] ? { ...toRun(rows[0]), logPath: rows[0].log_path } : null;
   }

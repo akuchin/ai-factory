@@ -296,8 +296,8 @@ The factory develops its own repository. It must not weaken its own gates.
 ### Move of the data to another host
 
 - The move uses a dump, not a copy of the volume files. Reason: the hosts can have different CPU architectures.
-- The volume with the run logs and the Git mirrors moves too. Reason: with the `file` store, it has the durable copy of the task branches.
-- The task branches, the logs of finished runs, and the screenshots can go to an object store (Azure or S3). A run writes its log to a local file until it ends. Reason: the data volume can be lost, and the factory cannot make this data again.
+- The volume with the logs of finished runs and the Git mirrors moves too. Reason: with the `file` store, it has the durable copy of the task branches.
+- The task branches, the logs of finished runs, and the screenshots can go to an object store (Azure or S3). The log of an active run is in PostgreSQL until it moves to the store. Reason: the data volume can be lost, and the factory cannot make this data again.
 - The export stops the factory and Temporal. Reason: two factories with the same data run the same tasks.
 
 ## Open questions

@@ -1,20 +1,20 @@
-import { existsSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
-import type { RunEvent } from '@ai-factory/shared';
 import { badBody } from '../bodies';
 import { RunsParams, RunsQuery } from '../queries';
 import { sse } from '../sse';
-import { LogTail, parseEvents } from '../../events/log';
-import { readStoredLog } from '../../events/run-log-store';
+import { parseEvents } from '../../events/log';
+import { readRunLog } from '../../events/run-log-store';
 import { errorMessage, log } from '../../util';
 import { viewableRun } from '../viewable-run';
 import type { RouteContext } from './context';
+
+const STORE_RETRY_MS = 5000;
 
 export function register(
   app: FastifyInstance,
   ctx: Pick<RouteContext, 'store' | 'holder' | 'changes' | 'objects'>,
 ): void {
-  const { changes, objects } = ctx;
+  const { store, changes, objects } = ctx;
 
   app.get('/api/runs/:runId/events', async (req, reply) => {
     const params = RunsParams.safeParse(req.params);
@@ -27,45 +27,47 @@ export function register(
     const after = Number((Array.isArray(header) ? header[0] : header) ?? query.data.after ?? 0) || 0;
 
     const stream = sse(reply, req);
-    const tail = new LogTail(run.logPath);
     let finished = false;
     let lastSent = after;
-    let sawFile = false;
-    let askedStore = false;
-    const send = (events: RunEvent[]) => {
-      for (const e of events) {
+    let next = after + 1;
+    let storeAfter = 0;
+    const send = (text: string) => {
+      for (const e of parseEvents(text.split('\n'))) {
         if (e.seq <= lastSent) continue;
         lastSent = e.seq;
         stream.send(e, { id: e.seq });
         if (e.type === 'run.finished') finished = true;
       }
     };
-    const fromStore = async () => {
-      const text = await readStoredLog(objects, run.taskId, run.id);
-      if (text === null) return false;
-      const events = parseEvents(text.split('\n'));
-      send(events);
-      return events.some((e) => e.type === 'run.finished');
-    };
     const pump = async () => {
-      const events = await tail.read();
-      const exists = existsSync(run.logPath);
-      if (exists || events.length) sawFile = true;
-      send(events);
-      if (exists || finished) return;
-      if (sawFile) {
-        await fromStore();
-        finished = true;
-      } else if (!askedStore) {
-        askedStore = true;
-        const stored = await fromStore().catch((err) => {
-          log('http', `cannot read the object store: ${errorMessage(err)}`);
-          return false;
-        });
-        finished ||= stored;
+      let read = false;
+      while (!finished) {
+        const page = await store.runLogs.read(run.id, next);
+        if (!page.length) break;
+        read = true;
+        for (const chunk of page) {
+          send(chunk.events);
+          next = chunk.lastSeq + 1;
+        }
       }
+      if (read || finished || Date.now() < storeAfter) return;
+      const status = await store.runLogs.status(run.id);
+      if (status.chunks || !status.final) return;
+      const text = await readRunLog(store, objects, run).catch((err) => {
+        log('http', `cannot read the object store: ${errorMessage(err)}`);
+        return null;
+      });
+      if (text === null) {
+        storeAfter = Date.now() + STORE_RETRY_MS;
+        return;
+      }
+      send(text);
+      finished = true;
     };
-    await pump();
+    await pump().catch((err) => {
+      log('http', `live log error: ${errorMessage(err)}`);
+      stream.end();
+    });
     if (finished) {
       stream.send({}, { event: 'end' });
       return stream.end();

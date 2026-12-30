@@ -1,5 +1,5 @@
 import { BASELINE_STEP } from '@ai-factory/shared';
-import type { SetupProgress } from '../runner/types';
+import type { WaitForLog, SetupProgress } from '../runner/types';
 import {
   type Emit,
   type EnvironmentCheckReport,
@@ -103,6 +103,8 @@ export interface AgentContext {
   signal: AbortSignal;
   reconnect?: boolean;
   onSetup?: SetupProgress;
+  waitForLog?: WaitForLog;
+  saveLog?: () => Promise<void>;
 }
 
 export interface AgentResult {

@@ -56,7 +56,6 @@ const start = async (taskId: number, model: string | null = null) => {
     modelTier: 'base',
     model,
     issueSnapshot: { title: 'x' },
-    logPath: `/tmp/${id}.jsonl`,
   });
   return id;
 };
@@ -161,7 +160,6 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
         modelTier: 'base',
         model: null,
         issueSnapshot: { title: 'x' },
-        logPath: `/tmp/${baseline}.jsonl`,
       });
       await set(t.id, 'spec_running', 'spec');
       expect((await db.store.tasks.getTask(t.id))?.activeRunId).toBe(spec);
@@ -188,7 +186,6 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
           modelTier: 'base',
           model: null,
           issueSnapshot: { title: 'x' },
-          logPath: `/tmp/${id}.jsonl`,
         });
       };
       await add('agent', 'code', 1);
@@ -481,7 +478,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const claimed = await runIn(t.id, 'detached');
       await db.store.runs.claimDetached(claimed);
       const expired = await db.store.runs.expireDetached();
-      expect(expired).toContainEqual({ id: lost, runner: 'r1', logPath: `/tmp/${lost}.jsonl` });
+      expect(expired).toContainEqual({ id: lost, runner: 'r1', taskId: t.id });
       expect(expired.map((r) => r.id)).not.toContain(claimed);
       expect(await db.store.runs.getRun(lost)).toMatchObject({
         state: 'interrupted',
@@ -498,9 +495,7 @@ describe.skipIf(!db.available)(db.available ? 'Store on PostgreSQL' : NO_POSTGRE
       const done = await runIn(t.id, 'succeeded');
       const stranger = await runIn(other.id, 'running');
       expect(await db.store.runs.markInterrupted(t.id, 'review')).toEqual([]);
-      expect((await db.store.runs.markInterrupted(t.id, 'code')).sort()).toEqual(
-        open.map((id) => `/tmp/${id}.jsonl`).sort(),
-      );
+      expect((await db.store.runs.markInterrupted(t.id, 'code')).map((r) => r.runId).sort()).toEqual([...open].sort());
       expect(await Promise.all([...open, done, stranger].map(stateOf))).toEqual([
         'interrupted',
         'interrupted',

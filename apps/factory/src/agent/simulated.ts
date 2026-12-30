@@ -152,6 +152,7 @@ export class SimulatedAgent implements Agent {
         );
         const { exitCode } = await runner.exec(workspace, ['sim-exec', simPath], {
           signal,
+          waitForLog: ctx.waitForLog,
           onStdout: (line) => {
             out.push(line);
             emit('runner', { type: 'log', level: 'info', text: line });

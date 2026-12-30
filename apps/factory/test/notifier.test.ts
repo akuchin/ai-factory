@@ -67,7 +67,6 @@ const startRun = async (taskId: number) => {
     modelTier: 'base',
     model: null,
     issueSnapshot: { title: 'x' },
-    logPath: `/tmp/${id}.jsonl`,
   });
   return id;
 };

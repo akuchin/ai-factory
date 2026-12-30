@@ -43,7 +43,7 @@ flowchart LR
         tui["Temporal UI"]
         mcpsrv["mcp<br/>MCP server, 127.0.0.1:8090"]
         pg[("PostgreSQL")]
-        data[("factory-data volume<br/>mirrors (cache), run logs,<br/>file store")]
+        data[("factory-data volume<br/>mirrors (cache),<br/>file store")]
     end
 
     subgraph runner["Runner host: local or ssh://"]
@@ -108,6 +108,7 @@ flowchart TB
         prsrc["PullRequestSource<br/>code-host/pull-request-source.ts, github/pr-source.ts"]
         boot["RepositoryBootstrap<br/>bootstrap/bootstrap.ts"]
         store["Store<br/>db/store.ts"]
+        runlog["RunLogWriter, RunLogArchive<br/>events/run-log-writer.ts, run-log-archive.ts"]
         evlog["RunEventLog and Redactor<br/>events/log.ts"]
         secrets["Secrets<br/>secrets.ts"]
         holder["ConfigHolder<br/>config-holder.ts"]
@@ -149,7 +150,11 @@ flowchart TB
     act --> prsrc
     prsrc --> gh
     act --> store
-    act --> evlog
+    act --> runlog
+    act -- "onboarding runs" --> evlog
+    main --> runlog
+    runlog --> store
+    runlog --> evlog
     act --> secrets
     act --> translate
     poller --> store
@@ -194,10 +199,12 @@ Each part reads the configuration from `ConfigHolder`. The diagram does not show
 | `DiskGuard` | Checks the free disk space of a runner host before a run, and removes old images and caches (`runner/disk-guard.ts`, `runner/docker-disk.ts`). The `RunnerPool` calls it. |
 | `GitMirror` | Keeps the mirrors. It fetches, makes bundles, imports bundles, and pushes. It saves each change of a task branch in the object store and the database, and restores the local branch before each use. |
 | `Store` | It makes the repositories and `Changes` on one connection pool, and keeps them (`db/store.ts`). The callers use a repository directly, for example `store.tasks`. It opens and closes the pool. |
-| Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `reports.ts`, `api-tokens.ts`, `profiles.ts`, `task-notifications.ts`. Each has its SQL and its row mappers. `cost.ts` has the SQL of the total cost of a task with its stories. |
+| Repositories | One class for each aggregate in `db/`: `tasks.ts`, `stories.ts`, `runs.ts`, `spec.ts`, `comments.ts`, `prs.ts`, `runners.ts`, `repositories.ts`, `run-logs.ts` (`RunLogRepository`, the chunks of the run logs), `reports.ts`, `api-tokens.ts`, `profiles.ts`, `task-notifications.ts`. Each has its SQL and its row mappers. `cost.ts` has the SQL of the total cost of a task with its stories. |
 | `Changes` | `db/changes.ts`. The only code that calls `pg_notify`. It owns `CHANGES_CHANNEL`. |
 | `db/sql.ts` | The `transaction` helper, `firstRow`, and the `bigint` parser. |
-| `RunEventLog` | Writes the events of a run to a JSON Lines file. `Redactor` replaces the secret values with `***`. |
+| `RunLogWriter` | `events/run-log-writer.ts`. Writes the events of a run of the table `runs` (agent, baseline, and sync runs) to the database in chunks, through `RunLogRepository`. It uses `Redactor`. |
+| `RunLogArchive` | `events/run-log-archive.ts`. After `run.finished`, uploads the log of the run as one file to the object store, then deletes the chunks. |
+| `RunEventLog` | `events/log.ts`. Writes the events of an onboarding run to a local JSON Lines file. `Redactor`, in the same file, replaces the secret values with `***`. |
 | `ConfigHolder` | `config-holder.ts`. Keeps the current configuration and the reload listeners. See "Reload of factory.yaml". |
 | `SettingsService` | `settings/service.ts`. Checks, saves, and applies a text of `factory.yaml` for the settings routes and the watch. |
 | Translation | `translation/`. `liveTranslator` selects the translator of the agent (a CLI translator in `translation/cli/`) or the simulated one. `translation/service.ts` translates the blocks of a spec version and keeps the cache. |
@@ -530,7 +537,7 @@ sequenceDiagram
     A->>R: copyIn the secret files of the step
     R->>C: prepare script of the project, not in the plan and triage steps
     R->>C: agent command: claude, copilot, or opencode
-    C-->>A: stream events to the run log
+    C-->>A: stream events to the run log (PostgreSQL)
     R->>C: finish.sh: commit and make branch.bundle, code step only
     A->>R: copyOut /work/out
     A->>A: check the screenshots of the evidence and keep them, code and QA steps
@@ -710,7 +717,8 @@ flowchart LR
     agent["Agent container<br/>stdout stream-json"]
     act["runAgentStep"]
     red["Redactor"]
-    file[("runs/task/run.jsonl")]
+    chunks[("PostgreSQL<br/>run_log_chunks")]
+    object[("Object store<br/>runs/task/run.jsonl")]
     store["Store"]
     pg[("PostgreSQL<br/>pg_notify")]
     hub["ChangeHub<br/>LISTEN"]
@@ -718,8 +726,10 @@ flowchart LR
     st["GET /api/stream"]
     dash["Dashboard"]
 
-    agent --> act --> red --> file
-    file -- "read each 300 ms" --> ev
+    agent --> act --> red -- "batch: 1 s or 256 KB" --> chunks
+    chunks -- "each 300 ms, only new chunks" --> ev
+    chunks -- "upload after run.finished, then delete" --> object
+    object -- "when the run has no chunks" --> ev
     act --> store --> pg --> hub --> st
     ev -- "run events" --> dash
     st -- "tasks, runners, repositories changed" --> dash
@@ -752,6 +762,7 @@ erDiagram
     repositories ||--o| onboarding_runs : has
     tasks ||--o{ runs : has
     tasks ||--o{ checkpoints : has
+    runs ||--o{ run_log_chunks : "log until the upload"
     tasks ||--o{ spec_versions : has
     tasks ||--o{ spec_comments : has
     tasks ||--o{ spec_problems : has
@@ -769,6 +780,12 @@ erDiagram
         text step
         text role
         text kind "agent, sync, or baseline"
+    }
+    run_log_chunks {
+        uuid run_id PK
+        int first_seq PK
+        int last_seq
+        text events "JSONL"
     }
     spec_translations {
         text block_hash PK
@@ -809,7 +826,8 @@ erDiagram
 |---|---|
 | `repositories` | The repositories from `factory.yaml` and the results of their checks. |
 | `tasks` | One row for each issue, epic story, and epic: the kind, the state, the branch, the PR, the status label, the label time, and the merge or close of the PR. |
-| `runs` | One row for each run: the step, the kind (`agent`, `sync`, or `baseline`), the round, the outcome, the findings, the cost, and the path of the log. |
+| `runs` | One row for each run: the step, the kind (`agent`, `sync`, or `baseline`), the round, the outcome, the findings, and the cost. |
+| `run_log_chunks` | The parts of the log of a run that is not yet in the object store: the first and last `seq`, the last output line, and the events as JSONL text. |
 | `checkpoints` | The notes of the agent. |
 | `spec_versions` | All versions of the spec. |
 | `spec_comments` | The comments of a person on the spec blocks or on the whole spec, and the replies of the agent. A comment on the whole spec has an empty `block_id` and an empty `block_text`. |
@@ -832,11 +850,11 @@ erDiagram
 | `onboarding_runs` | The last onboarding run of each repository. See "Onboarding run". |
 | `task_notifications` | The last attention reason that the notifier handled for each task (`null`: none). Deleted with the task. |
 
-The `factory-data` volume contains the mirrors in `repos/`, the logs of the runs in progress in `runs/`, and, with the `file` store, the task branches in `branches/`, the logs of finished runs, and the screenshots in `screenshots/`. The factory deletes the screenshots of a task `screenshots.keepDays` days after its end, or after the end of its epic.
+The `factory-data` volume contains the mirrors in `repos/`, and, with the `file` store, the task branches in `branches/`, the logs of finished runs in `runs/`, and the screenshots in `screenshots/`. The factory deletes the screenshots of a task `screenshots.keepDays` days after its end, or after the end of its epic.
 
 The object store (`storage/`) keeps the task branches (`branches/`), the logs of finished runs (`runs/<task>/<run>.jsonl`), and the screenshots (`screenshots/<task>/<sha256>.<extension>`). It is the `factory-data` volume (`file`, the default), an Azure Blob container, or an S3 bucket. At its start, the factory tests the store: it writes, reads, lists, and deletes a small object.
 
-A run writes its log to a local file `runs/<task>/<run>.jsonl`. With a cloud store, the factory uploads the file after `run.finished` and deletes it. When the upload fails, the file stays and the next start of the factory uploads it. This start uploads the local logs and screenshots before the worker starts. The log routes read the local file, and else the store (the new key, then the old key `<task>/<run>.jsonl`).
+The log of an active run is in the table `run_log_chunks`. The writer (`events/run-log-writer.ts`) redacts each event and writes a batch after 1 second or 256 KB. It accepts only the next `seq`, so two attempts cannot mix their events. When 4 MB wait in memory, the factory stops reading the process output of the run until less than 2 MB wait. After `run.finished`, a background upload (`events/run-log-archive.ts`) writes the one file `runs/<task>/<run>.jsonl` and deletes the chunks. A failed upload runs again each 5 minutes and at each start. The log routes read the chunks, else the store (the new key, then the old key `<task>/<run>.jsonl`). The log of an onboarding run is a local file in `onboarding/`.
 
 Data of the "Reports" page:
 
@@ -849,15 +867,16 @@ Data of the "Reports" page:
 
 - Temporal keeps the history of each workflow. After a restart, the workflow continues from the last completed activity.
 - Before the worker starts, the factory uploads the saved bundles of the data folder to a cloud store, and saves each task branch of the mirrors that has no record. A store error stops the start. The loss of the data folder loses no saved branch.
+- The log of an active run is in PostgreSQL, so the loss of the data folder loses no log. At the first start of this version, the factory moves the local logs of the active runs into the database. At each start, a run that has a final state and no `run.finished` in its log gets this event.
 - The agent process runs detached in its container and writes to files in `/work/run/`, so it continues when the factory stops.
 - At the start, the factory marks all runs with the state `running` as `detached`. Then it removes the orphan containers on each runner, but not the containers of detached runs.
 - Temporal sees the missing heartbeat after 15 seconds. It then starts the activity again. A restart does not use the 3 attempts of a step for infrastructure errors. The new attempt connects again to the detached run, reads the output file from line 1, and continues the run. If the container is missing, it starts a new run.
-- After `reconnectSeconds`, the factory removes the containers of the runs that no step took, and marks these runs `interrupted`. This time starts after the upload of the local files to a cloud store.
+- After `reconnectSeconds`, the factory removes the containers of the runs that no step took, and marks these runs `interrupted`. This time starts after the upload of the local files to a cloud store. The log of such a run keeps its events and ends with `run.finished`.
 
 The reconnect of a step:
 
 - The new attempt takes the run of the same task and step in the state `detached` or `running`. It needs a ready runner in the pool, the container, and an agent process that started (the output file exists).
-- The attempt takes a slot on the same runner. It does not start the container or copy the input again. The run keeps its ID, its log file, its start time, and its runner.
+- The attempt takes a slot on the same runner. It does not start the container or copy the input again. The run keeps its ID, its log, its start time, and its runner.
 - The attempt reads the output file from line 1 into a new parser, so the usage, the model, and the result come back. The run log does not write the lines that it already has, but the cost counts them.
 - The Docker runner follows the output file with `tail -F`. After the agent process ends, it reads the file once more from the next line, so no last line is lost.
 - A run that connects again has no setup limit.

@@ -3,8 +3,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { RunEvent } from '@ai-factory/shared';
-import { LogTail, Redactor, RunEventLog } from '../src/events/log';
+import { parseEvents, Redactor, RunEventLog } from '../src/events/log';
 import { SimulatedAgent } from '../src/agent/simulated';
 import type { Runner } from '../src/runner/types';
 import type { IssueSnapshot } from '../src/domain/issue';
@@ -24,7 +23,7 @@ describe('RunEventLog', () => {
     const again = new RunEventLog(path, 7, 'run-1', redactor);
     again.emit('factory', { type: 'log', level: 'info', text: 'after restart' });
 
-    const events = await new LogTail(path).read();
+    const events = parseEvents(readFileSync(path, 'utf8').split('\n'));
     expect(events.map((e) => e.seq)).toEqual([1, 2, 3]);
     expect(events[0]).toMatchObject({ v: 1, taskId: 7, runId: 'run-1', source: 'agent', text: 'token *** here' });
   });
@@ -39,31 +38,9 @@ describe('RunEventLog', () => {
     expect(raw).not.toContain(secret);
     expect(raw).not.toContain(JSON.stringify(secret).slice(1, -1));
     for (const line of raw.trimEnd().split('\n')) expect(() => JSON.parse(line)).not.toThrow();
-    const events = await new LogTail(path).read();
+    const events = parseEvents(readFileSync(path, 'utf8').split('\n'));
     expect(events[0]).toMatchObject({ text: 'before *** after' });
     expect(events[1]).toMatchObject({ input: 'run ***' });
-  });
-
-  it('does not read a byte two times when calls overlap (R11, R12)', async () => {
-    const path = join(dir(), 'run.jsonl');
-    const log = new RunEventLog(path, 1, 'r', new Redactor([]));
-    for (let i = 0; i < 20; i++) log.emit('agent', { type: 'log', level: 'info', text: `a${i}` });
-    const tail = new LogTail(path);
-    const [x, y] = await Promise.all([tail.read(), tail.read()]);
-    for (let i = 0; i < 5; i++) log.emit('agent', { type: 'log', level: 'info', text: `b${i}` });
-    const z = await tail.read();
-    expect([...x, ...y, ...z].map((e) => e.seq)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
-  });
-
-  it('reads only complete new lines', async () => {
-    const path = join(dir(), 'run.jsonl');
-    const log = new RunEventLog(path, 1, 'r', new Redactor([]));
-    const tail = new LogTail(path);
-    log.emit('agent', { type: 'log', level: 'info', text: 'a' });
-    expect((await tail.read()).length).toBe(1);
-    expect((await tail.read()).length).toBe(0);
-    log.emit('agent', { type: 'log', level: 'info', text: 'b' });
-    expect((await tail.read()).map((e) => (e as RunEvent & { text: string }).text)).toEqual(['b']);
   });
 });
 

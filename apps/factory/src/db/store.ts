@@ -6,7 +6,9 @@ import { OnboardingRepository } from './onboarding';
 import { TaskRepository } from './tasks';
 import { ScreenshotRepository } from './screenshots';
 import { StoryRepository } from './stories';
+import { RunLogRepository } from './run-logs';
 import { RunRepository } from './runs';
+import { errorMessage, log } from '../util';
 import { SpecRepository } from './spec';
 import { CommentRepository } from './comments';
 import { PrRepository } from './prs';
@@ -27,6 +29,7 @@ export class Store {
   readonly stories: StoryRepository;
   readonly screenshots: ScreenshotRepository;
   readonly runs: RunRepository;
+  readonly runLogs: RunLogRepository;
   readonly spec: SpecRepository;
   readonly comments: CommentRepository;
   readonly prs: PrRepository;
@@ -47,6 +50,7 @@ export class Store {
     this.stories = new StoryRepository(pool, this.changes);
     this.screenshots = new ScreenshotRepository(pool);
     this.runs = new RunRepository(pool, this.changes);
+    this.runLogs = new RunLogRepository(pool);
     this.spec = new SpecRepository(pool, this.changes);
     this.comments = new CommentRepository(pool, this.changes);
     this.prs = new PrRepository(pool, this.changes);
@@ -60,7 +64,9 @@ export class Store {
   }
 
   static connect(url: string): Store {
-    return new Store(new pg.Pool({ connectionString: url, max: 10 }));
+    const pool = new pg.Pool({ connectionString: url, max: 10 });
+    pool.on('error', (err) => log('db', `A database connection was lost: ${errorMessage(err)}`));
+    return new Store(pool);
   }
 
   async close(): Promise<void> {

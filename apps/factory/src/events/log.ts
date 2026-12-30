@@ -1,5 +1,4 @@
 import { appendFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
-import { open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { EVENT_FORMAT_VERSION, type EmitBody, type EventSource, type RunEvent } from '@ai-factory/shared';
 
@@ -40,21 +39,26 @@ export class RunEventLog {
   }
 
   emit = (source: EventSource, body: EmitBody): RunEvent => {
-    const event = {
-      v: EVENT_FORMAT_VERSION,
-      seq: ++this.seq,
-      ts: new Date().toISOString(),
-      taskId: this.taskId,
-      runId: this.runId,
-      source,
-      ...body,
-    } as RunEvent;
-    appendFileSync(
-      this.path,
-      `${JSON.stringify(event, (_k, v: unknown) => (typeof v === 'string' ? this.redactor.redact(v) : v))}\n`,
-    );
+    const event = newEvent(++this.seq, this.taskId, this.runId, source, body);
+    appendFileSync(this.path, `${eventLine(event, this.redactor)}\n`);
     return event;
   };
+
+  flush(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  waitForLog(): null {
+    return null;
+  }
+}
+
+export function newEvent(seq: number, taskId: number, runId: string, source: EventSource, body: EmitBody): RunEvent {
+  return { v: EVENT_FORMAT_VERSION, seq, ts: new Date().toISOString(), taskId, runId, source, ...body } as RunEvent;
+}
+
+export function eventLine(event: RunEvent, redactor: Redactor): string {
+  return JSON.stringify(event, (_k, v: unknown) => (typeof v === 'string' ? redactor.redact(v) : v));
 }
 
 function lastSeq(path: string): number {
@@ -83,48 +87,4 @@ export function endsFinished(path: string): boolean {
   if (!existsSync(path)) return false;
   const lines = readFileSync(path, 'utf8').trimEnd().split('\n');
   return lines.some((line) => line.includes('"run.finished"') && parseEvents([line])[0]?.type === 'run.finished');
-}
-
-export class LogTail {
-  private offset = 0;
-  private rest = '';
-  private pending: Promise<unknown> = Promise.resolve();
-
-  constructor(private readonly path: string) {}
-
-  read(): Promise<RunEvent[]> {
-    const next = this.pending.then(() => this.readOnce());
-    this.pending = next.catch(() => undefined);
-    return next;
-  }
-
-  private async readOnce(): Promise<RunEvent[]> {
-    if (!existsSync(this.path)) return [];
-    const fh = await open(this.path, 'r');
-    try {
-      const { size } = await fh.stat();
-      if (size <= this.offset) return [];
-      const buf = Buffer.alloc(size - this.offset);
-      await fh.read(buf, 0, buf.length, this.offset);
-      this.offset = size;
-      const text = this.rest + buf.toString('utf8');
-      const lines = text.split('\n');
-      this.rest = lines.pop() ?? '';
-      return parseEvents(lines);
-    } finally {
-      await fh.close();
-    }
-  }
-}
-
-export function lastStreamLine(path: string): number {
-  if (!existsSync(path)) return 0;
-  let max = 0;
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
-    if (!line.includes('"streamLine"')) continue;
-    try {
-      max = Math.max(max, (JSON.parse(line) as RunEvent).streamLine ?? 0);
-    } catch {}
-  }
-  return max;
 }

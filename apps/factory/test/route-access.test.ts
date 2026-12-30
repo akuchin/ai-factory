@@ -1,3 +1,4 @@
+import { memoryRunLogs } from './helpers/memory-run-logs';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { fakeWorkflowSignals } from './helpers/workflow-signals';
 import { tmpdir } from 'node:os';
@@ -165,6 +166,7 @@ describe('route access', () => {
               return { tasks: [], log: [], logSince: null, openPrs: 0, spendUsd: 0, codeRuns: [], prRounds: [] };
             },
           },
+          runLogs: memoryRunLogs(() => true).repo,
           runs: {
             getRun: async (id) => (id === RUN ? { ...runRow({ id: RUN, taskId: 1 }), logPath: path } : null),
             listRuns: async () => [],

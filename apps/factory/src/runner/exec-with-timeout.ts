@@ -1,6 +1,6 @@
 import type { Emit } from '@ai-factory/shared';
 import { AbortError } from '../util';
-import type { Runner, Workspace } from './types';
+import type { WaitForLog, Runner, Workspace } from './types';
 
 interface ExecWithTimeoutOptions {
   maxSeconds: number;
@@ -10,6 +10,7 @@ interface ExecWithTimeoutOptions {
   tailLines: number;
   env?: Record<string, string>;
   skipBlankLines?: boolean;
+  waitForLog?: WaitForLog;
 }
 
 export interface ExecWithTimeoutResult {
@@ -47,6 +48,7 @@ export async function execWithTimeout(
     ({ exitCode } = await runner.exec(workspace, cmd, {
       signal: ac.signal,
       env: o.env,
+      waitForLog: o.waitForLog,
       onStdout: keep('info'),
       onStderr: keep('warn'),
     }));

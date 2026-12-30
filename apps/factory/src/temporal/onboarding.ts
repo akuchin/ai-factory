@@ -179,7 +179,7 @@ export async function runOnboardingAgent(
   }
 
   const decision = decideAbort(control.reason(), thrown, result, input.limits);
-  if (decision.kind === 'shutdown' || decision.kind === 'cancel')
+  if (decision.kind === 'shutdown' || decision.kind === 'cancel' || decision.kind === 'log_conflict')
     throw new Error('The factory stopped during the run.');
   report.usage = addUsage(report.usage, result?.usage ?? control.usage());
   report.commands = [...report.commands, ...commands.values()].slice(0, MAX_COMMANDS);
